@@ -597,6 +597,7 @@ fi
 
 node scripts/line-limits.test.mjs
 node scripts/check-backend-line-limits.test.mjs
+node scripts/check-frontend-line-limits.test.mjs
 node scripts/check-private-task-events.test.mjs
 
 printf '%s\n' 'module boundary self-tests passed'
