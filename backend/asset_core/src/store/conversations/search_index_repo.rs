@@ -45,7 +45,14 @@ pub struct ConversationSearchIndexState {
     pub active_generation: Option<String>,
     pub health: ConversationSearchIndexHealth,
     pub document_count: i64,
+    /// 活跃代目录的体积。保留为兼容别名，语义与 [`Self::active_size_bytes`] 相同。
     pub size_bytes: i64,
+    /// 当前活跃代目录内全部文件字节数。
+    pub active_size_bytes: i64,
+    /// 该租户索引根目录（含所有代际与 `.tmp`）的全部文件字节数。
+    pub total_disk_bytes: i64,
+    /// 根目录下既非活跃代、也非保留上一代的 `generation-*` 目录数（含 `.tmp`）。
+    pub orphan_generation_count: i64,
     pub last_built_at: Option<String>,
     pub last_error: Option<String>,
     pub lease_owner: Option<String>,
@@ -95,7 +102,8 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
         r#"
         SELECT tenant_id, index_instance_id, schema_version, tokenizer_version,
                corpus_policy_version, source_revision, indexed_revision, active_generation, health,
-               document_count, size_bytes, last_built_at, last_error,
+               document_count, size_bytes, active_size_bytes, total_disk_bytes,
+               orphan_generation_count, last_built_at, last_error,
                lease_owner, lease_expires_at, updated_at
         FROM conversation_search_index_state
         WHERE tenant_id = ?1
@@ -200,6 +208,9 @@ struct SearchIndexStateRow {
     health: String,
     document_count: i64,
     size_bytes: i64,
+    active_size_bytes: i64,
+    total_disk_bytes: i64,
+    orphan_generation_count: i64,
     last_built_at: Option<String>,
     last_error: Option<String>,
     lease_owner: Option<String>,
@@ -371,6 +382,40 @@ pub async fn mark_conversation_search_index_unusable_sqlx(
     Ok(())
 }
 
+/// 刷新会话搜索索引的三口径磁盘度量投影。
+///
+/// 只写持久化投影并推进 `updated_at`，**不做任何目录遍历**：度量由调用方在
+/// 重建、增量推进或显式维护收口处通过
+/// [`measure_index_disk_usage`](crate::backend::infrastructure::search::conversation::storage::measure_index_disk_usage)
+/// 完成，状态读取接口因此保持廉价。
+///
+/// `size_bytes` 同步写入 `active_size_bytes`，保证旧字段作为兼容别名不会与
+/// 新口径漂移。
+pub async fn update_conversation_search_index_disk_metrics_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    active_size_bytes: i64,
+    total_disk_bytes: i64,
+    orphan_generation_count: i64,
+) -> StoreResult<()> {
+    sqlx::query(
+        r#"
+        UPDATE conversation_search_index_state
+        SET active_size_bytes = ?1, total_disk_bytes = ?2, orphan_generation_count = ?3,
+            size_bytes = ?1, updated_at = ?4
+        WHERE tenant_id = ?5
+        "#,
+    )
+    .bind(active_size_bytes)
+    .bind(total_disk_bytes)
+    .bind(orphan_generation_count)
+    .bind(Utc::now().to_rfc3339())
+    .bind(tenant_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 fn map_search_index_state(row: SearchIndexStateRow) -> StoreResult<ConversationSearchIndexState> {
     Ok(ConversationSearchIndexState {
         tenant_id: row.tenant_id,
@@ -384,6 +429,9 @@ fn map_search_index_state(row: SearchIndexStateRow) -> StoreResult<ConversationS
         health: decode_search_index_health(&row.health)?,
         document_count: row.document_count,
         size_bytes: row.size_bytes,
+        active_size_bytes: row.active_size_bytes,
+        total_disk_bytes: row.total_disk_bytes,
+        orphan_generation_count: row.orphan_generation_count,
         last_built_at: row.last_built_at,
         last_error: row.last_error,
         lease_owner: row.lease_owner,
