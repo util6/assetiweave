@@ -2944,3 +2944,162 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
 
     cleanup_database(&db_path);
 }
+
+const EXPECTED_CACHE_SIZE_KIB: i64 = -16_000;
+const EXPECTED_MMAP_SIZE_BYTES: i64 = 256 * 1024 * 1024;
+const EXPECTED_JOURNAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
+const TEMP_STORE_MEMORY: i64 = 2;
+const SYNCHRONOUS_NORMAL: i64 = 1;
+
+async fn read_pragma_i64(conn: &mut sqlx::SqliteConnection, pragma: &str) -> i64 {
+    let statement = format!("PRAGMA {pragma}");
+    sqlx::query_scalar(AssertSqlSafe(statement))
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap_or_else(|error| panic!("query {pragma}: {error}"))
+}
+
+async fn read_pragma_text(conn: &mut sqlx::SqliteConnection, pragma: &str) -> String {
+    let statement = format!("PRAGMA {pragma}");
+    sqlx::query_scalar(AssertSqlSafe(statement))
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap_or_else(|error| panic!("query {pragma}: {error}"))
+}
+
+#[tokio::test]
+async fn open_migrated_pool_applies_per_connection_pragma_tuning() {
+    let db_path = temp_database_path("pragma-tuning");
+    let pool = open_migrated_pool(&db_path).await.expect("open pool");
+
+    // 同时持有 max_connections 个连接，确保每条池连接都吃到了同一套 PRAGMA。
+    let mut connections = Vec::new();
+    for _ in 0..5 {
+        connections.push(pool.acquire().await.expect("acquire connection"));
+    }
+
+    for (index, connection) in connections.iter_mut().enumerate() {
+        let conn = &mut **connection;
+        assert_eq!(
+            read_pragma_i64(conn, "cache_size").await,
+            EXPECTED_CACHE_SIZE_KIB,
+            "connection #{index} 的 cache_size 必须是每连接约 16 MiB 页缓存"
+        );
+        assert_eq!(
+            read_pragma_i64(conn, "mmap_size").await,
+            EXPECTED_MMAP_SIZE_BYTES,
+            "connection #{index} 的 mmap_size 必须是 256 MiB"
+        );
+        assert_eq!(
+            read_pragma_i64(conn, "journal_size_limit").await,
+            EXPECTED_JOURNAL_SIZE_LIMIT_BYTES,
+            "connection #{index} 的 journal_size_limit 必须是 64 MiB"
+        );
+        assert_eq!(
+            read_pragma_i64(conn, "temp_store").await,
+            TEMP_STORE_MEMORY,
+            "connection #{index} 的 temp_store 必须是 MEMORY"
+        );
+    }
+
+    drop(connections);
+    pool.close().await;
+    cleanup_database(&db_path);
+}
+
+#[tokio::test]
+async fn open_migrated_pool_keeps_wal_foreign_keys_and_normal_synchronous() {
+    let db_path = temp_database_path("pragma-red-line");
+    let pool = open_migrated_pool(&db_path).await.expect("open pool");
+
+    let mut connections = Vec::new();
+    for _ in 0..2 {
+        connections.push(pool.acquire().await.expect("acquire connection"));
+    }
+
+    for (index, connection) in connections.iter_mut().enumerate() {
+        let conn = &mut **connection;
+        assert_eq!(
+            read_pragma_text(conn, "journal_mode")
+                .await
+                .to_ascii_lowercase(),
+            "wal",
+            "connection #{index} 的 journal_mode 必须保持 WAL"
+        );
+        assert_eq!(
+            read_pragma_i64(conn, "foreign_keys").await,
+            1,
+            "connection #{index} 的 foreign_keys 必须保持 ON"
+        );
+        assert_eq!(
+            read_pragma_i64(conn, "synchronous").await,
+            SYNCHRONOUS_NORMAL,
+            "connection #{index} 的 synchronous 必须保持 NORMAL"
+        );
+    }
+
+    drop(connections);
+    pool.close().await;
+    cleanup_database(&db_path);
+}
+
+#[test]
+fn sqlite_pool_options_enable_statement_cache_and_optimize_on_close() {
+    let options = sqlite_pool_options(std::path::Path::new("pragma-options.sqlite"));
+    let rendered = format!("{options:?}");
+    assert!(
+        rendered.contains("statement_cache_capacity: 256"),
+        "连接选项必须把 statement cache 提升到 256 条：{rendered}"
+    );
+    assert!(
+        rendered.contains("optimize_on_close: Enabled"),
+        "连接选项必须在连接关闭时启用 PRAGMA optimize：{rendered}"
+    );
+    assert!(
+        rendered.contains("\"mmap_size\": Some(\"268435456\")"),
+        "连接选项必须带 mmap_size=256MiB：{rendered}"
+    );
+    assert!(
+        rendered.contains("\"cache_size\": Some(\"-16000\")"),
+        "连接选项必须带 cache_size=-16000：{rendered}"
+    );
+    assert!(
+        rendered.contains("\"journal_size_limit\": Some(\"67108864\")"),
+        "连接选项必须带 journal_size_limit=64MiB：{rendered}"
+    );
+    assert!(
+        rendered.contains("\"temp_store\": Some(\"MEMORY\")"),
+        "连接选项必须带 temp_store=MEMORY：{rendered}"
+    );
+}
+
+#[tokio::test]
+async fn open_migrated_pool_issues_optimize_pragma_after_migrations() {
+    let db_path = temp_database_path("pragma-optimize");
+    let pool = open_migrated_pool(&db_path).await.expect("open pool");
+
+    // 迁移脚本与自愈路径都不跑 ANALYZE，`sqlite_stat1` 只可能由建池阶段迁移之后的
+    // `PRAGMA optimize=0x10002` 建立；能查到统计即证明 optimize 真的执行过。
+    let stat_table_exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("query sqlite_master for sqlite_stat1");
+    assert_eq!(
+        stat_table_exists, 1,
+        "建池阶段必须执行 PRAGMA optimize=0x10002 并留下优化器统计"
+    );
+
+    let stat_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_stat1")
+        .fetch_one(&pool)
+        .await
+        .expect("query sqlite_stat1");
+    assert!(
+        stat_rows > 0,
+        "优化器统计必须覆盖已建表/索引，实际统计行数：{stat_rows}"
+    );
+
+    pool.close().await;
+    cleanup_database(&db_path);
+}

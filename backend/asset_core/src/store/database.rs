@@ -8,6 +8,18 @@ use std::{path::Path, time::Duration};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// 每连接页缓存：SQLite 的负值表示 KiB，即每连接约 16 MiB。
+const CONNECTION_CACHE_SIZE_KIB: i32 = -16_000;
+/// 每连接只读页映射上限 256 MiB。
+const CONNECTION_MMAP_SIZE_BYTES: u64 = 256 * 1024 * 1024;
+/// 单库 WAL 文件上限 64 MiB，超限截断而非无限增长。
+const CONNECTION_JOURNAL_SIZE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
+/// 每连接语句缓存条数。
+const CONNECTION_STATEMENT_CACHE_CAPACITY: usize = 256;
+/// `PRAGMA optimize=0x10002`：`0x00002` 只对缺统计或统计过期的表补跑 ANALYZE，
+/// `0x10000` 复用连接期间由查询规划器累积的「需要分析」标记，避免每次启动全库重扫。
+const OPTIMIZE_PRAGMA: &str = "PRAGMA optimize=0x10002";
+
 #[derive(Clone)]
 pub struct Database {
     pool: SqlitePool,
@@ -58,14 +70,43 @@ pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
     Ok(())
 }
 
-pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    let options = SqliteConnectOptions::new()
+/// 构造连接池的连接选项。
+///
+/// 红线：`WAL` + `foreign_keys = ON` + `synchronous = NORMAL` 必须保持原值，
+/// 任何性能调优都不得以放宽持久性或引用完整性为代价。
+fn sqlite_pool_options(db_path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
         .filename(db_path)
         .create_if_missing(true)
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(10));
+        .busy_timeout(Duration::from_secs(10))
+        .pragma("mmap_size", CONNECTION_MMAP_SIZE_BYTES.to_string())
+        .pragma("cache_size", CONNECTION_CACHE_SIZE_KIB.to_string())
+        .pragma(
+            "journal_size_limit",
+            CONNECTION_JOURNAL_SIZE_LIMIT_BYTES.to_string(),
+        )
+        .pragma("temp_store", "MEMORY")
+        .statement_cache_capacity(CONNECTION_STATEMENT_CACHE_CAPACITY)
+        // 连接关闭时顺手 `PRAGMA optimize`，把长时间运行累积的规划器标记落成统计。
+        .optimize_on_close(true, None)
+}
+
+/// 建池阶段累积一次优化器统计。
+///
+/// 必须在迁移与全部自愈路径跑完、schema 定型之后执行——统计只对最终形态有意义。
+async fn run_optimizer_pragma(pool: &SqlitePool) -> StoreResult<()> {
+    sqlx::query(OPTIMIZE_PRAGMA)
+        .execute(pool)
+        .await
+        .map_err(StoreError::external)?;
+    Ok(())
+}
+
+pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
+    let options = sqlite_pool_options(db_path);
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
         .connect_with(options)
@@ -88,6 +129,7 @@ pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     crate::backend::store::conversation_subagent_fold::fold_legacy_subagent_pseudo_turns(&pool)
         .await?;
     super::path_convergence::converge_portable_paths(&pool).await?;
+    run_optimizer_pragma(&pool).await?;
     Ok(pool)
 }
 
