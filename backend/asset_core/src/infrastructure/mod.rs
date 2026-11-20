@@ -23,6 +23,7 @@ pub mod project_path;
 pub mod runtime;
 pub mod scanner;
 pub mod search;
+pub mod sqlite_space;
 pub mod target_catalog;
 pub mod tasks;
 pub mod validation;

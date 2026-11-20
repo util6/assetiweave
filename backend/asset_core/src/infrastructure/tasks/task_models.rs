@@ -27,6 +27,9 @@ pub enum TaskKind {
     BatchMount,
     GitSourcePull,
     ModelPricingSync,
+    /// 主库空间紧实（`auto_vacuum = INCREMENTAL` + 渐进 `incremental_vacuum`）。
+    /// 只在显式维护入口触发，绝不进入启动或热读路径。
+    DatabaseSpaceReclaim,
     #[serde(other)]
     Other,
 }
@@ -65,6 +68,7 @@ impl TaskKind {
             Self::BatchMount => "mount/batch",
             Self::GitSourcePull => "source/git_pull",
             Self::ModelPricingSync => "conversation/pricing_sync",
+            Self::DatabaseSpaceReclaim => "system/database_space",
             Self::Other => "other",
         }
     }
@@ -82,7 +86,9 @@ impl TaskKind {
             | Self::SearchIndexRebuild
             | Self::AiExecution
             | Self::RemoteSkillAcquire
-            | Self::ExtensionLifecycle => TaskAdmission::Managed,
+            | Self::ExtensionLifecycle
+            // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
+            | Self::DatabaseSpaceReclaim => TaskAdmission::Managed,
 
             // 长耗时后台扫描 / 网络同步：已升级为任务中心全量托管 (Issue #194)，
             // 显式 `.with_admission(TaskAdmission::Shadow)` 仍可退回影子观测语义。

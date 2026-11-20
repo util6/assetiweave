@@ -47,7 +47,9 @@ impl TaskKind {
             Self::ConversationSync
             | Self::ConversationUsageScan
             | Self::ConversationDataMaintenance
-            | Self::SearchIndexRebuild => ResourcePool::SqliteWrite,
+            | Self::SearchIndexRebuild
+            // 整库 VACUUM 独占写锁，必须与其它写事务互斥。
+            | Self::DatabaseSpaceReclaim => ResourcePool::SqliteWrite,
 
             Self::ConversationContentSearch | Self::Scan | Self::Backup | Self::BatchMount => {
                 ResourcePool::DiskIo

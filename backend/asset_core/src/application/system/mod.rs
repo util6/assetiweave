@@ -1,5 +1,6 @@
 pub mod bootstrap;
 pub mod conversation_adapters;
+pub mod database_space;
 pub mod default_data;
 pub mod defaults;
 pub mod params;
