@@ -4,6 +4,7 @@ use crate::backend::infrastructure::search::conversation::ownership::{
 };
 use chrono::Utc;
 use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
