@@ -4,35 +4,24 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { MAX_LINES, scanLineLimits, SOFT_LINE_LIMIT } from "./line-limits.mjs";
 import { isExplicitlyTestOnlyRustFile, walkRustFiles } from "./rust-test-files.mjs";
 
-/**
- * 关注线：越过这条线不算违规，但应优先评估拆分，并在评审中说明理由。
- */
-export const SOFT_LINE_LIMIT = 500;
+const BACKEND_SCAN_ROOTS = [
+  "backend/asset_core/src",
+  "backend/agent_engine/src",
+  "desktop/src",
+  "backend/cli/src",
+];
 
-/**
- * 硬上限：越过这条线必须先拆分出子业务模块，门禁直接失败。
- */
-export const MAX_LINES = 1000;
-
-export function countLines(content) {
-  if (content.length === 0) return 0;
-  const normalized = content.endsWith("\r\n")
-    ? content.slice(0, -2)
-    : content.endsWith("\n")
-      ? content.slice(0, -1)
-      : content;
-  return normalized.length === 0 ? 0 : normalized.split(/\r?\n/).length;
-}
+const LEGACY_BACKEND_ROOT = "src-tauri/src/backend";
 
 export function checkBackendLineLimits(root = process.cwd()) {
-  const candidateDirs = [
-    path.resolve(root, "backend/asset_core/src"),
-    path.resolve(root, "backend/agent_engine/src"),
-  ].filter((d) => fs.existsSync(d));
+  const candidateDirs = BACKEND_SCAN_ROOTS.map((dir) =>
+    path.resolve(root, dir),
+  ).filter((dir) => fs.existsSync(dir));
 
-  const legacyDir = path.resolve(root, "src-tauri/src/backend");
+  const legacyDir = path.resolve(root, LEGACY_BACKEND_ROOT);
   if (candidateDirs.length === 0 && fs.existsSync(legacyDir)) {
     candidateDirs.push(legacyDir);
   }
@@ -41,25 +30,14 @@ export function checkBackendLineLimits(root = process.cwd()) {
     throw new Error(`backend directory not found under: ${root}`);
   }
 
-  const files = candidateDirs.flatMap((dir) => walkRustFiles(dir));
-  const overLimit = [];
-  const overSoftLimit = [];
-  let productionCount = 0;
+  const { scannedCount, overLimit, overSoftLimit } = scanLineLimits({
+    root,
+    scanRoots: candidateDirs,
+    collectFiles: walkRustFiles,
+    isExcluded: isExplicitlyTestOnlyRustFile,
+  });
 
-  for (const file of files) {
-    if (isExplicitlyTestOnlyRustFile(file)) continue;
-    const relPath = path.relative(root, file).replace(/\\/g, "/");
-    productionCount += 1;
-    const content = fs.readFileSync(file, "utf8");
-    const lineCount = countLines(content);
-    if (lineCount > MAX_LINES) {
-      overLimit.push({ file: relPath, lineCount });
-    } else if (lineCount > SOFT_LINE_LIMIT) {
-      overSoftLimit.push({ file: relPath, lineCount });
-    }
-  }
-
-  return { productionCount, overLimit, overSoftLimit };
+  return { productionCount: scannedCount, overLimit, overSoftLimit };
 }
 
 const isDirectExecution =

@@ -1,0 +1,17 @@
+{
+  "scope": "desktop/src",
+  "events": {
+    "agent-market://lifecycle-task-updated": 1,
+    "agent-market://refresh-task-updated": 1,
+    "ai-execution://task-updated": 1,
+    "skill-backup-task-updated": 1,
+    "skill-remote://acquire-task-updated": 4,
+    "git-source-pull-task-updated": 1,
+    "conversation-data-maintenance-task-updated": 2,
+    "conversation-script-install-task-updated": 1,
+    "conversation-search-index-task-updated": 1,
+    "conversation-sync-task-updated": 2,
+    "memory-task-updated": 3,
+    "batch-mount-task-updated": 1
+  }
+}
