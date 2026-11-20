@@ -17,6 +17,7 @@ use crate::backend::infrastructure::search::conversation::{
     cleanup_orphan_temporary_generations, conversation_search_index_base,
     conversation_search_index_root, index_root_owner_directory, materialize_index_generation,
     reclaim_orphan_index_roots, search_generation_index, search_generation_session_ids,
+    storage::{measure_index_disk_usage, IndexDiskUsage},
     write_index_owner_marker, ConversationCardQuery, ConversationSearchDocument,
     ConversationSessionQuery,
 };
@@ -129,6 +130,26 @@ async fn rebuild_conversation_search_index_inner(
         let cleanup = cleanup_generations_async(root.clone(), report.generation.clone()).await;
         report_generation_cleanup("rebuild", &cleanup);
         staged_path = None;
+        if let Some(usage) =
+            persist_index_disk_metrics(pool, db_path, tenant_id, Some(report.generation.clone()))
+                .await
+        {
+            tracing::info!(
+                active_size_bytes = usage.active_size_bytes,
+                total_disk_bytes = usage.total_disk_bytes,
+                orphan_generation_count = usage.orphan_generation_count,
+                document_count = report.document_count,
+                "conversation search index disk usage"
+            );
+            if usage.total_disk_bytes > usage.active_size_bytes.saturating_mul(2) {
+                tracing::warn!(
+                    active_size_bytes = usage.active_size_bytes,
+                    total_disk_bytes = usage.total_disk_bytes,
+                    orphan_generation_count = usage.orphan_generation_count,
+                    "conversation search index disk usage exceeds twice the active generation"
+                );
+            }
+        }
         Ok(report)
     }
     .await;
@@ -280,6 +301,7 @@ pub async fn advance_conversation_search_index(
             consumer_offset,
         )
         .await?;
+        persist_index_disk_metrics(pool, db_path, tenant_id, Some(generation)).await;
         Ok(())
     }
     .await;
@@ -567,7 +589,11 @@ impl AppService {
     /// 启动关键路径；失败只告警。
     fn spawn_index_storage_reclaim(&self, active_generation: Option<String>) {
         let db_path = self.db_path.clone();
+        let db_path_for_metrics = db_path.clone();
         let tenant_id = self.tenant_id().to_string();
+        let tenant_id_for_metrics = tenant_id.clone();
+        let pool = self.pool().clone();
+        let active_generation_for_metrics = active_generation.clone();
         tokio::spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 refresh_index_owner_marker(&db_path);
@@ -589,6 +615,15 @@ impl AppService {
                 Ok((roots, generations)) => {
                     report_index_root_reclaim(&roots);
                     report_generation_cleanup("startup", &generations);
+                    // 维护收口是刷新三口径指标的第三个入口：清理完孤儿代之后再度量，
+                    // 投影记录的就是清理后的稳态，而不是清理前的历史遗留。
+                    persist_index_disk_metrics(
+                        &pool,
+                        &db_path_for_metrics,
+                        &tenant_id_for_metrics,
+                        active_generation_for_metrics,
+                    )
+                    .await;
                 }
                 Err(error) => {
                     tracing::warn!(error = %error, "conversation search index storage reclaim aborted");
@@ -606,6 +641,61 @@ async fn cleanup_generations_async(
     tokio::task::spawn_blocking(move || cleanup_old_generations(&root, &active_generation))
         .await
         .unwrap_or_default()
+}
+
+/// 度量并持久化单个租户索引根目录的三口径磁盘指标（best-effort）。
+///
+/// # 为什么只能在这些地方调用
+///
+/// 度量需要遍历该租户的索引根目录，属于有界但非零成本的磁盘 I/O。本函数只服务于
+/// 索引重建、增量推进与显式维护收口；状态读取接口
+/// （[`AppService::get_conversation_search_index_status`]）必须只读持久化投影，
+/// 严禁接上实时扫描，否则每次查状态都会拖慢 UI。
+///
+/// 度量或落库失败只告警，绝不让已经发布的索引代际因诊断信息失败而回滚。
+async fn persist_index_disk_metrics(
+    pool: &SqlitePool,
+    db_path: &Path,
+    tenant_id: &str,
+    active_generation: Option<String>,
+) -> Option<IndexDiskUsage> {
+    let root = conversation_search_index_root(db_path, tenant_id);
+    let usage = match tokio::task::spawn_blocking(move || {
+        measure_index_disk_usage(&root, active_generation.as_deref(), None)
+    })
+    .await
+    {
+        Ok(Ok(usage)) => usage,
+        Ok(Err(error)) => {
+            tracing::warn!(
+                error = %error,
+                "cannot measure conversation search index disk usage"
+            );
+            return None;
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "conversation search index disk usage measurement aborted"
+            );
+            return None;
+        }
+    };
+    if let Err(error) = crate::backend::store::update_conversation_search_index_disk_metrics_sqlx(
+        pool,
+        tenant_id,
+        usage.active_size_bytes,
+        usage.total_disk_bytes,
+        usage.orphan_generation_count,
+    )
+    .await
+    {
+        tracing::warn!(
+            error = %error,
+            "cannot persist conversation search index disk usage"
+        );
+    }
+    Some(usage)
 }
 
 fn report_generation_cleanup(
@@ -672,6 +762,9 @@ fn status_from_state(
         active_generation: state.active_generation,
         document_count: state.document_count,
         size_bytes: state.size_bytes,
+        active_size_bytes: state.active_size_bytes,
+        total_disk_bytes: state.total_disk_bytes,
+        orphan_generation_count: state.orphan_generation_count,
         last_built_at: state.last_built_at,
         last_error: state.last_error.or_else(|| {
             (!compatible).then(|| {
