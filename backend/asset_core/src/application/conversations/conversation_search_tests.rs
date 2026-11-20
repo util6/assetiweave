@@ -243,3 +243,60 @@ async fn rebuild_recovers_lease_and_allows_immediate_retry_when_state_read_fails
     drop(database);
     let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
 }
+
+/// 把目录 mtime 拨到 `age` 之前，用于模拟中断重建遗留的临时代。
+fn age_directory(path: &std::path::Path, age: Duration) {
+    let modified = std::time::SystemTime::now()
+        .checked_sub(age.to_std().expect("duration fits"))
+        .expect("subtract age from now");
+    std::fs::File::open(path)
+        .expect("open directory handle")
+        .set_modified(modified)
+        .expect("set directory mtime");
+}
+
+#[tokio::test]
+async fn rebuild_reclaims_stale_temporary_generations_and_records_ownership() {
+    let db_path = temporary_database_path();
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open search state database");
+
+    let tenant_root = conversation_search_index_root(&db_path, TENANT_ID);
+    let stale = tenant_root.join("generation-abandoned.tmp");
+    let fresh = tenant_root.join("generation-inflight.tmp");
+    std::fs::create_dir_all(&stale).expect("create stale temp generation");
+    std::fs::write(stale.join("meta.json"), b"{}").expect("write stale payload");
+    std::fs::create_dir_all(&fresh).expect("create in-flight temp generation");
+    age_directory(&stale, Duration::hours(30));
+
+    let report = rebuild_conversation_search_index(database.pool(), &db_path, TENANT_ID)
+        .await
+        .expect("rebuild index");
+
+    assert!(
+        !stale.exists(),
+        "temporary generation past the grace TTL must be reclaimed"
+    );
+    assert!(
+        fresh.exists(),
+        "temporary generation inside the grace TTL must survive"
+    );
+    assert!(
+        tenant_root.join(&report.generation).is_dir(),
+        "the published generation must exist"
+    );
+
+    let owner_dir = index_root_owner_directory(&db_path);
+    let marker =
+        crate::backend::infrastructure::search::conversation::read_index_owner_marker(&owner_dir)
+            .expect("owner marker must be recorded");
+    assert_eq!(
+        marker.database_path,
+        crate::backend::infrastructure::search::conversation::normalized_database_path(&db_path)
+    );
+    assert!(!marker.is_orphaned());
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}
