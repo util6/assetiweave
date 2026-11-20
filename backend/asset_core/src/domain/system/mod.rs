@@ -1,9 +1,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod database_space;
 pub mod error;
 pub mod navigation;
 
+pub use database_space::*;
 pub use error::*;
 pub use navigation::*;
 

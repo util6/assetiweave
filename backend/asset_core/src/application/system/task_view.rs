@@ -213,6 +213,9 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::ModelPricingSync => {
                     "模型价格同步与重算".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::DatabaseSpaceReclaim => {
+                    "数据库空间整理".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::Other => "后台任务".to_string(),
             });
 
