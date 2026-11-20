@@ -384,6 +384,14 @@ if [ -d "$BACKEND_ROOT" ]; then
   fi
 fi
 
+# Frontend line limit check: same 500/1000 thresholds over .ts/.tsx business
+# sources, with a ratchet baseline for existing oversize modules.
+if [ -d "$ROOT/frontend/src" ]; then
+  if ! node "$SCRIPT_DIR/check-frontend-line-limits.mjs" "$ROOT"; then
+    fail=1
+  fi
+fi
+
 # Every boundary run prints the per-module retirement table. The accepted
 # dirty-worktree snapshot, rather than HEAD, is the monotonic baseline so
 # unrelated user work already present when the migration began is preserved.
