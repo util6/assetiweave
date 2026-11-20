@@ -118,7 +118,26 @@ impl<'a> ConversationOperations<'a> {
             .audit_conversation_data(params)
             .await
             .context("failed to audit conversation data")?;
-        Ok(serde_json::to_value(result)?)
+        let mut payload = serde_json::to_value(result)?;
+        // 索引磁盘实占与孤儿代是"派生索引"健康的一半：审计输出必须同时给出
+        // 活跃代体积与索引根目录实占，否则空间泄漏在 CLI 侧完全不可见。
+        if let Ok(status) = self.app_service.get_conversation_search_index_status().await {
+            if let Some(object) = payload.as_object_mut() {
+                object.insert(
+                    "search_index_storage".to_string(),
+                    serde_json::json!({
+                        "health": status.health,
+                        "active_generation": status.active_generation,
+                        "document_count": status.document_count,
+                        "size_bytes": status.size_bytes,
+                        "active_size_bytes": status.active_size_bytes,
+                        "total_disk_bytes": status.total_disk_bytes,
+                        "orphan_generation_count": status.orphan_generation_count,
+                    }),
+                );
+            }
+        }
+        Ok(payload)
     }
 
     pub async fn repair_data(

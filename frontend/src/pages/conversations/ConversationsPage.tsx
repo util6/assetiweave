@@ -204,6 +204,7 @@ import {
   type ConversationSearchAppChipMeta,
 } from "../../components/conversations/ConversationSearchDialog";
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
+import { buildSearchIndexStorageMetrics } from "../../app/backgroundTasks/searchIndexStorage";
 
 type ConversationPageNotification = Omit<NotificationMessage, "id">;
 
@@ -1297,6 +1298,7 @@ export function ConversationsPage({
                   ? t("conversation.searchIndex.building")
                   : (searchIndexStatus?.health ?? t("common.loading")),
               },
+              ...buildSearchIndexStorageMetrics(searchIndexStatus, t),
             ]}
           />
         ) : (

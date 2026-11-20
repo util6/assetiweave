@@ -384,6 +384,24 @@ aiwc c data repair --dry-run
 aiwc c data repair --yes
 ```
 
+审计输出除了实体一致性问题，还会带一个 `search_index_storage` 区块，用双口径暴露索引的磁盘实占：
+
+```json
+{
+  "search_index_storage": {
+    "health": "ready",
+    "active_generation": "generation-4f2c...",
+    "document_count": 182340,
+    "size_bytes": 41287680,
+    "active_size_bytes": 41287680,
+    "total_disk_bytes": 22903869440,
+    "orphan_generation_count": 81
+  }
+}
+```
+
+`active_size_bytes` 是当前活跃代目录的体积，`total_disk_bytes` 是整个索引根目录（含所有代际与中断遗留的临时目录）的磁盘实占。两者相差悬殊或 `orphan_generation_count` 明显大于 1 时，说明存在可回收的孤儿代——重建一次索引即可收敛。
+
 #### 4.4.5 开发环境适配器一键提升与重算指纹 (`adapter upgrade`)
 当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 即可自动完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库：
 
