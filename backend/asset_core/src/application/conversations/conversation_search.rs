@@ -13,9 +13,12 @@ use crate::backend::domain::conversations::{
 };
 use crate::backend::domain::ConversationSearchMatches;
 use crate::backend::infrastructure::search::conversation::{
-    apply_session_documents_to_generation, cleanup_old_generations, conversation_search_index_root,
-    materialize_index_generation, search_generation_index, search_generation_session_ids,
-    ConversationCardQuery, ConversationSearchDocument, ConversationSessionQuery,
+    apply_session_documents_to_generation, cleanup_old_generations,
+    cleanup_orphan_temporary_generations, conversation_search_index_base,
+    conversation_search_index_root, index_root_owner_directory, materialize_index_generation,
+    reclaim_orphan_index_roots, search_generation_index, search_generation_session_ids,
+    write_index_owner_marker, ConversationCardQuery, ConversationSearchDocument,
+    ConversationSessionQuery,
 };
 
 pub async fn rebuild_conversation_search_index(
@@ -82,6 +85,7 @@ async fn rebuild_conversation_search_index_inner(
         ));
     }
     let root = conversation_search_index_root(db_path, tenant_id);
+    refresh_index_owner_marker(db_path);
     let mut staged_path = None;
 
     let result: AppResult<ConversationSearchIndexRebuildReport> = async {
@@ -122,7 +126,8 @@ async fn rebuild_conversation_search_index_inner(
             size_bytes: materialized.size_bytes,
             duration_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
         };
-        cleanup_old_generations(&root, &report.generation);
+        let cleanup = cleanup_generations_async(root.clone(), report.generation.clone()).await;
+        report_generation_cleanup("rebuild", &cleanup);
         staged_path = None;
         Ok(report)
     }
@@ -131,6 +136,16 @@ async fn rebuild_conversation_search_index_inner(
     if let Err(error) = &result {
         if let Some(path) = staged_path {
             let _ = fs::remove_dir_all(path);
+        }
+        // 取消/中断可能让 `spawn_blocking` 里的临时目录来不及清理；这里只做
+        // 受 TTL 保护的 `.tmp` 回收，绝不触碰任何已发布代际。
+        let cleanup_root = root.clone();
+        if let Ok(cleanup) = tokio::task::spawn_blocking(move || {
+            cleanup_orphan_temporary_generations(&cleanup_root, None, std::time::SystemTime::now())
+        })
+        .await
+        {
+            report_generation_cleanup("rebuild-failure", &cleanup);
         }
         let error_str = error.to_string();
         let _ = crate::backend::store::fail_conversation_search_index_rebuild_sqlx(
@@ -531,6 +546,7 @@ impl AppService {
             self.tenant_id(),
         )
         .await?;
+        self.spawn_index_storage_reclaim(state.active_generation.clone());
         let usable = state.is_compatible()
             && state.health.as_str() == "ready"
             && state.indexed_revision == Some(state.source_revision)
@@ -540,6 +556,100 @@ impl AppService {
         }
         self.start_conversation_search_index_rebuild_task()?;
         Ok(true)
+    }
+
+    /// 启动期收口：刷新归属标记，并在后台回收孤儿代际与漂移索引根目录。
+    ///
+    /// 为什么不 `await`：升级后首次启动可能要删除数十 GiB 的历史遗留孤儿代，
+    /// 同步等待会把应用启动拖到秒级以上。回收是有界（单次最多
+    /// [`MAX_INDEX_ROOT_SIBLINGS_PER_SWEEP`](crate::backend::infrastructure::search::conversation::gc::MAX_INDEX_ROOT_SIBLINGS_PER_SWEEP)
+    /// 个兄弟目录）、幂等且不持有任何共享状态的纯文件系统动作，因此显式脱离
+    /// 启动关键路径；失败只告警。
+    fn spawn_index_storage_reclaim(&self, active_generation: Option<String>) {
+        let db_path = self.db_path.clone();
+        let tenant_id = self.tenant_id().to_string();
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                refresh_index_owner_marker(&db_path);
+                let base = conversation_search_index_base(&db_path);
+                let roots = reclaim_orphan_index_roots(&base, &db_path);
+                let tenant_root = conversation_search_index_root(&db_path, &tenant_id);
+                let generations = match active_generation.as_deref() {
+                    Some(active) => cleanup_old_generations(&tenant_root, active),
+                    None => cleanup_orphan_temporary_generations(
+                        &tenant_root,
+                        None,
+                        std::time::SystemTime::now(),
+                    ),
+                };
+                (roots, generations)
+            })
+            .await;
+            match result {
+                Ok((roots, generations)) => {
+                    report_index_root_reclaim(&roots);
+                    report_generation_cleanup("startup", &generations);
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "conversation search index storage reclaim aborted");
+                }
+            }
+        });
+    }
+}
+
+/// 在有界后台线程里收敛代际，避免在异步上下文里做可能长达数秒的目录遍历。
+async fn cleanup_generations_async(
+    root: std::path::PathBuf,
+    active_generation: String,
+) -> crate::backend::infrastructure::search::conversation::GenerationCleanupReport {
+    tokio::task::spawn_blocking(move || cleanup_old_generations(&root, &active_generation))
+        .await
+        .unwrap_or_default()
+}
+
+fn report_generation_cleanup(
+    stage: &str,
+    report: &crate::backend::infrastructure::search::conversation::GenerationCleanupReport,
+) {
+    if !report.removed_anything() {
+        return;
+    }
+    tracing::info!(
+        stage,
+        removed_generations = report.removed_generations,
+        removed_bytes = report.removed_bytes,
+        protected_temporaries = report.protected_temporary_generations,
+        retained_previous = report.retained_previous.as_deref().unwrap_or(""),
+        "conversation search index generations reclaimed"
+    );
+}
+
+fn report_index_root_reclaim(
+    report: &crate::backend::infrastructure::search::conversation::IndexRootReclaimReport,
+) {
+    if !report.removed_anything() {
+        return;
+    }
+    tracing::info!(
+        removed_roots = report.removed_roots.len(),
+        removed_bytes = report.removed_bytes,
+        retained_roots = report.retained_roots,
+        "drifted conversation search index roots reclaimed"
+    );
+}
+
+/// 刷新哈希索引根目录的归属标记。
+///
+/// 标记只服务于后续漂移巡检，写入失败绝不能让索引重建失败。
+fn refresh_index_owner_marker(db_path: &Path) {
+    let owner_dir = index_root_owner_directory(db_path);
+    if let Err(error) = write_index_owner_marker(&owner_dir, db_path, Utc::now()) {
+        tracing::warn!(
+            error = %error,
+            owner_dir = %owner_dir.display(),
+            "cannot write conversation search index owner marker"
+        );
     }
 }
 

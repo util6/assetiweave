@@ -3,7 +3,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chrono::Utc;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -21,14 +20,28 @@ pub struct MaterializedGeneration {
     pub size_bytes: i64,
 }
 
-pub fn conversation_search_index_root(db_path: &Path, tenant_id: &str) -> PathBuf {
-    let database_root = db_path.parent().unwrap_or_else(|| Path::new("."));
-    let database_hash = format!("{:x}", Sha256::digest(db_path.to_string_lossy().as_bytes()));
-    let tenant_hash = format!("{:x}", Sha256::digest(tenant_id.as_bytes()));
-    database_root
+/// 会话搜索索引所在的基础目录（所有数据库哈希根目录的共同父级）。
+pub fn conversation_search_index_base(db_path: &Path) -> PathBuf {
+    db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
         .join("conversation-search-index")
-        .join(&database_hash[..16])
-        .join(&tenant_hash[..16])
+}
+
+/// 数据库路径对应的 16 位哈希前缀，同时用于目录命名与漂移巡检的自我识别。
+pub fn conversation_search_index_hash(db_path: &Path) -> String {
+    let digest = format!("{:x}", Sha256::digest(db_path.to_string_lossy().as_bytes()));
+    digest[..16].to_string()
+}
+
+/// 该数据库拥有的哈希根目录（归属标记落在这里，同级是其它数据库的索引目录）。
+pub fn index_root_owner_directory(db_path: &Path) -> PathBuf {
+    conversation_search_index_base(db_path).join(conversation_search_index_hash(db_path))
+}
+
+pub fn conversation_search_index_root(db_path: &Path, tenant_id: &str) -> PathBuf {
+    let tenant_hash = format!("{:x}", Sha256::digest(tenant_id.as_bytes()));
+    index_root_owner_directory(db_path).join(&tenant_hash[..16])
 }
 
 pub fn set_private_directory_permissions(path: &Path) -> InfraResult<()> {
@@ -70,39 +83,6 @@ pub fn directory_size(
     }
     i64::try_from(size)
         .map_err(|_| InfraError::External("conversation search index size overflow".to_string()))
-}
-
-pub fn cleanup_old_generations(root: &Path, active_generation: &str) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    let mut generations = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with("generation-") && !name.ends_with(".tmp")
-        })
-        .collect::<Vec<_>>();
-    generations.sort_by_key(|entry| {
-        std::cmp::Reverse(
-            entry
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .ok(),
-        )
-    });
-    let previous = generations
-        .iter()
-        .find(|entry| entry.file_name() != active_generation)
-        .map(|entry| entry.path());
-    for entry in generations {
-        if entry.file_name() == active_generation || previous.as_ref() == Some(&entry.path()) {
-            continue;
-        }
-        let _ = fs::remove_dir_all(entry.path());
-    }
 }
 
 pub async fn materialize_index_generation(
