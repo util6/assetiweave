@@ -386,7 +386,14 @@ export interface ConversationSearchIndexStatus {
   indexed_revision: number | null;
   active_generation: string | null;
   document_count: number;
+  /** 活跃代体积；历史字段，等同于 `active_size_bytes`。 */
   size_bytes: number;
+  /** 活跃代目录的磁盘体积。 */
+  active_size_bytes: number;
+  /** 索引根目录（含所有代际与临时目录）的全量磁盘实占。 */
+  total_disk_bytes: number;
+  /** 既非活跃代、也非保留上一代的孤儿代际数量。 */
+  orphan_generation_count: number;
   last_built_at: string | null;
   last_error: string | null;
   lease_owner: string | null;
@@ -1435,6 +1442,9 @@ function previewConversationSearchIndexStatus(
     active_generation: null,
     document_count: 0,
     size_bytes: 0,
+    active_size_bytes: 0,
+    total_disk_bytes: 0,
+    orphan_generation_count: 0,
     last_built_at: null,
     last_error: null,
     lease_owner: null,

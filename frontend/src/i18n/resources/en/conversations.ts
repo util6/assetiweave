@@ -176,6 +176,9 @@ export const conversationsEn = {
   "conversation.searchIndex.metric": "Local index",
   "conversation.searchIndex.rebuild": "Rebuild index",
   "conversation.searchIndex.building": "Building index...",
+  "conversation.searchIndex.disk": "Index on disk",
+  "conversation.searchIndex.diskBloat": "Index bloat (active {{active}})",
+  "conversation.searchIndex.orphans": "Reclaimable",
   "conversation.partIndex.degraded":
     "The body index is rebuilding, so search currently matches titles only.",
   "conversation.partIndex.rebuild": "Rebuild index now",
