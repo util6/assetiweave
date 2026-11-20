@@ -36,6 +36,14 @@ use uuid::Uuid;
 
 const DATA_BACKUP_SETTINGS_KEY: &str = "dataBackup";
 const CUSTOM_DIRECTORY_KEY: &str = "customDirectory";
+
+mod retention;
+
+pub use retention::{
+    apply_backup_retention, BackupRetentionPolicy, BackupRetentionReport,
+    DEFAULT_MAX_MANAGED_BYTES, DEFAULT_MAX_MANAGED_FILES, MANAGED_BACKUP_PREFIX,
+    MANAGED_BACKUP_SUFFIX,
+};
 /// `VACUUM INTO` 独立连接的 `busy_timeout`。
 const VACUUM_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// `SQLITE_BUSY` / `database is locked` 的退避重试间隔，共 3 次重试。
@@ -70,6 +78,8 @@ pub struct DatabaseBackupTarget {
     pub compacted: bool,
     /// 兜底时记录原始 `VACUUM INTO` 错误（含错误类别）。
     pub degraded_reason: Option<String>,
+    /// 该目录本次的托管备份留存结果（外部副本只统计、不删除）。
+    pub retention: BackupRetentionReport,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -242,12 +252,43 @@ fn backup_database_to_directory(
         fs::remove_file(&target_path).ok();
         return Err(error);
     }
+    let retention = enforce_backup_retention(directory);
     Ok(DatabaseBackupTarget {
         directory: directory.to_string_lossy().to_string(),
         backup_path: target_path.to_string_lossy().to_string(),
         compacted: outcome.compacted,
         degraded_reason: outcome.degraded_reason,
+        retention,
     })
+}
+
+/// 备份落盘后在该目录执行一次留存清理。
+///
+/// 留存是备份完成后的收尾动作：任何失败都只告警，绝不让已经成功落盘的备份
+/// 变成失败；失败时返回空报告，界面据此认为"本次未做淘汰"。
+fn enforce_backup_retention(directory: &Path) -> BackupRetentionReport {
+    match apply_backup_retention(directory, &BackupRetentionPolicy::default()) {
+        Ok(report) => {
+            if report.removed_anything() {
+                tracing::info!(
+                    directory = %directory.display(),
+                    removed_files = report.removed_files.len(),
+                    removed_bytes = report.removed_bytes,
+                    kept_files = report.kept_files,
+                    "managed database backups trimmed by retention policy"
+                );
+            }
+            report
+        }
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                directory = %directory.display(),
+                "database backup retention failed; existing managed backups were left untouched"
+            );
+            BackupRetentionReport::default()
+        }
+    }
 }
 
 fn verify_sqlite_snapshot(path: &Path) -> InfraResult<()> {

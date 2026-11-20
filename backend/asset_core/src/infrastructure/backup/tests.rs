@@ -307,3 +307,51 @@ fn capture_warn_logs<T>(action: impl FnOnce() -> T) -> (T, String) {
 fn unique_temp_path(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()))
 }
+
+#[test]
+fn backup_pipeline_trims_managed_backups_and_reports_retention() {
+    let root = unique_temp_path("assetiweave-backup-retention");
+    let db_path = root.join("app.db");
+    let target_dir = root.join("target");
+    fs::create_dir_all(&target_dir).expect("create target dir");
+    let conn = Connection::open(&db_path).expect("open source db");
+    conn.execute_batch(
+        r#"
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+            INSERT INTO notes (body) VALUES ('asset data');
+            "#,
+    )
+    .expect("seed source db");
+    drop(conn);
+
+    // 目录里预置 12 份旧的托管备份 + 1 份用户手工副本。
+    for index in 0..12 {
+        let path = target_dir.join(format!(
+            "assetiweave-app-20250101-00{index:04}-{index:08x}.db"
+        ));
+        fs::write(&path, vec![0_u8; 16]).expect("write legacy managed backup");
+    }
+    let manual = target_dir.join("app.db.bak_20240101");
+    fs::write(&manual, vec![0_u8; 8]).expect("write manual backup");
+
+    let report =
+        backup_database_to_directories(&db_path, &[target_dir.clone()]).expect("backup database");
+
+    assert_eq!(report.targets.len(), 1);
+    let target = &report.targets[0];
+    // 新建的这份是最新的，必然保留；超出上限的旧托管备份按时间淘汰。
+    assert!(PathBuf::from(&target.backup_path).is_file());
+    assert_eq!(
+        target.retention.kept_files, DEFAULT_MAX_MANAGED_FILES,
+        "retention must trim the directory down to the configured cap"
+    );
+    assert_eq!(target.retention.removed_files.len(), 3);
+    assert_eq!(target.retention.removed_bytes, 48);
+    assert!(
+        manual.is_file(),
+        "user-created external backups are never deleted"
+    );
+    assert_eq!(target.retention.unmanaged_files, 1);
+    assert_eq!(target.retention.unmanaged_bytes, 8);
+}
