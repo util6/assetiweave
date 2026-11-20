@@ -595,6 +595,7 @@ if BOUNDARY_ALLOW_MISSING_ALLOWLIST=1 BOUNDARY_ROOT="$ROOT" sh scripts/check-mod
   exit 1
 fi
 
+node scripts/line-limits.test.mjs
 node scripts/check-backend-line-limits.test.mjs
 
 printf '%s\n' 'module boundary self-tests passed'
