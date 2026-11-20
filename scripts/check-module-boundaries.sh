@@ -384,6 +384,15 @@ if [ -d "$BACKEND_ROOT" ]; then
   fi
 fi
 
+# ADR-0017 私有任务事件棘轮：桌面宿主里的私有 *-task-updated 通道只准收缩。
+# 扫描 Rust 源码字符串字面量，因此 const 定义的通道与内联 emit 同等受管；
+# 事件名按精确白名单匹配，统一出口 task-updated 豁免。
+if [ -d "$DESKTOP_ROOT" ]; then
+  if ! node "$SCRIPT_DIR/check-private-task-events.mjs" "$ROOT"; then
+    fail=1
+  fi
+fi
+
 # Every boundary run prints the per-module retirement table. The accepted
 # dirty-worktree snapshot, rather than HEAD, is the monotonic baseline so
 # unrelated user work already present when the migration began is preserved.
