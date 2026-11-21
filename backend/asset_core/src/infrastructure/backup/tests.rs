@@ -123,10 +123,48 @@ fn backup_compacts_fragmented_database_without_degradation() {
         .expect("verify backup integrity");
     assert_eq!(integrity, "ok");
 
-    let reclaim = report.space_reclaim.expect("space reclaim summary");
     assert!(
-        reclaim.bytes_after <= reclaim.bytes_before,
-        "post-backup reclaim must never grow the database"
+        report.space_reclaim.is_none(),
+        "the backup path must never bootstrap auto_vacuum: the full VACUUM belongs to the explicit maintenance entry"
+    );
+}
+
+#[tokio::test]
+async fn backup_reclaims_incrementally_when_the_database_is_already_incremental() {
+    use crate::backend::infrastructure::sqlite_space::{
+        read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
+    };
+
+    let root = unique_temp_path("assetiweave-backup-incremental");
+    let db_path = root.join("app.db");
+    fs::create_dir_all(&root).expect("create root");
+    seed_fragmented_database(&db_path);
+    // 显式维护入口完成一次引导，之后备份路径才允许做渐进回收。
+    reclaim_database_space(&db_path, &DatabaseSpaceReclaimOptions::default())
+        .await
+        .expect("bootstrap incremental auto_vacuum");
+    assert_eq!(
+        read_database_space_health(&db_path)
+            .expect("read health")
+            .auto_vacuum_mode,
+        crate::backend::infrastructure::sqlite_space::AUTO_VACUUM_INCREMENTAL
+    );
+
+    let conn = Connection::open(&db_path).expect("open source db");
+    conn.execute_batch("DELETE FROM payloads;")
+        .expect("fragment table again");
+    drop(conn);
+
+    let report =
+        backup_database_to_directories(&db_path, &[root.join("target")]).expect("backup database");
+
+    let reclaim = report
+        .space_reclaim
+        .expect("an INCREMENTAL database must get a post-backup reclaim summary");
+    assert!(reclaim.bytes_after <= reclaim.bytes_before);
+    assert!(
+        !reclaim.degraded,
+        "bounded incremental reclaim should not degrade: {reclaim:?}"
     );
 }
 

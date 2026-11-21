@@ -31,6 +31,17 @@ impl AppService {
             .map_err(AppError::from)
     }
 
+    /// 显式同步执行一次空间紧实（CLI 一次性维护进程使用）。
+    ///
+    /// 一次性 CLI 进程没有可等待的任务运行时，因此这里直接在当前调用栈执行；
+    /// 它同样只允许被显式维护命令触发，绝不进入启动或热读路径。
+    pub async fn reclaim_database_space_now(&self) -> AppResult<DatabaseSpaceReclaimReport> {
+        let db_path = self.db_path.clone();
+        reclaim_database_space(&db_path, &DatabaseSpaceReclaimOptions::default())
+            .await
+            .map_err(AppError::from)
+    }
+
     /// 显式触发一次受控的数据库空间整理（后台流水线，ADR-0017）。
     ///
     /// 整理策略：空闲页为零时直接 `skipped`；`auto_vacuum` 尚未是 `INCREMENTAL`

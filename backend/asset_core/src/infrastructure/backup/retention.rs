@@ -93,18 +93,18 @@ pub fn apply_backup_retention(
     let mut managed = Vec::new();
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().to_string();
-        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
-        if !is_file {
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
         }
-        if name.ends_with(BACKUP_TEMPORARY_SUFFIX) {
-            continue;
-        }
-        if !(name.starts_with(MANAGED_BACKUP_PREFIX) && name.ends_with(MANAGED_BACKUP_SUFFIX)) {
+        let metadata = entry.metadata().ok();
+        let bytes = metadata.as_ref().map(|meta| meta.len()).unwrap_or(0) as i64;
+        let is_managed = name.starts_with(MANAGED_BACKUP_PREFIX)
+            && name.ends_with(MANAGED_BACKUP_SUFFIX)
+            && !name.ends_with(BACKUP_TEMPORARY_SUFFIX);
+        if !is_managed {
+            // 外部手工副本、导出文件与写入中的临时文件都只统计、不删除。
             report.unmanaged_files += 1;
-            report.unmanaged_bytes = report
-                .unmanaged_bytes
-                .saturating_add(entry.metadata().map(|meta| meta.len()).unwrap_or(0) as i64);
+            report.unmanaged_bytes = report.unmanaged_bytes.saturating_add(bytes);
             if report.unmanaged_examples.len() < MAX_UNMANAGED_EXAMPLES {
                 report
                     .unmanaged_examples
@@ -112,10 +112,8 @@ pub fn apply_backup_retention(
             }
             continue;
         }
-        let bytes = entry.metadata().map(|meta| meta.len()).unwrap_or(0) as i64;
-        let modified = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
+        let modified = metadata
+            .and_then(|meta| meta.modified().ok())
             .unwrap_or(SystemTime::UNIX_EPOCH);
         managed.push(ManagedBackup {
             name,

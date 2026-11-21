@@ -51,9 +51,11 @@ impl TaskKind {
             // 整库 VACUUM 独占写锁，必须与其它写事务互斥。
             | Self::DatabaseSpaceReclaim => ResourcePool::SqliteWrite,
 
-            Self::ConversationContentSearch | Self::Scan | Self::Backup | Self::BatchMount => {
-                ResourcePool::DiskIo
-            }
+            Self::ConversationContentSearch
+            | Self::Scan
+            | Self::Backup
+            | Self::BatchMount
+            | Self::SearchIndexReclaim => ResourcePool::DiskIo,
 
             Self::RemoteSkillAcquire
             | Self::GitSourcePull

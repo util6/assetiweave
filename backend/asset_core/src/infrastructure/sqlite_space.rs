@@ -295,7 +295,10 @@ fn retry_on_busy(
     )))
 }
 
-fn is_busy(error: &rusqlite::Error) -> bool {
+/// 判断错误是否属于并发类（`SQLITE_BUSY` / `database is locked`）。
+///
+/// 备份快照与空间紧实共用同一条判定：两边对「可重试」的定义必须一致。
+pub fn is_busy(error: &rusqlite::Error) -> bool {
     match error {
         rusqlite::Error::SqliteFailure(code, _) => matches!(
             code.code,

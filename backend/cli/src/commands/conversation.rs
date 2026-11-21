@@ -271,7 +271,7 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     .conversation()
                     .audit_data(a.source, a.record_kind)
                     .await?;
-                render::render_json_value(&res);
+                render::render_conversation_data_audit(&res, format);
             }
             ConversationDataCommands::Repair(r) => {
                 let res = service
@@ -284,6 +284,13 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 let res = service
                     .conversation()
                     .rollback_data(rb.backup_path, rb.dry_run, rb.yes)
+                    .await?;
+                render::render_json_value(&res);
+            }
+            ConversationDataCommands::Compact(c) => {
+                let res = service
+                    .conversation()
+                    .compact_database_space(c.health_only, c.yes)
                     .await?;
                 render::render_json_value(&res);
             }

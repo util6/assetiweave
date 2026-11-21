@@ -90,9 +90,9 @@ fn retention_never_deletes_files_it_did_not_create() {
     assert!(manual.exists(), "manual backups are never deleted");
     assert!(notes.exists());
     assert!(in_flight.exists(), "in-flight temp files are never deleted");
-    assert_eq!(report.unmanaged_files, 2);
-    assert_eq!(report.unmanaged_bytes, 28);
-    assert_eq!(report.unmanaged_examples.len(), 2);
+    assert_eq!(report.unmanaged_files, 3);
+    assert_eq!(report.unmanaged_bytes, 44);
+    assert_eq!(report.unmanaged_examples.len(), 3);
     assert_eq!(report.removed_files.len(), 0);
 }
 

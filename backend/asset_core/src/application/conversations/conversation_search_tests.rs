@@ -376,7 +376,8 @@ async fn rebuild_reclaims_stale_temporary_generations_and_records_ownership() {
         "the published generation must exist"
     );
 
-    let owner_dir = index_root_owner_directory(&db_path);
+    let owner_dir =
+        crate::backend::infrastructure::search::conversation::index_root_owner_directory(&db_path);
     let marker =
         crate::backend::infrastructure::search::conversation::read_index_owner_marker(&owner_dir)
             .expect("owner marker must be recorded");

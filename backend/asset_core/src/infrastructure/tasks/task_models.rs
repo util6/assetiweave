@@ -30,6 +30,8 @@ pub enum TaskKind {
     /// 主库空间紧实（`auto_vacuum = INCREMENTAL` + 渐进 `incremental_vacuum`）。
     /// 只在显式维护入口触发，绝不进入启动或热读路径。
     DatabaseSpaceReclaim,
+    /// 会话搜索索引的孤儿代际与漂移目录回收（启动期影子任务）。
+    SearchIndexReclaim,
     #[serde(other)]
     Other,
 }
@@ -69,6 +71,7 @@ impl TaskKind {
             Self::GitSourcePull => "source/git_pull",
             Self::ModelPricingSync => "conversation/pricing_sync",
             Self::DatabaseSpaceReclaim => "system/database_space",
+            Self::SearchIndexReclaim => "search/index_reclaim",
             Self::Other => "other",
         }
     }
@@ -95,9 +98,11 @@ impl TaskKind {
             Self::ConversationUsageScan | Self::ModelPricingSync => TaskAdmission::Managed,
 
             // 观察期或后台维护操作
-            Self::ConversationDataMaintenance | Self::AgentMarketRefresh | Self::Memory => {
-                TaskAdmission::Shadow
-            }
+            Self::ConversationDataMaintenance
+            | Self::AgentMarketRefresh
+            | Self::Memory
+            // 索引空间回收是启动期的静默收尾，不该在任务中心制造噪音。
+            | Self::SearchIndexReclaim => TaskAdmission::Shadow,
 
             // 纯内联计算或其它操作
             Self::ScriptInstall | Self::Other => TaskAdmission::Direct,

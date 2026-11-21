@@ -68,9 +68,15 @@ describe("isSearchIndexBloated", () => {
     expect(SEARCH_INDEX_BLOAT_RATIO).toBe(2);
   });
 
-  it("never flags an index without an active generation to compare against", () => {
+  it("flags an index with no active generation but occupied disk", () => {
     expect(
       isSearchIndexBloated(status({ active_size_bytes: 0, total_disk_bytes: 4096 })),
+    ).toBe(true);
+  });
+
+  it("does not flag a completely empty index", () => {
+    expect(
+      isSearchIndexBloated(status({ active_size_bytes: 0, total_disk_bytes: 0 })),
     ).toBe(false);
   });
 });
@@ -99,7 +105,7 @@ describe("buildSearchIndexStorageMetrics", () => {
     ]);
   });
 
-  it("names the active generation size in the label when the root is bloated", () => {
+  it("names the active generation size in the label and lists it as a secondary metric", () => {
     const metrics = buildSearchIndexStorageMetrics(
       status({
         active_size_bytes: 1024 * 1024,
@@ -113,6 +119,10 @@ describe("buildSearchIndexStorageMetrics", () => {
     expect(metrics[0].label).toContain('"active":"1 MB"');
     expect(metrics[0].value).toBe("64 MB");
     expect(metrics[1]).toEqual({
+      label: "conversation.searchIndex.active",
+      value: "1 MB",
+    });
+    expect(metrics[2]).toEqual({
       label: "conversation.searchIndex.orphans",
       value: 3,
     });

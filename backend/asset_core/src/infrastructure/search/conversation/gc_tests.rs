@@ -2,6 +2,7 @@ use super::*;
 use crate::backend::infrastructure::search::conversation::ownership::{
     write_index_owner_marker, INDEX_OWNER_SCHEMA_VERSION,
 };
+use crate::backend::infrastructure::search::conversation::storage::conversation_search_index_hash;
 use chrono::Utc;
 use std::fs;
 use std::path::PathBuf;
@@ -235,6 +236,31 @@ fn reclaim_never_removes_the_current_database_root_even_without_a_marker() {
     let report = reclaim_orphan_index_roots(&fixture.index_root(), &fixture.database_path());
 
     assert!(current.exists());
+    assert!(report.removed_roots.is_empty());
+}
+
+#[test]
+fn reclaim_keeps_unmarked_roots_that_match_a_live_sibling_database() {
+    // 存量索引目录没有 owner.json；只要同级库文件还在，就算闲置超期也必须保留。
+    let fixture = Fixture::new("live-sibling");
+    let other_db = fixture.root.join("other.db");
+    fs::write(&other_db, b"sqlite").expect("create other database");
+    let hash = conversation_search_index_hash(&other_db);
+    let live_root = fixture.index_root().join(&hash);
+    fs::create_dir_all(live_root.join("tenant")).expect("create live root");
+    fs::write(live_root.join("tenant").join("payload.bin"), vec![0_u8; 16])
+        .expect("write live root payload");
+    set_directory_age(
+        &live_root,
+        ORPHAN_INDEX_ROOT_QUIET_TTL + Duration::from_secs(24 * 60 * 60),
+    );
+
+    let report = reclaim_orphan_index_roots(&fixture.index_root(), &fixture.database_path());
+
+    assert!(
+        live_root.exists(),
+        "an unmarked root belonging to a live sibling database must survive"
+    );
     assert!(report.removed_roots.is_empty());
 }
 

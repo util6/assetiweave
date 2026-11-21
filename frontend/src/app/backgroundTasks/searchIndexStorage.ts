@@ -29,8 +29,9 @@ export function formatByteSize(bytes: number): string {
 
 /** 是否只报活跃代体积、却实际占用远超其上的磁盘空间。 */
 export function isSearchIndexBloated(status: ConversationSearchIndexStatus): boolean {
+  // 没有任何活跃代却占着磁盘，是"全是孤儿"的最坏情况：比值判据会假阴性，单独判真。
   if (status.active_size_bytes <= 0) {
-    return false;
+    return status.total_disk_bytes > 0;
   }
   return status.total_disk_bytes > status.active_size_bytes * SEARCH_INDEX_BLOAT_RATIO;
 }
@@ -63,6 +64,14 @@ export function buildSearchIndexStorageMetrics(
       : t("conversation.searchIndex.disk"),
     value: formatByteSize(status.total_disk_bytes),
   });
+
+  // 膨胀时把次级口径（活跃代体积）单列出来，避免用户把整目录当成有效索引。
+  if (bloated && status.active_size_bytes > 0) {
+    metrics.push({
+      label: t("conversation.searchIndex.active"),
+      value: formatByteSize(status.active_size_bytes),
+    });
+  }
 
   if (status.orphan_generation_count > 0) {
     metrics.push({

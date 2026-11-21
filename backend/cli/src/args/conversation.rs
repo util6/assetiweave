@@ -398,6 +398,20 @@ pub enum ConversationDataCommands {
 
     #[command(about = "Preview or restore a conversation maintenance backup")]
     Rollback(ConversationDataRollbackArgs),
+
+    #[command(about = "Inspect or reclaim SQLite main-database space (freelist / auto_vacuum)")]
+    Compact(ConversationDataCompactArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataCompactArgs {
+    #[arg(
+        long,
+        help = "only report page/freelist health, never rewrite the database"
+    )]
+    pub health_only: bool,
+    #[arg(long, help = "confirm running the space reclaim")]
+    pub yes: bool,
 }
 
 #[derive(Args, Debug)]

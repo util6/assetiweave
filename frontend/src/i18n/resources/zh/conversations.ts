@@ -167,6 +167,7 @@ export const conversationsZh = {
   "conversation.searchIndex.building": "索引构建中...",
   "conversation.searchIndex.disk": "索引占盘",
   "conversation.searchIndex.diskBloat": "索引膨胀（活跃 {{active}}）",
+  "conversation.searchIndex.active": "活跃代",
   "conversation.searchIndex.orphans": "可回收代",
   "conversation.partIndex.degraded":
     "正文索引重建中，搜索暂按标题匹配；重建完成后自动恢复全文匹配。",

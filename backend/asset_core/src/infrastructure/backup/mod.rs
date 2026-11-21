@@ -18,11 +18,12 @@ use crate::backend::domain::system::database_space::{
 };
 use crate::backend::infrastructure::path_utils::{default_database_backup_root, expand_path};
 use crate::backend::infrastructure::sqlite_space::{
-    reclaim_database_space, DatabaseSpaceReclaimOptions,
+    is_busy, read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
+    AUTO_VACUUM_INCREMENTAL,
 };
 use crate::backend::infrastructure::{InfraError, InfraResult};
 use chrono::Utc;
-use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -394,16 +395,6 @@ fn vacuum_into(db_path: &Path, target_path: &Path, busy_timeout: Duration) -> ru
     Ok(())
 }
 
-fn is_busy(error: &rusqlite::Error) -> bool {
-    match error {
-        rusqlite::Error::SqliteFailure(code, _) => matches!(
-            code.code,
-            ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
-        ),
-        _ => false,
-    }
-}
-
 fn checkpoint_and_copy(db_path: &Path, target_path: &Path) -> InfraResult<()> {
     // 兜底副本的价值在于"锁竞争下仍能落盘"。此时 checkpoint 本身也会被同一把锁
     // 挡住：rollback journal 模式下主文件已是完整一致快照，直接复制即可；WAL 模式
@@ -437,7 +428,35 @@ fn checkpoint_database(db_path: &Path) -> rusqlite::Result<()> {
 /// 运行时内（包括 `current_thread` 测试运行时）。因此回收固定跑在独立线程自建
 /// 的 `current_thread` 运行时上：既避免 `block_in_place` 在单线程运行时 panic，
 /// 也不占用调用方运行时的工作线程。任何失败只告警，返回 `None`。
+/// 备份成功后在源库上执行一次有界、best-effort 的**渐进**空间回收。
+///
+/// 只做 `incremental_vacuum`：备份路径绝不触发 `auto_vacuum` 引导那次全量
+/// `VACUUM`（那会把整库重写一遍，可能让关闭钩子卡住数十秒）。库若尚未处于
+/// `INCREMENTAL` 模式，这里直接跳过，交由显式维护入口（`aiwc c data compact`）
+/// 完成引导。
+///
+/// 调用方是同步上下文（桌面端关闭钩子 / CLI 维护），且可能已运行在任意 tokio
+/// 运行时内（包括 `current_thread` 测试运行时）。因此回收固定跑在独立线程自建
+/// 的 `current_thread` 运行时上：既避免 `block_in_place` 在单线程运行时 panic，
+/// 也不占用调用方运行时的工作线程。任何失败只告警，返回 `None`。
 fn reclaim_snapshot_space(db_path: &Path) -> Option<SpaceReclaimSummary> {
+    let health = match read_database_space_health(db_path) {
+        Ok(health) => health,
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "post-backup database space probe failed; skipping space reclaim"
+            );
+            return None;
+        }
+    };
+    if health.auto_vacuum_mode != AUTO_VACUUM_INCREMENTAL {
+        tracing::debug!(
+            auto_vacuum_mode = health.auto_vacuum_mode,
+            "database is not in incremental auto_vacuum mode; backup path leaves bootstrapping to the explicit maintenance entry"
+        );
+        return None;
+    }
     let options = DatabaseSpaceReclaimOptions {
         max_steps: RECLAIM_MAX_STEPS,
         max_duration: RECLAIM_MAX_DURATION,

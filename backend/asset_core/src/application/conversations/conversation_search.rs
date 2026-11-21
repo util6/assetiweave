@@ -6,6 +6,10 @@ use chrono::{Duration, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::conversation_search_storage::{
+    cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
+    report_generation_cleanup,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::{
@@ -13,13 +17,10 @@ use crate::backend::domain::conversations::{
 };
 use crate::backend::domain::ConversationSearchMatches;
 use crate::backend::infrastructure::search::conversation::{
-    apply_session_documents_to_generation, cleanup_old_generations,
-    cleanup_orphan_temporary_generations, conversation_search_index_base,
-    conversation_search_index_root, index_root_owner_directory, materialize_index_generation,
-    reclaim_orphan_index_roots, search_generation_index, search_generation_session_ids,
-    storage::{measure_index_disk_usage, IndexDiskUsage},
-    write_index_owner_marker, ConversationCardQuery, ConversationSearchDocument,
-    ConversationSessionQuery,
+    apply_session_documents_to_generation, cleanup_orphan_temporary_generations,
+    conversation_search_index_root, materialize_index_generation, search_generation_index,
+    search_generation_session_ids, write_index_owner_marker, ConversationCardQuery,
+    ConversationSearchDocument, ConversationSessionQuery,
 };
 
 pub async fn rebuild_conversation_search_index(
@@ -141,7 +142,11 @@ async fn rebuild_conversation_search_index_inner(
                 document_count = report.document_count,
                 "conversation search index disk usage"
             );
-            if usage.total_disk_bytes > usage.active_size_bytes.saturating_mul(2) {
+            // 活跃代为 0 但磁盘有占用时是"全是孤儿"的最坏情况，必须与超阈值同等告警：
+            // 乘 2 的比值判据在 active == 0 时会假阴性。
+            if usage.total_disk_bytes > usage.active_size_bytes.saturating_mul(2)
+                || (usage.active_size_bytes == 0 && usage.total_disk_bytes > 0)
+            {
                 tracing::warn!(
                     active_size_bytes = usage.active_size_bytes,
                     total_disk_bytes = usage.total_disk_bytes,
@@ -568,7 +573,8 @@ impl AppService {
             self.tenant_id(),
         )
         .await?;
-        self.spawn_index_storage_reclaim(state.active_generation.clone());
+        self.schedule_index_storage_reclaim(state.active_generation.clone())
+            .await;
         let usable = state.is_compatible()
             && state.health.as_str() == "ready"
             && state.indexed_revision == Some(state.source_revision)
@@ -578,168 +584,6 @@ impl AppService {
         }
         self.start_conversation_search_index_rebuild_task()?;
         Ok(true)
-    }
-
-    /// 启动期收口：刷新归属标记，并在后台回收孤儿代际与漂移索引根目录。
-    ///
-    /// 为什么不 `await`：升级后首次启动可能要删除数十 GiB 的历史遗留孤儿代，
-    /// 同步等待会把应用启动拖到秒级以上。回收是有界（单次最多
-    /// [`MAX_INDEX_ROOT_SIBLINGS_PER_SWEEP`](crate::backend::infrastructure::search::conversation::gc::MAX_INDEX_ROOT_SIBLINGS_PER_SWEEP)
-    /// 个兄弟目录）、幂等且不持有任何共享状态的纯文件系统动作，因此显式脱离
-    /// 启动关键路径；失败只告警。
-    fn spawn_index_storage_reclaim(&self, active_generation: Option<String>) {
-        let db_path = self.db_path.clone();
-        let db_path_for_metrics = db_path.clone();
-        let tenant_id = self.tenant_id().to_string();
-        let tenant_id_for_metrics = tenant_id.clone();
-        let pool = self.pool().clone();
-        let active_generation_for_metrics = active_generation.clone();
-        tokio::spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                refresh_index_owner_marker(&db_path);
-                let base = conversation_search_index_base(&db_path);
-                let roots = reclaim_orphan_index_roots(&base, &db_path);
-                let tenant_root = conversation_search_index_root(&db_path, &tenant_id);
-                let generations = match active_generation.as_deref() {
-                    Some(active) => cleanup_old_generations(&tenant_root, active),
-                    None => cleanup_orphan_temporary_generations(
-                        &tenant_root,
-                        None,
-                        std::time::SystemTime::now(),
-                    ),
-                };
-                (roots, generations)
-            })
-            .await;
-            match result {
-                Ok((roots, generations)) => {
-                    report_index_root_reclaim(&roots);
-                    report_generation_cleanup("startup", &generations);
-                    // 维护收口是刷新三口径指标的第三个入口：清理完孤儿代之后再度量，
-                    // 投影记录的就是清理后的稳态，而不是清理前的历史遗留。
-                    persist_index_disk_metrics(
-                        &pool,
-                        &db_path_for_metrics,
-                        &tenant_id_for_metrics,
-                        active_generation_for_metrics,
-                    )
-                    .await;
-                }
-                Err(error) => {
-                    tracing::warn!(error = %error, "conversation search index storage reclaim aborted");
-                }
-            }
-        });
-    }
-}
-
-/// 在有界后台线程里收敛代际，避免在异步上下文里做可能长达数秒的目录遍历。
-async fn cleanup_generations_async(
-    root: std::path::PathBuf,
-    active_generation: String,
-) -> crate::backend::infrastructure::search::conversation::GenerationCleanupReport {
-    tokio::task::spawn_blocking(move || cleanup_old_generations(&root, &active_generation))
-        .await
-        .unwrap_or_default()
-}
-
-/// 度量并持久化单个租户索引根目录的三口径磁盘指标（best-effort）。
-///
-/// # 为什么只能在这些地方调用
-///
-/// 度量需要遍历该租户的索引根目录，属于有界但非零成本的磁盘 I/O。本函数只服务于
-/// 索引重建、增量推进与显式维护收口；状态读取接口
-/// （[`AppService::get_conversation_search_index_status`]）必须只读持久化投影，
-/// 严禁接上实时扫描，否则每次查状态都会拖慢 UI。
-///
-/// 度量或落库失败只告警，绝不让已经发布的索引代际因诊断信息失败而回滚。
-async fn persist_index_disk_metrics(
-    pool: &SqlitePool,
-    db_path: &Path,
-    tenant_id: &str,
-    active_generation: Option<String>,
-) -> Option<IndexDiskUsage> {
-    let root = conversation_search_index_root(db_path, tenant_id);
-    let usage = match tokio::task::spawn_blocking(move || {
-        measure_index_disk_usage(&root, active_generation.as_deref(), None)
-    })
-    .await
-    {
-        Ok(Ok(usage)) => usage,
-        Ok(Err(error)) => {
-            tracing::warn!(
-                error = %error,
-                "cannot measure conversation search index disk usage"
-            );
-            return None;
-        }
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                "conversation search index disk usage measurement aborted"
-            );
-            return None;
-        }
-    };
-    if let Err(error) = crate::backend::store::update_conversation_search_index_disk_metrics_sqlx(
-        pool,
-        tenant_id,
-        usage.active_size_bytes,
-        usage.total_disk_bytes,
-        usage.orphan_generation_count,
-    )
-    .await
-    {
-        tracing::warn!(
-            error = %error,
-            "cannot persist conversation search index disk usage"
-        );
-    }
-    Some(usage)
-}
-
-fn report_generation_cleanup(
-    stage: &str,
-    report: &crate::backend::infrastructure::search::conversation::GenerationCleanupReport,
-) {
-    if !report.removed_anything() {
-        return;
-    }
-    tracing::info!(
-        stage,
-        removed_generations = report.removed_generations,
-        removed_bytes = report.removed_bytes,
-        protected_temporaries = report.protected_temporary_generations,
-        retained_previous = report.retained_previous.as_deref().unwrap_or(""),
-        "conversation search index generations reclaimed"
-    );
-}
-
-fn report_index_root_reclaim(
-    report: &crate::backend::infrastructure::search::conversation::IndexRootReclaimReport,
-) {
-    if !report.removed_anything() {
-        return;
-    }
-    tracing::info!(
-        removed_roots = report.removed_roots.len(),
-        removed_bytes = report.removed_bytes,
-        retained_roots = report.retained_roots,
-        "drifted conversation search index roots reclaimed"
-    );
-}
-
-/// 刷新哈希索引根目录的归属标记。
-///
-/// 标记只服务于后续漂移巡检，写入失败绝不能让索引重建失败。
-fn refresh_index_owner_marker(db_path: &Path) {
-    let owner_dir = index_root_owner_directory(db_path);
-    if let Err(error) = write_index_owner_marker(&owner_dir, db_path, Utc::now()) {
-        tracing::warn!(
-            error = %error,
-            owner_dir = %owner_dir.display(),
-            "cannot write conversation search index owner marker"
-        );
     }
 }
 

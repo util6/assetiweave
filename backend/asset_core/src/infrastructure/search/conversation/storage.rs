@@ -160,18 +160,12 @@ fn count_orphan_generations(root: &Path, active_generation: Option<&str>) -> Inf
             .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
         generations.push((name, modified));
     }
-    let previous = generations
-        .iter()
-        .filter(|(name, _)| {
-            Some(name.as_str()) != active_generation
-                && !name.ends_with(super::gc::TEMPORARY_GENERATION_SUFFIX)
-        })
-        .max_by_key(|(_, modified)| *modified)
-        .map(|(name, _)| name.as_str());
+    // 与真实回收共用同一条"保留上一代"判定，避免观测口径与清理口径漂移。
+    let previous = super::gc::retained_previous_generation(&generations, active_generation);
     let count = generations
         .iter()
         .filter(|(name, _)| {
-            Some(name.as_str()) != active_generation && Some(name.as_str()) != previous
+            Some(name.as_str()) != active_generation && Some(name.as_str()) != previous.as_deref()
         })
         .count();
     i64::try_from(count).map_err(|_| {

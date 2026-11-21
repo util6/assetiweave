@@ -216,6 +216,9 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::DatabaseSpaceReclaim => {
                     "数据库空间整理".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::SearchIndexReclaim => {
+                    "回收搜索索引空间".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::Other => "后台任务".to_string(),
             });
 

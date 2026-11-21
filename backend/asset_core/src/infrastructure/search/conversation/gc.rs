@@ -16,7 +16,7 @@ use std::{
 };
 
 use super::ownership::read_index_owner_marker;
-use super::storage::{directory_size, index_root_owner_directory};
+use super::storage::{conversation_search_index_hash, directory_size, index_root_owner_directory};
 
 /// 代际目录统一前缀。
 pub const GENERATION_PREFIX: &str = "generation-";
@@ -78,6 +78,23 @@ pub fn cleanup_old_generations(root: &Path, active_generation: &str) -> Generati
     cleanup_old_generations_at(root, active_generation, SystemTime::now())
 }
 
+/// 选出「保留的上一代」：非活跃、非临时的最新一代。
+///
+/// 三口径观测（孤儿代计数）与真实回收必须用同一条判定，否则报告与清理会漂移：
+/// 观测说"有 3 个孤儿"而回收删掉 2 个，是最难排查的一类不一致。
+pub fn retained_previous_generation(
+    generations: &[(String, std::time::SystemTime)],
+    active_generation: Option<&str>,
+) -> Option<String> {
+    generations
+        .iter()
+        .filter(|(name, _)| {
+            Some(name.as_str()) != active_generation && !is_temporary_generation(name)
+        })
+        .max_by_key(|(_, modified)| *modified)
+        .map(|(name, _)| name.clone())
+}
+
 /// 以指定时间为基准收敛代际（时间可注入，便于验证宽限期）。
 ///
 /// 保留规则：活跃代永不被删；非活跃、非临时的最新一代作为「上一代」保留；
@@ -108,12 +125,11 @@ pub fn cleanup_old_generations_at(
         })
         .collect::<Vec<_>>();
 
-    // 上一代只从「非活跃 + 非临时」里选最新，避免把另一个重建中的 .tmp 当成上一代。
-    let previous = generations
+    let named = generations
         .iter()
-        .filter(|(name, _, _)| name != active_generation && !is_temporary_generation(name))
-        .max_by_key(|(_, _, modified)| *modified)
-        .map(|(name, _, _)| name.clone());
+        .map(|(name, _, modified)| (name.clone(), *modified))
+        .collect::<Vec<_>>();
+    let previous = retained_previous_generation(&named, Some(active_generation));
     report.retained_previous = previous.clone();
 
     for (name, path, modified) in &generations {
@@ -194,6 +210,8 @@ pub fn reclaim_orphan_index_roots(
 /// 删除条件（全部满足才删）：
 /// - 目录名是合法哈希名（16 位十六进制），否则跳过；
 /// - 不是当前库自己的哈希目录；
+/// - 不是同级任何现存 `.db` 文件算出的哈希目录（存量目录没有归属标记，
+///   用文件系统里真实存在的库文件反推哈希是唯一可靠的自证方式）；
 /// - 有归属标记时：标记指向的库文件已不存在；
 /// - 无归属标记时：目录 `mtime` 早于 `now - ORPHAN_INDEX_ROOT_QUIET_TTL`。
 pub fn reclaim_orphan_index_roots_at(
@@ -206,6 +224,7 @@ pub fn reclaim_orphan_index_roots_at(
         return report;
     };
 
+    let protected_hashes = protected_index_root_hashes(index_base, current_db_path);
     let current_root = index_root_owner_directory(current_db_path);
     let current_name = current_root
         .file_name()
@@ -228,7 +247,7 @@ pub fn reclaim_orphan_index_roots_at(
             continue;
         }
         report.scanned_roots += 1;
-        if name == current_name || !is_index_root_hash(&name) {
+        if name == current_name || !is_index_root_hash(&name) || protected_hashes.contains(&name) {
             report.retained_roots += 1;
             continue;
         }
@@ -251,6 +270,39 @@ pub fn reclaim_orphan_index_roots_at(
     report
 }
 
+/// 同级仍存在的数据库文件所对应的哈希目录集合。
+///
+/// 归属标记是 v1 之后才写入的，存量索引目录普遍没有标记；如果只靠静默期判定，
+/// 一个闲置超过 30 天但库文件仍在的库（多库/测试库场景）就会被误删。
+/// 这里直接以「文件系统里真实存在的 `<name>.db`」为准反推哈希，保证这类目录永远保留。
+fn protected_index_root_hashes(
+    index_base: &Path,
+    current_db_path: &Path,
+) -> std::collections::BTreeSet<String> {
+    let mut hashes = std::collections::BTreeSet::new();
+    hashes.insert(conversation_search_index_hash(current_db_path));
+    let database_directory = match index_base.parent() {
+        Some(directory) => directory,
+        None => return hashes,
+    };
+    let Ok(entries) = fs::read_dir(database_directory) else {
+        return hashes;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_database = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("db"));
+        if is_database {
+            hashes.insert(conversation_search_index_hash(&path));
+        }
+    }
+    hashes
+}
+
 /// 目录是否超过无标记静默期。
 fn is_past_quiet_period(path: &Path, now: SystemTime) -> bool {
     let modified = match fs::metadata(path).and_then(|metadata| metadata.modified()) {
@@ -261,7 +313,7 @@ fn is_past_quiet_period(path: &Path, now: SystemTime) -> bool {
 }
 
 /// 是否是重建中遗留的临时目录名。
-fn is_temporary_generation(name: &str) -> bool {
+pub(crate) fn is_temporary_generation(name: &str) -> bool {
     name.ends_with(TEMPORARY_GENERATION_SUFFIX)
 }
 

@@ -11,6 +11,7 @@ pub mod conversation_pricing_sync;
 pub mod conversation_records;
 pub mod conversation_script_catalog;
 pub mod conversation_search;
+mod conversation_search_storage;
 pub mod conversation_sources;
 pub mod conversation_storage;
 pub mod conversation_sync_pipeline;
