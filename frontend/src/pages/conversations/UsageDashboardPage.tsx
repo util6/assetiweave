@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type {
   UsageDashboardDto,
   UsageDashboardFilter,
-  UsageScanMode,
   UsageScanStatus,
 } from "../../types/usage";
 import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
@@ -24,7 +23,6 @@ import {
   buildUsageScanNoticeFromTask,
   type UsageScanNotice,
 } from "../../components/conversations/usage/UsageScanResultBanner";
-import { UsageSourceDiagnosticsBanner } from "../../components/conversations/usage/UsageSourceDiagnosticsBanner";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { AlertCircle } from "lucide-react";
 import { useAppUiStore } from "../../store/ui/appUiStore";
@@ -52,9 +50,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const [selectedProject, setSelectedProject] = useState<string>("all");
   const [dashboard, setDashboard] = useState<UsageDashboardDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [scanMode, setScanMode] = useState<UsageScanMode>("incremental");
   const [scanNotice, setScanNotice] = useState<UsageScanNotice | null>(null);
   const [activeScanTaskId, setActiveScanTaskId] = useState<string | null>(null);
   const [scanStatus, setScanStatus] = useState<UsageScanStatus>({
@@ -77,7 +73,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const loadDashboard = useCallback(
     async (isBackground = false) => {
       if (!isBackground) setLoading(true);
-      else setRefreshing(true);
       setError(null);
       try {
         const filter: UsageDashboardFilter = {
@@ -100,7 +95,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
-        setRefreshing(false);
       }
     },
     [timeRange, startDate, endDate, selectedInstance, selectedProject],
@@ -120,17 +114,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   }, []);
 
   const scanning = Boolean(activeScanTaskId || scanStatus.activeScanTaskId);
-
-  // 诊断里只有 sourceId/adapterId，展示时回填来源显示名。
-  const sourceNameById = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const source of dashboard?.sources ?? []) {
-      if (source.sourceId) {
-        map[source.sourceId] = source.sourceName || source.appName;
-      }
-    }
-    return map;
-  }, [dashboard?.sources]);
 
   const finalizeScan = useCallback(
     (taskId: string, notice: UsageScanNotice) => {
@@ -158,7 +141,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         (!status.lastScannedAt || status.totalEventsCount === 0)
       ) {
         try {
-          const started = await scanConversationUsage({ mode: "incremental" });
+          const started = await scanConversationUsage();
           if (!cancelled && started.id) {
             watchedTaskIdsRef.current.add(started.id);
             setActiveScanTaskId(started.id);
@@ -225,7 +208,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       if (taskCenterKnowsTask) return;
       finalizeScan(taskId, {
         tone: "success",
-        text: "扫描完成，已刷新用量数据",
+        text: "用量已刷新",
       });
     }, 2000);
     return () => clearInterval(interval);
@@ -242,7 +225,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     setScanNotice(null);
     try {
       const started = await scanConversationUsage({
-        mode: scanMode,
         sourceId: selectedInstance === "all" ? undefined : selectedInstance,
       });
       if (started.id) {
@@ -284,10 +266,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         onProjectChange={(proj) => setSelectedProject(proj)}
         projects={dashboard?.projects || []}
         sources={dashboard?.sources || []}
-        onRefresh={() => void loadDashboard(true)}
         onScan={() => void handleScan()}
-        scanMode={scanMode}
-        onScanModeChange={(mode) => setScanMode(mode)}
         scanning={scanning}
         scanStatus={scanStatus}
         totalRequests={dashboard?.hero.requestsCount || 0}
@@ -296,21 +275,11 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           scanStatus.totalEventsCount ??
           0
         }
-        refreshing={refreshing}
       />
 
       <UsageScanResultBanner
         notice={scanNotice}
         onDismiss={() => setScanNotice(null)}
-      />
-
-      <UsageSourceDiagnosticsBanner
-        diagnostics={
-          dashboard?.scanStatus.sourceDiagnostics ??
-          scanStatus.sourceDiagnostics ??
-          []
-        }
-        sourceNames={sourceNameById}
       />
 
       {loading && !dashboard ? (

@@ -99,7 +99,6 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
     let result = view.result.as_ref().expect("sync result projected");
     assert_eq!(result["channelUsed"].as_str(), Some("litellm"));
     assert_eq!(result["modelsCount"].as_u64(), Some(1));
-    assert_eq!(result["recalculatedEventsCount"].as_u64(), Some(0));
     assert_eq!(result["exchangeRate"].as_f64(), Some(7.31));
 
     // Cache file holds the full raw-currency catalog.

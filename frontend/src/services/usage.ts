@@ -4,10 +4,8 @@ import type {
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
-  ModelPricingSyncResult,
   UsageDashboardDto,
   UsageDashboardFilter,
-  UsageScanMode,
   UsageScanOptions,
   UsageScanResultSummary,
   UsageScanStatus,
@@ -365,11 +363,6 @@ export async function getConversationUsageScanStatus(): Promise<UsageScanStatus>
 
 export interface UsageScanTaskHandle {
   id: string;
-  mode: UsageScanMode;
-}
-
-function normalizeUsageScanMode(value: unknown): UsageScanMode | null {
-  return value === "full" || value === "incremental" ? value : null;
 }
 
 /**
@@ -381,36 +374,33 @@ function normalizeUsageScanMode(value: unknown): UsageScanMode | null {
 export async function scanConversationUsage(
   options: UsageScanOptions = {},
 ): Promise<UsageScanTaskHandle> {
-  const mode = normalizeUsageScanMode(options.mode) ?? "incremental";
   if (!isTauriRuntime()) {
-    return { id: "mock-task-usage-scan", mode };
+    return { id: "mock-task-usage-scan" };
   }
   const task = await invoke<{ id: string }>("scan_conversation_usage", {
-    options: { ...options, mode },
+    options,
   });
-  return { id: task?.id ?? "", mode };
+  return { id: task?.id ?? "" };
 }
 
-/** 解析任务终态投影中的扫描统计；无法识别 mode 时返回 null。 */
+/** 解析任务终态投影中的扫描统计；缺少来源统计时返回 null。 */
 export function normalizeUsageScanResult(
   raw: unknown,
 ): UsageScanResultSummary | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Record<string, unknown>;
-  const mode = normalizeUsageScanMode(data.mode);
-  if (!mode) return null;
+  if (!("total_sources" in data)) return null;
 
   const count = (value: unknown): number =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
 
   return {
-    mode,
     totalSources: count(data.total_sources),
     completedSources: count(data.completed_sources),
     successfulSources: count(data.successful_sources),
     failedSources: count(data.failed_sources),
-    totalEventsIngested: count(data.total_events_ingested),
-    recalculatedEventsCount: count(data.recalculated_events_count),
+    aggregatedRows: count(data.aggregated_rows),
+    newlyPricedModelsCount: count(data.newly_priced_models_count),
   };
 }
 
@@ -727,7 +717,6 @@ function buildMockLocalModels(): ModelPriceEntry[] {
 function buildMockPricingStatus(): ModelPricingStatus {
   const localModels = buildMockLocalModels();
   return {
-    modelsCount: MOCK_REFERENCE_MODELS.length,
     localModelsCount: localModels.length,
     exchangeRate: mockPricingState.exchangeRate,
     activeChannel: mockPricingState.activeChannel,
@@ -776,7 +765,6 @@ export async function getModelPricingCatalog(): Promise<ModelPricingCatalog> {
       updatedAt: mockPricingState.lastUpdatedAt,
       usdToCnyRate: mockPricingState.exchangeRate,
       activeChannel: mockPricingState.activeChannel,
-      models: MOCK_REFERENCE_MODELS.map((m) => ({ ...m })),
       localModels: buildMockLocalModels(),
     };
   }

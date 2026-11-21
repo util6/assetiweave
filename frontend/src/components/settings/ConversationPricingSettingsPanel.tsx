@@ -166,8 +166,8 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
         setSyncNotice({
           type: isDegraded(detail) ? "info" : "success",
           text: detail
-            ? `价格同步完成：渠道 ${detail.channelUsed}，更新 ${detail.modelsCount} 款模型，重算 ${detail.recalculatedEventsCount} 条会话用量（汇率 1 USD = ¥${detail.exchangeRate.toFixed(2)}）${detail.warning ? ` · ${detail.warning}` : ""}`
-            : "价格同步完成，已重算历史用量",
+            ? `价格同步完成：渠道 ${detail.channelUsed}，更新 ${detail.modelsCount} 款模型参考价（汇率 1 USD = ¥${detail.exchangeRate.toFixed(2)}）${detail.warning ? ` · ${detail.warning}` : ""}`
+            : "价格同步完成，已更新本地模型参考价",
         });
         void loadData();
         return;
@@ -270,7 +270,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
       setStatus(updated);
       setRateNotice({
         type: "success",
-        text: `汇率已更新为 1 USD = ¥${val.toFixed(2)}，并已重算历史费用`,
+        text: `汇率已更新为 1 USD = ¥${val.toFixed(2)}，看板将即时按新汇率折算`,
       });
       const cat = await getModelPricingCatalog();
       setCatalog(cat);
@@ -336,7 +336,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
       updated.matchedModelId || updated.rawModel || updated.modelPatterns[0];
     await runModelMutation(
       () => saveModelPriceEntry(updated),
-      `模型【${targetName}】单价已保存并锁定（🔒），已重算历史用量`,
+      `模型【${targetName}】单价已保存并锁定（🔒），看板将即时反映`,
     );
   };
 
@@ -347,7 +347,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     await runModelMutation(
       () => rebindModelPricingAlias(rawModel, targetModelId),
       targetModelId
-        ? `已将【${rawModel}】手动改绑至底座模型【${targetModelId}】，并重算历史用量`
+        ? `已将【${rawModel}】手动改绑至底座模型【${targetModelId}】，看板将即时反映`
         : `已解除【${rawModel}】的手动改绑，恢复自动匹配`,
     );
   };
@@ -357,7 +357,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
       () => setModelPricingLock(modelId, locked),
       locked
         ? `已锁定底座模型【${modelId}】单价`
-        : `已解锁底座模型【${modelId}】，立即回落全网参考单价并重算历史用量`,
+        : `已解锁底座模型【${modelId}】，立即回落参考单价`,
     );
   };
 
@@ -369,7 +369,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     await runModelMutation(
       () => setModelPricingIgnored(rawModel, provider, ignored),
       ignored
-        ? `已将【${rawModel}】标记为忽略（不计费），已重算历史用量`
+        ? `已将【${rawModel}】标记为忽略（不计费），看板将即时反映`
         : `已恢复【${rawModel}】参与计价匹配`,
     );
   };
@@ -382,12 +382,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     );
   }
 
-  const localCount = catalog?.localModels
-    ? catalog.localModels.length
-    : (status?.localModelsCount ?? 0);
-  const totalCount = catalog?.models
-    ? catalog.models.length
-    : (status?.modelsCount ?? 0);
+  const localCount = catalog?.localModels.length ?? status?.localModelsCount ?? 0;
 
   return (
     <div className="flex flex-col gap-6 w-full">
@@ -403,7 +398,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
                 参考汇率与在线同步
               </h3>
               <p className="text-caption text-on-surface-variant">
-                设置美元对人民币基准折算率，或从云端拉取全网模型最新参考价目。
+                设置美元对人民币基准折算率，或从云端拉取最新参考价目，为本地已用模型补齐价格。
               </p>
             </div>
           </div>
@@ -414,12 +409,6 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
                 className="rounded-full px-2.5 py-0.5 text-caption font-mono"
               >
                 本地已用: {localCount} 款
-              </Badge>
-              <Badge
-                tone="neutral"
-                className="rounded-full px-2.5 py-0.5 text-caption font-mono"
-              >
-                全网库: {totalCount} 款
               </Badge>
               <Badge
                 tone="neutral"
@@ -460,7 +449,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
             ) : (
               <Check className="mr-1.5 h-4 w-4" />
             )}
-            保存汇率并重算
+            保存汇率
           </Button>
 
           <Button
@@ -497,7 +486,6 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
       {/* 2. 本地已用模型资费管理（默认只展示本地已用模型） */}
       <ModelPricingTable
         localModels={catalog?.localModels || []}
-        allModels={catalog?.models || []}
         onSaveModel={handleSaveModel}
         onRebindModel={handleRebindModel}
         onSetPriceLock={handleSetPriceLock}

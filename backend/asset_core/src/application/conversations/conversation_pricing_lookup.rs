@@ -77,6 +77,24 @@ impl AppService {
         .await
     }
 
+    /// Test-only variant that prices the rebind target through an injected fetcher.
+    #[cfg(test)]
+    pub(super) async fn ensure_target_priced_for_rebind_with_fetcher<Fetch>(
+        &self,
+        target_id: &str,
+        fetcher: Fetch,
+    ) -> AppResult<usize>
+    where
+        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
+    {
+        self.ensure_models_priced_inner(
+            &[(String::new(), target_id.to_string())],
+            true,
+            fetcher,
+        )
+        .await
+    }
+
     pub(super) async fn ensure_models_priced_inner<Fetch>(
         &self,
         targets: &[(String, String)],

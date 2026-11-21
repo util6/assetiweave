@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import type {
   UsageProjectBreakdown,
-  UsageScanMode,
   UsageScanStatus,
   UsageSourceBreakdown,
 } from "../../../types/usage";
@@ -13,8 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/select";
-import { PillTabs } from "../../common/PillTabs";
-import { RefreshCw, RotateCw, AlertTriangle } from "lucide-react";
+import { RefreshCw, AlertTriangle } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { DateRangePicker } from "./DateRangePicker";
 
@@ -38,17 +36,13 @@ interface UsageToolbarProps {
   onProjectChange?: (project: string) => void;
   projects?: UsageProjectBreakdown[];
   sources: UsageSourceBreakdown[];
-  onRefresh: () => void;
   onScan: () => void;
-  scanMode: UsageScanMode;
-  onScanModeChange: (mode: UsageScanMode) => void;
   scanning: boolean;
   scanStatus: UsageScanStatus;
   /** 当前筛选区间内的请求数（随筛选变化）。 */
   totalRequests: number;
   /** 本地已入库事件总数（全库口径，不随筛选变化）。 */
   totalEventsCount: number;
-  refreshing: boolean;
   className?: string;
 }
 
@@ -64,15 +58,11 @@ export const UsageToolbar: React.FC<UsageToolbarProps> = ({
   onProjectChange,
   projects = [],
   sources,
-  onRefresh,
   onScan,
-  scanMode,
-  onScanModeChange,
   scanning,
   scanStatus,
   totalRequests,
   totalEventsCount,
-  refreshing,
   className,
 }) => {
   const [cooldownSecs, setCooldownSecs] = useState<number>(0);
@@ -218,60 +208,27 @@ export const UsageToolbar: React.FC<UsageToolbarProps> = ({
           </div>
         </div>
 
-        {/* Action buttons */}
+        {/* Action buttons: 单一刷新用量入口（采集 + 刷新看板由任务终态驱动） */}
         <div className="flex items-center gap-2">
           <Button
-            variant="outline"
+            variant="default"
             size="sm"
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="h-9 gap-1.5 rounded-xl border-theme-control-border/80 bg-theme-control/60 px-3 text-caption text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all hover:border-theme-nav-active-border/60 hover:text-on-surface"
+            onClick={handleScanClick}
+            disabled={scanning || cooldownSecs > 0}
+            className="h-9 gap-1.5 rounded-xl px-4 text-caption shadow-[var(--theme-glow)] cursor-pointer"
           >
             <RefreshCw
               className={cn(
                 "h-3.5 w-3.5",
-                refreshing && "animate-spin text-primary",
-              )}
-            />
-            <span>刷新</span>
-          </Button>
-
-          <PillTabs
-            activeId={scanMode}
-            ariaLabel="扫描模式"
-            items={[
-              { id: "incremental", label: "增量扫描", disabled: scanning },
-              { id: "full", label: "全量重扫", disabled: scanning },
-            ]}
-            onSelect={(id) => onScanModeChange(id)}
-            size="sm"
-          />
-
-          {scanMode === "full" && !scanning ? (
-            <span className="hidden max-w-[190px] text-caption leading-tight text-status-conflict xl:inline">
-              忽略历史游标，重读全部记录并清理失效事件
-            </span>
-          ) : null}
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleScanClick}
-            disabled={scanning || cooldownSecs > 0}
-            className="h-9 gap-1.5 rounded-xl border-theme-control-border/80 bg-theme-control/60 px-3 text-caption text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all hover:border-theme-nav-active-border/60 hover:text-on-surface"
-          >
-            <RotateCw
-              className={cn(
-                "h-3.5 w-3.5",
-                scanning && "animate-spin text-primary",
+                scanning && "animate-spin",
               )}
             />
             <span>
               {scanning
-                ? "正在扫描..."
+                ? "正在刷新..."
                 : cooldownSecs > 0
-                  ? `开始扫描 (${cooldownSecs}s)`
-                  : "开始扫描"}
+                  ? `刷新用量 (${cooldownSecs}s)`
+                  : "刷新用量"}
             </span>
           </Button>
         </div>

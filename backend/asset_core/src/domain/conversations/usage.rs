@@ -48,7 +48,6 @@ pub struct ModelPricingSyncResultDto {
     pub channel_used: String,
     pub models_count: usize,
     pub exchange_rate: f64,
-    pub recalculated_events_count: usize,
     pub catalog_version: String,
     pub updated_at: String,
     /// 所有远端渠道均不可达、回落到本地缓存或内置目录时为 true。
@@ -62,7 +61,6 @@ pub struct ModelPricingSyncResultDto {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelPricingStatusDto {
-    pub models_count: usize,
     #[serde(default)]
     pub local_models_count: usize,
     pub exchange_rate: f64,
@@ -106,7 +104,7 @@ pub struct ModelPricingCatalogDto {
     pub updated_at: String,
     pub usd_to_cny_rate: f64,
     pub active_channel: String,
-    pub models: Vec<ModelPriceEntryDto>,
+    /// 仅包含本地已用/已配置过的底座模型，绝不携带全网参考库列表。
     #[serde(default)]
     pub local_models: Vec<ModelPriceEntryDto>,
 }

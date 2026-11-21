@@ -5,6 +5,7 @@ use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
 use crate::backend::infrastructure::conversations::pricing_fetcher::{
     PricingSourceChannel, TieredFetchOutcome,
 };
+use crate::backend::store::conversations::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::backend::store::conversations::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
     upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalOverridePrice,
@@ -298,6 +299,104 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     assert_eq!(
         updated_after, updated_before,
         "no UPDATE may touch daily usage rows on rate change"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pricing_catalog_payload_carries_local_models_only() {
+    let service = temp_service().await;
+    upsert_local_ref_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        "locally-used-model",
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.0),
+            output_per_million: Some(2.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed local ref price");
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog");
+    assert_eq!(catalog.local_models.len(), 1);
+    assert_eq!(catalog.local_models[0].raw_model, "locally-used-model");
+
+    let payload = serde_json::to_value(&catalog).expect("serialize catalog");
+    let object = payload.as_object().expect("catalog object");
+    assert!(
+        !object.contains_key("models"),
+        "catalog payload must not carry a whole-network model list: {payload}"
+    );
+    assert!(object.contains_key("localModels"));
+
+    let status = service
+        .get_model_pricing_status()
+        .await
+        .expect("pricing status");
+    assert_eq!(status.local_models_count, 1);
+    let status_payload = serde_json::to_value(&status).expect("serialize status");
+    assert!(
+        !status_payload
+            .as_object()
+            .expect("status object")
+            .contains_key("modelsCount"),
+        "status payload must not expose a whole-network count: {status_payload}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rebind_unknown_base_id_prices_it_once_then_binds() {
+    let service = temp_service().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+
+    let c1 = calls.clone();
+    let fetcher = move |rate: f64| {
+        c1.fetch_add(1, Ordering::SeqCst);
+        (
+            rate,
+            outcome(
+                PricingSourceChannel::LiteLlm,
+                vec![reference_entry("brand-new-base", 4.0, 16.0)],
+                rate,
+                false,
+            ),
+        )
+    };
+
+    let status = service
+        .rebind_model_pricing_alias_with_fetcher(
+            "vendor/raw-model-x".to_string(),
+            Some("brand-new-base".to_string()),
+            fetcher,
+        )
+        .await
+        .expect("rebind unknown base id");
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "fetcher must run once");
+    assert_eq!(status.local_models_count, 1);
+
+    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load local pricing");
+    assert_eq!(rows.len(), 1, "exactly one local_model_pricing row");
+    assert_eq!(rows[0].base_model_id, "brand-new-base");
+    assert_eq!(rows[0].ref_raw_input_per_million, Some(4.0));
+    assert_eq!(rows[0].ref_raw_output_per_million, Some(16.0));
+
+    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load bindings");
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].raw_model, "vendor/raw-model-x");
+    assert_eq!(
+        bindings[0].target_base_model_id.as_deref(),
+        Some("brand-new-base")
     );
 }
 
