@@ -85,18 +85,30 @@ pub(super) fn build_local_pricing_entries(
     distinct_local: Vec<DistinctUsageModelInfo>,
 ) -> Vec<ModelPriceEntryDto> {
     let mut entries = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen_usage = HashSet::new();
+    let mut seen_base = HashSet::new();
 
     for item in distinct_local {
-        let key = format!(
+        let usage_key = format!(
             "{}::{}",
             item.provider.trim().to_ascii_lowercase(),
             normalize_raw_model(&item.model)
         );
-        if !seen.insert(key) {
+        if !seen_usage.insert(usage_key) {
             continue;
         }
         let resolved = ctx.resolver.resolve(&item.provider, &item.model);
+        // Dedupe usage-derived rows and local pricing rows on the same normalized
+        // base model id, so a lazily-priced model never shows up twice.
+        let base_key = resolved
+            .as_ref()
+            .and_then(|resolved| resolved.base_model_id.as_deref())
+            .map(normalize_raw_model)
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| normalize_raw_model(&item.model));
+        if !seen_base.insert(base_key) {
+            continue;
+        }
         entries.push(dto_from_resolved(
             item.provider,
             item.model,
@@ -105,8 +117,8 @@ pub(super) fn build_local_pricing_entries(
     }
 
     for row in &ctx.local_rows {
-        let key = format!("row::{}", normalize_raw_model(&row.base_model_id));
-        if !seen.insert(key) {
+        let key = normalize_raw_model(&row.base_model_id);
+        if !seen_base.insert(key) {
             continue;
         }
         entries.push(local_row_dto(ctx, row));

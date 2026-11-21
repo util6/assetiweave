@@ -123,6 +123,58 @@ async fn lazy_pricing_fetches_once_then_respects_cooldown() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn failed_lazy_fetch_still_starts_cooldown() {
+    let service = temp_service().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+
+    let c1 = calls.clone();
+    let failing = move |rate: f64| {
+        c1.fetch_add(1, Ordering::SeqCst);
+        (
+            rate,
+            outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+        )
+    };
+    let written = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "unreachable-model".to_string())],
+            failing,
+        )
+        .await
+        .expect("first lazy fetch");
+    assert_eq!(written, 0, "a downgraded fetch writes no reference row");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let cache = PricingCache::for_db_path(&service.db_path);
+    assert!(
+        cache.load().fetched_at().is_some(),
+        "a failed remote attempt must still advance the cache fetched_at"
+    );
+
+    let c2 = calls.clone();
+    let second = move |rate: f64| {
+        c2.fetch_add(1, Ordering::SeqCst);
+        (
+            rate,
+            outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+        )
+    };
+    let written_again = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "unreachable-model".to_string())],
+            second,
+        )
+        .await
+        .expect("second lazy fetch");
+    assert_eq!(written_again, 0);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "a failed fetch must still start the cooldown instead of retrying every scan"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn corrupt_cache_degrades_and_still_prices() {
     let service = temp_service().await;
     let cache = PricingCache::for_db_path(&service.db_path);
@@ -320,10 +372,7 @@ async fn pricing_catalog_payload_carries_local_models_only() {
     .await
     .expect("seed local ref price");
 
-    let catalog = service
-        .get_model_pricing_catalog()
-        .await
-        .expect("catalog");
+    let catalog = service.get_model_pricing_catalog().await.expect("catalog");
     assert_eq!(catalog.local_models.len(), 1);
     assert_eq!(catalog.local_models[0].raw_model, "locally-used-model");
 
@@ -351,6 +400,52 @@ async fn pricing_catalog_payload_carries_local_models_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn settings_rows_dedupe_usage_and_local_pricing_by_base_id() {
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let mut daily = UsageDailyRow::new(tenant, "2026-11-15", "src-1", "", "acme", "dup-model");
+    daily.requests_count = 1;
+    daily.input_tokens = 1_000;
+    daily.adapter_id = "adapter-1".to_string();
+    replace_usage_daily_for_source_since_sqlx(pool, tenant, "src-1", "2026-11-15", &[daily])
+        .await
+        .expect("seed daily usage row");
+
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "dup-model",
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            source_channel: Some("litellm".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(2.0),
+            output_per_million: Some(8.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed local reference");
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("pricing catalog");
+    assert_eq!(
+        catalog.local_models.len(),
+        1,
+        "a lazily priced model that also appears in the usage rollup must only show once: {:?}",
+        catalog.local_models
+    );
+    assert_eq!(
+        catalog.local_models[0].matched_model_id.as_deref(),
+        Some("dup-model")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn rebind_unknown_base_id_prices_it_once_then_binds() {
     let service = temp_service().await;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -369,7 +464,7 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
         )
     };
 
-    let status = service
+    let (status, handle) = service
         .rebind_model_pricing_alias_with_fetcher(
             "vendor/raw-model-x".to_string(),
             Some("brand-new-base".to_string()),
@@ -377,9 +472,22 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
         )
         .await
         .expect("rebind unknown base id");
+    let handle = handle.expect("pricing pipeline task must be spawned");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("rebind pricing task finished");
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "fetcher must run once");
-    assert_eq!(status.local_models_count, 1);
+    assert_eq!(
+        status.local_models_count, 0,
+        "the synchronous status is built before the async pricing task lands"
+    );
+    let status_after = service
+        .get_model_pricing_status()
+        .await
+        .expect("status after pricing task");
+    assert_eq!(status_after.local_models_count, 1);
 
     let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
         .await

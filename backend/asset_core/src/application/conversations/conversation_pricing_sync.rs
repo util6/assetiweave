@@ -7,14 +7,15 @@
 
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::conversations::local_pricing::match_remote_reference;
+use crate::backend::domain::conversations::local_pricing::{
+    match_remote_reference, normalize_raw_model,
+};
+use crate::backend::domain::conversations::pricing::is_dirty_model_name;
 use crate::backend::domain::conversations::usage::ModelPricingSyncResultDto;
 use crate::backend::infrastructure::conversations::pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION,
 };
-use crate::backend::infrastructure::conversations::pricing_fetcher::{
-    fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, PricingSourceChannel, TieredFetchOutcome,
-};
+use crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome;
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
@@ -48,13 +49,11 @@ impl AppService {
         force: bool,
         target_models: Option<Vec<String>>,
     ) -> AppResult<TaskHandle<ModelPricingSyncResultDto>> {
-        let db_path = self.db_path.clone();
-        self.start_model_pricing_sync_with(force, target_models, move |cached_rate| {
-            let rate = fetch_usd_to_cny_rate().unwrap_or(cached_rate);
-            let cache = PricingCache::for_db_path(&db_path).load();
-            let outcome = fetch_tiered_pricing_catalog(rate, cache.entries.clone());
-            (rate, outcome)
-        })
+        self.start_model_pricing_sync_with(
+            force,
+            target_models,
+            super::conversation_pricing::network_pricing_fetcher(self.db_path.clone()),
+        )
     }
 
     #[cfg(test)]
@@ -242,8 +241,41 @@ impl AppService {
 
             let now = Utc::now().to_rfc3339();
             let channel_str = channel.as_str().to_string();
+            let cache = PricingCache::for_db_path(&self.db_path);
 
-            if !downgraded {
+            if downgraded {
+                // Failed attempt: advance the cooldown timestamp while keeping the
+                // previously cached entries, and never stamp `ref_synced_at` /
+                // `last_synced_at` with data that was not freshly fetched.
+                let previous = cache.load();
+                let catalog = RemoteReferenceCatalog {
+                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
+                    channel: if previous.channel.trim().is_empty() {
+                        channel_str.clone()
+                    } else {
+                        previous.channel.clone()
+                    },
+                    catalog_version: if previous.catalog_version.trim().is_empty() {
+                        catalog_version.clone()
+                    } else {
+                        previous.catalog_version.clone()
+                    },
+                    fetched_at: now.clone(),
+                    entries: previous.entries.clone(),
+                };
+                if let Err(error) = cache.save_atomic(&catalog) {
+                    tracing::warn!("failed to record pricing attempt: {error}");
+                }
+                if let Some(ref guard) = stage_guard {
+                    guard.record_step(
+                        "persist_skipped",
+                        Some("远端渠道不可达，未更新本地参考价与同步时间".to_string()),
+                        None,
+                        None,
+                    );
+                }
+                (0usize, now)
+            } else {
                 let catalog = RemoteReferenceCatalog {
                     schema_version: PRICING_CACHE_SCHEMA_VERSION,
                     channel: channel_str.clone(),
@@ -251,54 +283,56 @@ impl AppService {
                     fetched_at: now.clone(),
                     entries: entries.clone(),
                 };
-                if let Err(error) = PricingCache::for_db_path(&self.db_path).save_atomic(&catalog) {
+                if let Err(error) = cache.save_atomic(&catalog) {
                     tracing::warn!("failed to write pricing cache: {error}");
                 }
-            }
 
-            // Refresh only existing local bases ∪ rebind targets ∪ currently used models.
-            let targets = collect_refresh_targets(pool, tenant_id, target_models).await;
+                // Refresh only existing local bases ∪ rebind targets ∪ currently used models.
+                let targets = collect_refresh_targets(pool, tenant_id, target_models).await;
 
-            let mut written: HashSet<String> = HashSet::new();
-            let mut count = 0usize;
-            for (provider, model) in targets {
-                if let Some((base, entry)) = match_remote_reference(&entries, &provider, &model) {
-                    let key = base.to_ascii_lowercase();
-                    if !written.insert(key) {
-                        continue;
+                let mut written: HashSet<String> = HashSet::new();
+                let mut count = 0usize;
+                for (provider, model) in targets {
+                    if let Some((base, entry)) = match_remote_reference(&entries, &provider, &model)
+                    {
+                        let key = base.to_ascii_lowercase();
+                        if !written.insert(key) {
+                            continue;
+                        }
+                        let price = LocalReferencePrice {
+                            provider: entry.provider.clone(),
+                            source_channel: Some(channel_str.clone()),
+                            raw_currency: Some(entry.raw_currency.clone()),
+                            input_per_million: Some(entry.raw_input_per_million),
+                            cache_read_per_million: Some(entry.raw_cache_read_per_million),
+                            cache_write_per_million: Some(entry.raw_cache_write_per_million),
+                            reasoning_per_million: Some(entry.raw_reasoning_per_million),
+                            output_per_million: Some(entry.raw_output_per_million),
+                            synced_at: Some(now.clone()),
+                        };
+                        upsert_local_ref_price_sqlx(pool, tenant_id, &base, &price).await?;
+                        count += 1;
                     }
-                    let price = LocalReferencePrice {
-                        provider: entry.provider.clone(),
-                        source_channel: Some(channel_str.clone()),
-                        raw_currency: Some(entry.raw_currency.clone()),
-                        input_per_million: Some(entry.raw_input_per_million),
-                        cache_read_per_million: Some(entry.raw_cache_read_per_million),
-                        cache_write_per_million: Some(entry.raw_cache_write_per_million),
-                        reasoning_per_million: Some(entry.raw_reasoning_per_million),
-                        output_per_million: Some(entry.raw_output_per_million),
-                        synced_at: Some(now.clone()),
-                    };
-                    upsert_local_ref_price_sqlx(pool, tenant_id, &base, &price).await?;
-                    count += 1;
                 }
-            }
 
-            set_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate", &rate.to_string())
-                .await?;
-            set_pricing_metadata_sqlx(pool, tenant_id, "catalog_version", &catalog_version).await?;
-            set_pricing_metadata_sqlx(pool, tenant_id, "active_source_channel", &channel_str)
-                .await?;
-            set_pricing_metadata_sqlx(pool, tenant_id, "last_synced_at", &now).await?;
+                set_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate", &rate.to_string())
+                    .await?;
+                set_pricing_metadata_sqlx(pool, tenant_id, "catalog_version", &catalog_version)
+                    .await?;
+                set_pricing_metadata_sqlx(pool, tenant_id, "active_source_channel", &channel_str)
+                    .await?;
+                set_pricing_metadata_sqlx(pool, tenant_id, "last_synced_at", &now).await?;
 
-            if let Some(ref guard) = stage_guard {
-                guard.record_step(
-                    "persist_done",
-                    Some(format!("本地参考价已更新: {count} 款模型")),
-                    None,
-                    None,
-                );
+                if let Some(ref guard) = stage_guard {
+                    guard.record_step(
+                        "persist_done",
+                        Some(format!("本地参考价已更新: {count} 款模型")),
+                        None,
+                        None,
+                    );
+                }
+                (count, now)
             }
-            (count, now)
         };
 
         on_progress("completed", "模型价格同步已完成");
@@ -316,24 +350,31 @@ impl AppService {
 }
 
 /// Union of: existing local bases, rebind targets, and currently used models.
+///
+/// Dirty names and explicitly ignored raw models are dropped here so remote keys can
+/// never leak into `local_model_pricing`.
 async fn collect_refresh_targets(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
     explicit: Option<Vec<String>>,
 ) -> Vec<(String, String)> {
-    if let Some(models) = explicit {
-        return models
-            .into_iter()
-            .map(|m| (String::new(), m.trim().to_string()))
-            .filter(|(_, m)| !m.is_empty())
-            .collect();
-    }
+    let bindings = load_local_model_bindings_sqlx(pool, tenant_id)
+        .await
+        .unwrap_or_default();
+    let ignore_set: HashSet<String> = bindings
+        .iter()
+        .filter(|binding| binding.action == LocalBindingAction::Ignore)
+        .map(|binding| normalize_raw_model(&binding.raw_model_norm))
+        .collect();
 
     let mut targets: Vec<(String, String)> = Vec::new();
     let mut seen = HashSet::new();
     let mut push = |provider: String, model: String| {
         let trimmed = model.trim().to_string();
-        if trimmed.is_empty() {
+        if trimmed.is_empty()
+            || is_dirty_model_name(&trimmed)
+            || ignore_set.contains(&normalize_raw_model(&trimmed))
+        {
             return;
         }
         let key = format!(
@@ -346,19 +387,23 @@ async fn collect_refresh_targets(
         }
     };
 
+    if let Some(models) = explicit {
+        for model in models {
+            push(String::new(), model);
+        }
+        return targets;
+    }
+
     for row in load_local_model_pricing_sqlx(pool, tenant_id)
         .await
         .unwrap_or_default()
     {
         push(row.provider, row.base_model_id);
     }
-    for binding in load_local_model_bindings_sqlx(pool, tenant_id)
-        .await
-        .unwrap_or_default()
-    {
+    for binding in &bindings {
         if binding.action == LocalBindingAction::Rebind {
-            if let Some(target) = binding.target_base_model_id {
-                push(String::new(), target);
+            if let Some(target) = binding.target_base_model_id.as_deref() {
+                push(String::new(), target.to_string());
             }
         }
     }
