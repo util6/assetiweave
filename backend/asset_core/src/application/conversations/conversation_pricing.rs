@@ -234,9 +234,13 @@ impl AppService {
     {
         let tenant_id = self.tenant_id().to_string();
         let dedup_key = format!("{tenant_id}:model_pricing_rebind:{target_id}");
-        let spec = TaskSpec::new(TaskKind::ModelPricingSync, Some(dedup_key.clone()))
+        // Deliberately not `ModelPricingSync`: this is a single-model on-demand lookup,
+        // and the settings panel treats every ModelPricingSync task as a full catalog
+        // sync whose result carries `ModelPricingSyncResultDto`.
+        let spec = TaskSpec::new(TaskKind::Other, Some(dedup_key.clone()))
             .with_tenant_id(tenant_id)
             .with_title("按需补齐改绑模型价格")
+            .with_user_visible(true)
             .with_capabilities(TaskCapabilities {
                 cancellable: true,
                 retryable: false,
