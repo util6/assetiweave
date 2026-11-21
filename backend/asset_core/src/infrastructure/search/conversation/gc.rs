@@ -86,12 +86,14 @@ pub fn retained_previous_generation(
     generations: &[(String, std::time::SystemTime)],
     active_generation: Option<&str>,
 ) -> Option<String> {
+    // 同 mtime 时按名字兜底排序：代际名内嵌时间戳，名字更大即更新，
+    // 这样即使文件系统时间精度不足，选择结果也保持确定性。
     generations
         .iter()
         .filter(|(name, _)| {
             Some(name.as_str()) != active_generation && !is_temporary_generation(name)
         })
-        .max_by_key(|(_, modified)| *modified)
+        .max_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)))
         .map(|(name, _)| name.clone())
 }
 
