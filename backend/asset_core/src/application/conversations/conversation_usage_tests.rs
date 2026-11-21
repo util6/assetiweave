@@ -64,7 +64,6 @@ async fn usage_scan_pipeline_is_managed_visible_and_projects_result() {
             stages::COLLECT_USAGE,
             stages::PERSIST_EVENTS,
             stages::RESOLVE_PRICING,
-            stages::CALCULATE_COSTS,
         ]
     );
 

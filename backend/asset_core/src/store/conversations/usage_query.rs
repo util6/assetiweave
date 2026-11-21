@@ -123,27 +123,22 @@ pub async fn query_usage_dashboard_sqlx(
 
     // Load active exchange rate and price catalog early: model filtering needs the
     // catalog to expand a merged base-model id back to its raw model names.
-    let rate_str =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate")
-            .await
-            .ok()
-            .flatten();
-    let usd_to_cny_rate = rate_str.and_then(|s| s.parse::<f64>().ok()).unwrap_or(7.25);
-    let cached_models = super::pricing_repo::load_pricing_catalog_entries_sqlx(pool, tenant_id)
+    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id)
         .await
-        .unwrap_or_default();
-    let catalog_version =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "catalog_version")
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| "bundled".to_string());
-    let catalog = crate::backend::domain::conversations::pricing::PriceCatalog::new(
-        catalog_version,
-        Utc::now().to_rfc3339(),
+        .unwrap_or(crate::backend::domain::conversations::pricing::DEFAULT_USD_TO_CNY_RATE);
+    let resolver = super::local_pricing_repo::load_local_pricing_resolver_sqlx(
+        pool,
+        tenant_id,
         usd_to_cny_rate,
-        cached_models,
-    );
+    )
+    .await
+    .unwrap_or_else(|_| {
+        crate::backend::domain::conversations::local_pricing::LocalPricingResolver::new(
+            usd_to_cny_rate,
+            Vec::new(),
+            Vec::new(),
+        )
+    });
 
     // 模型筛选按看板展示的「合并后底座模型」展开：传入底座 id 时一并命中该底座下
     // 合并前的原始模型名，避免筛选结果与模型明细表对不上。
@@ -162,12 +157,12 @@ pub async fn query_usage_dashboard_sqlx(
                 if values.iter().any(|v| v == &info.model) {
                     continue;
                 }
-                let matches_base = catalog
-                    .resolve_model(&info.provider, &info.model)
+                let matches_base = resolver
+                    .resolve(&info.provider, &info.model)
                     .map(|resolved| {
-                        !resolved.is_ignored
-                            && !resolved.matched_model_id.is_empty()
-                            && resolved.matched_model_id == target
+                        resolved.match_source
+                            != crate::backend::domain::conversations::pricing::MatchSource::Ignored
+                            && resolved.base_model_id.as_deref() == Some(target)
                     })
                     .unwrap_or(false);
                 if matches_base {
@@ -444,7 +439,7 @@ pub async fn query_usage_dashboard_sqlx(
         }
 
         // Model agg (merged by resolved base model)
-        model_acc.record_event(&catalog, ev, ev_cny_cost);
+        model_acc.record_event(&resolver, ev, ev_cny_cost);
 
         // Source agg
         let s_entry = source_map

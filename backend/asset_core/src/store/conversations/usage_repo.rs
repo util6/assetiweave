@@ -1,5 +1,5 @@
 use crate::backend::{
-    domain::conversations::pricing::PriceCatalog,
+    domain::conversations::local_pricing::TokenUsage,
     domain::conversations::{
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto,
@@ -83,27 +83,15 @@ pub async fn upsert_usage_events_sqlx(
     if events.is_empty() {
         return Ok(0);
     }
-    let rate_str =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate")
-            .await
-            .ok()
-            .flatten();
-    let usd_to_cny_rate = rate_str.and_then(|s| s.parse::<f64>().ok()).unwrap_or(7.25);
-    let cached_models = super::pricing_repo::load_pricing_catalog_entries_sqlx(pool, tenant_id)
+    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id)
         .await
-        .unwrap_or_default();
-    let catalog_version =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "catalog_version")
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| "bundled".to_string());
-    let catalog = PriceCatalog::new(
-        catalog_version,
-        Utc::now().to_rfc3339(),
+        .unwrap_or(crate::backend::domain::conversations::pricing::DEFAULT_USD_TO_CNY_RATE);
+    let resolver = super::local_pricing_repo::load_local_pricing_resolver_sqlx(
+        pool,
+        tenant_id,
         usd_to_cny_rate,
-        cached_models,
-    );
+    )
+    .await?;
     let valid_turn_indices =
         load_valid_turn_indices_sqlx(pool, tenant_id, source_id, events).await?;
     let mut inserted_count = 0usize;
@@ -130,44 +118,45 @@ pub async fn upsert_usage_events_sqlx(
         // and fall back to catalog estimation instead of locking it to 0.00
         let host_reported = ev.host_reported_cost.filter(|&c| c > 0.0);
         let calculated = if host_reported.is_none() {
-            catalog.calculate_cost(
+            resolver.estimate_cost(
                 &ev.provider,
                 &ev.model,
-                input_tokens,
-                cache_read_tokens,
-                cache_write_tokens,
-                reasoning_tokens,
-                output_tokens,
+                &TokenUsage {
+                    input: input_tokens,
+                    cache_read: cache_read_tokens,
+                    cache_write: cache_write_tokens,
+                    reasoning: reasoning_tokens,
+                    output: output_tokens,
+                },
             )
         } else {
             None
         };
 
         // Cost estimation / host reported cost logic
-        let (host_cost, catalog_cost, cost_basis, currency, price_version) =
-            if let Some(h_cost) = host_reported {
-                let cost_in_cny = if ev
-                    .currency
-                    .as_deref()
-                    .unwrap_or("USD")
-                    .eq_ignore_ascii_case("USD")
-                {
-                    h_cost * usd_to_cny_rate
-                } else {
-                    h_cost
-                };
-                (Some(cost_in_cny), None, "host_reported", "CNY", None)
-            } else if let Some(ref calc) = calculated {
-                (
-                    None,
-                    Some(calc.estimated_cost),
-                    "catalog_estimated",
-                    calc.currency.as_str(),
-                    Some(calc.catalog_version.as_str()),
-                )
+        let (host_cost, catalog_cost, cost_basis, currency, price_version): (
+            Option<f64>,
+            Option<f64>,
+            &str,
+            &str,
+            Option<&str>,
+        ) = if let Some(h_cost) = host_reported {
+            let cost_in_cny = if ev
+                .currency
+                .as_deref()
+                .unwrap_or("USD")
+                .eq_ignore_ascii_case("USD")
+            {
+                h_cost * usd_to_cny_rate
             } else {
-                (None, None, "none", "CNY", None)
+                h_cost
             };
+            (Some(cost_in_cny), None, "host_reported", "CNY", None)
+        } else if let Some(ref calc) = calculated {
+            (None, Some(calc.cost_cny), "catalog_estimated", "CNY", None)
+        } else {
+            (None, None, "none", "CNY", None)
+        };
 
         let status = ev.status.as_deref().unwrap_or("completed");
         let attempt_index = ev.attempt_index.unwrap_or(0) as i64;

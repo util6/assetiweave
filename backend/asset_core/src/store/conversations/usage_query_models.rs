@@ -1,4 +1,6 @@
-use crate::backend::domain::conversations::{pricing::PriceCatalog, UsageModelBreakdownDto};
+use crate::backend::domain::conversations::{
+    local_pricing::LocalPricingResolver, pricing::MatchSource, UsageModelBreakdownDto,
+};
 use std::collections::HashMap;
 
 use super::LoadedUsageRow;
@@ -45,11 +47,11 @@ impl ModelBreakdownAccumulator {
 
     pub(super) fn record_event(
         &mut self,
-        catalog: &PriceCatalog,
+        resolver: &LocalPricingResolver,
         ev: &LoadedUsageRow,
         ev_cny_cost: f64,
     ) {
-        let resolution = self.resolve_cached(catalog, &ev.provider, &ev.model);
+        let resolution = self.resolve_cached(resolver, &ev.provider, &ev.model);
         let entry = self
             .buckets
             .entry(resolution.bucket_key.clone())
@@ -100,7 +102,7 @@ impl ModelBreakdownAccumulator {
 
     fn resolve_cached(
         &mut self,
-        catalog: &PriceCatalog,
+        resolver: &LocalPricingResolver,
         ev_provider: &str,
         ev_model: &str,
     ) -> CachedModelResolution {
@@ -109,40 +111,30 @@ impl ModelBreakdownAccumulator {
             return cached.clone();
         }
 
-        let resolved_val = match catalog.resolve_model(ev_provider, ev_model) {
+        let resolved_val = match resolver.resolve(ev_provider, ev_model) {
+            Some(resolved) if resolved.match_source == MatchSource::Ignored => {
+                CachedModelResolution {
+                    bucket_key: ev_model.to_string(),
+                    matched_model_id: None,
+                    resolved_provider: None,
+                    unit_price_per_million: Some(0.0),
+                }
+            }
             Some(resolved) => {
-                let resolved_provider = {
-                    let trimmed = resolved.entry.provider.trim();
-                    if trimmed.is_empty() {
-                        None
-                    } else {
-                        Some(trimmed.to_string())
-                    }
-                };
-                if resolved.is_ignored {
-                    CachedModelResolution {
+                let unit_price = (resolved.prices.input_per_million * 100.0).round() / 100.0;
+                match resolved.base_model_id {
+                    Some(base) if !base.is_empty() => CachedModelResolution {
+                        bucket_key: base.clone(),
+                        matched_model_id: Some(base),
+                        resolved_provider: None,
+                        unit_price_per_million: Some(unit_price),
+                    },
+                    _ => CachedModelResolution {
                         bucket_key: ev_model.to_string(),
                         matched_model_id: None,
-                        resolved_provider,
-                        unit_price_per_million: Some(0.0),
-                    }
-                } else {
-                    let unit_price = (resolved.entry.input_per_million * 100.0).round() / 100.0;
-                    if resolved.matched_model_id.is_empty() {
-                        CachedModelResolution {
-                            bucket_key: ev_model.to_string(),
-                            matched_model_id: None,
-                            resolved_provider,
-                            unit_price_per_million: Some(unit_price),
-                        }
-                    } else {
-                        CachedModelResolution {
-                            bucket_key: resolved.matched_model_id.clone(),
-                            matched_model_id: Some(resolved.matched_model_id),
-                            resolved_provider,
-                            unit_price_per_million: Some(unit_price),
-                        }
-                    }
+                        resolved_provider: None,
+                        unit_price_per_million: Some(unit_price),
+                    },
                 }
             }
             None => CachedModelResolution {
