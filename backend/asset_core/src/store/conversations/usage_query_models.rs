@@ -30,8 +30,8 @@ struct ModelAgg {
     cost_basis: String,
 }
 
-/// Aggregates usage events into base-model breakdown buckets while preserving
-/// per-bucket raw model counts and request-frequency ordering.
+/// Aggregates daily usage buckets into base-model breakdown buckets while
+/// preserving per-bucket raw model request counts and frequency ordering.
 pub(super) struct ModelBreakdownAccumulator {
     resolution_cache: HashMap<(String, String), CachedModelResolution>,
     buckets: HashMap<String, ModelAgg>,
@@ -45,13 +45,17 @@ impl ModelBreakdownAccumulator {
         }
     }
 
-    pub(super) fn record_event(
+    /// Adds one query-time-costed daily bucket. All counters are weighted by the
+    /// bucket's request count so aggregated rows behave like the retired per-event
+    /// stream.
+    pub(super) fn record_row(
         &mut self,
         resolver: &LocalPricingResolver,
-        ev: &LoadedUsageRow,
-        ev_cny_cost: f64,
+        row: &LoadedUsageRow,
+        row_cost: f64,
     ) {
-        let resolution = self.resolve_cached(resolver, &ev.provider, &ev.model);
+        let resolution = self.resolve_cached(resolver, &row.provider, &row.model);
+        let requests = row.requests_count.max(0);
         let entry = self
             .buckets
             .entry(resolution.bucket_key.clone())
@@ -69,7 +73,7 @@ impl ModelBreakdownAccumulator {
                 cache_tokens: 0,
                 cost: 0.0,
                 currency: "CNY".to_string(),
-                cost_basis: ev.cost_basis.clone(),
+                cost_basis: row.cost_basis.clone(),
             });
 
         if entry.resolved_provider.is_none() && resolution.resolved_provider.is_some() {
@@ -79,24 +83,24 @@ impl ModelBreakdownAccumulator {
             entry.unit_price_per_million = resolution.unit_price_per_million;
         }
 
-        let trimmed_provider = ev.provider.trim();
+        let trimmed_provider = row.provider.trim();
         let provider_key = if trimmed_provider.is_empty() {
-            ev.provider.clone()
+            row.provider.clone()
         } else {
             trimmed_provider.to_string()
         };
-        *entry.provider_counts.entry(provider_key).or_insert(0) += 1;
-        *entry.raw_model_counts.entry(ev.model.clone()).or_insert(0) += 1;
+        *entry.provider_counts.entry(provider_key).or_insert(0) += requests;
+        *entry.raw_model_counts.entry(row.model.clone()).or_insert(0) += requests;
 
-        entry.requests += 1;
-        entry.total_tokens += ev.total_tokens;
-        entry.input_tokens += ev.input_tokens + ev.cache_read_tokens + ev.cache_write_tokens;
-        entry.output_tokens += ev.reasoning_tokens + ev.output_tokens;
-        entry.reasoning_tokens += ev.reasoning_tokens;
-        entry.cache_tokens += ev.cache_read_tokens + ev.cache_write_tokens;
-        if ev.cost_basis != "none" {
-            entry.cost += ev_cny_cost;
-            entry.cost_basis = ev.cost_basis.clone();
+        entry.requests += requests;
+        entry.total_tokens += row.total_tokens;
+        entry.input_tokens += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+        entry.output_tokens += row.reasoning_tokens + row.output_tokens;
+        entry.reasoning_tokens += row.reasoning_tokens;
+        entry.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
+        if row.cost_basis != "none" {
+            entry.cost += row_cost;
+            entry.cost_basis = row.cost_basis.clone();
         }
     }
 
@@ -162,7 +166,7 @@ impl ModelBreakdownAccumulator {
                     providers
                         .into_iter()
                         .next()
-                        .map(|(p, _)| p)
+                        .map(|(provider, _)| provider)
                         .unwrap_or_default()
                 });
 

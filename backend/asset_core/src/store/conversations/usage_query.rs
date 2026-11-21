@@ -1,31 +1,35 @@
 use crate::backend::{
     domain::conversations::{
+        local_pricing::{LocalPricingResolver, TokenUsage},
+        pricing::MatchSource,
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto, UsageScanStatusDto,
         UsageSourceBreakdownDto,
     },
     infrastructure::project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
-    store::StoreResult,
+    store::{
+        conversations::usage_daily_repo::{
+            load_usage_daily_rows_sqlx, load_usage_daily_scan_summary_sqlx, UsageDailyRow,
+        },
+        StoreResult,
+    },
 };
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
-use sqlx::{AssertSqlSafe, Row as SqlxRow, SqlitePool};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
+use sqlx::{Row as _, SqlitePool};
 use std::collections::{BTreeMap, HashMap};
-
-use super::usage_repo::{
-    count_usage_events_for_tenant_sqlx, get_distinct_usage_provider_models_sqlx,
-    load_all_usage_source_states_sqlx, summarize_usage_source_states,
-};
 
 #[path = "usage_query_models.rs"]
 mod usage_query_models;
 use usage_query_models::ModelBreakdownAccumulator;
 
+/// One daily bucket projected with its query-time cost (never persisted).
 pub(super) struct LoadedUsageRow {
-    timestamp: String,
+    usage_date: NaiveDate,
     adapter_id: String,
     source_id: String,
     provider: String,
     model: String,
+    requests_count: i64,
     input_tokens: i64,
     cache_read_tokens: i64,
     cache_write_tokens: i64,
@@ -34,27 +38,18 @@ pub(super) struct LoadedUsageRow {
     total_tokens: i64,
     cost: f64,
     cost_basis: String,
-    currency: String,
-    project_path: Option<String>,
 }
 
-pub async fn query_usage_dashboard_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
+fn resolve_date_range(
     filter: &UsageDashboardFilter,
-) -> StoreResult<UsageDashboardDto> {
-    let tz_offset_mins = filter.timezone_offset_minutes.unwrap_or(0);
-    let tz_offset_duration = Duration::minutes(tz_offset_mins as i64);
-
-    let now_utc = Utc::now();
-    let now_local = now_utc + tz_offset_duration;
-    let today_local = now_local.date_naive();
-
+    tz_offset_duration: Duration,
+) -> (NaiveDate, NaiveDate, bool) {
+    let today_local = (Utc::now() + tz_offset_duration).date_naive();
     let is_custom = filter.time_range.as_deref() == Some("custom")
         || filter.start_date.is_some()
         || filter.end_date.is_some();
 
-    let (start_date_local, end_date_local, start_utc_str, end_utc_str, is_all_time) = if is_custom {
+    if is_custom {
         let mut parsed_start = filter
             .start_date
             .as_deref()
@@ -63,7 +58,6 @@ pub async fn query_usage_dashboard_sqlx(
             .end_date
             .as_deref()
             .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-
         if parsed_start.is_none() && parsed_end.is_none() {
             parsed_start = Some(today_local - Duration::days(29));
             parsed_end = Some(today_local);
@@ -72,57 +66,87 @@ pub async fn query_usage_dashboard_sqlx(
         } else if parsed_end.is_none() {
             parsed_end = Some(today_local);
         }
-
-        let mut start_local = parsed_start.unwrap();
-        let mut end_local = parsed_end.unwrap();
-        if start_local > end_local {
-            std::mem::swap(&mut start_local, &mut end_local);
+        let mut start = parsed_start.unwrap();
+        let mut end = parsed_end.unwrap();
+        if start > end {
+            std::mem::swap(&mut start, &mut end);
         }
+        return (start, end, false);
+    }
 
-        let start_dt = start_local.and_hms_opt(0, 0, 0).unwrap() - tz_offset_duration;
-        let start_str = DateTime::<Utc>::from_naive_utc_and_offset(start_dt, Utc).to_rfc3339();
+    match filter.time_range.as_deref().unwrap_or("last_30_days") {
+        "today" => (today_local, today_local, false),
+        "last_7_days" => (today_local - Duration::days(6), today_local, false),
+        "last_90_days" => (today_local - Duration::days(89), today_local, false),
+        "this_month" => (
+            NaiveDate::from_ymd_opt(today_local.year(), today_local.month(), 1).unwrap(),
+            today_local,
+            false,
+        ),
+        "all_time" => (
+            NaiveDate::from_ymd_opt(1970, 1, 1).unwrap(),
+            today_local,
+            true,
+        ),
+        _ => (today_local - Duration::days(29), today_local, false),
+    }
+}
 
-        let end_dt = (end_local + Duration::days(1))
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            - tz_offset_duration;
-        let end_str = DateTime::<Utc>::from_naive_utc_and_offset(end_dt, Utc).to_rfc3339();
-
-        (start_local, end_local, start_str, Some(end_str), false)
-    } else {
-        let time_range = filter.time_range.as_deref().unwrap_or("last_30_days");
-        let make_start = |start: NaiveDate| {
-            let dt = start.and_hms_opt(0, 0, 0).unwrap() - tz_offset_duration;
-            (
-                start,
-                today_local,
-                DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc).to_rfc3339(),
-                None,
-                false,
-            )
+/// Computes the query-time CNY cost of one daily bucket.
+///
+/// A host-reported amount always wins (converted from its currency). Otherwise the
+/// in-memory resolver prices the bucket with the current rate. `Ignored` rows are
+/// covered at ¥0.00; an `Unmatched` row is reported as `cost_basis = "none"`.
+fn cost_for_row(
+    row: &UsageDailyRow,
+    resolver: &LocalPricingResolver,
+    usd_to_cny_rate: f64,
+) -> (f64, String) {
+    if let Some(reported) = row.host_reported_cost.filter(|cost| *cost > 0.0) {
+        let in_cny = if row
+            .host_reported_currency
+            .as_deref()
+            .is_some_and(|currency| currency.eq_ignore_ascii_case("USD"))
+        {
+            reported * usd_to_cny_rate
+        } else {
+            reported
         };
-        match time_range {
-            "today" => make_start(today_local),
-            "last_7_days" => make_start(today_local - Duration::days(6)),
-            "last_90_days" => make_start(today_local - Duration::days(89)),
-            "this_month" => {
-                let start =
-                    NaiveDate::from_ymd_opt(today_local.year(), today_local.month(), 1).unwrap();
-                make_start(start)
-            }
-            "all_time" => (
-                NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
-                today_local,
-                "1970-01-01T00:00:00Z".to_string(),
-                None,
-                true,
-            ),
-            _ => make_start(today_local - Duration::days(29)),
-        }
-    };
+        return (in_cny, "host_reported".to_string());
+    }
 
-    // Load active exchange rate and price catalog early: model filtering needs the
-    // catalog to expand a merged base-model id back to its raw model names.
+    let Some(resolved) = resolver.resolve(&row.provider, &row.model) else {
+        return (0.0, "none".to_string());
+    };
+    if resolved.match_source == MatchSource::Ignored {
+        return (0.0, "ignored".to_string());
+    }
+    if !resolved.prices.has_price() && !resolved.price_locked {
+        return (0.0, "none".to_string());
+    }
+    let usage = TokenUsage {
+        input: row.input_tokens.max(0),
+        cache_read: row.cache_read_tokens.max(0),
+        cache_write: row.cache_write_tokens.max(0),
+        reasoning: row.reasoning_tokens.max(0),
+        output: row.output_tokens.max(0),
+    };
+    (
+        resolved.prices.cost_cny(&usage),
+        "catalog_estimated".to_string(),
+    )
+}
+
+pub async fn query_usage_dashboard_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    filter: &UsageDashboardFilter,
+) -> StoreResult<UsageDashboardDto> {
+    let tz_offset_duration = Duration::minutes(filter.timezone_offset_minutes.unwrap_or(0) as i64);
+    let (start_date_local, end_date_local, is_all_time) =
+        resolve_date_range(filter, tz_offset_duration);
+
+    // Pricing inputs are loaded exactly once; every bucket below is costed in memory.
     let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id)
         .await
         .unwrap_or(crate::backend::domain::conversations::pricing::DEFAULT_USD_TO_CNY_RATE);
@@ -132,164 +156,58 @@ pub async fn query_usage_dashboard_sqlx(
         usd_to_cny_rate,
     )
     .await
-    .unwrap_or_else(|_| {
-        crate::backend::domain::conversations::local_pricing::LocalPricingResolver::new(
-            usd_to_cny_rate,
-            Vec::new(),
-            Vec::new(),
-        )
-    });
+    .unwrap_or_else(|_| LocalPricingResolver::new(usd_to_cny_rate, Vec::new(), Vec::new()));
 
-    // 模型筛选按看板展示的「合并后底座模型」展开：传入底座 id 时一并命中该底座下
-    // 合并前的原始模型名，避免筛选结果与模型明细表对不上。
-    let model_filter_values = match filter
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|m| !m.is_empty())
-    {
-        Some(target) => {
-            let mut values = vec![target.to_string()];
-            let distinct = get_distinct_usage_provider_models_sqlx(pool, tenant_id)
-                .await
-                .unwrap_or_default();
-            for info in distinct {
-                if values.iter().any(|v| v == &info.model) {
-                    continue;
-                }
-                let matches_base = resolver
-                    .resolve(&info.provider, &info.model)
-                    .map(|resolved| {
-                        resolved.match_source
-                            != crate::backend::domain::conversations::pricing::MatchSource::Ignored
-                            && resolved.base_model_id.as_deref() == Some(target)
-                    })
-                    .unwrap_or(false);
-                if matches_base {
-                    values.push(info.model);
-                }
-            }
-            Some(values)
-        }
-        None => None,
-    };
+    let daily_rows = load_usage_daily_rows_sqlx(
+        pool,
+        tenant_id,
+        &start_date_local.format("%Y-%m-%d").to_string(),
+        &end_date_local.format("%Y-%m-%d").to_string(),
+        filter.source_id.as_deref(),
+        None,
+        None,
+    )
+    .await?;
 
-    // Construct SQL query with optional filters
-    let mut sql = String::from(
-        r#"
-        SELECT u.timestamp, u.adapter_id, u.source_id, u.provider, u.model,
-               u.input_tokens, u.cache_read_tokens, u.cache_write_tokens, u.reasoning_tokens,
-               u.output_tokens, u.total_tokens,
-               COALESCE(u.host_reported_cost, u.catalog_estimated_cost, 0.0) AS cost,
-               u.cost_basis, u.currency,
-               s.project_path
-        FROM conversation_usage_events u
-        LEFT JOIN conversation_sessions s
-               ON s.tenant_id = u.tenant_id
-              AND s.source_id = u.source_id
-              AND (s.external_id = u.session_id OR s.id = u.session_id)
-        WHERE u.tenant_id = ?
-        "#,
-    );
-
-    if !is_all_time {
-        sql.push_str(" AND u.timestamp >= ?");
-    }
-    if end_utc_str.is_some() {
-        sql.push_str(" AND u.timestamp < ?");
-    }
-    if filter.adapter_id.is_some() {
-        sql.push_str(" AND u.adapter_id = ?");
-    }
-    if filter.source_id.is_some() {
-        sql.push_str(" AND u.source_id = ?");
-    }
-    // Base-model aware `u.model` filter (raw names sharing the requested base model).
-    if let Some(ref models) = model_filter_values {
-        let placeholders = std::iter::repeat_n("?", models.len())
-            .collect::<Vec<_>>()
-            .join(", ");
-        sql.push_str(&format!(" AND u.model IN ({placeholders})"));
-    }
-    sql.push_str(" ORDER BY u.timestamp ASC");
-
-    let mut query = sqlx::query(AssertSqlSafe(sql.as_str())).bind(tenant_id);
-    if !is_all_time {
-        query = query.bind(&start_utc_str);
-    }
-    if let Some(ref end_str) = end_utc_str {
-        query = query.bind(end_str);
-    }
-    if let Some(ref aid) = filter.adapter_id {
-        query = query.bind(aid);
-    }
-    if let Some(ref sid) = filter.source_id {
-        query = query.bind(sid);
-    }
-    if let Some(ref models) = model_filter_values {
-        for model in models {
-            query = query.bind(model);
-        }
-    }
-
-    let rows = query.fetch_all(pool).await?;
-    let mut loaded_events = Vec::with_capacity(rows.len());
-    for r in rows {
-        loaded_events.push(LoadedUsageRow {
-            timestamp: r.get("timestamp"),
-            adapter_id: r.get("adapter_id"),
-            source_id: r.get("source_id"),
-            provider: r.get("provider"),
-            model: r.get("model"),
-            input_tokens: r.get("input_tokens"),
-            cache_read_tokens: r.get("cache_read_tokens"),
-            cache_write_tokens: r.get("cache_write_tokens"),
-            reasoning_tokens: r.get("reasoning_tokens"),
-            output_tokens: r.get("output_tokens"),
-            total_tokens: r.get("total_tokens"),
-            cost: r.get("cost"),
-            cost_basis: r.get("cost_basis"),
-            currency: r.get("currency"),
-            project_path: r.get("project_path"),
-        });
-    }
-
-    // Load sources metadata from database to have clean names
     let sources_meta_rows =
         sqlx::query("SELECT id, name, adapter_id FROM conversation_sources WHERE tenant_id = ?")
             .bind(tenant_id)
             .fetch_all(pool)
             .await
             .unwrap_or_default();
-
     let mut source_name_map = HashMap::new();
-    for sm in sources_meta_rows {
-        let sid: String = sm.get("id");
-        let sname: String = sm.get("name");
-        source_name_map.insert(sid, sname);
+    for row in sources_meta_rows {
+        let id: String = row.get("id");
+        let name: String = row.get("name");
+        source_name_map.insert(id, name);
     }
 
     let registered_roots = crate::backend::store::load_sources_sqlx(pool, tenant_id)
         .await
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|s| s.repo_root)
+        .filter_map(|source| source.repo_root)
         .collect::<Vec<_>>();
 
     let target_project_filter = filter
         .project_path
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|p| {
-            if p == UNASSIGNED_PROJECT_KEY {
+        .filter(|path| !path.is_empty())
+        .map(|path| {
+            if path == UNASSIGNED_PROJECT_KEY {
                 UNASSIGNED_PROJECT_KEY.to_string()
             } else {
-                resolve_project_directory(p, &registered_roots).unwrap_or_else(|| p.to_string())
+                resolve_project_directory(path, &registered_roots)
+                    .unwrap_or_else(|| path.to_string())
             }
         });
+    let target_model = filter
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|model| !model.is_empty());
 
-    // Aggregations:
     let mut total_tokens = 0i64;
     let mut total_input = 0i64;
     let mut total_output = 0i64;
@@ -297,26 +215,21 @@ pub async fn query_usage_dashboard_sqlx(
     let mut cache_write_tokens = 0i64;
     let mut reasoning_tokens = 0i64;
     let mut requests_count = 0i64;
-    let mut cost_by_currency_map: HashMap<String, f64> = HashMap::new();
+    let mut total_cost_cny = 0.0f64;
     let mut cost_covered_tokens = 0i64;
     let mut cost_covered_requests = 0i64;
 
-    // Daily buckets (local date -> stats)
-    let mut daily_map: BTreeMap<NaiveDate, (i64, i64, i64, i64, i64, HashMap<String, f64>)> =
-        BTreeMap::new();
-    // Pre-populate daily_map for non-all_time with all dates from start_date_local to end_date_local
+    let mut daily_map: BTreeMap<NaiveDate, (i64, i64, i64, i64, i64, f64)> = BTreeMap::new();
     if !is_all_time {
-        let mut curr = start_date_local;
-        while curr <= end_date_local {
-            daily_map.insert(curr, (0, 0, 0, 0, 0, HashMap::new()));
-            curr += Duration::days(1);
+        let mut cursor = start_date_local;
+        while cursor <= end_date_local {
+            daily_map.insert(cursor, (0, 0, 0, 0, 0, 0.0));
+            cursor += Duration::days(1);
         }
     }
 
-    // Model breakdown (merged by resolved base model; ignored & unmatched keep raw model key)
     let mut model_acc = ModelBreakdownAccumulator::new();
 
-    // Source breakdown (source_id -> stats)
     struct SourceAgg {
         adapter_id: String,
         requests: i64,
@@ -324,11 +237,10 @@ pub async fn query_usage_dashboard_sqlx(
         input_tokens: i64,
         output_tokens: i64,
         cache_tokens: i64,
-        costs: HashMap<String, f64>,
+        cost: f64,
     }
     let mut source_map: HashMap<String, SourceAgg> = HashMap::new();
 
-    // Project breakdown (project_path -> stats)
     struct ProjectAgg {
         display_name: String,
         is_unassigned: bool,
@@ -337,129 +249,158 @@ pub async fn query_usage_dashboard_sqlx(
         input_tokens: i64,
         output_tokens: i64,
         cache_tokens: i64,
-        costs: HashMap<String, f64>,
+        cost: f64,
     }
     let mut project_map: HashMap<String, ProjectAgg> = HashMap::new();
     let mut project_cache: HashMap<String, Option<String>> = HashMap::new();
 
-    for ev in &loaded_events {
-        let (project_key, display_name, is_unassigned) = match ev.project_path.as_deref() {
-            Some(raw) if !raw.trim().is_empty() => {
-                let resolved = project_cache
-                    .entry(raw.to_string())
-                    .or_insert_with(|| resolve_project_directory(raw, &registered_roots));
-                match resolved {
-                    Some(ref p) => {
-                        let name = std::path::Path::new(p)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or(p)
-                            .to_string();
-                        (p.clone(), name, false)
-                    }
-                    None => (
-                        UNASSIGNED_PROJECT_KEY.to_string(),
-                        "未分配项目".to_string(),
-                        true,
-                    ),
+    for daily in &daily_rows {
+        let (project_key, display_name, is_unassigned) = if !daily.project_path.trim().is_empty() {
+            let raw = daily.project_path.as_str();
+            let resolved = project_cache
+                .entry(raw.to_string())
+                .or_insert_with(|| resolve_project_directory(raw, &registered_roots));
+            match resolved {
+                Some(path) => {
+                    let name = std::path::Path::new(path)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(path)
+                        .to_string();
+                    (path.clone(), name, false)
                 }
+                None => (
+                    UNASSIGNED_PROJECT_KEY.to_string(),
+                    "未分配项目".to_string(),
+                    true,
+                ),
             }
-            _ => (
+        } else {
+            (
                 UNASSIGNED_PROJECT_KEY.to_string(),
                 "未分配项目".to_string(),
                 true,
-            ),
+            )
         };
 
-        // Convert any non-CNY cost (e.g. legacy USD) into CNY for universal presentation
-        let ev_cny_cost = if ev.currency.eq_ignore_ascii_case("USD") {
-            ev.cost * usd_to_cny_rate
-        } else {
-            ev.cost
-        };
-
-        let p_entry = project_map
-            .entry(project_key.clone())
-            .or_insert_with(|| ProjectAgg {
-                display_name,
-                is_unassigned,
-                requests: 0,
-                total_tokens: 0,
-                input_tokens: 0,
-                output_tokens: 0,
-                cache_tokens: 0,
-                costs: HashMap::new(),
-            });
-        p_entry.requests += 1;
-        p_entry.total_tokens += ev.total_tokens;
-        p_entry.input_tokens += ev.input_tokens + ev.cache_read_tokens + ev.cache_write_tokens;
-        p_entry.output_tokens += ev.reasoning_tokens + ev.output_tokens;
-        p_entry.cache_tokens += ev.cache_read_tokens + ev.cache_write_tokens;
-        if ev.cost_basis != "none" {
-            *p_entry.costs.entry("CNY".to_string()).or_insert(0.0) += ev_cny_cost;
-        }
-
-        // Filter check: If a project filter is requested, only match matching events
-        if let Some(ref target) = target_project_filter {
-            if &project_key != target {
+        if let Some(adapter_id) = filter.adapter_id.as_deref() {
+            if daily.adapter_id != adapter_id {
                 continue;
             }
         }
 
-        total_tokens += ev.total_tokens;
-        total_input += ev.input_tokens + ev.cache_read_tokens + ev.cache_write_tokens;
-        total_output += ev.reasoning_tokens + ev.output_tokens;
-        cache_read_tokens += ev.cache_read_tokens;
-        cache_write_tokens += ev.cache_write_tokens;
-        reasoning_tokens += ev.reasoning_tokens;
-        requests_count += 1;
-
-        if ev.cost_basis != "none" {
-            cost_covered_tokens += ev.total_tokens;
-            cost_covered_requests += 1;
-            *cost_by_currency_map.entry("CNY".to_string()).or_insert(0.0) += ev_cny_cost;
+        let resolved = resolver.resolve(&daily.provider, &daily.model);
+        if let Some(target) = target_model {
+            let matches = daily.model == target
+                || resolved
+                    .as_ref()
+                    .and_then(|resolved| resolved.base_model_id.as_deref())
+                    == Some(target);
+            if !matches {
+                continue;
+            }
         }
 
-        // Determine local date for ev.timestamp
-        let ev_utc = DateTime::parse_from_rfc3339(&ev.timestamp)
-            .map(|dt| dt.with_timezone(&Utc))
-            .unwrap_or_else(|_| Utc::now());
-        let ev_local_date = (ev_utc + tz_offset_duration).date_naive();
+        let (cost, cost_basis) = cost_for_row(daily, &resolver, usd_to_cny_rate);
+        let row = LoadedUsageRow {
+            usage_date: NaiveDate::parse_from_str(&daily.usage_date, "%Y-%m-%d")
+                .unwrap_or(start_date_local),
+            adapter_id: daily.adapter_id.clone(),
+            source_id: daily.source_id.clone(),
+            provider: daily.provider.clone(),
+            model: daily.model.clone(),
+            requests_count: daily.requests_count.max(0),
+            input_tokens: daily.input_tokens.max(0),
+            cache_read_tokens: daily.cache_read_tokens.max(0),
+            cache_write_tokens: daily.cache_write_tokens.max(0),
+            reasoning_tokens: daily.reasoning_tokens.max(0),
+            output_tokens: daily.output_tokens.max(0),
+            total_tokens: (daily.input_tokens
+                + daily.cache_read_tokens
+                + daily.cache_write_tokens
+                + daily.reasoning_tokens
+                + daily.output_tokens)
+                .max(0),
+            cost,
+            cost_basis,
+        };
+        let covered = row.cost_basis != "none";
 
-        let day_entry = daily_map
-            .entry(ev_local_date)
-            .or_insert_with(|| (0, 0, 0, 0, 0, HashMap::new()));
-        day_entry.0 += ev.total_tokens;
-        day_entry.1 += 1; // requests
-        day_entry.2 += ev.input_tokens + ev.cache_read_tokens + ev.cache_write_tokens;
-        day_entry.3 += ev.reasoning_tokens + ev.output_tokens;
-        day_entry.4 += ev.cache_read_tokens + ev.cache_write_tokens;
-        if ev.cost_basis != "none" {
-            *day_entry.5.entry("CNY".to_string()).or_insert(0.0) += ev_cny_cost;
+        {
+            let project = project_map
+                .entry(project_key.clone())
+                .or_insert_with(|| ProjectAgg {
+                    display_name,
+                    is_unassigned,
+                    requests: 0,
+                    total_tokens: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    cache_tokens: 0,
+                    cost: 0.0,
+                });
+            project.requests += row.requests_count;
+            project.total_tokens += row.total_tokens;
+            project.input_tokens +=
+                row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+            project.output_tokens += row.reasoning_tokens + row.output_tokens;
+            project.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
+            if covered {
+                project.cost += row.cost;
+            }
         }
 
-        // Model agg (merged by resolved base model)
-        model_acc.record_event(&resolver, ev, ev_cny_cost);
+        if let Some(target) = target_project_filter.as_deref() {
+            if project_key != target {
+                continue;
+            }
+        }
 
-        // Source agg
-        let s_entry = source_map
-            .entry(ev.source_id.clone())
+        total_tokens += row.total_tokens;
+        total_input += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+        total_output += row.reasoning_tokens + row.output_tokens;
+        cache_read_tokens += row.cache_read_tokens;
+        cache_write_tokens += row.cache_write_tokens;
+        reasoning_tokens += row.reasoning_tokens;
+        requests_count += row.requests_count;
+        if covered {
+            total_cost_cny += row.cost;
+            cost_covered_tokens += row.total_tokens;
+            cost_covered_requests += row.requests_count;
+        }
+
+        let day = daily_map
+            .entry(row.usage_date)
+            .or_insert_with(|| (0, 0, 0, 0, 0, 0.0));
+        day.0 += row.total_tokens;
+        day.1 += row.requests_count;
+        day.2 += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+        day.3 += row.reasoning_tokens + row.output_tokens;
+        day.4 += row.cache_read_tokens + row.cache_write_tokens;
+        if covered {
+            day.5 += row.cost;
+        }
+
+        model_acc.record_row(&resolver, &row, row.cost);
+
+        let source = source_map
+            .entry(row.source_id.clone())
             .or_insert_with(|| SourceAgg {
-                adapter_id: ev.adapter_id.clone(),
+                adapter_id: row.adapter_id.clone(),
                 requests: 0,
                 total_tokens: 0,
                 input_tokens: 0,
                 output_tokens: 0,
                 cache_tokens: 0,
-                costs: HashMap::new(),
+                cost: 0.0,
             });
-        s_entry.requests += 1;
-        s_entry.total_tokens += ev.total_tokens;
-        s_entry.input_tokens += ev.input_tokens + ev.cache_read_tokens + ev.cache_write_tokens;
-        s_entry.output_tokens += ev.reasoning_tokens + ev.output_tokens;
-        s_entry.cache_tokens += ev.cache_read_tokens + ev.cache_write_tokens;
-        if ev.cost_basis != "none" {
-            *s_entry.costs.entry("CNY".to_string()).or_insert(0.0) += ev_cny_cost;
+        source.requests += row.requests_count;
+        source.total_tokens += row.total_tokens;
+        source.input_tokens += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+        source.output_tokens += row.reasoning_tokens + row.output_tokens;
+        source.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
+        if covered {
+            source.cost += row.cost;
         }
     }
 
@@ -469,20 +410,6 @@ pub async fn query_usage_dashboard_sqlx(
         1.0
     };
 
-    let mut costs_by_currency = cost_by_currency_map
-        .into_iter()
-        .map(|(currency, amount)| CurrencyCostDto {
-            currency,
-            amount: (amount * 1000.0).round() / 1000.0,
-        })
-        .collect::<Vec<_>>();
-    if costs_by_currency.is_empty() {
-        costs_by_currency.push(CurrencyCostDto {
-            currency: "CNY".to_string(),
-            amount: 0.0,
-        });
-    }
-
     let hero = UsageHeroOverviewDto {
         total_tokens,
         total_input_tokens: total_input,
@@ -491,7 +418,10 @@ pub async fn query_usage_dashboard_sqlx(
         cache_write_tokens,
         reasoning_tokens,
         requests_count,
-        costs_by_currency,
+        costs_by_currency: vec![CurrencyCostDto {
+            currency: "CNY".to_string(),
+            amount: (total_cost_cny * 1000.0).round() / 1000.0,
+        }],
         cost_covered_tokens,
         cost_coverage_ratio,
         cost_covered_requests,
@@ -500,20 +430,17 @@ pub async fn query_usage_dashboard_sqlx(
     let daily_trend = daily_map
         .into_iter()
         .map(
-            |(date, (toks, reqs, in_toks, out_toks, cache_toks, costs))| UsageDailyTrendBucketDto {
+            |(date, (tokens, requests, input, output, cache, cost))| UsageDailyTrendBucketDto {
                 date: date.format("%Y-%m-%d").to_string(),
-                total_tokens: toks,
-                requests_count: reqs,
-                input_tokens: in_toks,
-                output_tokens: out_toks,
-                cache_tokens: cache_toks,
-                costs_by_currency: costs
-                    .into_iter()
-                    .map(|(currency, amount)| CurrencyCostDto {
-                        currency,
-                        amount: (amount * 1000.0).round() / 1000.0,
-                    })
-                    .collect(),
+                total_tokens: tokens,
+                requests_count: requests,
+                input_tokens: input,
+                output_tokens: output,
+                cache_tokens: cache,
+                costs_by_currency: vec![CurrencyCostDto {
+                    currency: "CNY".to_string(),
+                    amount: (cost * 1000.0).round() / 1000.0,
+                }],
             },
         )
         .collect::<Vec<_>>();
@@ -538,14 +465,10 @@ pub async fn query_usage_dashboard_sqlx(
                 input_tokens: agg.input_tokens,
                 output_tokens: agg.output_tokens,
                 cache_tokens: agg.cache_tokens,
-                costs_by_currency: agg
-                    .costs
-                    .into_iter()
-                    .map(|(currency, amount)| CurrencyCostDto {
-                        currency,
-                        amount: (amount * 1000.0).round() / 1000.0,
-                    })
-                    .collect(),
+                costs_by_currency: vec![CurrencyCostDto {
+                    currency: "CNY".to_string(),
+                    amount: (agg.cost * 1000.0).round() / 1000.0,
+                }],
                 status: "active".to_string(),
                 diagnostics: Vec::new(),
             }
@@ -564,44 +487,30 @@ pub async fn query_usage_dashboard_sqlx(
             input_tokens: agg.input_tokens,
             output_tokens: agg.output_tokens,
             cache_tokens: agg.cache_tokens,
-            costs_by_currency: agg
-                .costs
-                .into_iter()
-                .map(|(currency, amount)| CurrencyCostDto {
-                    currency,
-                    amount: (amount * 1000.0).round() / 1000.0,
-                })
-                .collect(),
+            costs_by_currency: vec![CurrencyCostDto {
+                currency: "CNY".to_string(),
+                amount: (agg.cost * 1000.0).round() / 1000.0,
+            }],
         })
         .collect::<Vec<_>>();
     projects.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
 
     let mut dates = daily_trend
         .iter()
-        .filter(|d| d.requests_count > 0 || d.total_tokens > 0)
-        .map(|d| UsageDateBreakdownDto {
-            date: d.date.clone(),
-            requests_count: d.requests_count,
-            total_tokens: d.total_tokens,
-            input_tokens: d.input_tokens,
-            output_tokens: d.output_tokens,
-            cache_tokens: d.cache_tokens,
-            costs_by_currency: d.costs_by_currency.clone(),
+        .filter(|day| day.requests_count > 0 || day.total_tokens > 0)
+        .map(|day| UsageDateBreakdownDto {
+            date: day.date.clone(),
+            requests_count: day.requests_count,
+            total_tokens: day.total_tokens,
+            input_tokens: day.input_tokens,
+            output_tokens: day.output_tokens,
+            cache_tokens: day.cache_tokens,
+            costs_by_currency: day.costs_by_currency.clone(),
         })
         .collect::<Vec<_>>();
     dates.reverse();
 
-    // Source states & scan status. `total_events_count` 是租户全库事件总数（不受
-    // 时间窗口/筛选影响），与 `hero.requests_count`（当前筛选区间）语义分离。
-    let states = load_all_usage_source_states_sqlx(pool, tenant_id).await?;
-    let (last_scanned_at, source_diagnostics) = summarize_usage_source_states(&states);
-    let scan_status = UsageScanStatusDto {
-        scanned_sources_count: states.len(),
-        total_events_count: count_usage_events_for_tenant_sqlx(pool, tenant_id).await?,
-        last_scanned_at,
-        active_scan_task_id: None,
-        source_diagnostics,
-    };
+    let scan_status = load_usage_scan_status_sqlx(pool, tenant_id).await?;
     Ok(UsageDashboardDto {
         hero,
         daily_trend,
@@ -610,6 +519,28 @@ pub async fn query_usage_dashboard_sqlx(
         projects,
         dates,
         scan_status,
+    })
+}
+
+/// Scan status derived from the metadata key written by the last scan plus the
+/// aggregated daily rows (no cursor table is read any more).
+pub async fn load_usage_scan_status_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> StoreResult<UsageScanStatusDto> {
+    let last_scanned_at =
+        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "last_usage_scan_at")
+            .await
+            .ok()
+            .flatten();
+    let (scanned_sources_count, total_rows) =
+        load_usage_daily_scan_summary_sqlx(pool, tenant_id).await?;
+    Ok(UsageScanStatusDto {
+        scanned_sources_count,
+        total_events_count: total_rows,
+        last_scanned_at,
+        active_scan_task_id: None,
+        source_diagnostics: Vec::new(),
     })
 }
 
