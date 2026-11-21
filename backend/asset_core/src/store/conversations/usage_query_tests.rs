@@ -167,3 +167,25 @@ async fn dashboard_project_filter_only_keeps_matching_daily_rows() {
     assert_eq!(dashboard.hero.requests_count, 3);
     assert_eq!(dashboard.hero.total_tokens, 3000);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dashboard_surfaces_pricing_storage_failure_instead_of_defaulting() {
+    let db = TestDb::open().await;
+    let pool = db.pool();
+
+    sqlx::query("DROP TABLE model_pricing_metadata")
+        .execute(pool)
+        .await
+        .expect("drop pricing metadata");
+
+    let result = query_usage_dashboard_sqlx(
+        pool,
+        "default",
+        &custom_range_filter("2026-01-01", "2026-01-31"),
+    )
+    .await;
+    assert!(
+        result.is_err(),
+        "a storage failure must be surfaced, not silently repriced at bundled defaults"
+    );
+}

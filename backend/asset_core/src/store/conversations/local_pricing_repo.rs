@@ -237,36 +237,6 @@ pub async fn upsert_local_override_price_sqlx(
     Ok(())
 }
 
-/// Clears the manual override prices while keeping both the lock flag and the
-/// reference snapshot intact.
-pub async fn clear_local_override_price_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    base_model_id: &str,
-) -> StoreResult<bool> {
-    let base_model_id = validate_base_model_id(base_model_id)?;
-    let now = Utc::now().to_rfc3339();
-    let result = sqlx::query(
-        r#"
-        UPDATE local_model_pricing
-        SET override_currency = NULL,
-            override_input_per_million = NULL,
-            override_cache_read_per_million = NULL,
-            override_cache_write_per_million = NULL,
-            override_reasoning_per_million = NULL,
-            override_output_per_million = NULL,
-            updated_at = ?
-        WHERE tenant_id = ? AND base_model_id = ?
-        "#,
-    )
-    .bind(&now)
-    .bind(tenant_id)
-    .bind(base_model_id)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected() > 0)
-}
-
 /// Toggles `price_locked` only. Unlocking keeps the previously stored `ref_*`
 /// snapshot so the dashboard falls back to the reference price immediately.
 pub async fn set_local_model_price_locked_sqlx(
@@ -291,35 +261,6 @@ pub async fn set_local_model_price_locked_sqlx(
     .execute(pool)
     .await?;
     Ok(result.rows_affected() > 0)
-}
-
-/// Lists every model name the local tenant has actually seen or configured,
-/// merged with rebind targets, deduplicated and sorted.
-pub async fn list_local_used_model_names_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<Vec<String>> {
-    let rows = sqlx::query(
-        r#"
-        SELECT model AS name FROM conversation_usage_daily WHERE tenant_id = ?
-        UNION
-        SELECT base_model_id AS name FROM local_model_pricing WHERE tenant_id = ?
-        UNION
-        SELECT target_base_model_id AS name FROM local_model_bindings
-        WHERE tenant_id = ? AND target_base_model_id IS NOT NULL
-        ORDER BY name
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(tenant_id)
-    .bind(tenant_id)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| row.get::<String, _>("name"))
-        .filter(|name| !name.trim().is_empty())
-        .collect())
 }
 
 impl From<LocalModelPricing> for LocalPricingRow {

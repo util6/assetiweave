@@ -333,15 +333,15 @@ ON CONFLICT (tenant_id, base_model_id) DO UPDATE SET
     updated_at = excluded.updated_at;
 
 -- ---------------------------------------------------------------------------
--- 5. Daily usage aggregate: bucket events by UTC calendar date (the migration-time
---    projection of the dashboard's default zero-offset local date), source,
---    project, provider and raw model. Costs are summed inside the dominant
---    currency only; no cost estimate is stored.
+-- 5. Daily usage aggregate: bucket events by the machine's LOCAL calendar date so
+--    migrated history matches the runtime scan (`chrono::Local`) and the dashboard
+--    local-date filter. Costs are summed inside the dominant currency only; no cost
+--    estimate is stored.
 -- ---------------------------------------------------------------------------
 WITH ev AS (
     SELECT
         u.tenant_id,
-        date(u.timestamp) AS usage_date,
+        date(u.timestamp, 'localtime') AS usage_date,
         u.source_id,
         COALESCE(NULLIF(TRIM(s.project_path), ''), '') AS project_path,
         u.provider,
