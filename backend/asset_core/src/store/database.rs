@@ -58,6 +58,42 @@ pub async fn migrate_database(db_path: &Path) -> StoreResult<()> {
     Ok(())
 }
 
+/// Test-only: open a pool whose schema stops just before `before_version`.
+///
+/// Applies every bundled migration with a lower version as raw SQL (no `_sqlx_migrations`
+/// ledger), which reconstructs the historical shape a pre-upgrade install would have had.
+/// The #238 legacy-upgrade rehearsal uses it to seed rows into tables that a fully-migrated
+/// database already drops, then replays the converge + drop scripts.
+#[cfg(test)]
+pub async fn open_pool_migrated_before(
+    db_path: &Path,
+    before_version: i64,
+) -> StoreResult<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_secs(10));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .map_err(StoreError::external)?;
+
+    for migration in MIGRATOR.iter() {
+        if migration.version >= before_version {
+            break;
+        }
+        sqlx::raw_sql(migration.sql.as_ref())
+            .execute(&pool)
+            .await
+            .map_err(StoreError::external)?;
+    }
+    Ok(pool)
+}
+
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(db_path)
@@ -214,7 +250,12 @@ async fn repair_superseded_session_snapshot_migration(pool: &SqlitePool) -> Stor
             )));
         }
     }
-    if !column_exists(pool, "conversation_usage_events", "turn_index").await? {
+    // The usage-events table is a *pre-#238* artifact: on a database that has not yet run
+    // the drop migration we still require the positional `turn_index` column, but on the
+    // terminal schema the whole table is gone, so the column check no longer applies.
+    if table_exists(pool, "conversation_usage_events").await?
+        && !column_exists(pool, "conversation_usage_events", "turn_index").await?
+    {
         return Err(StoreError::Validation(format!(
             "cannot repair migration {SESSION_SNAPSHOT_MIGRATION_VERSION} checksum: conversation_usage_events.turn_index is missing"
         )));

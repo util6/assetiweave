@@ -6,6 +6,19 @@ use crate::backend::store::conversations::{
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::{Row as SqlxRow, SqlitePool};
 
+/// Schema as it existed immediately before the #233 convergence migration: the three legacy
+/// tables still present, `local_model_pricing` / `local_model_bindings` / `conversation_usage_daily`
+/// absent. Applies every bundled migration below `20261122000001` as raw SQL.
+async fn create_pre_convergence_pool() -> SqlitePool {
+    let path = std::env::temp_dir().join(format!(
+        "assetiweave-legacy-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    crate::backend::store::database::open_pool_migrated_before(&path, 20261122000001)
+        .await
+        .expect("open pre-convergence pool")
+}
+
 struct LegacyCatalogRow<'a> {
     model_id: &'a str,
     provider: &'a str,
@@ -108,7 +121,7 @@ async fn table_exists(pool: &SqlitePool, name: &str) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn migration_backfills_losslessly_and_is_rerunnable() {
-    let pool = create_test_pool().await;
+    let pool = create_pre_convergence_pool().await;
     let tenant = "t1";
 
     // Locked override row (magic prefix) + plain reference row for the same base model.
@@ -421,25 +434,21 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     assert_eq!(unattributed.requests_count, 1);
     assert_eq!(unattributed.host_reported_cost, Some(1.0));
 
-    // --- metadata + legacy tables kept ---
+    // --- metadata carried over; legacy tables still present before the drop migration ---
     let scan_at = get_pricing_metadata_sqlx(&pool, tenant, "last_usage_scan_at")
         .await
         .expect("load metadata")
         .expect("scan timestamp migrated");
     assert_eq!(scan_at, "2026-11-21T02:00:00Z");
 
-    for legacy in [
-        "model_pricing_catalog",
-        "conversation_usage_events",
-        "conversation_usage_source_states",
-    ] {
+    for legacy in LEGACY_TABLES {
         assert!(
             table_exists(&pool, legacy).await,
-            "{legacy} must still exist"
+            "{legacy} must still exist after the backfill"
         );
     }
 
-    // --- idempotency: re-running must not duplicate or mutate counts ---
+    // --- idempotency: re-running the backfill must not duplicate or mutate counts ---
     let pricing_before = load_local_model_pricing_sqlx(&pool, tenant)
         .await
         .expect("load pricing");
@@ -498,11 +507,136 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         assert_eq!(before.input_tokens, after.input_tokens);
         assert_eq!(before.host_reported_cost, after.host_reported_cost);
     }
+
+    // --- contract rehearsal: the production drop script retires the legacy shape ---
+    sqlx::raw_sql(DROP_LEGACY_PRICING_USAGE_TABLES_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply drop migration");
+
+    for legacy in LEGACY_TABLES {
+        assert!(
+            !table_exists(&pool, legacy).await,
+            "{legacy} must be gone after the drop migration"
+        );
+    }
+    for legacy_index in LEGACY_INDEXES {
+        assert!(
+            !index_exists(&pool, legacy_index).await,
+            "{legacy_index} must be gone after the drop migration"
+        );
+    }
+
+    // The converged tables keep every migrated row after the legacy tables disappear.
+    assert_eq!(
+        load_local_model_pricing_sqlx(&pool, tenant)
+            .await
+            .expect("load pricing after drop")
+            .len(),
+        pricing_after.len(),
+        "dropping legacy tables must not touch local_model_pricing"
+    );
+    assert_eq!(
+        load_local_model_bindings_sqlx(&pool, tenant)
+            .await
+            .expect("load bindings after drop")
+            .len(),
+        bindings_after.len(),
+        "dropping legacy tables must not touch local_model_bindings"
+    );
+    assert_eq!(
+        load_usage_daily_rows_sqlx(&pool, tenant, "2026-11-01", "2026-11-30", None, None, None)
+            .await
+            .expect("load daily after drop")
+            .len(),
+        daily_after.len(),
+        "dropping legacy tables must not touch conversation_usage_daily"
+    );
+    let gpt_after_drop = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
+        .await
+        .expect("load gpt-4o after drop")
+        .expect("gpt-4o still priced");
+    assert!(gpt_after_drop.price_locked);
+    assert_eq!(gpt_after_drop.override_input_per_million, Some(10.0));
+
+    // --- the drop script must be idempotent when re-run ---
+    for attempt in 0..2 {
+        sqlx::raw_sql(DROP_LEGACY_PRICING_USAGE_TABLES_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| {
+                panic!("re-run drop migration #{attempt} must succeed: {error}")
+            });
+    }
+    assert_eq!(
+        load_local_model_pricing_sqlx(&pool, tenant)
+            .await
+            .expect("load pricing after re-run")
+            .len(),
+        pricing_after.len()
+    );
+}
+
+const LEGACY_TABLES: [&str; 3] = [
+    "model_pricing_catalog",
+    "conversation_usage_events",
+    "conversation_usage_source_states",
+];
+
+const LEGACY_INDEXES: [&str; 8] = [
+    "idx_pricing_catalog_lookup",
+    "idx_pricing_catalog_provider",
+    "idx_usage_events_tenant_time",
+    "idx_usage_events_source_time",
+    "idx_usage_events_model_time",
+    "idx_usage_events_adapter_time",
+    "idx_usage_events_observation",
+    "idx_conversation_usage_events_tenant_session_turn",
+];
+
+async fn index_exists(pool: &SqlitePool, name: &str) -> bool {
+    sqlx::query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+        .expect("query sqlite_master for index")
+        .is_some()
+}
+
+/// A freshly migrated database must already be at the converged shape: none of the legacy
+/// tables exist, and the new pricing/usage tables plus the metadata KV survive.
+#[tokio::test(flavor = "multi_thread")]
+async fn full_migration_chain_retires_legacy_tables() {
+    let pool = create_test_pool().await;
+
+    for legacy in LEGACY_TABLES {
+        assert!(
+            !table_exists(&pool, legacy).await,
+            "{legacy} must not exist in a freshly migrated database"
+        );
+    }
+    for legacy_index in LEGACY_INDEXES {
+        assert!(
+            !index_exists(&pool, legacy_index).await,
+            "{legacy_index} must not exist in a freshly migrated database"
+        );
+    }
+    for converged in [
+        "local_model_pricing",
+        "local_model_bindings",
+        "conversation_usage_daily",
+        "model_pricing_metadata",
+    ] {
+        assert!(
+            table_exists(&pool, converged).await,
+            "{converged} must remain in the converged schema"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn migration_succeeds_on_empty_and_metadata_only_database() {
-    let pool = create_test_pool().await;
+    let pool = create_pre_convergence_pool().await;
 
     // Empty database: run twice.
     sqlx::raw_sql(LOCAL_PRICING_MIGRATION_SQL)
