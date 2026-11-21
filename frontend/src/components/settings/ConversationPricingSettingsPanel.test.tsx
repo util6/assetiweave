@@ -292,7 +292,7 @@ describe("ConversationPricingSettingsPanel", () => {
     const editBtns = screen.getAllByRole("button", { name: /编辑/ });
     fireEvent.click(editBtns[0]);
 
-    const saveModelBtn = screen.getByTitle("保存");
+    const saveModelBtn = screen.getByRole("button", { name: "保存" });
     expect(saveModelBtn).toBeDefined();
 
     fireEvent.click(saveModelBtn);
@@ -416,7 +416,7 @@ describe("ConversationPricingSettingsPanel", () => {
     });
 
     // Ignore unmatched row
-    const ignoreBtn = screen.getByRole("button", { name: /^忽略$/ });
+    const ignoreBtn = screen.getByRole("button", { name: /忽略该原始模型/ });
     fireEvent.click(ignoreBtn);
 
     await waitFor(() => {
@@ -428,7 +428,7 @@ describe("ConversationPricingSettingsPanel", () => {
     });
 
     // Restore ignored row
-    const restoreBtn = screen.getByRole("button", { name: /^恢复$/ });
+    const restoreBtn = screen.getByRole("button", { name: /恢复该原始模型/ });
     fireEvent.click(restoreBtn);
 
     await waitFor(() => {
