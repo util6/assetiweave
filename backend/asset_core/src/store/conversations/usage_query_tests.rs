@@ -1,6 +1,6 @@
 use super::*;
-use crate::backend::store::conversations::usage_repo::{
-    save_usage_source_state_sqlx, upsert_usage_events_sqlx, RawUsageEventInput, UsageSourceState,
+use crate::backend::store::conversations::usage_daily_repo::{
+    replace_usage_daily_for_source_since_sqlx, UsageDailyRow,
 };
 use crate::backend::store::Database;
 
@@ -32,122 +32,78 @@ impl Drop for TestDb {
     }
 }
 
-fn build_event(id: &str, timestamp: &str, provider: &str, model: &str) -> RawUsageEventInput {
-    RawUsageEventInput {
-        external_event_id: id.to_string(),
-        session_id: Some(format!("session-{id}")),
-        turn_id: None,
-        logical_request_id: None,
-        attempt_index: None,
-        timestamp: timestamp.to_string(),
-        provider: provider.to_string(),
-        model: model.to_string(),
-        status: Some("success".to_string()),
-        input_tokens: 1000,
-        output_tokens: 500,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        reasoning_tokens: 0,
-        host_reported_cost: Some(0.01),
-        currency: Some("CNY".to_string()),
-    }
+fn daily_row(
+    source_id: &str,
+    date: &str,
+    provider: &str,
+    model: &str,
+    requests: i64,
+    input_tokens: i64,
+) -> UsageDailyRow {
+    let mut row = UsageDailyRow::new("default", date, source_id, "", provider, model);
+    row.requests_count = requests;
+    row.input_tokens = input_tokens;
+    row.adapter_id = "adapter-1".to_string();
+    row
 }
 
-fn all_time_filter() -> UsageDashboardFilter {
+async fn seed_daily(pool: &sqlx::SqlitePool, source_id: &str, rows: &[UsageDailyRow]) {
+    replace_usage_daily_for_source_since_sqlx(pool, "default", source_id, "2020-01-01", rows)
+        .await
+        .expect("seed daily rows");
+}
+
+fn custom_range_filter(start: &str, end: &str) -> UsageDashboardFilter {
     UsageDashboardFilter {
-        time_range: Some("all_time".to_string()),
+        time_range: Some("custom".to_string()),
+        start_date: Some(start.to_string()),
+        end_date: Some(end.to_string()),
         timezone_offset_minutes: Some(0),
         ..Default::default()
     }
 }
 
-fn build_source_state(
-    source_id: &str,
-    adapter_id: &str,
-    status: &str,
-    diagnostics: Option<Vec<String>>,
-) -> UsageSourceState {
-    UsageSourceState {
-        tenant_id: "default".to_string(),
-        source_id: source_id.to_string(),
-        adapter_id: adapter_id.to_string(),
-        decoder_profile: None,
-        schema_fingerprint: None,
-        opaque_cursor: None,
-        last_success_scan_at: Some("2026-01-02T03:04:05Z".to_string()),
-        last_full_scan_at: None,
-        status: status.to_string(),
-        diagnostics_json: diagnostics.map(|d| serde_json::to_string(&d).unwrap()),
-        created_at: "2026-01-01T00:00:00Z".to_string(),
-        updated_at: "2026-01-02T03:04:05Z".to_string(),
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn dashboard_scan_status_surfaces_error_source_diagnostics() {
+async fn dashboard_scan_status_uses_metadata_and_daily_row_counts() {
     let db = TestDb::open().await;
     let pool = db.pool();
 
-    save_usage_source_state_sqlx(
-        pool,
-        &build_source_state(
-            "claude-src-1",
-            "claude",
-            "error",
-            Some(vec!["读取用量失败：权限不足".to_string()]),
-        ),
-    )
-    .await
-    .expect("save error source state");
-
-    let dashboard = query_usage_dashboard_sqlx(pool, "default", &all_time_filter())
-        .await
-        .expect("query dashboard");
-
-    let diagnostic = dashboard
-        .scan_status
-        .source_diagnostics
-        .iter()
-        .find(|d| d.source_id == "claude-src-1")
-        .expect("error source diagnostic must be surfaced");
-    assert_eq!(diagnostic.level, "error");
-    assert_eq!(diagnostic.adapter_id, "claude");
-    assert_eq!(diagnostic.message, "读取用量失败：权限不足");
-    assert_eq!(dashboard.scan_status.scanned_sources_count, 1);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn dashboard_total_events_count_is_tenant_wide_not_window_scoped() {
-    let db = TestDb::open().await;
-    let pool = db.pool();
-
-    let recent = Utc::now().to_rfc3339();
-    upsert_usage_events_sqlx(
+    crate::backend::store::conversations::set_pricing_metadata_sqlx(
         pool,
         "default",
-        "codex-src-1",
-        "codex",
-        &[
-            build_event("evt-recent", &recent, "openai", "gpt-4o"),
-            build_event("evt-old", "2020-01-05T00:00:00Z", "openai", "gpt-4o"),
-        ],
-        None,
+        "last_usage_scan_at",
+        "2026-01-02T03:04:05Z",
     )
     .await
-    .expect("insert usage events");
+    .expect("set scan metadata");
+    seed_daily(
+        pool,
+        "claude-src-1",
+        &[
+            daily_row("claude-src-1", "2026-01-01", "anthropic", "claude", 1, 10),
+            daily_row("claude-src-1", "2026-01-02", "anthropic", "claude", 1, 10),
+        ],
+    )
+    .await;
 
-    let filter = UsageDashboardFilter {
-        time_range: Some("last_7_days".to_string()),
-        timezone_offset_minutes: Some(0),
-        ..Default::default()
-    };
-    let dashboard = query_usage_dashboard_sqlx(pool, "default", &filter)
-        .await
-        .expect("query dashboard");
+    let dashboard = query_usage_dashboard_sqlx(
+        pool,
+        "default",
+        &custom_range_filter("2026-01-01", "2026-01-31"),
+    )
+    .await
+    .expect("query dashboard");
 
-    // 窗口内请求数只含近 7 天的一条，已入库事件总数仍是全库两条。
-    assert_eq!(dashboard.hero.requests_count, 1);
-    assert_eq!(dashboard.scan_status.total_events_count, 2);
+    assert_eq!(dashboard.scan_status.scanned_sources_count, 1);
+    assert_eq!(
+        dashboard.scan_status.total_events_count, 2,
+        "scan status reports aggregated daily rows"
+    );
+    assert_eq!(
+        dashboard.scan_status.last_scanned_at.as_deref(),
+        Some("2026-01-02T03:04:05Z")
+    );
+    assert!(dashboard.scan_status.source_diagnostics.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -155,28 +111,26 @@ async fn dashboard_model_filter_expands_base_model_to_raw_model_names() {
     let db = TestDb::open().await;
     let pool = db.pool();
 
-    upsert_usage_events_sqlx(
+    seed_daily(
         pool,
-        "default",
         "xiaomi-src-1",
-        "opencode",
         &[
-            build_event(
-                "evt-mimo",
-                "2026-01-02T00:00:00Z",
+            daily_row(
+                "xiaomi-src-1",
+                "2026-01-02",
                 "xiaomi",
                 "mimo-v2.5-free",
+                1,
+                1000,
             ),
-            build_event("evt-gpt", "2026-01-02T01:00:00Z", "openai", "gpt-4o"),
+            daily_row("xiaomi-src-1", "2026-01-02", "openai", "gpt-4o", 1, 1000),
         ],
-        None,
     )
-    .await
-    .expect("insert usage events");
+    .await;
 
     let filter = UsageDashboardFilter {
         model: Some("mimo-v2.5".to_string()),
-        ..all_time_filter()
+        ..custom_range_filter("2026-01-01", "2026-01-31")
     };
     let dashboard = query_usage_dashboard_sqlx(pool, "default", &filter)
         .await
@@ -186,7 +140,30 @@ async fn dashboard_model_filter_expands_base_model_to_raw_model_names() {
     let model = dashboard
         .models
         .iter()
-        .find(|m| m.model == "mimo-v2.5")
+        .find(|model| model.model == "mimo-v2.5")
         .expect("base model bucket must be present");
     assert_eq!(model.raw_models, vec!["mimo-v2.5-free".to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dashboard_project_filter_only_keeps_matching_daily_rows() {
+    let db = TestDb::open().await;
+    let pool = db.pool();
+
+    let mut attributed = daily_row("src-1", "2026-01-02", "openai", "gpt-4o", 3, 3000);
+    attributed.project_path = "/repo/alpha".to_string();
+    let mut other = daily_row("src-1", "2026-01-02", "openai", "gpt-4o", 5, 5000);
+    other.project_path = "/repo/beta".to_string();
+    seed_daily(pool, "src-1", &[attributed, other]).await;
+
+    let filter = UsageDashboardFilter {
+        project_path: Some("/repo/alpha".to_string()),
+        ..custom_range_filter("2026-01-01", "2026-01-31")
+    };
+    let dashboard = query_usage_dashboard_sqlx(pool, "default", &filter)
+        .await
+        .expect("query dashboard");
+
+    assert_eq!(dashboard.hero.requests_count, 3);
+    assert_eq!(dashboard.hero.total_tokens, 3000);
 }

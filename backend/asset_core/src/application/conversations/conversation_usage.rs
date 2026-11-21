@@ -2,35 +2,33 @@ use super::usage_dto::{
     UsageDashboardDto, UsageDashboardFilter, UsageScanOptions, UsageScanStatusDto,
 };
 use crate::backend::application::prelude::*;
+use crate::backend::domain::conversations::pricing::is_dirty_model_name;
 use crate::backend::infrastructure::tasks::{
     stages, InfraError, PipelineDescriptor, StageStatus, TaskCapabilities, TaskFailure, TaskFilter,
     TaskHandle, TaskKind, TaskOutcome, TaskOutput, TaskSkippedGroup, TaskSpec,
 };
 use crate::backend::{
-    domain::{
-        conversations::pricing::is_dirty_model_name, ConversationAdapter, ConversationSource,
-    },
+    domain::conversations::{ConversationAdapter, ConversationSource},
     infrastructure::conversations::{
         adapter_supports_usage, read_external_adapter_usage_with_settings,
     },
     store::conversations::{
-        count_usage_events_for_tenant_sqlx, load_all_usage_source_states_sqlx,
-        load_usage_source_state_sqlx, prune_unseen_usage_events_sqlx, query_usage_dashboard_sqlx,
-        save_usage_source_state_sqlx, summarize_usage_source_states, upsert_usage_events_sqlx,
-        usage_repo::get_distinct_usage_models_sqlx, UsageSourceState,
+        aggregate_usage_daily_rows, get_distinct_usage_provider_models_sqlx,
+        load_session_project_paths_sqlx, load_usage_scan_status_sqlx, min_usage_date,
+        query_usage_dashboard_sqlx, replace_usage_daily_for_source_since_sqlx,
+        set_pricing_metadata_sqlx,
     },
 };
-use chrono::Utc;
+use chrono::{Local, Utc};
 use serde_json::{json, Value};
-use uuid::Uuid;
 
 impl AppService {
     /// 用量统计扫描流水线骨架（阶段 id 全部来自 `stages::*` 编译期常量）。
     fn usage_scan_pipeline() -> PipelineDescriptor {
         PipelineDescriptor::builder()
             .stage(stages::PREPARE_SOURCES, "检索匹配会话数据源")
-            .stage(stages::COLLECT_USAGE, "采集与解码用量记录")
-            .stage(stages::PERSIST_EVENTS, "入库用量事件与游标")
+            .stage(stages::COLLECT_USAGE, "采集并解码用量记录")
+            .stage(stages::PERSIST_DAILY, "按日汇总并事务覆盖落库")
             .stage(stages::RESOLVE_PRICING, "按需补齐新模型参考价")
             .build()
     }
@@ -68,7 +66,7 @@ impl AppService {
             let mut on_progress = move |completed: usize,
                                         total: usize,
                                         current_source_name: Option<String>,
-                                        _events: usize| {
+                                        _rows: usize| {
                 let note = current_source_name
                     .filter(|name| !name.is_empty())
                     .map(|name| format!("正在扫描 {name}"));
@@ -88,11 +86,11 @@ impl AppService {
                 .await
                 .map_err(InfraError::external)?;
             let summary = format!(
-                "用量扫描完成：共 {} 个来源（{} 个失败），写入 {} 条用量事件（模式: {}）",
+                "用量扫描完成：共 {} 个来源（{} 个失败），聚合 {} 行按日用量（最早 {}）",
                 result["total_sources"],
                 result["failed_sources"],
-                result["total_events_ingested"],
-                result["mode"]
+                result["aggregated_rows"],
+                result["min_date"].as_str().unwrap_or("-")
             );
             Ok(TaskOutput::with_summary(result, summary))
         })
@@ -104,24 +102,17 @@ impl AppService {
     ) -> AppResult<UsageDashboardDto> {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
-        Ok(query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?)
+        let mut dashboard = query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?;
+        dashboard.scan_status.active_scan_task_id = self.active_usage_scan_task_id(tenant_id);
+        Ok(dashboard)
     }
 
     pub async fn get_conversation_usage_scan_status(&self) -> AppResult<UsageScanStatusDto> {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
-        let states = load_all_usage_source_states_sqlx(pool, tenant_id).await?;
-        let scanned_sources_count = states.len();
-        let (last_scanned_at, source_diagnostics) = summarize_usage_source_states(&states);
-        let total_events_count = count_usage_events_for_tenant_sqlx(pool, tenant_id).await?;
-
-        Ok(UsageScanStatusDto {
-            scanned_sources_count,
-            total_events_count,
-            last_scanned_at,
-            active_scan_task_id: self.active_usage_scan_task_id(tenant_id),
-            source_diagnostics,
-        })
+        let mut status = load_usage_scan_status_sqlx(pool, tenant_id).await?;
+        status.active_scan_task_id = self.active_usage_scan_task_id(tenant_id);
+        Ok(status)
     }
 
     /// 当前租户正在运行的用量扫描任务 id（供前端恢复运行态）。
@@ -160,8 +151,8 @@ impl AppService {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
         let settings = self.app_settings_value();
-        let mode = options.mode.unwrap_or_else(|| "incremental".to_string());
-        let is_full_mode = mode == "full";
+        // 宿主日志窗口按本机本地日历归属日期；与看板本地日期口径一致。
+        let tz_offset_minutes = Local::now().offset().local_minus_utc() / 60;
 
         let task_runtime = self.runtime.task_runtime();
         if let Some(tid) = task_id {
@@ -247,13 +238,13 @@ impl AppService {
         };
 
         let total_sources = target_sources.len();
-        let observation_run_id = Uuid::new_v4().to_string();
-        let mut total_events_ingested = 0usize;
+        let mut aggregated_rows = 0usize;
         let mut completed_source_count = 0usize;
         let mut successful_source_count = 0usize;
         let mut source_failures: Vec<TaskFailure> = Vec::new();
+        let mut earliest_usage_date: Option<String> = None;
 
-        // Stage 2 & Stage 3: 采集解码与入库
+        // Stage 2 & Stage 3: 采集解码与按日汇总落库
         for source in &target_sources {
             if let Some(token) = cancellation {
                 if token.is_cancelled() {
@@ -265,7 +256,7 @@ impl AppService {
                 completed_source_count,
                 total_sources,
                 Some(source.name.clone()),
-                total_events_ingested,
+                aggregated_rows,
             );
 
             let adapter = match adapter_map.get(&source.adapter_id) {
@@ -273,15 +264,7 @@ impl AppService {
                 None => continue,
             };
 
-            let previous_state = load_usage_source_state_sqlx(pool, tenant_id, &source.id).await?;
-            let cursor = if is_full_mode {
-                None
-            } else {
-                previous_state
-                    .as_ref()
-                    .and_then(|s| s.opaque_cursor.as_deref())
-            };
-
+            // 单一刷新路径：不做游标续读，每次都在宿主日志窗口内重新读取。
             let scan_result = {
                 let stage_guard = task_ctx
                     .as_ref()
@@ -294,7 +277,7 @@ impl AppService {
                         None,
                     );
                 }
-                read_external_adapter_usage_with_settings(adapter, source, cursor, &settings).await
+                read_external_adapter_usage_with_settings(adapter, source, None, &settings).await
             };
 
             let now = Utc::now().to_rfc3339();
@@ -302,26 +285,47 @@ impl AppService {
                 Ok(run_result) => {
                     let stage_guard = task_ctx
                         .as_ref()
-                        .map(|ctx| ctx.enter_stage(stages::PERSIST_EVENTS));
-                    let events_count = run_result.usage_events.len();
-                    if events_count > 0 {
-                        let inserted = upsert_usage_events_sqlx(
-                            pool,
-                            tenant_id,
-                            &source.id,
-                            &source.adapter_id,
-                            &run_result.usage_events,
-                            Some(&observation_run_id),
+                        .map(|ctx| ctx.enter_stage(stages::PERSIST_DAILY));
+
+                    let session_ids: Vec<String> = run_result
+                        .usage_events
+                        .iter()
+                        .filter_map(|event| event.session_id.clone())
+                        .collect();
+                    let session_projects =
+                        load_session_project_paths_sqlx(pool, tenant_id, &source.id, &session_ids)
+                            .await
+                            .unwrap_or_default();
+
+                    let rows = aggregate_usage_daily_rows(
+                        tenant_id,
+                        &source.id,
+                        &source.adapter_id,
+                        &run_result.usage_events,
+                        &session_projects,
+                        tz_offset_minutes,
+                    );
+
+                    if let Some(min_date) = min_usage_date(&rows) {
+                        let written = replace_usage_daily_for_source_since_sqlx(
+                            pool, tenant_id, &source.id, &min_date, &rows,
                         )
                         .await?;
-                        total_events_ingested += inserted;
+                        aggregated_rows += written as usize;
+
+                        if earliest_usage_date
+                            .as_ref()
+                            .is_none_or(|current| &min_date < current)
+                        {
+                            earliest_usage_date = Some(min_date.clone());
+                        }
 
                         if let Some(ref guard) = stage_guard {
                             guard.record_step(
-                                "persist_events",
+                                "persist_daily",
                                 Some(format!(
-                                    "数据源【{}】写入 {} 条用量记录",
-                                    source.name, inserted
+                                    "数据源【{}】覆盖写入 {} 行按日汇总（最早 {}）",
+                                    source.name, written, min_date
                                 )),
                                 None,
                                 None,
@@ -329,34 +333,6 @@ impl AppService {
                         }
                     }
 
-                    if (is_full_mode || cursor.is_none()) && run_result.snapshot_complete {
-                        let _ = prune_unseen_usage_events_sqlx(
-                            pool,
-                            tenant_id,
-                            &source.id,
-                            &observation_run_id,
-                        )
-                        .await;
-                    }
-
-                    let diag_json = if !run_result.diagnostics.is_empty() {
-                        Some(serde_json::to_string(&run_result.diagnostics).unwrap_or_default())
-                    } else {
-                        None
-                    };
-
-                    let new_state = build_usage_source_state(
-                        tenant_id,
-                        source,
-                        previous_state.as_ref(),
-                        "active",
-                        run_result.decoder_profile,
-                        run_result.next_cursor,
-                        is_full_mode,
-                        diag_json,
-                        &now,
-                    );
-                    save_usage_source_state_sqlx(pool, &new_state).await?;
                     successful_source_count += 1;
                 }
                 Err(err) => {
@@ -376,18 +352,6 @@ impl AppService {
                         path: None,
                         timestamp: now.clone(),
                     });
-                    let failed_state = build_usage_source_state(
-                        tenant_id,
-                        source,
-                        previous_state.as_ref(),
-                        "error",
-                        None,
-                        None,
-                        is_full_mode,
-                        Some(serde_json::to_string(&vec![err.to_string()]).unwrap_or_default()),
-                        &now,
-                    );
-                    let _ = save_usage_source_state_sqlx(pool, &failed_state).await;
                 }
             }
 
@@ -396,11 +360,21 @@ impl AppService {
                 completed_source_count,
                 total_sources,
                 Some(source.name.clone()),
-                total_events_ingested,
+                aggregated_rows,
             );
         }
 
         let failed_source_count = source_failures.len();
+
+        if successful_source_count > 0 {
+            let _ = set_pricing_metadata_sqlx(
+                pool,
+                tenant_id,
+                "last_usage_scan_at",
+                &Utc::now().to_rfc3339(),
+            )
+            .await;
+        }
 
         // 单源读取失败必须成为当前阶段的可见故障，而不是被静默吞掉。
         if let Some(tid) = task_id {
@@ -424,7 +398,7 @@ impl AppService {
                 // 没有任何来源可入库时，不去假装“持久化”阶段仍在运行。
                 let _ = task_runtime.finish_stage(
                     tid,
-                    stages::PERSIST_EVENTS,
+                    stages::PERSIST_DAILY,
                     StageStatus::Skipped,
                     Vec::new(),
                     Vec::new(),
@@ -455,13 +429,14 @@ impl AppService {
                 );
             }
 
-            let targets: Vec<(String, String)> = get_distinct_usage_models_sqlx(pool, tenant_id)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|model| !is_dirty_model_name(model))
-                .map(|model| (String::new(), model))
-                .collect();
+            let targets: Vec<(String, String)> =
+                get_distinct_usage_provider_models_sqlx(pool, tenant_id)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|info| !is_dirty_model_name(&info.model))
+                    .map(|info| (info.provider, info.model))
+                    .collect();
 
             let priced = self.ensure_models_priced(&targets).await.unwrap_or(0);
 
@@ -491,7 +466,7 @@ impl AppService {
                 ctx.set_outcome(
                     TaskOutcome::Success,
                     Some(format!(
-                        "成功扫描 {successful_source_count} 个数据源，写入 {total_events_ingested} 条用量事件"
+                        "成功扫描 {successful_source_count} 个数据源，聚合 {aggregated_rows} 行按日用量"
                     )),
                     None,
                 );
@@ -499,7 +474,7 @@ impl AppService {
                 ctx.set_outcome(
                     TaskOutcome::PartialSuccess,
                     Some(format!(
-                        "扫描完成 {successful_source_count} 个数据源，写入 {total_events_ingested} 条用量事件；{failed_source_count} 个数据源读取失败"
+                        "扫描完成 {successful_source_count} 个数据源，聚合 {aggregated_rows} 行按日用量；{failed_source_count} 个数据源读取失败"
                     )),
                     Some(failure_summary(&source_failures)),
                 );
@@ -523,10 +498,9 @@ impl AppService {
             "completed_sources": completed_source_count,
             "successful_sources": successful_source_count,
             "failed_sources": failed_source_count,
-            "total_events_ingested": total_events_ingested,
+            "aggregated_rows": aggregated_rows,
             "newly_priced_models_count": newly_priced_models_count,
-            "recalculated_events_count": 0,
-            "mode": mode,
+            "min_date": earliest_usage_date,
         }))
     }
 }
@@ -537,50 +511,6 @@ fn failure_summary(failures: &[TaskFailure]) -> String {
         .map(|failure| failure.identity.as_deref().unwrap_or("unknown-source"))
         .collect();
     format!("{} 个数据源读取失败：{}", failures.len(), names.join("、"))
-}
-
-fn build_usage_source_state(
-    tenant_id: &str,
-    source: &ConversationSource,
-    previous: Option<&UsageSourceState>,
-    status: &str,
-    decoder_profile: Option<String>,
-    next_cursor: Option<String>,
-    is_full_mode: bool,
-    diagnostics: Option<String>,
-    now: &str,
-) -> UsageSourceState {
-    UsageSourceState {
-        tenant_id: tenant_id.to_string(),
-        source_id: source.id.clone(),
-        adapter_id: source.adapter_id.clone(),
-        decoder_profile: decoder_profile
-            .or_else(|| previous.and_then(|s| s.decoder_profile.clone())),
-        schema_fingerprint: None,
-        opaque_cursor: next_cursor.or_else(|| {
-            if is_full_mode {
-                None
-            } else {
-                previous.and_then(|s| s.opaque_cursor.clone())
-            }
-        }),
-        last_success_scan_at: if status == "active" {
-            Some(now.to_string())
-        } else {
-            previous.and_then(|s| s.last_success_scan_at.clone())
-        },
-        last_full_scan_at: if status == "active" && is_full_mode {
-            Some(now.to_string())
-        } else {
-            previous.and_then(|s| s.last_full_scan_at.clone())
-        },
-        status: status.to_string(),
-        diagnostics_json: diagnostics,
-        created_at: previous
-            .map(|s| s.created_at.clone())
-            .unwrap_or_else(|| now.to_string()),
-        updated_at: now.to_string(),
-    }
 }
 
 #[cfg(test)]

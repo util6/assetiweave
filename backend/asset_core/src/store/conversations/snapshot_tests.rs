@@ -1,9 +1,8 @@
 //! ADR-0021 会话快照整包替换与轮次位置身份的接缝测试。
 //!
-//! 只验证公共可观测行为：会话详情、全文检索、用量归因与数据库终态，
+//! 只验证公共可观测行为：会话详情、全文检索与数据库终态，
 //! 不绑定内部私有辅助函数的签名。
 
-use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::backend::domain::{
@@ -15,8 +14,7 @@ use crate::backend::domain::{
 use crate::backend::store::conversations::{
     import_conversation_sessions_sqlx, import_web_record_sessions_sqlx,
     load_conversation_session_detail_sqlx, update_conversation_part_translation_sqlx,
-    upsert_conversation_adapter_sqlx, upsert_conversation_source_sqlx, upsert_usage_events_sqlx,
-    RawUsageEventInput,
+    upsert_conversation_adapter_sqlx, upsert_conversation_source_sqlx,
 };
 use crate::backend::store::Database;
 
@@ -407,132 +405,6 @@ async fn web_snapshot_import_matches_session_family_contract() {
         crate::backend::domain::derive_web_record_turn_id(&session_id, 1)
     );
     assert_eq!(rows[0].2, "2026-11-06T01:00:00Z");
-
-    drop(database);
-    cleanup(&db_path);
-}
-
-#[tokio::test]
-async fn usage_events_attribute_through_turn_index() {
-    let (database, db_path) = open_pool("usage").await;
-    let pool = database.pool();
-    let adapter = adapter("snapshot-usage");
-    let source = source(&adapter.id);
-    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
-        .await
-        .unwrap();
-    upsert_conversation_source_sqlx(pool, TENANT, &source)
-        .await
-        .unwrap();
-    let session = NormalizedConversationSession {
-        external_id: "session-1".to_string(),
-        title: Some("Usage".to_string()),
-        project_path: Some("/tmp/usage".to_string()),
-        started_at: Some("2026-11-06T00:00:00Z".to_string()),
-        updated_at: Some("2026-11-06T00:30:00Z".to_string()),
-        source_locator: Some("fixture://usage".to_string()),
-        source_fingerprint: Some("usage-v1".to_string()),
-        turns: vec![
-            turn(0, "q0", "a0"),
-            turn(1, "q1", "a1"),
-            turn(2, "q2", "a2"),
-        ],
-        ..Default::default()
-    };
-    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
-        .await
-        .expect("seed usage session");
-
-    let events = vec![
-        RawUsageEventInput {
-            external_event_id: "event-1".to_string(),
-            session_id: Some("session-1".to_string()),
-            turn_id: Some("turn-2".to_string()),
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-06T00:01:00Z".to_string(),
-            provider: "anthropic".to_string(),
-            model: "claude".to_string(),
-            status: Some("success".to_string()),
-            input_tokens: 10,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 5,
-            host_reported_cost: None,
-            currency: None,
-        },
-        RawUsageEventInput {
-            external_event_id: "event-2".to_string(),
-            session_id: Some("session-1".to_string()),
-            turn_id: Some("msg-9f2ab1".to_string()),
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-06T00:02:00Z".to_string(),
-            provider: "anthropic".to_string(),
-            model: "claude".to_string(),
-            status: Some("success".to_string()),
-            input_tokens: 10,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 5,
-            host_reported_cost: None,
-            currency: None,
-        },
-    ];
-    upsert_usage_events_sqlx(pool, TENANT, &source.id, &adapter.id, &events, None)
-        .await
-        .expect("upsert usage events");
-
-    let attributed: Option<i64> = sqlx::query_scalar(
-        "SELECT turn_index FROM conversation_usage_events WHERE tenant_id = ?1 AND external_event_id = 'event-1'",
-    )
-    .bind(TENANT)
-    .fetch_one(pool)
-    .await
-    .expect("query attributed event");
-    assert_eq!(attributed, Some(2), "turn-N 约定必须归因到会话内序号");
-
-    let unattributed: Option<i64> = sqlx::query_scalar(
-        "SELECT turn_index FROM conversation_usage_events WHERE tenant_id = ?1 AND external_event_id = 'event-2'",
-    )
-    .bind(TENANT)
-    .fetch_one(pool)
-    .await
-    .expect("query unattributed event");
-    assert_eq!(unattributed, None, "无法定位到轮次序号的源键必须置空");
-
-    // 序号解析成功但会话里没有这一轮（turn-9）同样必须置空。
-    let out_of_range = vec![RawUsageEventInput {
-        external_event_id: "event-3".to_string(),
-        session_id: Some("session-1".to_string()),
-        turn_id: Some("turn-9".to_string()),
-        logical_request_id: None,
-        attempt_index: None,
-        timestamp: "2026-11-06T00:03:00Z".to_string(),
-        provider: "anthropic".to_string(),
-        model: "claude".to_string(),
-        status: Some("success".to_string()),
-        input_tokens: 10,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        reasoning_tokens: 0,
-        output_tokens: 5,
-        host_reported_cost: None,
-        currency: None,
-    }];
-    upsert_usage_events_sqlx(pool, TENANT, &source.id, &adapter.id, &out_of_range, None)
-        .await
-        .expect("upsert out-of-range usage event");
-    let out_of_range_index: Option<i64> = sqlx::query_scalar(
-        "SELECT turn_index FROM conversation_usage_events WHERE tenant_id = ?1 AND external_event_id = 'event-3'",
-    )
-    .bind(TENANT)
-    .fetch_one(pool)
-    .await
-    .expect("query out-of-range event");
-    assert_eq!(out_of_range_index, None, "越界轮次序号必须置空");
 
     drop(database);
     cleanup(&db_path);

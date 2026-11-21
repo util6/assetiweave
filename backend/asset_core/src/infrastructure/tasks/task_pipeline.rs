@@ -35,9 +35,8 @@ pub mod stages {
     // 用量统计扫描 (ConversationUsageScan)
     pub const PREPARE_SOURCES: &str = "prepare_sources";
     pub const COLLECT_USAGE: &str = "collect_usage";
-    pub const PERSIST_EVENTS: &str = "persist_events";
+    pub const PERSIST_DAILY: &str = "persist_daily";
     pub const RESOLVE_PRICING: &str = "resolve_pricing";
-    pub const CALCULATE_COSTS: &str = "calculate_costs";
 
     // 模型价格同步 (ModelPricingSync)
     pub const FETCH_PRICING: &str = "fetch_pricing";

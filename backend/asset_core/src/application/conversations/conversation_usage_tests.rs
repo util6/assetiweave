@@ -1,6 +1,13 @@
 use super::*;
 use crate::backend::application::system::TaskListParams;
+use crate::backend::domain::conversations::usage::{
+    ModelPriceEntryDto, UsageDashboardDto, UsageModelBreakdownDto,
+};
 use crate::backend::infrastructure::tasks::stages;
+use crate::backend::store::conversations::usage_daily_repo::{
+    replace_usage_daily_for_source_since_sqlx, usage_local_date, UsageDailyRow,
+};
+use chrono::Local;
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -62,7 +69,7 @@ async fn usage_scan_pipeline_is_managed_visible_and_projects_result() {
         vec![
             stages::PREPARE_SOURCES,
             stages::COLLECT_USAGE,
-            stages::PERSIST_EVENTS,
+            stages::PERSIST_DAILY,
             stages::RESOLVE_PRICING,
         ]
     );
@@ -79,8 +86,8 @@ async fn usage_scan_pipeline_is_managed_visible_and_projects_result() {
         .as_ref()
         .expect("TaskView.result 必须包含扫描统计");
     assert_eq!(result["total_sources"].as_u64(), Some(0));
-    assert_eq!(result["total_events_ingested"].as_u64(), Some(0));
-    assert_eq!(result["mode"].as_str(), Some("incremental"));
+    assert_eq!(result["aggregated_rows"].as_u64(), Some(0));
+    assert!(result.get("mode").is_none(), "单一刷新不再有模式字段");
 }
 
 #[cfg(unix)]
@@ -106,7 +113,7 @@ case "$request" in
     case "$request" in
       *slow*) sleep 1 ;;
     esac
-    printf '%s\n' '{"type":"item","item":{"kind":"usage_event","usage_event":{"external_event_id":"evt-1","session_id":null,"turn_id":null,"logical_request_id":null,"attempt_index":null,"timestamp":"2026-01-01T00:00:00Z","provider":"test-provider","model":"test-model","status":"ok","input_tokens":10,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"output_tokens":5,"host_reported_cost":null,"currency":null}}}'
+    printf '%s\n' '{"type":"item","item":{"kind":"usage_event","usage_event":{"external_event_id":"evt-1","session_id":null,"turn_id":null,"logical_request_id":null,"attempt_index":null,"timestamp":"2026-01-01T12:00:00Z","provider":"openai","model":"gpt-4o","status":"ok","input_tokens":10,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"output_tokens":5,"host_reported_cost":null,"currency":null}}}'
     printf '%s\n' '{"type":"complete","item":{"snapshot_complete":true,"next_cursor":"cursor-1"}}'
     ;;
 esac
@@ -284,7 +291,15 @@ async fn usage_scan_partial_failure_projects_partial_success_and_source_failure(
     assert_eq!(result["total_sources"].as_u64(), Some(3));
     assert_eq!(result["successful_sources"].as_u64(), Some(2));
     assert_eq!(result["failed_sources"].as_u64(), Some(1));
-    assert_eq!(result["total_events_ingested"].as_u64(), Some(2));
+    assert_eq!(
+        result["aggregated_rows"].as_u64(),
+        Some(2),
+        "两个成功来源各自聚合出一行按日用量"
+    );
+    assert_eq!(
+        result["min_date"].as_str(),
+        usage_local_date("2026-01-01T12:00:00Z", local_offset()).as_deref()
+    );
 
     drop(service);
     std::fs::remove_dir_all(&root).ok();
@@ -327,7 +342,7 @@ async fn usage_scan_all_sources_failing_ends_as_failure() {
     let persist_stage = snapshot
         .stages
         .iter()
-        .find(|stage| stage.id == stages::PERSIST_EVENTS)
+        .find(|stage| stage.id == stages::PERSIST_DAILY)
         .expect("persist stage");
     assert_eq!(persist_stage.status, StageStatus::Skipped);
 
@@ -394,7 +409,7 @@ async fn usage_scan_status_exposes_active_task_while_running() {
         .expect("finished task visible");
     let result = view.result.as_ref().expect("result projected");
     assert_eq!(result["successful_sources"].as_u64(), Some(1));
-    assert_eq!(result["total_events_ingested"].as_u64(), Some(1));
+    assert_eq!(result["aggregated_rows"].as_u64(), Some(1));
 
     let status = service
         .get_conversation_usage_scan_status()
@@ -404,13 +419,20 @@ async fn usage_scan_status_exposes_active_task_while_running() {
         status.active_scan_task_id, None,
         "扫描结束后 active_scan_task_id 必须清空"
     );
+    assert_eq!(status.scanned_sources_count, 1);
+    assert_eq!(status.total_events_count, 1);
+    assert!(status.last_scanned_at.is_some());
 
     drop(service);
     std::fs::remove_dir_all(&root).ok();
 }
 
+fn local_offset() -> i32 {
+    Local::now().offset().local_minus_utc() / 60
+}
+
 #[cfg(unix)]
-mod full_mode_fixture {
+mod payload_fixture {
     use super::*;
     use crate::backend::domain::conversations::{
         ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -425,24 +447,21 @@ mod full_mode_fixture {
     pub(super) struct PayloadFixture {
         pub source: ConversationSource,
         pub payload_path: PathBuf,
-        pub cursor_path: PathBuf,
     }
 
     pub(super) fn temp_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "assetiweave-usage-full-mode-{label}-{}",
+            "assetiweave-usage-payload-{label}-{}",
             uuid::Uuid::new_v4()
         ))
     }
 
-    /// 适配器读取 `payload.jsonl` 并回传 `cursor.txt` 中的游标，
-    /// 便于测试在两次扫描之间改写源侧数据与游标。
+    /// 适配器读取 `payload.jsonl` 并原样回传其中的用量事件，
+    /// 便于测试在两次扫描之间改写宿主日志窗口。
     pub(super) async fn seed_payload_fixture(service: &AppService, root: &Path) -> PayloadFixture {
         use std::os::unix::fs::PermissionsExt;
 
         let payload_path = root.join("payload.jsonl");
-        let cursor_path = root.join("cursor.txt");
-        fs::write(&cursor_path, "cursor-1").expect("seed cursor");
         fs::write(&payload_path, "").expect("seed payload");
 
         let script = root.join("payload-adapter.sh");
@@ -452,12 +471,9 @@ mod full_mode_fixture {
                 r#"#!/bin/sh
 cat >/dev/null
 if [ -f "{payload}" ]; then cat "{payload}"; fi
-cursor="cursor-1"
-if [ -f "{cursor}" ]; then cursor=$(cat "{cursor}"); fi
-printf '{{"type":"complete","item":{{"snapshot_complete":true,"next_cursor":"%s"}}}}\n' "$cursor"
+printf '{{"type":"complete","item":{{"snapshot_complete":true,"next_cursor":null}}}}\n'
 "#,
-                payload = payload_path.display(),
-                cursor = cursor_path.display()
+                payload = payload_path.display()
             ),
         )
         .expect("write adapter script");
@@ -515,7 +531,7 @@ printf '{{"type":"complete","item":{{"snapshot_complete":true,"next_cursor":"%s"
         let source = ConversationSource {
             id: format!("{adapter_id}-instance-a"),
             adapter_id: adapter_id.clone(),
-            name: "source full-mode".to_string(),
+            name: "source payload".to_string(),
             kind: ConversationSourceKind::Directory,
             location: location.to_string_lossy().to_string(),
             config_json: None,
@@ -538,42 +554,185 @@ printf '{{"type":"complete","item":{{"snapshot_complete":true,"next_cursor":"%s"
         PayloadFixture {
             source,
             payload_path,
-            cursor_path,
         }
     }
 
-    pub(super) fn usage_event_line(external_event_id: &str) -> String {
+    pub(super) fn usage_event_line(
+        external_event_id: &str,
+        timestamp: &str,
+        input_tokens: i64,
+    ) -> String {
         format!(
-            r#"{{"type":"item","item":{{"kind":"usage_event","usage_event":{{"external_event_id":"{external_event_id}","session_id":null,"turn_id":null,"logical_request_id":null,"attempt_index":null,"timestamp":"2026-01-01T00:00:00Z","provider":"test-provider","model":"test-model","status":"ok","input_tokens":10,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"output_tokens":5,"host_reported_cost":null,"currency":null}}}}}}"#
+            r#"{{"type":"item","item":{{"kind":"usage_event","usage_event":{{"external_event_id":"{external_event_id}","session_id":null,"turn_id":null,"logical_request_id":null,"attempt_index":null,"timestamp":"{timestamp}","provider":"openai","model":"gpt-4o","status":"ok","input_tokens":{input_tokens},"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"output_tokens":0,"host_reported_cost":null,"currency":null}}}}}}"#
         )
     }
 }
 
 #[cfg(unix)]
-async fn source_event_ids(
-    pool: &sqlx::SqlitePool,
-    tenant_id: &str,
+async fn run_scan(service: &AppService, source_id: &str) -> serde_json::Value {
+    let handle = service
+        .start_conversation_usage_scan(UsageScanOptions {
+            source_id: Some(source_id.to_string()),
+            ..Default::default()
+        })
+        .expect("start usage scan");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("usage scan snapshot");
+    list_visible(service)
+        .into_iter()
+        .find(|task| task.id == handle.task_id())
+        .and_then(|task| task.result)
+        .expect("scan result projected")
+}
+
+#[cfg(unix)]
+async fn daily_rows(service: &AppService, source_id: &str) -> Vec<(String, String, i64, i64)> {
+    daily_row_states(service, source_id)
+        .await
+        .into_iter()
+        .map(|(date, model, requests, input, _)| (date, model, requests, input))
+        .collect()
+}
+
+#[cfg(unix)]
+async fn daily_row_states(
+    service: &AppService,
     source_id: &str,
-) -> Vec<String> {
-    sqlx::query_scalar::<_, String>(
-        "SELECT external_event_id FROM conversation_usage_events \
-         WHERE tenant_id = ? AND source_id = ? ORDER BY external_event_id",
+) -> Vec<(String, String, i64, i64, String)> {
+    sqlx::query(
+        "SELECT usage_date, model, requests_count, input_tokens, updated_at \
+         FROM conversation_usage_daily WHERE tenant_id = ? AND source_id = ? \
+         ORDER BY usage_date, project_path, provider, model",
     )
-    .bind(tenant_id)
+    .bind(service.tenant_id())
     .bind(source_id)
-    .fetch_all(pool)
+    .fetch_all(service.db.pool())
     .await
-    .expect("load usage events")
+    .expect("load daily rows")
+    .into_iter()
+    .map(|row| {
+        use sqlx::Row as _;
+        (
+            row.get::<String, _>("usage_date"),
+            row.get::<String, _>("model"),
+            row.get::<i64, _>("requests_count"),
+            row.get::<i64, _>("input_tokens"),
+            row.get::<String, _>("updated_at"),
+        )
+    })
+    .collect()
+}
+
+#[cfg(unix)]
+async fn seed_history_row(service: &AppService, source_id: &str, adapter_id: &str) {
+    let mut row = UsageDailyRow::new(
+        service.tenant_id(),
+        "2026-08-01",
+        source_id,
+        "",
+        "openai",
+        "gpt-4o",
+    );
+    row.requests_count = 5;
+    row.input_tokens = 500;
+    row.adapter_id = adapter_id.to_string();
+    replace_usage_daily_for_source_since_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        source_id,
+        "2026-08-01",
+        &[row],
+    )
+    .await
+    .expect("seed history row");
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn usage_scan_full_mode_rereads_sources_and_prunes_stale_events() {
-    use crate::backend::infrastructure::tasks::TaskState;
-    use crate::backend::store::load_usage_source_state_sqlx;
-    use full_mode_fixture::{seed_payload_fixture, temp_root, usage_event_line};
+async fn usage_scan_replaces_window_and_keeps_older_history() {
+    use payload_fixture::{seed_payload_fixture, temp_root, usage_event_line};
 
-    let root = temp_root("reread");
+    let root = temp_root("window");
+    std::fs::create_dir_all(&root).unwrap();
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open app service");
+    let fixture = seed_payload_fixture(&service, &root).await;
+    seed_history_row(&service, &fixture.source.id, &fixture.source.adapter_id).await;
+
+    let day_one = usage_local_date("2026-11-20T12:00:00Z", local_offset()).unwrap();
+    let day_two = usage_local_date("2026-11-21T12:00:00Z", local_offset()).unwrap();
+
+    // 宿主窗口：11-20 两条事件 + 11-21 一条事件。
+    std::fs::write(
+        &fixture.payload_path,
+        format!(
+            "{}\n{}\n{}\n",
+            usage_event_line("evt-1", "2026-11-20T12:00:00Z", 10),
+            usage_event_line("evt-2", "2026-11-20T12:00:00Z", 10),
+            usage_event_line("evt-3", "2026-11-21T12:00:00Z", 10)
+        ),
+    )
+    .unwrap();
+
+    let result = run_scan(&service, &fixture.source.id).await;
+    assert_eq!(result["aggregated_rows"].as_u64(), Some(2));
+
+    let rows = daily_rows(&service, &fixture.source.id).await;
+    assert_eq!(rows.len(), 3, "两行窗口内 + 一行历史: {rows:?}");
+    let history = rows
+        .iter()
+        .find(|row| row.0 == "2026-08-01")
+        .expect("history row preserved");
+    assert_eq!(history.2, 5, "窗口外的历史账单不得被覆盖");
+    let first = rows
+        .iter()
+        .find(|row| row.0 == day_one)
+        .expect("first window day");
+    assert_eq!(first.2, 2, "同日两条事件聚合为一次请求计数累加");
+    assert_eq!(first.3, 20);
+    assert!(rows.iter().any(|row| row.0 == day_two));
+
+    // 宿主窗口缩水：只剩 11-20 一条事件，且 token 变化。
+    std::fs::write(
+        &fixture.payload_path,
+        format!(
+            "{}\n",
+            usage_event_line("evt-4", "2026-11-20T12:00:00Z", 100)
+        ),
+    )
+    .unwrap();
+    run_scan(&service, &fixture.source.id).await;
+
+    let rows = daily_rows(&service, &fixture.source.id).await;
+    assert_eq!(
+        rows.len(),
+        2,
+        "窗口内日期整体被本次结果覆盖（不再出现的 11-21 行被删除）: {rows:?}"
+    );
+    assert!(
+        rows.iter().any(|row| row.0 == "2026-08-01" && row.2 == 5),
+        "历史账单必须继续保留"
+    );
+    let first = rows
+        .iter()
+        .find(|row| row.0 == day_one)
+        .expect("replaced window day");
+    assert_eq!(first.2, 1, "覆盖纠偏而不是重复累加");
+    assert_eq!(first.3, 100);
+
+    drop(service);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn usage_refresh_is_single_path_and_idempotent() {
+    use payload_fixture::{seed_payload_fixture, temp_root, usage_event_line};
+
+    let root = temp_root("idempotent");
     std::fs::create_dir_all(&root).unwrap();
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
@@ -581,81 +740,209 @@ async fn usage_scan_full_mode_rereads_sources_and_prunes_stale_events() {
     let fixture = seed_payload_fixture(&service, &root).await;
     std::fs::write(
         &fixture.payload_path,
-        format!("{}\n", usage_event_line("evt-1")),
+        format!(
+            "{}\n{}\n",
+            usage_event_line("evt-1", "2026-11-20T12:00:00Z", 10),
+            usage_event_line("evt-2", "2026-11-21T12:00:00Z", 20)
+        ),
     )
     .unwrap();
 
-    // 第一次增量扫描：写入 evt-1 与游标 cursor-1
-    let incremental = service
-        .start_conversation_usage_scan(UsageScanOptions {
-            source_id: Some(fixture.source.id.clone()),
-            ..Default::default()
-        })
-        .expect("start incremental scan");
-    let snapshot = incremental
-        .wait_until_finished(service.runtime.task_runtime())
-        .await
-        .expect("incremental snapshot");
-    assert_eq!(snapshot.state, TaskState::Succeeded);
+    let first = run_scan(&service, &fixture.source.id).await;
+    assert!(first.get("mode").is_none());
+    let rows_after_first = daily_rows(&service, &fixture.source.id).await;
+    assert_eq!(rows_after_first.len(), 2);
 
-    let pool = service.db.pool();
-    let tenant_id = service.tenant_id();
-    let state = load_usage_source_state_sqlx(pool, tenant_id, &fixture.source.id)
-        .await
-        .expect("load state")
-        .expect("state row");
-    assert_eq!(state.opaque_cursor.as_deref(), Some("cursor-1"));
+    let second = run_scan(&service, &fixture.source.id).await;
+    let rows_after_second = daily_rows(&service, &fixture.source.id).await;
+    assert_eq!(first["aggregated_rows"], second["aggregated_rows"]);
     assert_eq!(
-        source_event_ids(pool, tenant_id, &fixture.source.id).await,
-        vec!["evt-1".to_string()]
+        rows_after_first, rows_after_second,
+        "同一窗口重复刷新必须幂等（行数与数值不变）"
     );
 
-    // 改写源侧用量数据并推进游标，然后执行全量重扫
-    std::fs::write(
-        &fixture.payload_path,
-        format!("{}\n", usage_event_line("evt-2")),
+    drop(service);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+fn hero_cost(dashboard: &UsageDashboardDto) -> f64 {
+    dashboard
+        .hero
+        .costs_by_currency
+        .iter()
+        .find(|cost| cost.currency == "CNY")
+        .map(|cost| cost.amount)
+        .unwrap_or_default()
+}
+
+fn model<'a>(dashboard: &'a UsageDashboardDto, name: &str) -> &'a UsageModelBreakdownDto {
+    dashboard
+        .models
+        .iter()
+        .find(|model| model.model == name)
+        .unwrap_or_else(|| panic!("model bucket {name} missing: {:?}", dashboard.models))
+}
+
+fn override_entry(base_model_id: &str, input_per_million: f64) -> ModelPriceEntryDto {
+    ModelPriceEntryDto {
+        provider: String::new(),
+        model_patterns: vec![base_model_id.to_string()],
+        currency: "CNY".to_string(),
+        input_per_million,
+        cache_read_per_million: 0.0,
+        cache_write_per_million: 0.0,
+        output_per_million: 0.0,
+        reasoning_per_million: 0.0,
+        raw_currency: None,
+        raw_input_per_million: None,
+        raw_output_per_million: None,
+        raw_model: base_model_id.to_string(),
+        matched_model_id: Some(base_model_id.to_string()),
+        match_source: String::new(),
+        price_locked: true,
+        is_ignored: false,
+        is_manual_rebind: false,
+    }
+}
+
+async fn query_dashboard(service: &AppService, filter: &UsageDashboardFilter) -> UsageDashboardDto {
+    service
+        .get_conversation_usage_dashboard(filter.clone())
+        .await
+        .expect("dashboard")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-usage-live-cost-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open app service");
+    service
+        .set_model_pricing_exchange_rate(7.0)
+        .await
+        .expect("set rate 7");
+
+    let mut proxy = UsageDailyRow::new(
+        service.tenant_id(),
+        "2026-11-20",
+        "cost-src",
+        "",
+        "proxy",
+        "proxy-x",
+    );
+    proxy.requests_count = 1;
+    proxy.input_tokens = 1_000_000;
+    proxy.adapter_id = "adapter-1".to_string();
+    let mut bundled = UsageDailyRow::new(
+        service.tenant_id(),
+        "2026-11-20",
+        "cost-src",
+        "",
+        "openai",
+        "gpt-4o",
+    );
+    bundled.requests_count = 1;
+    bundled.input_tokens = 1_000_000;
+    bundled.adapter_id = "adapter-1".to_string();
+    replace_usage_daily_for_source_since_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        "cost-src",
+        "2026-11-20",
+        &[proxy, bundled],
     )
-    .unwrap();
-    std::fs::write(&fixture.cursor_path, "cursor-full").unwrap();
+    .await
+    .expect("seed daily rows");
+    let updated_at_before = daily_row_states(&service, "cost-src").await;
 
-    let full = service
-        .start_conversation_usage_scan(UsageScanOptions {
-            mode: Some("full".to_string()),
-            source_id: Some(fixture.source.id.clone()),
-            ..Default::default()
-        })
-        .expect("start full scan");
-    let full_snapshot = full
-        .wait_until_finished(service.runtime.task_runtime())
+    let filter = UsageDashboardFilter {
+        time_range: Some("custom".to_string()),
+        start_date: Some("2026-11-01".to_string()),
+        end_date: Some("2026-11-30".to_string()),
+        timezone_offset_minutes: Some(0),
+        ..Default::default()
+    };
+    // 基线：proxy-x 未匹配无费用；gpt-4o 走内置目录 2.5 USD/M × 7。
+    let dashboard = query_dashboard(&service, &filter).await;
+    assert!((hero_cost(&dashboard) - 17.5).abs() < 1e-9, "{dashboard:?}");
+    assert_eq!(model(&dashboard, "proxy-x").cost, None);
+    assert_eq!(model(&dashboard, "proxy-x").cost_basis, "none");
+    assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 17.5).abs() < 1e-9);
+
+    // 改单价 + 上锁：100 CNY/M。
+    service
+        .save_model_price_entry(override_entry("proxy-x", 100.0))
         .await
-        .expect("full snapshot");
-    assert_eq!(full_snapshot.state, TaskState::Succeeded);
-
-    let view = list_visible(&service)
-        .into_iter()
-        .find(|task| task.id == full.task_id())
-        .expect("full scan task visible");
-    let result = view.result.as_ref().expect("result projected");
-    assert_eq!(result["mode"].as_str(), Some("full"));
-    assert_eq!(result["total_events_ingested"].as_u64(), Some(1));
-
-    let state = load_usage_source_state_sqlx(pool, tenant_id, &fixture.source.id)
-        .await
-        .expect("load state after full scan")
-        .expect("state row after full scan");
-    assert_eq!(
-        state.opaque_cursor.as_deref(),
-        Some("cursor-full"),
-        "全量重扫必须把游标重置为本次扫描结果"
-    );
+        .expect("save override");
+    let dashboard = query_dashboard(&service, &filter).await;
     assert!(
-        state.last_full_scan_at.is_some(),
-        "全量重扫必须记录 last_full_scan_at"
+        (hero_cost(&dashboard) - 117.5).abs() < 1e-9,
+        "{dashboard:?}"
     );
+    assert!((model(&dashboard, "proxy-x").cost.unwrap() - 100.0).abs() < 1e-9);
+    assert_eq!(model(&dashboard, "proxy-x").cost_basis, "catalog_estimated");
     assert_eq!(
-        source_event_ids(pool, tenant_id, &fixture.source.id).await,
-        vec!["evt-2".to_string()],
-        "全量重扫必须修剪本次未再出现的失效历史事件"
+        model(&dashboard, "proxy-x").matched_model_id.as_deref(),
+        Some("proxy-x")
+    );
+
+    // 解锁：回落参考价（此处无参考价）→ 重新未匹配。
+    service
+        .set_model_pricing_lock("proxy-x".to_string(), false)
+        .await
+        .expect("unlock");
+    let dashboard = query_dashboard(&service, &filter).await;
+    assert!((hero_cost(&dashboard) - 17.5).abs() < 1e-9, "{dashboard:?}");
+    assert_eq!(model(&dashboard, "proxy-x").cost, None);
+
+    // 改绑到 gpt-4o：两行合并为一个底座，各按 gpt-4o 现价。
+    service
+        .rebind_model_pricing_alias("proxy-x".to_string(), Some("gpt-4o".to_string()))
+        .await
+        .expect("rebind");
+    let dashboard = query_dashboard(&service, &filter).await;
+    assert!((hero_cost(&dashboard) - 35.0).abs() < 1e-9, "{dashboard:?}");
+    assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
+    let merged = model(&dashboard, "gpt-4o");
+    assert_eq!(merged.requests_count, 2);
+    assert!((merged.cost.unwrap() - 35.0).abs() < 1e-9);
+    assert_eq!(merged.cost_basis, "catalog_estimated");
+    assert_eq!(
+        merged.raw_models,
+        vec!["gpt-4o".to_string(), "proxy-x".to_string()],
+        "raw_models 按请求数排序展开"
+    );
+
+    // 忽略 proxy-x：计 ¥0.00 但归为已覆盖。
+    service
+        .set_model_pricing_ignored("proxy-x".to_string(), Some("proxy".to_string()), true)
+        .await
+        .expect("ignore");
+    let dashboard = query_dashboard(&service, &filter).await;
+    assert!((hero_cost(&dashboard) - 17.5).abs() < 1e-9, "{dashboard:?}");
+    let ignored = model(&dashboard, "proxy-x");
+    assert_eq!(ignored.cost, Some(0.0));
+    assert_eq!(ignored.cost_basis, "ignored");
+    assert_eq!(ignored.unit_price_per_million, Some(0.0));
+
+    // 改汇率：未锁定的 USD 参考价立即按新汇率折算。
+    service
+        .set_model_pricing_exchange_rate(8.0)
+        .await
+        .expect("set rate 8");
+    let dashboard = query_dashboard(&service, &filter).await;
+    assert!((hero_cost(&dashboard) - 20.0).abs() < 1e-9, "{dashboard:?}");
+    assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 20.0).abs() < 1e-9);
+
+    assert_eq!(
+        daily_row_states(&service, "cost-src").await,
+        updated_at_before,
+        "查询期实时算费不得回写任何用量行"
     );
 
     drop(service);

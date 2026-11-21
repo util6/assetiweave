@@ -227,8 +227,6 @@ pub struct UsageDashboardFilter {
 #[serde(rename_all = "camelCase")]
 pub struct UsageScanOptions {
     #[serde(default)]
-    pub mode: Option<String>, // "incremental" or "full"
-    #[serde(default)]
     pub source_id: Option<String>,
     #[serde(default)]
     pub adapter_id: Option<String>,

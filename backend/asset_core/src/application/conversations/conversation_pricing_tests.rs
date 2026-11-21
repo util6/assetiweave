@@ -10,10 +10,9 @@ use crate::backend::store::conversations::local_pricing_repo::{
     upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalOverridePrice,
     LocalReferencePrice,
 };
-use crate::backend::store::conversations::usage_repo::{
-    upsert_usage_events_sqlx, RawUsageEventInput,
+use crate::backend::store::conversations::usage_daily_repo::{
+    replace_usage_daily_for_source_since_sqlx, UsageDailyRow,
 };
-use sqlx::Row as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -225,33 +224,13 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     let pool = service.db.pool();
     let tenant = service.tenant_id();
 
-    upsert_usage_events_sqlx(
-        pool,
-        tenant,
-        "src-1",
-        "adapter-1",
-        &[RawUsageEventInput {
-            external_event_id: "ev-rate".to_string(),
-            session_id: Some("sess-rate".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:00:00Z".to_string(),
-            provider: "acme".to_string(),
-            model: "rate-model".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 1_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-            host_reported_cost: None,
-            currency: None,
-        }],
-        None,
-    )
-    .await
-    .expect("seed usage event");
+    let mut daily = UsageDailyRow::new(tenant, "2026-11-15", "src-1", "", "acme", "rate-model");
+    daily.requests_count = 1;
+    daily.input_tokens = 1_000_000;
+    daily.adapter_id = "adapter-1".to_string();
+    replace_usage_daily_for_source_since_sqlx(pool, tenant, "src-1", "2026-11-15", &[daily])
+        .await
+        .expect("seed daily usage row");
 
     upsert_local_ref_price_sqlx(
         pool,
@@ -272,7 +251,7 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     .await
     .expect("seed local reference");
 
-    let (cost_before, updated_before) = read_usage_row(&service, "ev-rate").await;
+    let updated_before = read_usage_row_updated_at(&service, "rate-model").await;
 
     service
         .set_model_pricing_exchange_rate(7.0)
@@ -315,29 +294,21 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     assert!((cost_at_7 - 14.0).abs() < 1e-6, "2 USD × 7 = ¥14");
     assert!((cost_at_8 - 16.0).abs() < 1e-6, "2 USD × 8 = ¥16");
 
-    let (cost_after, updated_after) = read_usage_row(&service, "ev-rate").await;
-    assert_eq!(
-        cost_after, cost_before,
-        "no historical recalculation may modify usage rows"
-    );
+    let updated_after = read_usage_row_updated_at(&service, "rate-model").await;
     assert_eq!(
         updated_after, updated_before,
-        "no UPDATE may touch usage rows on rate change"
+        "no UPDATE may touch daily usage rows on rate change"
     );
 }
 
-async fn read_usage_row(service: &AppService, external_event_id: &str) -> (Option<f64>, String) {
-    let row = sqlx::query(
-        "SELECT catalog_estimated_cost, updated_at FROM conversation_usage_events \
-         WHERE tenant_id = ? AND external_event_id = ? LIMIT 1",
+async fn read_usage_row_updated_at(service: &AppService, model: &str) -> String {
+    sqlx::query_scalar::<_, String>(
+        "SELECT updated_at FROM conversation_usage_daily \
+         WHERE tenant_id = ? AND model = ? LIMIT 1",
     )
     .bind(service.tenant_id())
-    .bind(external_event_id)
+    .bind(model)
     .fetch_one(service.db.pool())
     .await
-    .expect("usage row exists");
-    (
-        row.get::<Option<f64>, _>("catalog_estimated_cost"),
-        row.get::<String, _>("updated_at"),
-    )
+    .expect("daily usage row exists")
 }
