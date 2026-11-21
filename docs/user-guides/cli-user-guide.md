@@ -405,6 +405,9 @@ aiwc c data repair --yes
 
 #### 4.4.5 数据库空间体检与紧实 (`data compact`)
 
+> 索引孤儿代、漂移目录、备份保留的完整阈值表见 [存储维护](storage-maintenance.md)。
+
+
 长跑之后 SQLite 主库会积累大量 `freelist` 空洞页（实测可达库体积的 77%）。空间紧实是一次**显式维护动作**，绝不会在启动、同步或搜索路径上自动发生：
 
 ```bash
