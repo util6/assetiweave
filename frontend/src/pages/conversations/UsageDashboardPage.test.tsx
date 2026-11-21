@@ -7,28 +7,22 @@ import type { TaskView } from "../../types/taskCenter";
 import type { UsageDashboardDto } from "../../types/usage";
 
 /**
- * 该测试聚焦页面与工具栏之间的扫描契约：模式、实例筛选、运行态来源与终态提示。
+ * 该测试聚焦页面与工具栏之间的刷新契约：实例筛选、运行态来源与终态提示。
  * 工具栏自身交互由 usageComponents.test.tsx 覆盖，这里用轻量替身暴露回调。
  */
 vi.mock("../../components/conversations/usage/UsageToolbar", () => ({
   UsageToolbar: (props: {
-    scanMode: string;
     scanning: boolean;
     onInstanceChange: (id: string) => void;
-    onScanModeChange: (mode: "incremental" | "full") => void;
     onScan: () => void;
   }) => (
     <div>
-      <span data-testid="scan-mode">{props.scanMode}</span>
       <span data-testid="scanning">{String(props.scanning)}</span>
       <button onClick={() => props.onInstanceChange("src-1")} type="button">
         选择实例
       </button>
-      <button onClick={() => props.onScanModeChange("full")} type="button">
-        切换到全量
-      </button>
       <button onClick={() => props.onScan()} type="button">
-        开始扫描
+        刷新用量
       </button>
     </div>
   ),
@@ -112,7 +106,7 @@ describe("UsageDashboardPage scan orchestration", () => {
     scanMock.mockReset();
     dashboardMock.mockResolvedValue(buildDashboard());
     scanStatusMock.mockResolvedValue({ ...baseScanStatus });
-    scanMock.mockResolvedValue({ id: "task-usage-scan", mode: "incremental" });
+    scanMock.mockResolvedValue({ id: "task-usage-scan" });
     taskCenterState.current = {
       tasks: [],
       refresh: vi.fn(),
@@ -123,31 +117,28 @@ describe("UsageDashboardPage scan orchestration", () => {
     cleanup();
   });
 
-  it("triggers full rescan with the selected instance source id", async () => {
+  it("triggers a usage refresh with the selected instance source id", async () => {
     render(<UsageDashboardPage />);
     await waitFor(() => expect(dashboardMock).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "切换到全量" }));
     fireEvent.click(screen.getByRole("button", { name: "选择实例" }));
-    fireEvent.click(screen.getByRole("button", { name: "开始扫描" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新用量" }));
 
     await waitFor(() =>
       expect(scanMock).toHaveBeenCalledWith({
-        mode: "full",
         sourceId: "src-1",
       }),
     );
   });
 
-  it("keeps incremental mode by default and omits source filter for all instances", async () => {
+  it("omits the source filter for all instances", async () => {
     render(<UsageDashboardPage />);
     await waitFor(() => expect(dashboardMock).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "开始扫描" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新用量" }));
 
     await waitFor(() =>
       expect(scanMock).toHaveBeenCalledWith({
-        mode: "incremental",
         sourceId: undefined,
       }),
     );
@@ -157,8 +148,7 @@ describe("UsageDashboardPage scan orchestration", () => {
     const { rerender } = render(<UsageDashboardPage />);
     await waitFor(() => expect(dashboardMock).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "切换到全量" }));
-    fireEvent.click(screen.getByRole("button", { name: "开始扫描" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新用量" }));
     await waitFor(() =>
       expect(screen.getByTestId("scanning").textContent).toBe("true"),
     );
@@ -168,13 +158,12 @@ describe("UsageDashboardPage scan orchestration", () => {
         buildScanTask({
           state: "succeeded",
           result: {
-            mode: "full",
             total_sources: 3,
             completed_sources: 3,
             successful_sources: 3,
             failed_sources: 0,
-            total_events_ingested: 42,
-            recalculated_events_count: 42,
+            aggregated_rows: 42,
+            newly_priced_models_count: 1,
           },
         }),
       ],
@@ -184,7 +173,7 @@ describe("UsageDashboardPage scan orchestration", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain(
-        "已全量刷新 42 条用量事件",
+        "更新 42 条日汇总",
       ),
     );
   });

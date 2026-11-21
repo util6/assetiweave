@@ -25,33 +25,30 @@ const toneIcon = {
 } satisfies Record<UsageScanNoticeTone, typeof CheckCircle2>;
 
 /**
- * 将扫描终态统计转换为用户可见文案，区分全量重扫 / 增量无新增 / 增量新增。
+ * 将扫描终态统计转换为用户可见文案。用量刷新只有一条采集路径，不再区分全量/增量。
  */
 export function buildUsageScanNotice(
   summary: UsageScanResultSummary,
 ): UsageScanNotice {
+  if (summary.totalSources === 0) {
+    return { tone: "info", text: "暂无可刷新用量的数据源" };
+  }
+
   const failedSuffix =
     summary.failedSources > 0
       ? `，${summary.failedSources} 个来源读取失败`
       : "";
-
-  if (summary.mode === "full") {
-    return {
-      tone: summary.failedSources > 0 ? "info" : "success",
-      text: `已全量刷新 ${summary.totalEventsIngested} 条用量事件（读取 ${summary.totalSources} 个来源${failedSuffix}）`,
-    };
-  }
-
-  if (summary.totalEventsIngested === 0) {
-    return {
-      tone: summary.failedSources > 0 ? "info" : "success",
-      text: `增量扫描完成：无新增用量事件${failedSuffix}`,
-    };
-  }
+  const pricedSuffix =
+    summary.newlyPricedModelsCount > 0
+      ? `，补齐 ${summary.newlyPricedModelsCount} 款新模型定价`
+      : "";
 
   return {
     tone: summary.failedSources > 0 ? "info" : "success",
-    text: `增量扫描完成：新增 ${summary.totalEventsIngested} 条用量事件${failedSuffix}`,
+    text:
+      summary.aggregatedRows > 0
+        ? `用量已刷新：读取 ${summary.totalSources} 个来源，更新 ${summary.aggregatedRows} 条日汇总${pricedSuffix}${failedSuffix}`
+        : `用量已刷新：读取 ${summary.totalSources} 个来源，暂无新增数据${pricedSuffix}${failedSuffix}`,
   };
 }
 
@@ -73,7 +70,7 @@ export function buildUsageScanNoticeFromTask(
 
   const summary = normalizeUsageScanResult(task.result);
   if (!summary) {
-    return { tone: "success", text: "扫描完成，已刷新用量数据" };
+    return { tone: "success", text: "用量已刷新" };
   }
   const notice = buildUsageScanNotice(summary);
   if (task.outcome === "partial_success" && notice.tone === "success") {

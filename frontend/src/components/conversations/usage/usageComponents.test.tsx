@@ -99,9 +99,7 @@ describe("Usage Components", () => {
   it("renders UsageToolbar with dropdowns, status, and notice", () => {
     const onTimeRangeChange = vi.fn();
     const onInstanceChange = vi.fn();
-    const onRefresh = vi.fn();
     const onScan = vi.fn();
-    const onScanModeChange = vi.fn();
 
     render(
       <UsageToolbar
@@ -125,10 +123,7 @@ describe("Usage Components", () => {
             diagnostics: [],
           },
         ]}
-        onRefresh={onRefresh}
         onScan={onScan}
-        scanMode="incremental"
-        onScanModeChange={onScanModeChange}
         scanning={false}
         scanStatus={{
           scannedSourcesCount: 464,
@@ -139,7 +134,6 @@ describe("Usage Components", () => {
         }}
         totalRequests={22938}
         totalEventsCount={128}
-        refreshing={false}
       />,
     );
 
@@ -153,12 +147,13 @@ describe("Usage Components", () => {
     expect(screen.getByText("128")).toBeDefined();
     expect(screen.getByText(/本地多源用量统计/)).toBeDefined();
 
-    const scanBtn = screen.getByRole("button", { name: "开始扫描" });
+    // 单一刷新入口，不再有增量/全量模式切换。
+    expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
+
+    const scanBtn = screen.getByRole("button", { name: "刷新用量" });
     fireEvent.click(scanBtn);
     expect(onScan).toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "全量重扫" }));
-    expect(onScanModeChange).toHaveBeenCalledWith("full");
   });
 
   it("renders source diagnostics banner with resolved source names and expands", () => {
@@ -210,7 +205,7 @@ describe("Usage Components", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("disables scan mode switch and action while a scan is running", () => {
+  it("disables the single refresh action while a scan is running", () => {
     render(
       <UsageToolbar
         timeRange="last_30_days"
@@ -218,10 +213,7 @@ describe("Usage Components", () => {
         selectedInstance="all"
         onInstanceChange={vi.fn()}
         sources={[]}
-        onRefresh={vi.fn()}
         onScan={vi.fn()}
-        scanMode="full"
-        onScanModeChange={vi.fn()}
         scanning
         scanStatus={{
           scannedSourcesCount: 0,
@@ -232,72 +224,55 @@ describe("Usage Components", () => {
         }}
         totalRequests={0}
         totalEventsCount={128}
-        refreshing={false}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "正在扫描..." })).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "增量扫描" }).hasAttribute("disabled"),
-    ).toBe(true);
-    expect(
-      screen.getByRole("button", { name: "全量重扫" }).hasAttribute("disabled"),
-    ).toBe(true);
+    const refreshBtn = screen.getByRole("button", { name: "正在刷新..." });
+    expect(refreshBtn).toBeDefined();
+    expect(refreshBtn.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
   });
 
-  it("renders scan result copy for full rescan / incremental with and without new events", () => {
-    const full = buildUsageScanNotice({
-      mode: "full",
+  it("renders concise refresh result copy for populated, empty and partial scans", () => {
+    const refreshed = buildUsageScanNotice({
       totalSources: 3,
       completedSources: 3,
       successfulSources: 3,
       failedSources: 0,
-      totalEventsIngested: 128,
-      recalculatedEventsCount: 128,
+      aggregatedRows: 128,
+      newlyPricedModelsCount: 2,
     });
-    expect(full.tone).toBe("success");
-    expect(full.text).toContain("已全量刷新 128 条用量事件");
+    expect(refreshed.tone).toBe("success");
+    expect(refreshed.text).toContain("用量已刷新：读取 3 个来源");
+    expect(refreshed.text).toContain("更新 128 条日汇总");
+    expect(refreshed.text).toContain("补齐 2 款新模型定价");
+    expect(refreshed.text).not.toContain("增量");
+    expect(refreshed.text).not.toContain("全量");
 
-    const incrementalEmpty = buildUsageScanNotice({
-      mode: "incremental",
+    const empty = buildUsageScanNotice({
       totalSources: 2,
       completedSources: 2,
       successfulSources: 2,
       failedSources: 0,
-      totalEventsIngested: 0,
-      recalculatedEventsCount: 0,
+      aggregatedRows: 0,
+      newlyPricedModelsCount: 0,
     });
-    expect(incrementalEmpty.text).toContain("增量扫描完成：无新增用量事件");
-
-    const incrementalNew = buildUsageScanNotice({
-      mode: "incremental",
-      totalSources: 2,
-      completedSources: 2,
-      successfulSources: 2,
-      failedSources: 0,
-      totalEventsIngested: 7,
-      recalculatedEventsCount: 7,
-    });
-    expect(incrementalNew.text).toContain("增量扫描完成：新增 7 条用量事件");
+    expect(empty.text).toContain("暂无新增数据");
 
     const partial = buildUsageScanNotice({
-      mode: "full",
       totalSources: 3,
       completedSources: 3,
       successfulSources: 2,
       failedSources: 1,
-      totalEventsIngested: 10,
-      recalculatedEventsCount: 10,
+      aggregatedRows: 10,
+      newlyPricedModelsCount: 0,
     });
     expect(partial.tone).toBe("info");
     expect(partial.text).toContain("1 个来源读取失败");
 
-    const { rerender } = render(
-      <UsageScanResultBanner notice={incrementalNew} />,
-    );
-    expect(screen.getByRole("status").textContent).toContain(
-      "增量扫描完成：新增 7 条用量事件",
-    );
+    const { rerender } = render(<UsageScanResultBanner notice={refreshed} />);
+    expect(screen.getByRole("status").textContent).toContain("用量已刷新");
     rerender(<UsageScanResultBanner notice={null} />);
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -484,8 +459,7 @@ describe("Usage Components", () => {
     expect(screen.queryByText("2026-09-01")).toBeNull();
   });
 
-  it("renders streamlined UsageToolbar with refresh and scan triggers", () => {
-    const onRefresh = vi.fn();
+  it("renders a single refresh control in the streamlined UsageToolbar", () => {
     const onScan = vi.fn();
     render(
       <UsageToolbar
@@ -494,10 +468,7 @@ describe("Usage Components", () => {
         selectedInstance="all"
         onInstanceChange={vi.fn()}
         sources={[]}
-        onRefresh={onRefresh}
         onScan={onScan}
-        scanMode="incremental"
-        onScanModeChange={vi.fn()}
         scanning={false}
         scanStatus={{
           scannedSourcesCount: 1,
@@ -508,18 +479,16 @@ describe("Usage Components", () => {
         }}
         totalRequests={10}
         totalEventsCount={128}
-        refreshing={false}
       />,
     );
 
-    const refreshBtn = screen.getByRole("button", { name: "刷新" });
-    expect(refreshBtn).toBeDefined();
-    fireEvent.click(refreshBtn);
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "刷新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "开始扫描" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
 
-    const scanBtn = screen.getByRole("button", { name: "开始扫描" });
-    expect(scanBtn).toBeDefined();
-    fireEvent.click(scanBtn);
+    const refreshBtn = screen.getByRole("button", { name: "刷新用量" });
+    fireEvent.click(refreshBtn);
     expect(onScan).toHaveBeenCalledTimes(1);
   });
 
@@ -578,10 +547,7 @@ describe("Usage Components", () => {
         selectedInstance="all"
         onInstanceChange={vi.fn()}
         sources={[]}
-        onRefresh={vi.fn()}
         onScan={vi.fn()}
-        scanMode="incremental"
-        onScanModeChange={vi.fn()}
         scanning={false}
         scanStatus={{
           scannedSourcesCount: 0,
@@ -592,7 +558,6 @@ describe("Usage Components", () => {
         }}
         totalRequests={0}
         totalEventsCount={128}
-        refreshing={false}
       />,
     );
 
@@ -702,10 +667,7 @@ describe("Usage Components", () => {
           },
         ]}
         sources={[]}
-        onRefresh={vi.fn()}
         onScan={vi.fn()}
-        scanMode="incremental"
-        onScanModeChange={vi.fn()}
         scanning={false}
         scanStatus={{
           scannedSourcesCount: 1,
@@ -716,7 +678,6 @@ describe("Usage Components", () => {
         }}
         totalRequests={10}
         totalEventsCount={128}
-        refreshing={false}
       />,
     );
 

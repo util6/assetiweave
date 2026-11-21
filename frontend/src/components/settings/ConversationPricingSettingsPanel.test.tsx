@@ -40,13 +40,12 @@ function pricingSyncTask(overrides: Record<string, unknown> = {}) {
     id: "task-pricing-1",
     kind: "modelpricingsync",
     category: "conversation/pricing_sync",
-    title: "模型价格同步与重算",
+    title: "模型价格同步",
     state: "running",
     outcome: null,
     stages: [
       stage("fetch_pricing", "获取最新价格与外汇汇率", "succeeded"),
       stage("persist_catalog", "写入本地价格库持久化缓存", "running"),
-      stage("recalculate_history", "全量重新核算历史会话用量费用", "pending"),
     ],
     metrics: [],
     failures: [],
@@ -69,7 +68,6 @@ describe("ConversationPricingSettingsPanel", () => {
   });
 
   const mockStatus = {
-    modelsCount: 3,
     localModelsCount: 5,
     exchangeRate: 7.25,
     activeChannel: "litellm",
@@ -170,53 +168,6 @@ describe("ConversationPricingSettingsPanel", () => {
         reasoningPerMillion: 0,
       },
     ],
-    models: [
-      {
-        provider: "openai",
-        modelPatterns: ["gpt-4o"],
-        rawModel: "gpt-4o",
-        matchedModelId: "gpt-4o",
-        matchSource: "reference",
-        currency: "CNY",
-        inputPerMillion: 18.13,
-        cacheReadPerMillion: 9.06,
-        cacheWritePerMillion: 18.13,
-        outputPerMillion: 72.5,
-        reasoningPerMillion: 0,
-        rawCurrency: "USD",
-        rawInputPerMillion: 2.5,
-        rawOutputPerMillion: 10.0,
-      },
-      {
-        provider: "anthropic",
-        modelPatterns: ["claude-3-7-sonnet*"],
-        rawModel: "claude-3-7-sonnet*",
-        matchedModelId: "claude-3-7-sonnet*",
-        matchSource: "reference",
-        currency: "CNY",
-        inputPerMillion: 21.75,
-        cacheReadPerMillion: 2.18,
-        cacheWritePerMillion: 27.19,
-        outputPerMillion: 108.75,
-        reasoningPerMillion: 108.75,
-        rawCurrency: "USD",
-        rawInputPerMillion: 3.0,
-        rawOutputPerMillion: 15.0,
-      },
-      {
-        provider: "deepseek",
-        modelPatterns: ["deepseek-chat"],
-        rawModel: "deepseek-chat",
-        matchedModelId: "deepseek-chat",
-        matchSource: "reference",
-        currency: "CNY",
-        inputPerMillion: 2.0,
-        cacheReadPerMillion: 0.5,
-        cacheWritePerMillion: 2.0,
-        outputPerMillion: 8.0,
-        reasoningPerMillion: 0,
-      },
-    ],
   };
 
   it("renders exchange rate and local models view by default with dual columns and consistent counts", async () => {
@@ -231,7 +182,8 @@ describe("ConversationPricingSettingsPanel", () => {
 
     expect(await screen.findByText("参考汇率与在线同步")).toBeDefined();
     expect(screen.getByText("本地已用: 5 款")).toBeDefined();
-    expect(screen.getByText("全网库: 3 款")).toBeDefined();
+    expect(screen.queryByText(/全网库/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /全网参考库/ })).toBeNull();
     expect(screen.getByText("渠道: litellm")).toBeDefined();
 
     // Two distinct columns
@@ -269,7 +221,7 @@ describe("ConversationPricingSettingsPanel", () => {
     const input = screen.getByDisplayValue("7.25");
     fireEvent.change(input, { target: { value: "7.35" } });
 
-    const saveBtn = screen.getByRole("button", { name: /保存汇率并重算/ });
+    const saveBtn = screen.getByRole("button", { name: /保存汇率$/ });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -350,7 +302,7 @@ describe("ConversationPricingSettingsPanel", () => {
     });
   });
 
-  it("supports searchable base-model picker rebinding from local and online lists and unbinding", async () => {
+  it("supports searchable local base-model picker rebinding and unbinding", async () => {
     vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue(
       mockStatus,
     );
@@ -364,54 +316,28 @@ describe("ConversationPricingSettingsPanel", () => {
     render(<ConversationPricingSettingsPanel />);
     await screen.findByText("custom-unpriced-x");
 
-    // Open picker for first row (custom-unpriced-x): defaults to local models when available
-    const rebindBtns = screen.getAllByRole("button", { name: /改绑/ });
-    fireEvent.click(rebindBtns[0]);
-
-    const dialog = await screen.findByRole("dialog");
-    const dialogScope = within(dialog);
-
-    // Local tab should list priced/locked local models and exclude ignored/unmatched/self
-    const localSearch = await dialogScope.findByPlaceholderText(
-      "搜索本地已用模型名、匹配底座或厂商...",
-    );
-    expect(
-      dialogScope.getByRole("button", { name: /qwen-2\.5-free/ }),
-    ).toBeDefined();
-    expect(
-      dialogScope.getByRole("button", { name: /Claude 3\.7 Sonnet \(High\)/ }),
-    ).toBeDefined();
-    expect(dialogScope.queryByRole("button", { name: /ERROR:/ })).toBeNull();
-
-    // Searching an online-only model from local tab offers quick jump to allModels
-    fireEvent.change(localSearch, { target: { value: "deepseek" } });
-    const jumpToAllBtn = await dialogScope.findByRole("button", {
-      name: /在全网参考库中查看/,
-    });
-    fireEvent.click(jumpToAllBtn);
-
-    const deepseekOption = await dialogScope.findByRole("button", {
-      name: /deepseek-chat/,
-    });
-    fireEvent.click(deepseekOption);
-
-    await waitFor(() => {
-      expect(rebindSpy).toHaveBeenCalledWith(
-        "custom-unpriced-x",
-        "deepseek-chat",
-      );
-    });
-
-    // Re-open picker and select directly from local used models (e.g. user_override qwen-2.5-free)
+    // Open picker for first row (custom-unpriced-x): lists local used models only
     fireEvent.click(screen.getAllByRole("button", { name: /改绑/ })[0]);
-    const dialog2 = await screen.findByRole("dialog");
-    const dialog2Scope = within(dialog2);
-    const localSearch2 = await dialog2Scope.findByPlaceholderText(
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.queryByRole("button", { name: /全网参考库/ }),
+    ).toBeNull();
+
+    const localSearch = await dialog.findByPlaceholderText(
       "搜索本地已用模型名、匹配底座或厂商...",
     );
-    fireEvent.change(localSearch2, { target: { value: "qwen" } });
+    expect(
+      dialog.getByRole("button", { name: /qwen-2\.5-free/ }),
+    ).toBeDefined();
+    expect(
+      dialog.getByRole("button", { name: /Claude 3\.7 Sonnet \(High\)/ }),
+    ).toBeDefined();
+    expect(dialog.queryByRole("button", { name: /ERROR:/ })).toBeNull();
+
+    fireEvent.change(localSearch, { target: { value: "qwen" } });
     fireEvent.click(
-      await dialog2Scope.findByRole("button", { name: /qwen-2\.5-free/ }),
+      await dialog.findByRole("button", { name: /qwen-2\.5-free/ }),
     );
 
     await waitFor(() => {
@@ -422,48 +348,14 @@ describe("ConversationPricingSettingsPanel", () => {
     });
 
     // Unbind manual rebind row (Claude 3.7 Sonnet (High))
-    const unbindBtn = screen.getByRole("button", { name: /恢复自动/ });
-    fireEvent.click(unbindBtn);
+    fireEvent.click(screen.getByRole("button", { name: /恢复自动/ }));
 
     await waitFor(() => {
       expect(rebindSpy).toHaveBeenCalledWith("Claude 3.7 Sonnet (High)", null);
     });
   });
 
-  it("rebinds to local model's resolved base id and displays subline when raw differs from matched id", async () => {
-    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue(
-      mockStatus,
-    );
-    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
-      mockCatalog,
-    );
-    const rebindSpy = vi
-      .spyOn(usageService, "rebindModelPricingAlias")
-      .mockResolvedValue(mockStatus);
-
-    render(<ConversationPricingSettingsPanel />);
-    await screen.findByText("custom-unpriced-x");
-
-    // Pick Claude 3.7 Sonnet (High) from local list -> sends its matchedModelId (claude-3-7-sonnet*)
-    fireEvent.click(screen.getAllByRole("button", { name: /改绑/ })[0]);
-    const dialog = within(await screen.findByRole("dialog"));
-    const localCandidate = await dialog.findByRole("button", {
-      name: /Claude 3\.7 Sonnet \(High\)/,
-    });
-    expect(
-      within(localCandidate).getByText("底座: claude-3-7-sonnet*"),
-    ).toBeDefined();
-    fireEvent.click(localCandidate);
-
-    await waitFor(() => {
-      expect(rebindSpy).toHaveBeenCalledWith(
-        "custom-unpriced-x",
-        "claude-3-7-sonnet*",
-      );
-    });
-  });
-
-  it("defaults picker to online reference list when no selectable local models exist", async () => {
+  it("binds a manually typed base id when no local candidate matches", async () => {
     const onlyUnmatchedLocalCatalog = {
       ...mockCatalog,
       localModels: [mockCatalog.localModels[0]],
@@ -475,16 +367,27 @@ describe("ConversationPricingSettingsPanel", () => {
     vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
       onlyUnmatchedLocalCatalog,
     );
+    const rebindSpy = vi
+      .spyOn(usageService, "rebindModelPricingAlias")
+      .mockResolvedValue(mockStatus);
 
     render(<ConversationPricingSettingsPanel />);
     await screen.findByText("custom-unpriced-x");
 
     fireEvent.click(screen.getByRole("button", { name: /改绑/ }));
     const dialog = within(await screen.findByRole("dialog"));
+
     expect(
-      await dialog.findByPlaceholderText("搜索全网参考底座模型或厂商..."),
-    ).toBeDefined();
-    expect(dialog.getByRole("button", { name: /deepseek-chat/ })).toBeDefined();
+      dialog.queryByRole("button", { name: /deepseek-chat/ }),
+    ).toBeNull();
+
+    const manualInput = await dialog.findByPlaceholderText("例如 gpt-4.1");
+    fireEvent.change(manualInput, { target: { value: "  gpt-4.1  " } });
+    fireEvent.click(dialog.getByRole("button", { name: /^绑定$/ }));
+
+    await waitFor(() => {
+      expect(rebindSpy).toHaveBeenCalledWith("custom-unpriced-x", "gpt-4.1");
+    });
   });
 
   it("supports unlocking locked prices and ignoring/restoring raw models", async () => {
@@ -535,29 +438,6 @@ describe("ConversationPricingSettingsPanel", () => {
         false,
       );
     });
-  });
-
-  it("keeps the reference catalog tab strictly read-only without edit/lock/ignore controls", async () => {
-    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue(
-      mockStatus,
-    );
-    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
-      mockCatalog,
-    );
-
-    render(<ConversationPricingSettingsPanel />);
-    await screen.findByText("custom-unpriced-x");
-
-    const allTabBtn = screen.getByRole("button", { name: /全网参考库/ });
-    fireEvent.click(allTabBtn);
-
-    expect(await screen.findByText("deepseek-chat")).toBeDefined();
-    expect(screen.queryByRole("button", { name: /编辑/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /解锁/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /改绑/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^忽略$/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^恢复$/ })).toBeNull();
-    expect(screen.queryByText("操作")).toBeNull();
   });
 
   it("preserves backend sorting order and paginates local models at 15 per page", async () => {
@@ -617,7 +497,7 @@ describe("ConversationPricingSettingsPanel", () => {
     render(<ConversationPricingSettingsPanel />);
 
     await screen.findByText("参考汇率与在线同步");
-    expect(screen.getByText(/1\/3 阶段/)).toBeDefined();
+    expect(screen.getByText(/1\/2 阶段/)).toBeDefined();
     expect(screen.getByText(/写入本地价格库持久化缓存/)).toBeDefined();
     expect(syncSpy).not.toHaveBeenCalled();
 
@@ -637,7 +517,7 @@ describe("ConversationPricingSettingsPanel", () => {
     taskCenterMock.current = { tasks: [pricingSyncTask()] };
 
     const { rerender } = render(<ConversationPricingSettingsPanel />);
-    await screen.findByText(/1\/3 阶段/);
+    await screen.findByText(/1\/2 阶段/);
     expect(statusSpy).toHaveBeenCalledTimes(1);
 
     taskCenterMock.current = {
@@ -648,7 +528,6 @@ describe("ConversationPricingSettingsPanel", () => {
             channelUsed: "litellm",
             modelsCount: 42,
             exchangeRate: 7.31,
-            recalculatedEventsCount: 15,
             catalogVersion: "v2",
             updatedAt: new Date().toISOString(),
             downgraded: false,
@@ -677,7 +556,7 @@ describe("ConversationPricingSettingsPanel", () => {
     taskCenterMock.current = { tasks: [pricingSyncTask()] };
 
     const { rerender } = render(<ConversationPricingSettingsPanel />);
-    await screen.findByText(/1\/3 阶段/);
+    await screen.findByText(/1\/2 阶段/);
 
     taskCenterMock.current = {
       tasks: [
@@ -687,7 +566,6 @@ describe("ConversationPricingSettingsPanel", () => {
             channelUsed: "cache",
             modelsCount: 7,
             exchangeRate: 7.25,
-            recalculatedEventsCount: 0,
             catalogVersion: "v1",
             updatedAt: new Date().toISOString(),
             downgraded: true,
@@ -712,7 +590,7 @@ describe("ConversationPricingSettingsPanel", () => {
     taskCenterMock.current = { tasks: [pricingSyncTask()] };
 
     const { rerender } = render(<ConversationPricingSettingsPanel />);
-    await screen.findByText(/1\/3 阶段/);
+    await screen.findByText(/1\/2 阶段/);
 
     taskCenterMock.current = {
       tasks: [
