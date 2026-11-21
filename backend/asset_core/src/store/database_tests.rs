@@ -3,6 +3,42 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha384};
 use uuid::Uuid;
 
+/// Open a pool whose schema stops just before `before_version`.
+///
+/// Applies every bundled migration with a lower version as raw SQL (no
+/// `_sqlx_migrations` ledger), reconstructing the historical shape a pre-upgrade
+/// install would have had. The #238 legacy-upgrade rehearsal uses it to seed rows
+/// into tables that a fully-migrated database already drops, then replays the
+/// converge + drop scripts.
+pub(crate) async fn open_pool_migrated_before(
+    db_path: &std::path::Path,
+    before_version: i64,
+) -> StoreResult<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_secs(10));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .map_err(StoreError::external)?;
+
+    for migration in MIGRATOR.iter() {
+        if migration.version >= before_version {
+            break;
+        }
+        sqlx::raw_sql(migration.sql.as_ref())
+            .execute(&pool)
+            .await
+            .map_err(StoreError::external)?;
+    }
+    Ok(pool)
+}
+
 #[test]
 fn released_memory_domain_migration_remains_immutable() {
     let migration = include_str!("../../migrations/20260723000001_memory_domain.sql");

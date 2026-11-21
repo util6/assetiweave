@@ -12,9 +12,19 @@ mod view;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::local_pricing::LocalPricingRow;
-use crate::backend::domain::conversations::pricing::{PriceCatalog, DEFAULT_USD_TO_CNY_RATE};
+use crate::backend::domain::conversations::pricing::{
+    cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
+};
 use crate::backend::domain::conversations::usage::{
     ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
+};
+use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
+use crate::backend::infrastructure::conversations::pricing_fetcher::{
+    fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, TieredFetchOutcome,
+};
+use crate::backend::infrastructure::tasks::{
+    stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
+    TaskOutput, TaskSpec,
 };
 use crate::backend::store::conversations::local_model_binding_repo::{
     delete_local_model_binding_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
@@ -153,38 +163,104 @@ impl AppService {
         self.build_pricing_status().await
     }
 
+    /// Rebinds a raw model to a base model id.
+    ///
+    /// The binding write is synchronous. Pricing an unknown base id may need network
+    /// I/O, so it is delegated to a background Task Center pipeline; the new model's
+    /// reference price may therefore land asynchronously.
     pub async fn rebind_model_pricing_alias(
         &self,
         raw_model: String,
         target_model_id: Option<String>,
     ) -> AppResult<ModelPricingStatusDto> {
-        let target = normalize_rebind_target(&raw_model, target_model_id.as_deref())?;
-        if let Some(target_id) = target {
-            self.ensure_target_priced_for_rebind(target_id).await?;
-        }
-        self.apply_rebind_binding(raw_model.trim(), target).await
+        let fetcher = network_pricing_fetcher(self.db_path.clone());
+        let (status, _) = self
+            .rebind_model_pricing_alias_inner(raw_model, target_model_id, fetcher)
+            .await?;
+        Ok(status)
     }
 
     /// Test-only variant of [`rebind_model_pricing_alias`] that prices an unknown
-    /// base id through an injected fetcher instead of the network.
+    /// base id through an injected fetcher instead of the network. Returns the task
+    /// handle so callers can await the asynchronous pricing result.
     #[cfg(test)]
     pub(crate) async fn rebind_model_pricing_alias_with_fetcher<Fetch>(
         &self,
         raw_model: String,
         target_model_id: Option<String>,
         fetcher: Fetch,
-    ) -> AppResult<ModelPricingStatusDto>
+    ) -> AppResult<(ModelPricingStatusDto, Option<TaskHandle<usize>>)>
     where
-        Fetch: FnOnce(f64) -> (f64, crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome)
-            + Send
-            + 'static,
+        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
+    {
+        self.rebind_model_pricing_alias_inner(raw_model, target_model_id, fetcher)
+            .await
+    }
+
+    async fn rebind_model_pricing_alias_inner<Fetch>(
+        &self,
+        raw_model: String,
+        target_model_id: Option<String>,
+        fetcher: Fetch,
+    ) -> AppResult<(ModelPricingStatusDto, Option<TaskHandle<usize>>)>
+    where
+        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
         let target = normalize_rebind_target(&raw_model, target_model_id.as_deref())?;
-        if let Some(target_id) = target {
-            self.ensure_target_priced_for_rebind_with_fetcher(target_id, fetcher)
-                .await?;
-        }
-        self.apply_rebind_binding(raw_model.trim(), target).await
+        let status = self.apply_rebind_binding(raw_model.trim(), target).await?;
+        let handle = match target {
+            Some(target_id) => {
+                Some(self.spawn_rebind_pricing_task(target_id.to_string(), fetcher)?)
+            }
+            None => None,
+        };
+        Ok((status, handle))
+    }
+
+    fn rebind_pricing_pipeline() -> PipelineDescriptor {
+        PipelineDescriptor::builder()
+            .stage(stages::FETCH_PRICING, "查询本地缓存与远端报价")
+            .stage(stages::PERSIST_CATALOG, "写入本地参考价")
+            .build()
+    }
+
+    fn spawn_rebind_pricing_task<Fetch>(
+        &self,
+        target_id: String,
+        fetcher: Fetch,
+    ) -> AppResult<TaskHandle<usize>>
+    where
+        Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
+    {
+        let tenant_id = self.tenant_id().to_string();
+        let dedup_key = format!("{tenant_id}:model_pricing_rebind:{target_id}");
+        let spec = TaskSpec::new(TaskKind::ModelPricingSync, Some(dedup_key.clone()))
+            .with_tenant_id(tenant_id)
+            .with_title("按需补齐改绑模型价格")
+            .with_capabilities(TaskCapabilities {
+                cancellable: true,
+                retryable: false,
+                clearable: true,
+            })
+            .with_conflict_key(dedup_key)
+            .with_conflict_policy(ConflictPolicy::Coalesce)
+            .with_pipeline(Self::rebind_pricing_pipeline());
+
+        let service = self.clone();
+        self.spawn_pipeline_task(spec, move |cx| async move {
+            let count = {
+                let _fetch_stage = cx.enter_stage(stages::FETCH_PRICING);
+                service
+                    .ensure_target_priced_for_rebind(&target_id, fetcher)
+                    .await
+                    .map_err(InfraError::external)?
+            };
+            let _persist_stage = cx.enter_stage(stages::PERSIST_CATALOG);
+            Ok(TaskOutput::with_summary(
+                count,
+                format!("改绑模型参考价已补齐：{count} 条"),
+            ))
+        })
     }
 
     async fn apply_rebind_binding(
@@ -303,9 +379,7 @@ fn normalize_rebind_target<'a>(
     if raw_model.trim().is_empty() {
         return Err(AppError::Validation("原始模型名称不能为空".to_string()));
     }
-    Ok(target_model_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty()))
+    Ok(target_model_id.map(str::trim).filter(|s| !s.is_empty()))
 }
 
 fn entry_base_id(entry: &ModelPriceEntryDto) -> Option<String> {
@@ -337,15 +411,7 @@ fn reference_prices_cny(
     if input <= 0.0 && output <= 0.0 {
         return None;
     }
-    let multiplier = if row
-        .ref_raw_currency
-        .as_deref()
-        .is_some_and(|c| c.eq_ignore_ascii_case("USD"))
-    {
-        rate
-    } else {
-        1.0
-    };
+    let multiplier = cny_multiplier(row.ref_raw_currency.as_deref(), rate);
     Some(LocalOverridePrice {
         currency: "CNY".to_string(),
         input_per_million: input * multiplier,
@@ -368,6 +434,20 @@ fn bundled_prices_cny(base_id: &str, rate: f64) -> Option<LocalOverridePrice> {
         reasoning_per_million: entry.reasoning_per_million,
         output_per_million: entry.output_per_million,
     })
+}
+
+/// The single production pricing fetcher: resolves the live rate (falling back to
+/// the stored one), loads the on-disk reference catalog, then runs the tiered remote
+/// chain. Shared by lazy pricing, rebind pricing and the explicit online sync.
+pub(crate) fn network_pricing_fetcher(
+    db_path: PathBuf,
+) -> impl FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static {
+    move |stored_rate| {
+        let rate = fetch_usd_to_cny_rate().unwrap_or(stored_rate);
+        let cache = PricingCache::for_db_path(&db_path).load();
+        let outcome = fetch_tiered_pricing_catalog(rate, cache.entries.clone());
+        (rate, outcome)
+    }
 }
 
 #[cfg(test)]

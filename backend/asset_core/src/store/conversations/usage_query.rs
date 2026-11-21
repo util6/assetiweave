@@ -1,7 +1,7 @@
 use crate::backend::{
     domain::conversations::{
         local_pricing::{LocalPricingResolver, TokenUsage},
-        pricing::MatchSource,
+        pricing::{cny_multiplier, MatchSource},
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto, UsageScanStatusDto,
         UsageSourceBreakdownDto,
@@ -103,15 +103,8 @@ fn cost_for_row(
     usd_to_cny_rate: f64,
 ) -> (f64, String) {
     if let Some(reported) = row.host_reported_cost.filter(|cost| *cost > 0.0) {
-        let in_cny = if row
-            .host_reported_currency
-            .as_deref()
-            .is_some_and(|currency| currency.eq_ignore_ascii_case("USD"))
-        {
-            reported * usd_to_cny_rate
-        } else {
-            reported
-        };
+        let in_cny =
+            reported * cny_multiplier(row.host_reported_currency.as_deref(), usd_to_cny_rate);
         return (in_cny, "host_reported".to_string());
     }
 
@@ -147,16 +140,16 @@ pub async fn query_usage_dashboard_sqlx(
         resolve_date_range(filter, tz_offset_duration);
 
     // Pricing inputs are loaded exactly once; every bucket below is costed in memory.
-    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id)
-        .await
-        .unwrap_or(crate::backend::domain::conversations::pricing::DEFAULT_USD_TO_CNY_RATE);
+    // A storage failure here must surface as an error: silently substituting the
+    // bundled rate / an empty resolver would reprice every model without telling
+    // the user.
+    let usd_to_cny_rate = super::pricing_repo::load_usd_to_cny_rate_sqlx(pool, tenant_id).await?;
     let resolver = super::local_pricing_repo::load_local_pricing_resolver_sqlx(
         pool,
         tenant_id,
         usd_to_cny_rate,
     )
-    .await
-    .unwrap_or_else(|_| LocalPricingResolver::new(usd_to_cny_rate, Vec::new(), Vec::new()));
+    .await?;
 
     let daily_rows = load_usage_daily_rows_sqlx(
         pool,

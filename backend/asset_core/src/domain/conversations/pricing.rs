@@ -11,6 +11,18 @@ pub const BUNDLED_MODEL_PRICES_JSON: &str =
 
 pub const DEFAULT_USD_TO_CNY_RATE: f64 = 7.25;
 
+/// CNY multiplier for an amount quoted in `raw_currency`.
+///
+/// USD amounts convert at the live USD→CNY rate; every other currency is assumed to
+/// already be CNY-equivalent and is left untouched. Centralised so the reference
+/// resolver, the dashboard and the lock snapshot all apply the same rule.
+pub fn cny_multiplier(raw_currency: Option<&str>, usd_to_cny_rate: f64) -> f64 {
+    match raw_currency {
+        Some(currency) if currency.eq_ignore_ascii_case("USD") => usd_to_cny_rate,
+        _ => 1.0,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RawBundledCatalog {
     pub catalog_version: String,
@@ -159,8 +171,7 @@ impl PriceCatalog {
             .models
             .into_iter()
             .map(|m| {
-                let is_usd = m.currency.eq_ignore_ascii_case("USD");
-                let multiplier = if is_usd { rate } else { 1.0 };
+                let multiplier = cny_multiplier(Some(&m.currency), rate);
                 ModelPriceEntry {
                     provider: m.provider,
                     model_patterns: m.model_patterns,

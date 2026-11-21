@@ -16,9 +16,7 @@ use crate::backend::domain::conversations::pricing::{
 use crate::backend::infrastructure::conversations::pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
 };
-use crate::backend::infrastructure::conversations::pricing_fetcher::{
-    fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, TieredFetchOutcome,
-};
+use crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome;
 use crate::backend::store::conversations::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::backend::store::conversations::local_pricing_repo::{
     load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalModelPricing,
@@ -34,14 +32,9 @@ impl AppService {
         &self,
         targets: &[(String, String)],
     ) -> AppResult<usize> {
-        let db_path = self.db_path.clone();
-        self.ensure_models_priced_inner(targets, false, move |rate| {
-            let rate = fetch_usd_to_cny_rate().unwrap_or(rate);
-            let cache = PricingCache::for_db_path(&db_path).load();
-            let outcome = fetch_tiered_pricing_catalog(rate, cache.entries.clone());
-            (rate, outcome)
-        })
-        .await
+        let fetcher = super::network_pricing_fetcher(self.db_path.clone());
+        self.ensure_models_priced_inner(targets, false, fetcher)
+            .await
     }
 
     #[cfg(test)]
@@ -59,27 +52,7 @@ impl AppService {
 
     /// Rebinding to an arbitrary base id: always materialise a local row (even an
     /// empty reference) so the user can price it manually later.
-    pub(super) async fn ensure_target_priced_for_rebind(
-        &self,
-        target_id: &str,
-    ) -> AppResult<usize> {
-        let db_path = self.db_path.clone();
-        self.ensure_models_priced_inner(
-            &[(String::new(), target_id.to_string())],
-            true,
-            move |rate| {
-                let rate = fetch_usd_to_cny_rate().unwrap_or(rate);
-                let cache = PricingCache::for_db_path(&db_path).load();
-                let outcome = fetch_tiered_pricing_catalog(rate, cache.entries.clone());
-                (rate, outcome)
-            },
-        )
-        .await
-    }
-
-    /// Test-only variant that prices the rebind target through an injected fetcher.
-    #[cfg(test)]
-    pub(super) async fn ensure_target_priced_for_rebind_with_fetcher<Fetch>(
+    pub(super) async fn ensure_target_priced_for_rebind<Fetch>(
         &self,
         target_id: &str,
         fetcher: Fetch,
@@ -87,12 +60,8 @@ impl AppService {
     where
         Fetch: FnOnce(f64) -> (f64, TieredFetchOutcome) + Send + 'static,
     {
-        self.ensure_models_priced_inner(
-            &[(String::new(), target_id.to_string())],
-            true,
-            fetcher,
-        )
-        .await
+        self.ensure_models_priced_inner(&[(String::new(), target_id.to_string())], true, fetcher)
+            .await
     }
 
     pub(super) async fn ensure_models_priced_inner<Fetch>(
@@ -184,24 +153,36 @@ impl AppService {
             let fetched = tokio::task::spawn_blocking(move || fetcher(cached_rate))
                 .await
                 .map_err(|e| AppError::external(format!("定价拉取失败: {e}")))?;
-            let (live_rate, outcome) = fetched;
-
-            if live_rate.is_finite() && live_rate > 0.0 && (live_rate - rate).abs() > 1e-9 {
-                let _ = set_pricing_metadata_sqlx(
-                    pool,
-                    tenant_id,
-                    "usd_to_cny_rate",
-                    &live_rate.to_string(),
-                )
-                .await;
-            }
+            // The lazy path must never persist the live rate: only the explicit
+            // online sync may change `usd_to_cny_rate` (spec entry 2).
+            let (_live_rate, outcome) = fetched;
 
             let entries = if outcome.downgraded && outcome.entries.is_empty() {
                 cached.entries.clone()
             } else {
                 outcome.entries.clone()
             };
-            if !outcome.downgraded {
+            if outcome.downgraded {
+                // A failed fetch still counts as an attempt: advance `fetched_at`
+                // while keeping the previously cached entries, so the 1h cooldown
+                // holds instead of re-downloading on every scan.
+                let catalog = RemoteReferenceCatalog {
+                    schema_version: PRICING_CACHE_SCHEMA_VERSION,
+                    channel: if cached.channel.trim().is_empty() {
+                        outcome.channel.as_str().to_string()
+                    } else {
+                        cached.channel.clone()
+                    },
+                    catalog_version: if cached.catalog_version.trim().is_empty() {
+                        outcome.catalog_version.clone()
+                    } else {
+                        cached.catalog_version.clone()
+                    },
+                    fetched_at: now.to_rfc3339(),
+                    entries: cached.entries.clone(),
+                };
+                let _ = cache.save_atomic(&catalog);
+            } else {
                 channel = outcome.channel.as_str().to_string();
                 let catalog = RemoteReferenceCatalog {
                     schema_version: PRICING_CACHE_SCHEMA_VERSION,

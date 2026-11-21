@@ -19,6 +19,11 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/foundation/Panel";
 import { Badge } from "@/components/foundation/Badge";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { ModelPriceEntry } from "@/types/usage";
 import {
   getRawModelName,
@@ -481,26 +486,36 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                     <td className="py-2.5 px-3 align-middle text-center">
                       {isEditing ? (
                         <div className="flex items-center justify-center gap-1">
-                          <Button
-                            variant="default"
-                            size="sm"
-                            onClick={() => void handleSave(entry)}
-                            disabled={savingModel}
-                            className="h-8 w-8 p-0 rounded-xl shadow-sm"
-                            title="保存"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleCancelEdit}
-                            disabled={savingModel}
-                            className="h-8 w-8 p-0 rounded-xl"
-                            title="取消"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="default"
+                                size="sm"
+                                onClick={() => void handleSave(entry)}
+                                disabled={savingModel}
+                                className="h-8 w-8 p-0 rounded-xl shadow-sm"
+                                aria-label="保存"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>保存</TooltipContent>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleCancelEdit}
+                                disabled={savingModel}
+                                className="h-8 w-8 p-0 rounded-xl"
+                                aria-label="取消"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>取消</TooltipContent>
+                          </Tooltip>
                         </div>
                       ) : (
                         <div className="flex items-center justify-center gap-1">
@@ -527,7 +542,7 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                                   void onSetPriceLock(baseModelId, false)
                                 }
                                 className="h-8 px-2 text-caption rounded-xl"
-                                title="解锁并回落参考单价"
+                                aria-label="解锁并回落参考单价"
                               >
                                 <Unlock className="h-3.5 w-3.5 mr-1" />
                                 解锁
@@ -546,7 +561,7 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                                 )
                               }
                               className="h-8 px-2 text-caption rounded-xl text-on-surface-variant hover:text-destructive"
-                              title="忽略该原始模型（不计费）"
+                              aria-label="忽略该原始模型（不计费）"
                             >
                               <EyeOff className="h-3.5 w-3.5 mr-1" />
                               忽略
@@ -565,7 +580,7 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                                 )
                               }
                               className="h-8 px-2 text-caption rounded-xl"
-                              title="恢复该原始模型参与计价"
+                              aria-label="恢复该原始模型参与计价"
                             >
                               <RotateCcw className="h-3.5 w-3.5 mr-1" />
                               恢复

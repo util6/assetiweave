@@ -13,8 +13,8 @@
 //! - The bundled seed participates as a read-only fallback with the live rate.
 
 use super::pricing::{
-    candidate_model_names, normalize_model_name, strip_date_suffix, MatchSource, PriceCatalog,
-    RemoteReferenceEntry,
+    candidate_model_names, cny_multiplier, normalize_model_name, strip_date_suffix, MatchSource,
+    PriceCatalog, RemoteReferenceEntry,
 };
 use std::collections::HashMap;
 
@@ -328,15 +328,7 @@ impl LocalPricingResolver {
         if !row.has_reference_price() {
             return None;
         }
-        let multiplier = if row
-            .ref_raw_currency
-            .as_deref()
-            .is_some_and(|c| c.eq_ignore_ascii_case("USD"))
-        {
-            self.rate
-        } else {
-            1.0
-        };
+        let multiplier = cny_multiplier(row.ref_raw_currency.as_deref(), self.rate);
         let raw_input = row.ref_raw_input_per_million.unwrap_or(0.0);
         let raw_output = row.ref_raw_output_per_million.unwrap_or(0.0);
         Some(ResolvedLocalPrice {

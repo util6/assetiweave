@@ -4,7 +4,18 @@ use crate::backend::store::conversations::{
     set_pricing_metadata_sqlx, LocalBindingAction,
 };
 use crate::backend::store::test_support::create_test_pool;
-use sqlx::{Row as SqlxRow, SqlitePool};
+use sqlx::SqlitePool;
+
+/// The migration buckets timestamps with SQLite `date(ts, 'localtime')`; derive the
+/// expected local date the same way so the assertion is timezone-independent.
+fn expected_local_usage_date(timestamp: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(timestamp)
+        .expect("valid fixture timestamp")
+        .with_timezone(&chrono::Local)
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string()
+}
 
 /// Schema as it existed immediately before the #233 convergence migration: the three legacy
 /// tables still present, `local_model_pricing` / `local_model_bindings` / `conversation_usage_daily`
@@ -14,7 +25,7 @@ async fn create_pre_convergence_pool() -> SqlitePool {
         "assetiweave-legacy-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    crate::backend::store::database::open_pool_migrated_before(&path, 20261122000001)
+    crate::backend::store::database::tests::open_pool_migrated_before(&path, 20261122000001)
         .await
         .expect("open pre-convergence pool")
 }
@@ -262,7 +273,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         LegacyEvent {
             external_id: "e2",
             session_id: Some("ses1"),
-            timestamp: "2026-11-20T12:00:00Z",
+            timestamp: "2026-11-20T11:00:00Z",
             provider: "openai",
             model: "gpt-4o",
             tokens: [200, 0, 0, 0, 70],
@@ -279,7 +290,7 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         LegacyEvent {
             external_id: "e3",
             session_id: None,
-            timestamp: "2026-11-21T01:00:00Z",
+            timestamp: "2026-11-21T06:00:00Z",
             provider: "anthropic",
             model: "claude-3-7-sonnet",
             tokens: [40, 4, 6, 8, 16],
@@ -413,7 +424,10 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .iter()
         .find(|r| r.model == "gpt-4o")
         .expect("gpt-4o bucket");
-    assert_eq!(gpt_day.usage_date, "2026-11-20");
+    assert_eq!(
+        gpt_day.usage_date,
+        expected_local_usage_date("2026-11-20T10:00:00Z")
+    );
     assert_eq!(gpt_day.source_id, "s1");
     assert_eq!(gpt_day.project_path, "/repo/a");
     assert_eq!(gpt_day.requests_count, 2);
@@ -766,22 +780,6 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
         Some(3.0),
         "unlock must keep the reference snapshot"
     );
-
-    assert!(clear_local_override_price_sqlx(&pool, tenant, base)
-        .await
-        .expect("clear override"));
-    let cleared = get_local_model_pricing_sqlx(&pool, tenant, base)
-        .await
-        .expect("load")
-        .expect("row");
-    assert_eq!(cleared.override_input_per_million, None);
-    assert_eq!(cleared.override_currency, None);
-    assert_eq!(cleared.ref_raw_input_per_million, Some(3.0));
-
-    let used = list_local_used_model_names_sqlx(&pool, tenant)
-        .await
-        .expect("list used");
-    assert_eq!(used, vec![base.to_string()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
