@@ -7,6 +7,7 @@ pub mod fingerprint;
 pub mod grouping;
 pub mod id;
 pub mod links;
+pub mod local_pricing;
 mod normalized;
 pub mod outline;
 mod outline_semantics;

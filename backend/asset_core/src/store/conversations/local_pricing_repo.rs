@@ -1,3 +1,6 @@
+use crate::backend::domain::conversations::local_pricing::{
+    LocalBindingAction, LocalBindingRule, LocalPricingResolver, LocalPricingRow,
+};
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
@@ -312,6 +315,73 @@ pub async fn list_local_used_model_names_sqlx(
         .map(|row| row.get::<String, _>("name"))
         .filter(|name| !name.trim().is_empty())
         .collect())
+}
+
+impl From<LocalModelPricing> for LocalPricingRow {
+    fn from(row: LocalModelPricing) -> Self {
+        Self {
+            base_model_id: row.base_model_id,
+            provider: row.provider,
+            ref_source_channel: row.ref_source_channel,
+            ref_raw_currency: row.ref_raw_currency,
+            ref_raw_input_per_million: row.ref_raw_input_per_million,
+            ref_raw_cache_read_per_million: row.ref_raw_cache_read_per_million,
+            ref_raw_cache_write_per_million: row.ref_raw_cache_write_per_million,
+            ref_raw_reasoning_per_million: row.ref_raw_reasoning_per_million,
+            ref_raw_output_per_million: row.ref_raw_output_per_million,
+            ref_synced_at: row.ref_synced_at,
+            price_locked: row.price_locked,
+            override_input_per_million: row.override_input_per_million,
+            override_cache_read_per_million: row.override_cache_read_per_million,
+            override_cache_write_per_million: row.override_cache_write_per_million,
+            override_reasoning_per_million: row.override_reasoning_per_million,
+            override_output_per_million: row.override_output_per_million,
+        }
+    }
+}
+
+fn binding_to_rule(
+    binding: super::local_model_binding_repo::LocalModelBinding,
+) -> Option<LocalBindingRule> {
+    use super::local_model_binding_repo::LocalBindingAction as StoreAction;
+    let raw_model_norm = binding.raw_model_norm.trim().to_ascii_lowercase();
+    if raw_model_norm.is_empty() {
+        return None;
+    }
+    let action = match binding.action {
+        StoreAction::Ignore => LocalBindingAction::Ignore,
+        StoreAction::Rebind => {
+            let target = binding.target_base_model_id.unwrap_or_default();
+            let target = target.trim().to_string();
+            if target.is_empty() {
+                return None;
+            }
+            LocalBindingAction::Rebind(target)
+        }
+    };
+    Some(LocalBindingRule {
+        raw_model_norm,
+        action,
+    })
+}
+
+/// Builds the pure in-memory pricing resolver from the two local business tables.
+pub async fn load_local_pricing_resolver_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    rate: f64,
+) -> StoreResult<LocalPricingResolver> {
+    let rows: Vec<LocalPricingRow> = load_local_model_pricing_sqlx(pool, tenant_id)
+        .await?
+        .into_iter()
+        .map(LocalPricingRow::from)
+        .collect();
+    let bindings = super::local_model_binding_repo::load_local_model_bindings_sqlx(pool, tenant_id)
+        .await?
+        .into_iter()
+        .filter_map(binding_to_rule)
+        .collect();
+    Ok(LocalPricingResolver::new(rate, rows, bindings))
 }
 
 #[cfg(test)]

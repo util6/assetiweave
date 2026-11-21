@@ -1,671 +1,343 @@
 use super::*;
-use crate::backend::store::conversations::pricing_repo::upsert_pricing_catalog_entries_sqlx;
+use crate::backend::domain::conversations::local_pricing::TokenUsage;
+use crate::backend::domain::conversations::pricing::RemoteReferenceEntry;
+use crate::backend::infrastructure::conversations::pricing_cache::PricingCache;
+use crate::backend::infrastructure::conversations::pricing_fetcher::{
+    PricingSourceChannel, TieredFetchOutcome,
+};
+use crate::backend::store::conversations::local_pricing_repo::{
+    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
+    upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalOverridePrice,
+    LocalReferencePrice,
+};
+use crate::backend::store::conversations::usage_repo::{
+    upsert_usage_events_sqlx, RawUsageEventInput,
+};
+use sqlx::Row as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
-#[tokio::test(flavor = "multi_thread")]
-async fn test_get_model_pricing_catalog_bundled_fallback() {
-    let path = std::env::temp_dir().join(format!(
-        "assetiweave-pricing-app-test-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-
-    let app_service = AppService::open_with_db_path(path)
+async fn temp_service() -> AppService {
+    let dir =
+        std::env::temp_dir().join(format!("assetiweave-pricing-app-{}", uuid::Uuid::new_v4()));
+    AppService::open_with_db_path(dir.join("app.sqlite"))
         .await
-        .expect("open test app service");
+        .expect("open app service")
+}
 
-    let catalog = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("get model pricing catalog");
+fn reference_entry(base: &str, input: f64, output: f64) -> RemoteReferenceEntry {
+    RemoteReferenceEntry {
+        base_model_id: base.to_string(),
+        provider: "acme".to_string(),
+        raw_currency: "USD".to_string(),
+        raw_input_per_million: input,
+        raw_output_per_million: output,
+        ..Default::default()
+    }
+}
 
-    assert!(!catalog.models.is_empty());
-    assert!(catalog.usd_to_cny_rate > 0.0);
-
-    // DeepSeek and GPT models should be present in bundled catalog
-    let has_deepseek = catalog
-        .models
-        .iter()
-        .any(|m| m.provider.eq_ignore_ascii_case("deepseek"));
-    assert!(has_deepseek, "bundled catalog should contain deepseek");
-
-    let status = app_service
-        .get_model_pricing_status()
-        .await
-        .expect("get pricing status");
-
-    assert!(status.models_count > 0);
-    assert_eq!(status.active_channel, "bundled");
-    assert_eq!(status.models_count, catalog.models.len());
-    assert_eq!(status.local_models_count, catalog.local_models.len());
-    assert!(catalog.local_models.is_empty());
+fn outcome(
+    channel: PricingSourceChannel,
+    entries: Vec<RemoteReferenceEntry>,
+    rate: f64,
+    downgraded: bool,
+) -> TieredFetchOutcome {
+    TieredFetchOutcome {
+        channel,
+        entries,
+        rate,
+        catalog_version: "test-catalog".to_string(),
+        downgraded,
+        warning: None,
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn test_local_models_strict_scoping_unpriced_first_sorting_and_reference_parity() {
-    use crate::backend::domain::conversations::UsageDashboardFilter;
-    use crate::backend::store::conversations::usage_repo::{
-        upsert_usage_events_sqlx, RawUsageEventInput,
+async fn lazy_pricing_fetches_once_then_respects_cooldown() {
+    let service = temp_service().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+
+    let c1 = calls.clone();
+    let fetcher = move |rate: f64| {
+        c1.fetch_add(1, Ordering::SeqCst);
+        (
+            rate,
+            outcome(
+                PricingSourceChannel::LiteLlm,
+                vec![reference_entry("novel-model-abc", 2.0, 8.0)],
+                rate,
+                false,
+            ),
+        )
     };
 
-    let path = std::env::temp_dir().join(format!(
-        "assetiweave-pricing-app-scope-test-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let app_service = AppService::open_with_db_path(path)
-        .await
-        .expect("open test app service");
-    let pool = app_service.db.pool();
-    let tenant_id = app_service.tenant_id();
-
-    // Seed a DB reference row (e.g. gpt-4o updated price) and an extra non-used reference model
-    // plus a custom locked override with no usage events.
-    let db_ref = vec![
-        ModelPriceEntry {
-            provider: "openai".to_string(),
-            model_patterns: vec!["gpt-4o".to_string()],
-            currency: "CNY".to_string(),
-            input_per_million: 20.0,
-            cache_read_per_million: 10.0,
-            cache_write_per_million: 20.0,
-            output_per_million: 80.0,
-            reasoning_per_million: 80.0,
-            raw_currency: Some("USD".to_string()),
-            raw_input_per_million: Some(2.5),
-            raw_output_per_million: Some(10.0),
-            source_channel: "litellm".to_string(),
-            ..Default::default()
-        },
-        ModelPriceEntry {
-            provider: "anthropic".to_string(),
-            model_patterns: vec!["unused-cached-reference-model".to_string()],
-            currency: "CNY".to_string(),
-            input_per_million: 15.0,
-            output_per_million: 60.0,
-            source_channel: "litellm".to_string(),
-            ..Default::default()
-        },
-    ];
-    upsert_pricing_catalog_entries_sqlx(pool, tenant_id, &db_ref, "litellm")
-        .await
-        .expect("seed reference rows");
-
-    // Seed actual usage events: one matched, one unmatched (later alphabetically)
-    let events = vec![
-        RawUsageEventInput {
-            external_event_id: "ev-matched".to_string(),
-            session_id: Some("sess-1".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:00:00Z".to_string(),
-            provider: "anthropic".to_string(),
-            model: "claude-3-7-sonnet-20250219".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 1_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-            host_reported_cost: None,
-            currency: None,
-        },
-        RawUsageEventInput {
-            external_event_id: "ev-unmatched".to_string(),
-            session_id: Some("sess-1".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:01:00Z".to_string(),
-            provider: "zhipu-custom".to_string(),
-            model: "brand-new-unknown-model".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 1_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-            host_reported_cost: None,
-            currency: None,
-        },
-    ];
-    upsert_usage_events_sqlx(pool, tenant_id, "src-1", "claude-code", &events, None)
-        .await
-        .expect("seed usage events");
-
-    let catalog = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("get catalog");
-    let status = app_service
-        .get_model_pricing_status()
-        .await
-        .expect("get status");
-
-    // Parity between top badge and tab lists
-    assert_eq!(status.models_count, catalog.models.len());
-    assert_eq!(status.local_models_count, catalog.local_models.len());
-
-    // Local models must NOT dump unused cached reference rows
-    assert_eq!(catalog.local_models.len(), 2);
-    assert!(
-        !catalog
-            .local_models
-            .iter()
-            .any(|m| m.raw_model == "unused-cached-reference-model"),
-        "unused cached reference model must not leak into local_models"
-    );
-
-    // Unmatched item must be sorted FIRST despite provider 'zhipu-custom' > 'anthropic'
-    assert_eq!(catalog.local_models[0].raw_model, "brand-new-unknown-model");
-    assert_eq!(catalog.local_models[0].matched_model_id, None);
-    assert_eq!(catalog.local_models[0].match_source, "unmatched");
-
-    assert_eq!(
-        catalog.local_models[1].raw_model,
-        "claude-3-7-sonnet-20250219"
-    );
-    assert!(catalog.local_models[1].matched_model_id.is_some());
-    assert_eq!(catalog.local_models[1].match_source, "auto_matched");
-
-    // Reference catalog deduplicates gpt-4o preferring DB row (20.0 instead of bundled 18.13)
-    let gpt4o_refs: Vec<_> = catalog
-        .models
-        .iter()
-        .filter(|m| m.matched_model_id.as_deref() == Some("gpt-4o"))
-        .collect();
-    assert_eq!(gpt4o_refs.len(), 1, "gpt-4o must be deduplicated");
-    assert!((gpt4o_refs[0].input_per_million - 20.0).abs() < 1e-2);
-    assert_eq!(gpt4o_refs[0].match_source, "reference");
-    assert!(!gpt4o_refs[0].price_locked);
-
-    // Dashboard sanity check
-    let dashboard = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
-        .await
-        .expect("get dashboard");
-    assert_eq!(dashboard.models.len(), 2);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_rebind_lock_sync_protection_and_unlock_recalculates_costs() {
-    use crate::backend::domain::conversations::UsageDashboardFilter;
-    use crate::backend::infrastructure::conversations::pricing_fetcher::{
-        PricingSourceChannel, TieredFetchOutcome,
-    };
-    use crate::backend::store::conversations::usage_repo::{
-        upsert_usage_events_sqlx, RawUsageEventInput,
-    };
-    use std::sync::{Arc, Mutex};
-
-    let path = std::env::temp_dir().join(format!(
-        "assetiweave-pricing-app-rebind-lock-test-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let app_service = AppService::open_with_db_path(path)
-        .await
-        .expect("open test app service");
-    let pool = app_service.db.pool();
-    let tenant_id = app_service.tenant_id();
-
-    // 1. Seed usage events:
-    //    - unknown-alias-v1 (unmatched initially)
-    //    - gpt-4o (auto_matched to bundled gpt-4o)
-    let events = vec![
-        RawUsageEventInput {
-            external_event_id: "ev-rebind-target".to_string(),
-            session_id: Some("sess-rebind".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:00:00Z".to_string(),
-            provider: "custom".to_string(),
-            model: "unknown-alias-v1".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 1_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-            host_reported_cost: None,
-            currency: None,
-        },
-        RawUsageEventInput {
-            external_event_id: "ev-gpt4o".to_string(),
-            session_id: Some("sess-rebind".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:01:00Z".to_string(),
-            provider: "openai".to_string(),
-            model: "gpt-4o".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 1_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-            host_reported_cost: None,
-            currency: None,
-        },
-    ];
-    upsert_usage_events_sqlx(pool, tenant_id, "src-1", "claude-code", &events, None)
-        .await
-        .expect("seed events");
-
-    // 2. Manual rebind unknown-alias-v1 -> deepseek-chat (CNY 1.0 input / 2.0 output)
-    app_service
-        .rebind_model_pricing_alias(
-            "unknown-alias-v1".to_string(),
-            Some("deepseek-chat".to_string()),
+    let written = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "novel-model-abc".to_string())],
+            fetcher,
         )
         .await
-        .expect("rebind alias");
+        .expect("lazy fetch");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "fetcher must run once");
+    assert_eq!(written, 1, "exactly one local row is written");
 
-    let catalog = app_service
-        .get_model_pricing_catalog()
+    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
         .await
-        .expect("catalog after rebind");
-    let rebound = catalog
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "unknown-alias-v1")
-        .expect("rebound model present");
-    assert_eq!(rebound.matched_model_id.as_deref(), Some("deepseek-chat"));
-    assert_eq!(rebound.match_source, "manual_rebind");
-    assert!(rebound.is_manual_rebind);
-    assert!(!rebound.price_locked);
-    assert!((rebound.input_per_million - 1.0).abs() < 1e-2);
+        .expect("load local pricing");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].base_model_id, "novel-model-abc");
+    assert_eq!(rows[0].ref_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(rows[0].ref_raw_input_per_million, Some(2.0));
 
-    // Historical cost recalculated to CNY 1.0
-    let find_rebound_model = |dash: &crate::backend::domain::conversations::UsageDashboardDto| {
-        dash.models
-            .iter()
-            .find(|m| {
-                m.model == "unknown-alias-v1"
-                    || m.raw_models.iter().any(|r| r == "unknown-alias-v1")
-            })
-            .cloned()
-            .expect("rebound model present in dashboard")
+    let cache = PricingCache::for_db_path(&service.db_path);
+    assert!(cache.path().exists(), "cache file must be written");
+    let loaded = cache.load();
+    assert!(
+        !loaded.entries.is_empty(),
+        "cache entries must be non-empty"
+    );
+    assert!(loaded.fetched_at().is_some(), "cache fetched_at must parse");
+
+    // Second trigger: the model is now locally priced (and the cache is fresh) → no fetch.
+    let c2 = calls.clone();
+    let second = move |rate: f64| {
+        c2.fetch_add(1, Ordering::SeqCst);
+        (
+            rate,
+            outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+        )
     };
-    let dash1 = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
+    let written_again = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "novel-model-abc".to_string())],
+            second,
+        )
         .await
-        .expect("dashboard after rebind");
-    let ds_row = find_rebound_model(&dash1);
-    assert!((ds_row.cost.unwrap_or(-1.0) - 1.0).abs() < 1e-4);
+        .expect("second lazy fetch");
+    assert_eq!(written_again, 0);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "cooldown/local hit must not call the fetcher again"
+    );
+}
 
-    // 3. Edit base price of deepseek-chat -> auto-locks __override__::deepseek-chat to 5.0
-    //    Also save a standalone custom locked override with no usage events.
-    let mut edited = rebound.clone();
-    edited.input_per_million = 5.0;
-    edited.output_per_million = 10.0;
-    app_service
-        .save_model_price_entry(edited)
-        .await
-        .expect("save locked override");
+#[tokio::test(flavor = "multi_thread")]
+async fn corrupt_cache_degrades_and_still_prices() {
+    let service = temp_service().await;
+    let cache = PricingCache::for_db_path(&service.db_path);
+    std::fs::create_dir_all(cache.path().parent().unwrap()).unwrap();
+    std::fs::write(cache.path(), b"{ corrupt").unwrap();
 
-    app_service
-        .save_model_price_entry(ModelPriceEntryDto {
-            provider: "custom".to_string(),
-            model_patterns: vec!["standalone-locked-model".to_string()],
-            currency: "CNY".to_string(),
-            input_per_million: 3.5,
-            cache_read_per_million: 0.0,
-            cache_write_per_million: 0.0,
-            output_per_million: 7.0,
-            reasoning_per_million: 0.0,
-            raw_currency: Some("CNY".to_string()),
-            raw_input_per_million: Some(3.5),
-            raw_output_per_million: Some(7.0),
-            raw_model: "standalone-locked-model".to_string(),
-            matched_model_id: Some("standalone-locked-model".to_string()),
-            match_source: "user_override".to_string(),
-            price_locked: false,
-            is_ignored: false,
-            is_manual_rebind: false,
-        })
-        .await
-        .expect("save standalone locked override");
-
-    let catalog2 = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("catalog after save");
-    let rebound_locked = catalog2
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "unknown-alias-v1")
-        .unwrap();
-    assert!(rebound_locked.price_locked);
-    assert_eq!(rebound_locked.match_source, "manual_rebind");
-    assert!((rebound_locked.input_per_million - 5.0).abs() < 1e-2);
-
-    // Standalone locked override appears in local_models
-    let standalone = catalog2
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "standalone-locked-model")
-        .expect("standalone locked model visible in local_models");
-    assert!(standalone.price_locked);
-    assert_eq!(standalone.match_source, "user_override");
-
-    // Verify historical cost updated to 5.0
-    let dash2 = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
-        .await
-        .expect("dashboard after save");
-    let ds_row2 = find_rebound_model(&dash2);
-    assert!((ds_row2.cost.unwrap_or(-1.0) - 5.0).abs() < 1e-4);
-
-    // 4. Online sync:
-    //    - Must union usage models AND rebind/locked base model IDs ("deepseek-chat", "standalone-locked-model")
-    //    - Updates reference row for deepseek-chat to 2.5 and gpt-4o to 30.0
-    //    - Preserves locked override on deepseek-chat (stays 5.0)
-    //    - Stage 3 recalculation uses DB effective catalog (so unknown-alias-v1 stays 5.0, gpt-4o becomes 30.0)
-    let captured_targets = Arc::new(Mutex::new(Vec::<String>::new()));
-    let captured_ref = captured_targets.clone();
-    let sync_result = app_service
-        .sync_model_pricing_catalog_with_fetcher(
-            false,
-            None,
-            None,
-            None,
-            move |_rate, _cached, targets| {
-                let target_list = targets.unwrap_or_default();
-                *captured_ref.lock().unwrap() = target_list;
+    let written = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "another-novel-model".to_string())],
+            move |rate: f64| {
                 (
-                    7.25,
-                    TieredFetchOutcome {
-                        channel: PricingSourceChannel::LiteLlm,
-                        entries: vec![
-                            ModelPriceEntry {
-                                provider: "deepseek".to_string(),
-                                model_patterns: vec!["deepseek-chat".to_string()],
-                                currency: "CNY".to_string(),
-                                input_per_million: 2.5,
-                                output_per_million: 5.0,
-                                source_channel: "litellm".to_string(),
-                                ..Default::default()
-                            },
-                            ModelPriceEntry {
-                                provider: "openai".to_string(),
-                                model_patterns: vec!["gpt-4o".to_string()],
-                                currency: "CNY".to_string(),
-                                input_per_million: 30.0,
-                                output_per_million: 120.0,
-                                source_channel: "litellm".to_string(),
-                                ..Default::default()
-                            },
-                        ],
-                        rate: 7.25,
-                        catalog_version: "litellm-2026-11-16".to_string(),
-                        downgraded: false,
-                        warning: None,
-                    },
+                    rate,
+                    outcome(
+                        PricingSourceChannel::LiteLlm,
+                        vec![reference_entry("another-novel-model", 1.0, 2.0)],
+                        rate,
+                        false,
+                    ),
                 )
             },
         )
         .await
-        .expect("sync with mock fetcher");
-
-    let seen_targets = captured_targets.lock().unwrap().clone();
-    assert!(
-        seen_targets.iter().any(|t| t == "deepseek-chat"),
-        "sync target models must include rebind target deepseek-chat: {seen_targets:?}"
-    );
-    assert!(
-        seen_targets.iter().any(|t| t == "gpt-4o"),
-        "sync target models must include usage model gpt-4o: {seen_targets:?}"
-    );
-    assert_eq!(
-        sync_result.models_count, 1,
-        "sync_result.models_count must exclude locked model deepseek-chat while updating unlocked gpt-4o"
-    );
-
-    // Locked deepseek-chat must stay 5.0 during & after sync!
-    let dash3 = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
-        .await
-        .expect("dashboard after sync");
-    let ds_row3 = find_rebound_model(&dash3);
-    assert!(
-        (ds_row3.cost.unwrap_or(-1.0) - 5.0).abs() < 1e-4,
-        "locked price must survive sync recalculation"
-    );
-    let gpt_row3 = dash3.models.iter().find(|m| m.model == "gpt-4o").unwrap();
-    assert!((gpt_row3.cost.unwrap_or(-1.0) - 30.0).abs() < 1e-4);
-
-    // 5. Unlock deepseek-chat -> immediately falls back to synced reference price (2.5) and recalculates!
-    app_service
-        .set_model_pricing_lock("deepseek-chat".to_string(), false)
-        .await
-        .expect("unlock deepseek-chat");
-
-    let catalog3 = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("catalog after unlock");
-    let unlocked = catalog3
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "unknown-alias-v1")
-        .unwrap();
-    assert!(!unlocked.price_locked);
-    assert_eq!(unlocked.match_source, "manual_rebind");
-    assert!((unlocked.input_per_million - 2.5).abs() < 1e-2);
-
-    let dash4 = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
-        .await
-        .expect("dashboard after unlock");
-    let ds_row4 = find_rebound_model(&dash4);
-    assert!((ds_row4.cost.unwrap_or(-1.0) - 2.5).abs() < 1e-4);
-
-    // 6. Unbind unknown-alias-v1 -> returns to unmatched
-    app_service
-        .rebind_model_pricing_alias("unknown-alias-v1".to_string(), None)
-        .await
-        .expect("unbind alias");
-    let catalog4 = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("catalog after unbind");
-    let unbound = catalog4
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "unknown-alias-v1")
-        .unwrap();
-    assert_eq!(unbound.match_source, "unmatched");
-    assert_eq!(unbound.matched_model_id, None);
+        .expect("pricing must recover from a corrupt cache");
+    assert_eq!(written, 1);
+    assert!(!cache.load().entries.is_empty(), "cache must be repaired");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn test_locked_zero_and_ignored_dirty_string_classification_and_sorting() {
-    use crate::backend::domain::conversations::UsageDashboardFilter;
-    use crate::backend::store::conversations::usage_repo::{
-        upsert_usage_events_sqlx, RawUsageEventInput,
-    };
-    use sqlx::Row as SqlxRow;
+async fn online_sync_never_overrides_user_intent() {
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
 
-    let path = std::env::temp_dir().join(format!(
-        "assetiweave-pricing-app-zero-ignore-test-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let app_service = AppService::open_with_db_path(path)
+    upsert_local_override_price_sqlx(
+        pool,
+        tenant,
+        "gpt-4o",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 9.0,
+            cache_read_per_million: 1.0,
+            cache_write_per_million: 9.0,
+            reasoning_per_million: 99.0,
+            output_per_million: 99.0,
+        },
+    )
+    .await
+    .expect("seed locked override");
+    let before = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
         .await
-        .expect("open test app service");
-    let pool = app_service.db.pool();
-    let tenant_id = app_service.tenant_id();
+        .expect("read before")
+        .expect("row exists");
 
-    let dirty_model = "{\"error\": \"bad\nmodel\"}".to_string();
-    let events = vec![
-        RawUsageEventInput {
-            external_event_id: "ev-free".to_string(),
-            session_id: Some("sess-z".to_string()),
+    let handle = service
+        .start_model_pricing_sync_with_fetcher(false, move |rate: f64| {
+            (
+                rate,
+                outcome(
+                    PricingSourceChannel::LiteLlm,
+                    vec![reference_entry("gpt-4o", 3.0, 12.0)],
+                    rate,
+                    false,
+                ),
+            )
+        })
+        .expect("start sync");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("sync finished");
+
+    let after = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+        .await
+        .expect("read after")
+        .expect("row exists");
+
+    assert!(after.price_locked, "lock must be preserved");
+    assert_eq!(
+        after.override_input_per_million, before.override_input_per_million,
+        "override input must be byte-identical"
+    );
+    assert_eq!(
+        after.override_output_per_million, before.override_output_per_million,
+        "override output must be byte-identical"
+    );
+    assert_eq!(
+        after.ref_raw_input_per_million,
+        Some(3.0),
+        "reference price must be refreshed"
+    );
+    assert_ne!(
+        after.ref_raw_input_per_million,
+        before.ref_raw_input_per_million
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exchange_rate_changes_cost_without_touching_usage_rows() {
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    upsert_usage_events_sqlx(
+        pool,
+        tenant,
+        "src-1",
+        "adapter-1",
+        &[RawUsageEventInput {
+            external_event_id: "ev-rate".to_string(),
+            session_id: Some("sess-rate".to_string()),
             turn_id: None,
             logical_request_id: None,
             attempt_index: None,
             timestamp: "2026-11-15T10:00:00Z".to_string(),
-            provider: "xiaomi".to_string(),
-            model: "mimo-v2.5-free".to_string(),
+            provider: "acme".to_string(),
+            model: "rate-model".to_string(),
             status: Some("completed".to_string()),
             input_tokens: 1_000_000,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
             reasoning_tokens: 0,
-            output_tokens: 1_000_000,
+            output_tokens: 0,
             host_reported_cost: None,
             currency: None,
-        },
-        RawUsageEventInput {
-            external_event_id: "ev-dirty".to_string(),
-            session_id: Some("sess-z".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:01:00Z".to_string(),
-            provider: "aaa-provider".to_string(),
-            model: dirty_model.clone(),
-            status: Some("completed".to_string()),
-            input_tokens: 500_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 500_000,
-            host_reported_cost: None,
-            currency: None,
-        },
-        RawUsageEventInput {
-            external_event_id: "ev-real-unmatched".to_string(),
-            session_id: Some("sess-z".to_string()),
-            turn_id: None,
-            logical_request_id: None,
-            attempt_index: None,
-            timestamp: "2026-11-15T10:02:00Z".to_string(),
-            provider: "zzz-provider".to_string(),
-            model: "real-unpriced-model".to_string(),
-            status: Some("completed".to_string()),
-            input_tokens: 500_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 500_000,
-            host_reported_cost: None,
-            currency: None,
-        },
-    ];
-    upsert_usage_events_sqlx(pool, tenant_id, "src-z", "claude-code", &events, None)
-        .await
-        .expect("seed events");
-
-    // 1. Lock mimo-v2.5 at ¥0 -> mimo-v2.5-free resolves to ¥0 locked override
-    app_service
-        .save_model_price_entry(ModelPriceEntryDto {
-            provider: "xiaomi".to_string(),
-            model_patterns: vec!["mimo-v2.5".to_string()],
-            currency: "CNY".to_string(),
-            input_per_million: 0.0,
-            cache_read_per_million: 0.0,
-            cache_write_per_million: 0.0,
-            output_per_million: 0.0,
-            reasoning_per_million: 0.0,
-            raw_currency: Some("CNY".to_string()),
-            raw_input_per_million: Some(0.0),
-            raw_output_per_million: Some(0.0),
-            raw_model: "mimo-v2.5-free".to_string(),
-            matched_model_id: Some("mimo-v2.5".to_string()),
-            match_source: "auto_matched".to_string(),
-            price_locked: false,
-            is_ignored: false,
-            is_manual_rebind: false,
-        })
-        .await
-        .expect("save locked zero override");
-
-    // 2. Ignore dirty string
-    app_service
-        .set_model_pricing_ignored(dirty_model.clone(), Some("aaa-provider".to_string()), true)
-        .await
-        .expect("ignore dirty model");
-
-    let catalog = app_service
-        .get_model_pricing_catalog()
-        .await
-        .expect("get catalog");
-    assert_eq!(catalog.local_models.len(), 3);
-
-    // Sorting: real-unpriced-model MUST be first! Ignored dirty string (even with 'aaa-provider') is NOT pinned at top.
-    assert_eq!(catalog.local_models[0].raw_model, "real-unpriced-model");
-    assert_eq!(catalog.local_models[0].match_source, "unmatched");
-    assert!(!catalog.local_models[0].is_ignored);
-
-    let ignored_item = catalog
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == dirty_model)
-        .expect("ignored item present");
-    assert_eq!(ignored_item.match_source, "ignored");
-    assert!(ignored_item.is_ignored);
-    assert!(ignored_item.price_locked);
-    assert_eq!(ignored_item.matched_model_id, None);
-    assert_eq!(ignored_item.input_per_million, 0.0);
-    assert_eq!(ignored_item.output_per_million, 0.0);
-
-    let free_item = catalog
-        .local_models
-        .iter()
-        .find(|m| m.raw_model == "mimo-v2.5-free")
-        .expect("free locked item present");
-    assert!(free_item.price_locked);
-    assert!(!free_item.is_ignored);
-    assert_eq!(free_item.matched_model_id.as_deref(), Some("mimo-v2.5"));
-    assert_eq!(free_item.input_per_million, 0.0);
-
-    // Check DB cost_basis and catalog_estimated_cost for ev-free & ev-dirty
-    let rows = sqlx::query(
-        "SELECT external_event_id, cost_basis, catalog_estimated_cost FROM conversation_usage_events WHERE tenant_id = ? ORDER BY external_event_id",
+        }],
+        None,
     )
-    .bind(tenant_id)
-    .fetch_all(pool)
     .await
-    .expect("query usage events");
+    .expect("seed usage event");
 
-    for row in rows {
-        let ev_id: String = row.get("external_event_id");
-        let basis: String = row.get("cost_basis");
-        let est: Option<f64> = row.get("catalog_estimated_cost");
-        match ev_id.as_str() {
-            "ev-free" | "ev-dirty" => {
-                assert_eq!(
-                    basis, "catalog_estimated",
-                    "event {ev_id} should be covered"
-                );
-                assert_eq!(est, Some(0.0), "event {ev_id} should cost 0.0");
-            }
-            "ev-real-unmatched" => {
-                assert_eq!(basis, "none");
-                assert_eq!(est, None);
-            }
-            other => panic!("unexpected event {other}"),
-        }
-    }
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "rate-model",
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            source_channel: Some("litellm".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(2.0),
+            cache_read_per_million: Some(0.0),
+            cache_write_per_million: Some(0.0),
+            reasoning_per_million: Some(0.0),
+            output_per_million: Some(0.0),
+            synced_at: Some("2026-11-15T00:00:00Z".to_string()),
+        },
+    )
+    .await
+    .expect("seed local reference");
 
-    // Dashboard coverage: 2 covered (ev-free + ev-dirty), 1 uncovered
-    let dash = app_service
-        .get_conversation_usage_dashboard(UsageDashboardFilter::default())
-        .await
-        .expect("get dashboard");
-    assert_eq!(dash.hero.cost_covered_requests, 2);
+    let (cost_before, updated_before) = read_usage_row(&service, "ev-rate").await;
 
-    // 3. Unignore dirty string -> reverts to unmatched & cost_basis = 'none', sorted alongside unpriced
-    app_service
-        .set_model_pricing_ignored(dirty_model.clone(), None, false)
+    service
+        .set_model_pricing_exchange_rate(7.0)
         .await
-        .expect("unignore dirty model");
-    let catalog_after = app_service
-        .get_model_pricing_catalog()
+        .expect("set rate 7");
+    let resolver_at_7 = load_local_pricing_resolver_sqlx(pool, tenant, 7.0)
         .await
-        .expect("catalog after unignore");
-    assert_eq!(catalog_after.local_models[0].raw_model, dirty_model);
-    assert_eq!(catalog_after.local_models[0].match_source, "unmatched");
-    assert!(!catalog_after.local_models[0].is_ignored);
+        .expect("resolver at 7");
+    let cost_at_7 = resolver_at_7
+        .estimate_cost(
+            "acme",
+            "rate-model",
+            &TokenUsage {
+                input: 1_000_000,
+                ..Default::default()
+            },
+        )
+        .expect("cost at 7")
+        .cost_cny;
+
+    service
+        .set_model_pricing_exchange_rate(8.0)
+        .await
+        .expect("set rate 8");
+    let resolver_at_8 = load_local_pricing_resolver_sqlx(pool, tenant, 8.0)
+        .await
+        .expect("resolver at 8");
+    let cost_at_8 = resolver_at_8
+        .estimate_cost(
+            "acme",
+            "rate-model",
+            &TokenUsage {
+                input: 1_000_000,
+                ..Default::default()
+            },
+        )
+        .expect("cost at 8")
+        .cost_cny;
+
+    assert!((cost_at_7 - 14.0).abs() < 1e-6, "2 USD × 7 = ¥14");
+    assert!((cost_at_8 - 16.0).abs() < 1e-6, "2 USD × 8 = ¥16");
+
+    let (cost_after, updated_after) = read_usage_row(&service, "ev-rate").await;
+    assert_eq!(
+        cost_after, cost_before,
+        "no historical recalculation may modify usage rows"
+    );
+    assert_eq!(
+        updated_after, updated_before,
+        "no UPDATE may touch usage rows on rate change"
+    );
+}
+
+async fn read_usage_row(service: &AppService, external_event_id: &str) -> (Option<f64>, String) {
+    let row = sqlx::query(
+        "SELECT catalog_estimated_cost, updated_at FROM conversation_usage_events \
+         WHERE tenant_id = ? AND external_event_id = ? LIMIT 1",
+    )
+    .bind(service.tenant_id())
+    .bind(external_event_id)
+    .fetch_one(service.db.pool())
+    .await
+    .expect("usage row exists");
+    (
+        row.get::<Option<f64>, _>("catalog_estimated_cost"),
+        row.get::<String, _>("updated_at"),
+    )
 }

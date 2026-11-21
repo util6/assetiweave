@@ -7,16 +7,17 @@ use crate::backend::infrastructure::tasks::{
     TaskHandle, TaskKind, TaskOutcome, TaskOutput, TaskSkippedGroup, TaskSpec,
 };
 use crate::backend::{
-    domain::{conversations::pricing::PriceCatalog, ConversationAdapter, ConversationSource},
+    domain::{
+        conversations::pricing::is_dirty_model_name, ConversationAdapter, ConversationSource,
+    },
     infrastructure::conversations::{
         adapter_supports_usage, read_external_adapter_usage_with_settings,
     },
     store::conversations::{
-        count_usage_events_for_tenant_sqlx, get_pricing_metadata_sqlx,
-        load_all_usage_source_states_sqlx, load_pricing_catalog_entries_sqlx,
+        count_usage_events_for_tenant_sqlx, load_all_usage_source_states_sqlx,
         load_usage_source_state_sqlx, prune_unseen_usage_events_sqlx, query_usage_dashboard_sqlx,
-        recalculate_usage_costs_sqlx, save_usage_source_state_sqlx, summarize_usage_source_states,
-        upsert_usage_events_sqlx, usage_repo::get_distinct_usage_models_sqlx, UsageSourceState,
+        save_usage_source_state_sqlx, summarize_usage_source_states, upsert_usage_events_sqlx,
+        usage_repo::get_distinct_usage_models_sqlx, UsageSourceState,
     },
 };
 use chrono::Utc;
@@ -30,8 +31,7 @@ impl AppService {
             .stage(stages::PREPARE_SOURCES, "检索匹配会话数据源")
             .stage(stages::COLLECT_USAGE, "采集与解码用量记录")
             .stage(stages::PERSIST_EVENTS, "入库用量事件与游标")
-            .stage(stages::RESOLVE_PRICING, "加载模型价格与计费规则")
-            .stage(stages::CALCULATE_COSTS, "核算会话用量费用")
+            .stage(stages::RESOLVE_PRICING, "按需补齐新模型参考价")
             .build()
     }
 
@@ -441,83 +441,40 @@ impl AppService {
             }
         }
 
-        // Stage 4: 加载模型价格与计费规则 (100% 优先本地缓存/内置，零网络开销)
-        let catalog = {
+        // Stage 4: 发现本地未定价的新模型时，按需补齐参考价（bundled → local → JSON → 冷却期外远端）
+        let newly_priced_models_count = {
             let stage_guard = task_ctx
                 .as_ref()
                 .map(|ctx| ctx.enter_stage(stages::RESOLVE_PRICING));
             if let Some(ref guard) = stage_guard {
                 guard.record_step(
-                    "load_pricing",
-                    Some("正在基于本地缓存与内置规则匹配模型价格".to_string()),
+                    "resolve_new_models",
+                    Some("正在为本地未定价的新模型按需补齐参考价".to_string()),
                     None,
                     None,
                 );
             }
 
-            let distinct_models = get_distinct_usage_models_sqlx(pool, tenant_id)
+            let targets: Vec<(String, String)> = get_distinct_usage_models_sqlx(pool, tenant_id)
                 .await
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|model| !is_dirty_model_name(model))
+                .map(|model| (String::new(), model))
+                .collect();
 
-            let rate_str = get_pricing_metadata_sqlx(pool, tenant_id, "usd_to_cny_rate")
-                .await
-                .ok()
-                .flatten();
-            let rate = rate_str.and_then(|s| s.parse::<f64>().ok()).unwrap_or(7.25);
-
-            let cached_models = load_pricing_catalog_entries_sqlx(pool, tenant_id)
-                .await
-                .unwrap_or_default();
-
-            let catalog = PriceCatalog::new(
-                "local".to_string(),
-                Utc::now().to_rfc3339(),
-                rate,
-                cached_models,
-            );
+            let priced = self.ensure_models_priced(&targets).await.unwrap_or(0);
 
             if let Some(ref guard) = stage_guard {
                 guard.record_step(
                     "pricing_ready",
-                    Some(format!(
-                        "计费规则就绪: 参考汇率 1 USD = ¥{:.2}，涵盖 {} 个已用模型",
-                        rate,
-                        distinct_models.len()
-                    )),
+                    Some(format!("新模型查价完成：补齐 {priced} 款底座参考价")),
                     None,
                     None,
                 );
             }
 
-            catalog
-        };
-
-        // Stage 5: 核算会话用量费用 (即刻出账)
-        let recalculated_events_count = {
-            let stage_guard = task_ctx
-                .as_ref()
-                .map(|ctx| ctx.enter_stage(stages::CALCULATE_COSTS));
-            if let Some(ref guard) = stage_guard {
-                guard.record_step(
-                    "calculate_costs",
-                    Some("正在根据模型单价与汇率自动核算历史与新增用量费用".to_string()),
-                    None,
-                    None,
-                );
-            }
-
-            let recalculated = recalculate_usage_costs_sqlx(pool, tenant_id, &catalog).await?;
-
-            if let Some(ref guard) = stage_guard {
-                guard.record_step(
-                    "costs_done",
-                    Some(format!("费用核算完毕，已更新 {} 条记录费用", recalculated)),
-                    None,
-                    None,
-                );
-            }
-
-            recalculated
+            priced
         };
 
         if let Some(ctx) = task_ctx.as_ref() {
@@ -567,7 +524,8 @@ impl AppService {
             "successful_sources": successful_source_count,
             "failed_sources": failed_source_count,
             "total_events_ingested": total_events_ingested,
-            "recalculated_events_count": recalculated_events_count,
+            "newly_priced_models_count": newly_priced_models_count,
+            "recalculated_events_count": 0,
             "mode": mode,
         }))
     }

@@ -1,6 +1,5 @@
 use crate::backend::domain::conversations::pricing::{
-    ModelPriceEntry, PriceCatalog, DEFAULT_USD_TO_CNY_RATE, IGNORE_MODEL_ID_PREFIX,
-    OVERRIDE_MODEL_ID_PREFIX,
+    is_dirty_model_name, RemoteReferenceEntry, DEFAULT_USD_TO_CNY_RATE,
 };
 use crate::backend::infrastructure::http_client::{get_with_redirects, shared_http_client};
 use crate::backend::infrastructure::{InfraError, InfraResult};
@@ -8,8 +7,6 @@ use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
-
-use super::pricing_target_filter::filter_entries_for_target_models;
 
 pub const EXCHANGE_RATE_API_URL: &str = "https://open.er-api.com/v6/latest/USD";
 pub const LITELLM_PRIMARY_URL: &str =
@@ -49,7 +46,8 @@ impl PricingSourceChannel {
 
 pub struct TieredFetchOutcome {
     pub channel: PricingSourceChannel,
-    pub entries: Vec<ModelPriceEntry>,
+    /// Raw-currency reference entries. Currency conversion happens in the resolver.
+    pub entries: Vec<RemoteReferenceEntry>,
     pub rate: f64,
     pub catalog_version: String,
     /// 所有远端渠道均不可达、最终回落到本地缓存或内置目录时为 true。
@@ -82,7 +80,36 @@ pub fn fetch_usd_to_cny_rate() -> Option<f64> {
     }
 }
 
-pub fn parse_litellm_json(raw_json: &str, rate: f64) -> InfraResult<Vec<ModelPriceEntry>> {
+fn cleaned_entry(
+    provider: &str,
+    raw_currency: &str,
+    base_model_id: String,
+    input_per_million: f64,
+    cache_read_per_million: f64,
+    cache_write_per_million: f64,
+    reasoning_per_million: f64,
+    output_per_million: f64,
+) -> Option<RemoteReferenceEntry> {
+    if base_model_id.trim().is_empty() || is_dirty_model_name(&base_model_id) {
+        return None;
+    }
+    Some(RemoteReferenceEntry {
+        base_model_id,
+        provider: provider.trim().to_string(),
+        raw_currency: raw_currency.to_string(),
+        raw_input_per_million: input_per_million,
+        raw_cache_read_per_million: cache_read_per_million,
+        raw_cache_write_per_million: cache_write_per_million,
+        raw_reasoning_per_million: reasoning_per_million,
+        raw_output_per_million: output_per_million,
+    })
+}
+
+/// Parses the LiteLLM catalog while keeping the original currency.
+///
+/// Native-CNY providers (DeepSeek / Qwen) are tagged `CNY`; everything else is `USD`.
+/// Zero-price rows and dirty keys are filtered out.
+pub fn parse_litellm_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceEntry>> {
     let map: serde_json::Map<String, Value> = serde_json::from_str(raw_json)
         .map_err(|e| InfraError::external(format!("failed to parse litellm json: {e}")))?;
 
@@ -94,7 +121,6 @@ pub fn parse_litellm_json(raw_json: &str, rate: f64) -> InfraResult<Vec<ModelPri
             None => continue,
         };
 
-        // Determine raw input/output costs per token
         let input_per_token = obj
             .get("input_cost_per_token")
             .and_then(Value::as_f64)
@@ -112,7 +138,6 @@ pub fn parse_litellm_json(raw_json: &str, rate: f64) -> InfraResult<Vec<ModelPri
             .and_then(Value::as_f64)
             .unwrap_or(0.0);
 
-        // If all costs are zero, skip
         if input_per_token == 0.0 && output_per_token == 0.0 {
             continue;
         }
@@ -127,36 +152,32 @@ pub fn parse_litellm_json(raw_json: &str, rate: f64) -> InfraResult<Vec<ModelPri
             || provider.eq_ignore_ascii_case("qwen")
             || model_key.starts_with("deepseek")
             || model_key.starts_with("qwen");
-
-        let multiplier = if is_native_cny {
-            1_000_000.0
-        } else {
-            1_000_000.0 * rate
-        };
-
-        let raw_multiplier = 1_000_000.0;
         let raw_currency = if is_native_cny { "CNY" } else { "USD" };
 
-        entries.push(ModelPriceEntry {
-            provider,
-            model_patterns: extract_patterns_from_remote_key(&model_key),
-            currency: "CNY".to_string(),
-            input_per_million: input_per_token * multiplier,
-            cache_read_per_million: cache_read_per_token * multiplier,
-            cache_write_per_million: cache_write_per_token * multiplier,
-            output_per_million: output_per_token * multiplier,
-            reasoning_per_million: output_per_token * multiplier,
-            raw_currency: Some(raw_currency.to_string()),
-            raw_input_per_million: Some(input_per_token * raw_multiplier),
-            raw_output_per_million: Some(output_per_token * raw_multiplier),
-            price_locked: false,
-            usage_aliases: Vec::new(),
-            source_channel: "litellm".to_string(),
-            is_ignored: false,
-        });
+        let base_model_id = extract_base_model_id_from_remote_key(&model_key);
+        if let Some(entry) = cleaned_entry(
+            &provider,
+            raw_currency,
+            base_model_id,
+            input_per_token * 1_000_000.0,
+            cache_read_per_token * 1_000_000.0,
+            cache_write_per_token * 1_000_000.0,
+            output_per_token * 1_000_000.0,
+            output_per_token * 1_000_000.0,
+        ) {
+            entries.push(entry);
+        }
     }
 
     Ok(entries)
+}
+
+/// Canonical native base model id from a remote key (`azure_ai/FW-GLM-5` → `glm-5`).
+pub fn extract_base_model_id_from_remote_key(key: &str) -> String {
+    extract_patterns_from_remote_key(key)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 pub fn extract_patterns_from_remote_key(key: &str) -> Vec<String> {
@@ -226,7 +247,8 @@ pub fn extract_patterns_from_remote_key(key: &str) -> Vec<String> {
     patterns
 }
 
-pub fn parse_openrouter_json(raw_json: &str, rate: f64) -> InfraResult<Vec<ModelPriceEntry>> {
+/// Parses the OpenRouter catalog while keeping USD as the original currency.
+pub fn parse_openrouter_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceEntry>> {
     let root: Value = serde_json::from_str(raw_json)
         .map_err(|e| InfraError::external(format!("failed to parse openrouter json: {e}")))?;
 
@@ -270,29 +292,23 @@ pub fn parse_openrouter_json(raw_json: &str, rate: f64) -> InfraResult<Vec<Model
             continue;
         }
 
-        // OpenRouter prices are per-token in USD
-        let input_cny_m = prompt_cost * 1_000_000.0 * rate;
-        let output_cny_m = completion_cost * 1_000_000.0 * rate;
-
+        let input_per_million = prompt_cost * 1_000_000.0;
+        let output_per_million = completion_cost * 1_000_000.0;
         let provider = model_id.split('/').next().unwrap_or("").trim().to_string();
+        let base_model_id = extract_base_model_id_from_remote_key(model_id);
 
-        entries.push(ModelPriceEntry {
-            provider,
-            model_patterns: extract_patterns_from_remote_key(model_id),
-            currency: "CNY".to_string(),
-            input_per_million: input_cny_m,
-            cache_read_per_million: input_cny_m * 0.25,
-            cache_write_per_million: input_cny_m,
-            output_per_million: output_cny_m,
-            reasoning_per_million: output_cny_m,
-            raw_currency: Some("USD".to_string()),
-            raw_input_per_million: Some(prompt_cost * 1_000_000.0),
-            raw_output_per_million: Some(completion_cost * 1_000_000.0),
-            price_locked: false,
-            usage_aliases: Vec::new(),
-            source_channel: "openrouter".to_string(),
-            is_ignored: false,
-        });
+        if let Some(entry) = cleaned_entry(
+            &provider,
+            "USD",
+            base_model_id,
+            input_per_million,
+            input_per_million * 0.25,
+            input_per_million,
+            output_per_million,
+            output_per_million,
+        ) {
+            entries.push(entry);
+        }
     }
 
     Ok(entries)
@@ -316,14 +332,14 @@ fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
             continue;
         }
         let Ok(text) = resp.text() else { continue };
-        let Ok(entries) = parse_litellm_json(&text, rate) else {
+        let Ok(entries) = parse_litellm_json(&text) else {
             continue;
         };
         if entries.len() >= 20 {
             return Some(TieredFetchOutcome {
                 channel: PricingSourceChannel::LiteLlm,
                 entries,
-                rate,
+                rate: rate.max(0.0),
                 catalog_version: format!("litellm-{now_date}"),
                 downgraded: false,
                 warning: None,
@@ -339,12 +355,12 @@ fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
     ) {
         if resp.status().is_success() {
             if let Ok(text) = resp.text() {
-                if let Ok(entries) = parse_openrouter_json(&text, rate) {
+                if let Ok(entries) = parse_openrouter_json(&text) {
                     if entries.len() >= 20 {
                         return Some(TieredFetchOutcome {
                             channel: PricingSourceChannel::OpenRouter,
                             entries,
-                            rate,
+                            rate: rate.max(0.0),
                             catalog_version: format!("openrouter-{now_date}"),
                             downgraded: false,
                             warning: None,
@@ -358,45 +374,32 @@ fn fetch_remote_catalog(rate: f64) -> Option<TieredFetchOutcome> {
     None
 }
 
-/// 缓存兜底池只接受纯净参考行。
-///
-/// `source_channel == 'user_override'`、`__override__::` 与 `__ignore__::` 语义行
-/// 会抢走降级匹配，随后又在入库阶段被过滤，最终表现为「更新数为 0，渠道却写成 cache」。
-fn is_reference_cache_entry(entry: &ModelPriceEntry) -> bool {
-    if entry.is_ignored || entry.source_channel.eq_ignore_ascii_case("user_override") {
-        return false;
-    }
-    !entry.model_patterns.iter().any(|pattern| {
-        let pattern = pattern.trim();
-        pattern.starts_with(OVERRIDE_MODEL_ID_PREFIX) || pattern.starts_with(IGNORE_MODEL_ID_PREFIX)
-    })
+fn is_usable_reference(entry: &RemoteReferenceEntry) -> bool {
+    entry.has_price() && !is_dirty_model_name(&entry.base_model_id)
 }
 
 /// 分层抓取内核：远端探测由 `remote` 提供（测试可注入离线实现，确定性覆盖兜底链路）。
 fn fetch_tiered_pricing_catalog_inner<Remote>(
     rate: f64,
-    cached_entries: Vec<ModelPriceEntry>,
-    target_models: Option<&[String]>,
+    cached_entries: Vec<RemoteReferenceEntry>,
     remote: Remote,
 ) -> TieredFetchOutcome
 where
     Remote: FnOnce() -> Option<TieredFetchOutcome>,
 {
-    let bundled = PriceCatalog::bundled_with_rate(rate);
-
-    let mut outcome = match remote() {
+    match remote() {
         Some(outcome) => outcome,
         None => {
-            let reference_cache: Vec<ModelPriceEntry> = cached_entries
+            let reference_cache: Vec<RemoteReferenceEntry> = cached_entries
                 .into_iter()
-                .filter(is_reference_cache_entry)
+                .filter(is_usable_reference)
                 .collect();
             if reference_cache.is_empty() {
                 TieredFetchOutcome {
                     channel: PricingSourceChannel::Bundled,
-                    entries: bundled.models.clone(),
+                    entries: Vec::new(),
                     rate,
-                    catalog_version: bundled.catalog_version.clone(),
+                    catalog_version: "bundled".to_string(),
                     downgraded: true,
                     warning: Some(
                         "远端价格渠道均不可达，且本地无可用缓存，已降级使用内置价格目录"
@@ -417,34 +420,24 @@ where
                 }
             }
         }
-    };
-
-    // If target models are specified, filter and extract on-demand
-    if let Some(targets) = target_models {
-        if !targets.is_empty() {
-            outcome.entries = filter_entries_for_target_models(&outcome.entries, targets, &bundled);
-        }
     }
-
-    outcome
 }
 
-/// Executes the four-tier fallback chain:
+/// Executes the fallback chain:
 /// 1. Primary remote: LiteLLM
 /// 2. Secondary remote: OpenRouter
-/// 3. Local SQLite cache (passed in, filtered to pure reference rows)
-/// 4. Bundled seed catalog (built-in)
-///
-/// If `target_models` is provided and non-empty, only the pricing entries matching
-/// the target models will be extracted and returned, minimizing storage and redundant data.
+/// 3. Local JSON cache (passed in, filtered to pure reference rows)
+/// 4. Bundled seed catalog (handled by the resolver, returns no raw entries)
 pub fn fetch_tiered_pricing_catalog(
     rate: f64,
-    cached_entries: Vec<ModelPriceEntry>,
-    target_models: Option<&[String]>,
+    cached_entries: Vec<RemoteReferenceEntry>,
 ) -> TieredFetchOutcome {
-    fetch_tiered_pricing_catalog_inner(rate, cached_entries, target_models, || {
-        fetch_remote_catalog(rate)
-    })
+    fetch_tiered_pricing_catalog_inner(rate, cached_entries, || fetch_remote_catalog(rate))
+}
+
+/// Default exchange rate used when no live rate is available.
+pub fn default_rate() -> f64 {
+    DEFAULT_USD_TO_CNY_RATE
 }
 
 #[cfg(test)]

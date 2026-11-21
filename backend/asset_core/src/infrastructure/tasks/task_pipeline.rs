@@ -39,10 +39,9 @@ pub mod stages {
     pub const RESOLVE_PRICING: &str = "resolve_pricing";
     pub const CALCULATE_COSTS: &str = "calculate_costs";
 
-    // 模型价格同步与重算 (ModelPricingSync)
+    // 模型价格同步 (ModelPricingSync)
     pub const FETCH_PRICING: &str = "fetch_pricing";
     pub const PERSIST_CATALOG: &str = "persist_catalog";
-    pub const RECALCULATE_HISTORY: &str = "recalculate_history";
 }
 
 /// 开放任务分类。
