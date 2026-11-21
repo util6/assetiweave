@@ -103,7 +103,7 @@ impl AppService {
             let task_id = cx.task_id().to_string();
             let mut noop_progress = |_phase: &str, _message: &str| {};
             let result = service
-                .sync_model_pricing_catalog_inner(
+                .run_pricing_sync_inner(
                     target_models,
                     Some(&cancellation),
                     Some(&task_id),
@@ -125,7 +125,7 @@ impl AppService {
 }
 
 impl AppService {
-    async fn sync_model_pricing_catalog_inner<F, Fetch>(
+    async fn run_pricing_sync_inner<F, Fetch>(
         &self,
         target_models: Option<Vec<String>>,
         cancellation: Option<&CancellationToken>,

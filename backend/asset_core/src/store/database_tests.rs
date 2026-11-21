@@ -599,8 +599,6 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_sources",
         "conversation_turns",
         "conversation_usage_daily",
-        "conversation_usage_events",
-        "conversation_usage_source_states",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -1053,6 +1051,10 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         CREATE TABLE IF NOT EXISTS conversation_search_doc_row (
             fts_rowid INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL, session_id TEXT NOT NULL
         );
+        -- #238 之后终态库里已无 conversation_usage_events；重放 20261024000001 的
+        -- “清理 util6 用量事件”语句需要它，这里补一张最小临时表，断言阶段再移除。
+        CREATE TABLE IF NOT EXISTS conversation_usage_events (tenant_id TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS conversation_usage_source_states (tenant_id TEXT NOT NULL);
         DELETE FROM _sqlx_migrations WHERE version IN (20261024000001, 20261024000002, 20261024000003, 20261024000004, 20261110000001, 20261111000005);
         "#,
     )
@@ -1072,6 +1074,8 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         DROP TABLE IF EXISTS memory_extractions;
         DROP TABLE IF EXISTS conversation_adapter_packages;
         DROP TABLE IF EXISTS conversation_adapter_catalog_releases;
+        DROP TABLE IF EXISTS conversation_usage_events;
+        DROP TABLE IF EXISTS conversation_usage_source_states;
         "#,
     )
     .expect("clean up temp tables");
@@ -2279,8 +2283,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_sources",
         "conversation_turns",
         "conversation_usage_daily",
-        "conversation_usage_events",
-        "conversation_usage_source_states",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -2350,8 +2352,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             "conversation_sources",
             "conversation_turns",
             "conversation_usage_daily",
-            "conversation_usage_events",
-            "conversation_usage_source_states",
             "web_record_parts",
             "web_record_sessions",
             "web_record_turns",
@@ -2591,20 +2591,20 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
          'offline answer body', NULL, NULL);
 
 
-        INSERT INTO conversation_usage_events (
-            tenant_id, source_id, adapter_id, external_event_id, session_id, turn_id,
-            timestamp, provider, model, cost_basis, created_at, updated_at
-        ) VALUES
-        ('default', 'legacy-source', 'legacy-adapter', 'event-exact', 'ext-1', 'turn-1',
-         '2026-11-06T01:00:00Z', 'openai', 'gpt', 'none', '2026-11-06T00:00:00Z',
-         '2026-11-06T00:00:00Z'),
-        ('default', 'legacy-source', 'legacy-adapter', 'event-unmapped', 'ext-1', 'msg-9f2ab1',
-         '2026-11-06T01:00:00Z', 'openai', 'gpt', 'none', '2026-11-06T00:00:00Z',
-         '2026-11-06T00:00:00Z');
-
-        -- 迁移已跑过一次，回滚夹具时先撤掉它新增的列与索引，模拟升级前的真实形态。
-        DROP INDEX IF EXISTS idx_conversation_usage_events_tenant_session_turn;
-        ALTER TABLE conversation_usage_events DROP COLUMN turn_index;
+        -- 迁移已跑过一次，这里把轮次表回滚成 14 列旧形态，并重建一份空的最小
+        -- conversation_usage_events（不含 turn_index），以便 20261106000001 能再次应用。
+        -- 该表随后会被 #238 的 DROP 迁移整体移除，故这里只保留迁移脚本触及的列。
+        DROP TABLE IF EXISTS conversation_usage_events;
+        CREATE TABLE conversation_usage_events (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id         TEXT NOT NULL,
+            source_id         TEXT NOT NULL,
+            external_event_id TEXT NOT NULL,
+            session_id        TEXT,
+            turn_id           TEXT,
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL
+        );
         DELETE FROM _sqlx_migrations WHERE version = 20261106000001;
         "#,
     )
@@ -2705,27 +2705,8 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
         .expect("count offline parts");
     assert_eq!(offline_parts, 1, "源文件已移除的离线会话必须完整保留");
 
-    // D. 用量事件按 turn_index 归因
-    let attributed: Option<i64> = conn
-        .query_row(
-            "SELECT turn_index FROM conversation_usage_events WHERE external_event_id = 'event-exact'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query attributed usage event");
-    assert_eq!(
-        attributed,
-        Some(1),
-        "旧 (session, external_id) 必须回填到轮次序号"
-    );
-    let unmapped: Option<i64> = conn
-        .query_row(
-            "SELECT turn_index FROM conversation_usage_events WHERE external_event_id = 'event-unmapped'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query unmapped usage event");
-    assert_eq!(unmapped, None, "无法定位的源键必须置空");
+    // D. 用量事件表已由 #238 的终态迁移彻底移除，旧的 turn_index 归因断言随之退场
+    //    （其行为由迁移无损演练在 store/conversations/local_pricing_repo_tests.rs 覆盖）。
 
     let web_turn_id = crate::backend::domain::derive_web_record_turn_id("legacy-web-session", 0);
     let web_row: (String, i64) = conn
