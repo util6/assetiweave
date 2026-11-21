@@ -143,7 +143,9 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         },
     )
     .await;
-    // Real USD raw prices + a rebind alias. Referenced by a usage event below.
+    // Foreign currency but with converted CNY cache/reasoning components: the legacy
+    // table has no raw cache columns, so the whole row must fall back to CNY to keep
+    // the effective price identical to the pre-upgrade catalog.
     insert_legacy_catalog(
         &pool,
         tenant,
@@ -156,6 +158,23 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
             cny: [21.75, 2.175, 27.1875, 108.75, 108.75],
             raw_currency: "USD",
             raw: [3.0, 15.0],
+        },
+    )
+    .await;
+    // Genuine USD snapshot with no CNY-only components: must stay in its raw currency.
+    // Referenced through a rebind alias so it is considered relevant.
+    insert_legacy_catalog(
+        &pool,
+        tenant,
+        LegacyCatalogRow {
+            model_id: "gemini-2.5-pro",
+            provider: "google",
+            channel: "litellm",
+            locked: 0,
+            aliases: r#"["gemini-pro-latest"]"#,
+            cny: [14.5, 0.0, 0.0, 0.0, 58.0],
+            raw_currency: "USD",
+            raw: [2.0, 8.0],
         },
     )
     .await;
@@ -318,11 +337,23 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .expect("load claude")
         .expect("claude migrated");
     assert!(!claude.price_locked);
-    assert_eq!(claude.ref_raw_currency.as_deref(), Some("USD"));
-    assert_eq!(claude.ref_raw_input_per_million, Some(3.0));
-    assert_eq!(claude.ref_raw_output_per_million, Some(15.0));
-    assert_eq!(claude.ref_raw_cache_read_per_million, None);
+    assert_eq!(claude.ref_raw_currency.as_deref(), Some("CNY"));
+    assert_eq!(claude.ref_raw_input_per_million, Some(21.75));
+    assert_eq!(claude.ref_raw_cache_read_per_million, Some(2.175));
+    assert_eq!(claude.ref_raw_cache_write_per_million, Some(27.1875));
+    assert_eq!(claude.ref_raw_reasoning_per_million, Some(108.75));
+    assert_eq!(claude.ref_raw_output_per_million, Some(108.75));
     assert_eq!(claude.override_input_per_million, None);
+
+    let gemini = get_local_model_pricing_sqlx(&pool, tenant, "gemini-2.5-pro")
+        .await
+        .expect("load gemini")
+        .expect("gemini migrated");
+    assert!(!gemini.price_locked);
+    assert_eq!(gemini.ref_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(gemini.ref_raw_input_per_million, Some(2.0));
+    assert_eq!(gemini.ref_raw_output_per_million, Some(8.0));
+    assert_eq!(gemini.override_input_per_million, None);
 
     assert!(
         get_local_model_pricing_sqlx(&pool, tenant, "unused-model")

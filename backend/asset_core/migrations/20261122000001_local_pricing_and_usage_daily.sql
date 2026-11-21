@@ -272,10 +272,23 @@ FROM (
             c.output_per_million,
             COALESCE(NULLIF(c.created_at, ''), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AS created_at,
             COALESCE(NULLIF(c.updated_at, ''), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AS updated_at,
+            -- The legacy table only kept raw input/output prices, so a foreign-currency
+            -- row that carries converted CNY cache-read / cache-write / reasoning prices
+            -- cannot be expressed in its original currency without losing money. Such
+            -- rows (and rows with no raw prices at all) are snapshotted as CNY so the
+            -- effective price is byte-identical to the pre-upgrade catalog; the next
+            -- online sync upgrades them to real original-currency snapshots.
             CASE WHEN UPPER(TRIM(c.raw_currency)) = 'USD'
-                      AND c.raw_input_per_million <= 0
-                      AND c.raw_output_per_million <= 0
-                      AND (c.input_per_million > 0 OR c.output_per_million > 0)
+                      AND (
+                          c.cache_read_per_million > 0
+                          OR c.cache_write_per_million > 0
+                          OR c.reasoning_per_million > 0
+                          OR (
+                              c.raw_input_per_million <= 0
+                              AND c.raw_output_per_million <= 0
+                              AND (c.input_per_million > 0 OR c.output_per_million > 0)
+                          )
+                      )
                  THEN 1 ELSE 0 END AS cny_fallback
         FROM model_pricing_catalog c
         WHERE c.model_id NOT LIKE '__ignore__::%'
