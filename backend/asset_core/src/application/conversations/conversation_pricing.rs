@@ -80,7 +80,6 @@ impl AppService {
         let local_entries = build_local_pricing_entries(&ctx, distinct_local);
 
         Ok(ModelPricingStatusDto {
-            models_count: local_entries.len(),
             local_models_count: local_entries.len(),
             exchange_rate: ctx.rate,
             active_channel: ctx.channel,
@@ -106,9 +105,8 @@ impl AppService {
             updated_at: ctx.last_updated,
             usd_to_cny_rate: ctx.rate,
             active_channel: ctx.channel,
-            // The full-network reference catalog is no longer exposed as a payload;
+            // The full-network reference catalog is never exposed as a payload;
             // the frontend operates on local used models only.
-            models: local_entries.clone(),
             local_models: local_entries,
         })
     }
@@ -160,29 +158,49 @@ impl AppService {
         raw_model: String,
         target_model_id: Option<String>,
     ) -> AppResult<ModelPricingStatusDto> {
-        let trimmed_raw = raw_model.trim();
-        if trimmed_raw.is_empty() {
-            return Err(AppError::Validation("原始模型名称不能为空".to_string()));
+        let target = normalize_rebind_target(&raw_model, target_model_id.as_deref())?;
+        if let Some(target_id) = target {
+            self.ensure_target_priced_for_rebind(target_id).await?;
         }
+        self.apply_rebind_binding(raw_model.trim(), target).await
+    }
 
+    /// Test-only variant of [`rebind_model_pricing_alias`] that prices an unknown
+    /// base id through an injected fetcher instead of the network.
+    #[cfg(test)]
+    pub(crate) async fn rebind_model_pricing_alias_with_fetcher<Fetch>(
+        &self,
+        raw_model: String,
+        target_model_id: Option<String>,
+        fetcher: Fetch,
+    ) -> AppResult<ModelPricingStatusDto>
+    where
+        Fetch: FnOnce(f64) -> (f64, crate::backend::infrastructure::conversations::pricing_fetcher::TieredFetchOutcome)
+            + Send
+            + 'static,
+    {
+        let target = normalize_rebind_target(&raw_model, target_model_id.as_deref())?;
+        if let Some(target_id) = target {
+            self.ensure_target_priced_for_rebind_with_fetcher(target_id, fetcher)
+                .await?;
+        }
+        self.apply_rebind_binding(raw_model.trim(), target).await
+    }
+
+    async fn apply_rebind_binding(
+        &self,
+        raw_model: &str,
+        target: Option<&str>,
+    ) -> AppResult<ModelPricingStatusDto> {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
 
-        let target = target_model_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-
         match target {
             Some(target_id) => {
-                // Lazily resolve a base id that is not yet local. Even when no remote
-                // price exists we still create an empty reference row so the user can
-                // price it manually later.
-                self.ensure_target_priced_for_rebind(target_id).await?;
                 upsert_local_model_binding_sqlx(
                     pool,
                     tenant_id,
-                    trimmed_raw,
+                    raw_model,
                     "",
                     LocalBindingAction::Rebind,
                     Some(target_id),
@@ -190,7 +208,7 @@ impl AppService {
                 .await?;
             }
             None => {
-                delete_local_model_binding_sqlx(pool, tenant_id, trimmed_raw).await?;
+                delete_local_model_binding_sqlx(pool, tenant_id, raw_model).await?;
             }
         }
 
@@ -276,6 +294,18 @@ impl AppService {
 
         self.build_pricing_status().await
     }
+}
+
+fn normalize_rebind_target<'a>(
+    raw_model: &str,
+    target_model_id: Option<&'a str>,
+) -> AppResult<Option<&'a str>> {
+    if raw_model.trim().is_empty() {
+        return Err(AppError::Validation("原始模型名称不能为空".to_string()));
+    }
+    Ok(target_model_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty()))
 }
 
 fn entry_base_id(entry: &ModelPriceEntryDto) -> Option<String> {

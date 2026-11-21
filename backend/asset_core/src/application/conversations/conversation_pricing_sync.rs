@@ -307,7 +307,6 @@ impl AppService {
             channel_used: channel.as_str().to_string(),
             models_count: synced_models_count,
             exchange_rate: rate,
-            recalculated_events_count: 0,
             catalog_version,
             updated_at: now,
             downgraded,
