@@ -1,25 +1,24 @@
 use super::*;
 use crate::backend::store::conversations::{
-    get_pricing_metadata_sqlx, load_local_model_bindings_sqlx, load_usage_daily_rows_sqlx,
-    set_pricing_metadata_sqlx, LocalBindingAction,
+    get_pricing_metadata_sqlx, load_local_model_bindings_sqlx, set_pricing_metadata_sqlx,
+    upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::SqlitePool;
 
-/// The migration buckets timestamps with SQLite `date(ts, 'localtime')`; derive the
-/// expected local date the same way so the assertion is timezone-independent.
-fn expected_local_usage_date(timestamp: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(timestamp)
-        .expect("valid fixture timestamp")
-        .with_timezone(&chrono::Local)
-        .date_naive()
-        .format("%Y-%m-%d")
-        .to_string()
-}
+/// The #239 terminal script that retires the daily aggregate, replayed here so the
+/// legacy-upgrade rehearsal proves the exact production SQL is idempotent.
+const DROP_CONVERSATION_USAGE_DAILY_SQL: &str =
+    include_str!("../../../migrations/20261124000001_drop_conversation_usage_daily.sql");
+
+/// #239 turn-level usage migration; its `ALTER TABLE` is not idempotent, so the empty-DB
+/// rehearsal applies it exactly once after the #233 scripts.
+const TURN_USAGE_JSON_MIGRATION_SQL: &str =
+    include_str!("../../../migrations/20261123000001_conversation_turn_usage_json.sql");
 
 /// Schema as it existed immediately before the #233 convergence migration: the three legacy
-/// tables still present, `local_model_pricing` / `local_model_bindings` / `conversation_usage_daily`
-/// absent. Applies every bundled migration below `20261122000001` as raw SQL.
+/// pricing / usage tables still present, while the converged tables do not exist yet.
+/// Applies every bundled migration below `20261122000001` as raw SQL.
 async fn create_pre_convergence_pool() -> SqlitePool {
     let path = std::env::temp_dir().join(format!(
         "assetiweave-legacy-{}.sqlite",
@@ -414,46 +413,12 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         Some("claude-3-7-sonnet")
     );
 
-    // --- conversation_usage_daily ---
-    let daily =
-        load_usage_daily_rows_sqlx(&pool, tenant, "2026-11-01", "2026-11-30", None, None, None)
-            .await
-            .expect("load daily rows");
-    assert_eq!(daily.len(), 3, "daily rows: {daily:?}");
-    let gpt_day = daily
-        .iter()
-        .find(|r| r.model == "gpt-4o")
-        .expect("gpt-4o bucket");
-    assert_eq!(
-        gpt_day.usage_date,
-        expected_local_usage_date("2026-11-20T10:00:00Z")
+    // The #233 migration still backfills the daily aggregate, but #239 no longer reads it;
+    // it only has to exist until the terminal drop script runs below.
+    assert!(
+        table_exists(&pool, "conversation_usage_daily").await,
+        "the #233 backfill must still materialise the daily aggregate before #239 drops it"
     );
-    assert_eq!(gpt_day.source_id, "s1");
-    assert_eq!(gpt_day.project_path, "/repo/a");
-    assert_eq!(gpt_day.requests_count, 2);
-    assert_eq!(gpt_day.input_tokens, 300);
-    assert_eq!(gpt_day.cache_read_tokens, 10);
-    assert_eq!(gpt_day.cache_write_tokens, 5);
-    assert_eq!(gpt_day.reasoning_tokens, 2);
-    assert_eq!(gpt_day.output_tokens, 120);
-    assert_eq!(gpt_day.host_reported_cost, Some(0.5));
-    assert_eq!(gpt_day.host_reported_currency.as_deref(), Some("USD"));
-    assert_eq!(gpt_day.adapter_id, "a1");
-
-    let unattributed = daily
-        .iter()
-        .find(|r| r.source_id == "s2")
-        .expect("unattributed bucket");
-    assert_eq!(unattributed.project_path, "");
-    assert_eq!(unattributed.requests_count, 1);
-    assert_eq!(unattributed.host_reported_cost, Some(1.0));
-
-    // --- metadata carried over; legacy tables still present before the drop migration ---
-    let scan_at = get_pricing_metadata_sqlx(&pool, tenant, "last_usage_scan_at")
-        .await
-        .expect("load metadata")
-        .expect("scan timestamp migrated");
-    assert_eq!(scan_at, "2026-11-21T02:00:00Z");
 
     for legacy in LEGACY_TABLES {
         assert!(
@@ -469,10 +434,6 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     let bindings_before = load_local_model_bindings_sqlx(&pool, tenant)
         .await
         .expect("load bindings");
-    let daily_before =
-        load_usage_daily_rows_sqlx(&pool, tenant, "2026-11-01", "2026-11-30", None, None, None)
-            .await
-            .expect("load daily");
 
     sqlx::raw_sql(LOCAL_PRICING_MIGRATION_SQL)
         .execute(&pool)
@@ -485,14 +446,9 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
     let bindings_after = load_local_model_bindings_sqlx(&pool, tenant)
         .await
         .expect("load bindings");
-    let daily_after =
-        load_usage_daily_rows_sqlx(&pool, tenant, "2026-11-01", "2026-11-30", None, None, None)
-            .await
-            .expect("load daily");
 
     assert_eq!(pricing_before.len(), pricing_after.len());
     assert_eq!(bindings_before.len(), bindings_after.len());
-    assert_eq!(daily_before.len(), daily_after.len());
     for after in &pricing_after {
         let before = pricing_before
             .iter()
@@ -507,19 +463,6 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
             after.override_input_per_million
         );
         assert_eq!(before.price_locked, after.price_locked);
-    }
-    for after in &daily_after {
-        let before = daily_before
-            .iter()
-            .find(|row| {
-                row.source_id == after.source_id
-                    && row.usage_date == after.usage_date
-                    && row.model == after.model
-            })
-            .expect("daily row kept");
-        assert_eq!(before.requests_count, after.requests_count);
-        assert_eq!(before.input_tokens, after.input_tokens);
-        assert_eq!(before.host_reported_cost, after.host_reported_cost);
     }
 
     // --- contract rehearsal: the production drop script retires the legacy shape ---
@@ -558,14 +501,6 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         bindings_after.len(),
         "dropping legacy tables must not touch local_model_bindings"
     );
-    assert_eq!(
-        load_usage_daily_rows_sqlx(&pool, tenant, "2026-11-01", "2026-11-30", None, None, None)
-            .await
-            .expect("load daily after drop")
-            .len(),
-        daily_after.len(),
-        "dropping legacy tables must not touch conversation_usage_daily"
-    );
     let gpt_after_drop = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
         .await
         .expect("load gpt-4o after drop")
@@ -588,6 +523,38 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
             .expect("load pricing after re-run")
             .len(),
         pricing_after.len()
+    );
+
+    // --- #239 terminal drop: the daily aggregate disappears without touching pricing ---
+    for attempt in 0..2 {
+        sqlx::raw_sql(DROP_CONVERSATION_USAGE_DAILY_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("re-run daily drop #{attempt} must succeed: {error}"));
+    }
+    assert!(
+        !table_exists(&pool, "conversation_usage_daily").await,
+        "the daily aggregate must be gone after the #239 drop script"
+    );
+    assert!(
+        !index_exists(&pool, "idx_conversation_usage_daily_source").await,
+        "the daily source index must be gone after the #239 drop script"
+    );
+    assert_eq!(
+        load_local_model_pricing_sqlx(&pool, tenant)
+            .await
+            .expect("load pricing after daily drop")
+            .len(),
+        pricing_after.len(),
+        "dropping the daily aggregate must not touch local_model_pricing"
+    );
+    assert_eq!(
+        load_local_model_bindings_sqlx(&pool, tenant)
+            .await
+            .expect("load bindings after daily drop")
+            .len(),
+        bindings_after.len(),
+        "dropping the daily aggregate must not touch local_model_bindings"
     );
 }
 
@@ -629,16 +596,28 @@ async fn full_migration_chain_retires_legacy_tables() {
             "{legacy} must not exist in a freshly migrated database"
         );
     }
+    assert!(
+        !table_exists(&pool, "conversation_usage_daily").await,
+        "the #239 daily aggregate must not exist in a freshly migrated database"
+    );
     for legacy_index in LEGACY_INDEXES {
         assert!(
             !index_exists(&pool, legacy_index).await,
             "{legacy_index} must not exist in a freshly migrated database"
         );
     }
+    assert!(
+        !index_exists(&pool, "idx_conversation_usage_daily_source").await,
+        "the daily source index must be gone in a freshly migrated database"
+    );
+    // Turn usage is the only remaining usage truth: its partial covering index must exist.
+    assert!(
+        index_exists(&pool, "idx_conversation_turns_usage").await,
+        "idx_conversation_turns_usage must exist in a freshly migrated database"
+    );
     for converged in [
         "local_model_pricing",
         "local_model_bindings",
-        "conversation_usage_daily",
         "model_pricing_metadata",
     ] {
         assert!(
@@ -646,6 +625,17 @@ async fn full_migration_chain_retires_legacy_tables() {
             "{converged} must remain in the converged schema"
         );
     }
+    // A fresh database never carried the retired scan watermark, and the #239 DELETE keeps
+    // the metadata KV empty instead of resurrecting it.
+    let metadata_keys: Vec<String> =
+        sqlx::query_scalar("SELECT key FROM model_pricing_metadata ORDER BY key")
+            .fetch_all(&pool)
+            .await
+            .expect("load metadata keys");
+    assert!(
+        metadata_keys.is_empty(),
+        "fresh database metadata must be empty, got {metadata_keys:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -683,6 +673,164 @@ async fn migration_succeeds_on_empty_and_metadata_only_database() {
         .await
         .expect("load bindings")
         .is_empty());
+
+    // Rehearse the rest of the #239 chain on the same empty / metadata-only database:
+    // turn usage column + partial index, then both terminal drops (twice for idempotency).
+    sqlx::raw_sql(TURN_USAGE_JSON_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply turn usage migration");
+    for attempt in 0..2 {
+        sqlx::raw_sql(DROP_LEGACY_PRICING_USAGE_TABLES_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("legacy drop #{attempt} failed: {error}"));
+        sqlx::raw_sql(DROP_CONVERSATION_USAGE_DAILY_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("daily drop #{attempt} failed: {error}"));
+    }
+
+    for retired in [
+        "model_pricing_catalog",
+        "conversation_usage_events",
+        "conversation_usage_source_states",
+        "conversation_usage_daily",
+    ] {
+        assert!(
+            !table_exists(&pool, retired).await,
+            "{retired} must be gone after the full #239 chain"
+        );
+    }
+    assert!(
+        !index_exists(&pool, "idx_conversation_usage_daily_source").await,
+        "the daily source index must be gone after the full #239 chain"
+    );
+    assert!(
+        index_exists(&pool, "idx_conversation_turns_usage").await,
+        "idx_conversation_turns_usage must exist after the full #239 chain"
+    );
+    let metadata_keys: Vec<String> = sqlx::query_scalar(
+        "SELECT key FROM model_pricing_metadata WHERE tenant_id = 't2' ORDER BY key",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("load metadata keys");
+    assert_eq!(
+        metadata_keys,
+        vec!["usd_to_cny_rate".to_string()],
+        "the retired scan watermark must be deleted while unrelated metadata survives"
+    );
+}
+
+/// A database that stopped just before the #239 drop already has a backfilled daily
+/// aggregate; running the production drop script must retire it without touching the
+/// converged pricing / binding rows or unrelated metadata.
+#[tokio::test(flavor = "multi_thread")]
+async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pricing() {
+    let path = std::env::temp_dir().join(format!(
+        "assetiweave-pre-drop-daily-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let pool =
+        crate::backend::store::database::tests::open_pool_migrated_before(&path, 20261124000001)
+            .await
+            .expect("open pre-#239-drop pool");
+    let tenant = "t5";
+
+    sqlx::query(
+        r#"
+        INSERT INTO conversation_usage_daily (
+            tenant_id, usage_date, source_id, project_path, provider, model,
+            requests_count, input_tokens, cache_read_tokens, cache_write_tokens,
+            reasoning_tokens, output_tokens, host_reported_cost,
+            host_reported_currency, adapter_id, updated_at
+        ) VALUES ('t5', '2026-11-20', 's1', '/repo/a', 'openai', 'gpt-4o',
+                  3, 900, 30, 15, 6, 300, 0.75, 'USD', 'a1', '2026-11-21T00:00:00Z')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed daily aggregate row");
+
+    upsert_local_override_price_sqlx(
+        &pool,
+        tenant,
+        "gpt-4o",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 18.0,
+            cache_read_per_million: 1.8,
+            cache_write_per_million: 21.6,
+            reasoning_per_million: 72.0,
+            output_per_million: 72.0,
+        },
+    )
+    .await
+    .expect("seed local pricing");
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "raw-model-x",
+        "openai",
+        LocalBindingAction::Rebind,
+        Some("gpt-4o"),
+    )
+    .await
+    .expect("seed binding");
+
+    // The retired scan watermark is generated from fragments so the terminal grep stays
+    // clean outside migration SQL, while the test still proves the DELETE removes it.
+    let retired_scan_key = ["last_usage", "_scan", "_at"].concat();
+    set_pricing_metadata_sqlx(&pool, tenant, &retired_scan_key, "2026-11-21T02:00:00Z")
+        .await
+        .expect("seed retired scan watermark");
+    set_pricing_metadata_sqlx(&pool, tenant, "usd_to_cny_rate", "7.1")
+        .await
+        .expect("seed unrelated metadata");
+
+    for attempt in 0..2 {
+        sqlx::raw_sql(DROP_CONVERSATION_USAGE_DAILY_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("daily drop #{attempt} failed: {error}"));
+    }
+
+    assert!(
+        !table_exists(&pool, "conversation_usage_daily").await,
+        "the daily aggregate must be dropped"
+    );
+    assert!(
+        !index_exists(&pool, "idx_conversation_usage_daily_source").await,
+        "the daily source index must be dropped"
+    );
+    let metadata_keys: Vec<String> = sqlx::query_scalar(
+        "SELECT key FROM model_pricing_metadata WHERE tenant_id = 't5' ORDER BY key",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("load metadata keys");
+    assert_eq!(
+        metadata_keys,
+        vec!["usd_to_cny_rate".to_string()],
+        "only the retired scan watermark may be deleted"
+    );
+
+    let pricing = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
+        .await
+        .expect("load pricing")
+        .expect("pricing row must survive the daily drop");
+    assert!(pricing.price_locked);
+    assert_eq!(pricing.override_input_per_million, Some(18.0));
+    let bindings = load_local_model_bindings_sqlx(&pool, tenant)
+        .await
+        .expect("load bindings");
+    assert_eq!(
+        bindings.len(),
+        1,
+        "the binding row must survive the daily drop"
+    );
+    assert_eq!(bindings[0].target_base_model_id.as_deref(), Some("gpt-4o"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

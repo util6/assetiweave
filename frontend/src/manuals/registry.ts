@@ -752,7 +752,7 @@ export const manualDocuments = [
       title: "Token 用量分析使用手册",
       subtitle: "多源会话 Token 消耗统计与成本分析",
       overview:
-        "用量分析用于聚合本地 AI 客户端（如 Codex、Antigravity、Claude Code、OpenCode、ZCode 等）的 Token 用量事件，提供多维度消耗统计、趋势分析与模型成本估算。",
+        "用量分析用于聚合本地 AI 客户端（如 Codex、Antigravity、Claude Code、OpenCode、ZCode 等）的轮次 Token 用量，提供多维度消耗统计、趋势分析与基于宿主上报费用的成本展示。",
       sections: [
         {
           heading: "核心功能",
@@ -765,7 +765,7 @@ export const manualDocuments = [
         {
           heading: "数据扫描与刷新",
           items: [
-            "增量扫描：点击「重新扫描」可触发适配器增量采集最新会话用量事件并入库。",
+            "随会话同步：轮次用量随会话快照解析写入对话轮次，无需单独扫描；历史日汇总不迁移。",
             "即时刷新：切换相对时间范围（今天、近 7 天、近 30 天、近 90 天、全部）或单来源实例即时刷新统计。",
             "离线安全：所有统计直接从本地 SQLite 数据库查询计算，不上传任何对话内容或统计数据。",
           ],
@@ -776,7 +776,7 @@ export const manualDocuments = [
       title: "Token Usage Analytics Manual",
       subtitle: "Multi-source conversation token usage and cost analysis",
       overview:
-        "Token Usage Analytics aggregates token usage events across local AI clients (Codex, Antigravity, Claude Code, OpenCode, ZCode, etc.), providing multi-dimensional statistics, trend charts, and cost estimates.",
+        "Token Usage Analytics aggregates per-turn token usage across local AI clients (Codex, Antigravity, Claude Code, OpenCode, ZCode, etc.), providing multi-dimensional statistics, trend charts, and host-reported cost display.",
       sections: [
         {
           heading: "Core Features",
@@ -789,7 +789,7 @@ export const manualDocuments = [
         {
           heading: "Scanning & Refresh",
           items: [
-            "Incremental scanning: Trigger background scan to ingest new conversation usage events.",
+            "Sync with sessions: per-turn usage is written while parsing conversation snapshots; no separate scan is needed and historical daily aggregates are not migrated.",
             "Reactive filtering: Switch time range (today, 7d, 30d, 90d, all-time) or filter by source instance.",
             "Local & secure: All metrics are computed from local SQLite without sending data externally.",
           ],
