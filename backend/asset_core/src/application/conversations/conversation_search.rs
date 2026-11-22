@@ -6,6 +6,10 @@ use chrono::{Duration, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::conversation_search_storage::{
+    cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
+    report_generation_cleanup,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::{
@@ -13,9 +17,10 @@ use crate::backend::domain::conversations::{
 };
 use crate::backend::domain::ConversationSearchMatches;
 use crate::backend::infrastructure::search::conversation::{
-    apply_session_documents_to_generation, cleanup_old_generations, conversation_search_index_root,
-    materialize_index_generation, search_generation_index, search_generation_session_ids,
-    ConversationCardQuery, ConversationSearchDocument, ConversationSessionQuery,
+    apply_session_documents_to_generation, cleanup_orphan_temporary_generations,
+    conversation_search_index_root, materialize_index_generation, search_generation_index,
+    search_generation_session_ids, write_index_owner_marker, ConversationCardQuery,
+    ConversationSearchDocument, ConversationSessionQuery,
 };
 
 pub async fn rebuild_conversation_search_index(
@@ -82,6 +87,7 @@ async fn rebuild_conversation_search_index_inner(
         ));
     }
     let root = conversation_search_index_root(db_path, tenant_id);
+    refresh_index_owner_marker(db_path);
     let mut staged_path = None;
 
     let result: AppResult<ConversationSearchIndexRebuildReport> = async {
@@ -122,8 +128,33 @@ async fn rebuild_conversation_search_index_inner(
             size_bytes: materialized.size_bytes,
             duration_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
         };
-        cleanup_old_generations(&root, &report.generation);
+        let cleanup = cleanup_generations_async(root.clone(), report.generation.clone()).await;
+        report_generation_cleanup("rebuild", &cleanup);
         staged_path = None;
+        if let Some(usage) =
+            persist_index_disk_metrics(pool, db_path, tenant_id, Some(report.generation.clone()))
+                .await
+        {
+            tracing::info!(
+                active_size_bytes = usage.active_size_bytes,
+                total_disk_bytes = usage.total_disk_bytes,
+                orphan_generation_count = usage.orphan_generation_count,
+                document_count = report.document_count,
+                "conversation search index disk usage"
+            );
+            // 活跃代为 0 但磁盘有占用时是"全是孤儿"的最坏情况，必须与超阈值同等告警：
+            // 乘 2 的比值判据在 active == 0 时会假阴性。
+            if usage.total_disk_bytes > usage.active_size_bytes.saturating_mul(2)
+                || (usage.active_size_bytes == 0 && usage.total_disk_bytes > 0)
+            {
+                tracing::warn!(
+                    active_size_bytes = usage.active_size_bytes,
+                    total_disk_bytes = usage.total_disk_bytes,
+                    orphan_generation_count = usage.orphan_generation_count,
+                    "conversation search index disk usage exceeds twice the active generation"
+                );
+            }
+        }
         Ok(report)
     }
     .await;
@@ -131,6 +162,16 @@ async fn rebuild_conversation_search_index_inner(
     if let Err(error) = &result {
         if let Some(path) = staged_path {
             let _ = fs::remove_dir_all(path);
+        }
+        // 取消/中断可能让 `spawn_blocking` 里的临时目录来不及清理；这里只做
+        // 受 TTL 保护的 `.tmp` 回收，绝不触碰任何已发布代际。
+        let cleanup_root = root.clone();
+        if let Ok(cleanup) = tokio::task::spawn_blocking(move || {
+            cleanup_orphan_temporary_generations(&cleanup_root, None, std::time::SystemTime::now())
+        })
+        .await
+        {
+            report_generation_cleanup("rebuild-failure", &cleanup);
         }
         let error_str = error.to_string();
         let _ = crate::backend::store::fail_conversation_search_index_rebuild_sqlx(
@@ -265,6 +306,7 @@ pub async fn advance_conversation_search_index(
             consumer_offset,
         )
         .await?;
+        persist_index_disk_metrics(pool, db_path, tenant_id, Some(generation)).await;
         Ok(())
     }
     .await;
@@ -531,6 +573,8 @@ impl AppService {
             self.tenant_id(),
         )
         .await?;
+        self.schedule_index_storage_reclaim(state.active_generation.clone())
+            .await;
         let usable = state.is_compatible()
             && state.health.as_str() == "ready"
             && state.indexed_revision == Some(state.source_revision)
@@ -562,6 +606,9 @@ fn status_from_state(
         active_generation: state.active_generation,
         document_count: state.document_count,
         size_bytes: state.size_bytes,
+        active_size_bytes: state.active_size_bytes,
+        total_disk_bytes: state.total_disk_bytes,
+        orphan_generation_count: state.orphan_generation_count,
         last_built_at: state.last_built_at,
         last_error: state.last_error.or_else(|| {
             (!compatible).then(|| {

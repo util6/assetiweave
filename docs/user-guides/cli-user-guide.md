@@ -116,7 +116,8 @@ aiwc [全局参数: --format table|json]
 │   └── data                      # 对话底层数据一致性治理
 │       ├── audit                 # 审计对话实体与索引投影健康度 (--source, --record-kind)
 │       ├── repair                # 修复数据孤岛与索引漂移 (--dry-run, --resync, --yes)
-│       └── rollback              # 从维护快照安全回滚还原 (--backup-path, --dry-run, --yes)
+│       ├── rollback              # 从维护快照安全回滚还原 (--backup-path, --dry-run, --yes)
+│       └── compact               # 主库空间体检与紧实 (--health-only, --yes)
 ├── memory (m, mem)               # 渐进式记忆与持久化召回系统
 │   ├── recent                    # 近期工作状态快照
 │   │   └── get                   # 获取指定日期或最新工作记忆 (--date)
@@ -383,6 +384,42 @@ aiwc c data repair --dry-run
 # 确认执行安全修复
 aiwc c data repair --yes
 ```
+
+审计输出除了实体一致性问题，还会带一个 `search_index_storage` 区块，用双口径暴露索引的磁盘实占：
+
+```json
+{
+  "search_index_storage": {
+    "health": "ready",
+    "active_generation": "generation-4f2c...",
+    "document_count": 182340,
+    "size_bytes": 41287680,
+    "active_size_bytes": 41287680,
+    "total_disk_bytes": 22903869440,
+    "orphan_generation_count": 81
+  }
+}
+```
+
+`active_size_bytes` 是当前活跃代目录的体积，`total_disk_bytes` 是整个索引根目录（含所有代际与中断遗留的临时目录）的磁盘实占。两者相差悬殊或 `orphan_generation_count` 明显大于 1 时，说明存在可回收的孤儿代——重建一次索引即可收敛。
+
+#### 4.4.5 数据库空间体检与紧实 (`data compact`)
+
+> 索引孤儿代、漂移目录、备份保留的完整阈值表见 [存储维护](storage-maintenance.md)。
+
+
+长跑之后 SQLite 主库会积累大量 `freelist` 空洞页（实测可达库体积的 77%）。空间紧实是一次**显式维护动作**，绝不会在启动、同步或搜索路径上自动发生：
+
+```bash
+# 只体检：报告 page_count / freelist_count / 空洞率 / 库体积 / auto_vacuum 模式
+aiwc c data compact --health-only
+
+# 确认执行：首次会把主库切到 auto_vacuum = INCREMENTAL（需要约等于库体积的空闲磁盘），
+# 之后每次只做有界的渐进回收
+aiwc c data compact --yes
+```
+
+首次执行会做唯一一次全量 `VACUUM`（整库重写），此后只走 `PRAGMA incremental_vacuum`。备份流水线只做渐进回收，不会替你在关闭钩子里触发整库重写。
 
 #### 4.4.5 开发环境适配器一键提升与重算指纹 (`adapter upgrade`)
 当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 即可自动完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库：

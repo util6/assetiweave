@@ -248,3 +248,67 @@ pub fn render_conversation_adapters(
         }
     }
 }
+
+/// 审计输出的人类可读视图。
+///
+/// JSON 形态保持原样的机器可读契约；表格形态把派生索引的磁盘实占单独列出来，
+/// 让"索引膨胀/孤儿代堆积"不必读原始 JSON 就能发现。
+pub fn render_conversation_data_audit(value: &serde_json::Value, format: OutputFormat) {
+    match format {
+        OutputFormat::Json => {
+            render_ok_json(value);
+        }
+        OutputFormat::Table => {
+            if let Some(storage) = value.get("search_index_storage") {
+                let field = |name: &str| {
+                    storage
+                        .get(name)
+                        .map(|field| match field {
+                            serde_json::Value::String(text) => text.clone(),
+                            other => other.to_string(),
+                        })
+                        .unwrap_or_else(|| "-".to_string())
+                };
+                let mut table = Table::new();
+                table.load_preset(UTF8_FULL);
+                table.set_content_arrangement(ContentArrangement::Dynamic);
+                table.set_header(vec![
+                    Cell::new("Index Storage").fg(Color::Cyan),
+                    Cell::new("Value").fg(Color::Cyan),
+                ]);
+                table.add_row(vec![Cell::new("Health"), Cell::new(field("health"))]);
+                table.add_row(vec![
+                    Cell::new("Active generation"),
+                    Cell::new(field("active_generation")),
+                ]);
+                table.add_row(vec![
+                    Cell::new("Documents"),
+                    Cell::new(field("document_count")),
+                ]);
+                table.add_row(vec![
+                    Cell::new("Active size (bytes)"),
+                    Cell::new(field("active_size_bytes")),
+                ]);
+                table.add_row(vec![
+                    Cell::new("Total on disk (bytes)"),
+                    Cell::new(field("total_disk_bytes")),
+                ]);
+                let orphans = storage
+                    .get("orphan_generation_count")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0);
+                let orphan_cell = if orphans > 0 {
+                    Cell::new(format!("{orphans} (reclaimable)")).fg(Color::Yellow)
+                } else {
+                    Cell::new("0")
+                };
+                table.add_row(vec![Cell::new("Orphan generations"), orphan_cell]);
+                println!("{table}");
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(value).unwrap_or_default()
+            );
+        }
+    }
+}

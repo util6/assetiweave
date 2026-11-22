@@ -204,6 +204,7 @@ import {
   type ConversationSearchAppChipMeta,
 } from "../../components/conversations/ConversationSearchDialog";
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
+import { buildSearchIndexHeaderMetrics } from "../../app/backgroundTasks/searchIndexStorage";
 
 type ConversationPageNotification = Omit<NotificationMessage, "id">;
 
@@ -1291,12 +1292,7 @@ export function ConversationsPage({
                 label: t("conversation.toolbar.questions"),
                 value: sessionQuestionCount,
               },
-              {
-                label: t("conversation.searchIndex.metric"),
-                value: searchIndexRunning
-                  ? t("conversation.searchIndex.building")
-                  : (searchIndexStatus?.health ?? t("common.loading")),
-              },
+              ...buildSearchIndexHeaderMetrics(searchIndexStatus, searchIndexRunning, t),
             ]}
           />
         ) : (

@@ -378,23 +378,9 @@ export interface ConversationDataRepairParams extends ConversationDataAuditParam
   resync?: boolean;
 }
 
-export interface ConversationSearchIndexStatus {
-  health: "missing" | "ready" | "stale" | "failed" | "disabled";
-  schema_version: number;
-  tokenizer_version: string;
-  source_revision: number;
-  indexed_revision: number | null;
-  active_generation: string | null;
-  document_count: number;
-  size_bytes: number;
-  last_built_at: string | null;
-  last_error: string | null;
-  lease_owner: string | null;
-  lease_expires_at: string | null;
-  is_rebuilding: boolean;
-  updated_at: string;
-  supported_modes: Array<"lexical" | "semantic" | "hybrid">;
-}
+import type { ConversationSearchIndexStatus } from "../types/conversationSearchIndex";
+
+export type { ConversationSearchIndexStatus };
 
 export interface ConversationSearchIndexTaskSnapshot {
   id: string;
@@ -1435,6 +1421,9 @@ function previewConversationSearchIndexStatus(
     active_generation: null,
     document_count: 0,
     size_bytes: 0,
+    active_size_bytes: 0,
+    total_disk_bytes: 0,
+    orphan_generation_count: 0,
     last_built_at: null,
     last_error: null,
     lease_owner: null,

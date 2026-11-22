@@ -2884,3 +2884,68 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .iter()
         .any(|adapter| adapter["id"] == "beta-dev"));
 }
+
+#[test]
+fn conversation_data_audit_exposes_dual_granularity_index_storage() {
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .args(["conversation", "data", "audit", "--format", "json"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+
+    let storage = &json["data"]["search_index_storage"];
+    assert!(
+        storage.is_object(),
+        "audit output must carry the index storage block: {json}"
+    );
+    for field in [
+        "active_size_bytes",
+        "total_disk_bytes",
+        "orphan_generation_count",
+        "size_bytes",
+    ] {
+        assert!(
+            storage.get(field).is_some(),
+            "missing {field} in search_index_storage: {storage}"
+        );
+    }
+}
+
+#[test]
+fn conversation_data_compact_requires_confirmation_and_reports_health() {
+    let mut health_only = aiwc_command();
+    let assert = health_only
+        .args([
+            "conversation",
+            "data",
+            "compact",
+            "--health-only",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert!(json["data"]["page_count"].is_number(), "{json}");
+    assert!(json["data"]["freelist_count"].is_number(), "{json}");
+    assert_eq!(json["data"]["auto_vacuum_mode"], 0);
+
+    let mut unconfirmed = aiwc_command();
+    let assert = unconfirmed
+        .args(["conversation", "data", "compact", "--format", "json"])
+        .assert()
+        .failure();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], false);
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("yes=true"),
+        "{json}"
+    );
+}

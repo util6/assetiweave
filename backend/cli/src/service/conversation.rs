@@ -118,7 +118,59 @@ impl<'a> ConversationOperations<'a> {
             .audit_conversation_data(params)
             .await
             .context("failed to audit conversation data")?;
-        Ok(serde_json::to_value(result)?)
+        let mut payload = serde_json::to_value(result)?;
+        // 索引磁盘实占与孤儿代是"派生索引"健康的一半：审计输出必须同时给出
+        // 活跃代体积与索引根目录实占，否则空间泄漏在 CLI 侧完全不可见。
+        if let Ok(status) = self
+            .app_service
+            .get_conversation_search_index_status()
+            .await
+        {
+            if let Some(object) = payload.as_object_mut() {
+                object.insert(
+                    "search_index_storage".to_string(),
+                    serde_json::json!({
+                        "health": status.health,
+                        "active_generation": status.active_generation,
+                        "document_count": status.document_count,
+                        "size_bytes": status.size_bytes,
+                        "active_size_bytes": status.active_size_bytes,
+                        "total_disk_bytes": status.total_disk_bytes,
+                        "orphan_generation_count": status.orphan_generation_count,
+                    }),
+                );
+            }
+        }
+        Ok(payload)
+    }
+
+    /// 主库空间体检或紧实。
+    ///
+    /// 这是 #218 契约里唯一允许触发"全量 VACUUM 引导"的显式维护入口：
+    /// 启动、同步、搜索都不会走到这里，必须由用户显式执行。
+    pub async fn compact_database_space(&self, health_only: bool, yes: bool) -> Result<Value> {
+        let health = self
+            .app_service
+            .database_space_health()
+            .await
+            .context("failed to read database space health")?;
+        if health_only {
+            return Ok(serde_json::to_value(health)?);
+        }
+        if !yes {
+            return Err(anyhow::anyhow!(
+                "conversation data compact requires yes=true (it rewrites the main database)"
+            ));
+        }
+        let report = self
+            .app_service
+            .reclaim_database_space_now()
+            .await
+            .context("failed to reclaim database space")?;
+        Ok(serde_json::json!({
+            "health_before": serde_json::to_value(&health)?,
+            "report": serde_json::to_value(&report)?,
+        }))
     }
 
     pub async fn repair_data(
