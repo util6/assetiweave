@@ -15,6 +15,30 @@ fn has_explicit_target(params: &ConversationSyncParams) -> bool {
     params.source_id.is_some() || params.adapter_id.is_some()
 }
 
+/// 从单源同步结果里收集本次真正落库的会话主键。
+///
+/// 结果项只带 `source_id` 与 `succeeded_external_ids`，会话主键由同一套
+/// `stable_id("conversation-session", [source_id, external_id])` 规则还原。
+fn collect_synced_session_ids(results: &[Value]) -> Vec<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for item in results {
+        let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(external_ids) = item.get("succeeded_external_ids").and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for external_id in external_ids.iter().filter_map(Value::as_str) {
+            ids.insert(crate::backend::domain::stable_id(
+                "conversation-session",
+                &[source_id, external_id],
+            ));
+        }
+    }
+    ids.into_iter().collect()
+}
+
 impl AppService {
     pub async fn sync_conversations_with_control<F>(
         &self,
@@ -622,10 +646,19 @@ impl AppService {
             .iter()
             .filter_map(|result| result.get("legacy_cards_upgraded").and_then(Value::as_u64))
             .sum::<u64>();
+        // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
+        // 拉价失败只记 warn，绝不让同步整体失败。
+        let newly_priced_models = if params.dry_run {
+            0
+        } else {
+            self.price_newly_synced_usage_models(&results, record_kind)
+                .await
+        };
         tracing::info!(
             action = "conversation.sync",
             legacy_cards_upgraded = %legacy_cards_upgraded,
             reprojected_legacy_sessions = %legacy_reprojection.updated_sessions,
+            newly_priced_models = %newly_priced_models,
             source_count = %results.len(),
             error_count = %errors.len(),
             dry_run = %params.dry_run,
@@ -643,8 +676,65 @@ impl AppService {
             "errors": errors,
             "legacy_cards_upgraded": legacy_cards_upgraded,
             "reprojected_legacy_sessions": legacy_reprojection.updated_sessions,
-            "scanned_legacy_sessions": legacy_reprojection.scanned_sessions
+            "scanned_legacy_sessions": legacy_reprojection.scanned_sessions,
+            "newly_priced_models": newly_priced_models
         }))
+    }
+
+    /// 本次同步实际落库的会话里出现过哪些 `(provider, model)`，并按需补齐定价。
+    ///
+    /// 只针对会话记录：网页记录没有 Token 语义。返回新写入定价的模型数，供同步结果展示。
+    async fn price_newly_synced_usage_models(
+        &self,
+        results: &[Value],
+        record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
+    ) -> usize {
+        if matches!(
+            record_kind,
+            Some(crate::backend::domain::conversations::ConversationRecordKind::Web)
+        ) {
+            return 0;
+        }
+        let session_ids = collect_synced_session_ids(results);
+        if session_ids.is_empty() {
+            return 0;
+        }
+        let targets = match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            &session_ids,
+        )
+        .await
+        {
+            Ok(rows) => rows
+                .into_iter()
+                .filter(|(_, model)| {
+                    !crate::backend::domain::conversations::pricing::is_dirty_model_name(model)
+                })
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "failed to collect synced usage models"
+                );
+                return 0;
+            }
+        };
+        if targets.is_empty() {
+            return 0;
+        }
+        match self.ensure_models_priced(&targets).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "on-demand pricing failed after conversation sync"
+                );
+                0
+            }
+        }
     }
 
     pub(crate) async fn reproject_legacy_stored_sessions(
