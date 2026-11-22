@@ -3,7 +3,7 @@ use super::conversation_sync_support::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::tasks::{
-    StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
+    stages, StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
 };
 use serde_json::{json, Value};
 
@@ -141,6 +141,25 @@ impl AppService {
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:persist"),
                     name: format!("{prefix}会话事实入库"),
+                    status: StageStatus::Pending,
+                    started_at: None,
+                    finished_at: None,
+                    duration_ms: None,
+                    progress: None,
+                    current_activities: Vec::new(),
+                    metrics: Vec::new(),
+                    failures: Vec::new(),
+                    skipped: Vec::new(),
+                    agent_session_ref: None,
+                    steps: Vec::new(),
+                });
+            }
+            if !params.dry_run {
+                // 收尾的按需查价是同步的最后一个阶段，必须在任务描述符里显式声明，
+                // 否则 Task Center 会在它仍运行时显示全部阶段已完成。
+                stages.push(TaskStage {
+                    id: stages::PRICE_USAGE_MODELS.into(),
+                    name: "补齐新模型参考价".into(),
                     status: StageStatus::Pending,
                     started_at: None,
                     finished_at: None,
@@ -647,12 +666,37 @@ impl AppService {
             .filter_map(|result| result.get("legacy_cards_upgraded").and_then(Value::as_u64))
             .sum::<u64>();
         // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
-        // 拉价失败只记 warn，绝不让同步整体失败。
+        // 拉价失败只记 warn，绝不让同步整体失败，也不阻塞主同步流程。
         let newly_priced_models = if params.dry_run {
             0
         } else {
-            self.price_newly_synced_usage_models(&results, record_kind)
-                .await
+            let task_ctx = task_id.and_then(|tid| task_runtime.task_context(tid).ok());
+            let guard = task_ctx
+                .as_ref()
+                .map(|ctx| ctx.enter_stage(stages::PRICE_USAGE_MODELS));
+            if let Some(ref guard) = guard {
+                guard.record_step(
+                    "price_models",
+                    Some("正在补齐新模型参考价".to_string()),
+                    None,
+                    None,
+                );
+            }
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                self.price_newly_synced_usage_models(&results, record_kind),
+            )
+            .await
+            {
+                Ok(count) => count,
+                Err(_) => {
+                    tracing::warn!(
+                        action = "conversation.pricing_lookup",
+                        "on-demand pricing exceeded 8s after conversation sync; continuing"
+                    );
+                    0
+                }
+            }
         };
         tracing::info!(
             action = "conversation.sync",

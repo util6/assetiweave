@@ -35,6 +35,9 @@ pub mod stages {
     // 模型价格同步 (ModelPricingSync)
     pub const FETCH_PRICING: &str = "fetch_pricing";
     pub const PERSIST_CATALOG: &str = "persist_catalog";
+
+    // 会话同步收尾的按需查价 (ConversationSync)
+    pub const PRICE_USAGE_MODELS: &str = "price_usage_models";
 }
 
 /// 开放任务分类。

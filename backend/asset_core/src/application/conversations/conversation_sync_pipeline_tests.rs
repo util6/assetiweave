@@ -199,6 +199,19 @@ esac
         persist_stage.failures
     );
 
+    // #239 复核：收尾查价必须在任务描述符里显式声明为最后一个阶段，并真实闭环。
+    let price_stage = snapshot
+        .stages
+        .iter()
+        .find(|s| s.id == crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .expect("price_usage_models stage is declared for a non-dry-run sync");
+    assert_eq!(price_stage.status, StageStatus::Succeeded);
+    assert_eq!(
+        snapshot.stages.last().map(|s| s.id.as_str()),
+        Some(crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS),
+        "pricing stage must run after every adapter stage"
+    );
+
     drop(service);
     fs::remove_dir_all(root).ok();
 }
