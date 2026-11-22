@@ -4,10 +4,10 @@ use crate::backend::{
         pricing::{cny_multiplier, MatchSource},
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto,
-        UsageScanStatusDto, UsageSourceBreakdownDto,
+        UsageSourceBreakdownDto,
     },
     infrastructure::project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
-    store::{conversations::usage_daily_repo::load_usage_daily_scan_summary_sqlx, StoreResult},
+    store::StoreResult,
 };
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use sqlx::{Row as _, SqlitePool};
@@ -678,33 +678,6 @@ pub async fn query_usage_dashboard_sqlx(
         sources,
         projects,
         dates,
-    })
-}
-
-/// Scan status derived from the metadata key written by the last scan plus the
-/// aggregated daily rows (no cursor table is read any more).
-///
-/// The dashboard no longer embeds this: turn usage is collected during conversation
-/// sync, so there is no "scan" the dashboard needs to report on. The type and this
-/// loader stay until T4 removes the whole scan pipeline together with its Tauri
-/// command.
-pub async fn load_usage_scan_status_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<UsageScanStatusDto> {
-    let last_scanned_at =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "last_usage_scan_at")
-            .await
-            .ok()
-            .flatten();
-    let (scanned_sources_count, total_rows) =
-        load_usage_daily_scan_summary_sqlx(pool, tenant_id).await?;
-    Ok(UsageScanStatusDto {
-        scanned_sources_count,
-        total_events_count: total_rows,
-        last_scanned_at,
-        active_scan_task_id: None,
-        source_diagnostics: Vec::new(),
     })
 }
 

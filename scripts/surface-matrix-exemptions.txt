@@ -7,6 +7,9 @@ list_source_assets
 start_conversation_card_translation
 get_conversation_adapter_package_task
 get_conversation_search_index_task
+# Content search runs inside the resident Tauri TaskRuntime; no Engine method exists.
+start_conversation_content_search_task
+get_conversation_content_search_task_result
 get_conversation_script_install_task
 get_conversation_sync_task
 get_skill_backup_task
@@ -53,14 +56,16 @@ list_skill_acquire_tasks
 cancel_skill_acquire_task
 agent_session_get
 get_conversation_usage_dashboard
-get_conversation_usage_scan_status
-scan_conversation_usage
 update_model_pricing_catalog
 get_model_pricing_status
 get_model_pricing_catalog
 get_model_pricing_sync_task
 save_model_price_entry
 set_model_pricing_exchange_rate
+# Desktop-only pricing overrides; the Engine/CLI contract has no pricing verbs.
+rebind_model_pricing_alias
+set_model_pricing_lock
+set_model_pricing_ignored
 duplicate_memory_generation_skill
 reset_memory_generation_skill_to_default
 # Part-level search index controls drive the resident Tauri TaskRuntime; the

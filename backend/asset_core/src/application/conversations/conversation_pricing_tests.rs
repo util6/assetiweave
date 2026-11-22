@@ -11,11 +11,25 @@ use crate::backend::store::conversations::local_pricing_repo::{
     upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalOverridePrice,
     LocalReferencePrice,
 };
-use crate::backend::store::conversations::usage_daily_repo::{
-    replace_usage_daily_for_source_since_sqlx, UsageDailyRow,
-};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+
+/// Seeds one turn carrying usage so the pricing layer sees `(provider, model)`.
+async fn seed_usage_turn(service: &AppService, turn_id: &str, provider: &str, model: &str) {
+    sqlx::query(
+        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model, usage_json) \
+         VALUES (?1, ?2, 'usage-session', 0, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', ?3, ?4)",
+    )
+    .bind(service.tenant_id())
+    .bind(turn_id)
+    .bind(model)
+    .bind(format!(r#"{{"in":1000,"p":"{provider}"}}"#))
+    .execute(service.db.pool())
+    .await
+    .expect("seed usage turn");
+}
 
 async fn temp_service() -> AppService {
     let dir =
@@ -277,13 +291,7 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     let pool = service.db.pool();
     let tenant = service.tenant_id();
 
-    let mut daily = UsageDailyRow::new(tenant, "2026-11-15", "src-1", "", "acme", "rate-model");
-    daily.requests_count = 1;
-    daily.input_tokens = 1_000_000;
-    daily.adapter_id = "adapter-1".to_string();
-    replace_usage_daily_for_source_since_sqlx(pool, tenant, "src-1", "2026-11-15", &[daily])
-        .await
-        .expect("seed daily usage row");
+    seed_usage_turn(&service, "rate-turn", "acme", "rate-model").await;
 
     upsert_local_ref_price_sqlx(
         pool,
@@ -304,7 +312,7 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     .await
     .expect("seed local reference");
 
-    let updated_before = read_usage_row_updated_at(&service, "rate-model").await;
+    let usage_before = read_turn_usage_json(&service, "rate-turn").await;
 
     service
         .set_model_pricing_exchange_rate(7.0)
@@ -347,10 +355,10 @@ async fn exchange_rate_changes_cost_without_touching_usage_rows() {
     assert!((cost_at_7 - 14.0).abs() < 1e-6, "2 USD × 7 = ¥14");
     assert!((cost_at_8 - 16.0).abs() < 1e-6, "2 USD × 8 = ¥16");
 
-    let updated_after = read_usage_row_updated_at(&service, "rate-model").await;
+    let usage_after = read_turn_usage_json(&service, "rate-turn").await;
     assert_eq!(
-        updated_after, updated_before,
-        "no UPDATE may touch daily usage rows on rate change"
+        usage_after, usage_before,
+        "no UPDATE may touch turn usage rows on rate change"
     );
 }
 
@@ -405,13 +413,7 @@ async fn settings_rows_dedupe_usage_and_local_pricing_by_base_id() {
     let pool = service.db.pool();
     let tenant = service.tenant_id();
 
-    let mut daily = UsageDailyRow::new(tenant, "2026-11-15", "src-1", "", "acme", "dup-model");
-    daily.requests_count = 1;
-    daily.input_tokens = 1_000;
-    daily.adapter_id = "adapter-1".to_string();
-    replace_usage_daily_for_source_since_sqlx(pool, tenant, "src-1", "2026-11-15", &[daily])
-        .await
-        .expect("seed daily usage row");
+    seed_usage_turn(&service, "dup-turn", "acme", "dup-model").await;
 
     upsert_local_ref_price_sqlx(
         pool,
@@ -508,14 +510,14 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
     );
 }
 
-async fn read_usage_row_updated_at(service: &AppService, model: &str) -> String {
+async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
     sqlx::query_scalar::<_, String>(
-        "SELECT updated_at FROM conversation_usage_daily \
-         WHERE tenant_id = ? AND model = ? LIMIT 1",
+        "SELECT usage_json FROM conversation_turns \
+         WHERE tenant_id = ? AND id = ? LIMIT 1",
     )
     .bind(service.tenant_id())
-    .bind(model)
+    .bind(turn_id)
     .fetch_one(service.db.pool())
     .await
-    .expect("daily usage row exists")
+    .expect("turn usage row exists")
 }

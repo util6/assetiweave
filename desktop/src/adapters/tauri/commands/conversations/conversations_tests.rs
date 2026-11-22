@@ -46,8 +46,6 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = list_conversation_sync_tasks;
     let _ = cancel_conversation_sync;
     let _ = get_conversation_usage_dashboard;
-    let _ = get_conversation_usage_scan_status;
-    let _ = scan_conversation_usage;
     let _ = audit_conversation_data;
     let _ = repair_conversation_data;
     let _ = get_conversation_data_maintenance_task;

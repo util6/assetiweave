@@ -471,6 +471,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "memory.node.status.update",
+        tauri_command: Some("update_memory_node_status"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "memory.project.get",
         tauri_command: Some("get_memory_project"),
         note: None,
@@ -483,16 +488,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "memory.rebuild",
         tauri_command: Some("rebuild_memory_scope"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "memory.recent.refresh",
-        tauri_command: Some("refresh_memory_recent_state"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "memory.node.status.update",
-        tauri_command: Some("update_memory_node_status"),
         note: None,
     },
     SurfaceMapping {
@@ -518,6 +513,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "memory.recall.turn.send",
         tauri_command: Some("send_memory_recall_turn"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "memory.recent.refresh",
+        tauri_command: Some("refresh_memory_recent_state"),
         note: None,
     },
     SurfaceMapping {

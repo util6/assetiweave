@@ -32,12 +32,6 @@ pub mod stages {
     pub const AGENT_VERIFY: &str = "verify";
     pub const AGENT_CLEANUP: &str = "cleanup";
 
-    // 用量统计扫描 (ConversationUsageScan)
-    pub const PREPARE_SOURCES: &str = "prepare_sources";
-    pub const COLLECT_USAGE: &str = "collect_usage";
-    pub const PERSIST_DAILY: &str = "persist_daily";
-    pub const RESOLVE_PRICING: &str = "resolve_pricing";
-
     // 模型价格同步 (ModelPricingSync)
     pub const FETCH_PRICING: &str = "fetch_pricing";
     pub const PERSIST_CATALOG: &str = "persist_catalog";

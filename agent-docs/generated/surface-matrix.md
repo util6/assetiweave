@@ -96,13 +96,16 @@
 | `logs_open_log_directory` | `logs_open_log_directory` | — | `logs_open_log_directory` | `read` | `false` |
 | `logs_write_operation` | `logs_write_operation` | — | `logs_write_operation` | `write` | `false` |
 | `memory.context.resolve` | `memory.context.resolve`<br>`resolve_memory_context` | `assetiweave-cli memory context resolve` | `resolve_memory_context` | `read` | `false` |
+| `memory.node.status.update` | `update_memory_node_status` | — | `update_memory_node_status` | `write` | `false` |
 | `memory.project.get` | `get_memory_project`<br>`memory.project.get` | `assetiweave-cli memory project get <project-path>` | `get_memory_project` | `read` | `false` |
+| `memory.project.state.get` | `get_memory_project_state` | — | `get_memory_project_state` | `read` | `false` |
 | `memory.rebuild` | `memory.rebuild`<br>`rebuild_memory_scope` | `assetiweave-cli memory rebuild --target <target>` | `rebuild_memory_scope` | `write` | `false` |
 | `memory.recall.search` | `memory.recall.search`<br>`search_memory_recall` | `assetiweave-cli memory recall search --query <query>` | `search_memory_recall` | `read` | `false` |
 | `memory.recall.session.create` | `create_memory_recall_session`<br>`memory.recall.session.create` | `assetiweave-cli memory recall session create` | `create_memory_recall_session` | `write` | `false` |
 | `memory.recall.session.get` | `get_memory_recall_session`<br>`memory.recall.session.get` | `assetiweave-cli memory recall session get <session-id>` | `get_memory_recall_session` | `read` | `false` |
 | `memory.recall.turn.cancel` | `cancel_memory_recall_turn`<br>`memory.recall.turn.cancel` | `assetiweave-cli memory recall turn cancel <turn-id>` | `cancel_memory_recall_turn` | `write` | `false` |
 | `memory.recall.turn.send` | `memory.recall.turn.send`<br>`send_memory_recall_turn` | `assetiweave-cli memory recall turn send <session-id> --query <query>` | `send_memory_recall_turn` | `write` | `false` |
+| `memory.recent.refresh` | `refresh_memory_recent_state` | — | `refresh_memory_recent_state` | `write` | `false` |
 | `memory.recent.snapshot.get` | `get_memory_recent_snapshot`<br>`memory.recent.snapshot.get` | `assetiweave-cli memory recent get` | `get_memory_recent_snapshot` | `read` | `false` |
 | `memory.task.cancel` | `cancel_memory_public_task`<br>`memory.task.cancel` | `assetiweave-cli memory task cancel <task-id>` | `cancel_memory_public_task` | `write` | `false` |
 | `memory.task.get` | `get_memory_public_task`<br>`memory.task.get` | `assetiweave-cli memory task get <task-id>` | `get_memory_public_task` | `read` | `false` |
