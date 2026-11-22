@@ -26,5 +26,5 @@ pub use usage_dto::{
     CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
     ModelPricingSyncResultDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
     UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageScanOptions, UsageSourceBreakdownDto, UsageSourceDiagnosticDto,
+    UsageScanOptions, UsageScanStatusDto, UsageSourceBreakdownDto, UsageSourceDiagnosticDto,
 };

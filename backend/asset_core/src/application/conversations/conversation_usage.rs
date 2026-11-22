@@ -1,9 +1,11 @@
-use super::usage_dto::{UsageDashboardDto, UsageDashboardFilter, UsageScanOptions};
+use super::usage_dto::{
+    UsageDashboardDto, UsageDashboardFilter, UsageScanOptions, UsageScanStatusDto,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::domain::conversations::pricing::is_dirty_model_name;
 use crate::backend::infrastructure::tasks::{
-    stages, InfraError, PipelineDescriptor, StageStatus, TaskCapabilities, TaskFailure, TaskHandle,
-    TaskKind, TaskOutcome, TaskOutput, TaskSkippedGroup, TaskSpec,
+    stages, InfraError, PipelineDescriptor, StageStatus, TaskCapabilities, TaskFailure, TaskFilter,
+    TaskHandle, TaskKind, TaskOutcome, TaskOutput, TaskSkippedGroup, TaskSpec,
 };
 use crate::backend::{
     domain::conversations::{ConversationAdapter, ConversationSource},
@@ -12,8 +14,9 @@ use crate::backend::{
     },
     store::conversations::{
         aggregate_usage_daily_rows, load_distinct_usage_provider_models_sqlx,
-        load_session_project_paths_sqlx, min_usage_date, query_usage_dashboard_sqlx,
-        replace_usage_daily_for_source_since_sqlx, set_pricing_metadata_sqlx,
+        load_session_project_paths_sqlx, load_usage_scan_status_sqlx, min_usage_date,
+        query_usage_dashboard_sqlx, replace_usage_daily_for_source_since_sqlx,
+        set_pricing_metadata_sqlx,
     },
 };
 use chrono::{Local, Utc};
@@ -100,6 +103,32 @@ impl AppService {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
         Ok(query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?)
+    }
+
+    /// 独立用量扫描的状态快照（T4 删除扫描链路时一并删除）。
+    pub async fn get_conversation_usage_scan_status(&self) -> AppResult<UsageScanStatusDto> {
+        let pool = self.db.pool();
+        let tenant_id = self.tenant_id();
+        let mut status = load_usage_scan_status_sqlx(pool, tenant_id).await?;
+        status.active_scan_task_id = self.active_usage_scan_task_id(tenant_id);
+        Ok(status)
+    }
+
+    /// 当前租户正在运行的用量扫描任务 id（供前端恢复运行态）。
+    fn active_usage_scan_task_id(&self, tenant_id: &str) -> Option<String> {
+        self.runtime
+            .task_runtime()
+            .list_for_tenant(
+                tenant_id,
+                TaskFilter {
+                    kind: Some(TaskKind::ConversationUsageScan),
+                    active_only: true,
+                    ..Default::default()
+                },
+            )
+            .into_iter()
+            .next()
+            .map(|snapshot| snapshot.task_id)
     }
 
     pub async fn scan_conversation_usage_with_control<F>(
