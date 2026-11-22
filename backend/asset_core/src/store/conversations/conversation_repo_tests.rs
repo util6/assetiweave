@@ -2392,19 +2392,22 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
     .await
     .expect("compare hydration identity");
 
-    // #204：综合内容 Hash 漂移必须整源重解析（脚本内容变化不伴随常量升级）；
-    // 卡片契约与投影版本漂移仍由会话级版本令牌自证，不清空差集。
-    assert!(
-        adapter_changed.is_empty(),
-        "adapter composite hash drift must invalidate the source watermark"
-    );
-    for versions in [&same, &card_changed, &projection_changed] {
+    // 语义版本闸门：纯脚本 Hash 变化不清空会话差集（避免非语义优化引发全量重解析）；
+    // card_contract_version / projection_version / payload_policy_version 任一升级才作废水位。
+    for versions in [&same, &adapter_changed] {
         assert_eq!(
             versions.get("session-1").map(String::as_str),
             Some("source-v1")
         );
     }
-    // 载荷策略升级同样整源重解析。
+    assert!(
+        card_changed.is_empty(),
+        "card contract version drift must invalidate the source watermark"
+    );
+    assert!(
+        projection_changed.is_empty(),
+        "projection version drift must invalidate the source watermark"
+    );
     assert!(payload_policy_changed.is_empty());
 
     let remaining: i64 = sqlx::query_scalar(

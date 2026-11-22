@@ -12,6 +12,28 @@ import { spawnSync } from "node:child_process";
 import shellProjector from "./shell-projector.cjs";
 const { projectCommandParts, SHELL_PROJECTOR_VERSION } = shellProjector;
 
+let DatabaseSync = null;
+try {
+  const sqliteModule = await import("node:sqlite");
+  DatabaseSync = sqliteModule.DatabaseSync ?? null;
+} catch {}
+
+const INTERNAL_EXECUTION_SEGMENTS = [
+  "agent-executions",
+  "agent-runs",
+  "agent-runtimes",
+  "smoke_workspace",
+  ".system_generated",
+  "test-scratch",
+];
+
+function isInternalExecutionPath(targetPath) {
+  if (!targetPath || typeof targetPath !== "string") return false;
+  const norm = targetPath.replace(/\\/g, "/").toLowerCase();
+  const padded = `${norm}/`;
+  return INTERNAL_EXECUTION_SEGMENTS.some((seg) => padded.includes(`/${seg}/`));
+}
+
 const SQLITE_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const CONTENT_CARD_SCHEMA_VERSION = "zcode-content-cards-v7";
 
@@ -101,8 +123,35 @@ function sleepSync(ms) {
 
 function sqliteJson(dbPath, sql, maxRetries = 3) {
   const resolved = path.resolve(expandPath(dbPath));
-  const uri = `file:${resolved}?mode=ro`;
   let lastError = null;
+
+  if (DatabaseSync) {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      let db = null;
+      try {
+        db = new DatabaseSync(resolved, { readOnly: true });
+        try {
+          db.exec("PRAGMA busy_timeout = 10000;");
+        } catch {}
+        return db.prepare(sql).all();
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        lastError = new Error(errMsg);
+        if (errMsg.includes("database is locked") || errMsg.includes("busy")) {
+          sleepSync(200 * (attempt + 1));
+          continue;
+        }
+        throw lastError;
+      } finally {
+        if (db) {
+          try { db.close(); } catch {}
+        }
+      }
+    }
+    throw lastError;
+  }
+
+  const uri = `file:${resolved}?mode=ro`;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     let result = spawnSync("sqlite3", ["-json", "-cmd", ".timeout 10000", uri, sql], {
@@ -186,9 +235,16 @@ function sourceDatabase(location) {
   return resolved;
 }
 
+const tableColumnsCache = new Map();
+
 function tableColumns(dbPath, table) {
+  const key = `${dbPath}\0${table}`;
+  const cached = tableColumnsCache.get(key);
+  if (cached) return cached;
   const rows = sqliteJson(dbPath, `PRAGMA table_info(${quoteIdent(table)})`);
-  return new Set(rows.map((row) => String(row.name)));
+  const cols = new Set(rows.map((row) => String(row.name)));
+  tableColumnsCache.set(key, cols);
+  return cols;
 }
 
 function validateSchema(dbPath) {
@@ -664,6 +720,17 @@ function sessionRows(dbPath, sessionId, maxSessions) {
       : columns.has("directory")
         ? "directory"
         : "NULL";
+  const filters = [];
+  if (sessionId) {
+    filters.push(`id = ${sqlString(sessionId)}`);
+  }
+  if (projectExpression !== "NULL") {
+    const normalizedExpr = `LOWER(REPLACE(COALESCE(${projectExpression}, ''), '\\', '/')) || '/'`;
+    const segmentClauses = INTERNAL_EXECUTION_SEGMENTS.map(
+      (seg) => `${normalizedExpr} LIKE '%/${seg}/%'`,
+    );
+    filters.push(`NOT (${segmentClauses.join(" OR ")})`);
+  }
   let query = `
     SELECT id, title, ${projectExpression} AS project_path, time_updated,
            COALESCE((SELECT MAX(CAST(time_created AS TEXT) || ':' || id)
@@ -672,11 +739,11 @@ function sessionRows(dbPath, sessionId, maxSessions) {
                      FROM part WHERE session_id = session.id), '') AS part_marker
     FROM session
   `;
-  if (sessionId) {
-    query += ` WHERE id = ${sqlString(sessionId)}`;
+  if (filters.length > 0) {
+    query += ` WHERE ${filters.join(" AND ")}`;
   }
   query += ` ORDER BY time_updated DESC, id DESC LIMIT ${maxSessions}`;
-  return sqliteJson(dbPath, query);
+  return sqliteJson(dbPath, query).filter((row) => !isInternalExecutionPath(row.project_path));
 }
 
 function configuredLimit(config) {

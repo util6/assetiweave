@@ -177,10 +177,10 @@ pub async fn promote_conversation_adapter_workspace_package_with_options(
     let source_version = semver::Version::parse(&version)
         .map_err(|error| format!("conversation adapter package version must be SemVer: {error}"))
         .map_err(AppError::external)?;
-    if let Some(active_package) = service
+    let active_package = service
         .load_conversation_adapter_package_by_adapter(adapter_id)
-        .await?
-    {
+        .await?;
+    if let Some(active_package) = active_package.as_ref() {
         if let Ok(active_version) = semver::Version::parse(active_package.version.trim()) {
             if active_version > source_version {
                 return Ok(json!({
@@ -292,6 +292,44 @@ pub async fn promote_conversation_adapter_workspace_package_with_options(
         let final_validation =
             crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&version_dir)
                 .map_err(AppError::external)?;
+        if !created_version_dir {
+            let active_adapter = service
+                .list_conversation_adapters()?
+                .into_iter()
+                .find(|ad| ad.id == adapter_id);
+            let package_matches = active_package.as_ref().is_some_and(|pkg| {
+                pkg.version == version
+                    && pkg.runtime_ready
+                    && pkg.runtime_gate_status == ConversationAdapterRuntimeGateStatus::Ready
+                    && pkg.trusted_package_hash.as_deref() == Some(effective_hash.as_str())
+                    && crate::backend::infrastructure::path_utils::expand_path(&pkg.install_dir)
+                        .ok()
+                        .and_then(|path| path.canonicalize().ok())
+                        == version_dir.canonicalize().ok()
+            });
+            let adapter_matches = active_adapter.as_ref().is_some_and(|ad| {
+                ad.enabled
+                    && ad.trusted_hash.as_deref()
+                        == Some(final_validation.adapter_validation.content_hash.as_str())
+                    && ad.content_hash.as_deref()
+                        == Some(final_validation.adapter_validation.content_hash.as_str())
+            });
+            if package_matches && adapter_matches {
+                return Ok(json!({
+                    "dry_run": false,
+                    "upgraded": false,
+                    "skipped": true,
+                    "reason": "unchanged",
+                    "source_dir": source_dir,
+                    "snapshot_path": version_dir,
+                    "activated_version": version,
+                    "activated_hash": effective_hash,
+                    "package": active_package,
+                    "adapter": active_adapter,
+                    "preflight": preflight,
+                }));
+            }
+        }
         // Registering is an explicit trust action: it probes the immutable
         // snapshot and only then signs its content hash.
         let preview = crate::backend::infrastructure::conversations::register_external_adapter_with_settings(

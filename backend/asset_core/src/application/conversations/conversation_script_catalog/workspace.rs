@@ -13,32 +13,13 @@ impl AppService {
         &self,
         params: ConversationAdapterWorkspaceUpgradeParams,
     ) -> AppResult<Value> {
-        if params.developer && params.package_dir.is_some() {
-            return Err(AppError::Validation(
-                "developer conversation adapter upgrade cannot be combined with package_dir"
-                    .to_string(),
-            ));
-        }
-
         let managed_root =
             crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
-        let (source_root, package_dirs) = if let Some(package_dir) = params.package_dir {
+        let (source_root, package_dirs) = if params.developer {
+            resolve_developer_workspace_dirs(params.package_dir.as_deref())?
+        } else if let Some(package_dir) = params.package_dir {
             let package_dir = resolve_workspace_target(&package_dir, &managed_root)?;
             (package_dir.clone(), vec![package_dir])
-        } else if params.developer {
-            let current_dir = env::current_dir().map_err(AppError::external)?;
-            let adapter_root = find_developer_conversation_adapter_root(&current_dir)?;
-            let package_dirs = current_dir
-                .ancestors()
-                .find(|candidate| {
-                    candidate
-                        .join("conversation-adapter-package.json")
-                        .is_file()
-                        && candidate.parent() == Some(adapter_root.as_path())
-                })
-                .map(|package_dir| vec![package_dir.to_path_buf()])
-                .unwrap_or(discover_conversation_adapter_workspace_dirs(&adapter_root)?);
-            (adapter_root, package_dirs)
         } else {
             let package_dirs = discover_conversation_adapter_workspace_dirs(&managed_root)?;
             (managed_root.clone(), package_dirs)
@@ -71,7 +52,10 @@ impl AppService {
                 .await?,
             );
         }
-        if !params.dry_run {
+        let any_upgraded = upgraded
+            .iter()
+            .any(|item| item.get("upgraded").and_then(Value::as_bool) == Some(true));
+        if !params.dry_run && any_upgraded {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(json!({
@@ -236,7 +220,7 @@ impl AppService {
             object.insert("origin".to_string(), json!(params.origin));
             object.insert("registered".to_string(), json!(!params.dry_run && !skipped));
         }
-        if !params.dry_run {
+        if !params.dry_run && promoted.get("upgraded").and_then(Value::as_bool) == Some(true) {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(promoted)
@@ -256,31 +240,13 @@ impl AppService {
         dry_run: bool,
         yes: bool,
     ) -> AppResult<Value> {
-        if developer && package_dir.is_some() {
-            return Err(AppError::Validation(
-                "developer conversation adapter registration cannot be combined with target path"
-                    .to_string(),
-            ));
-        }
         if !dry_run && !yes {
             return Err(AppError::Validation(
                 "conversation adapter local registration requires confirmation".to_string(),
             ));
         }
         let (source_root, package_dirs) = if developer {
-            let current_dir = env::current_dir().map_err(AppError::external)?;
-            let adapter_root = find_developer_conversation_adapter_root(&current_dir)?;
-            let dirs = current_dir
-                .ancestors()
-                .find(|candidate| {
-                    candidate
-                        .join("conversation-adapter-package.json")
-                        .is_file()
-                        && candidate.parent() == Some(adapter_root.as_path())
-                })
-                .map(|dir| vec![dir.to_path_buf()])
-                .unwrap_or(discover_conversation_adapter_workspace_dirs(&adapter_root)?);
-            (adapter_root, dirs)
+            resolve_developer_workspace_dirs(package_dir.as_deref())?
         } else {
             let raw = package_dir.ok_or_else(|| {
                 AppError::Validation(
@@ -336,7 +302,10 @@ impl AppService {
                 .await?,
             );
         }
-        if !dry_run {
+        let any_registered = registered
+            .iter()
+            .any(|item| item.get("upgraded").and_then(Value::as_bool) == Some(true));
+        if !dry_run && any_registered {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(json!({
@@ -501,6 +470,49 @@ impl AppService {
             confirmation_required: risk != ConversationAdapterPackageChangeRisk::ReadOnly,
         })
     }
+}
+
+/// Resolve developer adapter directories under `builtin-assets/adapters`.
+///
+/// When `target` is omitted, upgrades the package containing `current_dir` or
+/// falls back to all adapter workspaces under `adapter_root`. When `target` is
+/// supplied (an adapter id, directory, or manifest path), restricts synchronization
+/// and promotion to that single adapter inside `adapter_root`.
+fn resolve_developer_workspace_dirs(target: Option<&str>) -> AppResult<(PathBuf, Vec<PathBuf>)> {
+    let current_dir = env::current_dir().map_err(AppError::external)?;
+    let adapter_root = find_developer_conversation_adapter_root(&current_dir)?;
+    if let Some(raw) = target.map(str::trim).filter(|value| !value.is_empty()) {
+        let candidate = resolve_workspace_target(raw, &adapter_root)?;
+        let canonical_root = fs::canonicalize(&adapter_root).map_err(AppError::external)?;
+        let canonical_target = fs::canonicalize(&candidate).map_err(AppError::external)?;
+        if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+            return Err(AppError::Validation(format!(
+                "developer adapter target must be an adapter directory inside {}: {raw}",
+                adapter_root.display()
+            )));
+        }
+        if !canonical_target
+            .join("conversation-adapter-package.json")
+            .is_file()
+        {
+            return Err(AppError::Validation(format!(
+                "developer adapter target is missing conversation-adapter-package.json: {}",
+                canonical_target.display()
+            )));
+        }
+        return Ok((adapter_root, vec![canonical_target]));
+    }
+    let package_dirs = current_dir
+        .ancestors()
+        .find(|candidate| {
+            candidate
+                .join("conversation-adapter-package.json")
+                .is_file()
+                && candidate.parent() == Some(adapter_root.as_path())
+        })
+        .map(|package_dir| vec![package_dir.to_path_buf()])
+        .unwrap_or(discover_conversation_adapter_workspace_dirs(&adapter_root)?);
+    Ok((adapter_root, package_dirs))
 }
 
 /// Resolve a user-supplied upgrade target.

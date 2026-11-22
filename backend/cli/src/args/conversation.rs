@@ -313,7 +313,7 @@ pub struct ConversationAdapterRegisterArgs {
     #[arg(
         short = 'd',
         long,
-        help = "Sync this repository's builtin-assets/adapters packages and common scripts into the managed user directory, then validate and promote them"
+        help = "Sync repository builtin-assets/adapters packages (all or the specified target) and common scripts into the managed user directory, then validate and promote them"
     )]
     pub developer: bool,
 
@@ -350,7 +350,7 @@ pub struct ConversationAdapterUpgradeArgs {
     #[arg(
         short = 'd',
         long,
-        help = "Sync this repository's builtin-assets/adapters packages and common scripts into the managed user directory, then validate and promote them"
+        help = "Sync repository builtin-assets/adapters packages (all or the specified target) and common scripts into the managed user directory, then validate and promote them"
     )]
     pub developer: bool,
 

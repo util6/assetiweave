@@ -84,8 +84,14 @@ aiwc c ses g <session-id>
 # 从 ~/.assetiweave/conversation-adapters 提升可编辑适配器
 aiwc c ad upgrade
 
-# 从本仓库的 builtin-assets/adapters 提升适配器
+# 仅同步并提升本仓库中的单个适配器（推荐，不影响其余适配器）
+aiwc c ad upgrade -d codebuddy
+
+# 从本仓库的 builtin-assets/adapters 同步并提升全部适配器（含刷新指纹）
 aiwc c ad upgrade -d
+
+# 从本仓库显式注册开发适配器（需确认 --yes）
+aiwc c ad register -d --yes
 
 # 从任意目录提升适配器工作区
 aiwc c ad upgrade ./path/to/codex
@@ -108,7 +114,7 @@ aiwc m rec pv -q <question> -c
 | `tenant` | `t`, `tn` |
 | `version` | `v`, `ver` |
 
-常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 命令中，`-d` 专门表示 `--developer`；预览操作请使用 `--dry-run/-r`。
+常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 和 `conversation adapter register` 命令中，`-d` 专门表示 `--developer`；预览操作请直接使用 `--dry-run`（无短选项）。
 
 在开发期间，`assetiweave-cli` 按以下优先级顺序查找 Engine：
 

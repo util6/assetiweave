@@ -2713,8 +2713,8 @@ esac
         "incremental sync skips both sessions"
     );
 
-    // Round 3: 适配器内容哈希漂移（等价于桌面端更新了适配器包）。
-    // #204：综合内容 Hash 漂移必须整源重解析，让存量会话在下一轮同步按新契约重建。
+    // Round 3: 仅内容哈希变化（未升级语义版本）不触发存量重解析，但会回签新 Hash；
+    // 只有升级 projection_version / card_contract_version 才触发整源重解析。
     adapter.content_hash = Some("hash-v2".to_string());
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
@@ -2732,8 +2732,8 @@ esac
         .unwrap();
     assert_eq!(res3["results"][0]["status"], "completed");
     assert_eq!(
-        res3["results"][0]["active_session_count"], 1,
-        "composite hash drift must re-parse the stored session"
+        res3["results"][0]["active_session_count"], 0,
+        "byte hash change without semantic version bump must preserve session watermarks"
     );
 
     let updated_hash: Option<String> = sqlx::query_scalar(
@@ -2747,7 +2747,29 @@ esac
     let updated_hash = updated_hash.expect("source watermark re-stamped");
     assert_ne!(
         updated_hash, synced_hash,
-        "the watermark must advance to the new composite hash"
+        "the audit watermark must still advance to the new composite hash"
+    );
+
+    // Round 4: 升级 projection_version 才真正驱动存量会话重解析。
+    adapter.projection_version = Some(2);
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+
+    let res4 = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res4["results"][0]["status"], "completed");
+    assert_eq!(
+        res4["results"][0]["active_session_count"], 1,
+        "semantic projection_version bump must re-parse the stored session"
     );
 
     drop(service);

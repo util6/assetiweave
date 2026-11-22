@@ -1110,3 +1110,106 @@ test("CodeBuddy no longer dispatches the retired read_usage method", () => {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy filters internal agent-runs directories in list_sessions and handles string user content", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-filter-"));
+  try {
+    const projectsDir = path.join(fixtureRoot, "projects");
+    const internalDir = path.join(projectsDir, "Users-me-.assetiweave-agent-runs-memory-execution-1");
+    const libraryUserDir = path.join(projectsDir, "Users-me-.assetiweave-library");
+    const cwdInternalDir = path.join(projectsDir, "Users-me-custom");
+    mkdirSync(internalDir, { recursive: true });
+    mkdirSync(libraryUserDir, { recursive: true });
+    mkdirSync(cwdInternalDir, { recursive: true });
+
+    writeFileSync(
+      path.join(internalDir, "internal-run.jsonl"),
+      [
+        JSON.stringify({
+          id: "u1",
+          timestamp: 1791000000000,
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "内部记忆提炼任务" }],
+          cwd: "/Users/me/.assetiweave/agent-runs/memory-execution-1",
+        }),
+        JSON.stringify({
+          id: "a1",
+          timestamp: 1791000001000,
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "done" }],
+        }),
+      ].join("\n"),
+    );
+
+    writeFileSync(
+      path.join(cwdInternalDir, "cwd-internal.jsonl"),
+      [
+        JSON.stringify({
+          id: "u2",
+          timestamp: 1791000000000,
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "内部执行目录" }],
+          cwd: "/Users/me/.assetiweave/agent-executions/job-2",
+        }),
+        JSON.stringify({
+          id: "a2",
+          timestamp: 1791000001000,
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "done" }],
+        }),
+      ].join("\n"),
+    );
+
+    const userSessionFile = path.join(libraryUserDir, "user-string-content.jsonl");
+    writeFileSync(
+      userSessionFile,
+      [
+        JSON.stringify({
+          id: "u3",
+          timestamp: 1791000000000,
+          type: "message",
+          role: "user",
+          content: "整理知识库笔记",
+          cwd: "/Users/me/.assetiweave/library",
+        }),
+        JSON.stringify({
+          id: "a3",
+          timestamp: 1791000001000,
+          type: "message",
+          role: "assistant",
+          content: "已完成整理。",
+        }),
+      ].join("\n"),
+    );
+
+    const listResult = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "list_sessions", source: { location: fixtureRoot }, params: {} }),
+    });
+    assert.equal(listResult.status, 0, listResult.stderr);
+    const descriptors = listResult.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((msg) => msg.type === "item" && msg.item?.kind === "session_descriptor")
+      .map((msg) => msg.item);
+
+    assert.deepEqual(
+      descriptors.map((d) => d.external_id),
+      ["user-string-content"],
+      "只应保留非内部运行目录的真实用户会话",
+    );
+
+    const readSessionResult = readFixtureSession(userSessionFile);
+    assert.equal(readSessionResult.external_id, "user-string-content");
+    assert.equal(readSessionResult.source_fingerprint, descriptors[0].version_token);
+    assert.equal(readSessionResult.turns.length, 1);
+    assert.equal(readSessionResult.turns[0].user_text, "整理知识库笔记");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

@@ -257,3 +257,39 @@ test("ZCode adapter rejects the retired read_usage method", () => {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("ZCode adapter filters internal agent-runs sessions from list_sessions and read_session", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-internal-filter-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER, directory TEXT, path TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('z-internal', 'Internal', 1761800000000, '/Users/me/.assetiweave/agent-runs/run-1', NULL);",
+      "INSERT INTO session VALUES ('z-user-lib', 'Library', 1761805000000, '/Users/me/.assetiweave/library/notes', NULL);",
+      `INSERT INTO message VALUES ('m-int-1', 'z-internal', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO message VALUES ('m-int-2', 'z-internal', 1001, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('p-int-1', 'm-int-1', 'z-internal', 1000, '${sqlString(JSON.stringify({ type: "text", text: "internal" }))}');`,
+      `INSERT INTO part VALUES ('p-int-2', 'm-int-2', 'z-internal', 1001, '${sqlString(JSON.stringify({ type: "text", text: "done" }))}');`,
+      `INSERT INTO message VALUES ('m-usr-1', 'z-user-lib', 2000, '${sqlString(userMsg)}');`,
+      `INSERT INTO message VALUES ('m-usr-2', 'z-user-lib', 2001, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('p-usr-1', 'm-usr-1', 'z-user-lib', 2000, '${sqlString(JSON.stringify({ type: "text", text: "整理笔记" }))}');`,
+      `INSERT INTO part VALUES ('p-usr-2', 'm-usr-2', 'z-user-lib', 2001, '${sqlString(JSON.stringify({ type: "text", text: "已完成" }))}');`,
+    ].join("\n"));
+
+    const descriptors = runAdapter(dbPath, "list_sessions")
+      .filter((m) => m.type === "item" && m.item?.kind === "session_descriptor")
+      .map((m) => m.item);
+    assert.deepEqual(descriptors.map((d) => d.external_id), ["z-user-lib"]);
+
+    const sessions = runAdapter(dbPath, "read_session")
+      .filter((m) => m.type === "item" && m.item?.kind === "session")
+      .map((m) => m.item.session);
+    assert.deepEqual(sessions.map((s) => s.external_id), ["z-user-lib"]);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

@@ -66,7 +66,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     .await
     .map_err(StoreError::external)?;
     let (
-        stored_adapter_hash,
+        _stored_adapter_hash,
         stored_card_contract_version,
         stored_payload_policy_version,
         stored_projection_version,
@@ -84,11 +84,10 @@ pub async fn import_conversation_sessions_advanced_sqlx(
         None => (None, None, None, None),
     };
     let contract_drifted = stored_payload_policy_version != Some(i64::from(payload_policy_version))
-        || stored_adapter_hash.as_deref() != adapter_content_hash
         || stored_card_contract_version != card_contract_version.map(i64::from)
         || stored_projection_version != projection_version.map(i64::from);
-    // 全量同步永远强制重解析；契约漂移（含 #204 的综合内容 Hash 变化）时，
-    // 本轮读回来的会话也必须重解析，不再按会话指纹跳过。
+    // 全量同步或语义版本（payload_policy / card_contract / projection）变更时强制重解析；
+    // 纯脚本字节 Hash 变化不强制重解析未变动会话。
     let force_reparse = matches!(
         sync_mode,
         crate::backend::domain::ConversationSyncMode::Full

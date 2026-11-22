@@ -81,8 +81,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "6a10e2bac90612493ab5204e3ff67489c8a2fae53e0cf185a948d9cf42077b52",
-      "expected_content_hash": "d73b99d1b15d52d8be64ed382b838f9ac095c44fa8fa09b3dae1904957f52d80",
+      "expected_package_hash": "3f3da8ff0f30169b3a3cb4ae66f1224897c157c506990d58f2dd804e17f04cb5",
+      "expected_content_hash": "fcb640158454f7aff32521e87ba384dd25aabf33358c289c70544a95e47fab23",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "91b619df223656dae47394fa2f6913f83201d28d8ae48e350b786749a96532cf",
-      "expected_content_hash": "1327d6219a0746d4c440b43f2526bd38dc5ca2bcc95135f2c606143de0fda48e",
+      "expected_package_hash": "f2cac2046cad3788137ea5e2af42525a68eea688e3bf3540871ba4377fa08cc2",
+      "expected_content_hash": "365a1920eebce9354adc699df7ce1bf98db41be54ca38c1d30af827791ac00d2",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"

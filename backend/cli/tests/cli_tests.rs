@@ -2883,6 +2883,39 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .unwrap()
         .iter()
         .any(|adapter| adapter["id"] == "beta-dev"));
+
+    // 7. Targeted `upgrade -d <adapter>` only upgrades the requested adapter.
+    write_cli_repo_adapter(&repo, "acme-dev", "0.2.0", 2);
+    write_cli_repo_adapter(&repo, "beta-dev", "0.2.0", 2);
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "acme-dev",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let targeted: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let targeted_items = targeted["data"]["upgraded"].as_array().unwrap();
+    assert_eq!(targeted_items.len(), 1);
+    assert_eq!(targeted_items[0]["package"]["adapter_id"], "acme-dev");
+    assert_eq!(targeted_items[0]["activated_version"], "0.2.0");
+    let assert = isolated_aiwc(&home, &repo)
+        .args(["conversation", "adapter", "list", "--format", "json"])
+        .assert()
+        .success();
+    let listed_after: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let beta_after = listed_after["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|adapter| adapter["id"] == "beta-dev")
+        .expect("beta-dev still listed");
+    assert_eq!(beta_after["version"], "0.1.0");
 }
 
 #[test]

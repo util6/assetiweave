@@ -39,14 +39,14 @@ async fn load_source_sync_contract_sqlx(
 /// 装载某数据源已完成同步的会话版本指纹，供增量差集剔除未变更会话。
 ///
 /// 水位不再单独持有 per-session 行：每会话版本由会话记录自身的
-/// `source_fingerprint` 承载。源级契约里有两个必须整源重解析的闸门：
+/// `source_fingerprint` 承载。源级契约由「语义版本闸门」决定是否整源重解析：
 ///
 /// - `synced_payload_policy_version`：宿主侧载荷结构变更（编译期常量）。
-/// - `synced_adapter_hash`：适配器综合内容 Hash（#204），涵盖清单、主脚本与
-///   当时生效的公共策略脚本。脚本内容变化只改 Hash、不改常量，因此 Hash
-///   漂移必须与载荷策略升级同等处理——否则改了 JS 就得改 Rust 常量再重编。
-///
-/// 卡片契约与投影版本的漂移不再作废水位，交由每条会话的版本令牌自证。
+/// - `synced_card_contract_version` / `synced_projection_version`：适配器清单中
+///   声明的语义契约版本。只有实际改动了输出卡片或投影结构并提升语义版本时，
+///   才触发存量会话全量重解析；
+/// - `synced_adapter_hash`：仅作为观测/审计水线回签。性能优化、过滤调整等未伴随
+///   语义版本升级的脚本字节变动不再作废会话水位。
 ///
 /// 本函数不产生任何删除写入：契约失配只让本轮差集退化，绝不销毁既有证据。
 pub async fn load_conversation_session_versions_sqlx(
@@ -76,36 +76,28 @@ pub async fn load_conversation_session_versions_sqlx(
         return Ok(std::collections::BTreeMap::new());
     }
 
-    if contract.synced_adapter_hash.as_deref() != adapter_content_hash {
-        // #204：适配器综合内容 Hash 漂移（含公共策略脚本晋升）意味着解析契约
-        // 已改变，必须整源重解析；重复同步时 Hash 已回签，不会再触发。
-        if contract.synced_adapter_hash.is_none() {
-            tracing::debug!(
-                action = "conversation.sync.adapter_hash_baseline",
-                source_id = %source_id,
-                current = ?adapter_content_hash,
-                "Source has no adapter hash watermark yet; reading the whole source"
-            );
-        } else {
-            tracing::info!(
-                action = "conversation.sync.adapter_hash_changed",
-                source_id = %source_id,
-                stored = ?contract.synced_adapter_hash,
-                current = ?adapter_content_hash,
-                "Adapter composite content hash changed; reparsing the whole source"
-            );
-        }
-        return Ok(std::collections::BTreeMap::new());
-    }
-
     if contract.synced_card_contract_version != card_contract_version.map(i64::from)
         || contract.synced_projection_version != projection_version.map(i64::from)
     {
-        // 卡片契约与投影版本漂移仍由会话级版本令牌自证。
-        tracing::debug!(
-            action = "conversation.sync.adapter_contract_drift",
+        tracing::info!(
+            action = "conversation.sync.adapter_contract_changed",
             source_id = %source_id,
-            "Card/projection contract drifted; session fingerprints stay authoritative"
+            stored_card = ?contract.synced_card_contract_version,
+            current_card = ?card_contract_version,
+            stored_projection = ?contract.synced_projection_version,
+            current_projection = ?projection_version,
+            "Adapter semantic contract version changed; reparsing the whole source"
+        );
+        return Ok(std::collections::BTreeMap::new());
+    }
+
+    if contract.synced_adapter_hash.as_deref() != adapter_content_hash {
+        tracing::debug!(
+            action = "conversation.sync.adapter_hash_changed",
+            source_id = %source_id,
+            stored = ?contract.synced_adapter_hash,
+            current = ?adapter_content_hash,
+            "Adapter content hash changed without semantic version bump; preserving session watermarks"
         );
     }
 

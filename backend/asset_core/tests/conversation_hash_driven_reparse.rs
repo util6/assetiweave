@@ -121,6 +121,14 @@ esac
 "#;
 
 fn write_adapter_package(package_dir: &Path) {
+    write_adapter_package_version(package_dir, "1.0.0", 1);
+}
+
+fn write_adapter_package_version(
+    package_dir: &Path,
+    package_version: &str,
+    projection_version: u32,
+) {
     use std::os::unix::fs::PermissionsExt;
 
     fs::create_dir_all(package_dir).expect("create package dir");
@@ -131,7 +139,7 @@ fn write_adapter_package(package_dir: &Path) {
   "schema_version": 1,
   "package_id": "{PACKAGE_ID}",
   "name": "Hash Reparse Fixture",
-  "version": "1.0.0",
+  "version": "{package_version}",
   "min_core_version": "0.1.0",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -149,8 +157,9 @@ fn write_adapter_package(package_dir: &Path) {
   "schema_version": 1,
   "id": "{ADAPTER_ID}",
   "name": "Hash Reparse Fixture",
-  "version": "1.0.0",
+  "version": "{package_version}",
   "protocol_version": 1,
+  "projection_version": {projection_version},
   "command": ["adapter.sh"],
   "capabilities": ["probe", "list_sessions", "read_session"],
   "input_kinds": ["directory"]
@@ -373,7 +382,8 @@ async fn common_policy_hash_drift_reparses_incrementally_and_refreshes_watermark
         Some(first_hash.as_str())
     );
 
-    // 晋升改变公共策略脚本：综合 Hash 必须变化，下一轮同步自动重解析。
+    // 仅改变公共策略脚本但不升级语义版本：综合 Hash 更新且审计水位推进，
+    // 但不触发全量重解析未变动会话。
     write_policy(&temp.common_dir(), "v2");
     let drifted_hash = current_runtime_hash(&service).await;
     assert_ne!(
@@ -382,11 +392,28 @@ async fn common_policy_hash_drift_reparses_incrementally_and_refreshes_watermark
     );
 
     sync(&service, source_id, ConversationSyncMode::Incremental).await;
+    assert_eq!(
+        read_log(&read_log_path),
+        first_log,
+        "hash drift without semantic version bump must not re-read unchanged sessions"
+    );
+    assert_eq!(
+        synced_adapter_hash(&service, source_id).await.as_deref(),
+        Some(drifted_hash.as_str()),
+        "audit watermark must still advance to the new composite hash"
+    );
+
+    // 升级语义版本（projection_version: 1 -> 2）：下一轮增量同步自动重解析全部存量会话。
+    write_adapter_package_version(&package_dir, "1.0.1", 2);
+    register_fixture(&service, &package_dir).await;
+    let bumped_hash = current_runtime_hash(&service).await;
+
+    sync(&service, source_id, ConversationSyncMode::Incremental).await;
     let after_drift_log = read_log(&read_log_path);
     assert_eq!(
         after_drift_log.len(),
         first_log.len() + 1,
-        "hash drift must trigger a re-parse on the next incremental sync"
+        "semantic projection_version bump must trigger a re-parse on the next incremental sync"
     );
     assert!(
         after_drift_log
@@ -396,13 +423,13 @@ async fn common_policy_hash_drift_reparses_incrementally_and_refreshes_watermark
     );
     assert_eq!(
         synced_adapter_hash(&service, source_id).await.as_deref(),
-        Some(drifted_hash.as_str()),
-        "the adapter hash watermark must advance after the re-parse"
+        Some(bumped_hash.as_str()),
+        "the adapter hash watermark must advance after the semantic re-parse"
     );
     assert_eq!(
         session_turns(&service, source_id, "s-1").await,
         vec![("Q1".to_string(), "A1".to_string())],
-        "re-parsing under a new policy must keep the session content intact"
+        "re-parsing under a bumped projection_version must keep the session content intact"
     );
 
     // 水位已刷新：同一 Hash 重复同步不再重复解析。
@@ -467,8 +494,15 @@ async fn common_policy_edit_reparses_even_when_the_package_ships_its_own_copy() 
     let first_log = read_log(&read_log_path);
     assert_eq!(first_log.len(), 1, "first sync must read the session once");
 
-    // 只改 common/ 的实时策略；快照里的副本保持原样。
+    // 改 common/ 并升级语义版本；快照里的副本保持原样，重解析仍必须读取实时 common/。
     write_policy(&temp.common_dir(), "v2");
+    write_adapter_package_version(&package_dir, "1.0.1", 2);
+    fs::write(
+        package_dir.join("payload-policy.mjs"),
+        "// PACKAGE_FROZEN_COPY\n// HASH_REPARSE_MARKER=packaged\n",
+    )
+    .expect("write packaged payload policy copy");
+    register_fixture(&service, &package_dir).await;
     let drifted_hash = current_runtime_hash(&service).await;
     assert_ne!(
         drifted_hash, first_hash,
@@ -530,9 +564,11 @@ async fn missing_source_session_keeps_all_turns_and_qa_through_reparse_and_full_
     );
     assert_eq!(turn_count(&service, source_id, "s-2").await, 1);
 
-    // 源文件被删除：发现阶段不再返回 s-2；同时策略脚本晋升改变 Hash。
+    // 源文件被删除：发现阶段不再返回 s-2；同时策略脚本晋升并升级语义版本。
     write_state(&state, &[("s-1", "Q-one", "A-one")]);
     write_policy(&temp.common_dir(), "v2");
+    write_adapter_package_version(&package_dir, "1.0.1", 2);
+    register_fixture(&service, &package_dir).await;
     let log_before_drift = read_log(&read_log_path);
     sync(&service, source_id, ConversationSyncMode::Incremental).await;
     assert_eq!(
