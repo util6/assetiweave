@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { ComponentProps } from "react";
 import { fireEvent, render, screen, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UsageHeader } from "./UsageHeader";
@@ -12,13 +13,27 @@ import {
   formatInstanceDisplayName,
   findMatchedAppShortcut,
 } from "./UsageBreakdownTables";
-import {
-  UsageScanResultBanner,
-  buildUsageScanNotice,
-  buildUsageScanNoticeFromTask,
-} from "./UsageScanResultBanner";
-import { UsageSourceDiagnosticsBanner } from "./UsageSourceDiagnosticsBanner";
 import { formatChineseTokens } from "../../../types/usage";
+
+type ToolbarProps = ComponentProps<typeof UsageToolbar>;
+
+function buildToolbarProps(
+  overrides: Partial<ToolbarProps> = {},
+): ToolbarProps {
+  return {
+    timeRange: "last_30_days",
+    onTimeRangeChange: vi.fn(),
+    selectedInstance: "all",
+    onInstanceChange: vi.fn(),
+    sources: [],
+    onRefresh: vi.fn(),
+    refreshing: false,
+    totalRequests: 0,
+    modelCount: 0,
+    lastRefreshedAt: null,
+    ...overrides,
+  };
+}
 
 describe("Usage Components", () => {
   afterEach(() => {
@@ -96,214 +111,70 @@ describe("Usage Components", () => {
     expect(screen.getAllByText("52 次").length).toBeGreaterThan(0);
   });
 
-  it("renders UsageToolbar with dropdowns, status, and notice", () => {
-    const onTimeRangeChange = vi.fn();
-    const onInstanceChange = vi.fn();
-    const onScan = vi.fn();
+  it("renders UsageToolbar filters and DTO-derived meta line", () => {
+    const onRefresh = vi.fn();
 
     render(
       <UsageToolbar
-        timeRange="last_30_days"
-        onTimeRangeChange={onTimeRangeChange}
-        selectedInstance="all"
-        onInstanceChange={onInstanceChange}
-        sources={[
-          {
-            adapterId: "codex",
-            sourceId: "src-1",
-            sourceName: "默认实例",
-            appName: "Codex",
-            requestsCount: 100,
-            totalTokens: 1000,
-            inputTokens: 800,
-            outputTokens: 200,
-            cacheTokens: 500,
-            costsByCurrency: [],
-            status: "active",
-            diagnostics: [],
-          },
-        ]}
-        onScan={onScan}
-        scanning={false}
-        scanStatus={{
-          scannedSourcesCount: 464,
-          totalEventsCount: 22938,
-          lastScannedAt: null,
-          activeScanTaskId: null,
-          sourceDiagnostics: [],
-        }}
-        totalRequests={22938}
-        totalEventsCount={128}
+        {...buildToolbarProps({
+          onRefresh,
+          totalRequests: 22938,
+          modelCount: 3,
+          lastRefreshedAt: new Date("2026-01-02T03:04:05"),
+          sources: [
+            {
+              adapterId: "codex",
+              sourceId: "src-1",
+              sourceName: "默认实例",
+              appName: "Codex",
+              requestsCount: 100,
+              totalTokens: 1000,
+              inputTokens: 800,
+              outputTokens: 200,
+              cacheTokens: 500,
+              costsByCurrency: [],
+              status: "active",
+              diagnostics: [],
+            },
+          ],
+        })}
       />,
     );
 
     expect(screen.getByText("相对范围")).toBeDefined();
+    expect(screen.getByText("日期区间")).toBeDefined();
     expect(screen.getByText("实例")).toBeDefined();
-    expect(screen.getByText(/已扫描 464 个本地来源/)).toBeDefined();
-    // 两个口径必须分别带标签，避免把窗口内请求数误读成全库事件数。
-    expect(screen.getByText(/筛选区间/)).toBeDefined();
-    expect(screen.getByText("22,938")).toBeDefined();
-    expect(screen.getByText(/已入库/)).toBeDefined();
-    expect(screen.getByText("128")).toBeDefined();
-    expect(screen.getByText(/本地多源用量统计/)).toBeDefined();
+    expect(screen.getByText("项目")).toBeDefined();
 
-    // 单一刷新入口，不再有增量/全量模式切换。
+    // 元信息行只讲 DTO 口径：区间请求数 + 模型数 + 最近刷新时间。
+    const metaLine = screen.getByTestId("usage-meta-line");
+    expect(metaLine.textContent).toContain("区间");
+    expect(metaLine.textContent).toContain("22,938");
+    expect(metaLine.textContent).toContain("次请求");
+    expect(metaLine.textContent).toContain("3");
+    expect(metaLine.textContent).toContain("个模型");
+    expect(metaLine.textContent).toContain("最近刷新");
+
+    // 扫描口径与固定诊断横幅已移除。
+    expect(screen.queryByText(/已扫描/)).toBeNull();
+    expect(screen.queryByText(/已入库/)).toBeNull();
+    expect(screen.queryByText(/条事件/)).toBeNull();
+    expect(screen.queryByText(/本地多源用量统计/)).toBeNull();
     expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
 
-    const scanBtn = screen.getByRole("button", { name: "刷新用量" });
-    fireEvent.click(scanBtn);
-    expect(onScan).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it("renders source diagnostics banner with resolved source names and expands", () => {
-    const diagnostics = [
-      {
-        sourceId: "src-a",
-        adapterId: "codex",
-        level: "error",
-        message: "读取会话文件失败：权限不足",
-        timestamp: "2026-11-16T10:00:00Z",
-      },
-      {
-        sourceId: "src-b",
-        adapterId: "claude",
-        level: "error",
-        message: "适配器进程退出码 1",
-        timestamp: "2026-11-16T10:01:00Z",
-      },
-      {
-        sourceId: "src-c",
-        adapterId: "gemini",
-        level: "info",
-        message: "目录为空，跳过",
-        timestamp: "2026-11-16T10:02:00Z",
-      },
-    ];
-
-    render(
-      <UsageSourceDiagnosticsBanner
-        diagnostics={diagnostics}
-        sourceNames={{ "src-a": "默认实例", "src-b": "Claude 实例" }}
-      />,
-    );
-
-    expect(screen.getByText(/2 个来源读取失败/)).toBeDefined();
-    expect(screen.getByText("默认实例")).toBeDefined();
-    expect(screen.getByText(/权限不足/)).toBeDefined();
-    // 默认折叠到 2 条
-    expect(screen.queryByText(/目录为空/)).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /展开全部 1 条/ }));
-    expect(screen.getByText(/目录为空/)).toBeDefined();
-  });
-
-  it("renders nothing when there are no source diagnostics", () => {
-    const { container } = render(
-      <UsageSourceDiagnosticsBanner diagnostics={[]} />,
-    );
-    expect(container.firstChild).toBeNull();
-  });
-
-  it("disables the single refresh action while a scan is running", () => {
-    render(
-      <UsageToolbar
-        timeRange="last_30_days"
-        onTimeRangeChange={vi.fn()}
-        selectedInstance="all"
-        onInstanceChange={vi.fn()}
-        sources={[]}
-        onScan={vi.fn()}
-        scanning
-        scanStatus={{
-          scannedSourcesCount: 0,
-          totalEventsCount: 0,
-          lastScannedAt: null,
-          activeScanTaskId: "task-1",
-          sourceDiagnostics: [],
-        }}
-        totalRequests={0}
-        totalEventsCount={128}
-      />,
-    );
+  it("disables the single refresh action while loading", () => {
+    render(<UsageToolbar {...buildToolbarProps({ refreshing: true })} />);
 
     const refreshBtn = screen.getByRole("button", { name: "正在刷新..." });
     expect(refreshBtn).toBeDefined();
     expect(refreshBtn.hasAttribute("disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
-  });
-
-  it("renders concise refresh result copy for populated, empty and partial scans", () => {
-    const refreshed = buildUsageScanNotice({
-      totalSources: 3,
-      completedSources: 3,
-      successfulSources: 3,
-      failedSources: 0,
-      aggregatedRows: 128,
-      newlyPricedModelsCount: 2,
-    });
-    expect(refreshed.tone).toBe("success");
-    expect(refreshed.text).toContain("用量已刷新：读取 3 个来源");
-    expect(refreshed.text).toContain("更新 128 条日汇总");
-    expect(refreshed.text).toContain("补齐 2 款新模型定价");
-    expect(refreshed.text).not.toContain("增量");
-    expect(refreshed.text).not.toContain("全量");
-
-    const empty = buildUsageScanNotice({
-      totalSources: 2,
-      completedSources: 2,
-      successfulSources: 2,
-      failedSources: 0,
-      aggregatedRows: 0,
-      newlyPricedModelsCount: 0,
-    });
-    expect(empty.text).toContain("暂无新增数据");
-
-    const partial = buildUsageScanNotice({
-      totalSources: 3,
-      completedSources: 3,
-      successfulSources: 2,
-      failedSources: 1,
-      aggregatedRows: 10,
-      newlyPricedModelsCount: 0,
-    });
-    expect(partial.tone).toBe("info");
-    expect(partial.text).toContain("1 个来源读取失败");
-
-    const { rerender } = render(<UsageScanResultBanner notice={refreshed} />);
-    expect(screen.getByRole("status").textContent).toContain("用量已刷新");
-    rerender(<UsageScanResultBanner notice={null} />);
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("builds failed scan notice from task center error summary", () => {
-    const notice = buildUsageScanNoticeFromTask({
-      id: "task-failed",
-      kind: "conversationusagescan",
-      category: "conversation/usage_scan",
-      title: "用量统计扫描",
-      state: "failed",
-      outcome: "failure",
-      stages: [],
-      metrics: [],
-      failures: [
-        {
-          code: "usage_source_read_failed",
-          message: "数据源【实例 A】读取用量失败",
-          stage: "collect_usage",
-          retryable: true,
-          timestamp: "2026-01-01T00:00:00Z",
-        },
-      ],
-      errorSummary: null,
-      capabilities: { cancellable: false, retryable: false, clearable: true },
-      revision: 1,
-    });
-    expect(notice).toEqual({
-      tone: "error",
-      text: "数据源【实例 A】读取用量失败",
-    });
   });
 
   it("renders UsageBreakdownTables with side-by-side and full-width tables", () => {
@@ -460,25 +331,14 @@ describe("Usage Components", () => {
   });
 
   it("renders a single refresh control in the streamlined UsageToolbar", () => {
-    const onScan = vi.fn();
+    const onRefresh = vi.fn();
     render(
       <UsageToolbar
-        timeRange="last_30_days"
-        onTimeRangeChange={vi.fn()}
-        selectedInstance="all"
-        onInstanceChange={vi.fn()}
-        sources={[]}
-        onScan={onScan}
-        scanning={false}
-        scanStatus={{
-          scannedSourcesCount: 1,
-          totalEventsCount: 10,
-          lastScannedAt: null,
-          activeScanTaskId: null,
-          sourceDiagnostics: [],
-        }}
-        totalRequests={10}
-        totalEventsCount={128}
+        {...buildToolbarProps({
+          onRefresh,
+          totalRequests: 10,
+          modelCount: 1,
+        })}
       />,
     );
 
@@ -487,9 +347,9 @@ describe("Usage Components", () => {
     expect(screen.queryByRole("button", { name: "增量扫描" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全量重扫" })).toBeNull();
 
-    const refreshBtn = screen.getByRole("button", { name: "刷新用量" });
+    const refreshBtn = screen.getByRole("button", { name: "刷新数据" });
     fireEvent.click(refreshBtn);
-    expect(onScan).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("renders DateRangePicker, handles open, preset click, and clear", () => {
@@ -539,25 +399,12 @@ describe("Usage Components", () => {
 
     render(
       <UsageToolbar
-        timeRange="last_30_days"
-        onTimeRangeChange={onTimeRangeChange}
-        startDate={null}
-        endDate={null}
-        onDateRangeChange={onDateRangeChange}
-        selectedInstance="all"
-        onInstanceChange={vi.fn()}
-        sources={[]}
-        onScan={vi.fn()}
-        scanning={false}
-        scanStatus={{
-          scannedSourcesCount: 0,
-          totalEventsCount: 0,
-          lastScannedAt: null,
-          activeScanTaskId: null,
-          sourceDiagnostics: [],
-        }}
-        totalRequests={0}
-        totalEventsCount={128}
+        {...buildToolbarProps({
+          onTimeRangeChange,
+          startDate: null,
+          endDate: null,
+          onDateRangeChange,
+        })}
       />,
     );
 
@@ -647,37 +494,25 @@ describe("Usage Components", () => {
     const onProjectChange = vi.fn();
     render(
       <UsageToolbar
-        timeRange="last_30_days"
-        onTimeRangeChange={vi.fn()}
-        selectedInstance="all"
-        onInstanceChange={vi.fn()}
-        selectedProject="all"
-        onProjectChange={onProjectChange}
-        projects={[
-          {
-            projectPath: "~/code-space/assetiweave",
-            displayName: "assetiweave",
-            isUnassigned: false,
-            requestsCount: 150,
-            totalTokens: 2500000,
-            inputTokens: 2000000,
-            outputTokens: 500000,
-            cacheTokens: 1000000,
-            costsByCurrency: [{ currency: "CNY", amount: 12.34 }],
-          },
-        ]}
-        sources={[]}
-        onScan={vi.fn()}
-        scanning={false}
-        scanStatus={{
-          scannedSourcesCount: 1,
-          totalEventsCount: 10,
-          lastScannedAt: null,
-          activeScanTaskId: null,
-          sourceDiagnostics: [],
-        }}
-        totalRequests={10}
-        totalEventsCount={128}
+        {...buildToolbarProps({
+          selectedProject: "all",
+          onProjectChange,
+          totalRequests: 10,
+          modelCount: 1,
+          projects: [
+            {
+              projectPath: "~/code-space/assetiweave",
+              displayName: "assetiweave",
+              isUnassigned: false,
+              requestsCount: 150,
+              totalTokens: 2500000,
+              inputTokens: 2000000,
+              outputTokens: 500000,
+              cacheTokens: 1000000,
+              costsByCurrency: [{ currency: "CNY", amount: 12.34 }],
+            },
+          ],
+        })}
       />,
     );
 

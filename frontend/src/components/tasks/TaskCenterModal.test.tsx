@@ -704,8 +704,8 @@ describe("TaskCenterModal", () => {
     mockTasks = [
       {
         id: "task-usage-lowercase",
-        kind: "conversationusagescan",
-        title: "扫描会话用量",
+        kind: "conversationdatamaintenance",
+        title: "会话数据维护任务",
         state: "succeeded",
         outcome: "success",
         stages: [
@@ -739,7 +739,7 @@ describe("TaskCenterModal", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText("用量统计扫描").length).toBeGreaterThanOrEqual(
+      expect(screen.getAllByText("会话数据维护").length).toBeGreaterThanOrEqual(
         1,
       );
       expect(screen.getByText(/unchanged_hash/)).toBeTruthy();

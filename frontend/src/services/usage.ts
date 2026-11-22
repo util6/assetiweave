@@ -6,9 +6,6 @@ import type {
   ModelPricingStatus,
   UsageDashboardDto,
   UsageDashboardFilter,
-  UsageScanOptions,
-  UsageScanResultSummary,
-  UsageScanStatus,
 } from "../types/usage";
 
 export function isTauriRuntime(): boolean {
@@ -306,13 +303,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       costsByCurrency: [{ currency: "USD", amount: 25.19 }],
     },
   ],
-  scanStatus: {
-    scannedSourcesCount: 464,
-    totalEventsCount: 22938,
-    lastScannedAt: new Date().toISOString(),
-    activeScanTaskId: null,
-    sourceDiagnostics: [],
-  },
 };
 
 export async function getConversationUsageDashboard(
@@ -352,56 +342,6 @@ export async function getConversationUsageDashboard(
   return invoke<UsageDashboardDto>("get_conversation_usage_dashboard", {
     filter: filter ?? {},
   });
-}
-
-export async function getConversationUsageScanStatus(): Promise<UsageScanStatus> {
-  if (!isTauriRuntime()) {
-    return DEFAULT_MOCK_DASHBOARD.scanStatus;
-  }
-  return invoke<UsageScanStatus>("get_conversation_usage_scan_status");
-}
-
-export interface UsageScanTaskHandle {
-  id: string;
-}
-
-/**
- * 触发用量扫描任务。
- *
- * 任务由任务中心托管（`conversation/usage_scan`），运行/终态统一走
- * `TaskCenterProvider` 的 `task-updated` 与任务列表，服务层只返回启动态句柄。
- */
-export async function scanConversationUsage(
-  options: UsageScanOptions = {},
-): Promise<UsageScanTaskHandle> {
-  if (!isTauriRuntime()) {
-    return { id: "mock-task-usage-scan" };
-  }
-  const task = await invoke<{ id: string }>("scan_conversation_usage", {
-    options,
-  });
-  return { id: task?.id ?? "" };
-}
-
-/** 解析任务终态投影中的扫描统计；缺少来源统计时返回 null。 */
-export function normalizeUsageScanResult(
-  raw: unknown,
-): UsageScanResultSummary | null {
-  if (!raw || typeof raw !== "object") return null;
-  const data = raw as Record<string, unknown>;
-  if (!("total_sources" in data)) return null;
-
-  const count = (value: unknown): number =>
-    typeof value === "number" && Number.isFinite(value) ? value : 0;
-
-  return {
-    totalSources: count(data.total_sources),
-    completedSources: count(data.completed_sources),
-    successfulSources: count(data.successful_sources),
-    failedSources: count(data.failed_sources),
-    aggregatedRows: count(data.aggregated_rows),
-    newlyPricedModelsCount: count(data.newly_priced_models_count),
-  };
 }
 
 const MOCK_REFERENCE_MODELS: ModelPriceEntry[] = [
@@ -770,7 +710,6 @@ export async function getModelPricingCatalog(): Promise<ModelPricingCatalog> {
   }
   return invoke<ModelPricingCatalog>("get_model_pricing_catalog");
 }
-
 
 export async function setModelPricingExchangeRate(
   rate: number,

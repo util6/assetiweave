@@ -71,7 +71,6 @@ function normalizeTaskKindKey(kind?: string): string {
 const TASK_KIND_LABELS: Record<string, string> = {
   conversationsync: "全量会话同步",
   conversationcontentsearch: "搜索对话内容",
-  conversationusagescan: "用量统计扫描",
   conversationdatamaintenance: "会话数据维护",
   searchindexrebuild: "搜索索引重建",
   scriptinstall: "脚本安装",
@@ -99,7 +98,6 @@ function formatTaskCategoryLabel(
   if (cat === "conversation/sync") return "全量会话同步";
   if (cat === "conversation/search") return "搜索对话内容";
   if (cat === "conversation/pricing_sync") return "模型价格同步与重算";
-  if (cat === "conversation/usage_scan") return "用量统计扫描";
   if (category) return category;
   const normalizedKind = normalizeTaskKindKey(kind);
   if (normalizedKind && TASK_KIND_LABELS[normalizedKind]) {
@@ -1651,7 +1649,6 @@ function TaskKindIcon({
     case "backup":
       return <Archive className={className} />;
     case "scan":
-    case "conversationusagescan":
     case "searchindexrebuild":
     case "gitsourcepull":
     case "modelpricingsync":
