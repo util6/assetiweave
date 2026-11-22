@@ -9,12 +9,13 @@ use crate::backend::domain::{
     derive_conversation_turn_id, ConversationAdapter, ConversationAdapterKind,
     ConversationAdapterTrustState, ConversationContentCardDescriptor, ConversationPartKind,
     ConversationPartRole, ConversationSource, ConversationSourceKind, NormalizedConversationPart,
-    NormalizedConversationSession, NormalizedConversationTurn,
+    NormalizedConversationSession, NormalizedConversationTurn, TurnUsage,
 };
 use crate::backend::store::conversations::{
-    import_conversation_sessions_sqlx, import_web_record_sessions_sqlx,
-    load_conversation_session_detail_sqlx, update_conversation_part_translation_sqlx,
-    upsert_conversation_adapter_sqlx, upsert_conversation_source_sqlx,
+    import_conversation_sessions_advanced_sqlx, import_conversation_sessions_sqlx,
+    import_web_record_sessions_sqlx, load_conversation_session_detail_sqlx,
+    update_conversation_part_translation_sqlx, upsert_conversation_adapter_sqlx,
+    upsert_conversation_source_sqlx,
 };
 use crate::backend::store::Database;
 
@@ -103,6 +104,59 @@ fn cleanup(db_path: &std::path::Path) {
     let _ = std::fs::remove_file(db_path);
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
+}
+
+fn usage(input: i64, output: i64) -> TurnUsage {
+    TurnUsage {
+        input_tokens: input,
+        output_tokens: output,
+        ..Default::default()
+    }
+}
+
+fn usage_session(
+    external_id: &str,
+    fingerprint: &str,
+    turns: Vec<NormalizedConversationTurn>,
+) -> NormalizedConversationSession {
+    NormalizedConversationSession {
+        external_id: external_id.to_string(),
+        title: Some("Usage".to_string()),
+        project_path: Some("/tmp/usage".to_string()),
+        started_at: Some("2026-11-06T00:00:00Z".to_string()),
+        updated_at: Some("2026-11-06T01:00:00Z".to_string()),
+        source_locator: Some("fixture://usage".to_string()),
+        source_fingerprint: Some(fingerprint.to_string()),
+        turns,
+        ..Default::default()
+    }
+}
+
+async fn usage_rows(pool: &sqlx::SqlitePool, session_id: &str) -> Vec<(i64, Option<TurnUsage>)> {
+    let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT turn_index, usage_json FROM conversation_turns \
+         WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index",
+    )
+    .bind(TENANT)
+    .bind(session_id)
+    .fetch_all(pool)
+    .await
+    .expect("load turn usage rows");
+    rows.into_iter()
+        .map(|(index, raw)| (index, raw.as_deref().and_then(TurnUsage::decode_json)))
+        .collect()
+}
+
+async fn prepare_usage_source(pool: &sqlx::SqlitePool, label: &str) -> ConversationSource {
+    let adapter = adapter(label);
+    let source = source(&adapter.id);
+    upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_source_sqlx(pool, TENANT, &source)
+        .await
+        .unwrap();
+    source
 }
 
 #[tokio::test]
@@ -405,6 +459,267 @@ async fn web_snapshot_import_matches_session_family_contract() {
         crate::backend::domain::derive_web_record_turn_id(&session_id, 1)
     );
     assert_eq!(rows[0].2, "2026-11-06T01:00:00Z");
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn usage_json_persists_only_for_turns_that_carry_tokens() {
+    let (database, db_path) = open_pool("usage-persist").await;
+    let pool = database.pool();
+    let source = prepare_usage_source(pool, "usage-persist").await;
+
+    let mut with_usage = turn(0, "Q1", "A1");
+    with_usage.model = Some("claude-sonnet-4".to_string());
+    with_usage.usage = Some(TurnUsage {
+        input_tokens: 1200,
+        cache_read_tokens: 8000,
+        cache_write_tokens: 500,
+        reasoning_tokens: 300,
+        output_tokens: 400,
+        provider: Some("anthropic".to_string()),
+        host_reported_cost: Some(1.23),
+        host_reported_currency: Some("USD".to_string()),
+    });
+    let without_usage = turn(1, "Q2", "A2");
+    let zero_usage = {
+        let mut t = turn(2, "Q3", "A3");
+        // 全 0 用量等价于「没有用量」，落库必须是 NULL 而不是全 0 JSON。
+        t.usage = Some(TurnUsage::default());
+        t
+    };
+
+    let session = usage_session(
+        "usage-session",
+        "usage-v1",
+        vec![with_usage, without_usage, zero_usage],
+    );
+    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+        .await
+        .expect("import usage snapshot");
+
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[&source.id, "usage-session"]);
+    let rows = usage_rows(pool, &session_id).await;
+    assert_eq!(rows.len(), 3);
+
+    let first = rows[0].1.as_ref().expect("first turn usage persisted");
+    assert_eq!(first.input_tokens, 1200);
+    assert_eq!(first.cache_read_tokens, 8000);
+    assert_eq!(first.cache_write_tokens, 500);
+    assert_eq!(first.reasoning_tokens, 300);
+    assert_eq!(first.output_tokens, 400);
+    assert_eq!(first.provider.as_deref(), Some("anthropic"));
+    assert_eq!(first.host_reported_cost, Some(1.23));
+    assert_eq!(rows[1].1, None, "没有 usage 的轮次必须写 NULL");
+    assert_eq!(rows[2].1, None, "全 0 usage 必须整列写 NULL");
+
+    // 落库形态必须是短键紧凑 JSON，而不是长名对象。
+    let raw: Option<String> = sqlx::query_scalar(
+        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 AND turn_index = 0",
+    )
+    .bind(TENANT)
+    .bind(&session_id)
+    .fetch_one(pool)
+    .await
+    .expect("read raw usage json");
+    let raw = raw.expect("raw usage json present");
+    assert!(
+        raw.contains("\"in\":1200"),
+        "short key `in` expected: {raw}"
+    );
+    assert!(raw.contains("\"hcur\":\"USD\""), "currency expected: {raw}");
+    assert!(
+        !raw.contains("input_tokens"),
+        "long keys must not persist: {raw}"
+    );
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn empty_turn_usage_merges_into_previous_valid_turn() {
+    let (database, db_path) = open_pool("usage-merge-prev").await;
+    let pool = database.pool();
+    let source = prepare_usage_source(pool, "usage-merge-prev").await;
+
+    let mut host = turn(0, "Q1", "A1");
+    host.usage = Some(usage(100, 10));
+    let mut orphan = turn(1, "   ", "");
+    orphan.usage = Some(usage(5, 1));
+    let trailing = turn(2, "Q2", "A2");
+
+    let session = usage_session("merge-prev", "merge-prev-v1", vec![host, orphan, trailing]);
+    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+        .await
+        .expect("import merged snapshot");
+
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[&source.id, "merge-prev"]);
+    let rows = usage_rows(pool, &session_id).await;
+    assert_eq!(rows.len(), 2, "空白轮次仍然不落库");
+    let merged = rows[0].1.as_ref().expect("merged usage on first turn");
+    assert_eq!(merged.input_tokens, 105, "空轮次用量并入前一个有效轮");
+    assert_eq!(merged.output_tokens, 11);
+    assert_eq!(rows[1].1, None, "后一轮不得被误加");
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn leading_empty_turn_usage_merges_into_next_valid_turn() {
+    let (database, db_path) = open_pool("usage-merge-next").await;
+    let pool = database.pool();
+    let source = prepare_usage_source(pool, "usage-merge-next").await;
+
+    let mut orphan = turn(0, "", "");
+    orphan.usage = Some(usage(7, 3));
+    let mut first_valid = turn(1, "Q1", "A1");
+    first_valid.usage = Some(usage(70, 30));
+
+    let session = usage_session("merge-next", "merge-next-v1", vec![orphan, first_valid]);
+    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+        .await
+        .expect("import leading orphan snapshot");
+
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[&source.id, "merge-next"]);
+    let rows = usage_rows(pool, &session_id).await;
+    assert_eq!(rows.len(), 1);
+    let merged = rows[0].1.as_ref().expect("usage absorbed forward");
+    assert_eq!(merged.input_tokens, 77, "没有前一轮时并入后一个有效轮");
+    assert_eq!(merged.output_tokens, 33);
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn empty_turn_currency_conflict_drops_cost_but_keeps_tokens() {
+    let (database, db_path) = open_pool("usage-currency").await;
+    let pool = database.pool();
+    let source = prepare_usage_source(pool, "usage-currency").await;
+
+    let mut host = turn(0, "Q1", "A1");
+    host.usage = Some(TurnUsage {
+        input_tokens: 10,
+        host_reported_cost: Some(1.0),
+        host_reported_currency: Some("USD".to_string()),
+        ..Default::default()
+    });
+    let mut orphan = turn(1, " ", "");
+    orphan.usage = Some(TurnUsage {
+        input_tokens: 90,
+        host_reported_cost: Some(2.0),
+        host_reported_currency: Some("CNY".to_string()),
+        ..Default::default()
+    });
+
+    let session = usage_session("currency", "currency-v1", vec![host, orphan]);
+    import_conversation_sessions_sqlx(pool, TENANT, &source, &[session], false)
+        .await
+        .expect("import currency conflict snapshot");
+
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[&source.id, "currency"]);
+    let rows = usage_rows(pool, &session_id).await;
+    assert_eq!(rows.len(), 1);
+    let merged = rows[0].1.as_ref().expect("usage persisted");
+    assert_eq!(merged.input_tokens, 100, "币种冲突不得丢 Token");
+    assert_eq!(merged.host_reported_cost, None, "币种冲突必须丢弃 hc");
+    assert_eq!(merged.host_reported_currency, None);
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
+    let (database, db_path) = open_pool("usage-resync").await;
+    let pool = database.pool();
+    let source = prepare_usage_source(pool, "usage-resync").await;
+    let discovered = std::collections::BTreeSet::from(["resync".to_string()]);
+    let policy_version =
+        crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION;
+
+    let mut first = turn(0, "Q1", "A1");
+    first.usage = Some(usage(11, 22));
+    let session = usage_session("resync", "resync-v1", vec![first]);
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        TENANT,
+        &source,
+        &[session],
+        Some(&discovered),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::backend::domain::ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("initial import");
+
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[&source.id, "resync"]);
+
+    // 旧适配器重同步：同一 prompt、不再输出 usage——已入库的用量必须继承。
+    let session = usage_session("resync", "resync-v2", vec![turn(0, "Q1", "A1")]);
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        TENANT,
+        &source,
+        &[session],
+        Some(&discovered),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::backend::domain::ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("re-sync without usage");
+    let rows = usage_rows(pool, &session_id).await;
+    let inherited = rows[0].1.as_ref().expect("usage inherited on re-sync");
+    assert_eq!(inherited.input_tokens, 11);
+    assert_eq!(inherited.output_tokens, 22);
+
+    // prompt 变了说明是另一轮内容：不得继承旧用量。
+    let session = usage_session("resync", "resync-v3", vec![turn(0, "Q1 edited", "A1")]);
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        TENANT,
+        &source,
+        &[session],
+        Some(&discovered),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::backend::domain::ConversationSyncMode::Incremental,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("re-sync with changed prompt");
+    let rows = usage_rows(pool, &session_id).await;
+    assert_eq!(rows[0].1, None, "prompt 改变后不得把旧用量挂到新内容上");
 
     drop(database);
     cleanup(&db_path);

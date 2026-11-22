@@ -60,7 +60,9 @@ impl TurnUsage {
         self.reasoning_tokens = self
             .reasoning_tokens
             .saturating_add(other.reasoning_tokens.max(0));
-        self.output_tokens = self.output_tokens.saturating_add(other.output_tokens.max(0));
+        self.output_tokens = self
+            .output_tokens
+            .saturating_add(other.output_tokens.max(0));
 
         let Some(other_cost) = other.host_reported_cost.filter(|cost| *cost > 0.0) else {
             return;
@@ -97,7 +99,10 @@ impl TurnUsage {
             return None;
         }
         let mut value = serde_json::Map::new();
-        value.insert("in".to_string(), serde_json::json!(self.input_tokens.max(0)));
+        value.insert(
+            "in".to_string(),
+            serde_json::json!(self.input_tokens.max(0)),
+        );
         value.insert(
             "cr".to_string(),
             serde_json::json!(self.cache_read_tokens.max(0)),

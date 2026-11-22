@@ -83,8 +83,8 @@ fn encode_round_trips_through_decode() {
 
 #[test]
 fn decode_tolerates_unknown_and_missing_keys() {
-    let usage = TurnUsage::decode_json(r#"{"in":5,"out":6,"future_key":"ignored"}"#)
-        .expect("decodable");
+    let usage =
+        TurnUsage::decode_json(r#"{"in":5,"out":6,"future_key":"ignored"}"#).expect("decodable");
     assert_eq!(usage.input_tokens, 5);
     assert_eq!(usage.output_tokens, 6);
     assert_eq!(usage.cache_read_tokens, 0);

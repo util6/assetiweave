@@ -4,7 +4,7 @@
 //! `PreparedTurn` 序列；IO、事务与一次性标记由 `super` 负责。
 
 use crate::backend::domain::conversations::triad::{TriadPart, TurnProcess, TurnProcessItem};
-use crate::backend::domain::{derive_turn_id, ConversationSession, ConversationTurn};
+use crate::backend::domain::{derive_turn_id, ConversationSession, ConversationTurn, TurnUsage};
 use crate::backend::store::conversations::snapshot::PreparedTurn;
 use crate::backend::store::conversations::subagent::{
     derive_child_session_id, SUBAGENT_ANCHOR_KIND, SUBAGENT_EXECUTION_ORIGIN,
@@ -55,10 +55,13 @@ struct Accumulator {
     process: TurnProcess,
     entries: Vec<Entry>,
     response: ResponsePayload,
+    /// 宿主轮的 Token 用量：人类轮自带，续接伪轮次逐项累加进来。
+    usage: Option<TurnUsage>,
 }
 
 impl Accumulator {
     fn from_turn(turn: LoadedTurn, index: i64) -> Self {
+        let usage = turn.row.usage();
         let mut entries = Vec::new();
         collect_entries(&turn.process, &turn.parts, &mut entries);
         let response = ResponsePayload::from_turn(&turn);
@@ -73,10 +76,14 @@ impl Accumulator {
             process,
             entries,
             response,
+            usage,
         }
     }
 
     /// 伪轮次出现在首轮时构造的宿主轮次：保留时间线，Prompt 留空。
+    ///
+    /// 用量刻意不带：子代理伪轮次的用量属于子会话，「续接」伪轮次的用量由
+    /// `append_continuation` 累加，避免同一条记录被算两次。
     fn orphan_host(turn: &LoadedTurn, index: i64) -> Self {
         Self {
             index,
@@ -88,6 +95,7 @@ impl Accumulator {
             process: TurnProcess::default(),
             entries: Vec::new(),
             response: ResponsePayload::default(),
+            usage: None,
         }
     }
 
@@ -120,6 +128,13 @@ impl Accumulator {
         if next.text.is_some() {
             self.demote_response(adapter_id);
             self.response = next;
+        }
+        // 续接伪轮次与宿主轮属于同一次人类提问：用量逐项累加，provider 保留宿主值。
+        if let Some(usage) = turn.row.usage().filter(TurnUsage::has_tokens) {
+            match self.usage.as_mut() {
+                Some(host) => host.merge_from(&usage),
+                None => self.usage = Some(usage),
+            }
         }
     }
 
@@ -203,6 +218,7 @@ impl Accumulator {
                 turn_kind: None,
                 agent_role: None,
                 parent_turn_id: None,
+                usage: self.usage,
             },
             parts,
         }
@@ -370,6 +386,8 @@ impl FoldContext<'_> {
                     turn_kind: None,
                     agent_role,
                     parent_turn_id: None,
+                    // 子代理伪轮次的用量归子会话这一轮，父轮锚点不得重复计。
+                    usage: turn.row.usage(),
                 },
                 parts: turn.parts.clone(),
             },

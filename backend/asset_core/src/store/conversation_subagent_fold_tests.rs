@@ -853,3 +853,138 @@ async fn startup_hook_folds_legacy_rows_once() {
 
     cleanup_database(&db_path);
 }
+
+async fn set_turn_usage(
+    pool: &sqlx::SqlitePool,
+    turn_id: &str,
+    usage: &crate::backend::domain::TurnUsage,
+) {
+    let raw = usage.encode_json().expect("usage must carry tokens");
+    sqlx::query("UPDATE conversation_turns SET usage_json = ?3 WHERE tenant_id = ?1 AND id = ?2")
+        .bind(TENANT)
+        .bind(turn_id)
+        .bind(raw)
+        .execute(pool)
+        .await
+        .expect("stamp turn usage");
+}
+
+async fn session_turn_usages(
+    pool: &sqlx::SqlitePool,
+    session_id: &str,
+) -> Vec<Option<crate::backend::domain::TurnUsage>> {
+    let rows: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 \
+         ORDER BY turn_index",
+    )
+    .bind(TENANT)
+    .bind(session_id)
+    .fetch_all(pool)
+    .await
+    .expect("load session turn usages");
+    rows.into_iter()
+        .map(|raw| {
+            raw.as_deref()
+                .and_then(crate::backend::domain::TurnUsage::decode_json)
+        })
+        .collect()
+}
+
+/// 折算只搬运用量归属：子代理用量进子会话，续接用量并回宿主轮，父子绝不双计。
+#[tokio::test]
+async fn fold_keeps_usage_without_double_counting_parent_and_child() {
+    let db_path = temp_db_path("usage-attribution");
+    let database = Database::open_async(&db_path).await.expect("open database");
+    let pool = database.pool();
+
+    let turns = vec![
+        LegacyTurnFixture {
+            suffix: "human",
+            prompt: "帮我看下折叠逻辑",
+            process: serde_json::json!({}),
+            response: None,
+        },
+        LegacyTurnFixture {
+            suffix: "subagent",
+            prompt: "You are teamwork_explorer. 调查折叠。",
+            process: subagent_process("Investigation", "teamwork_explorer", &[]),
+            response: Some("调查报告。"),
+        },
+        LegacyTurnFixture {
+            suffix: "continuation",
+            prompt: CONTINUATION_PROMPT,
+            process: continuation_process(),
+            response: Some("最终回答。"),
+        },
+    ];
+    let turn_ids = seed_legacy_parent(pool, &turns).await;
+
+    use crate::backend::domain::TurnUsage;
+    set_turn_usage(
+        pool,
+        &turn_ids[0],
+        &TurnUsage {
+            input_tokens: 10,
+            output_tokens: 1,
+            ..Default::default()
+        },
+    )
+    .await;
+    set_turn_usage(
+        pool,
+        &turn_ids[1],
+        &TurnUsage {
+            input_tokens: 100,
+            output_tokens: 50,
+            provider: Some("openai".to_string()),
+            ..Default::default()
+        },
+    )
+    .await;
+    set_turn_usage(
+        pool,
+        &turn_ids[2],
+        &TurnUsage {
+            input_tokens: 5,
+            output_tokens: 5,
+            ..Default::default()
+        },
+    )
+    .await;
+
+    fold_legacy_subagent_pseudo_turns(pool)
+        .await
+        .expect("fold legacy turns");
+
+    let parent_usages = session_turn_usages(pool, "parent-session-id").await;
+    assert_eq!(parent_usages.len(), 1, "父会话收敛为 1 个真实人类轮次");
+    let host = parent_usages[0].as_ref().expect("host turn keeps usage");
+    assert_eq!(host.input_tokens, 15, "人类轮 + 续接轮用量必须累加");
+    assert_eq!(host.output_tokens, 6);
+    assert_eq!(host.provider, None, "provider 取宿主轮，不被续接轮改写");
+
+    let child_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 \
+         AND external_id LIKE ?2 || '%'",
+    )
+    .bind(TENANT)
+    .bind(format!("{PARENT_EXTERNAL_ID}:subagent:legacy-"))
+    .fetch_one(pool)
+    .await
+    .expect("load folded child session");
+    let child_usages = session_turn_usages(pool, &child_id).await;
+    assert_eq!(child_usages.len(), 1);
+    let child = child_usages[0]
+        .as_ref()
+        .expect("subagent turn keeps its usage");
+    assert_eq!(child.input_tokens, 100);
+    assert_eq!(child.output_tokens, 50);
+    assert_eq!(child.provider.as_deref(), Some("openai"));
+
+    // 父子两侧合计必须等于原始三轮之和：任何一边多记都会在这里暴露。
+    assert_eq!(host.input_tokens + child.input_tokens, 115);
+    assert_eq!(host.output_tokens + child.output_tokens, 56);
+
+    drop(database);
+    cleanup_database(&db_path);
+}
