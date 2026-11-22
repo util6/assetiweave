@@ -513,6 +513,92 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         "register -d must promote the synchronized adapter"
     );
 
+    // 6b. Targeted `upgrade -d <adapter>` updates only the requested adapter and leaves siblings untouched.
+    let beta_before_single = service
+        .load_conversation_adapter_package_by_adapter("beta-dev")
+        .await
+        .expect("load beta package")
+        .expect("beta package exists");
+    write_repo_adapter(&workspace, "acme-dev", "1.0.1");
+    write_repo_adapter(&workspace, "beta-dev", "1.0.1");
+    let single_upgrade = service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: Some("acme-dev".to_string()),
+            developer: true,
+            dry_run: false,
+        })
+        .await
+        .expect("single-target developer upgrade");
+    assert_eq!(single_upgrade["developer_synced"], true);
+    let single_items = single_upgrade["upgraded"]
+        .as_array()
+        .expect("upgraded array");
+    assert_eq!(single_items.len(), 1);
+    assert_eq!(single_items[0]["package"]["adapter_id"], "acme-dev");
+    assert_eq!(single_items[0]["activated_version"], "1.0.1");
+    let beta_after_single = service
+        .load_conversation_adapter_package_by_adapter("beta-dev")
+        .await
+        .expect("load beta package after single upgrade")
+        .expect("beta package exists");
+    assert_eq!(
+        beta_after_single.version, beta_before_single.version,
+        "targeted developer upgrade must not touch sibling adapters"
+    );
+    assert_eq!(
+        beta_after_single.trusted_package_hash, beta_before_single.trusted_package_hash,
+        "targeted developer upgrade must preserve sibling adapter hash"
+    );
+
+    // 6c. Smart `upgrade -d` without target promotes only changed adapters and skips unchanged ones.
+    service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: None,
+            developer: true,
+            dry_run: false,
+        })
+        .await
+        .expect("sync all repo adapters to baseline");
+    let beta_baseline = service
+        .load_conversation_adapter_package_by_adapter("beta-dev")
+        .await
+        .expect("load beta baseline")
+        .expect("beta baseline exists");
+    write_repo_adapter(&workspace, "acme-dev", "1.0.2");
+    let smart_upgrade = service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: None,
+            developer: true,
+            dry_run: false,
+        })
+        .await
+        .expect("smart developer upgrade");
+    let smart_items = smart_upgrade["upgraded"]
+        .as_array()
+        .expect("smart upgraded array");
+    let acme_item = smart_items
+        .iter()
+        .find(|item| item["package"]["adapter_id"] == "acme-dev")
+        .expect("acme-dev item");
+    assert_eq!(acme_item["upgraded"], true);
+    assert_eq!(acme_item["activated_version"], "1.0.2");
+    let beta_item = smart_items
+        .iter()
+        .find(|item| item["package"]["adapter_id"] == "beta-dev")
+        .expect("beta-dev item");
+    assert_eq!(beta_item["upgraded"], false);
+    assert_eq!(beta_item["skipped"], true);
+    assert_eq!(beta_item["reason"], "unchanged");
+    let beta_after_smart = service
+        .load_conversation_adapter_package_by_adapter("beta-dev")
+        .await
+        .expect("load beta after smart upgrade")
+        .expect("beta exists");
+    assert_eq!(
+        beta_after_smart.updated_at, beta_baseline.updated_at,
+        "unchanged adapter must not be re-written in DB"
+    );
+
     // 7. A failing sync leaves no half-written workspaces or transfer leftovers.
     let acme_before_failure = tree_snapshot(&adapter_root.join("acme-dev"));
     let broken = workspace

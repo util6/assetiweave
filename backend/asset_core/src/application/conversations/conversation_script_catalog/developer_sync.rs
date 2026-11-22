@@ -46,6 +46,7 @@ pub fn sync_developer_workspaces(
 
     let result: AppResult<Vec<PathBuf>> = (|| {
         let mut staged = Vec::with_capacity(package_dirs.len());
+        let mut unchanged_targets = Vec::new();
         for source in package_dirs {
             let validation =
                 crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
@@ -53,6 +54,17 @@ pub fn sync_developer_workspaces(
                 )
                 .map_err(AppError::external)?;
             let adapter_id = validation.adapter_validation.manifest.id.clone();
+            let target = managed_root.join(&adapter_id);
+            let target_matches = target.is_dir()
+                && crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&target)
+                    .ok()
+                    .map(|existing| existing.content_hash)
+                    .as_deref()
+                    == Some(validation.content_hash.as_str());
+            if target_matches {
+                unchanged_targets.push((adapter_id, target));
+                continue;
+            }
             let staged_dir = transfer_root.join(&adapter_id);
             crate::backend::infrastructure::filesystem::copy_dir(source, &staged_dir)?;
             staged.push((adapter_id, staged_dir));
@@ -62,13 +74,16 @@ pub fn sync_developer_workspaces(
         // snapshot freezes the repository revision the developer is editing.
         sync_common_scripts(adapter_root, managed_root)?;
 
-        let mut synced = Vec::with_capacity(staged.len());
+        let mut synced_by_id = std::collections::BTreeMap::new();
+        for (adapter_id, target) in unchanged_targets {
+            synced_by_id.insert(adapter_id, target);
+        }
         for (adapter_id, staged_dir) in staged {
             let target = managed_root.join(&adapter_id);
             replace_directory(&staged_dir, &target)?;
-            synced.push(target);
+            synced_by_id.insert(adapter_id, target);
         }
-        Ok(synced)
+        Ok(synced_by_id.into_values().collect())
     })();
 
     let _ = fs::remove_dir_all(&transfer_root);
@@ -91,9 +106,14 @@ fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> AppResult<()
         if !source.is_file() {
             continue;
         }
+        let destination = target_common.join(name);
+        if let (Ok(src_bytes), Ok(dst_bytes)) = (fs::read(&source), fs::read(&destination)) {
+            if src_bytes == dst_bytes {
+                continue;
+            }
+        }
         let temporary = target_common.join(format!(".{name}.tmp-{}", short_uuid()));
         fs::copy(&source, &temporary).map_err(AppError::external)?;
-        let destination = target_common.join(name);
         if destination.is_file() {
             fs::remove_file(&destination).map_err(AppError::external)?;
         }

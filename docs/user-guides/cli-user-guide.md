@@ -107,9 +107,11 @@ aiwc [全局参数: --format table|json]
 │   │   └── get                   # 精确获取单张卡片正文 (<CARD_ID>, --raw)
 │   ├── sync                      # 触发本地 Adapter 增量/全量同步 (--adapter, --full, --incremental)
 │   ├── adapter                   # 转译适配器管理
-│   │   ├── list                  # 列出已安装的对话适配器与健康状况
+│   │   ├── list (ls)             # 列出已安装的对话适配器与健康状况
 │   │   ├── inspect               # 检查指定适配器元数据与配置 (<ADAPTER_ID>)
-│   │   └── upgrade (up)          # 提升注册可编辑适配器并更新指纹 ([PATH], -d/--developer, --dry-run)
+│   │   ├── upgrade (up)          # 提升可编辑适配器并更新指纹 ([PACKAGE_DIR], -d/--developer, --dry-run)
+│   │   ├── register              # 注册外部适配器或本地开发包 ([TARGET], --dev, -d/--developer, --dry-run, --yes)
+│   │   └── unregister            # 注销指定对话适配器 (<ADAPTER_ID>, --dry-run, --yes)
 │   ├── source                    # 对话源目录配置
 │   │   ├── list                  # 列出注册的对话来源路径
 │   │   └── sync                  # 单独重放或解析特定源 (<SOURCE_ID>, --full)
@@ -384,20 +386,32 @@ aiwc c data repair --dry-run
 aiwc c data repair --yes
 ```
 
-#### 4.4.5 开发环境适配器一键提升与重算指纹 (`adapter upgrade`)
-当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 即可自动完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库：
+#### 4.4.5 开发环境适配器提升、注册与重算指纹 (`adapter upgrade` / `register` / `unregister`)
+当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 或 `register` 即可完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）：
 
 ```bash
-# 开发环境核心杀手锏：一键重算本仓库 builtin-assets/adapters 的全部脚本并登记受信任指纹
+# 开发态智能增量提升（自动识别并仅升级有实际内容变更的适配器，未变更项跳过）
 aiwc conversation adapter upgrade --developer
 # 极简缩写
 aiwc c ad up -d
 
-# 针对单个适配器开发工作区目录提升
-aiwc c ad upgrade ./builtin-assets/adapters/codex
+# 也可以显式指定只同步并提升单个仓库适配器
+aiwc conversation adapter upgrade --developer codebuddy
+aiwc c ad up -d ./builtin-assets/adapters/codebuddy
+
+# 仅针对托管区单个已同步适配器目录提升
+aiwc c ad upgrade ~/.assetiweave/conversation-adapters/codex
 
 # 试运行预览（只校验语法与目录结构，不写运行时库）
 aiwc c ad up -d --dry-run
+
+# 方式 2（显式注册新适配器或本地开发包，需传 --yes 确认，或 --dry-run 预览）
+aiwc conversation adapter register --developer --yes
+aiwc conversation adapter register --dev ./path/to/adapter-pkg --yes
+aiwc conversation adapter register ./path/to/conversation-adapter.json --yes
+
+# 注销已注册的适配器
+aiwc conversation adapter unregister <ADAPTER_ID> --yes
 ```
 
 ---

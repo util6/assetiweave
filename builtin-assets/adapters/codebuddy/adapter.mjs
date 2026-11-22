@@ -7,13 +7,19 @@
  *              规范输出符合 Card Contract v1 的标准化会话。
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { normalizeSessionPayload } from "./payload-policy.mjs";
 import shellProjector from "./shell-projector.cjs";
 const { projectCommandParts, SHELL_PROJECTOR_VERSION } = shellProjector;
+
+let DatabaseSync = null;
+try {
+  const sqliteModule = await import("node:sqlite");
+  DatabaseSync = sqliteModule.DatabaseSync ?? null;
+} catch {}
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 const ADAPTER_ID = "codebuddy";
@@ -141,11 +147,40 @@ function resolveCandidateRoots(startLocation) {
   return Array.from(roots);
 }
 
-function collectJsonlFiles(location) {
+const INTERNAL_EXECUTION_SEGMENTS = [
+  "agent-executions",
+  "agent-runs",
+  "agent-runtimes",
+  "smoke_workspace",
+  ".system_generated",
+  "test-scratch",
+];
+
+function isInternalExecutionDirName(dirName) {
+  if (!dirName || typeof dirName !== "string") return false;
+  const norm = dirName.toLowerCase();
+  return INTERNAL_EXECUTION_SEGMENTS.some((seg) =>
+    norm === seg || norm.includes(`-${seg}-`) || norm.endsWith(`-${seg}`),
+  );
+}
+
+function isInternalExecutionPath(targetPath) {
+  if (!targetPath || typeof targetPath !== "string") return false;
+  const norm = targetPath.replace(/\\/g, "/").toLowerCase();
+  const padded = `${norm}/`;
+  if (INTERNAL_EXECUTION_SEGMENTS.some((seg) => padded.includes(`/${seg}/`))) {
+    return true;
+  }
+  return norm.split("/").some((part) => isInternalExecutionDirName(part));
+}
+
+function collectJsonlFiles(location, options = {}) {
+  const excludeInternalDirs = options.excludeInternalDirs === true;
   const resolved = expandPath(location);
   if (!resolved || !existsSync(resolved)) return [];
   const stat = statSync(resolved);
   if (stat.isFile()) {
+    if (excludeInternalDirs && isInternalExecutionPath(resolved)) return [];
     return resolved.endsWith(".jsonl") && !resolved.endsWith(".ndjson") ? [resolved] : [];
   }
   const projectsDir = path.basename(resolved) === "projects"
@@ -157,11 +192,15 @@ function collectJsonlFiles(location) {
   const results = [];
   function walk(dir, depth = 0) {
     if (depth > 6 || !existsSync(dir)) return;
+    if (excludeInternalDirs && isInternalExecutionPath(dir)) return;
     try {
       const entries = readdirSync(dir, { withFileTypes: true });
       for (const entry of entries) {
         const fullPath = path.join(dir, entry.name);
         if (entry.isDirectory()) {
+          if (excludeInternalDirs && isInternalExecutionDirName(entry.name)) {
+            continue;
+          }
           walk(fullPath, depth + 1);
         } else if (entry.isFile() && entry.name.endsWith(".jsonl") && !entry.name.endsWith(".ndjson")) {
           results.push(fullPath);
@@ -398,19 +437,30 @@ function queryWorkbuddyDbTitles(candidateRoots = []) {
   for (const dbPath of dbPaths) {
     try {
       const sql = "SELECT id, title, custom_title, cwd FROM sessions WHERE deleted_at IS NULL;";
-      const res = spawnSync("sqlite3", ["-json", "-cmd", ".timeout 10000", dbPath, sql], {
-        encoding: "utf8",
-        maxBuffer: 32 * 1024 * 1024,
-      });
-      if (res.status === 0 && res.stdout) {
-        const rows = JSON.parse(res.stdout);
-        for (const row of rows) {
-          if (row.id && !map.has(row.id)) {
-            map.set(row.id, {
-              title: row.custom_title || row.title || null,
-              projectPath: row.cwd || null,
-            });
-          }
+      let rows = [];
+      if (DatabaseSync) {
+        let db;
+        try {
+          db = new DatabaseSync(dbPath, { readOnly: true });
+          rows = db.prepare(sql).all();
+        } finally {
+          if (db) db.close();
+        }
+      } else {
+        const res = spawnSync("sqlite3", ["-json", "-cmd", ".timeout 10000", dbPath, sql], {
+          encoding: "utf8",
+          maxBuffer: 32 * 1024 * 1024,
+        });
+        if (res.status === 0 && res.stdout) {
+          rows = JSON.parse(res.stdout);
+        }
+      }
+      for (const row of rows) {
+        if (row.id && !map.has(row.id)) {
+          map.set(row.id, {
+            title: row.custom_title || row.title || null,
+            projectPath: row.cwd || null,
+          });
         }
       }
     } catch {}
@@ -477,6 +527,18 @@ function extractReasoningText(entry) {
   return null;
 }
 
+function extractUserContentText(entry) {
+  if (!entry) return "";
+  if (typeof entry.content === "string") return entry.content;
+  if (Array.isArray(entry.content)) {
+    return entry.content
+      .map((c) => (typeof c === "string" ? c : c?.text || c?.content || ""))
+      .join("");
+  }
+  if (typeof entry.text === "string") return entry.text;
+  return "";
+}
+
 function extractUserPrompt(text) {
   if (!text || typeof text !== "string") return "";
   const queryMatch = text.match(/<user_query>([\s\S]*?)<\/user_query>/i);
@@ -518,7 +580,7 @@ function parseJsonl(text, sessionIdFallback, filePath) {
 
     if (entry.type === "message" && entry.role === "user") {
       if (entry.providerData?.skipRun === true) continue;
-      const rawText = entry.content?.map((c) => c.text || "").join("") || "";
+      const rawText = extractUserContentText(entry);
       const prompt = extractUserPrompt(rawText);
       if (!prompt) continue;
 
@@ -581,9 +643,9 @@ function parseJsonl(text, sessionIdFallback, filePath) {
 
     if (
       entry.type === "function_call" ||
-      (entry.type === "message" && entry.role === "assistant" && entry.content?.some((c) => c.type === "tool_use"))
+      (entry.type === "message" && entry.role === "assistant" && Array.isArray(entry.content) && entry.content.some((c) => c?.type === "tool_use"))
     ) {
-      const toolUseItem = entry.content?.find((c) => c.type === "tool_use");
+      const toolUseItem = Array.isArray(entry.content) ? entry.content.find((c) => c?.type === "tool_use") : null;
       const toolName = entry.name || toolUseItem?.name || "tool";
       const callId = entry.callId || entry.id || toolUseItem?.id;
       let args = entry.arguments || toolUseItem?.input;
@@ -916,12 +978,12 @@ function parseJsonl(text, sessionIdFallback, filePath) {
   };
 }
 
-function resolveAllJsonlFiles() {
+function resolveAllJsonlFiles(options = {}) {
   const roots = resolveCandidateRoots(input.source?.location);
   const seenLocators = new Set();
   const allFiles = [];
   for (const r of roots) {
-    for (const f of collectJsonlFiles(r)) {
+    for (const f of collectJsonlFiles(r, options)) {
       if (!seenLocators.has(f)) {
         seenLocators.add(f);
         allFiles.push(f);
@@ -931,38 +993,92 @@ function resolveAllJsonlFiles() {
   return allFiles;
 }
 
+const LIST_HEAD_READ_BYTES = 65536;
+
+/**
+ * 轻量读取会话文件头部窗口，用于快速抽取 cwd、内部 sessionId 与小文件的轮次存在性，
+ * 避免在 list_sessions 阶段对几百个历史文件全量解析。
+ */
+function readSessionHeaderMeta(filePath, fileSize, maxBytes = LIST_HEAD_READ_BYTES) {
+  const readSize = Math.min(fileSize, maxBytes);
+  const buffer = Buffer.allocUnsafe(readSize);
+  const fd = openSync(filePath, "r");
+  let bytesRead = 0;
+  try {
+    bytesRead = readSync(fd, buffer, 0, readSize, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const text = buffer.subarray(0, bytesRead).toString("utf8");
+  const lines = text.split("\n");
+  // 若文件超过读取窗口，最后一行可能被截断，丢弃截断尾行。
+  if (fileSize > maxBytes && lines.length > 1) {
+    lines.pop();
+  }
+  let cwd = null;
+  let internalSessionId = null;
+  let hasVisibleUserTurn = false;
+  let parsedNonEmptyCount = 0;
+  for (const raw of lines) {
+    if (!raw?.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    parsedNonEmptyCount += 1;
+    if (!cwd && typeof entry.cwd === "string" && entry.cwd.trim()) {
+      cwd = entry.cwd.trim();
+    }
+    if (
+      !internalSessionId
+      && parsedNonEmptyCount <= 8
+      && typeof entry.sessionId === "string"
+      && entry.sessionId.trim()
+    ) {
+      internalSessionId = entry.sessionId.trim();
+    }
+    if (
+      !hasVisibleUserTurn
+      && entry.type === "message"
+      && entry.role === "user"
+      && entry.providerData?.skipRun !== true
+    ) {
+      const rawText = extractUserContentText(entry);
+      if (extractUserPrompt(rawText)) {
+        hasVisibleUserTurn = true;
+      }
+    }
+    if (cwd && internalSessionId && hasVisibleUserTurn) break;
+  }
+  return { cwd, internalSessionId, hasVisibleUserTurn };
+}
+
 function listSessions() {
-  const roots = resolveCandidateRoots(input.source?.location);
-  const allFiles = resolveAllJsonlFiles();
+  const allFiles = resolveAllJsonlFiles({ excludeInternalDirs: true });
   const descriptors = [];
-  const dbTitles = queryWorkbuddyDbTitles(roots);
 
   for (const filePath of allFiles) {
     try {
-      const isSubagent = isSubagentSessionPath(filePath);
-      const { text, versionToken } = readStableFile(filePath);
-      const sid = path.basename(filePath, ".jsonl");
-      const parsed = parseJsonl(text, sid, filePath);
-      if (!parsed.turns.length) continue;
-
       const stat = statSync(filePath);
-      const dbInfo = dbTitles.get(parsed.sessionId || sid);
-      const title = isSubagent
-        ? `[子代理] ${parsed.sessionTitle || sanitizeSessionShortTitle(parsed.turns[0]?.user_text, 24) || sid}`
-        : (dbInfo?.title || parsed.sessionTitle || sanitizeSessionShortTitle(parsed.turns[0]?.user_text) || "CodeBuddy 会话");
+      if (stat.size === 0) continue;
+      const head = readSessionHeaderMeta(filePath, stat.size);
+      if (isInternalExecutionPath(filePath) || isInternalExecutionPath(head.cwd)) continue;
+      if (stat.size <= LIST_HEAD_READ_BYTES && !head.hasVisibleUserTurn) continue;
+
+      const isSubagent = isSubagentSessionPath(filePath);
+      const sid = path.basename(filePath, ".jsonl");
       // 子代理描述符也必须出现：增量同步靠这份集合给缺失会话打 missing 标记，
       // 漏掉它们会让隐藏子会话每轮都被误判为源已消失。
       const externalId = isSubagent
-        ? (readInternalSessionId(filePath) || subagentExternalId(parentExternalIdForChild(filePath), sid))
-        : (parsed.sessionId || sid);
+        ? (head.internalSessionId || subagentExternalId(parentExternalIdForChild(filePath), sid))
+        : sid;
       descriptors.push({
         external_id: externalId,
-        title,
-        project_path: dbInfo?.projectPath || parsed.projectPath || null,
-        started_at: parsed.turns[0]?.started_at ?? null,
-        updated_at: parsed.turns.at(-1)?.ended_at ?? parsed.turns.at(-1)?.started_at ?? stat.mtime.toISOString(),
+        updated_at: stat.mtime.toISOString(),
         source_locator: filePath,
-        version_token: versionToken,
+        version_token: fileVersionToken(filePath),
       });
     } catch {}
   }
@@ -1029,12 +1145,15 @@ function readSession() {
    * 子代理文件只返回它自己那个隐藏子会话。
    */
   const buildSessionsFromFile = (filePath, { parentExternalId = null, includeChildren = true } = {}) => {
+    if (isInternalExecutionPath(filePath)) return [];
     const { text, versionToken } = readStableFile(filePath);
     const sid = path.basename(filePath, ".jsonl");
     const parsed = parseJsonl(text, sid, filePath);
     if (!parsed.turns.length) return [];
 
     const dbInfo = dbTitles.get(parsed.sessionId || sid);
+    const resolvedProjectPath = dbInfo?.projectPath || parsed.projectPath || null;
+    if (isInternalExecutionPath(resolvedProjectPath)) return [];
     const isChild = isSubagentSessionPath(filePath);
     const parentId = parentExternalId ?? parentExternalIdForChild(filePath);
     const externalId = isChild
@@ -1120,7 +1239,7 @@ function readSession() {
   }
 
   // 4. 全量扫描：父子会话都产出，按 external_id 去重
-  const allFiles = resolveAllJsonlFiles();
+  const allFiles = resolveAllJsonlFiles({ excludeInternalDirs: true });
   const sessions = [];
   const seen = new Set();
   for (const filePath of allFiles) {

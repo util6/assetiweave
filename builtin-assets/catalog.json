@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-18T00:00:00Z",
+  "updated_at": "2026-11-19T00:00:00Z",
   "items": [
     {
       "id": "io.github.util6.codex-session",
@@ -81,7 +81,7 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "5ffc71bd3687c7a3276453165d8249091dbbdb278ef880686b443ba043a0645d",
+      "expected_package_hash": "67b6b166f44bcfa77d1b885498f369760980ef2f475be425b70983792219e678",
       "expected_content_hash": "f88775e6d9e0a4352614b3d250ebdbeb1034f9750126ed9c43c0513677a91100",
       "source": {
         "type": "github",
@@ -190,7 +190,7 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "7fe36b16257bf1580b8fb223e8aad365337ff5b189da73ce8e4366f62fec8c93",
+      "expected_package_hash": "bfdad3e698f1468ef3b013ab817eea9276cb0c9fb9e4cec616380a992d0d377b",
       "expected_content_hash": "35b0f2cc3201d3debf0c8df2ff3c934b6c52851a4b2b7c8448537ed201618d9e",
       "source": {
         "type": "github",

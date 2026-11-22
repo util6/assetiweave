@@ -16,10 +16,18 @@
 //! 不再需要修改编译期常量。
 
 use super::io_utils::{hash_bytes, hash_file};
-use super::official_runtime::{common_runtime_dir, COMMON_RUNTIME_FILES};
+use super::official_runtime::{
+    common_runtime_dir, PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME,
+};
 use crate::backend::domain::ConversationAdapter;
 use crate::backend::infrastructure::error::InfraResult;
 use std::path::{Path, PathBuf};
+
+/// Only shared runtime libraries imported by adapters participate in the composite
+/// hash; host-owned runners (`reproject-runner.mjs`, `projector-adapter.cjs`,
+/// `projector-manifest.json`) are excluded so editing them never dirties adapters.
+const ADAPTER_SHARED_RUNTIME_FILES: [&str; 2] =
+    [PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME];
 
 /// 计算适配器在本次同步中实际生效的综合内容 Hash。
 ///
@@ -62,7 +70,7 @@ fn compose_runtime_hash(
     common_dir: Option<&Path>,
 ) -> InfraResult<String> {
     let mut composite = format!("adapter:{base}");
-    for file_name in COMMON_RUNTIME_FILES {
+    for file_name in ADAPTER_SHARED_RUNTIME_FILES {
         let digest = effective_script_digest(adapter_dir, common_dir, file_name)?;
         composite.push('\n');
         composite.push_str(file_name);
@@ -90,3 +98,7 @@ fn effective_script_digest(
     }
     Ok("-".to_string())
 }
+
+#[cfg(test)]
+#[path = "content_digest_tests.rs"]
+mod tests;
