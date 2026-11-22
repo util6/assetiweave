@@ -5,8 +5,8 @@ describe("normalizeTaskView", () => {
   it("normalizes backend TaskSkippedReasonView (camelCase & snake_case) and preserves backend kind", () => {
     const view = normalizeTaskView({
       id: "task-1",
-      kind: "conversationusagescan",
-      title: "用量统计扫描",
+      kind: "conversationdatamaintenance",
+      title: "会话数据维护",
       tenantId: "default",
       state: "succeeded",
       outcome: "success",
@@ -42,7 +42,7 @@ describe("normalizeTaskView", () => {
       changeClass: "structural",
     });
 
-    expect(view.kind).toBe("conversationusagescan");
+    expect(view.kind).toBe("conversationdatamaintenance");
     expect(view.stages[0].skipped).toEqual([
       {
         reasonCode: "unchanged_hash",

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
-  Layers,
   Link2,
+  PenLine,
   RotateCcw,
   Search,
   Sparkles,
@@ -12,10 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
 import { DialogFrame } from "@/components/foundation/DialogFrame";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
-import { PillTabs } from "@/components/common/PillTabs";
 import type { ModelPriceEntry } from "@/types/usage";
-
-export type RebindPickerSource = "local" | "all";
 
 export function getRawModelName(entry: ModelPriceEntry): string {
   return entry.rawModel || entry.modelPatterns[0] || "";
@@ -63,7 +60,6 @@ function isSelectableLocalTarget(
 interface ModelRebindPickerDialogProps {
   targetEntry: ModelPriceEntry;
   localModels: ModelPriceEntry[];
-  allModels: ModelPriceEntry[];
   saving: boolean;
   error?: string | null;
   onSelect: (targetModelId: string | null) => Promise<void>;
@@ -72,26 +68,17 @@ interface ModelRebindPickerDialogProps {
 
 export const ModelRebindPickerDialog: React.FC<
   ModelRebindPickerDialogProps
-> = ({
-  targetEntry,
-  localModels,
-  allModels,
-  saving,
-  error,
-  onSelect,
-  onClose,
-}) => {
+> = ({ targetEntry, localModels, saving, error, onSelect, onClose }) => {
   const selectableLocalModels = useMemo(
     () => localModels.filter((m) => isSelectableLocalTarget(m, targetEntry)),
     [localModels, targetEntry],
   );
 
-  const [pickerSource, setPickerSource] = useState<RebindPickerSource>(() =>
-    selectableLocalModels.length > 0 ? "local" : "all",
-  );
   const [pickerSearch, setPickerSearch] = useState<string>("");
+  const [manualTargetId, setManualTargetId] = useState<string>("");
 
   const normalizedQuery = pickerSearch.trim().toLowerCase();
+  const normalizedManualId = manualTargetId.trim();
 
   const filteredLocalModels = useMemo(() => {
     if (!normalizedQuery) return selectableLocalModels;
@@ -99,36 +86,6 @@ export const ModelRebindPickerDialog: React.FC<
       matchesModelPricingQuery(m, normalizedQuery),
     );
   }, [selectableLocalModels, normalizedQuery]);
-
-  const filteredAllModels = useMemo(() => {
-    if (!normalizedQuery) return allModels;
-    return allModels.filter((m) =>
-      matchesModelPricingQuery(m, normalizedQuery),
-    );
-  }, [allModels, normalizedQuery]);
-
-  const isLocalSource = pickerSource === "local";
-  const activeCandidates = isLocalSource
-    ? filteredLocalModels
-    : filteredAllModels;
-
-  const pillItems = useMemo(
-    () => [
-      {
-        id: "local" as const,
-        label: "本地已用模型",
-        count: selectableLocalModels.length,
-        icon: <Sparkles className="h-3.5 w-3.5" />,
-      },
-      {
-        id: "all" as const,
-        label: "全网参考库",
-        count: allModels.length,
-        icon: <Layers className="h-3.5 w-3.5" />,
-      },
-    ],
-    [selectableLocalModels.length, allModels.length],
-  );
 
   return (
     <DialogFrame
@@ -146,6 +103,7 @@ export const ModelRebindPickerDialog: React.FC<
               <Button
                 variant="outline"
                 disabled={saving}
+                className="h-10 rounded-xl"
                 onClick={() => void onSelect(null)}
               >
                 <RotateCcw className="mr-1.5 h-4 w-4" />
@@ -153,32 +111,24 @@ export const ModelRebindPickerDialog: React.FC<
               </Button>
             )}
           </div>
-          <Button variant="outline" disabled={saving} onClick={onClose}>
+          <Button
+            variant="outline"
+            disabled={saving}
+            className="h-10 rounded-xl"
+            onClick={onClose}
+          >
             取消
           </Button>
         </div>
       }
     >
       <div className="flex flex-col gap-3">
-        <PillTabs
-          items={pillItems}
-          activeId={pickerSource}
-          onSelect={(id) => setPickerSource(id as RebindPickerSource)}
-          ariaLabel="选择改绑模型来源"
-          size="sm"
-          fullWidth
-        />
-
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-outline" />
           <Input
             value={pickerSearch}
             onChange={(e) => setPickerSearch(e.target.value)}
-            placeholder={
-              isLocalSource
-                ? "搜索本地已用模型名、匹配底座或厂商..."
-                : "搜索全网参考底座模型或厂商..."
-            }
+            placeholder="搜索本地已用模型名、匹配底座或厂商..."
             className="pl-9 h-10 rounded-xl bg-theme-control border-theme-control-border text-body-sm"
             autoFocus
           />
@@ -194,36 +144,21 @@ export const ModelRebindPickerDialog: React.FC<
           </div>
         )}
 
-        <div className="max-h-72 overflow-y-auto flex flex-col gap-1.5 pr-1">
-          {activeCandidates.length === 0 ? (
-            <div className="py-8 flex flex-col items-center justify-center gap-2.5 text-center text-caption text-on-surface-variant">
+        <div className="max-h-64 overflow-y-auto flex flex-col gap-1.5 pr-1">
+          {filteredLocalModels.length === 0 ? (
+            <div className="py-6 flex flex-col items-center justify-center gap-2 text-center text-caption text-on-surface-variant">
+              <Sparkles className="h-5 w-5 text-primary/40" />
               <span>
-                {isLocalSource
-                  ? selectableLocalModels.length === 0
-                    ? "暂无可用于改绑的已定价本地模型"
-                    : "本地已用模型中未找到匹配项"
-                  : "未找到匹配的全网底座模型"}
+                {selectableLocalModels.length === 0
+                  ? "暂无可用于改绑的已定价本地模型，可在下方直接输入底座 ID"
+                  : "本地已用模型中未找到匹配项，可在下方直接输入底座 ID"}
               </span>
-              {isLocalSource &&
-                (selectableLocalModels.length === 0 ||
-                  filteredAllModels.length > 0) && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setPickerSource("all")}
-                    className="rounded-xl"
-                  >
-                    {normalizedQuery && filteredAllModels.length > 0
-                      ? `在全网参考库中查看 (${filteredAllModels.length} 款)`
-                      : "切换至全网参考库"}
-                  </Button>
-                )}
             </div>
           ) : (
-            activeCandidates.map((candidate, idx) => {
+            filteredLocalModels.map((candidate, idx) => {
               const candidateId = getReferenceModelId(candidate);
               const candidateRawName = getRawModelName(candidate);
               const showBaseSubline =
-                isLocalSource &&
                 Boolean(candidate.matchedModelId) &&
                 candidate.matchedModelId !== candidateRawName;
               const isCurrent = Boolean(
@@ -233,7 +168,7 @@ export const ModelRebindPickerDialog: React.FC<
 
               return (
                 <Button
-                  key={`${pickerSource}::${candidate.provider}::${candidateRawName}::${candidateId}::${idx}`}
+                  key={`${candidate.provider}::${candidateRawName}::${candidateId}::${idx}`}
                   variant="ghost"
                   disabled={saving}
                   onClick={() => void onSelect(candidateId)}
@@ -252,7 +187,7 @@ export const ModelRebindPickerDialog: React.FC<
                     </Badge>
                     <div className="flex flex-col min-w-0">
                       <TruncatedText className="font-mono text-body-sm font-medium text-on-surface">
-                        {isLocalSource ? candidateRawName : candidateId}
+                        {candidateRawName}
                       </TruncatedText>
                       {showBaseSubline && (
                         <TruncatedText className="font-mono text-[11px] text-on-surface-variant">
@@ -270,7 +205,7 @@ export const ModelRebindPickerDialog: React.FC<
                     )}
                   </div>
                   <span className="font-mono text-caption text-on-surface-variant shrink-0 ml-2">
-                    {isLocalSource && candidate.priceLocked ? "🔒 " : ""}¥
+                    {candidate.priceLocked ? "🔒 " : ""}¥
                     {candidate.inputPerMillion.toFixed(2)} / ¥
                     {candidate.outputPerMillion.toFixed(2)}
                   </span>
@@ -278,6 +213,41 @@ export const ModelRebindPickerDialog: React.FC<
               );
             })
           )}
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-xl border border-theme-card-border/60 bg-theme-control/40 p-3">
+          <div className="flex items-center gap-1.5 text-caption font-medium text-on-surface-variant">
+            <PenLine className="h-3.5 w-3.5" />
+            直接输入目标底座 ID 并绑定（由后端按需查价）
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              value={manualTargetId}
+              onChange={(e) => setManualTargetId(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  normalizedManualId &&
+                  !saving
+                ) {
+                  e.preventDefault();
+                  void onSelect(normalizedManualId);
+                }
+              }}
+              placeholder="例如 gpt-4.1"
+              aria-label="手动输入目标底座 ID"
+              className="h-10 flex-1 rounded-xl bg-theme-control border-theme-control-border text-body-sm font-mono"
+            />
+            <Button
+              variant="default"
+              disabled={saving || !normalizedManualId}
+              className="h-10 rounded-xl px-4"
+              onClick={() => void onSelect(normalizedManualId)}
+            >
+              <Link2 className="mr-1.5 h-4 w-4" />
+              绑定
+            </Button>
+          </div>
         </div>
       </div>
     </DialogFrame>

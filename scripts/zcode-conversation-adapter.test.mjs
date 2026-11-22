@@ -32,15 +32,6 @@ function runAdapter(dbPath, method, params = {}) {
   return messages;
 }
 
-function readFixtureUsage(location, params = {}) {
-  const messages = runAdapter(location, "read_usage", params);
-  const events = messages
-    .filter((message) => message.type === "usage_event")
-    .map((message) => message.usage_event);
-  const complete = messages.find((message) => message.type === "complete")?.item ?? null;
-  return { messages, events, complete };
-}
-
 test("ZCode adapter probe succeeds", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-probe-"));
   try {
@@ -126,15 +117,25 @@ test("ZCode adapter reads session with user and assistant turns and parts", () =
   }
 });
 
-test("ZCode adapter extracts single message usage with turn_id, external_event_id and millisecond UTC timestamp", () => {
+function readFixtureSession(dbPath, params = {}) {
+  const messages = runAdapter(dbPath, "read_session", params);
+  const session = messages.find((m) => m.type === "item" && m.item?.kind === "session")?.item?.session;
+  assert.ok(session, `session not found in messages: ${JSON.stringify(messages)}`);
+  return session;
+}
+
+test("ZCode adapter attaches message tokens, provider and host cost to the enclosing turn", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-usage-col-"));
   try {
     const dbPath = path.join(fixtureRoot, "zcode.db");
-    const msgData = JSON.stringify({
+    const userMsg = JSON.stringify({ role: "user" });
+    const userPart = JSON.stringify({ type: "text", text: "Summarize the release notes" });
+    const assistantMsg = JSON.stringify({
       role: "assistant",
       modelID: "zcode-pro-preview",
       providerID: "zcode-cloud",
       cost: 0.005,
+      currency: "usd",
       tokens: {
         input: 150,
         output: 60,
@@ -143,139 +144,115 @@ test("ZCode adapter extracts single message usage with turn_id, external_event_i
         total: 270,
       },
     });
+    const assistantPart = JSON.stringify({ type: "text", text: "Release notes summarized." });
     runSqlite(dbPath, [
       "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER);",
       "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
       "INSERT INTO session VALUES ('z-sess-1', 'Test', 1761807000000);",
-      `INSERT INTO message VALUES ('42', 'z-sess-1', 1761807000000, '${sqlString(msgData)}');`,
+      `INSERT INTO message VALUES ('msg-u1', 'z-sess-1', 1761807000000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('part-u1', 'msg-u1', 'z-sess-1', 1761807000000, '${sqlString(userPart)}');`,
+      `INSERT INTO message VALUES ('msg-a1', 'z-sess-1', 1761807001000, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('part-a1', 'msg-a1', 'z-sess-1', 1761807001000, '${sqlString(assistantPart)}');`,
     ].join("\n"));
 
-    const { events, complete } = readFixtureUsage(dbPath);
-    assert.equal(complete.snapshot_complete, true);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(complete.decoder_profile, "zcode-sqlite-v1");
-    assert.equal(events.length, 1);
-
-    const event = events[0];
-    assert.equal(event.session_id, "z-sess-1");
-    assert.equal(event.turn_id, "msg-42");
-    assert.equal(event.external_event_id, "z-sess-1-msg-42");
-    assert.equal(event.logical_request_id, "z-sess-1-msg-42");
-    assert.equal(event.attempt_index, 0);
-    assert.equal(event.provider, "zcode-cloud");
-    assert.equal(event.model, "zcode-pro-preview");
-    assert.equal(event.timestamp, new Date(1761807000000).toISOString());
-    assert.equal(event.input_tokens, 150);
-    assert.equal(event.output_tokens, 60);
-    assert.equal(event.reasoning_tokens, 20);
-    assert.equal(event.cache_read_tokens, 30);
-    assert.equal(event.cache_write_tokens, 10);
-    assert.equal(event.total_tokens, 270);
-    assert.equal(event.cost, 0.005);
-    assert.equal(event.status, "success");
+    const session = readFixtureSession(dbPath, { session_id: "z-sess-1" });
+    assert.equal(session.turns.length, 1);
+    const turn = session.turns[0];
+    assert.equal(turn.model, "zcode-pro-preview");
+    assert.deepEqual(turn.usage, {
+      input_tokens: 150,
+      output_tokens: 60,
+      cache_read_tokens: 30,
+      cache_write_tokens: 10,
+      reasoning_tokens: 20,
+      provider: "zcode-cloud",
+      host_reported_cost: 0.005,
+      host_reported_currency: "USD",
+    });
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("ZCode adapter safely queries usage when time_created column is missing by probing table_info and reading data.time.created", () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-usage-nocol-"));
+test("ZCode adapter accumulates tokens from multiple assistant messages into one turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-usage-multi-"));
   try {
     const dbPath = path.join(fixtureRoot, "zcode.db");
-    const msgData = JSON.stringify({
-      role: "assistant",
-      time: { created: "2026-10-30T04:45:00.789Z" },
-      modelID: "zcode-lite",
-      tokens: {
-        input: 90,
-        output: 30,
-        total: 120,
-      },
-    });
+    const userMsg = JSON.stringify({ role: "user" });
+    const userPart = JSON.stringify({ type: "text", text: "Walk through the migration" });
+    const a1 = JSON.stringify({ role: "assistant", modelID: "zcode-pro", tokens: { input: 100, output: 20 } });
+    const a2 = JSON.stringify({ role: "assistant", model: "zcode-pro", tokens: { input: 50, output: 30, cache: { read: 5, write: 1 }, reasoning: 4 } });
+    const p1 = JSON.stringify({ type: "text", text: "Step 1" });
+    const p2 = JSON.stringify({ type: "text", text: "Step 2" });
     runSqlite(dbPath, [
       "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER);",
-      // Schema without time_created column
-      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
       "INSERT INTO session VALUES ('z-sess-2', 'Test', 1761807000000);",
-      `INSERT INTO message VALUES ('msg-77', 'z-sess-2', '${sqlString(msgData)}');`,
+      `INSERT INTO message VALUES ('msg-u1', 'z-sess-2', 1761807000000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('part-u1', 'msg-u1', 'z-sess-2', 1761807000000, '${sqlString(userPart)}');`,
+      `INSERT INTO message VALUES ('msg-a1', 'z-sess-2', 1761807001000, '${sqlString(a1)}');`,
+      `INSERT INTO part VALUES ('part-a1', 'msg-a1', 'z-sess-2', 1761807001000, '${sqlString(p1)}');`,
+      `INSERT INTO message VALUES ('msg-a2', 'z-sess-2', 1761807002000, '${sqlString(a2)}');`,
+      `INSERT INTO part VALUES ('part-a2', 'msg-a2', 'z-sess-2', 1761807002000, '${sqlString(p2)}');`,
     ].join("\n"));
 
-    const { events, complete } = readFixtureUsage(dbPath);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(events.length, 1);
-
-    const event = events[0];
-    assert.equal(event.session_id, "z-sess-2");
-    assert.equal(event.turn_id, "msg-77");
-    assert.equal(event.external_event_id, "z-sess-2-msg-77");
-    assert.equal(event.timestamp, "2026-10-30T04:45:00.789Z");
-    assert.equal(event.input_tokens, 90);
-    assert.equal(event.output_tokens, 30);
-    assert.equal(event.total_tokens, 120);
+    const session = readFixtureSession(dbPath, { session_id: "z-sess-2" });
+    assert.equal(session.turns.length, 1);
+    assert.deepEqual(session.turns[0].usage, {
+      input_tokens: 150,
+      output_tokens: 50,
+      cache_read_tokens: 5,
+      cache_write_tokens: 1,
+      reasoning_tokens: 4,
+      provider: "zcode",
+    });
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("ZCode adapter suppresses messages where totalTokens <= 0", () => {
+test("ZCode adapter omits usage when every token counter is zero", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-usage-zero-"));
   try {
     const dbPath = path.join(fixtureRoot, "zcode.db");
-    const zeroMsg = JSON.stringify({
-      role: "assistant",
-      tokens: { input: 0, output: 0, total: 0 },
-    });
-    const validMsg = JSON.stringify({
-      role: "assistant",
-      tokens: { input: 40, output: 20, total: 60 },
-    });
+    const userMsg = JSON.stringify({ role: "user" });
+    const userPart = JSON.stringify({ type: "text", text: "Zero token turn" });
+    const assistantMsg = JSON.stringify({ role: "assistant", tokens: { input: 0, output: 0, total: 0 } });
+    const assistantPart = JSON.stringify({ type: "text", text: "No usage" });
     runSqlite(dbPath, [
       "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER);",
       "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
       "INSERT INTO session VALUES ('z-sess-z', 'Test', 1761807000000);",
-      `INSERT INTO message VALUES ('msg-z', 'z-sess-z', 1761808000000, '${sqlString(zeroMsg)}');`,
-      `INSERT INTO message VALUES ('msg-v', 'z-sess-z', 1761808001000, '${sqlString(validMsg)}');`,
+      `INSERT INTO message VALUES ('msg-u1', 'z-sess-z', 1761808000000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('part-u1', 'msg-u1', 'z-sess-z', 1761808000000, '${sqlString(userPart)}');`,
+      `INSERT INTO message VALUES ('msg-a1', 'z-sess-z', 1761808001000, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('part-a1', 'msg-a1', 'z-sess-z', 1761808001000, '${sqlString(assistantPart)}');`,
     ].join("\n"));
 
-    const { events, complete } = readFixtureUsage(dbPath);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].turn_id, "msg-v");
-    assert.equal(events[0].external_event_id, "z-sess-z-msg-v");
-    assert.equal(events[0].total_tokens, 60);
+    const session = readFixtureSession(dbPath, { session_id: "z-sess-z" });
+    assert.equal(session.turns.length, 1);
+    assert.equal("usage" in session.turns[0], false);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("ZCode adapter supports incremental cursor queries using last_time_created", () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-usage-cursor-"));
+test("ZCode adapter rejects the retired read_usage method", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-no-read-usage-"));
   try {
     const dbPath = path.join(fixtureRoot, "zcode.db");
-    const msg1 = JSON.stringify({ role: "assistant", tokens: { input: 15, output: 15, total: 30 } });
-    const msg2 = JSON.stringify({ role: "assistant", tokens: { input: 25, output: 25, total: 50 } });
     runSqlite(dbPath, [
       "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER);",
       "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
-      "INSERT INTO session VALUES ('z-sess-c', 'Test', 1761807000000);",
-      `INSERT INTO message VALUES ('m-1', 'z-sess-c', 5000, '${sqlString(msg1)}');`,
     ].join("\n"));
 
-    const firstRun = readFixtureUsage(dbPath);
-    assert.equal(firstRun.events.length, 1);
-    const cursor = JSON.parse(firstRun.complete.next_cursor);
-    assert.equal(cursor.last_time_created, 5000);
-
-    // Insert message 2 with time_created 6000
-    runSqlite(dbPath, [
-      `INSERT INTO message VALUES ('m-2', 'z-sess-c', 6000, '${sqlString(msg2)}');`,
-    ].join("\n"));
-
-    const secondRun = readFixtureUsage(dbPath, { cursor: firstRun.complete.next_cursor });
-    assert.equal(secondRun.events.length, 1);
-    assert.equal(secondRun.events[0].turn_id, "msg-m-2");
-    const nextCursor = JSON.parse(secondRun.complete.next_cursor);
-    assert.equal(nextCursor.last_time_created, 6000);
+    const messages = runAdapter(dbPath, "read_usage");
+    const error = messages.find((entry) => entry.type === "error");
+    assert.ok(error, "read_usage 应报不支持");
+    assert.match(error.error.message, /unsupported method: read_usage/);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

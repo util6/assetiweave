@@ -8,9 +8,8 @@
 //! 这是 ADR-0020 明确允许的降级，不是遗漏。
 //!
 //! 刻意跳过：
-//! - 对话正文 / 标题 / prompt / response —— 其中出现的绝对路径属于对话内容本身；
-//! - `conversation_usage_source_states.opaque_cursor` —— adapter 私有的增量游标，
-//!   内部 `processed_files` 与磁盘绝对路径做集合匹配，单方面折叠会让 adapter 全量重扫。
+//! - 对话正文 / 标题 / prompt / response —— 其中出现的绝对路径属于对话内容本身。
+//!   （历史上 adapter 私有的增量游标也不参与收敛，但承载它的旧表已在 #238 移除。）
 
 use serde_json::{Map, Value};
 use sqlx::{AssertSqlSafe, Row, SqlitePool};

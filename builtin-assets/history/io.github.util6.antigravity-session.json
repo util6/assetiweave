@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.5.4",
+      "channel": "stable",
+      "released_at": "2026-11-22T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.antigravity-session-1.5.4-universal.zip",
+      "artifact_size": 196726,
+      "artifact_sha256": "4792dd6d1b86a95b473828df4764c37b3b576847499231923d188e7dffade55d",
+      "changelog_markdown": "## 1.5.4\n\n- Emit per-turn token usage on read_session turns and retire the read_usage capability.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.5.3",
       "channel": "stable",
       "released_at": "2026-11-05T00:00:00Z",

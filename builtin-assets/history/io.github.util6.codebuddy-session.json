@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.4.2",
+      "channel": "stable",
+      "released_at": "2026-11-22T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codebuddy-session-1.4.2-universal.zip",
+      "artifact_size": 117743,
+      "artifact_sha256": "4ae2bf03e75719689cf4c83bf69309bddefda2e1bfeba91f5e2e8f5f637c45d6",
+      "changelog_markdown": "## 1.4.2\n\n- Emit per-turn token usage on read_session turns and retire the read_usage capability.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.4.1",
       "channel": "stable",
       "released_at": "2026-10-04T00:00:00Z",

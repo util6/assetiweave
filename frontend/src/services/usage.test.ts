@@ -1,17 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getConversationUsageDashboard,
-  getConversationUsageScanStatus,
-  normalizeUsageScanResult,
-  scanConversationUsage,
-  isTauriRuntime,
-} from "./usage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getConversationUsageDashboard, isTauriRuntime } from "./usage";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: invokeMock,
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("usage service in browser / mock mode", () => {
   it("detects non-tauri runtime correctly in node/vitest", () => {
@@ -27,27 +25,17 @@ describe("usage service in browser / mock mode", () => {
     expect(data.dailyTrend.length).toBeGreaterThan(0);
     expect(data.dates.length).toBeGreaterThan(0);
     expect(data.hero.costsByCurrency.length).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan status when outside tauri", async () => {
-    const status = await getConversationUsageScanStatus();
-    expect(status).toBeDefined();
-    expect(status.scannedSourcesCount).toBeGreaterThan(0);
-    expect(status.totalEventsCount).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan task handle on scan trigger when outside tauri", async () => {
-    const started = await scanConversationUsage({ mode: "full" });
-    expect(started).toEqual({ id: "mock-task-usage-scan", mode: "full" });
+    expect("scanStatus" in data).toBe(false);
   });
 
   it("returns mock model pricing catalog outside tauri", async () => {
     const catalog = await (await import("./usage")).getModelPricingCatalog();
     expect(catalog).toBeDefined();
-    expect(catalog.models.length).toBeGreaterThan(0);
+    expect(catalog.localModels.length).toBeGreaterThan(0);
+    expect("models" in catalog).toBe(false);
     expect(catalog.usdToCnyRate).toBeGreaterThan(6.0);
     expect(catalog.activeChannel).toBeDefined();
-    const gpt = catalog.models.find((m) =>
+    const gpt = catalog.localModels.find((m) =>
       m.modelPatterns.some((p) => p.includes("gpt-4o")),
     );
     expect(gpt).toBeDefined();
@@ -58,7 +46,7 @@ describe("usage service in browser / mock mode", () => {
       await import("./usage");
     const status = await getModelPricingStatus();
     expect(status).toBeDefined();
-    expect(status?.modelsCount).toBeGreaterThan(0);
+    expect(status?.localModelsCount).toBeGreaterThan(0);
 
     const snapshot = await updateModelPricingCatalog();
     expect(snapshot).toBeDefined();
@@ -92,7 +80,7 @@ describe("usage service in browser / mock mode", () => {
     expect(saved).toBeDefined();
   });
 
-  it("keeps status.modelsCount consistent with catalog.models.length and provides rich localModels & rawModels", async () => {
+  it("keeps status.localModelsCount consistent with catalog.localModels.length and provides rich localModels & rawModels", async () => {
     const {
       getModelPricingStatus,
       getModelPricingCatalog,
@@ -105,19 +93,18 @@ describe("usage service in browser / mock mode", () => {
       getConversationUsageDashboard(),
     ]);
 
-    expect(status.modelsCount).toBe(catalog.models.length);
-    expect(catalog.localModels).toBeDefined();
-    expect(catalog.localModels!.length).toBeGreaterThanOrEqual(4);
-    expect(status.localModelsCount).toBe(catalog.localModels!.length);
+    expect("models" in catalog).toBe(false);
+    expect(catalog.localModels.length).toBeGreaterThanOrEqual(4);
+    expect(status.localModelsCount).toBe(catalog.localModels.length);
 
     // Unmatched entry sorted at top
-    const first = catalog.localModels![0];
+    const first = catalog.localModels[0];
     expect(first.matchSource).toBe("unmatched");
     expect(first.matchedModelId).toBeNull();
 
     // Includes locked ¥0 free, auto_matched variant, and ignored dirty string
     expect(
-      catalog.localModels!.some(
+      catalog.localModels.some(
         (m) =>
           m.priceLocked === true &&
           m.inputPerMillion === 0 &&
@@ -126,12 +113,12 @@ describe("usage service in browser / mock mode", () => {
       ),
     ).toBe(true);
     expect(
-      catalog.localModels!.some(
+      catalog.localModels.some(
         (m) => m.isIgnored === true && m.matchSource === "ignored",
       ),
     ).toBe(true);
     expect(
-      catalog.localModels!.some(
+      catalog.localModels.some(
         (m) =>
           m.matchSource === "auto_matched" &&
           Boolean(m.rawModel) &&
@@ -223,74 +210,5 @@ describe("usage service in browser / mock mode", () => {
     )!;
     expect(rebound.isIgnored).toBe(false);
     expect(rebound.matchSource).toBe("unmatched");
-  });
-});
-
-describe("usage scan trigger passes selected mode and source filter", () => {
-  beforeEach(() => {
-    invokeMock.mockReset();
-    invokeMock.mockResolvedValue({ id: "task-usage-scan" });
-    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("sends incremental mode with the current source id", async () => {
-    const started = await scanConversationUsage({
-      mode: "incremental",
-      sourceId: "src-instance-1",
-    });
-
-    expect(started).toEqual({ id: "task-usage-scan", mode: "incremental" });
-    expect(invokeMock).toHaveBeenCalledWith("scan_conversation_usage", {
-      options: { mode: "incremental", sourceId: "src-instance-1" },
-    });
-  });
-
-  it("sends full mode with the current source id", async () => {
-    const started = await scanConversationUsage({
-      mode: "full",
-      sourceId: "src-instance-1",
-    });
-
-    expect(started).toEqual({ id: "task-usage-scan", mode: "full" });
-    expect(invokeMock).toHaveBeenCalledWith("scan_conversation_usage", {
-      options: { mode: "full", sourceId: "src-instance-1" },
-    });
-  });
-
-  it("defaults to incremental mode when no mode is provided", async () => {
-    await scanConversationUsage({ sourceId: "src-instance-2" });
-
-    expect(invokeMock).toHaveBeenCalledWith("scan_conversation_usage", {
-      options: { mode: "incremental", sourceId: "src-instance-2" },
-    });
-  });
-
-  it("normalizes usage scan task result summaries", () => {
-    expect(
-      normalizeUsageScanResult({
-        mode: "full",
-        total_sources: 3,
-        completed_sources: 3,
-        successful_sources: 2,
-        failed_sources: 1,
-        total_events_ingested: 12,
-        recalculated_events_count: 12,
-      }),
-    ).toEqual({
-      mode: "full",
-      totalSources: 3,
-      completedSources: 3,
-      successfulSources: 2,
-      failedSources: 1,
-      totalEventsIngested: 12,
-      recalculatedEventsCount: 12,
-    });
-
-    expect(normalizeUsageScanResult({ total_sources: 1 })).toBeNull();
-    expect(normalizeUsageScanResult(null)).toBeNull();
   });
 });

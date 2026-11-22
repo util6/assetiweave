@@ -3,7 +3,7 @@ use super::conversation_sync_support::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::infrastructure::tasks::{
-    StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
+    stages, StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
 };
 use serde_json::{json, Value};
 
@@ -13,6 +13,30 @@ use serde_json::{json, Value};
 /// just "nothing installed yet" and must degrade to a no-op (#196).
 fn has_explicit_target(params: &ConversationSyncParams) -> bool {
     params.source_id.is_some() || params.adapter_id.is_some()
+}
+
+/// 从单源同步结果里收集本次真正落库的会话主键。
+///
+/// 结果项只带 `source_id` 与 `succeeded_external_ids`，会话主键由同一套
+/// `stable_id("conversation-session", [source_id, external_id])` 规则还原。
+fn collect_synced_session_ids(results: &[Value]) -> Vec<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for item in results {
+        let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(external_ids) = item.get("succeeded_external_ids").and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for external_id in external_ids.iter().filter_map(Value::as_str) {
+            ids.insert(crate::backend::domain::stable_id(
+                "conversation-session",
+                &[source_id, external_id],
+            ));
+        }
+    }
+    ids.into_iter().collect()
 }
 
 impl AppService {
@@ -117,6 +141,25 @@ impl AppService {
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:persist"),
                     name: format!("{prefix}会话事实入库"),
+                    status: StageStatus::Pending,
+                    started_at: None,
+                    finished_at: None,
+                    duration_ms: None,
+                    progress: None,
+                    current_activities: Vec::new(),
+                    metrics: Vec::new(),
+                    failures: Vec::new(),
+                    skipped: Vec::new(),
+                    agent_session_ref: None,
+                    steps: Vec::new(),
+                });
+            }
+            if !params.dry_run {
+                // 收尾的按需查价是同步的最后一个阶段，必须在任务描述符里显式声明，
+                // 否则 Task Center 会在它仍运行时显示全部阶段已完成。
+                stages.push(TaskStage {
+                    id: stages::PRICE_USAGE_MODELS.into(),
+                    name: "补齐新模型参考价".into(),
                     status: StageStatus::Pending,
                     started_at: None,
                     finished_at: None,
@@ -622,10 +665,44 @@ impl AppService {
             .iter()
             .filter_map(|result| result.get("legacy_cards_upgraded").and_then(Value::as_u64))
             .sum::<u64>();
+        // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
+        // 拉价失败只记 warn，绝不让同步整体失败，也不阻塞主同步流程。
+        let newly_priced_models = if params.dry_run {
+            0
+        } else {
+            let task_ctx = task_id.and_then(|tid| task_runtime.task_context(tid).ok());
+            let guard = task_ctx
+                .as_ref()
+                .map(|ctx| ctx.enter_stage(stages::PRICE_USAGE_MODELS));
+            if let Some(ref guard) = guard {
+                guard.record_step(
+                    "price_models",
+                    Some("正在补齐新模型参考价".to_string()),
+                    None,
+                    None,
+                );
+            }
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                self.price_newly_synced_usage_models(&results, record_kind),
+            )
+            .await
+            {
+                Ok(count) => count,
+                Err(_) => {
+                    tracing::warn!(
+                        action = "conversation.pricing_lookup",
+                        "on-demand pricing exceeded 8s after conversation sync; continuing"
+                    );
+                    0
+                }
+            }
+        };
         tracing::info!(
             action = "conversation.sync",
             legacy_cards_upgraded = %legacy_cards_upgraded,
             reprojected_legacy_sessions = %legacy_reprojection.updated_sessions,
+            newly_priced_models = %newly_priced_models,
             source_count = %results.len(),
             error_count = %errors.len(),
             dry_run = %params.dry_run,
@@ -643,8 +720,65 @@ impl AppService {
             "errors": errors,
             "legacy_cards_upgraded": legacy_cards_upgraded,
             "reprojected_legacy_sessions": legacy_reprojection.updated_sessions,
-            "scanned_legacy_sessions": legacy_reprojection.scanned_sessions
+            "scanned_legacy_sessions": legacy_reprojection.scanned_sessions,
+            "newly_priced_models": newly_priced_models
         }))
+    }
+
+    /// 本次同步实际落库的会话里出现过哪些 `(provider, model)`，并按需补齐定价。
+    ///
+    /// 只针对会话记录：网页记录没有 Token 语义。返回新写入定价的模型数，供同步结果展示。
+    async fn price_newly_synced_usage_models(
+        &self,
+        results: &[Value],
+        record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
+    ) -> usize {
+        if matches!(
+            record_kind,
+            Some(crate::backend::domain::conversations::ConversationRecordKind::Web)
+        ) {
+            return 0;
+        }
+        let session_ids = collect_synced_session_ids(results);
+        if session_ids.is_empty() {
+            return 0;
+        }
+        let targets = match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            &session_ids,
+        )
+        .await
+        {
+            Ok(rows) => rows
+                .into_iter()
+                .filter(|(_, model)| {
+                    !crate::backend::domain::conversations::pricing::is_dirty_model_name(model)
+                })
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "failed to collect synced usage models"
+                );
+                return 0;
+            }
+        };
+        if targets.is_empty() {
+            return 0;
+        }
+        match self.ensure_models_priced(&targets).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "on-demand pricing failed after conversation sync"
+                );
+                0
+            }
+        }
     }
 
     pub(crate) async fn reproject_legacy_stored_sessions(

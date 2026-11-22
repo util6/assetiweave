@@ -3,6 +3,42 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha384};
 use uuid::Uuid;
 
+/// Open a pool whose schema stops just before `before_version`.
+///
+/// Applies every bundled migration with a lower version as raw SQL (no
+/// `_sqlx_migrations` ledger), reconstructing the historical shape a pre-upgrade
+/// install would have had. The #238 legacy-upgrade rehearsal uses it to seed rows
+/// into tables that a fully-migrated database already drops, then replays the
+/// converge + drop scripts.
+pub(crate) async fn open_pool_migrated_before(
+    db_path: &std::path::Path,
+    before_version: i64,
+) -> StoreResult<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(db_path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(Duration::from_secs(10));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await
+        .map_err(StoreError::external)?;
+
+    for migration in MIGRATOR.iter() {
+        if migration.version >= before_version {
+            break;
+        }
+        sqlx::raw_sql(migration.sql.as_ref())
+            .execute(&pool)
+            .await
+            .map_err(StoreError::external)?;
+    }
+    Ok(pool)
+}
+
 #[test]
 fn released_memory_domain_migration_remains_immutable() {
     let migration = include_str!("../../migrations/20260723000001_memory_domain.sql");
@@ -176,7 +212,7 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
             .expect("query dropped table");
         assert_eq!(count, 0, "{table} must not exist in converged schema");
     }
-    let expected_turn_cols = vec![
+    let expected_web_turn_cols = vec![
         "tenant_id",
         "id",
         "session_id",
@@ -189,7 +225,13 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
         "model",
         "imported_at",
     ];
-    for table in ["conversation_turns", "web_record_turns"] {
+    // 网页记录没有 Token 语义，`web_record_turns` 不多 `usage_json` 列，两表不再同构。
+    let mut expected_session_turn_cols = expected_web_turn_cols.clone();
+    expected_session_turn_cols.push("usage_json");
+    for (table, expected_turn_cols) in [
+        ("conversation_turns", expected_session_turn_cols),
+        ("web_record_turns", expected_web_turn_cols),
+    ] {
         let columns = conn
             .prepare(&format!(
                 "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
@@ -199,10 +241,14 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
             .expect("query turn columns")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect turn columns");
-        assert_eq!(columns.len(), 11, "{table} 必须严格为 11 列终态结构");
+        assert_eq!(
+            columns.len(),
+            expected_turn_cols.len(),
+            "{table} 列数必须与终态一致"
+        );
         assert_eq!(
             columns, expected_turn_cols,
-            "{table} 列名与顺序必须严格与 11 列终态一致"
+            "{table} 列名与顺序必须严格与终态一致"
         );
         assert!(!columns.contains(&"title".to_string()));
         assert!(!columns.contains(&"turn_kind".to_string()));
@@ -241,6 +287,25 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
     assert_eq!(
         session_idx_count, 2,
         "轮次表上的 tenant_session 索引必须保留"
+    );
+
+    // #239：轮次级用量走部分覆盖索引，且只覆盖真正带用量的行。
+    let usage_index_sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_conversation_turns_usage'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("usage partial index must exist");
+    assert!(
+        usage_index_sql.contains("conversation_turns"),
+        "usage 索引必须建在 conversation_turns 上: {usage_index_sql}"
+    );
+    assert!(
+        usage_index_sql
+            .to_ascii_uppercase()
+            .contains("WHERE USAGE_JSON IS NOT NULL"),
+        "usage 索引必须是 usage_json IS NOT NULL 的部分索引: {usage_index_sql}"
     );
 
     cleanup_database(&db_path);
@@ -582,7 +647,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .collect::<Result<Vec<_>, _>>()
         .expect("collect table names");
 
-    // 规格 #104 与 ADR-0019 定义的 18 张核心表收敛白名单
+    // 规格 #104 与 ADR-0019 定义的 17 张核心表收敛白名单（#239 删除日汇总表后）
     let expected_core_tables = [
         "agent_execution_bindings",
         "app_extension_catalog_releases",
@@ -598,8 +663,6 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_sessions",
         "conversation_sources",
         "conversation_turns",
-        "conversation_usage_events",
-        "conversation_usage_source_states",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -611,7 +674,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（17 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -634,7 +697,8 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
     );
 
     // 3. 验证关键列与索引
-    for table in ["conversation_turns", "web_record_turns"] {
+    // 网页记录无 Token 语义：`web_record_turns` 恒为 11 列，`conversation_turns` 多 `usage_json`。
+    for (table, expected_columns) in [("conversation_turns", 12), ("web_record_turns", 11)] {
         let columns: Vec<String> = conn
             .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
             .expect("prepare pragma")
@@ -644,8 +708,13 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .expect("collect columns");
         assert_eq!(
             columns.len(),
-            11,
-            "{table} 必须为 11 列终态 (轮次位置身份，稀疏字段内聚至 process JSON)"
+            expected_columns,
+            "{table} 列数必须与终态一致 (轮次位置身份 + conversation_turns.usage_json)"
+        );
+        assert_eq!(
+            columns.contains(&"usage_json".to_string()),
+            expected_columns == 12,
+            "{table} 的 usage_json 列存在性与表族约定不一致"
         );
         assert!(!columns.contains(&"title".to_string()));
         assert!(!columns.contains(&"turn_kind".to_string()));
@@ -1052,6 +1121,10 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         CREATE TABLE IF NOT EXISTS conversation_search_doc_row (
             fts_rowid INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL, session_id TEXT NOT NULL
         );
+        -- #238 之后终态库里已无 conversation_usage_events；重放 20261024000001 的
+        -- “清理 util6 用量事件”语句需要它，这里补一张最小临时表，断言阶段再移除。
+        CREATE TABLE IF NOT EXISTS conversation_usage_events (tenant_id TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS conversation_usage_source_states (tenant_id TEXT NOT NULL);
         DELETE FROM _sqlx_migrations WHERE version IN (20261024000001, 20261024000002, 20261024000003, 20261024000004, 20261110000001, 20261111000005);
         "#,
     )
@@ -1071,6 +1144,8 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         DROP TABLE IF EXISTS memory_extractions;
         DROP TABLE IF EXISTS conversation_adapter_packages;
         DROP TABLE IF EXISTS conversation_adapter_catalog_releases;
+        DROP TABLE IF EXISTS conversation_usage_events;
+        DROP TABLE IF EXISTS conversation_usage_source_states;
         "#,
     )
     .expect("clean up temp tables");
@@ -1322,12 +1397,13 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     };
     assert_eq!(
         turn_cols.len(),
-        11,
-        "conversation_turns 必须严格为 11 列终态结构"
+        12,
+        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
     );
     assert!(turn_cols.contains(&"prompt".to_string()));
     assert!(turn_cols.contains(&"process".to_string()));
     assert!(turn_cols.contains(&"response".to_string()));
+    assert!(turn_cols.contains(&"usage_json".to_string()));
     assert!(!turn_cols.contains(&"title".to_string()));
     assert!(!turn_cols.contains(&"turn_kind".to_string()));
     assert!(!turn_cols.contains(&"agent_role".to_string()));
@@ -1348,8 +1424,16 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
         rows
     };
     assert_eq!(
-        turn_cols, web_turn_cols,
-        "conversation_turns 与 web_record_turns 列结构必须 100% 同构对齐"
+        web_turn_cols.len(),
+        11,
+        "web_record_turns 必须保持 11 列位置身份结构"
+    );
+    assert!(!web_turn_cols.contains(&"usage_json".to_string()));
+    // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
+    assert_eq!(
+        turn_cols[..11],
+        web_turn_cols[..],
+        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
     );
 
     let part_cols: Vec<String> = {
@@ -1617,7 +1701,7 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
 
     let conn = Connection::open(&db_path).expect("open database");
 
-    // 1. 验证 PRAGMA table_info 为 11 列纯净终态
+    // 1. 验证 PRAGMA table_info 为 11 列位置身份 + usage_json 纯净终态
     let turn_cols: Vec<String> = {
         let mut stmt = conn
             .prepare("PRAGMA table_info(conversation_turns)")
@@ -1631,9 +1715,10 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
     };
     assert_eq!(
         turn_cols.len(),
-        11,
-        "conversation_turns 必须严格为 11 列终态结构"
+        12,
+        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
     );
+    assert!(turn_cols.contains(&"usage_json".to_string()));
     assert!(!turn_cols.contains(&"title".to_string()));
     assert!(!turn_cols.contains(&"turn_kind".to_string()));
     assert!(!turn_cols.contains(&"agent_role".to_string()));
@@ -1651,8 +1736,16 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
         rows
     };
     assert_eq!(
-        turn_cols, web_turn_cols,
-        "conversation_turns 与 web_record_turns 列结构必须 100% 同构对齐"
+        web_turn_cols.len(),
+        11,
+        "web_record_turns 必须保持 11 列位置身份结构"
+    );
+    assert!(!web_turn_cols.contains(&"usage_json".to_string()));
+    // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
+    assert_eq!(
+        turn_cols[..11],
+        web_turn_cols[..],
+        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
     );
 
     // 2. 模拟 18 列存量历史数据场景并验证迁移无损转换
@@ -2277,8 +2370,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_sessions",
         "conversation_sources",
         "conversation_turns",
-        "conversation_usage_events",
-        "conversation_usage_source_states",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -2289,7 +2380,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 18 core tables"
+        "baseline clean database must match exactly 17 core tables"
     );
 
     // Helper to test oracle rejection
@@ -2347,8 +2438,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             "conversation_sessions",
             "conversation_sources",
             "conversation_turns",
-            "conversation_usage_events",
-            "conversation_usage_source_states",
             "web_record_parts",
             "web_record_sessions",
             "web_record_turns",
@@ -2588,21 +2677,24 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
          'offline answer body', NULL, NULL);
 
 
-        INSERT INTO conversation_usage_events (
-            tenant_id, source_id, adapter_id, external_event_id, session_id, turn_id,
-            timestamp, provider, model, cost_basis, created_at, updated_at
-        ) VALUES
-        ('default', 'legacy-source', 'legacy-adapter', 'event-exact', 'ext-1', 'turn-1',
-         '2026-11-06T01:00:00Z', 'openai', 'gpt', 'none', '2026-11-06T00:00:00Z',
-         '2026-11-06T00:00:00Z'),
-        ('default', 'legacy-source', 'legacy-adapter', 'event-unmapped', 'ext-1', 'msg-9f2ab1',
-         '2026-11-06T01:00:00Z', 'openai', 'gpt', 'none', '2026-11-06T00:00:00Z',
-         '2026-11-06T00:00:00Z');
-
-        -- 迁移已跑过一次，回滚夹具时先撤掉它新增的列与索引，模拟升级前的真实形态。
-        DROP INDEX IF EXISTS idx_conversation_usage_events_tenant_session_turn;
-        ALTER TABLE conversation_usage_events DROP COLUMN turn_index;
-        DELETE FROM _sqlx_migrations WHERE version = 20261106000001;
+        -- 迁移已跑过一次，这里把轮次表回滚成 14 列旧形态，并重建一份空的最小
+        -- conversation_usage_events（不含 turn_index），以便 20261106000001 能再次应用。
+        -- 该表随后会被 #238 的 DROP 迁移整体移除，故这里只保留迁移脚本触及的列。
+        DROP TABLE IF EXISTS conversation_usage_events;
+        CREATE TABLE conversation_usage_events (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id         TEXT NOT NULL,
+            source_id         TEXT NOT NULL,
+            external_event_id TEXT NOT NULL,
+            session_id        TEXT,
+            turn_id           TEXT,
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL
+        );
+        -- 20261106000001 的重建会丢掉后加的 usage_json，必须让 #239 的迁移一起重放，
+        -- 顺便验证它的 ALTER + 部分索引导航在「表已重建」的库上可重复应用。
+        DELETE FROM _sqlx_migrations
+        WHERE version IN (20261106000001, 20261123000001);
         "#,
     )
     .expect("seed legacy 14-column turns");
@@ -2614,19 +2706,27 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
 
     let conn = Connection::open(&db_path).expect("open migrated database");
 
-    // A. 11 列终态结构
-    for table in ["conversation_turns", "web_record_turns"] {
-        let columns: Vec<String> = conn
-            .prepare(&format!(
-                "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
-            ))
-            .expect("prepare turn columns")
-            .query_map([], |row| row.get::<_, String>(0))
-            .expect("query turn columns")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("collect turn columns");
-        assert_eq!(
-            columns,
+    // A. 11 列位置身份终态；`conversation_turns` 额外带 usage_json，网页记录不带宽表。
+    for (table, expected_columns) in [
+        (
+            "conversation_turns",
+            vec![
+                "tenant_id",
+                "id",
+                "session_id",
+                "turn_index",
+                "prompt",
+                "process",
+                "response",
+                "started_at",
+                "ended_at",
+                "model",
+                "imported_at",
+                "usage_json",
+            ],
+        ),
+        (
+            "web_record_turns",
             vec![
                 "tenant_id",
                 "id",
@@ -2640,7 +2740,20 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
                 "model",
                 "imported_at",
             ],
-            "{table} 必须收缩为 11 列位置身份结构"
+        ),
+    ] {
+        let columns: Vec<String> = conn
+            .prepare(&format!(
+                "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
+            ))
+            .expect("prepare turn columns")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query turn columns")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect turn columns");
+        assert_eq!(
+            columns, expected_columns,
+            "{table} 必须收敛为位置身份终态结构"
         );
     }
 
@@ -2702,27 +2815,8 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
         .expect("count offline parts");
     assert_eq!(offline_parts, 1, "源文件已移除的离线会话必须完整保留");
 
-    // D. 用量事件按 turn_index 归因
-    let attributed: Option<i64> = conn
-        .query_row(
-            "SELECT turn_index FROM conversation_usage_events WHERE external_event_id = 'event-exact'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query attributed usage event");
-    assert_eq!(
-        attributed,
-        Some(1),
-        "旧 (session, external_id) 必须回填到轮次序号"
-    );
-    let unmapped: Option<i64> = conn
-        .query_row(
-            "SELECT turn_index FROM conversation_usage_events WHERE external_event_id = 'event-unmapped'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("query unmapped usage event");
-    assert_eq!(unmapped, None, "无法定位的源键必须置空");
+    // D. 用量事件表已由 #238 的终态迁移彻底移除，旧的 turn_index 归因断言随之退场
+    //    （其行为由迁移无损演练在 store/conversations/local_pricing_repo_tests.rs 覆盖）。
 
     let web_turn_id = crate::backend::domain::derive_web_record_turn_id("legacy-web-session", 0);
     let web_row: (String, i64) = conn

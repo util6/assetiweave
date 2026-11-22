@@ -536,6 +536,56 @@ function userText(parts) {
   return texts.join("\n\n");
 }
 
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+/**
+ * 把一条 message.data 上的 token 用量累加到所属轮次。
+ *
+ * 字段路径沿用原 `readUsage()`：data.tokens.{input,output,reasoning} 与 data.tokens.cache.{read,write}；
+ * 五项全为 0 时不落 `usage`。provider 取本轮首次出现的归属，与 turn.model 同源。
+ * @param {object} turn - 当前轮次
+ * @param {object} data - message.data 反序列化对象
+ */
+function accumulateTurnUsage(turn, data) {
+  const tokens = data?.tokens;
+  if (!turn || !tokens || typeof tokens !== "object") return;
+  const delta = {
+    input_tokens: tokenCount(tokens.input),
+    output_tokens: tokenCount(tokens.output),
+    cache_read_tokens: tokenCount(tokens.cache?.read),
+    cache_write_tokens: tokenCount(tokens.cache?.write),
+    reasoning_tokens: tokenCount(tokens.reasoning),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  if (!turn.usage) {
+    turn.usage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      provider: String(data?.providerID || data?.provider || "zcode"),
+    };
+  }
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+  const cost = typeof data?.cost === "number" ? data.cost : null;
+  if (cost != null && cost > 0) {
+    turn.usage.host_reported_cost = (turn.usage.host_reported_cost ?? 0) + cost;
+    const currency = typeof data?.currency === "string" ? data.currency.toUpperCase() : null;
+    if (!turn.usage.host_reported_currency && ["USD", "CNY"].includes(currency)) {
+      turn.usage.host_reported_currency = currency;
+    }
+  }
+  if (!turn.model) {
+    turn.model = data?.modelID || data?.model || null;
+  }
+}
+
 function loadTurns(dbPath, sessionId) {
   const partsByMessage = loadPartsByMessage(dbPath, sessionId);
   const turns = [];
@@ -569,6 +619,7 @@ function loadTurns(dbPath, sessionId) {
         parts: [],
       };
     } else if (current !== null) {
+      accumulateTurnUsage(current, data);
       if (!current.model) {
         current.model = data.modelID || data.model || null;
       }
@@ -911,156 +962,12 @@ function finalizeStructuredContentCards(session) {
   return session;
 }
 
-/**
- * 【Token 用量提取入口】：供 Rust 侧 `read_usage` IPC 方法调用。
- * 查询 ZCode 本地 SQLite (zcode.db) 中的 message 表，提取 message.data 内记录的 Token 用量与模型消耗。
- */
-function readUsage(dbPath, params) {
-  if (!existsSync(dbPath)) {
-    emit({
-      type: "complete",
-      item: { snapshot_complete: true, usage_event_count: 0, next_cursor: null, decoder_profile: "zcode-sqlite-v1", diagnostics: [] },
-    });
-    return;
-  }
-
-  const cursorRaw = params?.cursor;
-  let cursor = null;
-  if (cursorRaw) {
-    try {
-      cursor = typeof cursorRaw === "string" ? JSON.parse(cursorRaw) : cursorRaw;
-    } catch {}
-  }
-  const lastTime = cursor?.last_time_created ? Number(cursor.last_time_created) : 0;
-
-  const messageCols = tableColumns(dbPath, "message");
-  const hasTimeCreated = messageCols.has("time_created");
-  const timeExpr = hasTimeCreated ? "time_created" : "NULL AS time_created";
-
-  const whereClause = (hasTimeCreated && lastTime > 0)
-    ? `WHERE time_created > ${lastTime} AND data LIKE '%"tokens"%'`
-    : `WHERE data LIKE '%"tokens"%'`;
-  const orderClause = hasTimeCreated ? "ORDER BY time_created ASC, id ASC" : "ORDER BY rowid ASC";
-
-  const sql = `SELECT id, session_id, ${timeExpr}, data FROM message ${whereClause} ${orderClause} LIMIT 10000;`;
-  let rows = [];
-  try {
-    rows = sqliteJson(dbPath, sql);
-  } catch (err) {
-    fail(err);
-    return;
-  }
-
-  let maxTime = lastTime;
-  let eventCount = 0;
-
-  for (const row of rows) {
-    let timeCreated = Number(row.time_created || 0);
-
-    const data = parseJson(row.data);
-    if (!data || typeof data !== "object") continue;
-
-    if (!timeCreated || isNaN(timeCreated) || timeCreated <= 0) {
-      const candidate = data.time?.created ?? data.time?.created_at ?? data.created_at;
-      if (typeof candidate === "number" && !isNaN(candidate) && candidate > 0) {
-        timeCreated = candidate;
-      } else if (typeof candidate === "string") {
-        const parsed = Date.parse(candidate);
-        if (!isNaN(parsed) && parsed > 0) {
-          timeCreated = parsed;
-        }
-      }
-    }
-
-    if (timeCreated > maxTime) {
-      maxTime = timeCreated;
-    }
-
-    if (!hasTimeCreated && lastTime > 0 && timeCreated > 0 && timeCreated <= lastTime) {
-      continue;
-    }
-
-    const tokens = data.tokens;
-    if (!tokens || typeof tokens !== "object") continue;
-
-    const inputTokens = Number(tokens.input || 0);
-    const outputTokens = Number(tokens.output || 0);
-    const reasoningTokens = Number(tokens.reasoning || 0);
-    const cacheReadTokens = Number(tokens.cache?.read || 0);
-    const cacheWriteTokens = Number(tokens.cache?.write || 0);
-    const totalTokens = Number(tokens.total || (inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens));
-
-    if (totalTokens <= 0) continue;
-
-    const sessionId = String(row.session_id);
-    const rawId = String(row.id);
-    const turnId = rawId.startsWith("msg-") ? rawId : `msg-${rawId}`;
-    const eventId = `${sessionId}-${turnId}`;
-    let ts;
-    if (timeCreated > 0) {
-      ts = new Date(timeCreated).toISOString();
-    } else {
-      const candidate = data.time?.created ?? data.time?.created_at ?? data.created_at;
-      if (typeof candidate === "string" && !isNaN(Date.parse(candidate))) {
-        ts = new Date(candidate).toISOString();
-      } else {
-        ts = new Date().toISOString();
-      }
-    }
-    const modelStr = String(data.modelID || data.model || "unknown");
-    const providerStr = String(data.providerID || data.provider || "zcode");
-    const cost = typeof data.cost === "number" ? data.cost : null;
-
-    const event = {
-      external_event_id: eventId,
-      session_id: sessionId,
-      turn_id: turnId,
-      logical_request_id: eventId,
-      attempt_index: 0,
-      timestamp: ts,
-      provider: providerStr,
-      model: modelStr,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      cache_read_tokens: cacheReadTokens,
-      cache_write_tokens: cacheWriteTokens,
-      reasoning_tokens: reasoningTokens,
-      total_tokens: totalTokens,
-      status: "success",
-      currency: null,
-      cost,
-      metadata: {
-        mode: data.mode,
-        agent: data.agent,
-      },
-    };
-    emit({
-      type: "usage_event",
-      usage_event: event,
-    });
-    eventCount++;
-  }
-
-  emit({
-    type: "complete",
-    item: {
-      snapshot_complete: rows.length < 10000,
-      usage_event_count: eventCount,
-      next_cursor: JSON.stringify({
-        last_time_created: maxTime,
-      }),
-      decoder_profile: "zcode-sqlite-v1",
-      diagnostics: [],
-    },
-  });
-}
-
 function run(request) {
   if (request.protocol_version !== 1) {
     throw new Error("unsupported protocol_version");
   }
   const method = String(request.method || "");
-  if (!["probe", "list_sessions", "read_session", "read_usage"].includes(method)) {
+  if (!["probe", "list_sessions", "read_session"].includes(method)) {
     throw new Error(`unsupported method: ${method}`);
   }
   if (method === "probe") {
@@ -1078,12 +985,6 @@ function run(request) {
   }
   const dbPath = sourceDatabase(source.location);
   const maxSessions = configuredLimit(source.config);
-
-  if (method === "read_usage") {
-    emitProgress({ stage: "reading", operation: "read_usage" });
-    readUsage(dbPath, params);
-    return;
-  }
 
   validateSchema(dbPath);
   const rows = sessionRows(dbPath, sessionId, maxSessions);

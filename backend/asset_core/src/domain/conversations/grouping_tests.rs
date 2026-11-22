@@ -120,6 +120,7 @@ fn groups_subagent_turns_with_multi_sentence_prompts_under_active_question() {
             turn_kind: None,
             agent_role: None,
             parent_turn_id: None,
+        usage: None,
         },
         ConversationTurn {
             id: "conversation-turn-0002".to_string(),
@@ -137,6 +138,7 @@ fn groups_subagent_turns_with_multi_sentence_prompts_under_active_question() {
             turn_kind: Some("subagent".to_string()),
             agent_role: Some("investigator".to_string()),
             parent_turn_id: Some("conversation-turn-0001".to_string()),
+        usage: None,
         },
         ConversationTurn {
             id: "conversation-turn-0003".to_string(),
@@ -154,6 +156,7 @@ fn groups_subagent_turns_with_multi_sentence_prompts_under_active_question() {
             turn_kind: Some("continuation".to_string()),
             agent_role: None,
             parent_turn_id: Some("conversation-turn-0001".to_string()),
+        usage: None,
         },
         ConversationTurn {
             id: "conversation-turn-0004".to_string(),
@@ -171,6 +174,7 @@ fn groups_subagent_turns_with_multi_sentence_prompts_under_active_question() {
             turn_kind: None,
             agent_role: None,
             parent_turn_id: None,
+        usage: None,
         },
     ];
 
@@ -256,6 +260,7 @@ fn project_question_title_prefers_user_prompt_over_subagent_delegation() {
             turn_kind: Some("subagent".to_string()),
             agent_role: Some("auditor".to_string()),
             parent_turn_id: None,
+            usage: None,
         },
         ConversationTurn {
             id: "t-user".to_string(),
@@ -272,6 +277,7 @@ fn project_question_title_prefers_user_prompt_over_subagent_delegation() {
             turn_kind: None,
             agent_role: None,
             parent_turn_id: None,
+            usage: None,
         },
     ];
 

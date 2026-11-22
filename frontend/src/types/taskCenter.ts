@@ -3,7 +3,6 @@ import type { AgentSessionRef } from "./agentSession";
 export type TaskKind =
   | "conversationsync"
   | "conversationcontentsearch"
-  | "conversationusagescan"
   | "conversationdatamaintenance"
   | "searchindexrebuild"
   | "scriptinstall"
@@ -149,11 +148,7 @@ export interface TaskClearParams {
 }
 
 export type TaskResourcePool =
-  | "sqlite_write"
-  | "disk_io"
-  | "network"
-  | "agent_llm"
-  | "unbounded";
+  "sqlite_write" | "disk_io" | "network" | "agent_llm" | "unbounded";
 
 export interface TaskView {
   id: string;
@@ -301,9 +296,8 @@ export function normalizeTaskView(raw: unknown): TaskView {
 
   const tenantId = (data.tenantId ?? data.tenant_id ?? null) as string | null;
   const category = (data.category ?? null) as string | null;
-  const resourcePool = (data.resourcePool ??
-    data.resource_pool ??
-    null) as string | null;
+  const resourcePool = (data.resourcePool ?? data.resource_pool ?? null) as
+    string | null;
   const startedAt = (data.startedAt ?? data.started_at ?? null) as
     string | null;
   const updatedAt = (data.updatedAt ?? data.updated_at ?? null) as

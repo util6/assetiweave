@@ -1961,6 +1961,50 @@ function inferProjectPath(turns) {
   return null;
 }
 
+const DEFAULT_USAGE_MODEL = "gpt-5.4";
+const DEFAULT_USAGE_PROVIDER = "openai";
+
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+/**
+ * 把一条 token_count 事件累加到所属轮次。
+ *
+ * 字段路径沿用原 `readUsage()`：payload.info.last_token_usage.{input_tokens, cached_input_tokens,
+ * output_tokens, reasoning_output_tokens, cache_write_input_tokens}；
+ * 五项全为 0 时不落 `usage`。model/provider 仅在轮次缺失时兜底，保证与 turn.model 同源。
+ * @param {object|null} turn - 当前轮次
+ * @param {object} usage - last_token_usage 对象
+ * @param {string} providerFallback - 当前 rollout 的 provider
+ */
+function accumulateTurnUsage(turn, usage, providerFallback) {
+  if (!turn || !usage || typeof usage !== "object") return;
+  const delta = {
+    input_tokens: tokenCount(usage.input_tokens),
+    output_tokens: tokenCount(usage.output_tokens),
+    cache_read_tokens: tokenCount(usage.cached_input_tokens),
+    cache_write_tokens: tokenCount(usage.cache_write_input_tokens),
+    reasoning_tokens: tokenCount(usage.reasoning_output_tokens),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  if (!turn.usage) {
+    turn.usage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      provider: providerFallback || DEFAULT_USAGE_PROVIDER,
+    };
+  }
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+  if (!turn.model) turn.model = DEFAULT_USAGE_MODEL;
+}
+
 /**
  * 【JSONL 会话日志解析核心引擎】：
  * 1. 逐行读取与解析 Codex `rollout.jsonl` 中的日志条目；
@@ -1981,6 +2025,7 @@ function normalizeTurns(text) {
   const ambientCallIds = new Set();
   const droppedControlCallIds = new Set();
   let currentModel = null;
+  let currentProvider = DEFAULT_USAGE_PROVIDER;
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     let parsed;
@@ -2002,6 +2047,11 @@ function normalizeTurns(text) {
     } else if (parsed.type === "session_meta" || payload.type === "session_meta") {
       const model = payload.model || parsed.model;
       if (model) currentModel = String(model);
+      const provider = payload.model_provider || parsed.model_provider;
+      if (provider) currentProvider = String(provider);
+    }
+    if (parsed.type === "event_msg" && payload?.type === "token_count") {
+      accumulateTurnUsage(current, payload.info?.last_token_usage, currentProvider);
     }
     if (type === "message" && role === "user") {
       const userText = contentText(payload.content);
@@ -3108,258 +3158,6 @@ function structuredCardRenderer(card) {
   return "plain";
 }
 
-/**
- * 【Token 用量提取入口】：供 Rust 侧 `read_usage` IPC 方法调用。
- * 遍历 Codex 会话日志 (rollout.jsonl)，提取每个模型的实际 Token 消耗（输入、输出、缓存、推理等）。
- */
-function readUsage() {
-  const location = expandPath(input.source?.location);
-  if (!location) {
-    emit("complete", { item: { snapshot_complete: true, usage_event_count: 0, next_cursor: null, decoder_profile: "codex-rollout-v1", diagnostics: [] } });
-    return;
-  }
-
-  const cursorRaw = input.params?.cursor;
-  let cursor = null;
-  if (cursorRaw) {
-    try {
-      cursor = typeof cursorRaw === "string" ? JSON.parse(cursorRaw) : cursorRaw;
-    } catch {}
-  }
-  const cursorMtime = cursor?.last_mtime ? Number(cursor.last_mtime) : 0;
-  const processedFiles = new Set(cursor?.processed_files || []);
-
-  const rows = sessionRows({ includeTitle: false });
-  let maxMtime = cursorMtime;
-  let eventCount = 0;
-  const newProcessedFiles = [];
-
-  for (const row of rows) {
-    const rolloutPath = resolveRolloutPath(row.rollout_path);
-    if (!rolloutPath || !existsSync(rolloutPath)) continue;
-    const files = rolloutFilesForSession(rolloutPath, String(row.id));
-    if (!files.length) continue;
-
-    for (const filePath of files) {
-      try {
-        const stat = statSync(filePath);
-        const mtimeMs = stat.mtimeMs;
-        if (mtimeMs > maxMtime) {
-          maxMtime = mtimeMs;
-        }
-        if (cursorMtime > 0 && mtimeMs <= cursorMtime && processedFiles.has(filePath)) {
-          newProcessedFiles.push(filePath);
-          continue;
-        }
-
-        const text = readRolloutFile(filePath);
-        const lines = text.split("\n");
-        let currentModel = "gpt-5.4";
-        let currentProvider = "openai";
-
-        let turnIndex = -1;
-        let currentTurn = null;
-        let pendingTurnTime = null;
-        let pendingTurnModel = null;
-
-        const flushTurn = () => {
-          if (!currentTurn) return;
-          const totalTokens =
-            currentTurn.inputTokens +
-            currentTurn.outputTokens +
-            currentTurn.cacheReadTokens +
-            currentTurn.cacheWriteTokens +
-            currentTurn.reasoningTokens;
-
-          if (totalTokens > 0) {
-            const turnId = `turn-${currentTurn.turnIndex}`;
-            const eventId = `${row.id}-${turnId}`;
-            const timestamp = currentTurn.timestamp || stat.mtime.toISOString();
-
-            const event = {
-              external_event_id: eventId,
-              session_id: String(row.id),
-              turn_id: turnId,
-              logical_request_id: eventId,
-              attempt_index: 0,
-              timestamp,
-              provider: currentTurn.provider || currentProvider,
-              model: currentTurn.model || currentModel,
-              input_tokens: currentTurn.inputTokens,
-              output_tokens: currentTurn.outputTokens,
-              cache_read_tokens: currentTurn.cacheReadTokens,
-              cache_write_tokens: currentTurn.cacheWriteTokens,
-              reasoning_tokens: currentTurn.reasoningTokens,
-              total_tokens: totalTokens,
-              status: "success",
-              currency: null,
-              cost: null,
-              metadata: {
-                file: path.basename(filePath),
-              },
-            };
-            emit("usage_event", { usage_event: event });
-            eventCount++;
-          }
-          currentTurn = null;
-        };
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          let parsed;
-          try {
-            parsed = JSON.parse(line);
-          } catch {
-            continue;
-          }
-
-          const payload = parsed.payload ?? parsed;
-
-          if (parsed.type === "session_meta" || payload.type === "session_meta") {
-            const prov = payload.model_provider || parsed.model_provider;
-            if (prov) {
-              currentProvider = String(prov);
-              if (currentTurn && !currentTurn.provider) currentTurn.provider = currentProvider;
-            }
-            const model = payload.model || parsed.model;
-            if (model) {
-              currentModel = String(model);
-              if (currentTurn && !currentTurn.model) currentTurn.model = currentModel;
-            }
-          }
-
-          const isTurnContext = parsed.type === "turn_context" || payload.type === "turn_context";
-          if (isTurnContext) {
-            const model = payload.model || parsed.model;
-            if (model) {
-              currentModel = String(model);
-              if (!currentTurn) {
-                pendingTurnModel = currentModel;
-              }
-            }
-            const rawTime = parsed.timestamp ?? payload.timestamp;
-            if (rawTime) {
-              try {
-                pendingTurnTime = new Date(rawTime).toISOString();
-              } catch {}
-            }
-          }
-
-          const isUserMessage =
-            (payload.type === "message" || parsed.type === "message") &&
-            (payload.role === "user" || parsed.role === "user");
-
-          if (isUserMessage) {
-            const hasAccumulatedTokens = currentTurn && (
-              currentTurn.inputTokens +
-              currentTurn.outputTokens +
-              currentTurn.cacheReadTokens +
-              currentTurn.cacheWriteTokens +
-              currentTurn.reasoningTokens
-            ) > 0;
-
-            if (hasAccumulatedTokens) {
-              flushTurn();
-            } else {
-              currentTurn = null;
-            }
-
-            turnIndex++;
-            let ts = pendingTurnTime;
-            const rawTime = parsed.timestamp ?? payload.timestamp;
-            if (!ts && rawTime) {
-              try {
-                ts = new Date(rawTime).toISOString();
-              } catch {}
-            }
-            pendingTurnTime = null;
-            currentTurn = {
-              turnIndex,
-              timestamp: ts,
-              provider: currentProvider,
-              model: pendingTurnModel || currentModel,
-              inputTokens: 0,
-              outputTokens: 0,
-              cacheReadTokens: 0,
-              cacheWriteTokens: 0,
-              reasoningTokens: 0,
-            };
-            pendingTurnModel = null;
-          }
-
-          if (parsed.type === "event_msg" && parsed.payload?.type === "token_count") {
-            const usage = parsed.payload.info?.last_token_usage;
-            if (usage) {
-              const inputTokens = Number(usage.input_tokens || 0);
-              const cachedInputTokens = Number(usage.cached_input_tokens || 0);
-              const outputTokens = Number(usage.output_tokens || 0);
-              const reasoningTokens = Number(usage.reasoning_output_tokens || 0);
-              const cacheWriteTokens = Number(usage.cache_write_input_tokens || 0);
-              const totalTokens = Number(usage.total_tokens || (inputTokens + outputTokens + cachedInputTokens + cacheWriteTokens + reasoningTokens));
-
-              if (totalTokens > 0) {
-                if (!currentTurn) {
-                  turnIndex++;
-                  let ts = pendingTurnTime;
-                  const rawTime = parsed.timestamp ?? payload.timestamp;
-                  if (!ts && rawTime) {
-                    try {
-                      ts = new Date(rawTime).toISOString();
-                    } catch {}
-                  }
-                  pendingTurnTime = null;
-                  currentTurn = {
-                    turnIndex,
-                    timestamp: ts,
-                    provider: currentProvider,
-                    model: pendingTurnModel || currentModel,
-                    inputTokens: 0,
-                    outputTokens: 0,
-                    cacheReadTokens: 0,
-                    cacheWriteTokens: 0,
-                    reasoningTokens: 0,
-                  };
-                  pendingTurnModel = null;
-                }
-
-                if (!currentTurn.timestamp) {
-                  const rawTime = parsed.timestamp ?? payload.timestamp;
-                  if (rawTime) {
-                    try {
-                      currentTurn.timestamp = new Date(rawTime).toISOString();
-                    } catch {}
-                  }
-                }
-
-                currentTurn.inputTokens += inputTokens;
-                currentTurn.outputTokens += outputTokens;
-                currentTurn.cacheReadTokens += cachedInputTokens;
-                currentTurn.cacheWriteTokens += cacheWriteTokens;
-                currentTurn.reasoningTokens += reasoningTokens;
-              }
-            }
-          }
-        }
-        flushTurn();
-        newProcessedFiles.push(filePath);
-      } catch {}
-    }
-  }
-
-  emit("complete", {
-    item: {
-      snapshot_complete: true,
-      usage_event_count: eventCount,
-      next_cursor: JSON.stringify({
-        last_mtime: maxMtime,
-        processed_files: newProcessedFiles.slice(-2000),
-      }),
-      decoder_profile: "codex-rollout-v1",
-      diagnostics: [],
-    },
-  });
-}
-
 // ---------------------------------------------------------------------------
 // 【顶级程序入口 (Top-Level Execution Entry)】
 //
@@ -3418,12 +3216,7 @@ try {
     }
     emit("complete", { item: { session_count: sessions.length } });
 
-  // 4. 【方法分支: read_usage】Token 用量与模型消耗事件提取
-  } else if (input.method === "read_usage") {
-    emitProgress({ stage: "reading", operation: "read_usage" });
-    readUsage();
-
-  // 5. 【异常分支: 未知方法名】
+  // 4. 【异常分支: 未知方法名】
   } else {
     fail(`unsupported method: ${input.method}`);
   }

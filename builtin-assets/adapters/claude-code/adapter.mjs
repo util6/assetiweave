@@ -734,6 +734,46 @@ function updateSubagentAnchor(part, patch) {
   if (metadata.status) part.status = metadata.status;
 }
 
+const FALLBACK_USAGE_MODEL = "claude-3-7-sonnet-20250219";
+
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+/**
+ * 把一条事件上的 token 用量累加到所属轮次。
+ *
+ * 字段访问路径沿用原 `readUsage()`（message.usage / usage / payload.usage / item.usage）；
+ * 五项全为 0 时不落 `usage`，避免零值轮次进入用量统计。
+ * @param {object} turn - 当前轮次
+ * @param {object} value - 原始事件
+ */
+function accumulateTurnUsage(turn, value) {
+  if (!turn) return;
+  const usage = value?.message?.usage || value?.usage || value?.payload?.usage || value?.item?.usage;
+  if (!usage || typeof usage !== "object") return;
+  const delta = {
+    input_tokens: tokenCount(usage.input_tokens),
+    output_tokens: tokenCount(usage.output_tokens),
+    cache_read_tokens: tokenCount(usage.cache_read_input_tokens ?? usage.cache_read_tokens),
+    cache_write_tokens: tokenCount(usage.cache_creation_input_tokens ?? usage.cache_write_tokens),
+    reasoning_tokens: tokenCount(usage.reasoning_tokens),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  turn.usage ??= {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    reasoning_tokens: 0,
+    provider: "anthropic",
+  };
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+}
+
 /**
  * 解析一段会话事件流为交互轮次。
  *
@@ -816,6 +856,7 @@ function parseJsonl(text, options = {}) {
     }
 
     // 2. 派发子代理的工具结果：回填锚点，不再额外落一份结果零件
+    if (current) accumulateTurnUsage(current, value);
     if (pendingSubagentCallId && isUserToolResultMessage(payload)) {
       const toolResults = contentItemsOfType(payload, "tool_result");
       const matched = toolResults.find(
@@ -928,6 +969,8 @@ function parseJsonl(text, options = {}) {
 
   for (let i = 0; i < turns.length; i++) {
     turns[i].turn_index = i;
+    // 只在有 token 的轮次兜底 model，保证「有 usage 就有 model」用于算费归属。
+    if (turns[i].usage && !turns[i].model) turns[i].model = FALLBACK_USAGE_MODEL;
   }
   return { turns, projectPath, sidechain };
 }
@@ -1465,214 +1508,6 @@ function structuredCardRenderer(card) {
   return "plain";
 }
 
-/**
- * 【Token 用量提取入口】：供 Rust 侧 `read_usage` IPC 方法调用。
- * 遍历 Claude Code 转录和项目日志 (.jsonl)，提取每个模型的实际 Token 消耗。
- */
-function readUsage() {
-  const location = expandPath(input.source?.location);
-  if (!location || !existsSync(location)) {
-    emit("complete", { item: { snapshot_complete: true, usage_event_count: 0, next_cursor: null, decoder_profile: "claude-code-transcript-v1", diagnostics: [] } });
-    return;
-  }
-
-  const cursorRaw = input.params?.cursor;
-  let cursor = null;
-  if (cursorRaw) {
-    try {
-      cursor = typeof cursorRaw === "string" ? JSON.parse(cursorRaw) : cursorRaw;
-    } catch {}
-  }
-  const cursorMtime = cursor?.last_mtime ? Number(cursor.last_mtime) : 0;
-  const processedFiles = new Set(cursor?.processed_files || []);
-
-  const files = collectJsonlFiles(location);
-  let maxMtime = cursorMtime;
-  let eventCount = 0;
-  const newProcessedFiles = [];
-
-  for (const filePath of files) {
-    try {
-      const stat = statSync(filePath);
-      const mtimeMs = stat.mtimeMs;
-      if (mtimeMs > maxMtime) {
-        maxMtime = mtimeMs;
-      }
-      if (cursorMtime > 0 && mtimeMs <= cursorMtime && processedFiles.has(filePath)) {
-        newProcessedFiles.push(filePath);
-        continue;
-      }
-
-      const sessionId = path.basename(filePath, ".jsonl");
-      const text = readFileSync(filePath, "utf8");
-      const lines = text.split("\n");
-
-      let turnIndex = -1;
-      let currentTurn = null;
-
-      const flushTurn = () => {
-        if (!currentTurn) return;
-        const totalTokens =
-          currentTurn.inputTokens +
-          currentTurn.outputTokens +
-          currentTurn.cacheReadTokens +
-          currentTurn.cacheWriteTokens +
-          currentTurn.reasoningTokens;
-
-        if (totalTokens > 0) {
-          const turnId = `turn-${currentTurn.turnIndex}`;
-          const eventId = `${sessionId}-${turnId}`;
-          const timestamp =
-            currentTurn.firstResponseTimestamp ||
-            currentTurn.userTimestamp ||
-            stat.mtime.toISOString();
-
-          const event = {
-            external_event_id: eventId,
-            session_id: sessionId,
-            turn_id: turnId,
-            logical_request_id: eventId,
-            attempt_index: 0,
-            timestamp,
-            provider: "anthropic",
-            model: currentTurn.model || "claude-3-7-sonnet-20250219",
-            input_tokens: currentTurn.inputTokens,
-            output_tokens: currentTurn.outputTokens,
-            cache_read_tokens: currentTurn.cacheReadTokens,
-            cache_write_tokens: currentTurn.cacheWriteTokens,
-            reasoning_tokens: currentTurn.reasoningTokens,
-            total_tokens: totalTokens,
-            status: "success",
-            currency: null,
-            cost: null,
-            metadata: {
-              file: path.basename(filePath),
-            },
-          };
-          emit("usage_event", { usage_event: event });
-          eventCount++;
-        }
-        currentTurn = null;
-      };
-
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let p;
-        try {
-          p = JSON.parse(line);
-        } catch {
-          continue;
-        }
-
-        const payload = eventPayload(p);
-        const role = roleOf(payload) ?? roleOf(p);
-        const recordType = stringField(payload, ["type"]) ?? stringField(p, ["type"]) ?? "";
-        const userText = realUserText(p, payload, role, recordType);
-        const isUser = Boolean(userText) || (
-          !p.isSidechain &&
-          (role === "user" || recordType === "user" || p.type === "user") &&
-          !isUserToolResultMessage(payload) &&
-          !isIgnoredContentValue(p) &&
-          !isIgnoredContentValue(payload)
-        );
-
-        if (isUser && !p.isSidechain) {
-          flushTurn();
-          turnIndex++;
-          let userTs = null;
-          const rawTs = p.timestamp || p.created_at;
-          if (rawTs) {
-            try {
-              userTs = new Date(rawTs).toISOString();
-            } catch {}
-          }
-          currentTurn = {
-            turnIndex,
-            userTimestamp: userTs,
-            firstResponseTimestamp: null,
-            model: null,
-            inputTokens: 0,
-            outputTokens: 0,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            reasoningTokens: 0,
-          };
-          continue;
-        }
-
-        const usage = p.message?.usage || p.usage || p.payload?.usage || p.item?.usage;
-        const inputTokens = Number(usage?.input_tokens || 0);
-        const outputTokens = Number(usage?.output_tokens || 0);
-        const cacheReadTokens = Number(usage?.cache_read_input_tokens || usage?.cache_read_tokens || 0);
-        const cacheWriteTokens = Number(usage?.cache_creation_input_tokens || usage?.cache_write_tokens || 0);
-        const reasoningTokens = Number(usage?.reasoning_tokens || 0);
-        const hasTokens = (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens + reasoningTokens) > 0;
-
-        if (!currentTurn) {
-          if (hasTokens) {
-            turnIndex++;
-            let initTs = null;
-            const rawTs = p.timestamp || p.created_at;
-            if (rawTs) {
-              try {
-                initTs = new Date(rawTs).toISOString();
-              } catch {}
-            }
-            currentTurn = {
-              turnIndex,
-              userTimestamp: initTs,
-              firstResponseTimestamp: null,
-              model: null,
-              inputTokens: 0,
-              outputTokens: 0,
-              cacheReadTokens: 0,
-              cacheWriteTokens: 0,
-              reasoningTokens: 0,
-            };
-          } else {
-            continue;
-          }
-        }
-
-        const modelStr = String(p.message?.model || p.model || p.payload?.model || "");
-        if (modelStr && !currentTurn.model) {
-          currentTurn.model = modelStr;
-        }
-
-        const respRawTs = p.timestamp || p.created_at || p.message?.created_at;
-        if (!currentTurn.firstResponseTimestamp && respRawTs) {
-          try {
-            currentTurn.firstResponseTimestamp = new Date(respRawTs).toISOString();
-          } catch {}
-        }
-
-        if (usage) {
-          currentTurn.inputTokens += inputTokens;
-          currentTurn.outputTokens += outputTokens;
-          currentTurn.cacheReadTokens += cacheReadTokens;
-          currentTurn.cacheWriteTokens += cacheWriteTokens;
-          currentTurn.reasoningTokens += reasoningTokens;
-        }
-      }
-      flushTurn();
-      newProcessedFiles.push(filePath);
-    } catch {}
-  }
-
-  emit("complete", {
-    item: {
-      snapshot_complete: true,
-      usage_event_count: eventCount,
-      next_cursor: JSON.stringify({
-        last_mtime: maxMtime,
-        processed_files: newProcessedFiles.slice(-2000),
-      }),
-      decoder_profile: "claude-code-transcript-v1",
-      diagnostics: [],
-    },
-  });
-}
-
 try {
   if (input.method === "project_command_parts") {
     const projections = projectCommandParts(input.params?.parts ?? input.params?.command_parts);
@@ -1712,9 +1547,6 @@ try {
       emit("item", { item: { kind: "session", session: finalizeStructuredContentCards(session) } });
     }
     emit("complete", { item: { session_count: sessions.length } });
-  } else if (input.method === "read_usage") {
-    emitProgress({ stage: "reading", operation: "read_usage" });
-    readUsage();
   } else {
     fail(`unsupported method: ${input.method}`);
   }

@@ -22,10 +22,11 @@
 //! 不会覆盖上一次抽离的子会话。
 //!
 //! 刻意不做的两件事：
-//! - **不迁移用量事件**：`conversation_usage_events.turn_id` 是宿主原始 `turn-<序号>`，
-//!   而位置重排恰好把轮次号还原成宿主的真实人类轮次序号，折算后归因只会更准；
 //! - **不改记忆水位**：现行 `memory_session_watermarks` 以 `source_updated_at` 为水位，
-//!   不再记录"已处理轮次数"，轮次折算不改变会话更新时间，因此无需修正。
+//!   不再记录"已处理轮次数"，轮次折算不改变会话更新时间，因此无需修正；
+//! - **不发明用量**：轮次级用量已随 `conversation_turns.usage_json` 迁移，本模块只做
+//!   归属搬运——人类轮/续接轮的用量并回宿主轮，子代理伪轮次的用量进子会话那一轮，
+//!   父轮锚点不带用量，重建快照时不得静默清零。
 
 use std::collections::BTreeMap;
 
@@ -426,6 +427,15 @@ struct LegacyTurnRow {
     ended_at: Option<String>,
     model: Option<String>,
     imported_at: String,
+    usage_json: Option<String>,
+}
+
+impl LegacyTurnRow {
+    fn usage(&self) -> Option<crate::backend::domain::TurnUsage> {
+        self.usage_json
+            .as_deref()
+            .and_then(crate::backend::domain::TurnUsage::decode_json)
+    }
 }
 
 #[derive(Debug)]
@@ -442,7 +452,8 @@ async fn load_turns(
     session_id: &str,
 ) -> StoreResult<Vec<LoadedTurn>> {
     let rows = sqlx::query_as::<_, LegacyTurnRow>(
-        "SELECT id, turn_index, prompt, process, response, started_at, ended_at, model, imported_at \
+        "SELECT id, turn_index, prompt, process, response, started_at, ended_at, model, imported_at, \
+                usage_json \
          FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 \
          ORDER BY turn_index ASC, id ASC",
     )

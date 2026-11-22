@@ -1,5 +1,7 @@
 # 规格说明书：对话用量统计新增项目（Project）维度
 
+> **状态注记（#239）**：用量真相源已收敛到 `conversation_turns.usage_json`，日聚合表与扫描水位已被删除，历史日汇总按契约不迁移；本规格中依赖日聚合/历史保留的部分由 #239 取代，项目维度改为按轮次用量投影。
+
 ## Problem Statement
 
 As a developer using multiple AI assistants across various repositories and directories, I currently cannot track how many tokens or how much money each individual project consumes. The existing Conversation Usage Dashboard only aggregates usage by time range, model, and data source instance.

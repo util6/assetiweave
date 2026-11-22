@@ -12,7 +12,6 @@ pub const TASK_TERMINAL_LIMIT: usize = 50;
 pub enum TaskKind {
     ConversationSync,
     ConversationContentSearch,
-    ConversationUsageScan,
     ConversationDataMaintenance,
     SearchIndexRebuild,
     /// 保留任务类型：供未来脚本自动化安装链路迁移接入，当前无独立后台流水线。
@@ -51,7 +50,6 @@ impl TaskKind {
         match self {
             Self::ConversationSync => "conversation/sync",
             Self::ConversationContentSearch => "conversation/search",
-            Self::ConversationUsageScan => "conversation/usage_scan",
             Self::ConversationDataMaintenance => "conversation/maintenance",
             Self::SearchIndexRebuild => "search/rebuild",
             Self::ScriptInstall => "script/install",
@@ -84,9 +82,9 @@ impl TaskKind {
             | Self::RemoteSkillAcquire
             | Self::ExtensionLifecycle => TaskAdmission::Managed,
 
-            // 长耗时后台扫描 / 网络同步：已升级为任务中心全量托管 (Issue #194)，
+            // 长耗时后台同步 / 网络任务：已升级为任务中心全量托管 (Issue #194)，
             // 显式 `.with_admission(TaskAdmission::Shadow)` 仍可退回影子观测语义。
-            Self::ConversationUsageScan | Self::ModelPricingSync => TaskAdmission::Managed,
+            Self::ModelPricingSync => TaskAdmission::Managed,
 
             // 观察期或后台维护操作
             Self::ConversationDataMaintenance | Self::AgentMarketRefresh | Self::Memory => {

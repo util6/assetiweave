@@ -226,9 +226,6 @@ pub struct ExternalAdapterRunResult {
     pub skipped_sessions: Vec<AdapterSkippedSession>,
     pub command_projections: Vec<ConversationCommandProjection>,
     pub markdown_export: Option<ExternalMarkdownExport>,
-    pub usage_events: Vec<crate::backend::store::conversations::usage_repo::RawUsageEventInput>,
-    pub next_cursor: Option<String>,
-    pub decoder_profile: Option<String>,
     pub diagnostics: Vec<String>,
     pub warnings: Vec<String>,
     pub stderr: String,
@@ -307,10 +304,6 @@ pub struct ExternalAdapterLine {
     pub kind: String,
     #[serde(default)]
     pub item: Option<Value>,
-    #[serde(default)]
-    pub event: Option<Value>,
-    #[serde(default)]
-    pub usage_event: Option<Value>,
     #[serde(default)]
     pub message: Option<String>,
     #[serde(default)]

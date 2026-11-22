@@ -2,9 +2,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::serde_utils::deserialize_optional_metadata_json;
-use super::{ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole};
+use super::{
+    ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole, TurnUsage,
+};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct NormalizedConversationSession {
     pub external_id: String,
     pub title: Option<String>,
@@ -22,7 +24,7 @@ pub struct NormalizedConversationSession {
     pub user_visible: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct NormalizedConversationTurn {
     /// 宿主侧的临时轮次源键。
     ///
@@ -44,6 +46,9 @@ pub struct NormalizedConversationTurn {
     pub agent_role: Option<String>,
     #[serde(default, alias = "parent_turn_id", alias = "parent_external_id")]
     pub parent_external_id: Option<String>,
+    /// 适配器在 `read_session` 里带出的当轮 Token 用量；缺省表示该轮没有权威用量。
+    #[serde(default)]
+    pub usage: Option<TurnUsage>,
 }
 
 impl NormalizedConversationTurn {

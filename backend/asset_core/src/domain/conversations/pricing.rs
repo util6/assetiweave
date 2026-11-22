@@ -2,8 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::pricing_normalize::{
     base_model_id_from_catalog_key, candidate_model_names, generate_hyphen_variant,
-    is_dirty_model_name, normalize_model_name, strip_date_suffix, IGNORE_MODEL_ID_PREFIX,
-    OVERRIDE_MODEL_ID_PREFIX,
+    is_dirty_model_name, normalize_model_name, strip_date_suffix,
 };
 use super::pricing_normalize::{clean_base_id_from_pattern, matches_pattern, pattern_specificity};
 
@@ -11,6 +10,18 @@ pub const BUNDLED_MODEL_PRICES_JSON: &str =
     include_str!("../../../../../builtin-assets/pricing/model_prices.json");
 
 pub const DEFAULT_USD_TO_CNY_RATE: f64 = 7.25;
+
+/// CNY multiplier for an amount quoted in `raw_currency`.
+///
+/// USD amounts convert at the live USD→CNY rate; every other currency is assumed to
+/// already be CNY-equivalent and is left untouched. Centralised so the reference
+/// resolver, the dashboard and the lock snapshot all apply the same rule.
+pub fn cny_multiplier(raw_currency: Option<&str>, usd_to_cny_rate: f64) -> f64 {
+    match raw_currency {
+        Some(currency) if currency.eq_ignore_ascii_case("USD") => usd_to_cny_rate,
+        _ => 1.0,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RawBundledCatalog {
@@ -31,11 +42,48 @@ pub struct RawBundledModelPriceEntry {
     pub reasoning_per_million: f64,
 }
 
+/// A single remote/reference price entry expressed in its **original currency**.
+///
+/// LiteLLM / OpenRouter parsers produce these without ever touching the USD→CNY rate;
+/// conversion happens only inside the local pricing resolver at query time. The JSON
+/// reference cache persists exactly this shape.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub struct RemoteReferenceEntry {
+    pub base_model_id: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub raw_currency: String,
+    #[serde(default)]
+    pub raw_input_per_million: f64,
+    #[serde(default)]
+    pub raw_cache_read_per_million: f64,
+    #[serde(default)]
+    pub raw_cache_write_per_million: f64,
+    #[serde(default)]
+    pub raw_reasoning_per_million: f64,
+    #[serde(default)]
+    pub raw_output_per_million: f64,
+}
+
+impl RemoteReferenceEntry {
+    /// True when the entry carries a usable reference price.
+    pub fn has_price(&self) -> bool {
+        self.raw_input_per_million > 0.0 || self.raw_output_per_million > 0.0
+    }
+
+    pub fn is_usd(&self) -> bool {
+        self.raw_currency.eq_ignore_ascii_case("USD")
+    }
+}
+
+/// A normalized CNY price entry, used only for the built-in bundled seed catalog.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct ModelPriceEntry {
     pub provider: String,
     pub model_patterns: Vec<String>,
-    pub currency: String, // Normalized final currency (always "CNY")
+    pub currency: String, // Always "CNY" for the bundled catalog
     pub input_per_million: f64,
     pub cache_read_per_million: f64,
     pub cache_write_per_million: f64,
@@ -48,13 +96,7 @@ pub struct ModelPriceEntry {
     #[serde(default)]
     pub raw_output_per_million: Option<f64>,
     #[serde(default)]
-    pub price_locked: bool,
-    #[serde(default)]
-    pub usage_aliases: Vec<String>,
-    #[serde(default)]
     pub source_channel: String,
-    #[serde(default)]
-    pub is_ignored: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -72,6 +114,7 @@ pub struct CostCalculation {
     pub currency: String, // Always "CNY"
 }
 
+/// Resolution provenance for a pricing match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchSource {
@@ -97,8 +140,6 @@ pub struct ResolvedModelMatch<'a> {
     pub entry: &'a ModelPriceEntry,
     pub matched_model_id: String,
     pub match_source: MatchSource,
-    pub price_locked: bool,
-    pub is_ignored: bool,
 }
 
 impl PriceCatalog {
@@ -130,8 +171,7 @@ impl PriceCatalog {
             .models
             .into_iter()
             .map(|m| {
-                let is_usd = m.currency.eq_ignore_ascii_case("USD");
-                let multiplier = if is_usd { rate } else { 1.0 };
+                let multiplier = cny_multiplier(Some(&m.currency), rate);
                 ModelPriceEntry {
                     provider: m.provider,
                     model_patterns: m.model_patterns,
@@ -145,7 +185,6 @@ impl PriceCatalog {
                     raw_input_per_million: Some(m.input_per_million),
                     raw_output_per_million: Some(m.output_per_million),
                     source_channel: "bundled".to_string(),
-                    ..Default::default()
                 }
             })
             .collect();
@@ -181,94 +220,23 @@ impl PriceCatalog {
             .map(|(resolved, _)| resolved)
     }
 
+    /// Universal normalization + specificity scoring match over the bundled catalog.
     fn resolve_model_with_score(
         &self,
         provider: &str,
         raw_model: &str,
     ) -> Option<(ResolvedModelMatch<'_>, usize)> {
-        let trimmed_raw = raw_model.trim();
-        if trimmed_raw.is_empty() {
-            return None;
-        }
-        let norm_provider = provider.trim().to_ascii_lowercase();
-
-        // Tier 1: Explicit ignore (works even on dirty strings)
-        if let Some(ignored_entry) = self.pick_alias_match(&norm_provider, trimmed_raw, true) {
-            return Some((
-                ResolvedModelMatch {
-                    entry: ignored_entry,
-                    matched_model_id: String::new(),
-                    match_source: MatchSource::Ignored,
-                    price_locked: true,
-                    is_ignored: true,
-                },
-                100_000,
-            ));
-        }
-
-        // Tier 2: Manual explicit rebind via usage_aliases (works even on dirty strings)
-        if let Some(rebind_entry) = self.pick_alias_match(&norm_provider, trimmed_raw, false) {
-            if let Some(target_base_id) = rebind_entry
-                .model_patterns
-                .first()
-                .map(|p| clean_base_id_from_pattern(p, None))
-                .filter(|s| !s.is_empty())
-            {
-                let (effective_entry, price_locked) =
-                    if let Some(ov) = self.find_locked_override(&norm_provider, &target_base_id) {
-                        (ov, true)
-                    } else {
-                        (rebind_entry, rebind_entry.price_locked)
-                    };
-                return Some((
-                    ResolvedModelMatch {
-                        entry: effective_entry,
-                        matched_model_id: target_base_id,
-                        match_source: MatchSource::ManualRebind,
-                        price_locked,
-                        is_ignored: false,
-                    },
-                    50_000,
-                ));
-            }
-        }
-
-        // Tier 3: Self locked override (blocked when raw_model is dirty)
-        if !is_dirty_model_name(raw_model) {
-            let norm_raw = Self::normalize_model_name(raw_model);
-            let norm_raw_base = base_model_id_from_catalog_key(&norm_raw);
-            if let Some((ov_entry, matched_id)) =
-                self.find_direct_locked_override(&norm_provider, trimmed_raw, norm_raw_base)
-            {
-                let score = 20_000 + matched_id.len();
-                return Some((
-                    ResolvedModelMatch {
-                        entry: ov_entry,
-                        matched_model_id: matched_id,
-                        match_source: MatchSource::UserOverride,
-                        price_locked: true,
-                        is_ignored: false,
-                    },
-                    score,
-                ));
-            }
-        }
-
-        // Tier 4: Universal normalization + specificity scoring match
         let candidates = Self::candidate_model_names(raw_model);
         if candidates.is_empty() {
             return None;
         }
+        let norm_provider = provider.trim().to_ascii_lowercase();
 
-        let mut best: Option<((usize, bool, bool), &ModelPriceEntry, &str, &str)> = None;
+        let mut best: Option<((usize, bool), &ModelPriceEntry, &str, &str)> = None;
 
         for candidate in &candidates {
             for entry in &self.models {
-                if entry.is_ignored
-                    || (!entry.price_locked
-                        && entry.input_per_million <= 0.0
-                        && entry.output_per_million <= 0.0)
-                {
+                if entry.input_per_million <= 0.0 && entry.output_per_million <= 0.0 {
                     continue;
                 }
 
@@ -285,145 +253,27 @@ impl PriceCatalog {
                     if total_score == 0 {
                         continue;
                     }
-                    let rank = (total_score, !pat_key.starts_with('*'), !entry.price_locked);
-                    if best.map_or(true, |(best_rank, ..)| rank > best_rank) {
+                    let rank = (total_score, !pat_key.starts_with('*'));
+                    if best.is_none_or(|(best_rank, ..)| rank > best_rank) {
                         best = Some((rank, entry, pattern.as_str(), candidate.as_str()));
                     }
                 }
             }
         }
 
-        if let Some(((win_score, ..), win_entry, win_pattern, win_candidate)) = best {
-            let matched_base_id = clean_base_id_from_pattern(win_pattern, Some(win_candidate));
-            let (final_entry, price_locked) =
-                if let Some(ov) = self.find_locked_override(&norm_provider, &matched_base_id) {
-                    (ov, true)
-                } else {
-                    (win_entry, win_entry.price_locked)
-                };
-            let match_source =
-                if win_entry.price_locked && !self.has_non_locked_entry_for(&matched_base_id) {
-                    MatchSource::UserOverride
-                } else {
-                    MatchSource::AutoMatched
-                };
-            return Some((
-                ResolvedModelMatch {
-                    entry: final_entry,
-                    matched_model_id: matched_base_id,
-                    match_source,
-                    price_locked,
-                    is_ignored: false,
-                },
-                win_score,
-            ));
-        }
+        let Some(((win_score, ..), win_entry, win_pattern, win_candidate)) = best else {
+            return None;
+        };
 
-        // Tier 5: Unmatched
-        None
-    }
-
-    fn pick_alias_match(
-        &self,
-        norm_provider: &str,
-        trimmed_raw: &str,
-        want_ignored: bool,
-    ) -> Option<&ModelPriceEntry> {
-        let mut fallback: Option<&ModelPriceEntry> = None;
-        for entry in &self.models {
-            if want_ignored {
-                if !(entry.is_ignored && entry.price_locked) {
-                    continue;
-                }
-            } else if entry.is_ignored {
-                continue;
-            }
-            let has_alias = entry
-                .usage_aliases
-                .iter()
-                .any(|a| a.trim().eq_ignore_ascii_case(trimmed_raw));
-            if !has_alias {
-                continue;
-            }
-            if !norm_provider.is_empty() && entry.provider.eq_ignore_ascii_case(norm_provider) {
-                return Some(entry);
-            }
-            if fallback.is_none() || (!want_ignored && !entry.price_locked) {
-                fallback = Some(entry);
-            }
-        }
-        fallback
-    }
-
-    fn find_locked_override(
-        &self,
-        norm_provider: &str,
-        base_model_id: &str,
-    ) -> Option<&ModelPriceEntry> {
-        let mut fallback: Option<&ModelPriceEntry> = None;
-        for entry in &self.models {
-            if !entry.price_locked || entry.is_ignored {
-                continue;
-            }
-            let matches_base = entry.model_patterns.iter().any(|p| {
-                base_model_id_from_catalog_key(p)
-                    .trim_matches('*')
-                    .eq_ignore_ascii_case(base_model_id)
-            });
-            if !matches_base {
-                continue;
-            }
-            if !norm_provider.is_empty() && entry.provider.eq_ignore_ascii_case(norm_provider) {
-                return Some(entry);
-            }
-            if fallback.is_none() {
-                fallback = Some(entry);
-            }
-        }
-        fallback
-    }
-
-    fn find_direct_locked_override(
-        &self,
-        norm_provider: &str,
-        trimmed_raw: &str,
-        norm_raw_base: &str,
-    ) -> Option<(&ModelPriceEntry, String)> {
-        let mut fallback: Option<(&ModelPriceEntry, String)> = None;
-        for entry in &self.models {
-            if !entry.price_locked || entry.is_ignored {
-                continue;
-            }
-            for pattern in &entry.model_patterns {
-                let pat_base = base_model_id_from_catalog_key(pattern);
-                if pat_base.eq_ignore_ascii_case(norm_raw_base)
-                    || pattern.trim().eq_ignore_ascii_case(trimmed_raw)
-                {
-                    let cleaned = pat_base.trim_matches('*').to_string();
-                    if !norm_provider.is_empty()
-                        && entry.provider.eq_ignore_ascii_case(norm_provider)
-                    {
-                        return Some((entry, cleaned));
-                    }
-                    if fallback.is_none() {
-                        fallback = Some((entry, cleaned));
-                    }
-                }
-            }
-        }
-        fallback
-    }
-
-    fn has_non_locked_entry_for(&self, base_model_id: &str) -> bool {
-        self.models.iter().any(|entry| {
-            !entry.is_ignored
-                && !entry.price_locked
-                && (entry.input_per_million > 0.0 || entry.output_per_million > 0.0)
-                && entry.model_patterns.iter().any(|p| {
-                    let pat = base_model_id_from_catalog_key(p);
-                    Self::matches_pattern(pat, base_model_id)
-                })
-        })
+        let matched_model_id = clean_base_id_from_pattern(win_pattern, Some(win_candidate));
+        Some((
+            ResolvedModelMatch {
+                entry: win_entry,
+                matched_model_id,
+                match_source: MatchSource::AutoMatched,
+            },
+            win_score,
+        ))
     }
 
     pub fn find_model_with_score(
@@ -450,13 +300,6 @@ impl PriceCatalog {
         output_tokens: i64,
     ) -> Option<CostCalculation> {
         let resolved = self.resolve_model(provider, model)?;
-        if resolved.is_ignored {
-            return Some(CostCalculation {
-                catalog_version: self.catalog_version.clone(),
-                estimated_cost: 0.0,
-                currency: "CNY".to_string(),
-            });
-        }
         let entry = resolved.entry;
         let input_cost = (input_tokens.max(0) as f64 / 1_000_000.0) * entry.input_per_million;
         let cache_read_cost =

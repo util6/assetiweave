@@ -1,8 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
 import type {
   UsageProjectBreakdown,
-  UsageScanMode,
-  UsageScanStatus,
   UsageSourceBreakdown,
 } from "../../../types/usage";
 import { Button } from "../../ui/button";
@@ -13,8 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/select";
-import { PillTabs } from "../../common/PillTabs";
-import { RefreshCw, RotateCw, AlertTriangle } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { DateRangePicker } from "./DateRangePicker";
 
@@ -38,17 +35,16 @@ interface UsageToolbarProps {
   onProjectChange?: (project: string) => void;
   projects?: UsageProjectBreakdown[];
   sources: UsageSourceBreakdown[];
+  /** 重新拉取看板数据。 */
   onRefresh: () => void;
-  onScan: () => void;
-  scanMode: UsageScanMode;
-  onScanModeChange: (mode: UsageScanMode) => void;
-  scanning: boolean;
-  scanStatus: UsageScanStatus;
+  /** 正在加载看板数据（首屏或手动刷新）。 */
+  refreshing: boolean;
   /** 当前筛选区间内的请求数（随筛选变化）。 */
   totalRequests: number;
-  /** 本地已入库事件总数（全库口径，不随筛选变化）。 */
-  totalEventsCount: number;
-  refreshing: boolean;
+  /** 当前筛选区间内命中的模型数量。 */
+  modelCount: number;
+  /** 最近一次成功加载看板的时间。 */
+  lastRefreshedAt?: Date | null;
   className?: string;
 }
 
@@ -65,38 +61,18 @@ export const UsageToolbar: React.FC<UsageToolbarProps> = ({
   projects = [],
   sources,
   onRefresh,
-  onScan,
-  scanMode,
-  onScanModeChange,
-  scanning,
-  scanStatus,
-  totalRequests,
-  totalEventsCount,
   refreshing,
+  totalRequests,
+  modelCount,
+  lastRefreshedAt,
   className,
 }) => {
-  const [cooldownSecs, setCooldownSecs] = useState<number>(0);
-
-  useEffect(() => {
-    if (cooldownSecs <= 0) return;
-    const timer = setInterval(() => {
-      setCooldownSecs((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSecs]);
-
-  const handleScanClick = () => {
-    if (scanning || cooldownSecs > 0) return;
-    onScan();
-    setCooldownSecs(30);
-  };
-
-  const lastUpdatedText = scanStatus.lastScannedAt
-    ? new Date(scanStatus.lastScannedAt).toLocaleTimeString([], {
+  const lastRefreshedText = lastRefreshedAt
+    ? lastRefreshedAt.toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
       })
-    : "刚刚";
+    : null;
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -218,88 +194,44 @@ export const UsageToolbar: React.FC<UsageToolbarProps> = ({
           </div>
         </div>
 
-        {/* Action buttons */}
+        {/* Action buttons: 单一刷新入口，仅重新查询看板 */}
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
-            size="sm"
             onClick={onRefresh}
             disabled={refreshing}
-            className="h-9 gap-1.5 rounded-xl border-theme-control-border/80 bg-theme-control/60 px-3 text-caption text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all hover:border-theme-nav-active-border/60 hover:text-on-surface"
+            className="h-10 gap-2 rounded-xl px-4 text-caption"
           >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5",
-                refreshing && "animate-spin text-primary",
-              )}
-            />
-            <span>刷新</span>
-          </Button>
-
-          <PillTabs
-            activeId={scanMode}
-            ariaLabel="扫描模式"
-            items={[
-              { id: "incremental", label: "增量扫描", disabled: scanning },
-              { id: "full", label: "全量重扫", disabled: scanning },
-            ]}
-            onSelect={(id) => onScanModeChange(id)}
-            size="sm"
-          />
-
-          {scanMode === "full" && !scanning ? (
-            <span className="hidden max-w-[190px] text-caption leading-tight text-status-conflict xl:inline">
-              忽略历史游标，重读全部记录并清理失效事件
-            </span>
-          ) : null}
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleScanClick}
-            disabled={scanning || cooldownSecs > 0}
-            className="h-9 gap-1.5 rounded-xl border-theme-control-border/80 bg-theme-control/60 px-3 text-caption text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all hover:border-theme-nav-active-border/60 hover:text-on-surface"
-          >
-            <RotateCw
-              className={cn(
-                "h-3.5 w-3.5",
-                scanning && "animate-spin text-primary",
-              )}
-            />
-            <span>
-              {scanning
-                ? "正在扫描..."
-                : cooldownSecs > 0
-                  ? `开始扫描 (${cooldownSecs}s)`
-                  : "开始扫描"}
-            </span>
+            <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+            <span>{refreshing ? "正在刷新..." : "刷新数据"}</span>
           </Button>
         </div>
       </div>
 
-      {/* Metadata summary line */}
-      <div className="px-1 text-caption text-on-surface-variant flex flex-wrap items-center justify-between gap-2">
-        <div>
-          已扫描 {scanStatus.scannedSourcesCount || sources.length || 0}{" "}
-          个本地来源 · 筛选区间{" "}
-          <span className="font-medium text-on-surface">
-            {totalRequests.toLocaleString()}
-          </span>{" "}
-          次请求 · 已入库{" "}
-          <span className="font-medium text-on-surface">
-            {totalEventsCount.toLocaleString()}
-          </span>{" "}
-          条事件 · 上次更新 {lastUpdatedText}
-        </div>
-      </div>
-
-      {/* Notice Banner */}
-      <div className="flex items-center gap-2.5 rounded-xl border border-theme-card-border/60 bg-[linear-gradient(145deg,rgb(var(--theme-card-header)/0.65),rgb(var(--theme-control-bg)/0.55))] px-3.5 py-2.5 text-caption text-on-surface-variant shadow-[var(--theme-shadow-control-inset)] backdrop-blur-md">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-status-conflict" />
-        <span>
-          本地多源用量统计：当前已接入并统计 Codex、Antigravity、Claude
-          Code、OpenCode、ZCode 等本地会话数据。费用根据模型定价推算生成。
+      {/* Metadata summary line — 请求数/模型数来自 UsageDashboardDto；刷新时间为本地加载时刻 */}
+      <div
+        className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-caption text-on-surface-variant"
+        data-testid="usage-meta-line"
+      >
+        <span>区间</span>
+        <span className="font-medium tabular-nums text-on-surface">
+          {totalRequests.toLocaleString()}
         </span>
+        <span>次请求</span>
+        <span aria-hidden="true">·</span>
+        <span className="font-medium tabular-nums text-on-surface">
+          {modelCount}
+        </span>
+        <span>个模型</span>
+        {lastRefreshedText ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>最近刷新</span>
+            <span className="font-medium tabular-nums text-on-surface">
+              {lastRefreshedText}
+            </span>
+          </>
+        ) : null}
       </div>
     </div>
   );

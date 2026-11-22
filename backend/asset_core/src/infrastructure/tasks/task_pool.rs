@@ -45,7 +45,6 @@ impl TaskKind {
     pub fn default_resource_pool(&self) -> ResourcePool {
         match self {
             Self::ConversationSync
-            | Self::ConversationUsageScan
             | Self::ConversationDataMaintenance
             | Self::SearchIndexRebuild => ResourcePool::SqliteWrite,
 

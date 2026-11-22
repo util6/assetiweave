@@ -29,8 +29,8 @@ pub mod package;
 #[path = "path_normalization_tests.rs"]
 mod path_normalization_tests;
 pub mod prelude;
+pub mod pricing_cache;
 pub mod pricing_fetcher;
-mod pricing_target_filter;
 pub mod readers;
 pub mod runtime_probe;
 pub mod runtime_requirements;
@@ -42,11 +42,9 @@ pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
 pub use external::{
-    adapter_from_registration_preview, adapter_supports_usage,
-    export_external_adapter_markdown_with_settings,
+    adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
-    project_external_adapter_command_parts_with_settings,
-    read_external_adapter_usage_with_settings, register_external_adapter_with_settings,
+    project_external_adapter_command_parts_with_settings, register_external_adapter_with_settings,
     run_external_adapter_read_session, scaffold_external_adapter,
     try_run_external_adapter_with_settings, validate_external_adapter,
     ExternalAdapterProgressListener,
@@ -68,6 +66,9 @@ pub use package::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
     ConversationAdapterPackageRuntimeProtocol, ConversationAdapterPackageSystem,
     ConversationAdapterPackageValidationResult,
+};
+pub use pricing_cache::{
+    PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
 };
 pub use pricing_fetcher::{
     fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, PricingSourceChannel, TieredFetchOutcome,

@@ -56,7 +56,6 @@ export interface UsageSourceBreakdown {
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
   status: string;
-  diagnostics: string[];
 }
 
 export interface UsageDateBreakdown {
@@ -69,27 +68,10 @@ export interface UsageDateBreakdown {
   costsByCurrency: CurrencyCost[];
 }
 
-export interface UsageSourceDiagnostic {
-  sourceId: string;
-  adapterId: string;
-  level: string;
-  message: string;
-  timestamp: string;
-}
-
-export interface UsageScanStatus {
-  scannedSourcesCount: number;
-  totalEventsCount: number;
-  lastScannedAt: string | null;
-  activeScanTaskId: string | null;
-  sourceDiagnostics: UsageSourceDiagnostic[];
-}
-
 export interface ModelPricingSyncResult {
   channelUsed: string;
   modelsCount: number;
   exchangeRate: number;
-  recalculatedEventsCount: number;
   catalogVersion: string;
   updatedAt: string;
   /** 所有远端价格渠道均不可达、回落到本地缓存或内置目录时为 true。 */
@@ -131,13 +113,12 @@ export interface ModelPricingCatalog {
   updatedAt: string;
   usdToCnyRate: number;
   activeChannel: string;
-  models: ModelPriceEntry[];
-  localModels?: ModelPriceEntry[];
+  /** 仅本地已用/已配置过的底座模型，不再携带全网参考库列表。 */
+  localModels: ModelPriceEntry[];
 }
 
 export interface ModelPricingStatus {
-  modelsCount: number;
-  localModelsCount?: number;
+  localModelsCount: number;
   exchangeRate: number;
   activeChannel: string;
   catalogVersion: string;
@@ -163,7 +144,6 @@ export interface UsageDashboardDto {
   sources: UsageSourceBreakdown[];
   projects: UsageProjectBreakdown[];
   dates: UsageDateBreakdown[];
-  scanStatus: UsageScanStatus;
 }
 
 export interface UsageDashboardFilter {
@@ -175,25 +155,6 @@ export interface UsageDashboardFilter {
   model?: string | null;
   projectPath?: string | null;
   timezoneOffsetMinutes?: number | null;
-}
-
-export type UsageScanMode = "incremental" | "full";
-
-export interface UsageScanOptions {
-  mode?: "incremental" | "full" | null;
-  sourceId?: string | null;
-  adapterId?: string | null;
-}
-
-/** 扫描任务终态结果投影（后端 `TaskView.result`）。 */
-export interface UsageScanResultSummary {
-  mode: UsageScanMode;
-  totalSources: number;
-  completedSources: number;
-  successfulSources: number;
-  failedSources: number;
-  totalEventsIngested: number;
-  recalculatedEventsCount: number;
 }
 
 export function formatChineseTokens(tokens: number, precision = 2): string {
@@ -227,7 +188,6 @@ export function formatUsageCosts(costs: CurrencyCost[]): string {
 
 // Backward-compatibility aliases
 export type ConversationUsageDashboard = UsageDashboardDto;
-export type ConversationUsageScanStatus = UsageScanStatus;
 export type ConversationUsageQuery = UsageDashboardFilter;
 export type UsageTotals = UsageHeroOverview;
 export type ModelUsageSummary = UsageModelBreakdown;

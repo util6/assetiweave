@@ -1,13 +1,11 @@
 use std::collections::HashSet;
 
-pub const OVERRIDE_MODEL_ID_PREFIX: &str = "__override__::";
-pub const IGNORE_MODEL_ID_PREFIX: &str = "__ignore__::";
-
+/// Canonical base model id = the trimmed catalog key.
+///
+/// The legacy magic override/ignore id prefixes no longer exist; every caller
+/// already passes a pure base id or remote pattern.
 pub fn base_model_id_from_catalog_key(key: &str) -> &str {
-    let trimmed = key.trim();
-    trimmed
-        .strip_prefix(OVERRIDE_MODEL_ID_PREFIX)
-        .unwrap_or(trimmed)
+    key.trim()
 }
 
 pub(super) fn clean_base_id_from_pattern(

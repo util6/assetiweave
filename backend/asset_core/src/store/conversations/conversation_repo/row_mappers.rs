@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::conversations::{
     derive_part_id, ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
     ConversationAdapterRuntimeGateStatus, ConversationContentCardDescriptor,
-    ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole,
+    ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole, TurnUsage,
 };
 use serde::Deserialize;
 use sqlx::Row;
@@ -316,6 +316,10 @@ pub(crate) struct ConversationTurnRow {
     ended_at: Option<String>,
     imported_at: String,
     model: Option<String>,
+    /// 只有 `conversation_turns` 带该列；`web_record_turns` 的既有 SELECT 不带，
+    /// 因此必须 `sqlx(default)` 才能复用同一个映射器。
+    #[sqlx(default)]
+    usage_json: Option<String>,
 }
 
 impl ConversationTurnRow {
@@ -346,6 +350,7 @@ impl ConversationTurnRow {
             turn_kind,
             agent_role,
             parent_turn_id,
+            usage: self.usage_json.as_deref().and_then(TurnUsage::decode_json),
         }
     }
 }

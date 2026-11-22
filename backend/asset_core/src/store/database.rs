@@ -214,11 +214,9 @@ async fn repair_superseded_session_snapshot_migration(pool: &SqlitePool) -> Stor
             )));
         }
     }
-    if !column_exists(pool, "conversation_usage_events", "turn_index").await? {
-        return Err(StoreError::Validation(format!(
-            "cannot repair migration {SESSION_SNAPSHOT_MIGRATION_VERSION} checksum: conversation_usage_events.turn_index is missing"
-        )));
-    }
+    // The pre-#238 `conversation_usage_events` table is intentionally not checked:
+    // #238 drops it on the terminal schema, and the checksum match above already
+    // guarantees the database is the pre-#238 shape where the repair applies.
 
     let Some(current) = MIGRATOR
         .iter()
@@ -433,4 +431,4 @@ async fn normalize_legacy_part_ids(pool: &SqlitePool) -> StoreResult<()> {
 
 #[cfg(test)]
 #[path = "database_tests.rs"]
-mod tests;
+pub(crate) mod tests;

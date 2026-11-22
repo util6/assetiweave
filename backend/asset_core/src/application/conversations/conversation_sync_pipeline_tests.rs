@@ -147,7 +147,7 @@ esac
     };
     let cancellation = task_runtime.cancellation_token(&task_id).unwrap();
 
-    service
+    let outcome = service
         .sync_conversations_with_control(
             ConversationSyncParams {
                 source_id: Some(source_id),
@@ -162,6 +162,12 @@ esac
         )
         .await
         .unwrap();
+    // #239：同步收尾的按需查价必须作为新字段回传给前端；没有用量轮次时为 0。
+    assert_eq!(
+        outcome.get("newly_priced_models").and_then(Value::as_u64),
+        Some(0),
+        "sync result must expose newly_priced_models: {outcome}"
+    );
 
     let snapshot = task_runtime.get(&task_id).unwrap();
     assert_eq!(snapshot.outcome, Some(TaskOutcome::PartialSuccess));
@@ -191,6 +197,19 @@ esac
         persist_stage.failures.is_empty(),
         "persist stage must not clone sync stage failures: {:?}",
         persist_stage.failures
+    );
+
+    // #239 复核：收尾查价必须在任务描述符里显式声明为最后一个阶段，并真实闭环。
+    let price_stage = snapshot
+        .stages
+        .iter()
+        .find(|s| s.id == crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .expect("price_usage_models stage is declared for a non-dry-run sync");
+    assert_eq!(price_stage.status, StageStatus::Succeeded);
+    assert_eq!(
+        snapshot.stages.last().map(|s| s.id.as_str()),
+        Some(crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS),
+        "pricing stage must run after every adapter stage"
     );
 
     drop(service);

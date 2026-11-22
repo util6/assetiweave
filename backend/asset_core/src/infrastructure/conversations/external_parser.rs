@@ -13,9 +13,6 @@ pub fn parse_external_adapter_output_impl(
     let mut sessions = Vec::new();
     let mut skipped_sessions = Vec::new();
     let mut command_projections = Vec::new();
-    let mut usage_events = Vec::new();
-    let mut next_cursor = None;
-    let mut decoder_profile = None;
     let mut diagnostics = Vec::new();
     let mut markdown_export = None;
     let mut warnings = Vec::new();
@@ -73,25 +70,8 @@ pub fn parse_external_adapter_output_impl(
                     "command_projection" => {
                         command_projections.push(parse_adapter_command_projection_item(item)?);
                     }
-                    "usage_event" => {
-                        usage_events.push(parse_adapter_usage_event_item(item)?);
-                    }
                     _ => {}
                 }
-            }
-            "usage_event" => {
-                item_count += 1;
-                let event_val = parsed
-                    .usage_event
-                    .or(parsed.event)
-                    .or(parsed.item)
-                    .ok_or_else(|| {
-                        InfraError::external(format!(
-                            "adapter usage_event line {} missing event payload",
-                            index + 1
-                        ))
-                    })?;
-                usage_events.push(parse_adapter_usage_event_item(event_val)?);
             }
             "warning" => warnings.push(
                 parsed
@@ -105,14 +85,6 @@ pub fn parse_external_adapter_output_impl(
                         .get("snapshot_complete")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
-                    next_cursor = item
-                        .get("next_cursor")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string);
-                    decoder_profile = item
-                        .get("decoder_profile")
-                        .and_then(Value::as_str)
-                        .map(ToString::to_string);
                     if let Some(diag) = item.get("diagnostics") {
                         if let Some(arr) = diag.as_array() {
                             diagnostics.extend(
@@ -167,23 +139,8 @@ pub fn parse_external_adapter_output_impl(
         markdown_export,
         warnings,
         stderr,
-        usage_events,
-        next_cursor,
-        decoder_profile,
         diagnostics,
     })
-}
-
-pub fn parse_adapter_usage_event_item(
-    item: Value,
-) -> InfraResult<crate::backend::store::conversations::usage_repo::RawUsageEventInput> {
-    let event_value = item
-        .get("usage_event")
-        .or_else(|| item.get("event"))
-        .cloned()
-        .unwrap_or(item);
-    serde_json::from_value(event_value)
-        .map_err(|err| InfraError::external(format!("invalid adapter usage_event item: {err}")))
 }
 
 pub fn parse_adapter_command_projection_item(

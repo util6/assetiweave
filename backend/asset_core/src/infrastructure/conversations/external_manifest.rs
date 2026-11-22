@@ -229,6 +229,7 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
                 | "export_markdown"
                 | "web_records"
                 | "project_command_parts"
+                // legacy capability, declared by third-party adapters; ignored since #239
                 | "read_usage"
         ) {
             return Err(InfraError::external(format!(
