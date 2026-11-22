@@ -69,22 +69,6 @@ export interface UsageDateBreakdown {
   costsByCurrency: CurrencyCost[];
 }
 
-export interface UsageSourceDiagnostic {
-  sourceId: string;
-  adapterId: string;
-  level: string;
-  message: string;
-  timestamp: string;
-}
-
-export interface UsageScanStatus {
-  scannedSourcesCount: number;
-  totalEventsCount: number;
-  lastScannedAt: string | null;
-  activeScanTaskId: string | null;
-  sourceDiagnostics: UsageSourceDiagnostic[];
-}
-
 export interface ModelPricingSyncResult {
   channelUsed: string;
   modelsCount: number;
@@ -161,7 +145,6 @@ export interface UsageDashboardDto {
   sources: UsageSourceBreakdown[];
   projects: UsageProjectBreakdown[];
   dates: UsageDateBreakdown[];
-  scanStatus: UsageScanStatus;
 }
 
 export interface UsageDashboardFilter {
@@ -173,21 +156,6 @@ export interface UsageDashboardFilter {
   model?: string | null;
   projectPath?: string | null;
   timezoneOffsetMinutes?: number | null;
-}
-
-export interface UsageScanOptions {
-  sourceId?: string | null;
-  adapterId?: string | null;
-}
-
-/** 扫描任务终态结果投影（后端 `TaskView.result`）。 */
-export interface UsageScanResultSummary {
-  totalSources: number;
-  completedSources: number;
-  successfulSources: number;
-  failedSources: number;
-  aggregatedRows: number;
-  newlyPricedModelsCount: number;
 }
 
 export function formatChineseTokens(tokens: number, precision = 2): string {
@@ -221,7 +189,6 @@ export function formatUsageCosts(costs: CurrencyCost[]): string {
 
 // Backward-compatibility aliases
 export type ConversationUsageDashboard = UsageDashboardDto;
-export type ConversationUsageScanStatus = UsageScanStatus;
 export type ConversationUsageQuery = UsageDashboardFilter;
 export type UsageTotals = UsageHeroOverview;
 export type ModelUsageSummary = UsageModelBreakdown;

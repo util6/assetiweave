@@ -1,17 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getConversationUsageDashboard,
-  getConversationUsageScanStatus,
-  normalizeUsageScanResult,
-  scanConversationUsage,
-  isTauriRuntime,
-} from "./usage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getConversationUsageDashboard, isTauriRuntime } from "./usage";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: invokeMock,
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("usage service in browser / mock mode", () => {
   it("detects non-tauri runtime correctly in node/vitest", () => {
@@ -27,18 +25,7 @@ describe("usage service in browser / mock mode", () => {
     expect(data.dailyTrend.length).toBeGreaterThan(0);
     expect(data.dates.length).toBeGreaterThan(0);
     expect(data.hero.costsByCurrency.length).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan status when outside tauri", async () => {
-    const status = await getConversationUsageScanStatus();
-    expect(status).toBeDefined();
-    expect(status.scannedSourcesCount).toBeGreaterThan(0);
-    expect(status.totalEventsCount).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan task handle on scan trigger when outside tauri", async () => {
-    const started = await scanConversationUsage({ sourceId: "src-1" });
-    expect(started).toEqual({ id: "mock-task-usage-scan" });
+    expect("scanStatus" in data).toBe(false);
   });
 
   it("returns mock model pricing catalog outside tauri", async () => {
@@ -223,60 +210,5 @@ describe("usage service in browser / mock mode", () => {
     )!;
     expect(rebound.isIgnored).toBe(false);
     expect(rebound.matchSource).toBe("unmatched");
-  });
-});
-
-describe("usage scan trigger passes the source filter without a scan mode", () => {
-  beforeEach(() => {
-    invokeMock.mockReset();
-    invokeMock.mockResolvedValue({ id: "task-usage-scan" });
-    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("sends only the current source id", async () => {
-    const started = await scanConversationUsage({
-      sourceId: "src-instance-1",
-    });
-
-    expect(started).toEqual({ id: "task-usage-scan" });
-    expect(invokeMock).toHaveBeenCalledWith("scan_conversation_usage", {
-      options: { sourceId: "src-instance-1" },
-    });
-  });
-
-  it("sends an empty options object when no filter is provided", async () => {
-    await scanConversationUsage();
-
-    expect(invokeMock).toHaveBeenCalledWith("scan_conversation_usage", {
-      options: {},
-    });
-  });
-
-  it("normalizes usage scan task result summaries without a scan mode", () => {
-    expect(
-      normalizeUsageScanResult({
-        total_sources: 3,
-        completed_sources: 3,
-        successful_sources: 2,
-        failed_sources: 1,
-        aggregated_rows: 12,
-        newly_priced_models_count: 2,
-        min_date: "2026-11-01",
-      }),
-    ).toEqual({
-      totalSources: 3,
-      completedSources: 3,
-      successfulSources: 2,
-      failedSources: 1,
-      aggregatedRows: 12,
-      newlyPricedModelsCount: 2,
-    });
-
-    expect(normalizeUsageScanResult({ total_sources: 1 })).not.toBeNull();
-    expect(normalizeUsageScanResult(null)).toBeNull();
   });
 });

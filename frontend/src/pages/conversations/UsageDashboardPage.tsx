@@ -1,15 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import type {
   UsageDashboardDto,
   UsageDashboardFilter,
-  UsageScanStatus,
 } from "../../types/usage";
-import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
-import {
-  getConversationUsageDashboard,
-  getConversationUsageScanStatus,
-  scanConversationUsage,
-} from "../../services/usage";
+import { getConversationUsageDashboard } from "../../services/usage";
+import { syncConversations } from "../../services/conversations";
+import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import { UsageHeader } from "../../components/conversations/usage/UsageHeader";
 import {
   UsageToolbar,
@@ -18,27 +14,22 @@ import {
 import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCard";
 import { UsageTrendChart } from "../../components/conversations/usage/UsageTrendChart";
 import { UsageBreakdownTables } from "../../components/conversations/usage/UsageBreakdownTables";
-import {
-  UsageScanResultBanner,
-  buildUsageScanNoticeFromTask,
-  type UsageScanNotice,
-} from "../../components/conversations/usage/UsageScanResultBanner";
 import { AppSkeleton } from "../../components/foundation/skeleton";
-import { AlertCircle } from "lucide-react";
+import { EmptyState } from "../../components/foundation/EmptyState";
+import { Button } from "../../components/ui/button";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { useAppUiStore } from "../../store/ui/appUiStore";
-import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import type { AppShortcut } from "../../types";
 
 interface UsageDashboardPageProps {
   appShortcuts?: AppShortcut[];
 }
 
-const USAGE_SCAN_KIND = "conversationusagescan";
-const USAGE_SCAN_CATEGORY = "conversation/usage_scan";
+/** 对话同步任务终态后自动刷新看板：category 与 kind 双口径兜底。 */
+const SYNC_INVALIDATION_KEYS = ["conversation/sync", "conversationsync"];
 
-function isUsageScanTask(task: TaskView): boolean {
-  return task.kind === USAGE_SCAN_KIND || task.category === USAGE_SCAN_CATEGORY;
-}
+/** 同一批同步终态回调可能在极短时间内连发，合并为一次看板查询。 */
+const AUTO_REFRESH_DEBOUNCE_MS = 150;
 
 export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   appShortcuts = [],
@@ -50,29 +41,15 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const [selectedProject, setSelectedProject] = useState<string>("all");
   const [dashboard, setDashboard] = useState<UsageDashboardDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [scanNotice, setScanNotice] = useState<UsageScanNotice | null>(null);
-  const [activeScanTaskId, setActiveScanTaskId] = useState<string | null>(null);
-  const [scanStatus, setScanStatus] = useState<UsageScanStatus>({
-    scannedSourcesCount: 0,
-    totalEventsCount: 0,
-    lastScannedAt: null,
-    activeScanTaskId: null,
-    sourceDiagnostics: [],
-  });
-
-  const taskCenter = useOptionalTaskCenter();
-  // 本页面发起或接管的扫描任务 id，用于区分历史终态任务与本次会话的扫描结果。
-  const watchedTaskIdsRef = useRef<Set<string>>(new Set());
-  const finalizedTaskIdsRef = useRef<Set<string>>(new Set());
-  const taskCenterRef = useRef(taskCenter);
-  useEffect(() => {
-    taskCenterRef.current = taskCenter;
-  }, [taskCenter]);
 
   const loadDashboard = useCallback(
     async (isBackground = false) => {
-      if (!isBackground) setLoading(true);
+      if (isBackground) setRefreshing(true);
+      else setLoading(true);
       setError(null);
       try {
         const filter: UsageDashboardFilter = {
@@ -85,82 +62,57 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         };
         const data = await getConversationUsageDashboard(filter);
         setDashboard(data);
-        if (data.scanStatus) {
-          setScanStatus((prev) => ({
-            ...prev,
-            ...data.scanStatus,
-          }));
-        }
+        setLastRefreshedAt(new Date());
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (isBackground) setRefreshing(false);
+        else setLoading(false);
       }
     },
     [timeRange, startDate, endDate, selectedInstance, selectedProject],
   );
 
-  const checkScanStatus = useCallback(async () => {
-    try {
-      const status = await getConversationUsageScanStatus();
-      setScanStatus((prev) => ({
-        ...prev,
-        ...status,
-      }));
-      return status;
-    } catch {
-      return null;
-    }
+  // 失效回调读取最新筛选条件下的 loadDashboard，但注册本身不随筛选重建。
+  const loadDashboardRef = useRef(loadDashboard);
+  useEffect(() => {
+    loadDashboardRef.current = loadDashboard;
+  }, [loadDashboard]);
+
+  const refreshTimerRef = useRef<number | null>(null);
+  const scheduleAutoRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return;
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void loadDashboardRef.current(true);
+    }, AUTO_REFRESH_DEBOUNCE_MS);
   }, []);
 
-  const scanning = Boolean(activeScanTaskId || scanStatus.activeScanTaskId);
-
-  const finalizeScan = useCallback(
-    (taskId: string, notice: UsageScanNotice) => {
-      if (finalizedTaskIdsRef.current.has(taskId)) return;
-      finalizedTaskIdsRef.current.add(taskId);
-      watchedTaskIdsRef.current.delete(taskId);
-      setScanNotice(notice);
-      setActiveScanTaskId((current) => (current === taskId ? null : current));
-      void checkScanStatus();
-      void loadDashboard(true);
-    },
-    [checkScanStatus, loadDashboard],
-  );
-
-  // Initial load and auto-scan if no events scanned yet
+  // 常规对话同步完成后自动刷新看板（ADR-0017 领域失效中心）。
   useEffect(() => {
-    let cancelled = false;
-    async function init() {
-      await loadDashboard();
-      const status = await checkScanStatus();
-      if (cancelled) return;
-      if (
-        status &&
-        !status.activeScanTaskId &&
-        (!status.lastScannedAt || status.totalEventsCount === 0)
-      ) {
-        try {
-          const started = await scanConversationUsage();
-          if (!cancelled && started.id) {
-            watchedTaskIdsRef.current.add(started.id);
-            setActiveScanTaskId(started.id);
-            void taskCenterRef.current?.refresh();
-          }
-        } catch {
-          // ignore background auto-scan startup error
-        }
-      }
-    }
-    void init();
-    return () => {
-      cancelled = true;
+    const handleSyncTerminal = () => {
+      scheduleAutoRefresh();
     };
-  }, [loadDashboard, checkScanStatus]);
+    const unregisterCallbacks = SYNC_INVALIDATION_KEYS.map((key) =>
+      taskInvalidationRegistry.register(key, handleSyncTerminal),
+    );
+    return () => {
+      for (const unregister of unregisterCallbacks) unregister();
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, [scheduleAutoRefresh]);
+
+  // Initial load.
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
   // When user returns from settings (e.g. pricing settings), auto-refresh dashboard with updated costs
   const settingsPanel = useAppUiStore((state) => state.settingsPanel);
-  const prevSettingsPanelRef = React.useRef(settingsPanel);
+  const prevSettingsPanelRef = useRef(settingsPanel);
   useEffect(() => {
     if (prevSettingsPanelRef.current && !settingsPanel) {
       void loadDashboard(true);
@@ -168,74 +120,20 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     prevSettingsPanelRef.current = settingsPanel;
   }, [settingsPanel, loadDashboard]);
 
-  // 任务中心是运行态与终态结果的第一事实源：接管运行中任务、收敛终态文案。
-  const usageScanTasks = useMemo(
-    () => (taskCenter?.tasks ?? []).filter(isUsageScanTask),
-    [taskCenter],
-  );
-
-  useEffect(() => {
-    if (!taskCenter) return;
-
-    const running = usageScanTasks.find((task) => isActiveTaskState(task.state));
-    if (running) {
-      watchedTaskIdsRef.current.add(running.id);
-      if (activeScanTaskId !== running.id) setActiveScanTaskId(running.id);
-      return;
-    }
-
-    for (const task of usageScanTasks) {
-      if (!watchedTaskIdsRef.current.has(task.id)) continue;
-      if (finalizedTaskIdsRef.current.has(task.id)) continue;
-      if (isActiveTaskState(task.state)) continue;
-      const notice = buildUsageScanNoticeFromTask(task);
-      if (notice) finalizeScan(task.id, notice);
-    }
-  }, [taskCenter, usageScanTasks, activeScanTaskId, finalizeScan]);
-
-  // 轮询兜底：任务中心不可用或无对应任务快照时，按扫描状态端点收敛运行态。
-  useEffect(() => {
-    const taskId = activeScanTaskId ?? scanStatus.activeScanTaskId;
-    if (!taskId) return;
-    const interval = setInterval(async () => {
-      const status = await checkScanStatus();
-      if (!status || status.activeScanTaskId) return;
-      const taskCenterKnowsTask =
-        Boolean(taskCenter) &&
-        usageScanTasks.some(
-          (task) => task.id === taskId || watchedTaskIdsRef.current.has(task.id),
-        );
-      if (taskCenterKnowsTask) return;
-      finalizeScan(taskId, {
-        tone: "success",
-        text: "用量已刷新",
-      });
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [
-    activeScanTaskId,
-    scanStatus.activeScanTaskId,
-    checkScanStatus,
-    taskCenter,
-    usageScanTasks,
-    finalizeScan,
-  ]);
-
-  const handleScan = async () => {
-    setScanNotice(null);
+  const handleSyncConversations = async () => {
+    setSyncing(true);
+    setError(null);
     try {
-      const started = await scanConversationUsage({
-        sourceId: selectedInstance === "all" ? undefined : selectedInstance,
-      });
-      if (started.id) {
-        watchedTaskIdsRef.current.add(started.id);
-        setActiveScanTaskId(started.id);
-        void taskCenter?.refresh();
-      }
+      await syncConversations({ mode: "incremental" });
+      await loadDashboard(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncing(false);
     }
   };
+
+  const isEmpty = Boolean(dashboard && dashboard.hero.totalTokens === 0);
 
   return (
     <div className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)] pb-12 w-full">
@@ -250,7 +148,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         </div>
       )}
 
-      {/* Toolbar: Time Range, Instance select, Project select, Refresh, Scan, Metadata line */}
+      {/* Toolbar: 时间 / 实例 / 项目筛选 + 单一刷新入口 + 数据口径元信息 */}
       <UsageToolbar
         timeRange={timeRange}
         onTimeRangeChange={(r) => setTimeRange(r)}
@@ -266,20 +164,11 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         onProjectChange={(proj) => setSelectedProject(proj)}
         projects={dashboard?.projects || []}
         sources={dashboard?.sources || []}
-        onScan={() => void handleScan()}
-        scanning={scanning}
-        scanStatus={scanStatus}
-        totalRequests={dashboard?.hero.requestsCount || 0}
-        totalEventsCount={
-          dashboard?.scanStatus.totalEventsCount ??
-          scanStatus.totalEventsCount ??
-          0
-        }
-      />
-
-      <UsageScanResultBanner
-        notice={scanNotice}
-        onDismiss={() => setScanNotice(null)}
+        onRefresh={() => void loadDashboard(true)}
+        refreshing={loading || refreshing}
+        totalRequests={dashboard?.hero.requestsCount ?? 0}
+        modelCount={dashboard?.models.length ?? 0}
+        lastRefreshedAt={lastRefreshedAt}
       />
 
       {loading && !dashboard ? (
@@ -287,24 +176,45 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           <AppSkeleton layout="cards" label="正在统计用量数据..." />
         </div>
       ) : dashboard ? (
-        <>
-          {/* Summary Hero Cards: Left Big Card + Right 3 Sub-Cards */}
-          <UsageHeroCard hero={dashboard.hero} />
-
-          {/* Daily Trend Spline Area Chart with peak badges */}
-          <UsageTrendChart data={dashboard.dailyTrend} />
-
-          {/* Side-by-side Tables (By Model & By Instance) + Projects Table + Full-width By Date Table */}
-          <UsageBreakdownTables
-            models={dashboard.models}
-            sources={dashboard.sources}
-            projects={dashboard.projects}
-            dates={dashboard.dates}
-            selectedProject={selectedProject}
-            onSelectProject={(proj) => setSelectedProject(proj)}
-            appShortcuts={appShortcuts}
+        isEmpty ? (
+          <EmptyState
+            description="用量随对话同步自动采集。完成一次对话同步后，这里会展示 token、模型与成本明细。"
+            icon={<RefreshCw className="size-5" />}
+            title="暂无用量数据"
+            actions={
+              <Button
+                className="h-10 gap-2 rounded-xl px-4"
+                disabled={syncing}
+                onClick={() => void handleSyncConversations()}
+                type="button"
+              >
+                <RefreshCw
+                  className={syncing ? "size-4 animate-spin" : "size-4"}
+                />
+                <span>{syncing ? "正在同步..." : "立即同步对话"}</span>
+              </Button>
+            }
           />
-        </>
+        ) : (
+          <>
+            {/* Summary Hero Cards: Left Big Card + Right 3 Sub-Cards */}
+            <UsageHeroCard hero={dashboard.hero} />
+
+            {/* Daily Trend Spline Area Chart with peak badges */}
+            <UsageTrendChart data={dashboard.dailyTrend} />
+
+            {/* Side-by-side Tables (By Model & By Instance) + Projects Table + Full-width By Date Table */}
+            <UsageBreakdownTables
+              models={dashboard.models}
+              sources={dashboard.sources}
+              projects={dashboard.projects}
+              dates={dashboard.dates}
+              selectedProject={selectedProject}
+              onSelectProject={(proj) => setSelectedProject(proj)}
+              appShortcuts={appShortcuts}
+            />
+          </>
+        )
       ) : null}
     </div>
   );
