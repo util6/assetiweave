@@ -379,7 +379,6 @@ pub struct UsageDashboardDto {
     pub sources: Vec<UsageSourceBreakdownDto>,
     pub projects: Vec<UsageProjectBreakdownDto>,
     pub dates: Vec<UsageDateBreakdownDto>,
-    pub scan_status: UsageScanStatusDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Default)]

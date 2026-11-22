@@ -13,7 +13,7 @@ use crate::backend::{
         adapter_supports_usage, read_external_adapter_usage_with_settings,
     },
     store::conversations::{
-        aggregate_usage_daily_rows, get_distinct_usage_provider_models_sqlx,
+        aggregate_usage_daily_rows, load_distinct_usage_provider_models_sqlx,
         load_session_project_paths_sqlx, load_usage_scan_status_sqlx, min_usage_date,
         query_usage_dashboard_sqlx, replace_usage_daily_for_source_since_sqlx,
         set_pricing_metadata_sqlx,
@@ -102,11 +102,10 @@ impl AppService {
     ) -> AppResult<UsageDashboardDto> {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
-        let mut dashboard = query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?;
-        dashboard.scan_status.active_scan_task_id = self.active_usage_scan_task_id(tenant_id);
-        Ok(dashboard)
+        Ok(query_usage_dashboard_sqlx(pool, tenant_id, &filter).await?)
     }
 
+    /// 独立用量扫描的状态快照（T4 删除扫描链路时一并删除）。
     pub async fn get_conversation_usage_scan_status(&self) -> AppResult<UsageScanStatusDto> {
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
@@ -430,7 +429,7 @@ impl AppService {
             }
 
             let targets: Vec<(String, String)> =
-                get_distinct_usage_provider_models_sqlx(pool, tenant_id)
+                load_distinct_usage_provider_models_sqlx(pool, tenant_id)
                     .await
                     .unwrap_or_default()
                     .into_iter()

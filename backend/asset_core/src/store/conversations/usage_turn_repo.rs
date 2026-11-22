@@ -7,6 +7,40 @@ use sqlx::SqlitePool;
 
 use crate::backend::store::StoreResult;
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct DistinctUsageModelInfo {
+    pub provider: String,
+    pub model: String,
+}
+
+/// Tenant-wide distinct `(provider, model)` pairs that actually carry turn usage.
+///
+/// The pricing layer uses this to decide which models to fetch prices for. Reading
+/// `conversation_turns.usage_json` (instead of the retired daily aggregate) keeps the
+/// answer aligned with what the dashboard will display.
+pub async fn load_distinct_usage_provider_models_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> StoreResult<Vec<DistinctUsageModelInfo>> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT DISTINCT COALESCE(json_extract(usage_json, '$.p'), '') AS provider, \
+                model \
+         FROM conversation_turns \
+         WHERE tenant_id = ?1 \
+           AND usage_json IS NOT NULL \
+           AND model IS NOT NULL AND TRIM(model) != '' \
+         ORDER BY provider ASC, model ASC",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(provider, model)| DistinctUsageModelInfo { provider, model })
+        .collect())
+}
+
 /// 本次同步落库的轮次里出现过的 distinct `(provider, model)`。
 ///
 /// `provider` 取 `usage_json.p`，缺失时返回空串（与定价层 `("", model)` 约定一致）；

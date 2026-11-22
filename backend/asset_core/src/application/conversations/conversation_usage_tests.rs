@@ -765,6 +765,17 @@ async fn usage_refresh_is_single_path_and_idempotent() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
+    sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT id, usage_json FROM conversation_turns \
+         WHERE tenant_id = ? AND session_id = 'cost-session' ORDER BY turn_index",
+    )
+    .bind(service.tenant_id())
+    .fetch_all(service.db.pool())
+    .await
+    .expect("load cost turn usage")
+}
+
 fn hero_cost(dashboard: &UsageDashboardDto) -> f64 {
     dashboard
         .hero
@@ -827,38 +838,36 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
         .await
         .expect("set rate 7");
 
-    let mut proxy = UsageDailyRow::new(
-        service.tenant_id(),
-        "2026-11-20",
-        "cost-src",
-        "",
-        "proxy",
-        "proxy-x",
-    );
-    proxy.requests_count = 1;
-    proxy.input_tokens = 1_000_000;
-    proxy.adapter_id = "adapter-1".to_string();
-    let mut bundled = UsageDailyRow::new(
-        service.tenant_id(),
-        "2026-11-20",
-        "cost-src",
-        "",
-        "openai",
-        "gpt-4o",
-    );
-    bundled.requests_count = 1;
-    bundled.input_tokens = 1_000_000;
-    bundled.adapter_id = "adapter-1".to_string();
-    replace_usage_daily_for_source_since_sqlx(
-        service.db.pool(),
-        service.tenant_id(),
-        "cost-src",
-        "2026-11-20",
-        &[proxy, bundled],
+    // 看板只读 conversation_turns.usage_json：两轮各 1M input，分别来自
+    // 未匹配的 proxy-x 与走内置目录的 gpt-4o。
+    sqlx::query(
+        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            title, started_at, updated_at, missing, created_at, imported_at) \
+         VALUES (?1, 'cost-session', 'cost-src', 'adapter-1', 'cost-session', 'S', \
+            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z', 0, \
+            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')",
     )
+    .bind(service.tenant_id())
+    .execute(service.db.pool())
     .await
-    .expect("seed daily rows");
-    let updated_at_before = daily_row_states(&service, "cost-src").await;
+    .expect("seed cost session");
+    for (index, provider, model) in [(0, "proxy", "proxy-x"), (1, "openai", "gpt-4o")] {
+        sqlx::query(
+            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+                started_at, imported_at, model, usage_json) \
+             VALUES (?1, ?2, 'cost-session', ?3, 'q', '2026-11-20T10:00:00Z', \
+                '2026-11-20T10:00:00Z', ?4, ?5)",
+        )
+        .bind(service.tenant_id())
+        .bind(format!("cost-turn-{index}"))
+        .bind(index)
+        .bind(model)
+        .bind(format!(r#"{{"in":1000000,"p":"{provider}"}}"#))
+        .execute(service.db.pool())
+        .await
+        .expect("seed cost turn");
+    }
+    let usage_before = cost_turn_usage(&service).await;
 
     let filter = UsageDashboardFilter {
         time_range: Some("custom".to_string()),
@@ -940,8 +949,8 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 20.0).abs() < 1e-9);
 
     assert_eq!(
-        daily_row_states(&service, "cost-src").await,
-        updated_at_before,
+        cost_turn_usage(&service).await,
+        usage_before,
         "查询期实时算费不得回写任何用量行"
     );
 

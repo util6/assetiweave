@@ -36,7 +36,7 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, load_usd_to_cny_rate_sqlx, set_pricing_metadata_sqlx,
 };
-use crate::backend::store::conversations::usage_repo::get_distinct_usage_provider_models_sqlx;
+use crate::backend::store::conversations::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
 use view::{build_local_pricing_entries, ActivePricingContext};
 
 impl AppService {
@@ -84,7 +84,7 @@ impl AppService {
     async fn build_pricing_status(&self) -> AppResult<ModelPricingStatusDto> {
         let ctx = self.load_active_pricing_context().await?;
         let distinct_local =
-            get_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
+            load_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
         let local_entries = build_local_pricing_entries(&ctx, distinct_local);
@@ -105,7 +105,7 @@ impl AppService {
     pub async fn get_model_pricing_catalog(&self) -> AppResult<ModelPricingCatalogDto> {
         let ctx = self.load_active_pricing_context().await?;
         let distinct_local =
-            get_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
+            load_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
         let local_entries = build_local_pricing_entries(&ctx, distinct_local);
