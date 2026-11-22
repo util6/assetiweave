@@ -490,6 +490,47 @@ function extractUserPrompt(text) {
   return cleaned.trim();
 }
 
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+/**
+ * 把一条 JSONL 记录的 token 用量累加到所属轮次。
+ *
+ * 字段路径沿用原 `readUsage()`：message.usage / usage / providerData.rawUsage，
+ * 并保留 OpenAI 风格的 prompt/completion 兼容键。五项全为 0 时不落 `usage`。
+ * @param {object} turn - 当前轮次
+ * @param {object} entry - 原始 JSONL 记录
+ */
+function accumulateTurnUsage(turn, entry) {
+  const usage = entry?.message?.usage || entry?.usage || entry?.providerData?.rawUsage;
+  if (!turn || !usage || typeof usage !== "object") return;
+  const delta = {
+    input_tokens: tokenCount(usage.input_tokens ?? usage.prompt_tokens),
+    output_tokens: tokenCount(usage.output_tokens ?? usage.completion_tokens),
+    cache_read_tokens: tokenCount(usage.cache_read_input_tokens ?? usage.prompt_cache_hit_tokens),
+    cache_write_tokens: tokenCount(usage.cache_creation_input_tokens ?? usage.cache_write_tokens),
+    reasoning_tokens: tokenCount(usage.reasoning_tokens ?? usage.completion_thinking_tokens),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  turn.usage ??= {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    reasoning_tokens: 0,
+    provider: "tencent",
+  };
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+  if (!turn.model) {
+    turn.model = entry?.providerData?.model || entry?.providerData?.requestModelId
+      || entry?.providerData?.requestModelName || (typeof entry?.model === "string" ? entry.model : null);
+  }
+}
+
 function parseJsonl(text, sessionIdFallback, filePath) {
   const lines = text.trim().split("\n");
   let sessionId = sessionIdFallback;
@@ -552,6 +593,8 @@ function parseJsonl(text, sessionIdFallback, filePath) {
     }
 
     if (!currentTurn) continue;
+
+    accumulateTurnUsage(currentTurn, entry);
 
     if (entry.type === "reasoning") {
       const reasoningText = extractReasoningText(entry);
@@ -1138,103 +1181,6 @@ function readSession() {
   return sessions;
 }
 
-function readUsage() {
-  const allFiles = resolveAllJsonlFiles();
-  const cursorRaw = input.params?.cursor;
-  let cursor = null;
-  if (cursorRaw) {
-    try {
-      cursor = typeof cursorRaw === "string" ? JSON.parse(cursorRaw) : cursorRaw;
-    } catch {}
-  }
-  const cursorMtime = cursor?.last_mtime ? Number(cursor.last_mtime) : 0;
-  const processedFiles = new Set(cursor?.processed_files || []);
-
-  let maxMtime = cursorMtime;
-  let eventCount = 0;
-  const newProcessedFiles = [];
-
-  for (const filePath of allFiles) {
-    try {
-      const stat = statSync(filePath);
-      const mtimeMs = stat.mtimeMs;
-      if (mtimeMs > maxMtime) maxMtime = mtimeMs;
-      if (cursorMtime > 0 && mtimeMs <= cursorMtime && processedFiles.has(filePath)) {
-        newProcessedFiles.push(filePath);
-        continue;
-      }
-
-      const sessionId = path.basename(filePath, ".jsonl");
-      const text = readFileSync(filePath, "utf8");
-      const lines = text.split("\n");
-
-      let lineIdx = 0;
-      for (const line of lines) {
-        lineIdx++;
-        if (!line.trim()) continue;
-        let p;
-        try { p = JSON.parse(line); } catch { continue; }
-
-        const usage = p.message?.usage || p.usage || p.providerData?.rawUsage;
-        if (!usage) continue;
-
-        const inputTokens = Number(usage.input_tokens || usage.prompt_tokens || 0);
-        const outputTokens = Number(usage.output_tokens || usage.completion_tokens || 0);
-        const cacheReadTokens = Number(usage.cache_read_input_tokens || usage.prompt_cache_hit_tokens || 0);
-        const cacheWriteTokens = Number(usage.cache_creation_input_tokens || usage.cache_write_tokens || 0);
-        const reasoningTokens = Number(usage.reasoning_tokens || usage.completion_thinking_tokens || 0);
-        const totalTokens = Number(usage.total_tokens || (inputTokens + outputTokens));
-
-        if (totalTokens <= 0) continue;
-
-        const eventId = String(p.id || `${sessionId}-${lineIdx}`);
-        const timestamp = p.timestamp ? new Date(p.timestamp).toISOString() : stat.mtime.toISOString();
-        const modelStr = String(p.providerData?.model || p.providerData?.requestModelName || p.model || "codebuddy-model");
-
-        const event = {
-          external_event_id: eventId,
-          session_id: sessionId,
-          turn_id: null,
-          logical_request_id: eventId,
-          attempt_index: 0,
-          timestamp,
-          provider: "tencent",
-          model: modelStr,
-          input_tokens: inputTokens,
-          output_tokens: outputTokens,
-          cache_read_tokens: cacheReadTokens,
-          cache_write_tokens: cacheWriteTokens,
-          reasoning_tokens: reasoningTokens,
-          total_tokens: totalTokens,
-          status: "success",
-          currency: null,
-          cost: null,
-          metadata: {
-            line: lineIdx,
-            file: path.basename(filePath),
-          },
-        };
-        emit("usage_event", { usage_event: event });
-        eventCount++;
-      }
-      newProcessedFiles.push(filePath);
-    } catch {}
-  }
-
-  emit("complete", {
-    item: {
-      snapshot_complete: true,
-      usage_event_count: eventCount,
-      next_cursor: JSON.stringify({
-        last_mtime: maxMtime,
-        processed_files: newProcessedFiles.slice(-2000),
-      }),
-      decoder_profile: "codebuddy-transcript-v1",
-      diagnostics: [],
-    },
-  });
-}
-
 try {
   if (input.method === "project_command_parts") {
     const projections = projectCommandParts(input.params?.parts ?? input.params?.command_parts);
@@ -1274,9 +1220,6 @@ try {
       emit("item", { item: { kind: "session", session } });
     }
     emit("complete", { item: { session_count: sessions.length } });
-  } else if (input.method === "read_usage") {
-    emitProgress({ stage: "reading", operation: "read_usage" });
-    readUsage();
   } else {
     fail(`unsupported method: ${input.method}`);
   }
