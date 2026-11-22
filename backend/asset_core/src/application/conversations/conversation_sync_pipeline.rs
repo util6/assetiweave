@@ -196,7 +196,6 @@ impl AppService {
             let on_progress_mutex = on_progress_mutex.clone();
             let params = &params;
             let settings = &settings;
-            let cancellation = cancellation;
             let task_runtime = task_runtime.clone();
 
             group_futures.push(async move {
@@ -358,7 +357,7 @@ impl AppService {
                         .await;
 
                     // source 完成后平滑清理 worker activity
-                    if let Some(ref tid) = task_id {
+                    if let Some(tid) = task_id {
                         let _ = task_runtime.remove_activity(tid, &sync_stage_id, &worker_id);
                         let _ = task_runtime.remove_activity(tid, &scan_stage_id, &worker_id);
                     }
@@ -380,7 +379,7 @@ impl AppService {
                         }
                         Ok(None) => {}
                         Err(error) => {
-                            if let Some(ref tid) = task_id {
+                            if let Some(tid) = task_id {
                                 let _ = task_runtime.update_stage_status(tid, &sync_stage_id, StageStatus::Failed);
                             }
                             if params.source_id.is_some() {
@@ -455,7 +454,7 @@ impl AppService {
                 };
 
                 // 所有 source 处理完成后，按真实结果推进各阶段状态与错误记录
-                if let Some(ref tid) = task_id {
+                if let Some(tid) = task_id {
                     let _ = task_runtime.update_stage_status(tid, &scan_stage_id, StageStatus::Succeeded);
                     let _ = task_runtime.finish_stage(
                         tid,

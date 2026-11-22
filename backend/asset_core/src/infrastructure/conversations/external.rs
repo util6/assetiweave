@@ -1,4 +1,3 @@
-use super::external_manifest::run_external_adapter_with_settings;
 pub use super::external_manifest::*;
 pub use super::external_parser::*;
 pub use super::external_process::*;
@@ -42,6 +41,7 @@ pub async fn run_external_adapter_read_session(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn export_external_adapter_markdown_with_settings(
     adapter: &ConversationAdapter,
     source: &ConversationSource,
@@ -77,7 +77,7 @@ pub async fn export_external_adapter_markdown_with_settings(
             "default_relative_path": default_relative_path
         }
     });
-    Ok(run_external_adapter_with_settings(
+    run_external_adapter_with_settings(
         &validation,
         "export_markdown",
         request,
@@ -91,7 +91,7 @@ pub async fn export_external_adapter_markdown_with_settings(
             "external conversation adapter {} did not return markdown_export",
             adapter.id
         ))
-    })?)
+    })
 }
 
 pub async fn project_external_adapter_command_parts_with_settings(
@@ -304,7 +304,7 @@ async fn probe_external_adapter_before_trust(
         "source": { "location": manifest_dir, "config": null },
         "params": {}
     });
-    Ok(run_external_adapter_with_settings(
+    run_external_adapter_with_settings(
         validation,
         "probe",
         request,
@@ -317,7 +317,7 @@ async fn probe_external_adapter_before_trust(
             "adapter {} probe failed; refusing to trust: {error}",
             validation.manifest.id
         ))
-    })?)
+    })
 }
 
 pub async fn try_run_external_adapter_with_settings(

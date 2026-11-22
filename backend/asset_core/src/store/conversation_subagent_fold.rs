@@ -139,7 +139,7 @@ pub(crate) async fn fold_legacy_subagent_pseudo_turns(
 
     for tenant_id in &changed_tenants {
         let mut tx = pool.begin().await.map_err(StoreError::external)?;
-        bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+        bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
         tx.commit().await.map_err(StoreError::external)?;
     }
 
@@ -338,7 +338,7 @@ async fn fold_one_session(
     // Outbox 事件。不推进修订号的话，派生索引会一直停留在折算前的快照上，且没人
     // 知道它已经过期。这里只做"标记落后"：检索立刻切到事实回退，孤儿文档由下一次
     // 重建清理——绝不在事实事务里写索引（ADR-0023）。
-    super::conversations::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id)
+    super::conversations::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id)
         .await?;
     tx.commit().await.map_err(StoreError::external)?;
 
@@ -463,14 +463,15 @@ async fn load_turns(
     .await
     .map_err(StoreError::external)?;
 
-    let part_rows: Vec<(
+    type FoldPartRow = (
         String,
         i64,
         String,
         Option<String>,
         Option<String>,
         Option<String>,
-    )> = sqlx::query_as(
+    );
+    let part_rows: Vec<FoldPartRow> = sqlx::query_as(
         "SELECT p.turn_id, p.part_index, p.kind, p.content, p.attrs_json, p.translated_text \
              FROM conversation_turns t \
              CROSS JOIN conversation_parts p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id \

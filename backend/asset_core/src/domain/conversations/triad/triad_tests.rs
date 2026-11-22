@@ -4,7 +4,7 @@ use crate::backend::domain::projection::{
 };
 use crate::backend::domain::{
     derive_conversation_part_id, ConversationCardKindDefinition, ConversationContentCardDescriptor,
-    ConversationPart, ConversationPartKind, ConversationPartRole, NormalizedConversationPart,
+    ConversationPartKind, ConversationPartRole, NormalizedConversationPart,
 };
 
 fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
@@ -900,16 +900,20 @@ fn test_turn_process_sparse_fields_and_is_empty() {
     let empty_process = TurnProcess::default();
     assert!(empty_process.is_empty());
 
-    let mut with_title = TurnProcess::default();
-    with_title.title = Some("Subagent Task".to_string());
+    let with_title = TurnProcess {
+        title: Some("Subagent Task".to_string()),
+        ..TurnProcess::default()
+    };
     assert!(!with_title.is_empty());
     let json = serde_json::to_string(&with_title).unwrap();
     assert_eq!(json, r#"{"title":"Subagent Task"}"#);
 
-    let mut with_subagent = TurnProcess::default();
-    with_subagent.turn_kind = Some("subagent".to_string());
-    with_subagent.agent_role = Some("researcher".to_string());
-    with_subagent.parent_turn_id = Some("turn-parent-1".to_string());
+    let with_subagent = TurnProcess {
+        turn_kind: Some("subagent".to_string()),
+        agent_role: Some("researcher".to_string()),
+        parent_turn_id: Some("turn-parent-1".to_string()),
+        ..TurnProcess::default()
+    };
     assert!(!with_subagent.is_empty());
     let json_sub = serde_json::to_string(&with_subagent).unwrap();
     assert!(json_sub.contains(r#""turn_kind":"subagent""#));

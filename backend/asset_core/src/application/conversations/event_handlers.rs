@@ -42,10 +42,7 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
                 tenant_id,
                 changed_session_ids,
                 ..
-            } = &item.event
-            else {
-                continue;
-            };
+            } = &item.event;
             let plan = tenants.entry(tenant_id.clone()).or_insert(TenantAdvance {
                 session_ids: BTreeSet::new(),
                 requires_rebuild: false,

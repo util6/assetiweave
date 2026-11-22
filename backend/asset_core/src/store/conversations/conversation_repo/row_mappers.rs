@@ -1,8 +1,7 @@
 use super::*;
 use crate::domain::conversations::{
-    derive_part_id, ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationContentCardDescriptor,
-    ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole, TurnUsage,
+    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
+    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy, TurnUsage,
 };
 use serde::Deserialize;
 use sqlx::Row;
@@ -207,10 +206,6 @@ pub(super) struct ConversationSourceRow {
     last_sync_status: Option<String>,
     created_at: String,
     updated_at: String,
-    synced_adapter_hash: Option<String>,
-    synced_card_contract_version: Option<i64>,
-    synced_payload_policy_version: Option<i64>,
-    synced_projection_version: Option<i64>,
 }
 
 impl ConversationSourceRow {

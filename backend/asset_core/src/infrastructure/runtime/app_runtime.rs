@@ -8,21 +8,16 @@ use arc_swap::ArcSwap;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
 };
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
     domain::{ConversationAdapter, ConversationAdapterCatalog, RequestContext, Tenant},
     infrastructure::agent_execution::AgentExecutionRuntime,
     infrastructure::agent_market::AgentRuntimeManager,
-    infrastructure::events::{
-        EventDispatcher, EventDispatcherHandle, EventDispatcherShutdownReport,
-    },
+    infrastructure::events::{EventDispatcher, EventDispatcherHandle},
     infrastructure::extensions::RegistrySnapshot,
     store::{self, Database},
 };
@@ -69,7 +64,10 @@ impl ConversationSearchResultCache {
         self.entries.push_back((task_id, result));
     }
 
-    fn get(&self, task_id: &str) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
+    fn get(
+        &self,
+        task_id: &str,
+    ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
         self.entries
             .iter()
             .rev()
@@ -166,7 +164,6 @@ impl AppRuntime {
     /// Test-only runtime builder. Tests still construct the same resident
     /// runtime boundary as production, but inject their temporary database and
     /// agent backend instead of reopening a second application service path.
-
     #[cfg(test)]
     pub async fn for_test(
         db_path: PathBuf,
@@ -278,10 +275,9 @@ impl AppRuntime {
         &self,
         consumers: Vec<Arc<dyn crate::backend::infrastructure::events::DomainEventConsumer>>,
     ) -> Result<(), InfraError> {
-        if let Ok(mut slot) = self.dispatcher.lock() {
-            if let Some(mut existing) = slot.take() {
-                existing.stop().await;
-            }
+        let existing = self.dispatcher.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(mut existing) = existing {
+            existing.stop().await;
         }
         let dispatcher = Arc::new(EventDispatcher::with_consumers(
             self.db.pool().clone(),

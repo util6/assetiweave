@@ -49,6 +49,7 @@ async fn load_source_sync_contract_sqlx(
 ///   语义版本升级的脚本字节变动不再作废会话水位。
 ///
 /// 本函数不产生任何删除写入：契约失配只让本轮差集退化，绝不销毁既有证据。
+#[allow(clippy::too_many_arguments)]
 pub async fn load_conversation_session_versions_sqlx(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,

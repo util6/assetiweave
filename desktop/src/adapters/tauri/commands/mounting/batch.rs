@@ -8,6 +8,8 @@ use crate::backend::application::AppResult as RuntimeAppResult;
 pub(crate) const BATCH_MOUNT_TASK_UPDATED_EVENT: &str = "batch-mount-task-updated";
 
 #[tauri::command]
+// Tauri IPC 命令签名绑定前端扁平 invoke 传参契约，保持多参结构不聚合。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn start_batch_mount(
     app: AppHandle,
     state: State<'_, AppState>,

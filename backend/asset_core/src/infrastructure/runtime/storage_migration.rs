@@ -250,11 +250,11 @@ fn move_or_copy_dir_recursively(src: &Path, dst: &Path) -> InfraResult<()> {
     }
     fs::create_dir_all(dst)?;
     for entry in walkdir::WalkDir::new(src).min_depth(1) {
-        let entry = entry.map_err(|e| InfraError::Io(io::Error::new(io::ErrorKind::Other, e)))?;
+        let entry = entry.map_err(|e| InfraError::Io(io::Error::other(e)))?;
         let rel_path = entry
             .path()
             .strip_prefix(src)
-            .map_err(|e| InfraError::Io(io::Error::new(io::ErrorKind::Other, e)))?;
+            .map_err(|e| InfraError::Io(io::Error::other(e)))?;
         let target_path = dst.join(rel_path);
         if entry.file_type().is_dir() {
             fs::create_dir_all(&target_path)?;

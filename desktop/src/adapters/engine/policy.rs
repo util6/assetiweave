@@ -6,7 +6,7 @@ use super::registry::{CommandRisk, CommandSpec};
 use globset::Glob;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{env, fs, path::Path};
+use std::{fs, path::Path};
 
 /// 支持的策略文件版本号
 const POLICY_VERSION: u32 = 1;

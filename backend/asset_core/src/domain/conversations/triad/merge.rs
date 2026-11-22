@@ -234,15 +234,16 @@ pub fn merge_turn_triad(
                     renderer: None,
                     semantic_role: None,
                 })
-            } else if let Some(ref k) = process.and_then(|p| p.response_card_kind.clone()) {
-                Some(ConversationContentCardDescriptor {
-                    schema_version: 1,
-                    kind: k.clone(),
-                    renderer: None,
-                    semantic_role: None,
-                })
             } else {
-                None
+                process
+                    .and_then(|p| p.response_card_kind.clone())
+                    .as_ref()
+                    .map(|k| ConversationContentCardDescriptor {
+                        schema_version: 1,
+                        kind: k.clone(),
+                        renderer: None,
+                        semantic_role: None,
+                    })
             };
 
             restored.push(ConversationPart {

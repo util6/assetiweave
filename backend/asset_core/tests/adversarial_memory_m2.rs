@@ -20,8 +20,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use uuid::Uuid;
 
-static ENV_LOCK: Mutex<()> = Mutex::new(());
-
 struct TestHarness {
     tmp_dir: PathBuf,
     mem_dir: PathBuf,

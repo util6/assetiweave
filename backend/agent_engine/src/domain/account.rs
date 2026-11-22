@@ -24,7 +24,8 @@ impl AccountProvider {
         }
     }
 
-    pub fn from_str(value: &str) -> Self {
+    /// 解析账户/代理标识；未知值按自定义实现保留。
+    pub fn parse(value: &str) -> Self {
         match value.to_lowercase().as_str() {
             "codex" => Self::Codex,
             "antigravity" => Self::Antigravity,

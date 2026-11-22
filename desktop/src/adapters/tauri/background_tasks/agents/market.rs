@@ -1,34 +1,20 @@
 //! Agents Background Tasks: Market & Lifecycle
 
 use super::super::BackgroundTaskRegistry;
-use super::super::{
-    background_task_status, dedupe_non_empty, extension_lifecycle_key, impl_basic_projection,
-    runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
-};
+use super::super::{extension_lifecycle_key, runtime_error_message, BackgroundTaskProjection};
 use crate::backend::{
     application::{AgentMarketRefreshResult, AppResult},
-    domain::{AppErrorView, CatalogAsset},
-    infrastructure::agent_execution::{
-        AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionErrorView,
-        AiExecutionPhase, AiExecutionPurpose, AiExecutionResult,
-    },
+    domain::AppErrorView,
     infrastructure::agent_market::{
         AgentLifecycleTaskSnapshot, AgentMarketError, LifecycleTaskPhase, LifecycleTaskState,
         ProgressSnapshot,
     },
-    infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
-    },
-    infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
-        TaskState,
-    },
+    infrastructure::extensions::{LifecycleReservationOutcome, PackageKind},
+    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,7 +63,7 @@ impl BackgroundTaskRegistry {
             ExternalRegistrationOutcome::Started(ref runtime)
             | ExternalRegistrationOutcome::Existing(ref runtime)
             | ExternalRegistrationOutcome::Conflict(ref runtime) => Ok((
-                self.projection_from_runtime(&runtime)?,
+                self.projection_from_runtime(runtime)?,
                 matches!(&registration, ExternalRegistrationOutcome::Started(_)),
             )),
         }
@@ -123,6 +109,8 @@ impl BackgroundTaskRegistry {
         Ok(snapshots)
     }
 
+    // 聚合生命周期各可选元信息（version / distribution / ownership），保留历史调用方简洁传参。
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_agent_lifecycle(
         &self,
         agent_id: String,
@@ -202,6 +190,8 @@ impl BackgroundTaskRegistry {
         )
     }
 
+    // 供底层下载器及状态机更新全量进度指标；公开调用点已在 update_agent_lifecycle 收敛。
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn update_agent_lifecycle_with_progress(
         &self,
         task_id: &str,
@@ -355,7 +345,7 @@ impl BackgroundTaskProjection for AgentLifecycleTaskSnapshot {
                     self.error = runtime.error.as_ref().map(|error| {
                         let market_error =
                             AgentMarketError::new(&error.code, &error.message, error.retryable)
-                                .with_details(error.details.clone());
+                                .with_details(error.details.as_deref().cloned());
                         (&market_error).into()
                     });
                 }
@@ -368,7 +358,7 @@ impl BackgroundTaskProjection for AgentLifecycleTaskSnapshot {
                 self.error = runtime.error.as_ref().map(|error| {
                     let market_error =
                         AgentMarketError::new(&error.code, &error.message, error.retryable)
-                            .with_details(error.details.clone());
+                            .with_details(error.details.as_deref().cloned());
                     (&market_error).into()
                 });
             }

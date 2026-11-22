@@ -9,10 +9,8 @@ use sqlx::SqlitePool;
 
 use crate::backend::{
     domain::agents::{
-        definition::{AgentDefinition, AgentId},
-        market::catalog::CatalogService,
-        AgentInstallation, AgentMarketProtocol, InstallationStatus, Ownership, ProtocolStatus,
-        RuntimeStatus,
+        definition::AgentDefinition, AgentInstallation, AgentMarketProtocol, InstallationStatus,
+        Ownership, RuntimeStatus,
     },
     infrastructure::{
         agent_execution::{
@@ -21,7 +19,7 @@ use crate::backend::{
             registry::{AgentRegistry, AgentRegistryHandle},
             AgentExecutionRuntime,
         },
-        agent_market::{cache::CatalogCache, error::AgentMarketError},
+        agent_market::error::AgentMarketError,
         extensions::DomainPackageSystem,
     },
     store::system::AgentInstallationRepository,
@@ -49,7 +47,6 @@ pub struct AgentRuntimeManager {
     registry_snapshot:
         Arc<crate::backend::infrastructure::extensions::RegistrySnapshot<AgentRegistry>>,
     executor: Arc<AgentExecutor>,
-    workspace_root: PathBuf,
     models_cache: Arc<tokio::sync::RwLock<BoundedModelCache>>,
     probe_flights: Arc<tokio::sync::Mutex<HashMap<AgentProbeIdentity, Arc<ProbeFlight>>>>,
     pub probe_semaphore: Arc<tokio::sync::Semaphore>,
@@ -84,7 +81,6 @@ impl AgentRuntimeManager {
             registry,
             registry_snapshot,
             executor,
-            workspace_root,
             models_cache: Arc::new(tokio::sync::RwLock::new(BoundedModelCache::new(
                 MODEL_CACHE_CAPACITY,
             ))),

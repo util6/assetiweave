@@ -37,5 +37,4 @@ pub(crate) async fn retry_memory_public_task(
     AppService::from_runtime(&state.runtime)
         .retry_memory_task(params)
         .await
-        .into()
 }

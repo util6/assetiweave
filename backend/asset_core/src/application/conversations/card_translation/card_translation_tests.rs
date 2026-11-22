@@ -9,9 +9,9 @@ use crate::backend::{
     infrastructure::agent_execution::{
         executor::BackendFuture,
         registry::{AgentAvailability, AgentProbeError},
-        AgentExecutionRuntime, AiExecutionCancellation, AiExecutionError, AiExecutionLimits,
-        AiExecutionPhase, AiExecutionProgressSink, AiExecutionPurpose, AiExecutionRequest,
-        AiExecutionResult, SessionCleanupStatus,
+        AgentExecutionRuntime, AiExecutionCancellation, AiExecutionError, AiExecutionPhase,
+        AiExecutionProgressSink, AiExecutionPurpose, AiExecutionRequest, AiExecutionResult,
+        SessionCleanupStatus,
     },
 };
 use std::{
@@ -429,7 +429,7 @@ fn resolves_opencode_from_search_candidates_when_path_is_empty() {
         OPENCODE_COMMAND,
         Some(std::ffi::OsStr::new("")),
         None,
-        &[executable.clone()],
+        std::slice::from_ref(&executable),
     )
     .unwrap();
 
@@ -446,7 +446,7 @@ fn ignores_missing_login_shell_candidate() {
         OPENCODE_COMMAND,
         Some(std::ffi::OsStr::new("")),
         Some(dir.path().join("missing-opencode")),
-        &[fallback.clone()],
+        std::slice::from_ref(&fallback),
     )
     .unwrap();
 

@@ -88,15 +88,12 @@ fn test_probe_priority_acp_registry_wins() {
     let base_url = format!("http://127.0.0.1:{port}");
 
     thread::spawn(move || {
-        for stream in listener.incoming() {
-            if let Ok(mut stream) = stream {
-                let mut buffer = [0; 1024];
-                let _ = stream.read(&mut buffer);
-                let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"version\":\"2.2.2\"}";
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-                break;
-            }
+        if let Some(mut stream) = listener.incoming().flatten().next() {
+            let mut buffer = [0; 1024];
+            let _ = stream.read(&mut buffer);
+            let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"version\":\"2.2.2\"}";
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
         }
     });
 
@@ -128,15 +125,12 @@ fn test_probe_fallback_to_npm_when_acp_fails() {
     let npm_base_url = format!("http://127.0.0.1:{port}");
 
     thread::spawn(move || {
-        for stream in listener.incoming() {
-            if let Ok(mut stream) = stream {
-                let mut buffer = [0; 1024];
-                let _ = stream.read(&mut buffer);
-                let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"version\":\"2.2.2\"}";
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-                break;
-            }
+        if let Some(mut stream) = listener.incoming().flatten().next() {
+            let mut buffer = [0; 1024];
+            let _ = stream.read(&mut buffer);
+            let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"version\":\"2.2.2\"}";
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
         }
     });
 
@@ -168,34 +162,31 @@ fn test_probe_acp_registry_extracts_binary_targets_and_finds_match() {
     let registry_url = format!("http://127.0.0.1:{port}/antigravity-acp/agent.json");
 
     thread::spawn(move || {
-        for stream in listener.incoming() {
-            if let Ok(mut stream) = stream {
-                let mut buffer = [0; 1024];
-                let _ = stream.read(&mut buffer);
-                let json = r#"{
-                    "id": "antigravity-acp",
-                    "version": "1.4.0",
-                    "distribution": {
-                        "binary": {
-                            "darwin-aarch64": {
-                                "archive": "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.4.0-darwin-arm64.zip",
-                                "cmd": "./agy_acp_server.par"
-                            },
-                            "linux-x86_64": {
-                                "archive": "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.0-linux-x86_64.zip",
-                                "cmd": "./agy_acp_server.par",
-                                "args": ["--uid="]
-                            }
+        if let Some(mut stream) = listener.incoming().flatten().next() {
+            let mut buffer = [0; 1024];
+            let _ = stream.read(&mut buffer);
+            let json = r#"{
+                "id": "antigravity-acp",
+                "version": "1.4.0",
+                "distribution": {
+                    "binary": {
+                        "darwin-aarch64": {
+                            "archive": "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.4.0-darwin-arm64.zip",
+                            "cmd": "./agy_acp_server.par"
+                        },
+                        "linux-x86_64": {
+                            "archive": "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.0-linux-x86_64.zip",
+                            "cmd": "./agy_acp_server.par",
+                            "args": ["--uid="]
                         }
                     }
-                }"#;
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{json}"
-                );
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-                break;
-            }
+                }
+            }"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{json}"
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
         }
     });
 

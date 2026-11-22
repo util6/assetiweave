@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use tantivy::{
-    doc,
     query::{BooleanQuery, BoostQuery, Occur, Query, TermQuery},
     schema::{IndexRecordOption, TantivyDocument, Value},
     tokenizer::TokenStream,

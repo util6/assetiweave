@@ -7,19 +7,12 @@ use std::{
 use tokio::sync::Semaphore;
 
 use crate::domain::{
-    AgentCatalogEntry, AgentDefinition, AgentId, AgentProtocol, DeclaredAgentCapabilities,
-    PersistentBindingStorage,
+    AgentCatalogEntry, AgentId, AgentProtocol, DeclaredAgentCapabilities, PersistentBindingStorage,
 };
 
 use super::{
-    backends::{
-        acp_models_cache::{
-            AgentProbeIdentity, AgentProbeReport, BoundedModelCache, ProbeFlight,
-            MODEL_CACHE_CAPACITY,
-        },
-        acp_probe_report::{
-            AcpModelDiscoveryOutcome, AcpProbeReport, AcpProtocolConnectionOutcome,
-        },
+    backends::acp_models_cache::{
+        AgentProbeIdentity, BoundedModelCache, ProbeFlight, MODEL_CACHE_CAPACITY,
     },
     registry::{AgentAvailability, AgentProbeError, AgentRegistry, AgentRegistryHandle},
     AgentConnectionResult, AgentModelsResult, AiExecutionError, AiExecutionPhase,
@@ -33,8 +26,7 @@ pub struct AgentExecutor {
     pub(crate) registry: AgentRegistryHandle,
     pub(crate) acp: Arc<dyn AgentExecutionBackend>,
     permits: Arc<Semaphore>,
-    active:
-        Arc<Mutex<HashMap<uuid::Uuid, (AgentId, Option<String>, super::AiExecutionCancellation)>>>,
+    active: super::executor_support::ActiveExecutions,
     mutation_gates: Arc<Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>>,
     persistent_bindings: Option<Arc<dyn PersistentBindingStorage>>,
     pub(crate) models_cache: Arc<tokio::sync::RwLock<BoundedModelCache>>,

@@ -86,7 +86,7 @@ pub async fn migrate_legacy_assignments(
         if lifecycle.repository.get(&agent_id).await?.is_some() {
             continue;
         }
-        let Some(item) = catalog.item(&agent_id) else {
+        let Some(_item) = catalog.item(&agent_id) else {
             notices.push(format!("{agent_id}: catalog item unavailable"));
             continue;
         };

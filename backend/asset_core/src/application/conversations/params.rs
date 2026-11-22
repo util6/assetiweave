@@ -5,7 +5,6 @@ use crate::backend::domain::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConversationAdapterUnregisterParams {

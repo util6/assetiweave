@@ -3,7 +3,6 @@ use super::memory_recall_workflow::{
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{ConversationPartKind, ConversationPartRole, ConversationSourceKind};
 use sha2::{Digest, Sha256};
 
 pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTurn) -> String {

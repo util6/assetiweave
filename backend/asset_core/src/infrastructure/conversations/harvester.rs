@@ -42,17 +42,16 @@ pub async fn run_conversation_harvester_with_control(
     let source_dir = crate::backend::infrastructure::path_utils::expand_path(&source.location)?;
     let work_dir = resolve_harvester_work_dir(&source_dir);
 
-    if work_dir.join(HARVESTER_MANIFEST_FILE).is_file() {
-        if run_conversation_harvester_in_dir(&work_dir, full_reparse, settings, cancellation)
+    if work_dir.join(HARVESTER_MANIFEST_FILE).is_file()
+        && run_conversation_harvester_in_dir(&work_dir, full_reparse, settings, cancellation)
             .await?
-        {
-            return Ok(());
-        }
+    {
+        return Ok(());
     }
 
     if let Some(adapter_dir) = adapter.and_then(adapter_manifest_dir) {
-        if adapter_dir.join(HARVESTER_MANIFEST_FILE).is_file() {
-            if run_conversation_harvester_with_manifest_root_and_work_dir(
+        if adapter_dir.join(HARVESTER_MANIFEST_FILE).is_file()
+            && run_conversation_harvester_with_manifest_root_and_work_dir(
                 &adapter_dir,
                 &work_dir,
                 full_reparse,
@@ -60,9 +59,8 @@ pub async fn run_conversation_harvester_with_control(
                 cancellation,
             )
             .await?
-            {
-                return Ok(());
-            }
+        {
+            return Ok(());
         }
     }
 

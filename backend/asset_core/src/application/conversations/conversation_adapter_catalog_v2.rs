@@ -1,15 +1,11 @@
 pub use super::conversation_adapter_catalog_v2_fetch::*;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::{
-    ConversationAdapterCatalogRelease, ConversationAdapterPackageRecordKind,
-    ConversationAdapterReleaseChannel,
-};
+use crate::backend::domain::ConversationAdapterCatalogRelease;
 use crate::backend::infrastructure::conversations::{
     ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
     ConversationAdapterPackageInstallSpec,
 };
-use chrono::Duration;
-use semver::{Version, VersionReq};
+use semver::Version;
 
 impl AppService {
     pub async fn install_conversation_adapter_package_release(

@@ -99,7 +99,7 @@ fn error_taxonomy_tauri_engine_parity() {
                 code: "agent_not_found".to_string(),
                 message: "agent agent-42 not found".to_string(),
                 retryable: false,
-                details: Some(json!({ "agentId": "agent-42" })),
+                details: Some(Box::new(json!({ "agentId": "agent-42" }))),
             },
             "agent_not_found",
             false,
@@ -138,9 +138,12 @@ fn error_taxonomy_tauri_engine_parity() {
         assert_eq!(tauri_view.message, engine_error.message);
 
         // 4. Details parity
-        assert_eq!(tauri_view.details, expected_details);
-        assert_eq!(engine_error.details, expected_details);
-        assert_eq!(tauri_view.details, engine_error.details);
+        assert_eq!(tauri_view.details.as_deref(), expected_details.as_ref());
+        assert_eq!(engine_error.details.as_deref(), expected_details.as_ref());
+        assert_eq!(
+            tauri_view.details.as_deref(),
+            engine_error.details.as_deref()
+        );
     }
 }
 
@@ -169,7 +172,10 @@ fn engine_error_preserves_structured_extension_details() {
 
     assert_eq!(engine_error.code, tauri_view.code);
     assert_eq!(engine_error.retryable, tauri_view.retryable);
-    assert_eq!(engine_error.details, tauri_view.details);
+    assert_eq!(
+        engine_error.details.as_deref(),
+        tauri_view.details.as_deref()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -773,7 +779,7 @@ async fn tauri_command_aliases_are_callable_and_listed() {
 
     env::remove_var("ASSETIWEAVE_DB_PATH");
     env::remove_var("HOME");
-    assert!(profiles.as_array().expect("profiles array").len() >= 1);
+    assert!(!profiles.as_array().expect("profiles array").is_empty());
     assert!(mounts.as_array().expect("mounts array").is_empty());
     assert!(schema["methods"]
         .as_array()
@@ -926,8 +932,8 @@ async fn high_risk_raw_method_requires_explicit_confirmation() {
     assert_eq!(error.kind, "confirmation_required");
     assert_eq!(error.code, "confirmation_required");
     assert_eq!(
-        error.details,
-        Some(json!({
+        error.details.as_deref(),
+        Some(&json!({
             "method": "delete_source",
             "risk": "high-risk-write"
         }))

@@ -217,13 +217,13 @@ pub fn should_merge_turn_with_active_question(
             "subagent" | "agent" | "continuation" | "main_continuation"
         ) {
             if let Some(parent_id) = parent_turn_id {
-                return active_turn_ids.iter().any(|id| *id == parent_id);
+                return active_turn_ids.contains(&parent_id);
             }
             return true;
         }
     }
     if let Some(parent_id) = parent_turn_id {
-        if active_turn_ids.iter().any(|id| *id == parent_id) {
+        if active_turn_ids.contains(&parent_id) {
             return true;
         }
     }
@@ -370,10 +370,10 @@ pub fn derive_question_id_from_turn_id(prefix: &str, turn_id: &str) -> String {
 pub fn derive_turn_id_from_question_id(question_id: &str) -> Option<String> {
     if let Some(suffix) = question_id.strip_prefix("conversation-question-") {
         Some(format!("conversation-turn-{suffix}"))
-    } else if let Some(suffix) = question_id.strip_prefix("web-record-question-") {
-        Some(format!("web-record-turn-{suffix}"))
     } else {
-        None
+        question_id
+            .strip_prefix("web-record-question-")
+            .map(|suffix| format!("web-record-turn-{suffix}"))
     }
 }
 
@@ -460,11 +460,7 @@ where
         let parent_id = parent_id_extractor(&turn);
 
         let should_merge = if let Some(prev) = groups.last() {
-            let active_ids = prev
-                .turns
-                .iter()
-                .map(|t| id_extractor(t))
-                .collect::<Vec<_>>();
+            let active_ids = prev.turns.iter().map(&id_extractor).collect::<Vec<_>>();
             should_merge_turn_with_active_question(prompt, turn_kind, parent_id, &active_ids)
         } else {
             false

@@ -47,7 +47,7 @@ impl InfraError {
                 code: err.code().to_string(),
                 message: err.public_message(),
                 retryable: err.retryable(),
-                details: err.details(),
+                details: err.details().map(Box::new),
             },
             _ => {
                 let (code, message) = match self {

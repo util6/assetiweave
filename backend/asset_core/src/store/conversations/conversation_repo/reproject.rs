@@ -31,7 +31,7 @@ pub struct ReprojectStoredSessionPayload {
 #[derive(Debug, Clone)]
 pub struct StoredSessionReprojectionOrigin {
     pub session: ConversationSession,
-    pub existing_turns: Vec<ExistingTurnSnapshot>,
+    pub(crate) existing_turns: Vec<ExistingTurnSnapshot>,
     pub payload: ReprojectStoredSessionPayload,
 }
 
@@ -314,7 +314,7 @@ pub async fn apply_reprojected_sessions_sqlx(
         let now = Utc::now().to_rfc3339();
         let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut *final_tx, tenant_id)
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
                 .await?;
         for (source_id, session_ids) in changed_by_source {
             let sync_run_id = stable_id("conversation-reproject", &[&source_id, &now]);
@@ -336,6 +336,7 @@ pub async fn apply_reprojected_sessions_sqlx(
     Ok(report)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn reproject_conversation_session_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,

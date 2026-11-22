@@ -1,12 +1,9 @@
 use super::cleanup_runtime_directories;
 use super::*;
+use crate::backend::domain::agents::AgentId;
 use crate::backend::domain::agents::{
-    definition::DeclaredAgentCapabilities,
-    market::{
-        Catalog, CatalogCapabilities, CatalogItem, CatalogSource, Target, UpstreamSource,
-        Verification,
-    },
-    DistributionType, InstallationStatus, Ownership, ProtocolStatus, RuntimeStatus,
+    definition::DeclaredAgentCapabilities, DistributionType, InstallationStatus, Ownership,
+    ProtocolStatus, RuntimeStatus,
 };
 use crate::backend::domain::AgentProtocol;
 use crate::backend::infrastructure::agent_execution::{
@@ -1358,7 +1355,7 @@ async fn test_issue_29_decision_8_and_10_lifecycle_invalidation_and_race_protect
         .get_or_refresh_acp_models("fast-agent")
         .await
         .unwrap();
-    assert!(fast_manager.models_cache.read().await.len() > 0);
+    assert!(!fast_manager.models_cache.read().await.is_empty());
 
     // Invalidate state clears model cache
     fast_manager.invalidate_agent_state("fast-agent").await;

@@ -1,6 +1,5 @@
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::infrastructure::tasks::{StageStatus, TaskActivity, TaskOutcome, TaskStage};
 
 pub fn conversation_storage_error<E: Into<AppError>>(error: E) -> AppError {
     error.into()
@@ -78,8 +77,7 @@ impl AppService {
         let mut adapter =
             crate::backend::infrastructure::conversations::adapter_from_registration_preview(
                 preview.clone(),
-            )
-            .map_err(|error| error)?;
+            )?;
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
         let existing = super::conversation_storage::load_adapter(pool, tenant_id, &adapter.id)

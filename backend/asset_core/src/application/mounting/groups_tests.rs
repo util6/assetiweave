@@ -212,7 +212,7 @@ async fn exclusive_mount_cleans_unmanaged_physical_symlinks_and_skips_conflicts(
         database.pool(),
         "default",
         &group.id,
-        &[asset_a.id.clone()],
+        std::slice::from_ref(&asset_a.id),
         &[asset_a.clone(), asset_b.clone(), asset_c.clone()],
     )
     .await

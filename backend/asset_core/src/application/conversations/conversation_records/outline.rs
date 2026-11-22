@@ -163,7 +163,6 @@ struct SimpleCardNode {
     node_type: String,
     command_label: Option<String>,
     status: Option<String>,
-    role: ConversationPartRole,
     content_chars: usize,
     /// 命中 `kind == "subagent"` 的委派锚点时携带父子下钻信息。
     anchor: Option<SubagentDispatchAnchor>,
@@ -202,7 +201,6 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
             node_type: node.node_type.clone(),
             command_label: node.command_label.clone(),
             status: node.status.clone(),
-            role: node.role,
             content_chars: node.content.chars().count(),
             anchor: anchors.get(&node.part_id).cloned(),
         })
@@ -224,7 +222,6 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
             node_type: part.kind.as_str().to_string(),
             command_label: part.command_label.clone(),
             status: part.status.clone(),
-            role: part.role,
             content_chars: text_ref.map_or(0, |t| t.chars().count()),
             anchor: anchors.get(&part.id).cloned(),
         });

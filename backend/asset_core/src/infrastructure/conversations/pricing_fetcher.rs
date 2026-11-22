@@ -80,15 +80,19 @@ pub fn fetch_usd_to_cny_rate() -> Option<f64> {
     }
 }
 
-fn cleaned_entry(
-    provider: &str,
-    raw_currency: &str,
-    base_model_id: String,
+struct RawPriceRates {
     input_per_million: f64,
     cache_read_per_million: f64,
     cache_write_per_million: f64,
     reasoning_per_million: f64,
     output_per_million: f64,
+}
+
+fn cleaned_entry(
+    provider: &str,
+    raw_currency: &str,
+    base_model_id: String,
+    rates: RawPriceRates,
 ) -> Option<RemoteReferenceEntry> {
     if base_model_id.trim().is_empty() || is_dirty_model_name(&base_model_id) {
         return None;
@@ -97,11 +101,11 @@ fn cleaned_entry(
         base_model_id,
         provider: provider.trim().to_string(),
         raw_currency: raw_currency.to_string(),
-        raw_input_per_million: input_per_million,
-        raw_cache_read_per_million: cache_read_per_million,
-        raw_cache_write_per_million: cache_write_per_million,
-        raw_reasoning_per_million: reasoning_per_million,
-        raw_output_per_million: output_per_million,
+        raw_input_per_million: rates.input_per_million,
+        raw_cache_read_per_million: rates.cache_read_per_million,
+        raw_cache_write_per_million: rates.cache_write_per_million,
+        raw_reasoning_per_million: rates.reasoning_per_million,
+        raw_output_per_million: rates.output_per_million,
     })
 }
 
@@ -159,11 +163,13 @@ pub fn parse_litellm_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceEntr
             &provider,
             raw_currency,
             base_model_id,
-            input_per_token * 1_000_000.0,
-            cache_read_per_token * 1_000_000.0,
-            cache_write_per_token * 1_000_000.0,
-            output_per_token * 1_000_000.0,
-            output_per_token * 1_000_000.0,
+            RawPriceRates {
+                input_per_million: input_per_token * 1_000_000.0,
+                cache_read_per_million: cache_read_per_token * 1_000_000.0,
+                cache_write_per_million: cache_write_per_token * 1_000_000.0,
+                reasoning_per_million: output_per_token * 1_000_000.0,
+                output_per_million: output_per_token * 1_000_000.0,
+            },
         ) {
             entries.push(entry);
         }
@@ -301,11 +307,13 @@ pub fn parse_openrouter_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceE
             &provider,
             "USD",
             base_model_id,
-            input_per_million,
-            input_per_million * 0.25,
-            input_per_million,
-            output_per_million,
-            output_per_million,
+            RawPriceRates {
+                input_per_million,
+                cache_read_per_million: input_per_million * 0.25,
+                cache_write_per_million: input_per_million,
+                reasoning_per_million: output_per_million,
+                output_per_million,
+            },
         ) {
             entries.push(entry);
         }

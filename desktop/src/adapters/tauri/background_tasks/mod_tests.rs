@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::infrastructure::agent_market::AgentLifecycleTaskSnapshot;
 use crate::backend::{
     application::{
         AgentMarketRefreshResult, ConversationAdapterPackageInstallParams,
@@ -13,6 +14,7 @@ use crate::backend::{
     infrastructure::agent_market::{LifecycleTaskPhase, LifecycleTaskState},
 };
 use chrono::Utc;
+use std::time::Duration;
 
 fn params(record_kind: Option<&str>) -> ConversationSyncParams {
     ConversationSyncParams {
@@ -326,7 +328,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
             Box::new(move |_| {
                 agent_wait
                     .recv_timeout(Duration::from_secs(1))
-                    .map_err(|error| crate::backend::application::AppError::external(error))?;
+                    .map_err(crate::backend::application::AppError::external)?;
                 Ok(serde_json::json!({ "domain": "agent" }))
             }),
         )
@@ -337,7 +339,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
             Box::new(move |_| {
                 adapter_wait
                     .recv_timeout(Duration::from_secs(1))
-                    .map_err(|error| crate::backend::application::AppError::external(error))?;
+                    .map_err(crate::backend::application::AppError::external)?;
                 Ok(serde_json::json!({ "domain": "conversation" }))
             }),
         )
@@ -1354,6 +1356,8 @@ fn cancelled_error() -> AiExecutionError {
 }
 
 impl BackgroundTaskRegistry {
+    // 测试辅助透传方法，保持与 begin_agent_lifecycle 对齐的轻量多参形式。
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_agent_lifecycle_for_tenant(
         &self,
         _tenant_id: &str,

@@ -1,19 +1,11 @@
-use chrono::Utc;
 use sqlx::SqlitePool;
-use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs,
-    path::{Path, PathBuf},
-};
-use uuid::Uuid;
+use std::path::PathBuf;
 
 pub use super::mount_symlinks::*;
-use crate::backend::application::catalog::catalog_ops::*;
-use crate::backend::application::AppError as RuntimeAppError;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::{Asset, AssetKind, Source, SourceOrigin};
 use crate::backend::domain::mounting::{
-    AssetMount, AssetMountUpdateResult, DeploymentStrategy, PhysicalMountState, TargetProfile,
+    AssetMount, AssetMountUpdateResult, DeploymentStrategy, TargetProfile,
 };
 
 pub async fn set_asset_mount_record(

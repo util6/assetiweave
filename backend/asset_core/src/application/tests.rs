@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::backend::domain::{
     AssetFormat, AssetGroupRules, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationGroupingOrigin, ConversationPartKind, ConversationPartRole, ConversationSource,
-    ConversationSourceKind, NormalizedConversationPart, NormalizedConversationSession,
-    NormalizedConversationTurn, SourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+    SourceKind,
 };
 use sqlx::AssertSqlSafe;
 use std::fs;
@@ -1338,7 +1338,7 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
         updated_at: now,
     };
     upsert_test_source(&service, &source).await;
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let error = service
         .backup_skill(asset.id)
@@ -1671,8 +1671,8 @@ async fn upsert_conversation_export_fixture(
         .map_err(AppError::external)
         .expect("list conversation sessions")
     };
-    let session_id = sessions[0].session.id.clone();
-    session_id
+
+    sessions[0].session.id.clone()
 }
 
 #[cfg(unix)]
@@ -4048,7 +4048,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
         discovered_at: now.clone(),
         updated_at: now,
     };
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let profile = service
         .create_profile(TargetProfileInput {
@@ -4146,7 +4146,7 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
         discovered_at: now.clone(),
         updated_at: now,
     };
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let profile = service
         .create_profile(TargetProfileInput {

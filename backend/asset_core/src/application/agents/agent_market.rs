@@ -1,33 +1,19 @@
-use std::{
-    sync::{atomic::AtomicBool, Arc},
-    time::Duration,
-};
+use std::time::Duration;
 
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
-use crate::backend::application::agents::lifecycle::AgentLifecycleCoordinator;
-use crate::backend::application::agents::migration::migrate_legacy_assignments;
 use crate::backend::domain::agents::market::catalog::CatalogService;
 use crate::backend::domain::agents::{
-    market::CatalogCapabilities, market::Verification, AgentInstallation, AgentMarketProtocol,
-    CatalogItem, Distribution, DistributionCandidate, DistributionSelectionContext,
-    DistributionSelector, DistributionType, InstallationStatus, Ownership, ProtocolStatus,
-    RuntimeStatus,
+    AgentInstallation, DistributionSelector, InstallationStatus, Ownership, RuntimeStatus,
 };
 use crate::backend::infrastructure::agent_market::{
-    default_runtime_root, is_safe_managed_install_path, AgentInstallPreviewRequest,
-    AgentInstallStartRequest, AgentInstallationView, AgentMarketError, AgentMarketErrorView,
-    AgentMarketListRequest, AgentUninstallStartRequest, CatalogCache, CatalogRefreshOutcome,
-    InstallContext, Installer, LifecycleTaskPhase,
+    AgentInstallationView, AgentMarketError, AgentMarketListRequest,
 };
-use crate::backend::infrastructure::extensions::TrustGate;
-use crate::backend::infrastructure::runtime::AppRuntime;
 use crate::backend::store::system::{
     AgentCatalogReleaseMeta, AgentInstallationRepository, ExtensionCatalogRelease,
     ExtensionCatalogReleaseRepository,
 };
-use std::path::Path;
 
 pub use super::agent_market_lifecycle::*;
 pub use super::agent_market_types::*;
@@ -204,7 +190,7 @@ impl AppService {
                 catalog_version: meta.catalog_version.clone(),
                 display_name: item.display_name.clone(),
                 description: item.description.clone(),
-                protocol: item.protocol.clone(),
+                protocol: item.protocol,
                 version: item.version.clone(),
                 installability: installability(item, &candidates),
                 capabilities: item.capabilities.clone(),

@@ -3,7 +3,6 @@ use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
 };
 use crate::backend::infrastructure::conversations::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,

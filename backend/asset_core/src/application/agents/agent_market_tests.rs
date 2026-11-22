@@ -3,6 +3,9 @@ use crate::backend::domain::agents::{
     AgentMarketProtocol, DistributionType, InstallationStatus, Ownership, ProtocolStatus,
     RuntimeStatus,
 };
+use crate::backend::infrastructure::agent_market::types::{
+    AgentInstallPreviewRequest, AgentInstallStartRequest,
+};
 use crate::backend::store::system::AgentInstallationRepository;
 use std::fs;
 use uuid::Uuid;

@@ -1,7 +1,6 @@
 use super::skill_remote_search::github_tree_sha_for_skill_path;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct GitHubSkillLocation {

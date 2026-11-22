@@ -66,11 +66,11 @@ impl AppService {
                 }
             }
             Ok(
-                crate::backend::application::agents::AgentSessionGetResult::Available(
+                crate::backend::application::agents::AgentSessionGetResult::Available(Box::new(
                     crate::backend::application::agents::AgentSessionView::from_entry_snapshot(
                         &snapshot,
                     ),
-                ),
+                )),
             )
         } else {
             Ok(

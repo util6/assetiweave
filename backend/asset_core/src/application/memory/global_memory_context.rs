@@ -84,7 +84,7 @@ impl AppService {
         } else {
             full_text
         };
-        let estimated_tokens = (text.len() + 3) / 4;
+        let estimated_tokens = text.len().div_ceil(4);
         let mut hasher = Sha256::new();
         hasher.update(text.as_bytes());
         let revision = format!("{:x}", hasher.finalize());

@@ -200,7 +200,7 @@ impl ModelBreakdownAccumulator {
                 }
             })
             .collect::<Vec<_>>();
-        models.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
+        models.sort_by_key(|item| std::cmp::Reverse(item.total_tokens));
         models
     }
 }

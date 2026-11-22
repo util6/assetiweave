@@ -2,7 +2,6 @@ use crate::backend::application::prelude::*;
 use crate::backend::domain::{ConversationSession, RecentMemoryEvent};
 use chrono::{DateTime, Utc};
 use std::cmp::Ordering;
-use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

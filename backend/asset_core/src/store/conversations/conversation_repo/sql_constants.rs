@@ -1,5 +1,3 @@
-use super::*;
-
 pub(super) const LIST_CONVERSATION_ADAPTERS_SQL: &str = r#"
     SELECT id, name, kind, version, enabled, manifest_path, executable_path,
            content_hash, trusted_hash, trust_state, protocol_version,

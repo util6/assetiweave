@@ -21,7 +21,7 @@ pub fn parse_external_adapter_output_impl(
     let mut legacy_cards_upgraded = 0usize;
 
     for (index, line) in stdout.lines().enumerate() {
-        let line_bytes = line.as_bytes().len();
+        let line_bytes = line.len();
         validate_external_adapter_item_line_size(index + 1, line_bytes)?;
         if line.trim().is_empty() {
             continue;

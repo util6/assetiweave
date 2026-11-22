@@ -4,8 +4,7 @@ use super::dispatch::*;
 use super::types::*;
 use crate::adapters::engine::protocol;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(

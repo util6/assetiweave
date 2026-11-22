@@ -39,7 +39,7 @@ pub async fn update_conversation_part_translation_sqlx(
         }
     }
 
-    super::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+    super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(())
 }
@@ -324,7 +324,7 @@ pub(super) fn conversation_card_block_locator(
                 .map(|(_, value)| value.to_string())
         }),
         renderer: card.renderer,
-        role: card.role.clone(),
+        role: card.role,
         content_length: card.body.chars().count(),
         language: card.language.clone(),
         cwd: card.cwd.clone(),

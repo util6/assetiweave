@@ -3,21 +3,15 @@ use crate::backend::application::agents::lifecycle::AgentLifecycleCoordinator;
 use crate::backend::application::agents::migration::migrate_legacy_assignments;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::agents::{
-    AgentInstallation, Distribution, DistributionCandidate, DistributionSelector, DistributionType,
-    InstallationStatus, Ownership, ProtocolStatus, RuntimeStatus,
-};
+use crate::backend::domain::agents::{DistributionSelector, InstallationStatus, Ownership};
 use crate::backend::infrastructure::agent_market::{
     default_runtime_root, is_safe_managed_install_path, AgentInstallPreviewRequest,
-    AgentInstallStartRequest, AgentInstallationView, AgentMarketError, AgentMarketListRequest,
-    AgentUninstallStartRequest, InstallContext, Installer, LifecycleTaskPhase,
+    AgentInstallStartRequest, AgentInstallationView, AgentMarketError, AgentUninstallStartRequest,
+    LifecycleTaskPhase,
 };
 use crate::backend::infrastructure::runtime::AppRuntime;
-use crate::backend::store::system::AgentInstallationRepository;
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
-use std::time::Duration;
-use tokio_util::sync::CancellationToken;
 
 /// Recover persisted Agent Market state and prepare the runtime manager before
 /// Application publishes the completed startup snapshot.
@@ -206,7 +200,7 @@ impl AppService {
                 .collect(),
             current_installation: current.as_ref().map(installation_view),
             target_version,
-            ownership: selected.ownership.clone(),
+            ownership: selected.ownership,
             target_path,
             download_size: selected.download_size,
             runtime_requirements: selected.required_runtime.into_iter().collect(),
@@ -272,7 +266,7 @@ impl AppService {
         Ok(AgentUninstallPreview {
             agent_id: agent_id.clone(),
             current_installation: installation_view(&installation),
-            ownership: installation.ownership.clone(),
+            ownership: installation.ownership,
             target_path: installation.install_dir.as_ref().map(|path| {
                 crate::backend::infrastructure::path_utils::display_path_or_original(
                     &path.to_string_lossy(),
@@ -307,7 +301,7 @@ impl AppService {
         request: AgentInstallStartRequest,
         cancellation: Option<Arc<AtomicBool>>,
         phase_sink: Option<Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-        progress_sink: Option<Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+        progress_sink: Option<crate::backend::infrastructure::extensions::installers::ProgressSink>,
     ) -> AppResult<AgentInstallResult> {
         let lifecycle = self.agent_lifecycle()?;
         lifecycle

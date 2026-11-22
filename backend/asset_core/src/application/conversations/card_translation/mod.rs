@@ -78,21 +78,21 @@ impl AppService {
         &self,
         params: OpencodeTranslationRequest,
     ) -> RuntimeAppResult<OpencodeTranslationResult> {
-        Ok(translate_conversation_card_with_opencode(self.agent_runtime()?, params).await?)
+        translate_conversation_card_with_opencode(self.agent_runtime()?, params).await
     }
 
     pub async fn translate_conversation_card(
         &self,
         params: ConversationTranslationRequest,
     ) -> RuntimeAppResult<OpencodeTranslationResult> {
-        Ok(translate_conversation_card(self.agent_runtime()?, params).await?)
+        translate_conversation_card(self.agent_runtime()?, params).await
     }
 
     pub async fn optimize_prompt(
         &self,
         params: PromptOptimizationRequest,
     ) -> RuntimeAppResult<PromptOptimizationResult> {
-        Ok(optimize_prompt(self.agent_runtime()?, params).await?)
+        optimize_prompt(self.agent_runtime()?, params).await
     }
 
     pub async fn test_conversation_translation_connection(

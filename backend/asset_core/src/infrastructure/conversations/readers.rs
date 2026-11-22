@@ -167,7 +167,7 @@ pub async fn read_source_sessions_with_progress_listener(
                     .iter()
                     .find(|skip| skip.external_id == descriptor.external_id)
                     .map(|skip| skip.reason.clone());
-                let mut read = result.sessions;
+                let read = result.sessions;
                 if read.is_empty() {
                     empty_session_count += 1;
                     if let Some(reason) = skipped_reason {
@@ -298,13 +298,10 @@ fn resolve_read_result(
 
     let mut resolved = sessions;
     let derived_prefix = format!("{}:subagent:", descriptor.version_token);
-    for index in 0..resolved.len() {
+    for (index, session) in resolved.iter_mut().enumerate() {
         if index == *root_index {
-            if resolved[index].source_fingerprint.as_deref() != Some(&descriptor.version_token) {
-                let actual = resolved[index]
-                    .source_fingerprint
-                    .as_deref()
-                    .unwrap_or("<none>");
+            if session.source_fingerprint.as_deref() != Some(&descriptor.version_token) {
+                let actual = session.source_fingerprint.as_deref().unwrap_or("<none>");
                 return Err(validation_failure(
                     descriptor,
                     "session_version_drift",
@@ -316,18 +313,18 @@ fn resolve_read_result(
             }
             continue;
         }
-        if resolved[index].execution_origin.as_deref() != Some(SUBAGENT_EXECUTION_ORIGIN) {
+        if session.execution_origin.as_deref() != Some(SUBAGENT_EXECUTION_ORIGIN) {
             return Err(validation_failure(
                 descriptor,
                 "session_unrelated",
                 format!(
                     "conversation adapter {adapter_id} returned unrelated session {} for {}",
-                    resolved[index].external_id, descriptor.external_id
+                    session.external_id, descriptor.external_id
                 ),
             ));
         }
-        let child_token = format!("{derived_prefix}{}", resolved[index].external_id);
-        let has_native_version = resolved[index]
+        let child_token = format!("{derived_prefix}{}", session.external_id);
+        let has_native_version = session
             .source_fingerprint
             .as_deref()
             .map(str::trim)
@@ -336,7 +333,7 @@ fn resolve_read_result(
             // 内联子会话没有独立指纹：确定性继承父水线，杜绝"每轮必重导"的僵尸变动。
             // 有独立业务版本（例如子代理自己有落盘文件）时一律采信适配器给的原生令牌：
             // 那是另一个物理来源的水线，不可能也不应该等于父文件令牌。
-            resolved[index].source_fingerprint = Some(child_token);
+            session.source_fingerprint = Some(child_token);
         }
     }
     Ok(resolved)

@@ -27,7 +27,7 @@ pub fn validate_external_adapter_for_method(
             adapter.id
         )));
     }
-    if !adapter.input_kinds.iter().any(|kind| *kind == source.kind) {
+    if !adapter.input_kinds.contains(&source.kind) {
         return Err(InfraError::external(format!(
             "external conversation adapter {} does not support source kind {:?}",
             adapter.id, source.kind

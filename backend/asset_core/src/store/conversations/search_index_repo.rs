@@ -3,7 +3,7 @@ use crate::backend::{
     store::{StoreError, StoreResult},
 };
 use chrono::Utc;
-use sqlx::{AssertSqlSafe, SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 const CONVERSATION_SEARCH_SCHEMA_VERSION: i64 = 5;
@@ -116,7 +116,6 @@ pub async fn load_or_create_conversation_search_index_state_sqlx(
 }
 
 #[allow(dead_code)]
-
 pub async fn bump_conversation_search_source_revision_sqlx_tx(
     connection: &mut SqliteConnection,
     tenant_id: &str,

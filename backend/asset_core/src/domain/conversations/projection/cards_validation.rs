@@ -389,7 +389,7 @@ pub fn parse_renderer(value: &str) -> Result<ConversationCardRenderer, Projectio
 }
 
 pub fn infer_semantic_role(kind: &str) -> Option<&'static str> {
-    let leaf = kind.split('.').last().unwrap_or(kind);
+    let leaf = kind.split('.').next_back().unwrap_or(kind);
     match leaf {
         "answer" => Some("answer"),
         "command" => Some("command"),

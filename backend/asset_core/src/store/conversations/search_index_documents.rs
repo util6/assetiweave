@@ -43,7 +43,6 @@ struct SearchIndexTurnRow {
 struct SearchIndexSessionRow {
     session_id: String,
     title: String,
-    external_id: String,
     adapter_id: String,
     source_id: String,
     project_path: String,

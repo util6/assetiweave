@@ -1,18 +1,4 @@
 use crate::backend::application::prelude::*;
-use crate::backend::{
-    application::memory::memory_agent_session::{
-        ActiveMemoryAgentSession, MemoryAgentSessionParams,
-    },
-    domain::agents::AgentId,
-    domain::agents::AgentSessionRef,
-    domain::{ConversationPartKind, ConversationPartRole, ConversationSourceKind},
-    infrastructure::agent_execution::{
-        execute_agent, AgentSessionMode, AiExecutionCancellation, AiExecutionLimits,
-        AiExecutionPurpose, AiExecutionRequest,
-    },
-    infrastructure::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage},
-};
-use sha2::{Digest, Sha256};
 
 pub const RECALL_SOURCE_ID: &str = "assetiweave-memory-recall";
 pub const RECALL_ADAPTER_ID: &str = "assetiweave-memory-recall";
@@ -20,7 +6,6 @@ pub const MAX_RECALL_QUERY_CHARS: usize = 4_000;
 pub const MAX_RECALL_ANSWER_CHARS: usize = 100_000;
 pub const MAX_RECALL_REFERENCES: usize = 64;
 
-pub use super::memory_recall_executor::*;
 pub use super::memory_recall_prompt::*;
 
 impl AppService {

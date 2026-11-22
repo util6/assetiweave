@@ -59,7 +59,7 @@ pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()>
             handle_status(st, &service, format).await?;
         }
         MemoryCommand::Commit(c) => {
-            memory_commit::handle_commit(c, &service, format).await?;
+            memory_commit::handle_commit(*c, &service, format).await?;
         }
         MemoryCommand::Watermark(w) => match w.command {
             MemoryWatermarkCommand::Check(chk) => {

@@ -310,7 +310,7 @@ pub fn pull_git_repository(root: &Path) -> InfraResult<GitPullOutcome> {
     let git_root = find_git_root(&resolved_path).unwrap_or(resolved_path);
     let mut command = Command::new("git");
     command
-        .args(&["pull", "--ff-only"])
+        .args(["pull", "--ff-only"])
         .current_dir(&git_root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0");

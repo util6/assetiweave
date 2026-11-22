@@ -81,9 +81,9 @@ pub(crate) struct EngineError {
     /// 针对开发者的修复提示 (Hint)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) hint: Option<String>,
-    /// 诊断细节数据 JSON
+    /// 诊断细节数据 JSON（装箱以压住 `result_large_err`：Err 体积直接乘进每个调用点）
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) details: Option<Value>,
+    pub(crate) details: Option<Box<Value>>,
     /// 是否建议调用方重试
     pub(crate) retryable: bool,
 }
@@ -231,7 +231,7 @@ impl EngineError {
             code: code.to_string(),
             message: message.to_string(),
             hint: Some("install the CLI and Engine from the same AssetIWeave release".to_string()),
-            details: Some(details),
+            details: Some(Box::new(details)),
             retryable: false,
         }
     }
@@ -242,7 +242,7 @@ impl EngineError {
             code: "unknown_method".to_string(),
             message: format!("unknown engine method: {method}"),
             hint: Some("run `assetiweave-cli schema` to list supported methods".to_string()),
-            details: Some(json!({ "method": method })),
+            details: Some(Box::new(json!({ "method": method }))),
             retryable: false,
         }
     }
@@ -253,10 +253,10 @@ impl EngineError {
             code: "confirmation_required".to_string(),
             message: format!("{method} requires explicit confirmation"),
             hint: Some("rerun with yes=true after reviewing the operation".to_string()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "method": method,
                 "risk": risk
-            })),
+            }))),
             retryable: false,
         }
     }
@@ -269,10 +269,10 @@ impl EngineError {
             hint: Some(
                 "run `assetiweave-cli schema get <method>` to inspect required params".to_string(),
             ),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "method": method,
                 "violations": violations
-            })),
+            }))),
             retryable: false,
         }
     }
@@ -286,7 +286,7 @@ impl EngineError {
                 "review ASSETIWEAVE_POLICY_PATH or run a diagnostic command for details"
                     .to_string(),
             ),
-            details: Some(failure.details),
+            details: Some(Box::new(failure.details)),
             retryable: false,
         }
     }

@@ -1,3 +1,5 @@
+use super::search_records::*;
+use super::search_snippets::*;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]

@@ -240,8 +240,8 @@ pub fn strip_date_suffix(name: &str) -> Option<String> {
     // YYYY-MM-DD like -2024-08-06 (11 chars)
     if name.len() >= 11 {
         let suffix = &name[name.len() - 11..];
-        if suffix.starts_with('-') {
-            let parts: Vec<&str> = suffix[1..].split('-').collect();
+        if let Some(date_body) = suffix.strip_prefix('-') {
+            let parts: Vec<&str> = date_body.split('-').collect();
             if parts.len() == 3
                 && parts[0].len() == 4
                 && parts[0].chars().all(|c| c.is_ascii_digit())
@@ -317,13 +317,13 @@ pub fn generate_hyphen_variant(name: &str) -> Option<String> {
             && after[1..]
                 .chars()
                 .next()
-                .map_or(false, |c| c.is_ascii_digit())
+                .is_some_and(|c| c.is_ascii_digit())
         {
             let mut s = String::with_capacity(name.len() - 1);
             s.push_str(&name[..idx + 3]);
             s.push_str(&after[1..]);
             return Some(s);
-        } else if after.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+        } else if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             let mut s = String::with_capacity(name.len() + 1);
             s.push_str(&name[..idx + 3]);
             s.push('-');
@@ -338,13 +338,13 @@ pub fn generate_hyphen_variant(name: &str) -> Option<String> {
             && after[1..]
                 .chars()
                 .next()
-                .map_or(false, |c| c.is_ascii_digit())
+                .is_some_and(|c| c.is_ascii_digit())
         {
             let mut s = String::with_capacity(name.len() - 1);
             s.push_str(&name[..idx + 4]);
             s.push_str(&after[1..]);
             return Some(s);
-        } else if after.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+        } else if after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             let mut s = String::with_capacity(name.len() + 1);
             s.push_str(&name[..idx + 4]);
             s.push('-');

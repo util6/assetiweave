@@ -1,7 +1,11 @@
 use std::time::SystemTime;
 
 use super::*;
+use crate::backend::domain::agents::{
+    AgentMarketProtocol, DistributionType, InstallationStatus, Ownership, ProtocolStatus,
+};
 use crate::backend::store::Database;
+use std::path::PathBuf;
 
 #[tokio::test]
 async fn repository_is_application_scoped_and_upsert_keeps_one_current_row() {

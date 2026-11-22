@@ -17,9 +17,15 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 _ => return Err(CliError::search_query_required().into()),
             };
             let res = service
-                .search_conversations(
-                    query, s.kinds, s.limit, s.offset, s.since, s.until, s.timeline,
-                )
+                .search_conversations(crate::service::ConversationSearchCliRequest {
+                    query,
+                    kinds: s.kinds,
+                    limit: s.limit,
+                    offset: s.offset,
+                    since: s.since,
+                    until: s.until,
+                    timeline: s.timeline,
+                })
                 .await
                 .map_err(|err| {
                     CliError::new_with_hint(

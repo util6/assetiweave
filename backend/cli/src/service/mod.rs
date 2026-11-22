@@ -14,6 +14,16 @@ pub mod harvester;
 pub mod memory;
 pub mod system;
 
+pub struct ConversationSearchCliRequest {
+    pub query: String,
+    pub kinds: Vec<String>,
+    pub limit: usize,
+    pub offset: usize,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub timeline: bool,
+}
+
 pub struct CliService {
     app_service: AppService,
 }
@@ -51,15 +61,6 @@ impl CliService {
                 "in_process_runtime".to_string(),
             ],
         }
-    }
-
-    pub fn tenant_id(&self) -> &str {
-        self.app_service.tenant_id()
-    }
-
-    /// 记忆存储统一从 AppService 运行时配置派生，CLI 不再自行猜测根目录。
-    pub fn memory_storage(&self) -> asset_core::infrastructure::memory::MemoryStorage {
-        self.app_service.memory_storage()
     }
 
     /// 批量会话水位索引，供列表渲染与未处理判定共用（一次遍历全部项目状态）。
@@ -358,30 +359,24 @@ impl CliService {
 
     pub async fn search_conversations(
         &self,
-        query: String,
-        kinds: Vec<String>,
-        limit: usize,
-        offset: usize,
-        since: Option<String>,
-        until: Option<String>,
-        timeline: bool,
+        request: ConversationSearchCliRequest,
     ) -> Result<asset_core::application::ConversationSearchResult> {
         let params = asset_core::application::ConversationSearchParams {
             record_kind: None,
             adapter_id: None,
             source_id: None,
             project_path: None,
-            query,
+            query: request.query,
             content_types: vec![],
-            card_kinds: kinds,
+            card_kinds: request.kinds,
             semantic_roles: vec![],
             include_questions: None,
             include_cards: None,
-            since,
-            until,
-            timeline,
-            limit: Some(limit),
-            offset: Some(offset),
+            since: request.since,
+            until: request.until,
+            timeline: request.timeline,
+            limit: Some(request.limit),
+            offset: Some(request.offset),
             search_options: None,
         };
         self.app_service

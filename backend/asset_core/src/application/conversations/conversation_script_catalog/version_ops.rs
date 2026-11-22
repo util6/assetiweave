@@ -2,16 +2,11 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
-};
-use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
+    ConversationAdapterRuntimeGateStatus,
 };
 use chrono::Utc;
 use std::fs;
-use std::path::{Path, PathBuf};
 
 impl AppService {
     pub async fn switch_conversation_adapter_package_version(

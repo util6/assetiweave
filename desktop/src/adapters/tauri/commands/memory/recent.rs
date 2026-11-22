@@ -11,7 +11,6 @@ pub(crate) async fn get_memory_recent_snapshot(
     AppService::from_runtime(&state.runtime)
         .get_recent_memory_snapshot()
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -26,7 +25,7 @@ pub(crate) async fn refresh_memory_recent_state(
     if result.is_ok() {
         let _ = app.emit("memory-task-updated", ());
     }
-    result.into()
+    result
 }
 
 #[tauri::command]
@@ -41,7 +40,7 @@ pub(crate) async fn update_memory_node_status(
     if result.is_ok() {
         let _ = app.emit("memory-task-updated", ());
     }
-    result.into()
+    result
 }
 
 #[tauri::command]
@@ -52,7 +51,6 @@ pub(crate) async fn get_memory_project_state(
     AppService::from_runtime(&state.runtime)
         .get_memory_project_state_view(&params.project_slug)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -62,7 +60,6 @@ pub(crate) async fn duplicate_memory_generation_skill(
     AppService::from_runtime(&state.runtime)
         .duplicate_generation_skill_to_library()
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -72,5 +69,4 @@ pub(crate) async fn reset_memory_generation_skill_to_default(
     AppService::from_runtime(&state.runtime)
         .reset_generation_skill_to_default()
         .await
-        .into()
 }

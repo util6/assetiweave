@@ -97,9 +97,9 @@ pub fn expand_path(raw: &str) -> StoreResult<PathBuf> {
     for (prefix, resolver) in [
         (
             "~",
-            Box::new(|| dirs::home_dir()) as Box<dyn Fn() -> Option<PathBuf>>,
+            Box::new(dirs::home_dir) as Box<dyn Fn() -> Option<PathBuf>>,
         ),
-        ("%USERPROFILE%", Box::new(|| dirs::home_dir())),
+        ("%USERPROFILE%", Box::new(dirs::home_dir)),
         (
             "@config",
             Box::new(|| {

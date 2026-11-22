@@ -25,7 +25,7 @@ pub async fn run(
     request: AgentInstallStartRequest,
     cancellation: Option<Arc<AtomicBool>>,
     phase_sink: Option<Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-    progress_sink: Option<Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+    progress_sink: Option<crate::backend::infrastructure::extensions::installers::ProgressSink>,
 ) -> Result<InstallOutcome, AgentMarketError> {
     coordinator
         .runtime_manager
@@ -241,10 +241,10 @@ pub async fn run(
         display_name: item.display_name.clone(),
         catalog_item_version: target_version.clone(),
         agent_version: outcome.version.clone(),
-        protocol: item.protocol.clone(),
+        protocol: item.protocol,
         distribution_id: distribution.id().to_string(),
         distribution_type: distribution.distribution_type(),
-        ownership: outcome.ownership.clone(),
+        ownership: outcome.ownership,
         install_dir: outcome.active_dir.clone(),
         resolved_program: outcome.active_program.clone(),
         args: outcome.args.clone(),
@@ -258,7 +258,7 @@ pub async fn run(
         runtime_error_code: None,
         runtime_error_message: None,
         runtime_checked_at: Some(now.clone()),
-        protocol_status: outcome.protocol_status.clone(),
+        protocol_status: outcome.protocol_status,
         protocol_error_code: outcome.protocol_error_code,
         protocol_error_message: outcome.protocol_error_message,
         protocol_checked_at: Some(now.clone()),

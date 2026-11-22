@@ -1,3 +1,6 @@
+use super::search_records::{
+    load_search_session_ids_by_id_fragment_sqlx, load_search_sessions_sqlx,
+};
 use super::*;
 use crate::domain::conversations::{derive_conversation_part_id, parse_id_key_prefix, IdKeyLookup};
 
@@ -8,6 +11,7 @@ pub(super) fn conversation_id_fragment_range(prefix: &str, fragment: &str) -> (S
     (lower, upper)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn list_conversation_sessions_by_id_fragment_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -372,15 +376,14 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
                     .iter()
                     .map(|b| format!("{:02x}", b))
                     .collect::<String>();
-                if hash_part.starts_with(&parsed.normalized_hex)
+                if (hash_part.starts_with(&parsed.normalized_hex)
                     || (parsed.normalized_hex.len() <= 16
                         && id_key_hex.starts_with(&parsed.normalized_hex))
                     || full_id.starts_with(trimmed)
-                    || full_id == trimmed
+                    || full_id == trimmed)
+                    && !rows.contains(&full_id)
                 {
-                    if !rows.contains(&full_id) {
-                        rows.push(full_id);
-                    }
+                    rows.push(full_id);
                 }
             }
         }
@@ -404,15 +407,14 @@ pub async fn resolve_conversation_part_id_prefix_sqlx(
                     .iter()
                     .map(|b| format!("{:02x}", b))
                     .collect::<String>();
-                if hash_part.starts_with(&parsed.normalized_hex)
+                if (hash_part.starts_with(&parsed.normalized_hex)
                     || (parsed.normalized_hex.len() <= 16
                         && id_key_hex.starts_with(&parsed.normalized_hex))
                     || full_id.starts_with(trimmed)
-                    || full_id == trimmed
+                    || full_id == trimmed)
+                    && !rows.contains(&full_id)
                 {
-                    if !rows.contains(&full_id) {
-                        rows.push(full_id);
-                    }
+                    rows.push(full_id);
                 }
             }
         }

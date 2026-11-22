@@ -237,6 +237,11 @@ impl AgentRegistry {
         self.definitions.len()
     }
 
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.definitions.is_empty()
+    }
+
     pub fn definitions(&self) -> Vec<AgentDefinition> {
         let mut definitions = self.definitions.values().cloned().collect::<Vec<_>>();
         definitions.sort_by_key(|definition| definition.id.to_string());

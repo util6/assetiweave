@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum MemoryAgentDecision {
     Inspect(MemoryInspectDecision),
-    Commit(MemoryCommitDecision),
+    Commit(Box<MemoryCommitDecision>),
 }
 
 /// Agent request to inspect full Q&A turn text.
@@ -156,7 +156,7 @@ impl MemoryCommitDecision {
         for (i, branch) in self
             .unexplored_siblings
             .into_iter()
-            .chain(self.unexplored_branches.into_iter())
+            .chain(self.unexplored_branches)
             .enumerate()
         {
             let sub_id = branch.node_id.unwrap_or_else(|| {
@@ -362,6 +362,7 @@ pub fn format_topic_tree_summary(
 }
 
 /// Execute the ACP inspect/commit 2-step agent loop with single-round fuse and 1-time retry.
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_inspect_commit_loop<F>(
     runtime: &dyn AgentExecutionRuntime,
     agent_id: &AgentId,

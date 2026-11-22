@@ -10,6 +10,8 @@ pub mod task_runner;
 pub mod task_runtime_external;
 pub mod task_runtime_query;
 pub mod task_runtime_stages;
+// 保持对外公开的子模块命名路径 `infrastructure::tasks::tasks` 不变。
+#[allow(clippy::module_inception)]
 pub mod tasks;
 
 #[allow(unused_imports)]

@@ -1,8 +1,10 @@
+use super::import_prune::mark_missing_conversation_sessions_sqlx_tx;
+use super::search_records::load_search_session_ids_by_id_fragment_sqlx;
 use super::*;
 use crate::backend::domain::{
     derive_conversation_part_id, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
-    ConversationCardKindDefinition, ConversationContentCardDescriptor,
+    ConversationCardKindDefinition, ConversationContentCardDescriptor, ConversationGroupingOrigin,
     ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole,
     NormalizedConversationPart, NormalizedConversationTurn,
 };
@@ -2517,7 +2519,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
     .await
     .expect("load versions after missing");
     assert!(
-        after_missing.get("session-missing").is_none(),
+        !after_missing.contains_key("session-missing"),
         "Missing sessions must be excluded from the incremental baseline"
     );
 
@@ -3422,13 +3424,11 @@ pub async fn delete_conversation_adapter_sqlx(
     tenant_id: &str,
     adapter_id: &str,
 ) -> StoreResult<ConversationAdapter> {
-    Ok(
-        delete_conversation_adapter_registration_sqlx(pool, tenant_id, adapter_id, None)
-            .await?
-            .ok_or_else(|| {
-                StoreError::external(format!("conversation adapter not found: {adapter_id}"))
-            })?,
-    )
+    delete_conversation_adapter_registration_sqlx(pool, tenant_id, adapter_id, None)
+        .await?
+        .ok_or_else(|| {
+            StoreError::external(format!("conversation adapter not found: {adapter_id}"))
+        })
 }
 
 pub async fn delete_conversation_adapter_package_sqlx(

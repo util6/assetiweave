@@ -10,7 +10,7 @@ pub(crate) fn apply_default_application_icon(app: &AppHandle) -> Result<(), Stri
         if let Some(marker) = objc2::MainThreadMarker::new() {
             return set_macos_application_icon_on_main_thread(marker, DEFAULT_MACOS_APP_ICON);
         }
-        return set_application_icon(app.clone(), DEFAULT_MACOS_APP_ICON.to_vec());
+        set_application_icon(app.clone(), DEFAULT_MACOS_APP_ICON.to_vec())
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -1,10 +1,7 @@
 //! Engine 命令注册表：Conversations / Sessions
 
-use super::super::dispatch::*;
 use super::super::types::*;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(

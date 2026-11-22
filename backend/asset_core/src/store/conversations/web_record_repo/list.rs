@@ -16,6 +16,7 @@ pub async fn list_web_record_sessions_sqlx(
 }
 
 /// Web 记录列表：正文命中由检索层给出会话集合（Tantivy 或事实回退）。
+#[allow(clippy::too_many_arguments)]
 pub async fn list_web_record_sessions_with_body_matches_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -221,13 +222,12 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
                 part_index,
             );
             let hash_part = full_id.strip_prefix("web-record-part-").unwrap_or(&full_id);
-            if hash_part.starts_with(&parsed.normalized_hex)
+            if (hash_part.starts_with(&parsed.normalized_hex)
                 || full_id.starts_with(input)
-                || full_id == input
+                || full_id == input)
+                && !rows.contains(&full_id)
             {
-                if !rows.contains(&full_id) {
-                    rows.push(full_id);
-                }
+                rows.push(full_id);
             }
         }
 

@@ -1,7 +1,7 @@
 use super::external::{resolve_source_location_for_adapter, run_external_adapter_read_session};
 use super::external_manifest::{
-    run_external_adapter_with_settings, source_config_value, validate_external_adapter_for_method,
-    validate_external_adapter_manifest, validate_external_adapter_manifest_for_method,
+    source_config_value, validate_external_adapter_for_method, validate_external_adapter_manifest,
+    validate_external_adapter_manifest_for_method,
 };
 use super::external_process::{prepare_adapter_invocation, run_prepared_adapter};
 use super::prelude::*;
@@ -230,7 +230,7 @@ pub(super) async fn discover_external_adapter_sessions(
         "source": { "location": source_location, "config": source_config_value(source)? },
         "params": { "cursor": null }
     });
-    let result = run_external_adapter_with_settings(
+    let result = super::external_manifest::run_external_adapter_with_settings(
         &validation,
         "list_sessions",
         request,

@@ -109,9 +109,11 @@ fn cache_fallback_drops_zero_price_entries() {
 
 #[test]
 fn fetch_timeouts_keep_remote_budget_and_rate_budget_independent() {
-    assert!(FETCH_TIMEOUT_SECS >= 15);
-    assert!(RATE_FETCH_TIMEOUT_SECS < FETCH_TIMEOUT_SECS);
-    assert!(RATE_FETCH_TIMEOUT_SECS <= 5);
+    const {
+        assert!(FETCH_TIMEOUT_SECS >= 15);
+        assert!(RATE_FETCH_TIMEOUT_SECS < FETCH_TIMEOUT_SECS);
+        assert!(RATE_FETCH_TIMEOUT_SECS <= 5);
+    }
 }
 
 #[test]

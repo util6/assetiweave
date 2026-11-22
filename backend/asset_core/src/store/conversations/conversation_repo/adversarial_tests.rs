@@ -5,7 +5,7 @@
 // Designed to empirically verify subtle bugs missed by the happy-path ticket tests.
 
 use crate::backend::application::{
-    AppService, ConversationBlockGetParams, ConversationDataAuditParams, ConversationOutlineParams,
+    AppService, ConversationBlockGetParams, ConversationOutlineParams,
 };
 use crate::backend::domain::{
     ConversationCardRenderer, ConversationContentCardDescriptor, ConversationPartKind,
@@ -1222,8 +1222,8 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     );
 
     // Verify parent_turn_id resolution in SQLite
-    let subagent_rows: Vec<(i64, Option<String>, Option<String>, Option<String>)> =
-        sqlx::query_as(
+    type SubagentProcessRow = (i64, Option<String>, Option<String>, Option<String>);
+    let subagent_rows: Vec<SubagentProcessRow> = sqlx::query_as(
             "SELECT turn_index, json_extract(process, '$.turn_kind'), json_extract(process, '$.agent_role'), json_extract(process, '$.parent_turn_id') FROM conversation_turns WHERE json_extract(process, '$.turn_kind') = 'subagent' ORDER BY turn_index ASC",
         )
         .fetch_all(&pool)

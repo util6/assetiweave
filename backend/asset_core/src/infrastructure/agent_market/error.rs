@@ -18,7 +18,7 @@ pub enum AgentMarketError {
         message: String,
         agent_id: Option<String>,
         field: Option<String>,
-        details: Option<Value>,
+        details: Option<Box<Value>>,
     },
 
     #[error("Agent installation '{agent_id}' not found")]
@@ -30,7 +30,7 @@ pub enum AgentMarketError {
         message: String,
         agent_id: Option<String>,
         distribution_id: Option<String>,
-        details: Option<Value>,
+        details: Option<Box<Value>>,
     },
 
     #[error("Agent host process error: {0}")]
@@ -47,10 +47,12 @@ pub enum AgentMarketError {
         code: String,
         message: String,
         agent_id: Option<String>,
-        phase: Option<String>,
+        // phase/action 以 Box<str> 存放：错误枚举体积直接决定 result_large_err 是否触发，
+        // 这两个自由文本字段长尾且极少使用，装箱后 Lifecycle 变体回落到 120 字节。
+        phase: Option<Box<str>>,
         retryable: bool,
-        action: Option<String>,
-        details: Option<Value>,
+        action: Option<Box<str>>,
+        details: Option<Box<Value>>,
     },
 
     #[error("Agent market IO error: {0}")]
@@ -94,7 +96,7 @@ impl AgentMarketError {
             Self::Lifecycle { details: d, .. }
             | Self::CatalogValidation { details: d, .. }
             | Self::Distribution { details: d, .. } => {
-                *d = details;
+                *d = details.map(Box::new);
             }
             _ => {}
         }
@@ -174,13 +176,14 @@ impl AgentMarketError {
                     "runtime_missing" | "system_version_incompatible"
                 )
             }
-            Self::Process(err) => match err {
-                crate::backend::infrastructure::host_process::HostProcessError::MissingProgram { .. }
-                | crate::backend::infrastructure::host_process::HostProcessError::OutputLimitExceeded { .. } => {
-                    false
+            Self::Process(err) => !matches!(
+                err,
+                crate::backend::infrastructure::host_process::HostProcessError::MissingProgram {
+                    ..
+                } | crate::backend::infrastructure::host_process::HostProcessError::OutputLimitExceeded {
+                    ..
                 }
-                _ => true,
-            },
+            ),
             Self::Timeout { .. } => true,
             Self::Lifecycle { retryable, .. } => *retryable,
         }
@@ -188,9 +191,9 @@ impl AgentMarketError {
 
     pub fn details(&self) -> Option<&Value> {
         match self {
-            Self::CatalogValidation { details, .. } => details.as_ref(),
-            Self::Distribution { details, .. } => details.as_ref(),
-            Self::Lifecycle { details, .. } => details.as_ref(),
+            Self::CatalogValidation { details, .. } => details.as_deref(),
+            Self::Distribution { details, .. } => details.as_deref(),
+            Self::Lifecycle { details, .. } => details.as_deref(),
             _ => None,
         }
     }
@@ -223,13 +226,17 @@ impl AgentMarketError {
 
 impl PartialEq<String> for AgentMarketError {
     fn eq(&self, other: &String) -> bool {
-        self.to_string() == *other || self.code() == *other || self.message() == *other
+        crate::backend::domain::system::error::display_eq(self, other)
+            || self.code() == *other
+            || self.message() == *other
     }
 }
 
 impl PartialEq<&str> for AgentMarketError {
     fn eq(&self, other: &&str) -> bool {
-        self.to_string() == *other || self.code() == *other || self.message() == *other
+        crate::backend::domain::system::error::display_eq(self, other)
+            || self.code() == *other
+            || self.message() == *other
     }
 }
 

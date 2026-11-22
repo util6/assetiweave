@@ -1,4 +1,3 @@
-use super::*;
 use crate::backend::application::memory::project_path_to_slug;
 use crate::backend::application::AppService;
 use crate::backend::domain::agents::AgentProtocol;
@@ -206,7 +205,7 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
         pool,
         tenant_id,
         &source,
-        &[sess1.clone()],
+        std::slice::from_ref(&sess1),
         false,
     )
     .await

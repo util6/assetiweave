@@ -245,7 +245,7 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
         pool,
         TEST_TENANT_ID,
         &source,
-        &[rewound.clone()],
+        std::slice::from_ref(&rewound),
         Some(&parent_only),
         false,
         None,

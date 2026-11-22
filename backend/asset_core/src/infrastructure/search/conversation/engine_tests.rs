@@ -1,5 +1,8 @@
 use super::*;
+use crate::backend::infrastructure::search::conversation::schema::JIEBA_TOKENIZER;
 use tantivy::query::AllQuery;
+use tantivy::query::TermQuery;
+use tantivy::schema::IndexRecordOption;
 
 impl ConversationSearchDocument {
     #[allow(clippy::too_many_arguments)]

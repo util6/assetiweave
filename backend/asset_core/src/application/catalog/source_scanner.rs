@@ -1,11 +1,6 @@
 use chrono::Utc;
 use sqlx::SqlitePool;
-use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs,
-    path::{Path, PathBuf},
-};
-use uuid::Uuid;
+use std::collections::HashMap;
 
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{Asset, AssetKind, Source};

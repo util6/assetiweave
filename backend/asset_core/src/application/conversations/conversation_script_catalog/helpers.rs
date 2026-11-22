@@ -3,9 +3,7 @@ use crate::backend::application::conversations::conversation_adapter_installer;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
+    ConversationAdapterPackageOrigin, ConversationAdapterRuntimeGateStatus,
 };
 use chrono::Utc;
 use std::path::{Path, PathBuf};

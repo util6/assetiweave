@@ -111,22 +111,12 @@ pub async fn resolve_outline_target_sqlx(
         .map_err(StoreError::external)?;
 
     if let Some(parsed) = crate::backend::domain::parse_id_key_prefix(trimmed) {
-        let allow_session_parts = match explicit_kind {
-            Some(IdPrefixEntityKind::Part) => true,
-            None => match parsed.entity_kind {
-                Some(IdPrefixEntityKind::Part) | None => true,
-                _ => false,
-            },
-            _ => false,
-        };
-        let allow_web_parts = match explicit_kind {
-            Some(IdPrefixEntityKind::WebPart) => true,
-            None => match parsed.entity_kind {
-                Some(IdPrefixEntityKind::WebPart) | None => true,
-                _ => false,
-            },
-            _ => false,
-        };
+        let allow_session_parts = matches!(explicit_kind, Some(IdPrefixEntityKind::Part))
+            || (explicit_kind.is_none()
+                && matches!(parsed.entity_kind, Some(IdPrefixEntityKind::Part) | None));
+        let allow_web_parts = matches!(explicit_kind, Some(IdPrefixEntityKind::WebPart))
+            || (explicit_kind.is_none()
+                && matches!(parsed.entity_kind, Some(IdPrefixEntityKind::WebPart) | None));
 
         if allow_session_parts {
             let parts_query = match parsed.lookup {

@@ -6,12 +6,8 @@ use std::{
     time::Duration,
 };
 
-use sha2::Sha256;
-
 use crate::backend::{
-    domain::agents::{
-        AgentInstallation, AgentMarketProtocol, InstallationStatus, ProtocolStatus, RuntimeStatus,
-    },
+    domain::agents::{AgentInstallation, AgentMarketProtocol},
     infrastructure::{
         agent_execution::{
             backends::{
@@ -302,7 +298,7 @@ impl AgentRuntimeManager {
 
             let shared = outcome
                 .as_ref()
-                .map(|report| Arc::clone(report))
+                .map(Arc::clone)
                 .map_err(|error| SharedProbeError::from_error(agent_id, error));
             *flight.result.lock().await = Some(shared);
             flight.notify.notify_waiters();

@@ -1,4 +1,3 @@
-use super::external_manifest::run_external_adapter_with_settings;
 use super::external_parser::parse_external_adapter_output_impl;
 use super::external_reader::ExternalAdapterProgressListener;
 use super::external_sanitize::sanitize_adapter_progress;
@@ -136,8 +135,14 @@ pub(super) async fn run_external_adapter(
     request: Value,
     timeout: Duration,
 ) -> InfraResult<ExternalAdapterRunResult> {
-    run_external_adapter_with_settings(validation, method, request, timeout, &serde_json::json!({}))
-        .await
+    super::external_manifest::run_external_adapter_with_settings(
+        validation,
+        method,
+        request,
+        timeout,
+        &serde_json::json!({}),
+    )
+    .await
 }
 
 #[cfg(test)]

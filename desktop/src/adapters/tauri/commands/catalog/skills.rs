@@ -2,7 +2,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{
-    BackgroundTaskStatus, RemoteSkillAcquireTaskSnapshot, SkillBackupTaskSnapshot,
+    RemoteSkillAcquireTaskSnapshot, SkillBackupTaskSnapshot,
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
@@ -170,7 +170,7 @@ pub(crate) fn search_skills(
     params: SkillSearchParams,
 ) -> RuntimeAppResult<SkillSearchResult> {
     let query_input = params.query.clone();
-    let result = (|| AppService::from_runtime(&state.runtime).search_skills(params))();
+    let result = AppService::from_runtime(&state.runtime).search_skills(params);
 
     match &result {
         Ok(result) => tracing::info!(

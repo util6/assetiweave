@@ -341,7 +341,7 @@ impl TaskSpec {
             false
         } else {
             self.user_visible
-                .unwrap_or_else(|| !matches!(self.kind, TaskKind::Other))
+                .unwrap_or(!matches!(self.kind, TaskKind::Other))
         }
     }
 

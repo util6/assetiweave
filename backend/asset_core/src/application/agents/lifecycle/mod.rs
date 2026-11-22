@@ -147,7 +147,7 @@ impl AgentLifecycleCoordinator {
         request: AgentInstallStartRequest,
         cancellation: Option<Arc<AtomicBool>>,
         phase_sink: Option<Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-        progress_sink: Option<Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+        progress_sink: Option<crate::backend::infrastructure::extensions::installers::ProgressSink>,
     ) -> Result<InstallOutcome, AgentMarketError> {
         install::run(self, request, cancellation, phase_sink, progress_sink).await
     }

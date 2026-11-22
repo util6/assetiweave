@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::{CandidateSession, SessionMemory, SessionMemorySourceReference, SessionMemoryStatus};
+use super::{CandidateSession, SessionMemory, SessionMemorySourceReference};
 
 /// 会话覆盖状态（覆盖状态机三态模型）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

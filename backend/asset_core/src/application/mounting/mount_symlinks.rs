@@ -1,9 +1,7 @@
 use crate::backend::application::catalog::catalog_ops::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::Asset;
-use crate::backend::domain::mounting::{
-    AssetMountStatus, DeploymentStrategy, PhysicalMountStateDto, TargetProfile,
-};
+use crate::backend::domain::mounting::{AssetMountStatus, PhysicalMountStateDto, TargetProfile};
 use crate::backend::infrastructure::path_utils::display_path_or_original;
 use sqlx::SqlitePool;
 use std::{
@@ -251,7 +249,7 @@ fn inspect_asset_mount_statuses(
 
     for asset in assets
         .iter()
-        .filter(|asset| asset_id.map_or(true, |requested| requested == asset.id))
+        .filter(|asset| asset_id.is_none_or(|requested| requested == asset.id))
     {
         for profile in profiles {
             let inspection =

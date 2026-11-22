@@ -33,6 +33,7 @@ pub fn refresh_recorded_asset(
     Ok(Some(refreshed))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_asset(
     source: &Source,
     root: &Path,

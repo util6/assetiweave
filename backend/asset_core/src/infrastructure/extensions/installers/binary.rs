@@ -2,7 +2,6 @@ use std::{
     collections::HashSet,
     fs::{self, File},
     io::{Read, Seek},
-    path::PathBuf,
 };
 
 use sha2::{Digest, Sha256};
@@ -145,7 +144,7 @@ fn extract_zip<R: Read + Seek>(
         let mut entry = archive
             .by_index(index)
             .map_err(|error| InstallError::ArchiveInvalid(error.to_string()))?;
-        let Some(name) = entry.enclosed_name().map(PathBuf::from) else {
+        let Some(name) = entry.enclosed_name() else {
             return Err(InstallError::ArchiveInvalid(
                 "archive path escapes staging root".to_string(),
             ));

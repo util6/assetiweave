@@ -187,9 +187,13 @@ pub(crate) fn schema_type(schema: &Value) -> Option<String> {
     })
 }
 
+/// 服务方法指针：把 AppService 与反序列化后的参数直接映射到底层 Future。
+pub(crate) type ServiceHandler<P, T, E> =
+    fn(AppService, P) -> Pin<Box<dyn Future<Output = Result<T, E>> + Send>>;
+
 pub(crate) fn dispatch_service_async<P, T, E>(
     params: Value,
-    handler: fn(AppService, P) -> Pin<Box<dyn Future<Output = Result<T, E>> + Send>>,
+    handler: ServiceHandler<P, T, E>,
 ) -> DispatchFuture
 where
     P: DeserializeOwned + Send + 'static,

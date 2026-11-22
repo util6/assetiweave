@@ -896,7 +896,7 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
 
         for t in 0..turns_per_session {
             let turn_id = format!("bench-turn-{s:03}-{t:02}");
-            let q_id = format!("bench-q-{s:03}-{}", t / 2);
+            let _q_id = format!("bench-q-{s:03}-{}", t / 2);
             conn.execute(
                 "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) 
                  VALUES (?1, ?2, ?3, ?4, 'user prompt', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",

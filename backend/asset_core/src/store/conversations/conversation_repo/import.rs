@@ -1,3 +1,4 @@
+use super::import_prune::*;
 use super::*;
 
 pub async fn import_conversation_sessions_sqlx(
@@ -45,6 +46,7 @@ pub(super) fn ensure_sync_import_active(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn import_conversation_sessions_with_control_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -163,7 +165,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         }
         ensure_sync_import_active(cancellation)?;
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
         crate::backend::store::append_outbox_event_sqlx_tx(
             &mut tx,
             &DomainEvent::conversation_source_committed(
@@ -204,7 +206,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
     .await
     .map_err(StoreError::external)?;
     let revision =
-        super::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+        super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
     crate::backend::store::append_outbox_event_sqlx_tx(
         &mut tx,
         &DomainEvent::conversation_source_committed(

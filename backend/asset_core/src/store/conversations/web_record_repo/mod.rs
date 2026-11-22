@@ -2,8 +2,7 @@ use crate::backend::domain::conversations::{
     ConversationRecordKind, ConversationSessionDetail, ConversationSessionListItem,
 };
 use crate::backend::domain::{
-    ConversationGroupingOrigin, ConversationPart, ConversationSession, ConversationSource,
-    ConversationSyncStatus, ConversationTurn, NormalizedConversationSession,
+    ConversationPart, ConversationSession, ConversationSource, NormalizedConversationSession,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
@@ -13,11 +12,10 @@ use std::collections::BTreeMap;
 
 use super::snapshot::{prepare_session_snapshot, replace_session_snapshot_sqlx_tx};
 use super::{
-    codec::{decode_json_app, encode_enum_app, encode_json_app},
+    codec::decode_json_app,
     conversation_repo::{
-        build_question_details_from_dynamic_groups, map_sqlx_conversation_part,
-        map_sqlx_conversation_session, ConversationImportResult, ConversationTurnRow,
-        CONVERSATION_IMPORT_BATCH_SIZE,
+        build_question_details_from_dynamic_groups, map_sqlx_conversation_session,
+        ConversationImportResult, ConversationTurnRow, CONVERSATION_IMPORT_BATCH_SIZE,
     },
 };
 

@@ -384,7 +384,7 @@ async fn sqlx_web_record_import_skips_unchanged_fingerprinted_sessions() {
             database.pool(),
             TEST_TENANT_ID,
             &source,
-            &[session.clone()],
+            std::slice::from_ref(&session),
             false,
         )
         .await
@@ -522,7 +522,7 @@ async fn sqlx_web_record_import_rewrites_when_normalized_parts_change() {
         )
         .await
         .map_err(StoreError::external)?;
-        let session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
+        let _session_id = stable_id("web-record-session", &[&source.id, "web-session-1"]);
         sqlx::query(
             "UPDATE web_record_sessions SET imported_at = 'preserved' WHERE source_id = ?1",
         )
@@ -1192,7 +1192,7 @@ async fn sqlx_web_record_unchanged_session_keeps_part_index_rows() {
             database.pool(),
             TEST_TENANT_ID,
             &source,
-            &[session.clone()],
+            std::slice::from_ref(&session),
             false,
         )
         .await?;

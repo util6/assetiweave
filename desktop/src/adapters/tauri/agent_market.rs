@@ -69,15 +69,15 @@ pub(crate) fn get_agent_market_refresh_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> AppResult<crate::adapters::tauri::background_tasks::AgentMarketRefreshTaskSnapshot> {
-    Ok(state
+    state
         .background_tasks
-        .agent_market_refresh_snapshot(&task_id)?)
+        .agent_market_refresh_snapshot(&task_id)
 }
 
 pub(crate) fn list_agent_market_refresh_tasks(
     state: State<'_, AppState>,
 ) -> AppResult<Vec<crate::adapters::tauri::background_tasks::AgentMarketRefreshTaskSnapshot>> {
-    Ok(state.background_tasks.agent_market_refresh_snapshots()?)
+    state.background_tasks.agent_market_refresh_snapshots()
 }
 
 pub(crate) async fn preview_agent_installation(
@@ -128,13 +128,13 @@ pub(crate) fn get_agent_lifecycle_task(
     state: State<'_, AppState>,
     task_id: String,
 ) -> AppResult<AgentLifecycleTaskSnapshot> {
-    Ok(state.background_tasks.agent_lifecycle_snapshot(&task_id)?)
+    state.background_tasks.agent_lifecycle_snapshot(&task_id)
 }
 
 pub(crate) fn list_agent_lifecycle_tasks(
     state: State<'_, AppState>,
 ) -> AppResult<Vec<AgentLifecycleTaskSnapshot>> {
-    Ok(state.background_tasks.agent_lifecycle_snapshots()?)
+    state.background_tasks.agent_lifecycle_snapshots()
 }
 
 pub(crate) fn cancel_agent_lifecycle_task(
@@ -435,7 +435,7 @@ fn spawn_install_worker(
                 Err(error) => worker_tasks
                     .finish_agent_lifecycle(
                         &task_id_for_runtime,
-                        Err(market_error_from_app(&error)),
+                        Err(market_error_from_app(error)),
                     )
                     .ok(),
             };
@@ -569,7 +569,7 @@ fn spawn_uninstall_worker(
                 Err(error) => worker_tasks
                     .finish_agent_lifecycle(
                         &task_id_for_runtime,
-                        Err(market_error_from_app(&error)),
+                        Err(market_error_from_app(error)),
                     )
                     .ok(),
             };
@@ -617,7 +617,8 @@ fn start_cancellation_bridge(
 
 fn market_error_from_app(error: &AppError) -> AgentMarketError {
     let view = error.view();
-    AgentMarketError::new(&view.code, &view.message, view.retryable).with_details(view.details)
+    AgentMarketError::new(&view.code, &view.message, view.retryable)
+        .with_details(view.details.map(|details| *details))
 }
 
 #[cfg(test)]

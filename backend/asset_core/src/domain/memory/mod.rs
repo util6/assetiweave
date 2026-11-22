@@ -360,6 +360,7 @@ impl MemoryExecutionWorkOrder {
         format!("{:x}", Sha256::digest(combined.as_bytes()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         work_order_id: String,
         session_id: String,

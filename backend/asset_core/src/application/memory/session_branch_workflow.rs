@@ -5,7 +5,7 @@ use crate::backend::application::memory::reasoning_loop::{
 use crate::backend::application::memory::recent::{
     RecentConversationSessionListParams, RecentConversationView,
 };
-use crate::backend::application::{AppError, AppResult, AppService, ConversationOutlineParams};
+use crate::backend::application::{AppResult, AppService, ConversationOutlineParams};
 use crate::backend::domain::agents::{ActionId, AgentId};
 use crate::backend::domain::conversations::outline::ConversationOutlineDetailLevel;
 use crate::backend::domain::conversations::ConversationOutline;

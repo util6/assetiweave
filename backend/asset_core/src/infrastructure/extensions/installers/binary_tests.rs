@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::domain::agents::Target;
+use std::path::PathBuf;
 
 #[test]
 fn test_binary_materialize_file_with_valid_sha256() {

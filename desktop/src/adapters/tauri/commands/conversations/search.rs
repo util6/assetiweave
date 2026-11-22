@@ -1,16 +1,14 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::adapters::app_state::AppState;
-use crate::adapters::tauri::background_tasks::{
-    BackgroundTaskStatus, ConversationSearchIndexTaskSnapshot,
-};
+use crate::adapters::tauri::background_tasks::ConversationSearchIndexTaskSnapshot;
 use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
-    BackgroundTaskGetParams, ConversationBlockGetParams, ConversationBlockListParams,
-    ConversationQuestionGetParams, ConversationQuestionListParams, ConversationSearchParams,
-    ConversationSearchResult, ConversationSearchTaskResultGetParams,
+    ConversationBlockGetParams, ConversationBlockListParams, ConversationQuestionGetParams,
+    ConversationQuestionListParams, ConversationSearchParams, ConversationSearchResult,
+    ConversationSearchTaskResultGetParams,
 };
 use crate::backend::domain::{AppErrorView, ConversationSearchIndexStatus};
 

@@ -11,6 +11,8 @@ use std::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]
+// 该夹具按设计孵化一个不被自身回收的子进程，交给被测的进程托管器回收。
+#[allow(clippy::zombie_processes)]
 fn process_fixture() {
     match env::var("ASSETIWEAVE_MANAGED_PROCESS_FIXTURE").as_deref() {
         Ok("large-stderr") => {

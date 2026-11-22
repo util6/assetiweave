@@ -170,24 +170,18 @@ fn find_windows_drive_path(text: &str) -> Option<usize> {
     if bytes.len() < 3 {
         return None;
     }
-    for i in 0..bytes.len() - 2 {
-        if bytes[i].is_ascii_alphabetic()
+    (0..bytes.len() - 2).find(|&i| {
+        bytes[i].is_ascii_alphabetic()
             && bytes[i + 1] == b':'
             && (bytes[i + 2] == b'\\' || bytes[i + 2] == b'/')
-        {
-            if i == 0
+            && (i == 0
                 || bytes[i - 1].is_ascii_whitespace()
                 || bytes[i - 1] == b'"'
                 || bytes[i - 1] == b'\''
                 || bytes[i - 1] == b'='
                 || bytes[i - 1] == b'('
-                || bytes[i - 1] == b'['
-            {
-                return Some(i);
-            }
-        }
-    }
-    None
+                || bytes[i - 1] == b'[')
+    })
 }
 
 pub fn init_logging(config: &RuntimeConfig) -> InfraResult<LoggingGuard> {

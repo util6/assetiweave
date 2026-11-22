@@ -92,7 +92,7 @@ async fn mark_search_index_behind_sqlx_tx(
     tenant_id: &str,
 ) -> StoreResult<()> {
     super::super::conversation_repo::bump_conversation_search_source_revision_sqlx_tx(
-        &mut **tx, tenant_id,
+        tx, tenant_id,
     )
     .await?;
     Ok(())

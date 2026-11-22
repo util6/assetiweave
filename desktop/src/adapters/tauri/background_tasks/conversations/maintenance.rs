@@ -2,30 +2,18 @@
 
 use super::super::BackgroundTaskRegistry;
 use super::super::{
-    background_task_status, dedupe_non_empty, extension_lifecycle_key, impl_basic_projection,
-    runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
+    background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
 use crate::backend::{
-    application::{
-        AgentMarketRefreshResult, AppResult, ConversationAdapterPackageInstallParams,
-        ConversationAdapterPackageUninstallParams, ConversationScriptInstallParams,
-        ConversationSyncMode, ConversationSyncParams, SkillAcquireParams,
-    },
-    domain::{AppErrorView, CatalogAsset},
-    infrastructure::agent_market::{AgentLifecycleTaskSnapshot, ProgressSnapshot},
-    infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
-    },
+    application::AppResult,
+    domain::AppErrorView,
     infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
-        TaskState,
+        ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskSpec, TaskState,
     },
 };
 use chrono::Utc;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -88,7 +76,7 @@ impl BackgroundTaskRegistry {
             ExternalRegistrationOutcome::Started(ref runtime)
             | ExternalRegistrationOutcome::Existing(ref runtime)
             | ExternalRegistrationOutcome::Conflict(ref runtime) => Ok((
-                self.projection_from_runtime(&runtime)?,
+                self.projection_from_runtime(runtime)?,
                 matches!(&registration, ExternalRegistrationOutcome::Started(_)),
             )),
         }
@@ -107,7 +95,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn conversation_search_index_snapshot(
         &self,
     ) -> AppResult<Option<ConversationSearchIndexTaskSnapshot>> {

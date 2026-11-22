@@ -5,11 +5,9 @@ use super::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::{Asset, AssetKind, Source, SourceOrigin};
 use crate::backend::domain::mounting::{
-    AssetGroupDetail, AssetMount, DeploymentStrategy, PhysicalMountState,
-    SkillGroupExclusiveMountItem, SkillGroupExclusiveMountPreview,
-    SkillGroupExclusiveMountSkippedItem, TargetProfile,
+    AssetGroupDetail, AssetMount, DeploymentStrategy, SkillGroupExclusiveMountItem,
+    SkillGroupExclusiveMountPreview, SkillGroupExclusiveMountSkippedItem, TargetProfile,
 };
-use crate::backend::infrastructure::path_utils::expand_path;
 
 pub async fn build_skill_group_exclusive_mount_preview_sqlx(
     pool: &SqlitePool,

@@ -1047,7 +1047,10 @@ async fn test_qa_digest_and_batch_outline_suite() {
 
     // 2. Test get_conversation_outlines with single ID: returns Session outline directly
     let single_batch = service
-        .get_conversation_outlines(&[s1_id.clone()], ConversationOutlineDetailLevel::Questions)
+        .get_conversation_outlines(
+            std::slice::from_ref(&s1_id),
+            ConversationOutlineDetailLevel::Questions,
+        )
         .await
         .expect("single id outline");
     assert!(matches!(single_batch, ConversationOutline::Session(_)));

@@ -3,11 +3,7 @@ use crate::backend::{
     store,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use serde_json::Value;
 
 pub const CONFIG_FILE_NAME: &str = "config.json";
 pub const CONVERSATION_ADAPTER_DIR_NAME: &str = "conversation-adapters";
@@ -32,7 +28,6 @@ impl AppLocale {
 }
 
 #[derive(Debug, Clone, Serialize)]
-
 pub struct AppSettingsFile {
     pub config_dir: String,
     pub config_path: String,
@@ -264,7 +259,7 @@ impl BackendSettings {
         );
         root.insert(
             "locale".to_string(),
-            serde_json::to_value(&self.locale).map_err(InfraError::external)?,
+            serde_json::to_value(self.locale).map_err(InfraError::external)?,
         );
         root.insert(
             "columnLayouts".to_string(),

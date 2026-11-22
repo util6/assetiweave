@@ -2,9 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::projection::{
-    ConversationCardRenderer, ConversationContentNode, ConversationContentNodeLocator,
-};
+use super::projection::{ConversationCardRenderer, ConversationContentNode};
 use super::{
     ConversationAdapter, ConversationPart, ConversationPartRole, ConversationQuestion,
     ConversationQuestionTurn, ConversationSession, ConversationTurn,

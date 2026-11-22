@@ -141,16 +141,19 @@ impl<'a> Default for TriadRawPart<'a> {
     }
 }
 
+/// 部件自定义字段：(kind, semantic_role, renderer)。
+type PartCustomFields<'a> = (
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+);
+
 fn extract_part_custom_fields<'a>(
     content_card: Option<
         &'a crate::backend::domain::conversations::ConversationContentCardDescriptor,
     >,
     metadata_json: Option<&'a str>,
-) -> (
-    Option<Cow<'a, str>>,
-    Option<Cow<'a, str>>,
-    Option<Cow<'a, str>>,
-) {
+) -> PartCustomFields<'a> {
     let mut custom_kind = content_card.map(|c| Cow::Borrowed(c.kind.as_str()));
     let mut semantic_role =
         content_card.and_then(|c| c.semantic_role.as_deref().map(Cow::Borrowed));

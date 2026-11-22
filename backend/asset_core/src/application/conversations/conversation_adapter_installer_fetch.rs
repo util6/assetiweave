@@ -10,8 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::backend::application::prelude::*;
 use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
-    ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
 };
 use crate::backend::infrastructure::extensions::DomainPackageSystem;
 

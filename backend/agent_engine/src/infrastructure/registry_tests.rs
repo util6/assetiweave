@@ -106,9 +106,11 @@ fn builtin_agent<const N: usize>(
         model_discovery: (id == "opencode").then(|| AgentCommandDefinition::new(["models"])),
         session_cleanup: (id == "opencode")
             .then(|| AgentCommandDefinition::new(["session", "delete", "{session_id}"])),
-        session_cleanup_not_found_markers: (id == "opencode")
-            .then(|| vec!["Session not found:".to_string()])
-            .unwrap_or_default(),
+        session_cleanup_not_found_markers: if id == "opencode" {
+            vec!["Session not found:".to_string()]
+        } else {
+            Default::default()
+        },
     }
 }
 

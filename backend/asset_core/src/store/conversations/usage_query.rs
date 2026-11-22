@@ -638,7 +638,7 @@ pub async fn query_usage_dashboard_sqlx(
             }
         })
         .collect::<Vec<_>>();
-    sources.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
+    sources.sort_by_key(|item| std::cmp::Reverse(item.total_tokens));
 
     let mut projects = project_map
         .into_iter()
@@ -657,7 +657,7 @@ pub async fn query_usage_dashboard_sqlx(
             }],
         })
         .collect::<Vec<_>>();
-    projects.sort_by(|a, b| b.total_tokens.cmp(&a.total_tokens));
+    projects.sort_by_key(|item| std::cmp::Reverse(item.total_tokens));
 
     let mut dates = daily_trend
         .iter()

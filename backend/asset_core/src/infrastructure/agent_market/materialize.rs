@@ -52,7 +52,7 @@ pub async fn materialize_and_activate(
     runtime_root: &Path,
     cancellation: Option<Arc<AtomicBool>>,
     phase_sink: Option<Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-    progress_sink: Option<Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+    progress_sink: Option<crate::backend::infrastructure::extensions::installers::ProgressSink>,
 ) -> Result<MaterializeOutcome, AgentMarketError> {
     let mut context = InstallContext::new(staging.to_path_buf(), item.version.clone());
     context.installation_id = uuid::Uuid::new_v4().to_string();

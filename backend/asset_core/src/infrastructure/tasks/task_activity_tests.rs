@@ -219,7 +219,7 @@ async fn cosmetic_stage_updates_are_throttled_and_flushed_before_structural_tran
 
     // 31 次高频调用在 150ms 窗口内应被节流成至多 2 帧 Cosmetic（首帧 + 结束前 flush 帧）
     assert!(
-        cosmetic_frames >= 1 && cosmetic_frames <= 2,
+        (1..=2).contains(&cosmetic_frames),
         "expected coalesced cosmetic frames in 1..=2, got {cosmetic_frames}"
     );
     assert!(

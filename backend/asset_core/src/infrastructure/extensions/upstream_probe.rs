@@ -2,7 +2,6 @@ use std::{collections::HashMap, path::Path, time::Duration};
 
 use chrono::Utc;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
-use serde::{Deserialize, Serialize};
 
 use crate::backend::domain::agents::{
     CatalogItem, Distribution, UpstreamBinaryTarget, UpstreamProbeSource, UpstreamVersionInfo,

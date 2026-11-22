@@ -373,8 +373,8 @@ fn backup_pipeline_trims_managed_backups_and_reports_retention() {
     let manual = target_dir.join("app.db.bak_20240101");
     fs::write(&manual, vec![0_u8; 8]).expect("write manual backup");
 
-    let report =
-        backup_database_to_directories(&db_path, &[target_dir.clone()]).expect("backup database");
+    let report = backup_database_to_directories(&db_path, std::slice::from_ref(&target_dir))
+        .expect("backup database");
 
     assert_eq!(report.targets.len(), 1);
     let target = &report.targets[0];

@@ -141,7 +141,7 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
 
     // 模拟版本升级或源版本增加
     let mut tx = database.pool().begin().await.expect("begin tx");
-    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, TENANT_ID)
+    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx, TENANT_ID)
         .await
         .expect("bump revision");
     tx.commit().await.expect("commit tx");

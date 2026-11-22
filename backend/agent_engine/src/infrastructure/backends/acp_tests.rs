@@ -246,10 +246,10 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
     assert!(events.iter().all(|event| {
         event.identity.session_id == "member-fixture"
             && event.identity.member_id == "member-fixture"
-            && event.identity.execution_id != ""
-            && event.identity.turn_id != ""
-            && event.identity.item_id != ""
-            && event.identity.event_id != ""
+            && !event.identity.execution_id.is_empty()
+            && !event.identity.turn_id.is_empty()
+            && !event.identity.item_id.is_empty()
+            && !event.identity.event_id.is_empty()
             && matches!(event.delivery, SessionEventDelivery::Live)
     }));
     assert!(events
@@ -959,7 +959,10 @@ async fn total_timeout_cancels_in_flight_prompt_and_waits_for_cleanup() {
     let workspace_root = root.join("workspaces");
     let backend = AcpExecutionBackend::new(workspace_root.clone());
     let mut execution_request = request(None);
-    execution_request.limits.total_timeout = Duration::from_millis(500);
+    // 该预算覆盖「子进程启动 + initialize/session-new/prompt 握手 + 超时取消」全过程。
+    // cancel_wait 模式永不返回，因此 2s 依然只验证超时取消路径；过小的预算会让慢机器
+    // 在握手完成前就超时（session 未建立，取消无从发出），变成一颗 flaky 测试。
+    execution_request.limits.total_timeout = Duration::from_millis(2000);
 
     let result = backend
         .execute(&definition("cancel_wait", &record), execution_request)

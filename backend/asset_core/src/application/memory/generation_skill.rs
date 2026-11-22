@@ -2,7 +2,6 @@ use crate::backend::application::catalog::builtin_skills::system_skill_root;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{AssetKind, MemorySkillBinding};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
 
 pub const MEMORY_GENERATION_SKILL_ID: &str = "assetiweave.memory-generation";
 pub const MAX_SKILL_FILE_SIZE_BYTES: u64 = 131_072; // 128 KB

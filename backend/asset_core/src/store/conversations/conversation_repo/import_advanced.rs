@@ -1,5 +1,8 @@
+use super::import_prune::*;
+use super::import_single::*;
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn import_conversation_sessions_advanced_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -335,7 +338,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
         ConversationSyncStatus::Running => "running",
     };
 
-    let error_summary = if total_failed > 0 {
+    let _error_summary = if total_failed > 0 {
         Some(format!("{total_failed} session(s) failed during sync"))
     } else {
         None
@@ -369,7 +372,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut *final_tx, tenant_id)
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
                 .await?;
         let mut affected = all_changed_session_ids;
         affected.extend(missing_or_restored_session_ids);

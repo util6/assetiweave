@@ -1,4 +1,3 @@
-use super::super::InfraError;
 use super::task_models::*;
 use super::tasks::{TaskEntry, TaskRuntime};
 use chrono::Utc;
@@ -135,13 +134,12 @@ impl TaskRuntime {
         };
         let mut to_remove = Vec::new();
         for (task_id, entry) in tasks.iter() {
-            if entry.snapshot.state.is_terminal() {
-                if tenant_id.is_none()
+            if entry.snapshot.state.is_terminal()
+                && (tenant_id.is_none()
                     || entry.snapshot.tenant_id.as_deref() == tenant_id
-                    || entry.snapshot.tenant_id.is_none()
-                {
-                    to_remove.push(task_id.clone());
-                }
+                    || entry.snapshot.tenant_id.is_none())
+            {
+                to_remove.push(task_id.clone());
             }
         }
         let count = to_remove.len();
@@ -185,7 +183,7 @@ impl TaskRuntime {
             .collect::<Vec<_>>();
         terminal.retain(|(task_id, _, _)| !remove_ids.iter().any(|removed| removed == task_id));
 
-        terminal.sort_by(|(_, left, _), (_, right, _)| left.cmp(right));
+        terminal.sort_by_key(|(_, left, _)| *left);
         let excess = terminal.len().saturating_sub(TASK_TERMINAL_LIMIT);
         remove_ids.extend(
             terminal

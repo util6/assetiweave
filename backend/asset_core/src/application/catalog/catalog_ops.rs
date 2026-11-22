@@ -1,11 +1,9 @@
-use chrono::Utc;
 use sqlx::SqlitePool;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
 };
-use uuid::Uuid;
 
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::{
@@ -14,8 +12,8 @@ use crate::backend::domain::catalog::{
 };
 use crate::backend::infrastructure::filesystem::same_path_or_text;
 use crate::backend::infrastructure::path_utils::{
-    default_skill_backup_root_for_tenant, display_path, display_path_or_original, expand_path,
-    find_git_root, git_browser_url, git_repository_for_path, normalize_path_for_storage,
+    default_skill_backup_root_for_tenant, display_path, expand_path, find_git_root,
+    git_browser_url, git_repository_for_path, normalize_path_for_storage,
 };
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";

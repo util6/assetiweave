@@ -1,12 +1,11 @@
 use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
+    ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
+    ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
+    ConversationPackageUpdatePolicy,
 };
 use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
     COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
 };
 

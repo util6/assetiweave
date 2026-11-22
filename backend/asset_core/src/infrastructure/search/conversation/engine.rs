@@ -1,7 +1,6 @@
 use super::query_builder::*;
 use super::schema::{
     build_conversation_schema, register_conversation_tokenizers, ConversationSearchSchema,
-    JIEBA_TOKENIZER,
 };
 use crate::backend::domain::{
     conversation_id_fragment, conversation_id_search_term, ConversationSearchMatch,
@@ -14,9 +13,7 @@ use std::path::Path;
 use tantivy::{
     collector::{Count, TopDocs},
     doc,
-    query::{BooleanQuery, BoostQuery, Occur, TermQuery},
-    schema::{IndexRecordOption, TantivyDocument},
-    tokenizer::TokenStream,
+    schema::TantivyDocument,
     Index, Term,
 };
 
@@ -154,17 +151,6 @@ impl InMemoryConversationIndex {
         replace_documents_with_checkpoint(&self.index, &self.fields, documents, &mut || Ok(()))
     }
 
-    pub(super) fn replace_documents_with_checkpoint<F>(
-        &self,
-        documents: &[ConversationSearchDocument],
-        checkpoint: &mut F,
-    ) -> InfraResult<()>
-    where
-        F: FnMut() -> InfraResult<()>,
-    {
-        replace_documents_with_checkpoint(&self.index, &self.fields, documents, checkpoint)
-    }
-
     pub(super) fn search_cards(
         &self,
         request: &ConversationCardQuery,
@@ -193,14 +179,6 @@ impl DiskConversationIndex {
             Index::create_in_dir(path, fields.schema.clone()).map_err(InfraError::external)?;
         register_conversation_tokenizers(&index);
         Ok(Self { index, fields })
-    }
-
-    #[cfg(test)]
-    pub(super) fn replace_documents(
-        &self,
-        documents: &[ConversationSearchDocument],
-    ) -> InfraResult<()> {
-        replace_documents_with_checkpoint(&self.index, &self.fields, documents, &mut || Ok(()))
     }
 
     pub(super) fn replace_documents_with_checkpoint<F>(

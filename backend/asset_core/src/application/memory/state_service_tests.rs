@@ -32,7 +32,7 @@ async fn test_state_service_commit_evolution_and_watermarks() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
 
     // 1. Watermark initially None
@@ -220,7 +220,7 @@ async fn test_windowing_recent_slice_and_cutoff_behavior() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
 
     let now = chrono::Utc::now();
@@ -375,7 +375,7 @@ async fn test_update_memory_node_status_explicit_and_scan() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let tenant_id = service.tenant_id();
+    let _tenant_id = service.tenant_id();
     let storage = service.memory_storage();
 
     let mut proj = ProjectMemoryState::new("proj-target");

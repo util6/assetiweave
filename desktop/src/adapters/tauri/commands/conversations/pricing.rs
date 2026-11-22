@@ -49,7 +49,6 @@ pub(crate) async fn get_model_pricing_status(
     AppService::from_runtime(&state.runtime)
         .get_model_pricing_status()
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -59,7 +58,6 @@ pub(crate) async fn get_model_pricing_catalog(
     AppService::from_runtime(&state.runtime)
         .get_model_pricing_catalog()
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -92,7 +90,6 @@ pub(crate) async fn set_model_pricing_exchange_rate(
     AppService::from_runtime(&state.runtime)
         .set_model_pricing_exchange_rate(rate)
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -103,7 +100,6 @@ pub(crate) async fn save_model_price_entry(
     AppService::from_runtime(&state.runtime)
         .save_model_price_entry(entry)
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -115,7 +111,6 @@ pub(crate) async fn rebind_model_pricing_alias(
     AppService::from_runtime(&state.runtime)
         .rebind_model_pricing_alias(raw_model, target_model_id)
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -127,7 +122,6 @@ pub(crate) async fn set_model_pricing_lock(
     AppService::from_runtime(&state.runtime)
         .set_model_pricing_lock(model_id, locked)
         .await
-        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -140,5 +134,4 @@ pub(crate) async fn set_model_pricing_ignored(
     AppService::from_runtime(&state.runtime)
         .set_model_pricing_ignored(raw_model, provider, ignored)
         .await
-        .map_err(Into::into)
 }

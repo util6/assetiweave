@@ -1,4 +1,6 @@
-pub use super::memory_search_matching::*;
+#[cfg(test)]
+pub(crate) use super::memory_search_matching::recall_card_projection_for_test;
+use super::memory_search_matching::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 
@@ -30,7 +32,7 @@ impl AppService {
         validate_recall_search_params(&params)?;
         let query = params.query.trim().to_string();
         let limit = params.limit.unwrap_or(24).clamp(1, RECALL_SEARCH_MAX_LIMIT);
-        let candidate_limit = limit.max(20).min(RECALL_SEARCH_CANDIDATE_LIMIT);
+        let candidate_limit = limit.clamp(20, RECALL_SEARCH_CANDIDATE_LIMIT);
 
         let mut hits = BTreeMap::<String, MemoryRecallSearchHit>::new();
         let mut lexical_backends = BTreeSet::new();

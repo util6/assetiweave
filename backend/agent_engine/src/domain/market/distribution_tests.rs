@@ -71,9 +71,11 @@ fn npx_requires_both_node_and_npm() {
         .into_iter()
         .find(|item| item.id == "claude")
         .unwrap();
-    let mut context = DistributionSelectionContext::default();
-    context.node_available = true;
-    context.npm_available = false;
+    let context = DistributionSelectionContext {
+        node_available: true,
+        npm_available: false,
+        ..DistributionSelectionContext::default()
+    };
     let candidate = DistributionSelector::select(&item, &context, None)
         .unwrap()
         .remove(0);

@@ -160,8 +160,8 @@ fn backup_snapshot_degrades_visibly_and_retention_protects_foreign_files() {
     let manual = target_dir.join("app.db.bak_1793541197");
     fs::write(&manual, vec![0_u8; 16]).expect("write manual backup");
 
-    let report =
-        backup_database_to_directories(&db_path, &[target_dir.clone()]).expect("backup database");
+    let report = backup_database_to_directories(&db_path, std::slice::from_ref(&target_dir))
+        .expect("backup database");
     assert_eq!(report.targets.len(), 1);
     assert!(!report.degraded, "healthy VACUUM INTO must not degrade");
 

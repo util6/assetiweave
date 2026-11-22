@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::infrastructure::tasks::{self, ExternalRegistrationOutcome, TaskSpec};
+use crate::backend::infrastructure::tasks::{self, TaskSpec};
 
 #[test]
 fn task_category_from_str_and_display() {

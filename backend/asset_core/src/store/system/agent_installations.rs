@@ -1,12 +1,7 @@
-use std::path::PathBuf;
-
 use sqlx::SqlitePool;
 
 use super::agent_installation_mappers::{row_to_installation, AgentCapabilityMeta};
-use crate::backend::domain::agents::{
-    AgentInstallation, AgentMarketProtocol, DistributionType, InstallationStatus, Ownership,
-    ProtocolStatus, RuntimeStatus,
-};
+use crate::backend::domain::agents::{AgentInstallation, RuntimeStatus};
 use crate::backend::store::StoreResult;
 
 #[derive(Clone, Debug)]

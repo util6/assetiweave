@@ -1,4 +1,5 @@
 use super::prelude::*;
+#[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use super::runtime_probe::*;
 pub use super::runtime_requirements::*;
 #[allow(unused_imports)]

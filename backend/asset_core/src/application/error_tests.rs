@@ -56,11 +56,11 @@ fn domain_wire_error_redacts_sensitive_message_and_details() {
         code: "fixture_failed".to_string(),
         message: "failed at /Users/util6/private.db token=secret".to_string(),
         retryable: true,
-        details: Some(serde_json::json!({
+        details: Some(Box::new(serde_json::json!({
             "path": "/Users/util6/private.db",
             "token": "secret",
             "phase": "prompting",
-        })),
+        }))),
     };
 
     let view = error.view();

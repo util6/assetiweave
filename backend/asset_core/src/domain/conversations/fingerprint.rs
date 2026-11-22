@@ -39,7 +39,7 @@ fn regex_replace_user_path(text: &str, prefix: &str) -> String {
             result.push_str("~/");
             remaining = &after_prefix[slash_idx + 1..];
         } else {
-            result.push_str("~");
+            result.push('~');
             remaining = "";
             break;
         }

@@ -5,10 +5,12 @@ use crate::infrastructure::protocol::acp::{
 };
 use agent_client_protocol::schema::v1::{
     AgentCapabilities, CloseSessionRequest, DeleteSessionRequest, DeleteSessionResponse,
-    NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest, SessionCapabilities,
-    SessionCloseCapabilities, SessionDeleteCapabilities, SetSessionConfigOptionRequest, ToolCall,
-    ToolCallUpdate, ToolCallUpdateFields,
+    InitializeRequest, NewSessionRequest, PermissionOption, PermissionOptionKind, PromptRequest,
+    RequestPermissionOutcome, RequestPermissionRequest, SessionCapabilities,
+    SessionCloseCapabilities, SessionDeleteCapabilities, SessionNotification, SessionUpdate,
+    SetSessionConfigOptionRequest, StopReason, ToolCall, ToolCallUpdate, ToolCallUpdateFields,
 };
+use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::{on_receive_notification, on_receive_request, Channel};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

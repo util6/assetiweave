@@ -2,6 +2,7 @@ use super::super::conversation_script_catalog::{
     load_conversation_script_catalog, resolve_conversation_adapter_package_catalog_entries,
 };
 use super::*;
+use crate::backend::domain::conversations::ConversationAdapterPackageRecordKind;
 use uuid::Uuid;
 
 #[test]
@@ -56,9 +57,7 @@ async fn local_catalog_v2_refresh_caches_history_and_changelog() {
     assert!(releases
         .iter()
         .all(|release| !release.changelog_markdown.is_empty()));
-    assert!(releases
-        .iter()
-        .all(|release| release_is_core_compatible(release)));
+    assert!(releases.iter().all(release_is_core_compatible));
 
     drop(service);
     let _ = fs::remove_dir_all(root);

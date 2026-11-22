@@ -16,6 +16,9 @@ pub const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_FILE_COUNT: usize = 20_000;
 
+/// 安装/物化进度回调（当前进度, 总量）。
+pub type ProgressSink = std::sync::Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct InstallContext {
     pub staging_dir: PathBuf,
@@ -24,7 +27,7 @@ pub struct InstallContext {
     pub cancellation: Option<std::sync::Arc<AtomicBool>>,
     pub timeout: Duration,
     pub phase_sink: Option<std::sync::Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-    pub progress_sink: Option<std::sync::Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+    pub progress_sink: Option<ProgressSink>,
 }
 
 impl InstallContext {
@@ -54,6 +57,8 @@ impl InstallContext {
 }
 
 pub trait Installer: Send + Sync {
+    // Crate 内部私用抽象，调用方均在单运行时直接 await，无需额外手动脱糖为 boxed future。
+    #[allow(async_fn_in_trait)]
     async fn materialize(
         &self,
         distribution: &Distribution,

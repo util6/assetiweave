@@ -2,10 +2,7 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-};
-use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPackageOrigin,
 };
 
 impl AppService {

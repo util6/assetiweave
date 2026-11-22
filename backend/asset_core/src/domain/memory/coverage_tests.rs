@@ -1,5 +1,6 @@
+use super::super::SessionMemoryStatus;
 use super::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 fn dummy_candidate(id: &str) -> CandidateSession {
     CandidateSession {

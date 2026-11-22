@@ -1,11 +1,6 @@
 use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::fs;
-use std::path::{Path, PathBuf};
 impl AppService {
     pub async fn search_recent_incremental_conversation_records(
         &self,
@@ -156,7 +151,7 @@ impl AppService {
             (content_types.is_empty() && card_kinds.is_empty() && semantic_roles.is_empty())
                 || content_types.iter().any(|kind| kind.as_str() == "question")
         });
-        let include_cards = params.include_cards.unwrap_or_else(|| {
+        let include_cards = params.include_cards.unwrap_or({
             content_types.is_empty() || !card_kinds.is_empty() || !semantic_roles.is_empty()
         });
         let since = params.since.clone();

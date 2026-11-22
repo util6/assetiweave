@@ -237,9 +237,8 @@ fn session_item_view_snapshot_wire_parity() {
     assert_eq!(round_trip_snap, item_snapshot);
 
     // Test Schema parity for properties
-    let snap_schema = serde_json::to_value(&schema_for!(SessionItemSnapshot)).expect("snap schema");
-    let view_schema =
-        serde_json::to_value(&schema_for!(AgentSessionItemView)).expect("view schema");
+    let snap_schema = serde_json::to_value(schema_for!(SessionItemSnapshot)).expect("snap schema");
+    let view_schema = serde_json::to_value(schema_for!(AgentSessionItemView)).expect("view schema");
 
     let snap_props: Vec<_> = snap_schema["properties"]
         .as_object()

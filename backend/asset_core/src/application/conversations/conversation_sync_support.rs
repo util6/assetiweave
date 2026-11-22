@@ -36,6 +36,7 @@ impl AppService {
             .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn sync_single_conversation_source(
         &self,
         source: &ConversationSource,
@@ -172,6 +173,12 @@ impl AppService {
                 )
                 .await
                 .map_err(conversation_storage_error)?;
+                let contract_stamp = SourceContractStamp {
+                    adapter_content_hash: adapter_content_hash.as_deref(),
+                    card_contract_version,
+                    payload_policy_version,
+                    projection_version,
+                };
                 let retained_session_count = stamp_source_contract_after_sync(
                     pool,
                     tenant_id,
@@ -179,10 +186,7 @@ impl AppService {
                     source_record_kind,
                     &read,
                     params.dry_run,
-                    adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
+                    &contract_stamp,
                 )
                 .await
                 .map_err(conversation_storage_error)?;
@@ -227,6 +231,12 @@ impl AppService {
                 )
                 .await
                 .map_err(conversation_storage_error)?;
+                let contract_stamp = SourceContractStamp {
+                    adapter_content_hash: adapter_content_hash.as_deref(),
+                    card_contract_version,
+                    payload_policy_version,
+                    projection_version,
+                };
                 let retained_session_count = stamp_source_contract_after_sync(
                     pool,
                     tenant_id,
@@ -234,10 +244,7 @@ impl AppService {
                     source_record_kind,
                     &read,
                     params.dry_run,
-                    adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
+                    &contract_stamp,
                 )
                 .await
                 .map_err(conversation_storage_error)?;
@@ -265,6 +272,13 @@ pub fn ensure_conversation_sync_not_cancelled(
     Ok(())
 }
 
+struct SourceContractStamp<'a> {
+    adapter_content_hash: Option<&'a str>,
+    card_contract_version: Option<u32>,
+    payload_policy_version: u32,
+    projection_version: Option<u32>,
+}
+
 /// 同步收尾：标记失败会话，并回签数据源级同步契约。
 ///
 /// 会话级版本指纹已随会话记录一同落库，这里不再逐条写水位行；
@@ -276,11 +290,12 @@ async fn stamp_source_contract_after_sync(
     record_kind: crate::backend::domain::conversations::ConversationRecordKind,
     read: &crate::backend::infrastructure::conversations::ConversationSourceReadResult,
     dry_run: bool,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
+    stamp: &SourceContractStamp<'_>,
 ) -> AppResult<usize> {
+    let adapter_content_hash = stamp.adapter_content_hash;
+    let card_contract_version = stamp.card_contract_version;
+    let payload_policy_version = stamp.payload_policy_version;
+    let projection_version = stamp.projection_version;
     if dry_run || !read.incremental {
         return Ok(0);
     }

@@ -48,7 +48,7 @@ pub enum AppError {
         code: String,
         message: String,
         retryable: bool,
-        details: Option<Value>,
+        details: Option<Box<Value>>,
     },
 }
 
@@ -128,7 +128,8 @@ impl AppError {
             details: self
                 .details()
                 .as_ref()
-                .and_then(crate::backend::infrastructure::validation::sanitize_details),
+                .and_then(crate::backend::infrastructure::validation::sanitize_details)
+                .map(Box::new),
         }
     }
 
@@ -178,12 +179,10 @@ impl AppError {
     pub fn retryable(&self) -> bool {
         match self {
             Self::Validation(_) | Self::AgentDefinition(_) | Self::NotFound(_) => false,
-            Self::Store(store_err) => match store_err {
-                StoreError::NotFound(_) | StoreError::Validation(_) | StoreError::Projection(_) => {
-                    false
-                }
-                _ => true,
-            },
+            Self::Store(store_err) => !matches!(
+                store_err,
+                StoreError::NotFound(_) | StoreError::Validation(_) | StoreError::Projection(_)
+            ),
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.retryable(),
                 InfraError::NotFound(_) | InfraError::Validation(_) => false,
@@ -205,7 +204,7 @@ impl AppError {
 
     fn details(&self) -> Option<Value> {
         match self {
-            Self::Domain { details, .. } => details.clone(),
+            Self::Domain { details, .. } => details.as_deref().cloned(),
             Self::Infra(InfraError::Extension(e)) => e.details(),
             _ => None,
         }
@@ -357,7 +356,7 @@ impl From<crate::backend::infrastructure::extensions::ExtensionError> for AppErr
             code: error.code().to_string(),
             message: error.public_message(),
             retryable: error.retryable(),
-            details: error.details(),
+            details: error.details().map(Box::new),
         }
     }
 }

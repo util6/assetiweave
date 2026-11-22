@@ -1,5 +1,5 @@
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 mod adapter_path;
 pub mod events;
@@ -36,7 +36,6 @@ pub use projection::*;
 pub use read_models::*;
 pub use search::*;
 pub use search_corpus::*;
-use serde_utils::deserialize_optional_metadata_json;
 pub use subagent::*;
 pub use triad::*;
 pub use usage::*;

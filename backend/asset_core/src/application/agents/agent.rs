@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::agents::{AgentCatalogEntry, AgentConnectionCheckMode, AgentId};
-use crate::backend::infrastructure::agent_execution::{
-    AgentConnectionResult, AgentModelOption, AgentModelsResult,
-};
+use crate::backend::infrastructure::agent_execution::{AgentConnectionResult, AgentModelsResult};
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct AgentConnectionCheckRequest {

@@ -1,5 +1,4 @@
 use super::prelude::*;
-use super::runtime_requirements::*;
 
 pub const ADAPTER_RUNTIME_PROBE_TIMEOUT_MS: u64 = 3_000;
 pub const ADAPTER_RUNTIME_PROBE_OUTPUT_CAP: usize = 16 * 1024;

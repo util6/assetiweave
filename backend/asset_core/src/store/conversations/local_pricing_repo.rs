@@ -7,11 +7,13 @@ use sqlx::{Row as _, SqlitePool};
 
 /// Migration text kept in Rust so tests (and future repair flows) can re-execute the
 /// lossless backfill against a live pool.
+#[cfg(test)]
 pub(crate) const LOCAL_PRICING_MIGRATION_SQL: &str =
     include_str!("../../../migrations/20261122000001_local_pricing_and_usage_daily.sql");
 
 /// Drop script for the three legacy pricing / usage tables, shared with the #238
 /// legacy-upgrade rehearsal so the test proves the exact production SQL is idempotent.
+#[cfg(test)]
 pub(crate) const DROP_LEGACY_PRICING_USAGE_TABLES_SQL: &str =
     include_str!("../../../migrations/20261122000002_drop_legacy_pricing_and_usage_tables.sql");
 

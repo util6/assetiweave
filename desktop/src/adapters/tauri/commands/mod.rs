@@ -16,8 +16,6 @@ pub(crate) mod mounting;
 #[macro_use]
 pub(crate) mod system;
 
-pub(crate) const BASELINE_COMMAND_COUNT: usize = 206;
-
 pub(crate) use self::agents::*;
 pub(crate) use self::catalog::*;
 pub(crate) use self::conversations::*;

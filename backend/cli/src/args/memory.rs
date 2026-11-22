@@ -19,7 +19,7 @@ pub enum MemoryCommand {
     State(MemoryStateArgs),
 
     #[command(about = "Commit topic evolution to project memory")]
-    Commit(MemoryCommitArgs),
+    Commit(Box<MemoryCommitArgs>),
 
     #[command(about = "Check or advance session watermarks")]
     Watermark(MemoryWatermarkArgs),

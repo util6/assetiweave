@@ -16,6 +16,7 @@ pub mod system;
 
 pub use catalog::*;
 pub use codec::*;
+#[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use conversations::*;
 pub use database::{begin_immediate, open_migrated_pool, Database};
 pub use error::*;

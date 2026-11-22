@@ -2,37 +2,17 @@
 
 use super::BackgroundTaskRegistry;
 use super::{
-    background_task_status, dedupe_non_empty, extension_lifecycle_key, runtime_error_message,
-    BackgroundTaskProjection, BackgroundTaskStatus,
+    background_task_status, dedupe_non_empty, runtime_error_message, BackgroundTaskProjection,
+    BackgroundTaskStatus,
 };
 use crate::backend::{
-    application::{
-        AgentMarketRefreshResult, AppResult, ConversationAdapterPackageInstallParams,
-        ConversationAdapterPackageUninstallParams, ConversationScriptInstallParams,
-        ConversationSyncMode, ConversationSyncParams, SkillAcquireParams,
-    },
+    application::{AppResult, SkillAcquireParams},
     domain::{AppErrorView, CatalogAsset},
-    infrastructure::agent_execution::{
-        AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionErrorView,
-        AiExecutionPhase, AiExecutionPurpose, AiExecutionResult,
-    },
-    infrastructure::agent_market::{
-        AgentLifecycleTaskSnapshot, AgentMarketError, LifecycleTaskPhase, LifecycleTaskState,
-        ProgressSnapshot,
-    },
-    infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
-    },
-    infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
-        TaskState,
-    },
+    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -233,7 +213,7 @@ impl BackgroundTaskRegistry {
             ExternalRegistrationOutcome::Started(ref runtime)
             | ExternalRegistrationOutcome::Existing(ref runtime)
             | ExternalRegistrationOutcome::Conflict(ref runtime) => Ok((
-                self.projection_from_runtime(&runtime)?,
+                self.projection_from_runtime(runtime)?,
                 matches!(&registration, ExternalRegistrationOutcome::Started(_)),
             )),
         }
@@ -288,7 +268,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn skill_backup_snapshot(&self) -> AppResult<Option<SkillBackupTaskSnapshot>> {
         Ok(self
             .list_projections::<SkillBackupTaskSnapshot>(TaskKind::Backup)?

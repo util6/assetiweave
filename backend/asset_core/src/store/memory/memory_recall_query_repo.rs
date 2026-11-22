@@ -67,6 +67,7 @@ const RECALL_UNITS_TIME_FILTER: &str = r#"
       AND (?8 IS NULL OR located_at <= COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', ?8), ?8))
 "#;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn list_memory_recall_question_refs_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,

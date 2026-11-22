@@ -19,8 +19,8 @@ use crate::backend::domain::ConversationSearchMatches;
 use crate::backend::infrastructure::search::conversation::{
     apply_session_documents_to_generation, cleanup_orphan_temporary_generations,
     conversation_search_index_root, materialize_index_generation, search_generation_index,
-    search_generation_session_ids, write_index_owner_marker, ConversationCardQuery,
-    ConversationSearchDocument, ConversationSessionQuery,
+    search_generation_session_ids, ConversationCardQuery, ConversationSearchDocument,
+    ConversationSessionQuery,
 };
 
 pub async fn rebuild_conversation_search_index(
@@ -324,6 +324,7 @@ pub async fn advance_conversation_search_index(
 }
 
 /// 用关键字检索会话身份。索引不可用时返回 `None`，由调用方走事实回退。
+#[allow(clippy::too_many_arguments)]
 pub async fn search_conversation_session_ids(
     pool: &SqlitePool,
     db_path: &Path,

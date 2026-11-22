@@ -145,29 +145,34 @@ impl DeclaredAgentCapabilities {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct AcpDefinitionSpec {
+    pub id: AgentId,
+    pub display_name: String,
+    pub program: std::path::PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<AgentEnvEntry>,
+    pub declared_capabilities: DeclaredAgentCapabilities,
+    pub session_cleanup: Option<AgentCommandDefinition>,
+    pub session_cleanup_not_found_markers: Vec<String>,
+}
+
 pub fn materialize_acp_definition(
-    id: AgentId,
-    display_name: String,
-    program: std::path::PathBuf,
-    args: Vec<String>,
-    env: Vec<AgentEnvEntry>,
-    declared_capabilities: DeclaredAgentCapabilities,
-    session_cleanup: Option<AgentCommandDefinition>,
-    session_cleanup_not_found_markers: Vec<String>,
+    spec: AcpDefinitionSpec,
 ) -> Result<AgentDefinition, AgentDefinitionError> {
     let definition = AgentDefinition {
-        id,
+        id: spec.id,
         installation_id: None,
-        display_name,
+        display_name: spec.display_name,
         protocol: AgentProtocol::Acp,
-        command: program.to_string_lossy().to_string(),
-        args,
-        env,
-        declared_capabilities,
+        command: spec.program.to_string_lossy().to_string(),
+        args: spec.args,
+        env: spec.env,
+        declared_capabilities: spec.declared_capabilities,
         availability_probe: None,
         model_discovery: None,
-        session_cleanup,
-        session_cleanup_not_found_markers,
+        session_cleanup: spec.session_cleanup,
+        session_cleanup_not_found_markers: spec.session_cleanup_not_found_markers,
     };
     definition.validate()?;
     Ok(definition)

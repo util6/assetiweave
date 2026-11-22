@@ -1,13 +1,5 @@
 use super::*;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
-};
-use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
-};
 
 impl AppService {
     pub async fn list_conversation_adapter_packages(

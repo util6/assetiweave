@@ -25,9 +25,6 @@ pub mod io_utils;
 pub mod official;
 pub mod official_runtime;
 pub mod package;
-#[cfg(test)]
-#[path = "path_normalization_tests.rs"]
-mod path_normalization_tests;
 pub mod prelude;
 pub mod pricing_cache;
 pub mod pricing_fetcher;

@@ -96,7 +96,8 @@ impl ExtensionCatalogRelease {
         let mut artifact_size = None;
         let mut artifact_sha256 = None;
 
-        for dist in &item.distributions {
+        // 首个 distribution 即权威产物：原循环在两个分支都无条件 break，等价于仅取首项。
+        if let Some(dist) = item.distributions.first() {
             match dist {
                 Distribution::Binary {
                     url, size, sha256, ..
@@ -104,13 +105,11 @@ impl ExtensionCatalogRelease {
                     artifact_url = url.clone();
                     artifact_size = size.map(|s| s as i64);
                     artifact_sha256 = Some(sha256.clone());
-                    break;
                 }
                 Distribution::Npx {
                     package, version, ..
                 } => {
                     artifact_url = format!("npm://{package}/{version}");
-                    break;
                 }
             }
         }

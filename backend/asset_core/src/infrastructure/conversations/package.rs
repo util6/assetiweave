@@ -291,10 +291,8 @@ pub fn hash_conversation_adapter_package_dir(package_root: &Path) -> InfraResult
                 path.display()
             )));
         }
-        if metadata.is_file() {
-            if !is_ignored_package_file(path) {
-                file_paths.push(path.to_path_buf());
-            }
+        if metadata.is_file() && !is_ignored_package_file(path) {
+            file_paths.push(path.to_path_buf());
         }
     }
     file_paths.sort_by(|left, right| {

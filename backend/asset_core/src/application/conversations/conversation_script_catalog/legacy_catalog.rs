@@ -1,13 +1,6 @@
 use super::*;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
-};
-use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
-};
+use crate::backend::domain::ConversationAdapterPackageRecordKind;
 
 const DEFAULT_CONVERSATION_SCRIPT_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/util6/assetiweave/main/builtin-assets/catalog.json";

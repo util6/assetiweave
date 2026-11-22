@@ -11,7 +11,6 @@ use crate::backend::infrastructure::agent_execution::executor::BackendFuture;
 use crate::backend::infrastructure::agent_execution::{
     AgentExecutionRuntime, AiExecutionRequest, AiExecutionResult, SessionCleanupStatus,
 };
-use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use uuid::Uuid;
@@ -330,7 +329,7 @@ async fn test_watermark_match_zero_llm_calls_short_circuit() {
         pool,
         tenant_id,
         &source,
-        &[sess.clone()],
+        std::slice::from_ref(&sess),
         false,
     )
     .await
@@ -396,7 +395,7 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
         pool,
         tenant_id,
         &source,
-        &[sess.clone()],
+        std::slice::from_ref(&sess),
         false,
     )
     .await
@@ -494,7 +493,7 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
         pool,
         tenant_id,
         &source,
-        &[sess.clone()],
+        std::slice::from_ref(&sess),
         false,
     )
     .await

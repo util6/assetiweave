@@ -261,9 +261,7 @@ impl PriceCatalog {
             }
         }
 
-        let Some(((win_score, ..), win_entry, win_pattern, win_candidate)) = best else {
-            return None;
-        };
+        let ((win_score, ..), win_entry, win_pattern, win_candidate) = best?;
 
         let matched_model_id = clean_base_id_from_pattern(win_pattern, Some(win_candidate));
         Some((
@@ -289,6 +287,7 @@ impl PriceCatalog {
         self.resolve_model(provider, model).map(|r| r.entry)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn calculate_cost(
         &self,
         provider: &str,
