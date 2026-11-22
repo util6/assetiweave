@@ -140,11 +140,11 @@ impl TurnUsage {
         serde_json::to_string(&serde_json::Value::Object(value)).ok()
     }
 
-    /// 从紧凑短键解码；非法 JSON 或空对象返回 `None`，未知键一律忽略。
+    /// 从紧凑短键解码；非法 JSON、空对象或全零用量返回 `None`，未知键一律忽略。
     pub fn decode_json(raw: &str) -> Option<Self> {
         let value: serde_json::Value = serde_json::from_str(raw).ok()?;
         let map = value.as_object()?;
-        Some(Self {
+        let usage = Self {
             input_tokens: int_field(map, "in"),
             cache_read_tokens: int_field(map, "cr"),
             cache_write_tokens: int_field(map, "cw"),
@@ -156,7 +156,9 @@ impl TurnUsage {
                 .and_then(serde_json::Value::as_f64)
                 .filter(|cost| *cost > 0.0),
             host_reported_currency: string_field(map, "hcur"),
-        })
+        };
+        // 与 `encode_json` 对齐：没有 Token 的轮次是 NULL，不能从 JSON 复活。
+        usage.has_tokens().then_some(usage)
     }
 }
 
