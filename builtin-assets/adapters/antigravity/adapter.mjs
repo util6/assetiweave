@@ -1556,6 +1556,47 @@ const IGNORED_STEP_TYPES = new Set([
   "SYSTEM_MESSAGE",
 ]);
 
+const DEFAULT_USAGE_MODEL = "gemini-2.5-pro";
+
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+/**
+ * 把一条 PLANNER_RESPONSE step 的 token 用量累加到所属轮次。
+ *
+ * 字段路径沿用原 `readUsage()`：step.{input_tokens, cache_read_tokens, cache_write_tokens,
+ * reasoning_tokens, output_tokens}；五项全为 0 时不落 `usage`。provider 恒为 google。
+ * @param {object} turn - 当前轮次
+ * @param {object} step - transcript step
+ */
+function accumulateTurnUsage(turn, step) {
+  if (!turn || !step) return;
+  const delta = {
+    input_tokens: tokenCount(step.input_tokens),
+    output_tokens: tokenCount(step.output_tokens),
+    cache_read_tokens: tokenCount(step.cache_read_tokens),
+    cache_write_tokens: tokenCount(step.cache_write_tokens),
+    reasoning_tokens: tokenCount(step.reasoning_tokens),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  if (!turn.usage) {
+    turn.usage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      provider: "google",
+    };
+  }
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+  if (!turn.model) turn.model = DEFAULT_USAGE_MODEL;
+}
+
 function buildTurnsFromSteps(steps, options = {}) {
   const registryEntries = Array.isArray(options.registryEntries) ? options.registryEntries.slice() : [];
   const turns = [];
@@ -1659,6 +1700,11 @@ function buildTurnsFromSteps(steps, options = {}) {
     }
 
     if (!current) continue;
+
+    // Token 用量只认 PLANNER_RESPONSE 的模型侧 step（沿用 readUsage 的 source 判定）。
+    if (type === "PLANNER_RESPONSE" && (source === "MODEL" || source === "PLANNER" || !source)) {
+      accumulateTurnUsage(current, step);
+    }
 
     // PLANNER_RESPONSE → assistant text + tool calls
     if (type === "PLANNER_RESPONSE" && source === "MODEL") {
@@ -3339,220 +3385,6 @@ function collectTranscriptFiles(startLocation) {
   return results;
 }
 
-function readUsage() {
-  const location = expandPath(input.source?.location);
-  if (!location) {
-    emit("complete", {
-      item: {
-        snapshot_complete: true,
-        usage_event_count: 0,
-        next_cursor: null,
-        decoder_profile: "antigravity-transcript-v1",
-        diagnostics: [],
-      },
-    });
-    return;
-  }
-
-  const cursorRaw = input.params?.cursor;
-  let cursor = null;
-  if (cursorRaw) {
-    try {
-      cursor = typeof cursorRaw === "string" ? JSON.parse(cursorRaw) : cursorRaw;
-    } catch {}
-  }
-  const cursorMtime = cursor?.last_mtime ? Number(cursor.last_mtime) : 0;
-  const processedFiles = new Set(cursor?.processed_files || cursor?.processed_dbs || []);
-
-  const files = collectTranscriptFiles(location);
-  const requestedSessionId = input.params?.session_id ?? null;
-  if (requestedSessionId) {
-    if (files.length === 1) {
-      files[0].sessionId = requestedSessionId;
-    } else {
-      const filtered = files.filter((f) => f.sessionId === requestedSessionId);
-      files.length = 0;
-      files.push(...filtered);
-    }
-  }
-
-  let maxMtime = cursorMtime;
-  let eventCount = 0;
-  const newProcessedFiles = [];
-
-  for (const item of files) {
-    const { filePath, sessionId } = item;
-    try {
-      const stat = statSync(filePath);
-      const mtimeMs = stat.mtimeMs;
-      if (mtimeMs > maxMtime) {
-        maxMtime = mtimeMs;
-      }
-      if (cursorMtime > 0 && mtimeMs <= cursorMtime && processedFiles.has(filePath)) {
-        newProcessedFiles.push(filePath);
-        continue;
-      }
-
-      const text = readFileSync(filePath, "utf8");
-      const lines = text.split("\n");
-      let currentModel = "gemini-2.5-pro";
-      let turnIndex = -1;
-      let currentTurn = null;
-
-      const finalizeTurn = () => {
-        if (!currentTurn) return;
-        const totalTokens =
-          currentTurn.input_tokens +
-          currentTurn.cache_read_tokens +
-          currentTurn.cache_write_tokens +
-          currentTurn.reasoning_tokens +
-          currentTurn.output_tokens;
-
-        if (totalTokens > 0) {
-          const turnId = `turn-${currentTurn.turn_index}`;
-          const eventId = `${sessionId}-${turnId}`;
-          const rawTime =
-            currentTurn.first_response_timestamp ||
-            currentTurn.user_timestamp ||
-            stat.mtime.toISOString();
-          let timestamp;
-          try {
-            timestamp = new Date(rawTime).toISOString();
-          } catch {
-            timestamp = stat.mtime.toISOString();
-          }
-
-          emit("item", {
-            item: {
-              kind: "usage_event",
-              event: {
-                external_event_id: eventId,
-                session_id: sessionId,
-                turn_id: turnId,
-                logical_request_id: eventId,
-                attempt_index: 0,
-                timestamp,
-                provider: "google",
-                model: currentTurn.model || currentModel,
-                status: "completed",
-                input_tokens: currentTurn.input_tokens,
-                cache_read_tokens: currentTurn.cache_read_tokens,
-                cache_write_tokens: currentTurn.cache_write_tokens,
-                reasoning_tokens: currentTurn.reasoning_tokens,
-                output_tokens: currentTurn.output_tokens,
-                total_tokens: totalTokens,
-                host_reported_cost: null,
-                currency: null,
-              },
-            },
-          });
-          eventCount++;
-        }
-        currentTurn = null;
-      };
-
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        let step;
-        try {
-          step = JSON.parse(line);
-        } catch {
-          continue;
-        }
-
-        const source = step.source ?? "";
-        const type = step.type ?? "";
-        const createdAt = step.created_at ?? step.timestamp ?? null;
-
-        if (typeof step.content === "string") {
-          const match = step.content.match(
-            /The user changed setting [`']?Model Selection[`']? from .+? to (.+?)(?:\.\s+[A-Z]|\n|$)/i
-          );
-          if (match) {
-            currentModel = match[1].replace(/\.+$/, "").trim();
-            if (currentTurn) currentTurn.model = currentModel;
-          }
-        }
-        if (step.model) {
-          currentModel = String(step.model);
-          if (currentTurn) currentTurn.model = currentModel;
-        }
-
-        if (type === "USER_INPUT" && source === "USER_EXPLICIT") {
-          finalizeTurn();
-          turnIndex++;
-          currentTurn = {
-            turn_index: turnIndex,
-            user_timestamp: createdAt,
-            first_response_timestamp: null,
-            model: null,
-            input_tokens: 0,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            reasoning_tokens: 0,
-            output_tokens: 0,
-          };
-          continue;
-        }
-
-        if (!currentTurn) {
-          // Defensive protection: if first row is not USER_INPUT but has PLANNER_RESPONSE with tokens
-          if (
-            type === "PLANNER_RESPONSE" &&
-            (Number(step.input_tokens || 0) > 0 || Number(step.output_tokens || 0) > 0)
-          ) {
-            turnIndex++;
-            currentTurn = {
-              turn_index: turnIndex,
-              user_timestamp: createdAt,
-              first_response_timestamp: createdAt,
-              model: null,
-              input_tokens: 0,
-              cache_read_tokens: 0,
-              cache_write_tokens: 0,
-              reasoning_tokens: 0,
-              output_tokens: 0,
-            };
-          } else {
-            continue;
-          }
-        }
-
-        if (type === "PLANNER_RESPONSE" && (source === "MODEL" || source === "PLANNER" || !source)) {
-          if (!currentTurn.first_response_timestamp && createdAt) {
-            currentTurn.first_response_timestamp = createdAt;
-          }
-          currentTurn.input_tokens += Number(step.input_tokens || 0);
-          currentTurn.cache_read_tokens += Number(step.cache_read_tokens || 0);
-          currentTurn.cache_write_tokens += Number(step.cache_write_tokens || 0);
-          currentTurn.reasoning_tokens += Number(step.reasoning_tokens || 0);
-          currentTurn.output_tokens += Number(step.output_tokens || 0);
-        }
-      }
-
-      finalizeTurn();
-      newProcessedFiles.push(filePath);
-    } catch {
-      // Ignore individual corrupted file
-    }
-  }
-
-  const nextCursor = {
-    last_mtime: maxMtime,
-    processed_files: newProcessedFiles.slice(-2000),
-  };
-
-  emit("complete", {
-    item: {
-      snapshot_complete: true,
-      usage_event_count: eventCount,
-      next_cursor: JSON.stringify(nextCursor),
-      decoder_profile: "antigravity-transcript-v1",
-      diagnostics: [],
-    },
-  });
-}
-
 try {
   if (input.method === "project_command_parts") {
     const projections = projectCommandParts(input.params?.parts ?? input.params?.command_parts);
@@ -3588,9 +3420,6 @@ try {
       });
     }
     emit("complete", { item: { session_count: emittedCount } });
-  } else if (input.method === "read_usage") {
-    emitProgress({ stage: "reading", operation: "read_usage" });
-    readUsage();
   } else {
     fail(`unsupported method: ${input.method}`);
   }

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "zcode",
   "name": "ZCode",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -13,8 +13,7 @@
     "probe",
     "list_sessions",
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "input_kinds": [
     "sqlite"

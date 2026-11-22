@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-18T00:00:00Z",
+  "updated_at": "2026-11-22T00:00:00Z",
   "items": [
     {
       "id": "io.github.util6.codex-session",
       "name": "Codex Session Parser",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "record_kind": "session",
       "provider": "codex",
       "adapter_id": "codex",
@@ -16,7 +16,7 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "6cfae305b4eb65ede711059612a037dda5bf123a4f6eea7235f14939cdbbbbe1",
+      "expected_package_hash": "e4b611f077bf521427fcd3471761ff666905b1282f92e7b967a92ec8eb0421b2",
       "expected_content_hash": "2c34d9ea7f1915671bb96512be67131cd5f87d36e42fa2e386880ca845f9182f",
       "source": {
         "type": "github",
@@ -26,7 +26,7 @@
     {
       "id": "io.github.util6.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,7 +38,7 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "624ce984632157fa5eea65a6f3e0e26208dcb6eb1026b02f6eb965e03b1fc94f",
+      "expected_package_hash": "26b93f2d8fc925cd8c63e1cb65e8bde5bfbb21877fe78868233512bbbf392429",
       "expected_content_hash": "30ce350a17518e0808197a1514a854dfccfdb0107a88aacc1c60b01890a30bc6",
       "source": {
         "type": "github",
@@ -48,7 +48,7 @@
     {
       "id": "io.github.util6.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -59,7 +59,7 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "9e826b25122aa296fab268ebda76b20728d1e0e77a2030747713d9a25c78308e",
+      "expected_package_hash": "b31b0cf7f6573d25945e518aca0c31073f82e530a2cc5a470075e4e9fbd1a4d3",
       "expected_content_hash": "d9d254bc15280e1b5cecf2ab5a07231f8e159fa5cc443ba2f1c9eca6e8ad0e83",
       "source": {
         "type": "github",
@@ -69,7 +69,7 @@
     {
       "id": "io.github.util6.zcode-session",
       "name": "ZCode Session Parser",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "record_kind": "session",
       "provider": "zcode",
       "adapter_id": "zcode",
@@ -81,7 +81,7 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "5ffc71bd3687c7a3276453165d8249091dbbdb278ef880686b443ba043a0645d",
+      "expected_package_hash": "6a10e2bac90612493ab5204e3ff67489c8a2fae53e0cf185a948d9cf42077b52",
       "expected_content_hash": "f88775e6d9e0a4352614b3d250ebdbeb1034f9750126ed9c43c0513677a91100",
       "source": {
         "type": "github",
@@ -157,7 +157,7 @@
     {
       "id": "io.github.util6.antigravity-session",
       "name": "Antigravity Session Parser",
-      "version": "1.5.3",
+      "version": "1.5.4",
       "record_kind": "session",
       "provider": "antigravity",
       "adapter_id": "antigravity",
@@ -168,7 +168,7 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "9327bb1e4a17f4c8dd3116e817634178e45bb189f5303cea75301e67f4c6693c",
+      "expected_package_hash": "7c7010f45cdde6d101a2d71b1e56e02e2b3cee49ef9b6ee6a18ac91e0149e20b",
       "expected_content_hash": "4b02af0c29b25c6c4cf406c4d805331c5c1ba0190df3490041eb6e4f6b75c18c",
       "source": {
         "type": "github",
@@ -178,7 +178,7 @@
     {
       "id": "io.github.util6.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -190,7 +190,7 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "7fe36b16257bf1580b8fb223e8aad365337ff5b189da73ce8e4366f62fec8c93",
+      "expected_package_hash": "91b619df223656dae47394fa2f6913f83201d28d8ae48e350b786749a96532cf",
       "expected_content_hash": "35b0f2cc3201d3debf0c8df2ff3c934b6c52851a4b2b7c8448537ed201618d9e",
       "source": {
         "type": "github",
