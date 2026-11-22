@@ -455,6 +455,145 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
 }
 
 #[tokio::test]
+async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_pricing() {
+    let pool = create_test_pool().await;
+    set_pricing_metadata_sqlx(&pool, TENANT, "usd_to_cny_rate", "7.0")
+        .await
+        .expect("set rate");
+    lock_price(&pool, "alpha-model", 100.0, 200.0).await;
+    lock_price(&pool, "beta-model", 100.0, 200.0).await;
+    upsert_local_model_binding_sqlx(
+        &pool,
+        TENANT,
+        "alpha-model-2026",
+        "acme",
+        LocalBindingAction::Rebind,
+        Some("alpha-model"),
+    )
+    .await
+    .expect("bind alpha-model-2026");
+    upsert_local_model_binding_sqlx(
+        &pool,
+        TENANT,
+        "beta-model-2026",
+        "beta-inc",
+        LocalBindingAction::Rebind,
+        Some("beta-model"),
+    )
+    .await
+    .expect("bind beta-model-2026");
+
+    seed_session(&pool, "mixed-session", "src-a", "claude-code", None, true).await;
+    // 同一天、同一来源、同一模型，但宿主费用币种不同：必须拆成两个桶各自换算。
+    seed_turn(
+        &pool,
+        "mixed-session",
+        0,
+        "2026-01-02T10:00:00Z",
+        Some("alpha-model-2026"),
+        Some(r#"{"in":1000,"p":"acme","hc":2.0,"hcur":"USD"}"#),
+    )
+    .await;
+    seed_turn(
+        &pool,
+        "mixed-session",
+        1,
+        "2026-01-02T11:00:00Z",
+        Some("alpha-model-2026"),
+        Some(r#"{"in":1000,"p":"acme","hc":10.0,"hcur":"CNY"}"#),
+    )
+    .await;
+    // 同一天、同一模型的宿主费用轮与纯 Token 轮：必须拆开，纯 Token 轮仍走目录价。
+    seed_turn(
+        &pool,
+        "mixed-session",
+        2,
+        "2026-01-02T12:00:00Z",
+        Some("beta-model-2026"),
+        Some(r#"{"in":1000,"p":"beta-inc","hc":5.0,"hcur":"USD"}"#),
+    )
+    .await;
+    seed_turn(
+        &pool,
+        "mixed-session",
+        3,
+        "2026-01-02T13:00:00Z",
+        Some("beta-model-2026"),
+        Some(r#"{"in":1000,"p":"beta-inc"}"#),
+    )
+    .await;
+
+    // SQL 层先验证桶的切分：币种与「是否宿主上报」都进入分组键。
+    let day = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+    let rows = load_usage_turn_rows_sqlx(&pool, TENANT, day, day, 0)
+        .await
+        .expect("load turn rows");
+    let mut buckets = rows
+        .iter()
+        .map(|row| {
+            (
+                row.model.clone(),
+                row.has_host_cost,
+                row.host_reported_currency.clone(),
+                row.host_reported_cost,
+                row.requests_count,
+            )
+        })
+        .collect::<Vec<_>>();
+    buckets.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    assert_eq!(
+        buckets,
+        vec![
+            (
+                "alpha-model-2026".to_string(),
+                true,
+                Some("CNY".to_string()),
+                Some(10.0),
+                1
+            ),
+            (
+                "alpha-model-2026".to_string(),
+                true,
+                Some("USD".to_string()),
+                Some(2.0),
+                1
+            ),
+            ("beta-model-2026".to_string(), false, None, None, 1),
+            (
+                "beta-model-2026".to_string(),
+                true,
+                Some("USD".to_string()),
+                Some(5.0),
+                1
+            ),
+        ]
+    );
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-01-01", "2026-01-31", 0))
+            .await
+            .expect("query dashboard");
+
+    // 2 USD × 7 + 10 CNY + 5 USD × 7 + 1000 Token × ¥100/M = 14 + 10 + 35 + 0.1
+    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 59.1);
+
+    let alpha = dashboard
+        .models
+        .iter()
+        .find(|model| model.model == "alpha-model")
+        .expect("alpha bucket");
+    assert_eq!(alpha.cost, Some(24.0));
+    assert_eq!(alpha.cost_basis, "host_reported");
+
+    let beta = dashboard
+        .models
+        .iter()
+        .find(|model| model.model == "beta-model")
+        .expect("beta bucket");
+    assert_eq!(beta.cost, Some(35.1));
+}
+
+#[tokio::test]
 async fn dashboard_surfaces_pricing_storage_failure_instead_of_defaulting() {
     let pool = create_test_pool().await;
     sqlx::query("DROP TABLE model_pricing_metadata")
