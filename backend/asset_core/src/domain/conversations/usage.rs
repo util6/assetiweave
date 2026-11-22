@@ -362,16 +362,6 @@ pub struct UsageHeroOverviewDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct UsageScanStatusDto {
-    pub scanned_sources_count: usize,
-    pub total_events_count: usize,
-    pub last_scanned_at: Option<String>,
-    pub active_scan_task_id: Option<String>,
-    pub source_diagnostics: Vec<UsageSourceDiagnosticDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct UsageDashboardDto {
     pub hero: UsageHeroOverviewDto,
     pub daily_trend: Vec<UsageDailyTrendBucketDto>,
@@ -379,7 +369,6 @@ pub struct UsageDashboardDto {
     pub sources: Vec<UsageSourceBreakdownDto>,
     pub projects: Vec<UsageProjectBreakdownDto>,
     pub dates: Vec<UsageDateBreakdownDto>,
-    pub scan_status: UsageScanStatusDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Default)]

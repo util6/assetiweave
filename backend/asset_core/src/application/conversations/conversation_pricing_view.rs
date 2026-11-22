@@ -3,7 +3,7 @@ use crate::backend::domain::conversations::local_pricing::{
 };
 use crate::backend::domain::conversations::pricing::MatchSource;
 use crate::backend::domain::conversations::usage::ModelPriceEntryDto;
-use crate::backend::store::conversations::usage_repo::DistinctUsageModelInfo;
+use crate::backend::store::conversations::usage_turn_repo::DistinctUsageModelInfo;
 use std::collections::HashSet;
 
 pub(super) struct ActivePricingContext {

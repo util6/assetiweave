@@ -357,76 +357,6 @@ async fn usage_scan_all_sources_failing_ends_as_failure() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread")]
-async fn usage_scan_status_exposes_active_task_while_running() {
-    use crate::backend::infrastructure::tasks::{TaskOutcome, TaskState};
-    use failure_fixture::{seed_usage_fixture, temp_root};
-
-    let root = temp_root("active");
-    std::fs::create_dir_all(&root).unwrap();
-    let service = AppService::open_with_db_path(root.join("app.db"))
-        .await
-        .expect("open app service");
-    let sources = seed_usage_fixture(&service, &root, &["slow-ok"]).await;
-    let adapter_id = sources[0].adapter_id.clone();
-
-    let handle = service
-        .start_conversation_usage_scan(UsageScanOptions {
-            adapter_id: Some(adapter_id),
-            ..Default::default()
-        })
-        .expect("start usage scan");
-
-    let mut active_task_id = None;
-    for _ in 0..100 {
-        let status = service
-            .get_conversation_usage_scan_status()
-            .await
-            .expect("scan status");
-        if status.active_scan_task_id.is_some() {
-            active_task_id = status.active_scan_task_id;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert_eq!(
-        active_task_id.as_deref(),
-        Some(handle.task_id()),
-        "扫描运行期间 active_scan_task_id 必须是真实任务 id"
-    );
-
-    let snapshot = handle
-        .wait_until_finished(service.runtime.task_runtime())
-        .await
-        .expect("usage scan snapshot");
-    assert_eq!(snapshot.state, TaskState::Succeeded);
-    assert_eq!(snapshot.outcome, Some(TaskOutcome::Success));
-
-    let view = list_visible(&service)
-        .into_iter()
-        .find(|task| task.id == handle.task_id())
-        .expect("finished task visible");
-    let result = view.result.as_ref().expect("result projected");
-    assert_eq!(result["successful_sources"].as_u64(), Some(1));
-    assert_eq!(result["aggregated_rows"].as_u64(), Some(1));
-
-    let status = service
-        .get_conversation_usage_scan_status()
-        .await
-        .expect("scan status");
-    assert_eq!(
-        status.active_scan_task_id, None,
-        "扫描结束后 active_scan_task_id 必须清空"
-    );
-    assert_eq!(status.scanned_sources_count, 1);
-    assert_eq!(status.total_events_count, 1);
-    assert!(status.last_scanned_at.is_some());
-
-    drop(service);
-    std::fs::remove_dir_all(&root).ok();
-}
-
 fn local_offset() -> i32 {
     Local::now().offset().local_minus_utc() / 60
 }
@@ -765,6 +695,17 @@ async fn usage_refresh_is_single_path_and_idempotent() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+async fn cost_turn_usage(service: &AppService) -> Vec<(String, Option<String>)> {
+    sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT id, usage_json FROM conversation_turns \
+         WHERE tenant_id = ? AND session_id = 'cost-session' ORDER BY turn_index",
+    )
+    .bind(service.tenant_id())
+    .fetch_all(service.db.pool())
+    .await
+    .expect("load cost turn usage")
+}
+
 fn hero_cost(dashboard: &UsageDashboardDto) -> f64 {
     dashboard
         .hero
@@ -827,38 +768,36 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
         .await
         .expect("set rate 7");
 
-    let mut proxy = UsageDailyRow::new(
-        service.tenant_id(),
-        "2026-11-20",
-        "cost-src",
-        "",
-        "proxy",
-        "proxy-x",
-    );
-    proxy.requests_count = 1;
-    proxy.input_tokens = 1_000_000;
-    proxy.adapter_id = "adapter-1".to_string();
-    let mut bundled = UsageDailyRow::new(
-        service.tenant_id(),
-        "2026-11-20",
-        "cost-src",
-        "",
-        "openai",
-        "gpt-4o",
-    );
-    bundled.requests_count = 1;
-    bundled.input_tokens = 1_000_000;
-    bundled.adapter_id = "adapter-1".to_string();
-    replace_usage_daily_for_source_since_sqlx(
-        service.db.pool(),
-        service.tenant_id(),
-        "cost-src",
-        "2026-11-20",
-        &[proxy, bundled],
+    // 看板只读 conversation_turns.usage_json：两轮各 1M input，分别来自
+    // 未匹配的 proxy-x 与走内置目录的 gpt-4o。
+    sqlx::query(
+        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            title, started_at, updated_at, missing, created_at, imported_at) \
+         VALUES (?1, 'cost-session', 'cost-src', 'adapter-1', 'cost-session', 'S', \
+            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z', 0, \
+            '2026-11-20T10:00:00Z', '2026-11-20T10:00:00Z')",
     )
+    .bind(service.tenant_id())
+    .execute(service.db.pool())
     .await
-    .expect("seed daily rows");
-    let updated_at_before = daily_row_states(&service, "cost-src").await;
+    .expect("seed cost session");
+    for (index, provider, model) in [(0, "proxy", "proxy-x"), (1, "openai", "gpt-4o")] {
+        sqlx::query(
+            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+                started_at, imported_at, model, usage_json) \
+             VALUES (?1, ?2, 'cost-session', ?3, 'q', '2026-11-20T10:00:00Z', \
+                '2026-11-20T10:00:00Z', ?4, ?5)",
+        )
+        .bind(service.tenant_id())
+        .bind(format!("cost-turn-{index}"))
+        .bind(index)
+        .bind(model)
+        .bind(format!(r#"{{"in":1000000,"p":"{provider}"}}"#))
+        .execute(service.db.pool())
+        .await
+        .expect("seed cost turn");
+    }
+    let usage_before = cost_turn_usage(&service).await;
 
     let filter = UsageDashboardFilter {
         time_range: Some("custom".to_string()),
@@ -940,8 +879,8 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 20.0).abs() < 1e-9);
 
     assert_eq!(
-        daily_row_states(&service, "cost-src").await,
-        updated_at_before,
+        cost_turn_usage(&service).await,
+        usage_before,
         "查询期实时算费不得回写任何用量行"
     );
 

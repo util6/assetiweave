@@ -3,16 +3,11 @@ use crate::backend::{
         local_pricing::{LocalPricingResolver, TokenUsage},
         pricing::{cny_multiplier, MatchSource},
         CurrencyCostDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
-        UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto, UsageScanStatusDto,
+        UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto,
         UsageSourceBreakdownDto,
     },
     infrastructure::project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
-    store::{
-        conversations::usage_daily_repo::{
-            load_usage_daily_rows_sqlx, load_usage_daily_scan_summary_sqlx, UsageDailyRow,
-        },
-        StoreResult,
-    },
+    store::StoreResult,
 };
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use sqlx::{Row as _, SqlitePool};
@@ -38,6 +33,164 @@ pub(super) struct LoadedUsageRow {
     total_tokens: i64,
     cost: f64,
     cost_basis: String,
+}
+
+/// One aggregated bucket read straight from `conversation_turns.usage_json`.
+///
+/// The SQL groups by local day / source / project / adapter / provider / model, so
+/// one row is already a bucket; only the cost still has to be computed in memory.
+pub(super) struct LoadedTurnUsageRow {
+    usage_date: NaiveDate,
+    adapter_id: String,
+    source_id: String,
+    project_path: String,
+    provider: String,
+    model: String,
+    requests_count: i64,
+    input_tokens: i64,
+    cache_read_tokens: i64,
+    cache_write_tokens: i64,
+    reasoning_tokens: i64,
+    output_tokens: i64,
+    host_reported_cost: Option<f64>,
+    host_reported_currency: Option<String>,
+}
+
+/// Converts a local calendar-day range into the four textual bounds used by the
+/// `conversation_turns` query: a coarse string range widened by ±14h (so any RFC3339
+/// offset still falls inside while the partial index stays usable) plus the exact
+/// UTC bounds compared with `julianday`.
+fn utc_bounds_for_local_days(
+    start_date_local: NaiveDate,
+    end_date_local: NaiveDate,
+    tz_offset_minutes: i32,
+) -> (String, String, String, String) {
+    let offset = Duration::minutes(tz_offset_minutes as i64);
+    let start_utc = start_date_local
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight is always valid")
+        - offset;
+    let end_utc = (end_date_local + Duration::days(1))
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight is always valid")
+        - offset;
+    const FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
+    (
+        (start_utc - Duration::hours(14)).format(FORMAT).to_string(),
+        (end_utc + Duration::hours(14)).format(FORMAT).to_string(),
+        start_utc.format(FORMAT).to_string(),
+        end_utc.format(FORMAT).to_string(),
+    )
+}
+
+/// Static bucket query kept in one place so the covering-index plan can be asserted
+/// in tests against the exact SQL the dashboard runs.
+pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
+        WITH scoped AS (
+            SELECT t.started_at AS started_at,
+                   t.session_id AS session_id,
+                   t.model AS model,
+                   COALESCE(json_extract(t.usage_json, '$.p'), '') AS provider,
+                   CAST(json_extract(t.usage_json, '$.in') AS INTEGER) AS input_tokens,
+                   CAST(json_extract(t.usage_json, '$.cr') AS INTEGER) AS cache_read_tokens,
+                   CAST(json_extract(t.usage_json, '$.cw') AS INTEGER) AS cache_write_tokens,
+                   CAST(json_extract(t.usage_json, '$.re') AS INTEGER) AS reasoning_tokens,
+                   CAST(json_extract(t.usage_json, '$.out') AS INTEGER) AS output_tokens,
+                   json_extract(t.usage_json, '$.hc') AS host_reported_cost,
+                   json_extract(t.usage_json, '$.hcur') AS host_reported_currency
+            FROM conversation_turns t INDEXED BY idx_conversation_turns_usage
+            WHERE t.tenant_id = ?1
+              AND t.usage_json IS NOT NULL
+              AND t.started_at >= ?2
+              AND t.started_at < ?3
+              AND julianday(t.started_at) >= julianday(?4)
+              AND julianday(t.started_at) < julianday(?5)
+        )
+        SELECT date(scoped.started_at, printf('%+d minutes', ?6)) AS usage_date,
+               s.source_id AS source_id,
+               COALESCE(s.project_path, '') AS project_path,
+               s.adapter_id AS adapter_id,
+               scoped.provider AS provider,
+               scoped.model AS model,
+               COUNT(*) AS requests_count,
+               SUM(scoped.input_tokens) AS input_tokens,
+               SUM(scoped.cache_read_tokens) AS cache_read_tokens,
+               SUM(scoped.cache_write_tokens) AS cache_write_tokens,
+               SUM(scoped.reasoning_tokens) AS reasoning_tokens,
+               SUM(scoped.output_tokens) AS output_tokens,
+               SUM(scoped.host_reported_cost) AS host_reported_cost,
+               MAX(scoped.host_reported_currency) AS host_reported_currency
+        FROM scoped
+        JOIN conversation_sessions s ON s.tenant_id = ?1 AND s.id = scoped.session_id
+        GROUP BY 1, 2, 3, 4, 5, 6
+        "#;
+
+/// Loads usage buckets from `conversation_turns.usage_json`.
+///
+/// The projection deliberately never touches `prompt` / `process` / `response`: the
+/// partial index `idx_conversation_turns_usage` covers every column read here, so the
+/// scan stays an index-only range scan even for large conversation tables.
+pub(super) async fn load_usage_turn_rows_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    start_date_local: NaiveDate,
+    end_date_local: NaiveDate,
+    tz_offset_minutes: i32,
+) -> StoreResult<Vec<LoadedTurnUsageRow>> {
+    let (coarse_start, coarse_end, exact_start, exact_end) =
+        utc_bounds_for_local_days(start_date_local, end_date_local, tz_offset_minutes);
+    let rows = sqlx::query(USAGE_TURN_ROWS_SQL)
+        .bind(tenant_id)
+        .bind(&coarse_start)
+        .bind(&coarse_end)
+        .bind(&exact_start)
+        .bind(&exact_end)
+        .bind(tz_offset_minutes as i64)
+        .fetch_all(pool)
+        .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| LoadedTurnUsageRow {
+            usage_date: NaiveDate::parse_from_str(
+                row.get::<String, _>("usage_date").as_str(),
+                "%Y-%m-%d",
+            )
+            .unwrap_or(start_date_local),
+            adapter_id: row.get::<String, _>("adapter_id"),
+            source_id: row.get::<String, _>("source_id"),
+            project_path: row.get::<String, _>("project_path"),
+            provider: row.get::<String, _>("provider"),
+            model: row
+                .try_get::<Option<String>, _>("model")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            requests_count: optional_i64(&row, "requests_count"),
+            input_tokens: optional_i64(&row, "input_tokens"),
+            cache_read_tokens: optional_i64(&row, "cache_read_tokens"),
+            cache_write_tokens: optional_i64(&row, "cache_write_tokens"),
+            reasoning_tokens: optional_i64(&row, "reasoning_tokens"),
+            output_tokens: optional_i64(&row, "output_tokens"),
+            host_reported_cost: row
+                .try_get::<Option<f64>, _>("host_reported_cost")
+                .ok()
+                .flatten(),
+            host_reported_currency: row
+                .try_get::<Option<String>, _>("host_reported_currency")
+                .ok()
+                .flatten(),
+        })
+        .collect())
+}
+
+/// `SUM` / `json_extract` yield `NULL` for absent keys (and for a whole column when
+/// every turn in a bucket omits it), so every counter collapses to zero.
+fn optional_i64(row: &sqlx::sqlite::SqliteRow, column: &str) -> i64 {
+    row.try_get::<Option<i64>, _>(column)
+        .ok()
+        .flatten()
+        .unwrap_or(0)
 }
 
 fn resolve_date_range(
@@ -92,23 +245,26 @@ fn resolve_date_range(
     }
 }
 
-/// Computes the query-time CNY cost of one daily bucket.
+/// Computes the query-time CNY cost of one bucket.
 ///
 /// A host-reported amount always wins (converted from its currency). Otherwise the
 /// in-memory resolver prices the bucket with the current rate. `Ignored` rows are
 /// covered at ¥0.00; an `Unmatched` row is reported as `cost_basis = "none"`.
-fn cost_for_row(
-    row: &UsageDailyRow,
+fn cost_for_bucket(
+    provider: &str,
+    model: &str,
+    host_reported_cost: Option<f64>,
+    host_reported_currency: Option<&str>,
+    tokens: TokenUsage,
     resolver: &LocalPricingResolver,
     usd_to_cny_rate: f64,
 ) -> (f64, String) {
-    if let Some(reported) = row.host_reported_cost.filter(|cost| *cost > 0.0) {
-        let in_cny =
-            reported * cny_multiplier(row.host_reported_currency.as_deref(), usd_to_cny_rate);
+    if let Some(reported) = host_reported_cost.filter(|cost| *cost > 0.0) {
+        let in_cny = reported * cny_multiplier(host_reported_currency, usd_to_cny_rate);
         return (in_cny, "host_reported".to_string());
     }
 
-    let Some(resolved) = resolver.resolve(&row.provider, &row.model) else {
+    let Some(resolved) = resolver.resolve(provider, model) else {
         return (0.0, "none".to_string());
     };
     if resolved.match_source == MatchSource::Ignored {
@@ -117,15 +273,8 @@ fn cost_for_row(
     if !resolved.prices.has_price() && !resolved.price_locked {
         return (0.0, "none".to_string());
     }
-    let usage = TokenUsage {
-        input: row.input_tokens.max(0),
-        cache_read: row.cache_read_tokens.max(0),
-        cache_write: row.cache_write_tokens.max(0),
-        reasoning: row.reasoning_tokens.max(0),
-        output: row.output_tokens.max(0),
-    };
     (
-        resolved.prices.cost_cny(&usage),
+        resolved.prices.cost_cny(&tokens),
         "catalog_estimated".to_string(),
     )
 }
@@ -151,14 +300,12 @@ pub async fn query_usage_dashboard_sqlx(
     )
     .await?;
 
-    let daily_rows = load_usage_daily_rows_sqlx(
+    let turn_rows = load_usage_turn_rows_sqlx(
         pool,
         tenant_id,
-        &start_date_local.format("%Y-%m-%d").to_string(),
-        &end_date_local.format("%Y-%m-%d").to_string(),
-        filter.source_id.as_deref(),
-        None,
-        None,
+        start_date_local,
+        end_date_local,
+        filter.timezone_offset_minutes.unwrap_or(0),
     )
     .await?;
 
@@ -247,9 +394,22 @@ pub async fn query_usage_dashboard_sqlx(
     let mut project_map: HashMap<String, ProjectAgg> = HashMap::new();
     let mut project_cache: HashMap<String, Option<String>> = HashMap::new();
 
-    for daily in &daily_rows {
-        let (project_key, display_name, is_unassigned) = if !daily.project_path.trim().is_empty() {
-            let raw = daily.project_path.as_str();
+    for turn in &turn_rows {
+        // Every filter below is applied in memory so the SQL stays a static,
+        // index-friendly template (dynamic predicates would defeat the partial index).
+        if let Some(source_id) = filter.source_id.as_deref() {
+            if turn.source_id != source_id {
+                continue;
+            }
+        }
+        if let Some(adapter_id) = filter.adapter_id.as_deref() {
+            if turn.adapter_id != adapter_id {
+                continue;
+            }
+        }
+
+        let (project_key, display_name, is_unassigned) = if !turn.project_path.trim().is_empty() {
+            let raw = turn.project_path.as_str();
             let resolved = project_cache
                 .entry(raw.to_string())
                 .or_insert_with(|| resolve_project_directory(raw, &registered_roots));
@@ -276,15 +436,9 @@ pub async fn query_usage_dashboard_sqlx(
             )
         };
 
-        if let Some(adapter_id) = filter.adapter_id.as_deref() {
-            if daily.adapter_id != adapter_id {
-                continue;
-            }
-        }
-
-        let resolved = resolver.resolve(&daily.provider, &daily.model);
+        let resolved = resolver.resolve(&turn.provider, &turn.model);
         if let Some(target) = target_model {
-            let matches = daily.model == target
+            let matches = turn.model == target
                 || resolved
                     .as_ref()
                     .and_then(|resolved| resolved.base_model_id.as_deref())
@@ -294,25 +448,39 @@ pub async fn query_usage_dashboard_sqlx(
             }
         }
 
-        let (cost, cost_basis) = cost_for_row(daily, &resolver, usd_to_cny_rate);
+        let tokens = TokenUsage {
+            input: turn.input_tokens.max(0),
+            cache_read: turn.cache_read_tokens.max(0),
+            cache_write: turn.cache_write_tokens.max(0),
+            reasoning: turn.reasoning_tokens.max(0),
+            output: turn.output_tokens.max(0),
+        };
+        let (cost, cost_basis) = cost_for_bucket(
+            &turn.provider,
+            &turn.model,
+            turn.host_reported_cost,
+            turn.host_reported_currency.as_deref(),
+            tokens,
+            &resolver,
+            usd_to_cny_rate,
+        );
         let row = LoadedUsageRow {
-            usage_date: NaiveDate::parse_from_str(&daily.usage_date, "%Y-%m-%d")
-                .unwrap_or(start_date_local),
-            adapter_id: daily.adapter_id.clone(),
-            source_id: daily.source_id.clone(),
-            provider: daily.provider.clone(),
-            model: daily.model.clone(),
-            requests_count: daily.requests_count.max(0),
-            input_tokens: daily.input_tokens.max(0),
-            cache_read_tokens: daily.cache_read_tokens.max(0),
-            cache_write_tokens: daily.cache_write_tokens.max(0),
-            reasoning_tokens: daily.reasoning_tokens.max(0),
-            output_tokens: daily.output_tokens.max(0),
-            total_tokens: (daily.input_tokens
-                + daily.cache_read_tokens
-                + daily.cache_write_tokens
-                + daily.reasoning_tokens
-                + daily.output_tokens)
+            usage_date: turn.usage_date,
+            adapter_id: turn.adapter_id.clone(),
+            source_id: turn.source_id.clone(),
+            provider: turn.provider.clone(),
+            model: turn.model.clone(),
+            requests_count: turn.requests_count.max(0),
+            input_tokens: turn.input_tokens.max(0),
+            cache_read_tokens: turn.cache_read_tokens.max(0),
+            cache_write_tokens: turn.cache_write_tokens.max(0),
+            reasoning_tokens: turn.reasoning_tokens.max(0),
+            output_tokens: turn.output_tokens.max(0),
+            total_tokens: (turn.input_tokens
+                + turn.cache_read_tokens
+                + turn.cache_write_tokens
+                + turn.reasoning_tokens
+                + turn.output_tokens)
                 .max(0),
             cost,
             cost_basis,
@@ -503,7 +671,6 @@ pub async fn query_usage_dashboard_sqlx(
         .collect::<Vec<_>>();
     dates.reverse();
 
-    let scan_status = load_usage_scan_status_sqlx(pool, tenant_id).await?;
     Ok(UsageDashboardDto {
         hero,
         daily_trend,
@@ -511,29 +678,6 @@ pub async fn query_usage_dashboard_sqlx(
         sources,
         projects,
         dates,
-        scan_status,
-    })
-}
-
-/// Scan status derived from the metadata key written by the last scan plus the
-/// aggregated daily rows (no cursor table is read any more).
-pub async fn load_usage_scan_status_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<UsageScanStatusDto> {
-    let last_scanned_at =
-        super::pricing_repo::get_pricing_metadata_sqlx(pool, tenant_id, "last_usage_scan_at")
-            .await
-            .ok()
-            .flatten();
-    let (scanned_sources_count, total_rows) =
-        load_usage_daily_scan_summary_sqlx(pool, tenant_id).await?;
-    Ok(UsageScanStatusDto {
-        scanned_sources_count,
-        total_events_count: total_rows,
-        last_scanned_at,
-        active_scan_task_id: None,
-        source_diagnostics: Vec::new(),
     })
 }
 

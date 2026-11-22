@@ -29,7 +29,7 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, set_pricing_metadata_sqlx,
 };
-use crate::backend::store::conversations::usage_repo::get_distinct_usage_provider_models_sqlx;
+use crate::backend::store::conversations::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
 use chrono::Utc;
 use std::collections::HashSet;
 use tokio_util::sync::CancellationToken;
@@ -407,7 +407,7 @@ async fn collect_refresh_targets(
             }
         }
     }
-    for item in get_distinct_usage_provider_models_sqlx(pool, tenant_id)
+    for item in load_distinct_usage_provider_models_sqlx(pool, tenant_id)
         .await
         .unwrap_or_default()
     {
