@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::store::test_support::create_test_pool;
+use sqlx::Row as _;
 
 const TENANT: &str = "usage-turn-tenant";
 
@@ -39,6 +40,54 @@ async fn seed_turn(
     .execute(pool)
     .await
     .expect("seed turn");
+}
+
+#[tokio::test]
+async fn session_filter_uses_literal_binds_instead_of_a_json_table_scan() {
+    let pool = create_test_pool().await;
+    seed_session(&pool, "session-a").await;
+    seed_turn(
+        &pool,
+        "session-a",
+        0,
+        Some("gpt-5"),
+        Some(r#"{"in":10,"out":5,"p":"openai"}"#),
+    )
+    .await;
+
+    // 第二个 id 带引号与分号：只要有一个未被参数化的拼接就会被当成 SQL。
+    let session_ids = vec![
+        "session-a".to_string(),
+        "sess'); DROP TABLE conversation_turns; --".to_string(),
+    ];
+    let builder = build_usage_provider_models_for_sessions_query(TENANT, &session_ids);
+    let explain = format!("EXPLAIN QUERY PLAN {}", builder.sql().as_ref());
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(explain)).bind(TENANT);
+    for session_id in &session_ids {
+        query = query.bind(session_id.as_str());
+    }
+    let plan = query
+        .fetch_all(&pool)
+        .await
+        .expect("explain query plan")
+        .into_iter()
+        .map(|row| row.get::<String, _>("detail"))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        !plan.contains("json_each"),
+        "session filter must not scan a json_each subquery: {plan}"
+    );
+    assert!(
+        plan.contains("idx_conversation_turns_tenant_session"),
+        "session filter should use the tenant/session index: {plan}"
+    );
+
+    // 绑定而非拼接：注入样式的 id 不会破坏表，真实会话仍正常返回模型。
+    let rows = load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &session_ids)
+        .await
+        .expect("load usage provider models");
+    assert_eq!(rows, vec![("openai".to_string(), "gpt-5".to_string())]);
 }
 
 #[tokio::test]

@@ -56,7 +56,6 @@ export interface UsageSourceBreakdown {
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
   status: string;
-  diagnostics: string[];
 }
 
 export interface UsageDateBreakdown {

@@ -2145,14 +2145,29 @@ esac
     assert_eq!(result["results"].as_array().unwrap().len(), 1);
 
     let snapshot = task_runtime.get(&task_id).unwrap();
-    assert_eq!(snapshot.stages.len(), 3);
-    for stage in &snapshot.stages {
-        assert!(stage.id.starts_with("adapter:"));
+    // 3 个 adapter 阶段 + 收尾的按需查价阶段（#239 复核新增）。
+    assert_eq!(snapshot.stages.len(), 4);
+    let adapter_stages = snapshot
+        .stages
+        .iter()
+        .filter(|stage| stage.id.starts_with("adapter:"))
+        .collect::<Vec<_>>();
+    assert_eq!(adapter_stages.len(), 3);
+    for stage in adapter_stages {
         assert_eq!(
             stage.status,
             crate::backend::infrastructure::tasks::StageStatus::Succeeded
         );
     }
+    let price_stage = snapshot
+        .stages
+        .iter()
+        .find(|stage| stage.id == crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .expect("pricing stage is declared");
+    assert_eq!(
+        price_stage.status,
+        crate::backend::infrastructure::tasks::StageStatus::Succeeded
+    );
     assert_eq!(
         snapshot.outcome,
         Some(crate::backend::infrastructure::tasks::TaskOutcome::Success)

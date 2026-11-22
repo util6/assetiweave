@@ -100,6 +100,21 @@ fn decode_tolerates_unknown_and_missing_keys() {
 }
 
 #[test]
+fn decode_rejects_all_zero_usage() {
+    // 契约：全零轮次即 NULL，不能靠解码复活成一条「有用量」的事实。
+    assert_eq!(
+        TurnUsage::decode_json(r#"{"in":0,"cr":0,"cw":0,"re":0,"out":0}"#),
+        None
+    );
+    assert_eq!(TurnUsage::decode_json("{}"), None);
+    // 只有宿主费用、没有 Token：同样按 NULL 处理（费用随 Token 丢弃）。
+    assert_eq!(
+        TurnUsage::decode_json(r#"{"in":0,"hc":1.5,"hcur":"USD"}"#),
+        None
+    );
+}
+
+#[test]
 fn merge_sums_tokens_and_same_currency_cost() {
     let mut host = TurnUsage {
         input_tokens: 10,

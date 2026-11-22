@@ -3,7 +3,7 @@
 //! 与看板查询（`usage_query`）刻意分开：那边按时间/来源聚合出 DTO，这里只需要
 //! 「本次同步实际落库的会话用到了哪些 `(provider, model)`」这一份最小投影。
 
-use sqlx::SqlitePool;
+use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::backend::store::StoreResult;
 
@@ -53,22 +53,40 @@ pub async fn load_usage_provider_models_for_sessions_sqlx(
     if session_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let session_ids_json = serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string());
-    sqlx::query_as::<_, (String, String)>(
+    build_usage_provider_models_for_sessions_query(tenant_id, session_ids)
+        .build_query_as::<(String, String)>()
+        .fetch_all(pool)
+        .await
+        .map_err(crate::backend::store::StoreError::external)
+}
+
+/// 把会话列表展开成字面量 `IN (?, ?, ...)` 绑定。
+///
+/// 旧实现把列表塞进 `json_each(?)`，SQLite 无法把该子查询收缩成索引查找，只能扫过
+/// 该租户所有带用量的轮次。字面量绑定让 `(tenant_id, session_id)` 索引重新生效。
+fn build_usage_provider_models_for_sessions_query(
+    tenant_id: &str,
+    session_ids: &[String],
+) -> QueryBuilder<Sqlite> {
+    let mut builder = QueryBuilder::<Sqlite>::new(
         "SELECT DISTINCT COALESCE(json_extract(t.usage_json, '$.p'), '') AS provider, \
                 t.model AS model \
-         FROM conversation_turns t \
-         WHERE t.tenant_id = ?1 \
-           AND t.usage_json IS NOT NULL \
+         FROM conversation_turns t INDEXED BY idx_conversation_turns_tenant_session \
+         WHERE t.tenant_id = ",
+    );
+    builder.push_bind(tenant_id);
+    builder.push(
+        " AND t.usage_json IS NOT NULL \
            AND t.model IS NOT NULL AND TRIM(t.model) != '' \
-           AND t.session_id IN (SELECT value FROM json_each(?2)) \
-         ORDER BY provider ASC, model ASC",
-    )
-    .bind(tenant_id)
-    .bind(session_ids_json)
-    .fetch_all(pool)
-    .await
-    .map_err(crate::backend::store::StoreError::external)
+           AND t.session_id IN (",
+    );
+    let mut separated = builder.separated(", ");
+    for session_id in session_ids {
+        separated.push_bind(session_id.as_str());
+    }
+    separated.push_unseparated(")");
+    builder.push(" ORDER BY provider ASC, model ASC");
+    builder
 }
 
 #[cfg(test)]

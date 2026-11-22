@@ -52,6 +52,7 @@ pub(super) struct LoadedTurnUsageRow {
     cache_write_tokens: i64,
     reasoning_tokens: i64,
     output_tokens: i64,
+    has_host_cost: bool,
     host_reported_cost: Option<f64>,
     host_reported_currency: Option<String>,
 }
@@ -112,17 +113,18 @@ pub(super) const USAGE_TURN_ROWS_SQL: &str = r#"
                s.adapter_id AS adapter_id,
                scoped.provider AS provider,
                scoped.model AS model,
+               CASE WHEN scoped.host_reported_cost IS NULL THEN 0 ELSE 1 END AS has_host_cost,
+               scoped.host_reported_currency AS host_reported_currency,
                COUNT(*) AS requests_count,
                SUM(scoped.input_tokens) AS input_tokens,
                SUM(scoped.cache_read_tokens) AS cache_read_tokens,
                SUM(scoped.cache_write_tokens) AS cache_write_tokens,
                SUM(scoped.reasoning_tokens) AS reasoning_tokens,
                SUM(scoped.output_tokens) AS output_tokens,
-               SUM(scoped.host_reported_cost) AS host_reported_cost,
-               MAX(scoped.host_reported_currency) AS host_reported_currency
+               SUM(scoped.host_reported_cost) AS host_reported_cost
         FROM scoped
         JOIN conversation_sessions s ON s.tenant_id = ?1 AND s.id = scoped.session_id
-        GROUP BY 1, 2, 3, 4, 5, 6
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
         "#;
 
 /// Loads usage buckets from `conversation_turns.usage_json`.
@@ -172,6 +174,7 @@ pub(super) async fn load_usage_turn_rows_sqlx(
             cache_write_tokens: optional_i64(&row, "cache_write_tokens"),
             reasoning_tokens: optional_i64(&row, "reasoning_tokens"),
             output_tokens: optional_i64(&row, "output_tokens"),
+            has_host_cost: optional_i64(&row, "has_host_cost") != 0,
             host_reported_cost: row
                 .try_get::<Option<f64>, _>("host_reported_cost")
                 .ok()
@@ -458,7 +461,8 @@ pub async fn query_usage_dashboard_sqlx(
         let (cost, cost_basis) = cost_for_bucket(
             &turn.provider,
             &turn.model,
-            turn.host_reported_cost,
+            // 分组键保证宿主费用桶单一币种；没有宿主费用的桶一律走目录价。
+            turn.host_reported_cost.filter(|_| turn.has_host_cost),
             turn.host_reported_currency.as_deref(),
             tokens,
             &resolver,
@@ -631,7 +635,6 @@ pub async fn query_usage_dashboard_sqlx(
                     amount: (agg.cost * 1000.0).round() / 1000.0,
                 }],
                 status: "active".to_string(),
-                diagnostics: Vec::new(),
             }
         })
         .collect::<Vec<_>>();

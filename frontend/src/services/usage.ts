@@ -161,7 +161,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cacheTokens: 3100000000,
       costsByCurrency: [{ currency: "USD", amount: 512.4 }],
       status: "active",
-      diagnostics: [],
     },
     {
       adapterId: "antigravity",
@@ -175,7 +174,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cacheTokens: 118000000,
       costsByCurrency: [{ currency: "USD", amount: 43.29 }],
       status: "active",
-      diagnostics: [],
     },
   ],
   dates: [
