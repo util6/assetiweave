@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildSearchIndexHeaderMetrics,
   buildSearchIndexStorageMetrics,
   formatByteSize,
   isSearchIndexBloated,
@@ -126,5 +127,29 @@ describe("buildSearchIndexStorageMetrics", () => {
       label: "conversation.searchIndex.orphans",
       value: 3,
     });
+  });
+});
+
+describe("buildSearchIndexHeaderMetrics", () => {
+  it("prepends building state while search index task is running", () => {
+    const metrics = buildSearchIndexHeaderMetrics(status(), true, t);
+    expect(metrics[0]).toEqual({
+      label: "conversation.searchIndex.metric",
+      value: "conversation.searchIndex.building",
+    });
+    expect(metrics[1]).toEqual({
+      label: "conversation.searchIndex.disk",
+      value: "2 KB",
+    });
+  });
+
+  it("falls back to loading label when status is missing and idle", () => {
+    const metrics = buildSearchIndexHeaderMetrics(null, false, t);
+    expect(metrics).toEqual([
+      {
+        label: "conversation.searchIndex.metric",
+        value: "common.loading",
+      },
+    ]);
   });
 });

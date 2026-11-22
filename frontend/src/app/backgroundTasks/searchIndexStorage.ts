@@ -81,3 +81,20 @@ export function buildSearchIndexStorageMetrics(
   }
   return metrics;
 }
+
+/** 构造对话页头部的索引状态与磁盘占用指标卡片列表。 */
+export function buildSearchIndexHeaderMetrics(
+  status: ConversationSearchIndexStatus | null,
+  searchIndexRunning: boolean,
+  t: Translate,
+): PageMetric[] {
+  return [
+    {
+      label: t("conversation.searchIndex.metric"),
+      value: searchIndexRunning
+        ? t("conversation.searchIndex.building")
+        : (status?.health ?? t("common.loading")),
+    },
+    ...buildSearchIndexStorageMetrics(status, t),
+  ];
+}
