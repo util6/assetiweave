@@ -39,7 +39,7 @@ fn task_view_projects_category_and_terminal_result() {
 
 #[test]
 fn running_task_view_exposes_cancellable_capability() {
-    let mut snapshot = snapshot_of(TaskKind::ConversationUsageScan, "conversation/usage_scan");
+    let mut snapshot = snapshot_of(TaskKind::ModelPricingSync, "conversation/pricing_sync");
     snapshot.state = TaskState::Running;
     snapshot.capabilities = TaskCapabilities {
         cancellable: true,
@@ -49,7 +49,7 @@ fn running_task_view_exposes_cancellable_capability() {
 
     let view = TaskView::from_snapshot(&snapshot);
 
-    assert_eq!(view.category, "conversation/usage_scan");
+    assert_eq!(view.category, "conversation/pricing_sync");
     assert!(view.capabilities.cancellable);
     assert!(view.result.is_none(), "运行期不应出现终态结果");
 }

@@ -16,7 +16,7 @@ pub(crate) mod mounting;
 #[macro_use]
 pub(crate) mod system;
 
-pub(crate) const BASELINE_COMMAND_COUNT: usize = 208;
+pub(crate) const BASELINE_COMMAND_COUNT: usize = 206;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::catalog::*;
@@ -186,8 +186,6 @@ pub(crate) fn command_handler(
         list_conversation_sync_tasks,
         cancel_conversation_sync,
         get_conversation_usage_dashboard,
-        get_conversation_usage_scan_status,
-        scan_conversation_usage,
         update_model_pricing_catalog,
         get_model_pricing_status,
         get_model_pricing_catalog,

@@ -94,49 +94,6 @@ pub async fn export_external_adapter_markdown_with_settings(
     })?)
 }
 
-pub fn adapter_supports_usage(adapter: &ConversationAdapter) -> bool {
-    adapter
-        .capabilities
-        .iter()
-        .any(|capability| capability == "read_usage")
-}
-
-pub async fn read_external_adapter_usage_with_settings(
-    adapter: &ConversationAdapter,
-    source: &ConversationSource,
-    cursor: Option<&str>,
-    settings: &Value,
-) -> InfraResult<ExternalAdapterRunResult> {
-    validate_external_adapter_for_method(adapter, source, "read_usage")?;
-    let manifest_path = adapter.manifest_path.as_deref().ok_or_else(|| {
-        InfraError::external(format!(
-            "external conversation adapter has no manifest: {}",
-            adapter.id
-        ))
-    })?;
-    let validation = validate_external_adapter_manifest(manifest_path)?;
-    validate_external_adapter_manifest_for_method(adapter, &validation, "read_usage")?;
-    let source_location = resolve_source_location_for_adapter(source)?;
-    let request = json!({
-        "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
-        "request_id": format!("usage-{}-{}", source.id, Utc::now().timestamp_millis()),
-        "method": "read_usage",
-        "source": { "location": source_location, "config": source_config_value(source)? },
-        "params": {
-            "cursor": cursor,
-            "mode": if cursor.is_some() { "incremental" } else { "full" }
-        }
-    });
-    run_external_adapter_with_settings(
-        &validation,
-        "read_usage",
-        request,
-        Duration::from_millis(DEFAULT_READ_TIMEOUT_MS),
-        settings,
-    )
-    .await
-}
-
 pub async fn project_external_adapter_command_parts_with_settings(
     adapter: &ConversationAdapter,
     parts: &[ConversationCommandProjectionPart],

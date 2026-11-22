@@ -133,23 +133,6 @@ pub(crate) fn start_conversation_sync_background(
     Ok(snapshot)
 }
 
-fn start_conversation_usage_scan(
-    runtime: std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
-    background_tasks: std::sync::Arc<
-        crate::adapters::tauri::background_tasks::BackgroundTaskRegistry,
-    >,
-    options: crate::backend::application::conversations::UsageScanOptions,
-) -> RuntimeAppResult<crate::backend::application::system::TaskView> {
-    let handle = AppService::from_runtime(&runtime).start_conversation_usage_scan(options)?;
-    let task_runtime = background_tasks
-        .task_runtime()
-        .ok_or_else(|| AppError::Conflict("TaskRuntime 未初始化".to_string()))?;
-    let snapshot = task_runtime.get(handle.task_id()).ok_or_else(|| {
-        AppError::NotFound(format!("background task not found: {}", handle.task_id()))
-    })?;
-    Ok(crate::backend::application::system::TaskView::from_snapshot(&snapshot))
-}
-
 #[tauri::command]
 pub(crate) fn sync_conversations(
     app: AppHandle,
@@ -203,25 +186,4 @@ pub(crate) async fn get_conversation_usage_dashboard(
     AppService::from_runtime(&state.runtime)
         .get_conversation_usage_dashboard(filter)
         .await
-}
-
-#[tauri::command]
-pub(crate) async fn get_conversation_usage_scan_status(
-    state: State<'_, AppState>,
-) -> RuntimeAppResult<crate::backend::application::conversations::UsageScanStatusDto> {
-    AppService::from_runtime(&state.runtime)
-        .get_conversation_usage_scan_status()
-        .await
-}
-
-#[tauri::command]
-pub(crate) fn scan_conversation_usage(
-    state: State<'_, AppState>,
-    options: crate::backend::application::conversations::UsageScanOptions,
-) -> RuntimeAppResult<crate::backend::application::system::TaskView> {
-    start_conversation_usage_scan(
-        state.runtime.clone(),
-        state.background_tasks.clone(),
-        options,
-    )
 }

@@ -152,8 +152,6 @@ get_conversation_sync_task
 list_conversation_sync_tasks
 cancel_conversation_sync
 get_conversation_usage_dashboard
-get_conversation_usage_scan_status
-scan_conversation_usage
 update_model_pricing_catalog
 get_model_pricing_status
 get_model_pricing_catalog

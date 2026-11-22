@@ -42,11 +42,10 @@ pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
 pub use external::{
-    adapter_from_registration_preview, adapter_supports_usage,
+    adapter_from_registration_preview,
     export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
-    project_external_adapter_command_parts_with_settings,
-    read_external_adapter_usage_with_settings, register_external_adapter_with_settings,
+    project_external_adapter_command_parts_with_settings, register_external_adapter_with_settings,
     run_external_adapter_read_session, scaffold_external_adapter,
     try_run_external_adapter_with_settings, validate_external_adapter,
     ExternalAdapterProgressListener,

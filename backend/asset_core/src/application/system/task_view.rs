@@ -13,7 +13,7 @@ pub struct TaskView {
     #[serde(default = "default_unbounded_pool_str")]
     pub resource_pool: String,
     pub title: String,
-    /// 任务分类命名空间（如 `conversation/usage_scan`）。
+    /// 任务分类命名空间（如 `conversation/sync`）。
     #[serde(default)]
     pub category: String,
     pub tenant_id: Option<String>,
@@ -176,9 +176,6 @@ impl TaskView {
                 }
                 crate::backend::infrastructure::tasks::TaskKind::ConversationContentSearch => {
                     "搜索对话内容".to_string()
-                }
-                crate::backend::infrastructure::tasks::TaskKind::ConversationUsageScan => {
-                    "用量统计扫描".to_string()
                 }
                 crate::backend::infrastructure::tasks::TaskKind::ConversationDataMaintenance => {
                     "会话数据维护".to_string()

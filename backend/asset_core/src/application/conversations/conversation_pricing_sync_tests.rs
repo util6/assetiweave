@@ -16,9 +16,6 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, set_pricing_metadata_sqlx,
 };
-use crate::backend::store::conversations::usage_daily_repo::{
-    replace_usage_daily_for_source_since_sqlx, UsageDailyRow,
-};
 
 fn list_visible(service: &AppService) -> Vec<TaskView> {
     service
@@ -56,13 +53,21 @@ async fn online_sync_skips_dirty_and_ignored_targets() {
     let dirty = "https://relay.example/v1/models/custom";
     let ignored = "private-relay-model";
 
-    for (source_id, model) in [("src-dirty", dirty), ("src-ignored", ignored)] {
-        let mut row = UsageDailyRow::new(tenant, "2026-11-15", source_id, "", "vendor", model);
-        row.requests_count = 1;
-        row.adapter_id = "adapter-1".to_string();
-        replace_usage_daily_for_source_since_sqlx(pool, tenant, source_id, "2026-11-15", &[row])
-            .await
-            .expect("seed usage row");
+    for (index, model) in [dirty, ignored].into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+                started_at, imported_at, model, usage_json) \
+             VALUES (?1, ?2, 'sync-session', ?3, 'q', '2026-11-15T00:00:00Z', \
+                '2026-11-15T00:00:00Z', ?4, ?5)",
+        )
+        .bind(tenant)
+        .bind(format!("sync-turn-{index}"))
+        .bind(index as i64)
+        .bind(model)
+        .bind(r#"{"in":1000,"p":"vendor"}"#)
+        .execute(pool)
+        .await
+        .expect("seed usage row");
     }
 
     upsert_local_model_binding_sqlx(
