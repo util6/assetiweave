@@ -18,8 +18,8 @@ use crate::backend::domain::system::database_space::{
 };
 use crate::backend::infrastructure::path_utils::{default_database_backup_root, expand_path};
 use crate::backend::infrastructure::sqlite_space::{
-    is_busy, read_database_space_health, reclaim_database_space, DatabaseSpaceReclaimOptions,
-    AUTO_VACUUM_INCREMENTAL,
+    is_busy, read_database_space_health, reclaim_incremental_database_space_sync,
+    DatabaseSpaceReclaimOptions, AUTO_VACUUM_INCREMENTAL,
 };
 use crate::backend::infrastructure::{InfraError, InfraResult};
 use chrono::Utc;
@@ -467,11 +467,7 @@ fn reclaim_snapshot_space(db_path: &Path) -> Option<SpaceReclaimSummary> {
     let worker = thread::Builder::new()
         .name("assetiweave-backup-space-reclaim".to_string())
         .spawn(move || -> InfraResult<DatabaseSpaceReclaimReport> {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(InfraError::external)?;
-            runtime.block_on(reclaim_database_space(&path, &options))
+            reclaim_incremental_database_space_sync(&path, &options)
         });
     let handle = match worker {
         Ok(handle) => handle,

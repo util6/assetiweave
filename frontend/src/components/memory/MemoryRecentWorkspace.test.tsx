@@ -331,9 +331,7 @@ describe("MemoryRecentWorkspace", () => {
     render(<MemoryRecentWorkspace t={t} />);
     expect(await screen.findByText("当前窗口暂无近期记忆")).toBeTruthy();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "立即 AI 提炼记忆" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "立即 AI 提炼记忆" }));
     await waitFor(() => {
       expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
         {

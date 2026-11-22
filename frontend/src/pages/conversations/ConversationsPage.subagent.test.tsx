@@ -72,10 +72,35 @@ const now = "2026-11-09T00:00:00Z";
 const parentSessionId = `conversation-session-${"a".repeat(64)}`;
 const parentShortId = "aaaaaaaa";
 
+function createMockLocalStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      return store.get(key) ?? null;
+    },
+    key(index) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+  };
+}
+
 let testQueryClient: QueryClient;
 
 describe("ConversationsPage subagent drill-down", () => {
   beforeEach(() => {
+    vi.stubGlobal("localStorage", createMockLocalStorage());
     testQueryClient = new QueryClient({
       defaultOptions: {
         queries: { gcTime: 0, retry: false, staleTime: 0 },

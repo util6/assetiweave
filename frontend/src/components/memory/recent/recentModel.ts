@@ -339,16 +339,20 @@ export function projectStateToRecentProjectView(
         const parentSummary =
           node.parentSummary ??
           cached?.parentSummary ??
-          (node.parentId ? (allNodesMap.get(node.parentId)?.summary ?? null) : null);
+          (node.parentId
+            ? (allNodesMap.get(node.parentId)?.summary ?? null)
+            : null);
 
         return {
           ...node,
           recordedAt: node.recordedAt ?? cached?.recordedAt ?? topic.updatedAt,
-          sourceSessionId: node.sourceSessionId ?? cached?.sourceSessionId ?? null,
+          sourceSessionId:
+            node.sourceSessionId ?? cached?.sourceSessionId ?? null,
           turnIndex: node.turnIndex ?? cached?.turnIndex ?? null,
           sessionTitle: node.sessionTitle ?? cached?.sessionTitle ?? null,
           sourceAgent: node.sourceAgent ?? cached?.sourceAgent ?? null,
-          sessionAvailable: node.sessionAvailable ?? cached?.sessionAvailable ?? null,
+          sessionAvailable:
+            node.sessionAvailable ?? cached?.sessionAvailable ?? null,
           parentSummary,
         };
       });

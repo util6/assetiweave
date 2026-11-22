@@ -48,7 +48,8 @@ export const memoryZh = {
   "memory.recent.action.dismiss": "忽略",
   "memory.recent.action.restore": "撤销忽略",
   "memory.recent.action.updating": "更新中...",
-  "memory.recent.dismissedNotice": "已忽略「{summary}」，仅保留于项目完整历史中。",
+  "memory.recent.dismissedNotice":
+    "已忽略「{summary}」，仅保留于项目完整历史中。",
   "memory.recent.jumpToTurn": "跳回 T{turn}",
   "memory.recent.turnBadge": "T{turn}",
   "memory.recent.sessionUnavailableHint": "原对话暂未索引或不可访问",

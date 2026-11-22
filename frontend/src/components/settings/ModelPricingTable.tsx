@@ -222,7 +222,8 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
               本地模型资费设置
             </h3>
             <p className="text-caption text-on-surface-variant">
-              聚焦本地会话实际使用的原始模型，支持底座改绑、锁定单价（🔒）及忽略异常文本（元/百万 tokens）。
+              聚焦本地会话实际使用的原始模型，支持底座改绑、锁定单价（🔒）及忽略异常文本（元/百万
+              tokens）。
             </p>
           </div>
         </div>

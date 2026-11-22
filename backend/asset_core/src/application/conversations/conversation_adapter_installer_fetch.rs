@@ -249,8 +249,13 @@ pub fn extract_install_artifact_reader<R: Read + Seek>(
                 "read conversation adapter package artifact entry failed: {error}"
             ))
         })?;
+        let entry_name = entry.name().map_err(|error| {
+            AppError::Validation(format!(
+                "read conversation adapter package artifact entry path failed: {error}"
+            ))
+        })?;
         let validated = portable_filesystem
-            .validate_portable_relative_path(entry.name())
+            .validate_portable_relative_path(&entry_name)
             .map_err(|error| {
                 AppError::Validation(format!(
                     "conversation adapter package artifact contains an unsafe path: {error}"
@@ -258,11 +263,10 @@ pub fn extract_install_artifact_reader<R: Read + Seek>(
             })?;
         if let Some(previous) = seen_paths.insert(
             validated.comparison_key().to_string(),
-            entry.name().to_string(),
+            entry_name.to_string(),
         ) {
             return Err(AppError::Validation(format!(
-                "conversation adapter package artifact contains colliding paths: {previous} and {}",
-                entry.name()
+                "conversation adapter package artifact contains colliding paths: {previous} and {entry_name}"
             )));
         }
         if entry

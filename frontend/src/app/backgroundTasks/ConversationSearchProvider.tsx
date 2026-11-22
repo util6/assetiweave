@@ -80,7 +80,9 @@ function isActiveTaskState(state: string) {
   return state === "pending" || state === "running" || state === "cancelling";
 }
 
-function conversationSearchCardKinds(result: ConversationSearchResult): string[] {
+function conversationSearchCardKinds(
+  result: ConversationSearchResult,
+): string[] {
   const counts = result.content_type_counts ?? {};
   const keys = Object.keys(counts).filter((key) => key !== "question");
   if (keys.length > 0) return keys;
@@ -152,9 +154,9 @@ export function ConversationSearchProvider({
   const recordKindByTaskIdRef = useRef<Map<string, ConversationRecordKind>>(
     new Map(),
   );
-  const submissionByTaskIdRef = useRef<Map<string, ConversationSearchSubmission>>(
-    new Map(),
-  );
+  const submissionByTaskIdRef = useRef<
+    Map<string, ConversationSearchSubmission>
+  >(new Map());
   const cachedResultsByTaskIdRef = useRef<
     Map<string, ConversationSearchResultState>
   >(new Map());
@@ -166,7 +168,11 @@ export function ConversationSearchProvider({
   }, [activeTaskId, taskCenter]);
 
   const activeTask = useMemo<ActiveConversationSearchTask | null>(() => {
-    if (!activeTaskId || !activeTaskMeta || activeTaskMeta.id !== activeTaskId) {
+    if (
+      !activeTaskId ||
+      !activeTaskMeta ||
+      activeTaskMeta.id !== activeTaskId
+    ) {
       return null;
     }
     const currentTask = liveTask ?? activeTaskMeta.task;
@@ -228,15 +234,10 @@ export function ConversationSearchProvider({
         .finally(() => {
           setActiveTaskId((cur) => (cur === activeTaskId ? null : cur));
         });
-    } else if (
-      liveTask.state === "failed" ||
-      liveTask.state === "canceled"
-    ) {
+    } else if (liveTask.state === "failed" || liveTask.state === "canceled") {
       if (liveTask.state === "failed") {
         setLastError(
-          liveTask.error_summary ||
-            liveTask.errorSummary ||
-            "对话内容搜索失败",
+          liveTask.error_summary || liveTask.errorSummary || "对话内容搜索失败",
         );
       }
       setActiveTaskId((cur) => (cur === activeTaskId ? null : cur));
@@ -390,7 +391,8 @@ export function ConversationSearchProvider({
         record_kind: result.recordKind,
       });
       setResult((current) => {
-        if (!current) return toResultState(nextPage, committedIncludesQuestions);
+        if (!current)
+          return toResultState(nextPage, committedIncludesQuestions);
         const seen = new Set(current.hits.map(getHitKey));
         const appended: ConversationSearchHit[] = [];
         for (const hit of nextPage.hits) {

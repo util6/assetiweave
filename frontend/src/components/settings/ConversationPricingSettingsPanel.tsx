@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import {
   Coins,
   RefreshCw,
@@ -79,9 +85,9 @@ const noticeToneClass: Record<PanelNoticeTone, string> = {
   error: "border-destructive/30 bg-destructive/10 text-destructive",
 };
 
-const PanelNotice: React.FC<{ notice: { type: PanelNoticeTone; text: string } }> = ({
-  notice,
-}) => (
+const PanelNotice: React.FC<{
+  notice: { type: PanelNoticeTone; text: string };
+}> = ({ notice }) => (
   <div
     className={`flex items-center gap-2 rounded-xl border p-3 text-caption ${noticeToneClass[notice.type]}`}
     role="status"
@@ -382,7 +388,8 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     );
   }
 
-  const localCount = catalog?.localModels.length ?? status?.localModelsCount ?? 0;
+  const localCount =
+    catalog?.localModels.length ?? status?.localModelsCount ?? 0;
 
   return (
     <div className="flex flex-col gap-6 w-full">

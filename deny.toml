@@ -1,0 +1,46 @@
+# cargo-deny 配置（Issue #231）
+#
+# 目标：把供应链风险收口为 CI 门禁。
+# - advisories：已知漏洞与 yanked crate 直接 deny。
+# - bans：禁止通配符依赖；多版本先 warn（跨平台/工具链传递依赖几乎不可能一次收敛）。
+# - Windows 平台族（windows、windows-sys、windows-targets 等）是不同 crate 各自钉版本
+#   造成的平台传递依赖组，非本仓库可控，用 skip-tree 整体豁免其多版本噪音。
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # sqlx-sqlite 0.9.0 与 rusqlite 0.37.0 仍锁死在 libsqlite3-sys 0.35.0；本地应用库非不可信 WAL 场景。
+    "RUSTSEC-2026-0459",
+    # chrono 0.4.44 被上游标记为 unmaintained，无非破坏性升级路径。
+    "RUSTSEC-2026-0543",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+# 仅豁免 Windows 平台传递依赖组的重复版本；其余多版本仍会出现在 warn 输出中。
+skip-tree = [
+    { name = "windows", depth = 20 },
+    { name = "windows-collections", depth = 20 },
+    { name = "windows-core", depth = 20 },
+    { name = "windows-future", depth = 20 },
+    { name = "windows-link", depth = 20 },
+    { name = "windows-numerics", depth = 20 },
+    { name = "windows-result", depth = 20 },
+    { name = "windows-strings", depth = 20 },
+    { name = "windows-sys", depth = 20 },
+    { name = "windows-targets", depth = 20 },
+    { name = "windows-threading", depth = 20 },
+    { name = "windows_aarch64_gnullvm", depth = 20 },
+    { name = "windows_aarch64_msvc", depth = 20 },
+    { name = "windows_i686_gnu", depth = 20 },
+    { name = "windows_i686_gnullvm", depth = 20 },
+    { name = "windows_i686_msvc", depth = 20 },
+    { name = "windows_x86_64_gnu", depth = 20 },
+    { name = "windows_x86_64_gnullvm", depth = 20 },
+    { name = "windows_x86_64_msvc", depth = 20 },
+]

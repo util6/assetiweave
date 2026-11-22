@@ -225,11 +225,7 @@ export const ModelRebindPickerDialog: React.FC<
               value={manualTargetId}
               onChange={(e) => setManualTargetId(e.target.value)}
               onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  normalizedManualId &&
-                  !saving
-                ) {
+                if (e.key === "Enter" && normalizedManualId && !saving) {
                   e.preventDefault();
                   void onSelect(normalizedManualId);
                 }

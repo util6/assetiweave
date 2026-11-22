@@ -62,7 +62,10 @@ function makeTask(overrides: Partial<TaskView>): TaskView {
   };
 }
 
-function makeResult(query: string, recordKind: "session" | "web"): ConversationSearchResult {
+function makeResult(
+  query: string,
+  recordKind: "session" | "web",
+): ConversationSearchResult {
   return {
     query,
     record_kind: recordKind,
@@ -120,9 +123,16 @@ describe("ConversationSearchProvider", () => {
       .mockResolvedValueOnce(task1)
       .mockResolvedValueOnce(task2);
     cancelPublicTaskMock.mockResolvedValueOnce(
-      makeTask({ id: "task-old", state: "canceled", outcome: "canceled", revision: 2 }),
+      makeTask({
+        id: "task-old",
+        state: "canceled",
+        outcome: "canceled",
+        revision: 2,
+      }),
     );
-    getSearchTaskResultMock.mockResolvedValueOnce(makeResult("new-query", "web"));
+    getSearchTaskResultMock.mockResolvedValueOnce(
+      makeResult("new-query", "web"),
+    );
 
     const { result } = renderHook(
       () => ({
@@ -158,7 +168,9 @@ describe("ConversationSearchProvider", () => {
     });
 
     expect(cancelPublicTaskMock).not.toHaveBeenCalled();
-    expect(result.current.search.pendingConflict?.activeQuery).toBe("old-query");
+    expect(result.current.search.pendingConflict?.activeQuery).toBe(
+      "old-query",
+    );
     expect(result.current.search.pendingConflict?.nextQuery).toBe("new-query");
 
     // Confirm replace -> cancels old (with suppressed notification) and launches new
@@ -172,7 +184,9 @@ describe("ConversationSearchProvider", () => {
 
     // Emit running -> succeeded for task-new while dialog is closed
     act(() => {
-      taskUpdatedHandler?.(makeTask({ id: "task-new", state: "running", revision: 1 }));
+      taskUpdatedHandler?.(
+        makeTask({ id: "task-new", state: "running", revision: 1 }),
+      );
     });
     act(() => {
       taskUpdatedHandler?.(
@@ -196,7 +210,9 @@ describe("ConversationSearchProvider", () => {
   it("suppresses notification when dialog is open or task is canceled", async () => {
     const task1 = makeTask({ id: "task-open", state: "running" });
     startSearchTaskMock.mockResolvedValueOnce(task1);
-    getSearchTaskResultMock.mockResolvedValueOnce(makeResult("open-q", "session"));
+    getSearchTaskResultMock.mockResolvedValueOnce(
+      makeResult("open-q", "session"),
+    );
 
     const { result } = renderHook(
       () => ({
@@ -222,7 +238,9 @@ describe("ConversationSearchProvider", () => {
     });
 
     act(() => {
-      taskUpdatedHandler?.(makeTask({ id: "task-open", state: "running", revision: 1 }));
+      taskUpdatedHandler?.(
+        makeTask({ id: "task-open", state: "running", revision: 1 }),
+      );
     });
     act(() => {
       taskUpdatedHandler?.(

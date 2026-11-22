@@ -46,12 +46,19 @@
     "conversation-adapters:check": "node scripts/conversation-adapter-packages.mjs check",
     "conversation-adapters:build": "node scripts/conversation-adapter-packages.mjs build",
     "conversation-adapters:test": "node --test scripts/conversation-payload-policy.test.mjs scripts/codex-conversation-adapter.test.mjs scripts/claude-code-conversation-adapter.test.mjs scripts/opencode-conversation-adapter.test.mjs scripts/zcode-conversation-adapter.test.mjs scripts/antigravity-conversation-adapter.test.mjs scripts/codebuddy-conversation-adapter.test.mjs scripts/web-conversation-adapter.test.mjs",
+    "guards:test": "node --test scripts/app-icons.test.mjs scripts/check-agent-catalog-release.test.mjs",
     "preview": "vite preview --config frontend/vite.config.ts --host 127.0.0.1",
     "tauri": "tauri",
     "pretauri:dev": "pnpm artifacts:guard && node scripts/ensure-tauri-resources.mjs",
     "tauri:dev": "tauri dev",
     "test": "vitest run --config frontend/vite.config.ts",
-    "typecheck": "tsc --noEmit -p frontend/tsconfig.json"
+    "typecheck": "tsc --noEmit -p frontend/tsconfig.json",
+    "knip": "knip",
+    "rust:check": "cargo check --workspace",
+    "rust:fmt": "cargo fmt --all -- --check",
+    "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",
+    "rust:test": "cargo nextest run --workspace",
+    "rust:deny": "cargo deny check advisories bans"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -105,6 +112,7 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-react-hooks": "7.1.1",
     "jsdom": "^29.1.1",
+    "knip": "^6.47.0",
     "postcss": "^8.5.15",
     "prettier": "3.9.6",
     "tailwindcss": "^3.4.19",

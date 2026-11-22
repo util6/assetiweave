@@ -231,8 +231,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       const nowTerminal = isTerminalState(snapshot.state);
 
       if (wasActive && nowTerminal) {
-        const isSuppressed =
-          suppressedNotificationTaskIdsRef.current.has(snapshot.id);
+        const isSuppressed = suppressedNotificationTaskIdsRef.current.has(
+          snapshot.id,
+        );
         if (isSuppressed) {
           suppressedNotificationTaskIdsRef.current.delete(snapshot.id);
         }

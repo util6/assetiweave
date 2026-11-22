@@ -260,7 +260,10 @@ describe("ConversationSearchDialog", () => {
       await vi.advanceTimersByTimeAsync(1500);
       expect(handleQueryChange).not.toHaveBeenCalled();
 
-      fireEvent.keyDown(searchInput, { target: { value: "deploy" }, key: "Enter" });
+      fireEvent.keyDown(searchInput, {
+        target: { value: "deploy" },
+        key: "Enter",
+      });
       expect(handleQueryChange).toHaveBeenCalledWith("deploy");
 
       fireEvent.change(searchInput, { target: { value: "immediate" } });
@@ -955,7 +958,9 @@ describe("ConversationSearchDialog", () => {
     );
 
     expect(screen.getByRole("status")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "conversation.search.cancelTask" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "conversation.search.cancelTask" }),
+    );
     expect(handleCancelActiveTask).toHaveBeenCalledTimes(1);
 
     // Clearing draft with Escape/X while active task runs must NOT cancel or submit
@@ -1008,7 +1013,9 @@ describe("ConversationSearchDialog", () => {
 
     expect(screen.getByRole("alert")).toBeTruthy();
     fireEvent.click(
-      screen.getByRole("button", { name: "conversation.search.conflictReplace" }),
+      screen.getByRole("button", {
+        name: "conversation.search.conflictReplace",
+      }),
     );
     expect(handleConfirmReplace).toHaveBeenCalledTimes(1);
 

@@ -34,7 +34,8 @@ export const memoryEn = {
   "memory.recent.filterProjectAria": "Filter by project",
   "memory.recent.windowLabel": "Window",
   "memory.recent.windowAria": "Select time window",
-  "memory.recent.searchPlaceholder": "Search topics, summaries, session titles, or IDs...",
+  "memory.recent.searchPlaceholder":
+    "Search topics, summaries, session titles, or IDs...",
   "memory.recent.searchClear": "Clear filters",
   "memory.recent.unexploredFocusTitle": "Unexplored Branches",
   "memory.recent.unexploredFocusSubtitle":
@@ -48,7 +49,8 @@ export const memoryEn = {
   "memory.recent.action.dismiss": "Dismiss",
   "memory.recent.action.restore": "Undo dismiss",
   "memory.recent.action.updating": "Updating...",
-  "memory.recent.dismissedNotice": "Dismissed \"{summary}\". Kept only in full project history.",
+  "memory.recent.dismissedNotice":
+    'Dismissed "{summary}". Kept only in full project history.',
   "memory.recent.jumpToTurn": "Jump to T{turn}",
   "memory.recent.turnBadge": "T{turn}",
   "memory.recent.sessionUnavailableHint": "Original session unavailable",

@@ -58,26 +58,34 @@ describe("formatByteSize", () => {
 describe("isSearchIndexBloated", () => {
   it("flags a root that is more than twice the active generation", () => {
     expect(
-      isSearchIndexBloated(status({ active_size_bytes: 100, total_disk_bytes: 201 })),
+      isSearchIndexBloated(
+        status({ active_size_bytes: 100, total_disk_bytes: 201 }),
+      ),
     ).toBe(true);
   });
 
   it("does not flag the healthy two-generation layout", () => {
     expect(
-      isSearchIndexBloated(status({ active_size_bytes: 100, total_disk_bytes: 200 })),
+      isSearchIndexBloated(
+        status({ active_size_bytes: 100, total_disk_bytes: 200 }),
+      ),
     ).toBe(false);
     expect(SEARCH_INDEX_BLOAT_RATIO).toBe(2);
   });
 
   it("flags an index with no active generation but occupied disk", () => {
     expect(
-      isSearchIndexBloated(status({ active_size_bytes: 0, total_disk_bytes: 4096 })),
+      isSearchIndexBloated(
+        status({ active_size_bytes: 0, total_disk_bytes: 4096 }),
+      ),
     ).toBe(true);
   });
 
   it("does not flag a completely empty index", () => {
     expect(
-      isSearchIndexBloated(status({ active_size_bytes: 0, total_disk_bytes: 0 })),
+      isSearchIndexBloated(
+        status({ active_size_bytes: 0, total_disk_bytes: 0 }),
+      ),
     ).toBe(false);
   });
 });
@@ -85,7 +93,9 @@ describe("isSearchIndexBloated", () => {
 describe("buildSearchIndexStorageMetrics", () => {
   it("hides storage metrics until the index is ready", () => {
     expect(buildSearchIndexStorageMetrics(null, t)).toEqual([]);
-    expect(buildSearchIndexStorageMetrics(status({ health: "missing" }), t)).toEqual([]);
+    expect(
+      buildSearchIndexStorageMetrics(status({ health: "missing" }), t),
+    ).toEqual([]);
   });
 
   it("reports disk usage as the primary metric, not the self-reported size", () => {

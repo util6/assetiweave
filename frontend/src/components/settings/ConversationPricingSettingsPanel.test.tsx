@@ -320,9 +320,7 @@ describe("ConversationPricingSettingsPanel", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /改绑/ })[0]);
 
     const dialog = within(await screen.findByRole("dialog"));
-    expect(
-      dialog.queryByRole("button", { name: /全网参考库/ }),
-    ).toBeNull();
+    expect(dialog.queryByRole("button", { name: /全网参考库/ })).toBeNull();
 
     const localSearch = await dialog.findByPlaceholderText(
       "搜索本地已用模型名、匹配底座或厂商...",
@@ -377,9 +375,7 @@ describe("ConversationPricingSettingsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /改绑/ }));
     const dialog = within(await screen.findByRole("dialog"));
 
-    expect(
-      dialog.queryByRole("button", { name: /deepseek-chat/ }),
-    ).toBeNull();
+    expect(dialog.queryByRole("button", { name: /deepseek-chat/ })).toBeNull();
 
     const manualInput = await dialog.findByPlaceholderText("例如 gpt-4.1");
     fireEvent.change(manualInput, { target: { value: "  gpt-4.1  " } });

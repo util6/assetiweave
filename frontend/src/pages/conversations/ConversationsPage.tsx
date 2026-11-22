@@ -1292,7 +1292,11 @@ export function ConversationsPage({
                 label: t("conversation.toolbar.questions"),
                 value: sessionQuestionCount,
               },
-              ...buildSearchIndexHeaderMetrics(searchIndexStatus, searchIndexRunning, t),
+              ...buildSearchIndexHeaderMetrics(
+                searchIndexStatus,
+                searchIndexRunning,
+                t,
+              ),
             ]}
           />
         ) : (

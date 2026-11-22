@@ -23,17 +23,23 @@ export function formatByteSize(bytes: number): string {
     value /= 1024;
     unitIndex += 1;
   }
-  const rounded = unitIndex === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+  const rounded =
+    unitIndex === 0 ? Math.round(value) : Math.round(value * 10) / 10;
   return `${rounded} ${BYTE_UNITS[unitIndex]}`;
 }
 
 /** 是否只报活跃代体积、却实际占用远超其上的磁盘空间。 */
-export function isSearchIndexBloated(status: ConversationSearchIndexStatus): boolean {
+export function isSearchIndexBloated(
+  status: ConversationSearchIndexStatus,
+): boolean {
   // 没有任何活跃代却占着磁盘，是"全是孤儿"的最坏情况：比值判据会假阴性，单独判真。
   if (status.active_size_bytes <= 0) {
     return status.total_disk_bytes > 0;
   }
-  return status.total_disk_bytes > status.active_size_bytes * SEARCH_INDEX_BLOAT_RATIO;
+  return (
+    status.total_disk_bytes >
+    status.active_size_bytes * SEARCH_INDEX_BLOAT_RATIO
+  );
 }
 
 type Translate = Translator;

@@ -179,9 +179,9 @@ describe("packageLifecycleAction", () => {
   it("offers unregister for a broken local package but none for a broken managed release", () => {
     // #199: an unreadable local package keeps an actionable row so the user can
     // unregister it and re-register a valid source directory.
-    expect(
-      packageLifecycleAction(makeEntry({ runtime_ready: false })),
-    ).toBe("unregister");
+    expect(packageLifecycleAction(makeEntry({ runtime_ready: false }))).toBe(
+      "unregister",
+    );
     const managedBroken = makeEntry({ runtime_ready: false });
     managedBroken.installed_package = {
       ...managedBroken.installed_package!,

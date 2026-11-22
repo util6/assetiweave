@@ -27,7 +27,10 @@
 - **常用命令**：
   - 前端开发/校验：`pnpm dev`（纯前端预览，1420 端口）、`pnpm typecheck && pnpm test && pnpm build`。
   - 桌面端联调：`pnpm tauri:dev`。
-  - Rust 校验：`cargo fmt --all -- --check && cargo test --workspace`。
+  - Rust 校验：`pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test`（nextest 并行运行，禁止再用 `--test-threads=1` 串行压制）。
+  - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
+  - 前端无用代码门禁：`pnpm knip`。
+  - 守卫自测：`pnpm guards:test`（应用图标守卫与 Agent 目录发布检查自测）。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
 - **环境基线**：Node 22, pnpm 10, Rust 1.96.0+（Go 仅为历史归档代码保留，不计入日常编译与构建依赖）。

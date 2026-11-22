@@ -52,7 +52,7 @@ const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
 struct ConversationSearchResultCache {
     entries: VecDeque<(
         String,
-        crate::backend::application::ConversationSearchResult,
+        crate::backend::domain::conversations::ConversationSearchResult,
     )>,
 }
 
@@ -60,7 +60,7 @@ impl ConversationSearchResultCache {
     fn insert(
         &mut self,
         task_id: String,
-        result: crate::backend::application::ConversationSearchResult,
+        result: crate::backend::domain::conversations::ConversationSearchResult,
     ) {
         self.entries.retain(|(id, _)| id != &task_id);
         if self.entries.len() >= CONVERSATION_SEARCH_CACHE_LIMIT {
@@ -69,7 +69,7 @@ impl ConversationSearchResultCache {
         self.entries.push_back((task_id, result));
     }
 
-    fn get(&self, task_id: &str) -> Option<crate::backend::application::ConversationSearchResult> {
+    fn get(&self, task_id: &str) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
         self.entries
             .iter()
             .rev()
@@ -407,7 +407,7 @@ impl AppRuntime {
     pub fn store_conversation_search_result(
         &self,
         task_id: impl Into<String>,
-        result: crate::backend::application::ConversationSearchResult,
+        result: crate::backend::domain::conversations::ConversationSearchResult,
     ) {
         if let Ok(mut cache) = self.conversation_search_results.lock() {
             cache.insert(task_id.into(), result);
@@ -417,7 +417,7 @@ impl AppRuntime {
     pub fn get_conversation_search_result(
         &self,
         task_id: &str,
-    ) -> Option<crate::backend::application::ConversationSearchResult> {
+    ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
         self.conversation_search_results
             .lock()
             .ok()

@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  scanSources,
-  type SourceScanScope,
-} from "../../services/catalog";
+import { scanSources, type SourceScanScope } from "../../services/catalog";
 import type { TaskView } from "../../types/taskCenter";
-import type {
-  Asset,
-  AssetKind,
-} from "../../types";
+import type { Asset, AssetKind } from "../../types";
 
 export function useCatalogOperations(
   refreshOverview: (nextAssets?: Asset[]) => Promise<void>,

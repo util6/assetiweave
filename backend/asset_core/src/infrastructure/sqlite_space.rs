@@ -212,6 +212,47 @@ async fn run_incremental_vacuum(
     Ok(freelist)
 }
 
+/// 同步执行有界的渐进空间回收（专供备份工作线程调用，不触发全量 `VACUUM` 引导，也不依赖 Tokio 运行时）。
+pub fn reclaim_incremental_database_space_sync(
+    db_path: &Path,
+    options: &DatabaseSpaceReclaimOptions,
+) -> InfraResult<DatabaseSpaceReclaimReport> {
+    let started = Instant::now();
+    let before = read_database_space_health(db_path)?;
+    if before.freelist_count <= options.freelist_threshold
+        || before.auto_vacuum_mode != AUTO_VACUUM_INCREMENTAL
+    {
+        return Ok(build_report(
+            &before,
+            &before,
+            DatabaseSpaceVacuumMode::Skipped,
+            None,
+            started,
+        ));
+    }
+    let mut freelist = before.freelist_count;
+    let pages = options.step_pages.max(1);
+    let attempts = options.vacuum_attempts.max(DEFAULT_VACUUM_ATTEMPTS);
+    let mut steps = 0u32;
+    while steps < options.max_steps
+        && started.elapsed() < options.max_duration
+        && freelist > options.freelist_threshold
+    {
+        freelist = incremental_vacuum_step(db_path, pages, options.busy_timeout, attempts)?;
+        steps += 1;
+        thread::yield_now();
+    }
+    checkpoint_if_wal(db_path)?;
+    let after = read_database_space_health(db_path)?;
+    Ok(build_report(
+        &before,
+        &after,
+        DatabaseSpaceVacuumMode::Incremental,
+        None,
+        started,
+    ))
+}
+
 async fn measure_after(db_path: &Path) -> InfraResult<DatabaseSpaceHealth> {
     let path = db_path.to_path_buf();
     run_blocking(move || {

@@ -6,6 +6,7 @@ authors = ["AssetIWeave"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.96.0"
+publish = false
 
 [[bin]]
 name = "aiwc"
@@ -32,3 +33,6 @@ clap_complete = "4"
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
+
+[lints]
+workspace = true

@@ -83,10 +83,35 @@ const ROW_PITCH = ROW_HEIGHT + ROW_GAP;
 // 整页 + 虚拟化 + 渲染调度器在并行跑多个测试文件时可能超出默认 1s。
 configure({ asyncUtilTimeout: 10_000 });
 
+function createMockLocalStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      return store.get(key) ?? null;
+    },
+    key(index) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+  };
+}
+
 let testQueryClient: QueryClient;
 
 describe("ConversationsPage browse-list scroll coverage", () => {
   beforeEach(() => {
+    vi.stubGlobal("localStorage", createMockLocalStorage());
     testQueryClient = new QueryClient({
       defaultOptions: {
         queries: { gcTime: 0, retry: false, staleTime: 60_000 },

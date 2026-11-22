@@ -1,10 +1,6 @@
 use super::*;
-use std::sync::{Mutex, OnceLock};
-
-fn settings_test_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
-}
+use serde_json::json;
+use std::path::Path;
 
 fn conversation_full_sync_on_startup_enabled_from_value(settings: &Value) -> bool {
     settings
@@ -170,7 +166,6 @@ const TEST_HOME_VAR: &str = "ASSETIWEAVE_HOME";
 
 #[tokio::test]
 async fn sqlite_settings_import_is_idempotent_and_legacy_keys_are_removed() {
-    let _guard = settings_test_lock().lock().expect("settings test lock");
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-migration-{}",
         uuid::Uuid::new_v4()
@@ -231,7 +226,6 @@ async fn sqlite_settings_import_is_idempotent_and_legacy_keys_are_removed() {
 
 #[tokio::test]
 async fn sqlite_settings_remain_available_when_legacy_file_is_corrupt() {
-    let _guard = settings_test_lock().lock().expect("settings test lock");
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-corrupt-file-{}",
         uuid::Uuid::new_v4()
@@ -406,7 +400,6 @@ async fn sqlite_v3_to_v4_migration_upgrades_schema_version_and_populates_default
 
 #[tokio::test]
 async fn save_app_settings_preserves_and_returns_persisted_locale() {
-    let _guard = settings_test_lock().lock().expect("settings test lock");
     let temp_dir = std::env::temp_dir().join(format!(
         "assetiweave-settings-test-{}",
         uuid::Uuid::new_v4()
@@ -549,7 +542,6 @@ async fn unknown_top_level_and_nested_fields_survive_load_save_load() {
 
 #[tokio::test]
 async fn sqlite_settings_ignore_corrupt_legacy_file_after_import() {
-    let _guard = settings_test_lock().lock().expect("settings test lock");
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-corrupt-import-{}",
         uuid::Uuid::new_v4()

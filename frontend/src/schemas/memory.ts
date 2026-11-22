@@ -245,20 +245,22 @@ export const memoryTreeNodeSchema: z.ZodType<MemoryTreeNode> = z.object({
   updated_at: z.string(),
 });
 
-export const recentTreeNodeViewSchema: z.ZodType<RecentTreeNodeView> = z.object({
-  id: z.string(),
-  parentId: z.string().nullable(),
-  status: memoryNodeStatusSchema,
-  label: z.string(),
-  summary: z.string(),
-  recordedAt: z.string().nullable().optional(),
-  sourceSessionId: z.string().nullable().optional(),
-  turnIndex: z.number().int().nullable().optional(),
-  sessionTitle: z.string().nullable().optional(),
-  sourceAgent: z.string().nullable().optional(),
-  sessionAvailable: z.boolean().nullable().optional(),
-  parentSummary: z.string().nullable().optional(),
-});
+export const recentTreeNodeViewSchema: z.ZodType<RecentTreeNodeView> = z.object(
+  {
+    id: z.string(),
+    parentId: z.string().nullable(),
+    status: memoryNodeStatusSchema,
+    label: z.string(),
+    summary: z.string(),
+    recordedAt: z.string().nullable().optional(),
+    sourceSessionId: z.string().nullable().optional(),
+    turnIndex: z.number().int().nullable().optional(),
+    sessionTitle: z.string().nullable().optional(),
+    sourceAgent: z.string().nullable().optional(),
+    sessionAvailable: z.boolean().nullable().optional(),
+    parentSummary: z.string().nullable().optional(),
+  },
+);
 
 export const recentTopicViewSchema: z.ZodType<RecentTopicView> = z.object({
   topicId: z.string(),

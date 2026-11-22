@@ -319,3 +319,45 @@ impl ConversationAdapterCatalog {
         Self { adapters }
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchScope {
+    pub record_kind: String,
+    pub adapter_id: Option<String>,
+    pub source_id: Option<String>,
+    pub project_path: Option<String>,
+    pub query: String,
+    pub content_types: Vec<ConversationSearchCardType>,
+    pub card_kinds: Vec<String>,
+    pub semantic_roles: Vec<String>,
+    pub include_questions: bool,
+    pub include_cards: bool,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub timeline: bool,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchResult {
+    pub query: String,
+    pub record_kind: String,
+    pub scope: ConversationSearchScope,
+    pub total_count: usize,
+    pub hits: Vec<ConversationSearchHit>,
+    pub backend: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incremental: Option<ConversationSearchIncrementalScope>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type_counts: Option<BTreeMap<String, usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub semantic_role_counts: Option<BTreeMap<String, usize>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchIncrementalScope {
+    pub recent_runs: usize,
+    pub included_run_count: usize,
+    pub changed_session_count: usize,
+}

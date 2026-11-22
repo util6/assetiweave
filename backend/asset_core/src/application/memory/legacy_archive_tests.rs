@@ -1,14 +1,7 @@
 use super::*;
-use std::sync::{Mutex, OnceLock};
-
-fn archive_test_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
-}
 
 #[test]
 fn archives_legacy_rows_once_without_mutating_database() {
-    let _guard = archive_test_lock().lock().expect("archive test lock");
     let root = std::env::temp_dir().join(format!(
         "assetiweave-memory-archive-{}",
         uuid::Uuid::new_v4()

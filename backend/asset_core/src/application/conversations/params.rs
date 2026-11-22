@@ -403,47 +403,9 @@ pub struct ConversationSearchOptions {
     pub retrieval_mode: Option<crate::backend::domain::conversations::SearchRetrievalMode>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ConversationSearchScope {
-    pub record_kind: String,
-    pub adapter_id: Option<String>,
-    pub source_id: Option<String>,
-    pub project_path: Option<String>,
-    pub query: String,
-    pub content_types: Vec<crate::backend::domain::conversations::ConversationSearchCardType>,
-    pub card_kinds: Vec<String>,
-    pub semantic_roles: Vec<String>,
-    pub include_questions: bool,
-    pub include_cards: bool,
-    pub since: Option<String>,
-    pub until: Option<String>,
-    pub timeline: bool,
-    pub limit: usize,
-    pub offset: usize,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ConversationSearchResult {
-    pub query: String,
-    pub record_kind: String,
-    pub scope: ConversationSearchScope,
-    pub total_count: usize,
-    pub hits: Vec<crate::backend::domain::conversations::ConversationSearchHit>,
-    pub backend: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub incremental: Option<ConversationSearchIncrementalScope>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub content_type_counts: Option<BTreeMap<String, usize>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub semantic_role_counts: Option<BTreeMap<String, usize>>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ConversationSearchIncrementalScope {
-    pub recent_runs: usize,
-    pub included_run_count: usize,
-    pub changed_session_count: usize,
-}
+pub use crate::backend::domain::conversations::{
+    ConversationSearchIncrementalScope, ConversationSearchResult, ConversationSearchScope,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

@@ -1364,7 +1364,6 @@ export async function getConversationSearchIndexStatus(): Promise<ConversationSe
   }
 }
 
-
 export async function startConversationSearchIndexRebuild(): Promise<ConversationSearchIndexTaskSnapshot> {
   try {
     return await invoke<ConversationSearchIndexTaskSnapshot>(
@@ -1624,10 +1623,9 @@ export async function startConversationContentSearchTask(
   params: ConversationSearchParams,
 ): Promise<TaskView> {
   const payload = buildConversationSearchPayload(params);
-  const raw = await invoke<unknown>(
-    "start_conversation_content_search_task",
-    { params: payload },
-  );
+  const raw = await invoke<unknown>("start_conversation_content_search_task", {
+    params: payload,
+  });
   return normalizeTaskView(raw);
 }
 

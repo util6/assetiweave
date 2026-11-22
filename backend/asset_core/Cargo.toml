@@ -6,6 +6,7 @@ authors = ["AssetIWeave"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.96.0"
+publish = false
 
 [lib]
 name = "asset_core"
@@ -52,4 +53,7 @@ validator = { version = "=0.21.0", features = ["derive"] }
 walkdir = "2"
 process-wrap = { version = "=10.0.0", features = ["tokio1"] }
 which = "=8.0.6"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
