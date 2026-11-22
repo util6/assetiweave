@@ -688,11 +688,10 @@ test("Claude Code multi-turn session keeps the second question at turn index 1",
   }
 });
 
-test("Claude Code extracts single Turn usage and first response UTC timestamp", () => {
+test("Claude Code attaches Turn usage to the enclosing read_session turn", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-single-"));
   try {
-    const sessionId = "claude-session-1";
-    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const sessionFile = path.join(fixtureRoot, "claude-session-1.jsonl");
     writeFileSync(
       sessionFile,
       [
@@ -716,38 +715,27 @@ test("Claude Code extracts single Turn usage and first response UTC timestamp", 
       ].join("\n")
     );
 
-    const { events, complete } = readFixtureUsage(fixtureRoot);
-    assert.equal(complete.snapshot_complete, true);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(complete.decoder_profile, "claude-code-transcript-v1");
-    assert.equal(events.length, 1);
-
-    const event = events[0];
-    assert.equal(event.session_id, sessionId);
-    assert.equal(event.turn_id, "turn-0");
-    assert.equal(event.external_event_id, `${sessionId}-turn-0`);
-    assert.equal(event.logical_request_id, `${sessionId}-turn-0`);
-    assert.equal(event.attempt_index, 0);
-    assert.equal(event.provider, "anthropic");
-    assert.equal(event.model, "claude-3-7-sonnet-20250219");
-    assert.equal(event.timestamp, "2026-10-30T04:00:02.123Z");
-    assert.equal(event.input_tokens, 120);
-    assert.equal(event.output_tokens, 65);
-    assert.equal(event.cache_read_tokens, 40);
-    assert.equal(event.cache_write_tokens, 15);
-    assert.equal(event.reasoning_tokens, 25);
-    assert.equal(event.total_tokens, 265);
-    assert.equal(event.status, "success");
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 1);
+    const turn = session.turns[0];
+    assert.equal(turn.model, "claude-3-7-sonnet-20250219");
+    assert.deepEqual(turn.usage, {
+      input_tokens: 120,
+      output_tokens: 65,
+      cache_read_tokens: 40,
+      cache_write_tokens: 15,
+      reasoning_tokens: 25,
+      provider: "anthropic",
+    });
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("Claude Code accumulates multi-step tool calls / thinking tokens within single Turn", () => {
+test("Claude Code accumulates multi-step tool calls and thinking tokens in one Turn usage", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-multi-step-"));
   try {
-    const sessionId = "claude-multi-step";
-    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const sessionFile = path.join(fixtureRoot, "claude-multi-step.jsonl");
     writeFileSync(
       sessionFile,
       [
@@ -795,30 +783,25 @@ test("Claude Code accumulates multi-step tool calls / thinking tokens within sin
       ].join("\n")
     );
 
-    const { events, complete } = readFixtureUsage(fixtureRoot);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(events.length, 1);
-
-    const event = events[0];
-    assert.equal(event.turn_id, "turn-0");
-    assert.equal(event.external_event_id, `${sessionId}-turn-0`);
-    assert.equal(event.timestamp, "2026-10-30T04:10:01.500Z"); // First response timestamp preserved
-    assert.equal(event.input_tokens, 250);
-    assert.equal(event.output_tokens, 70);
-    assert.equal(event.cache_read_tokens, 30);
-    assert.equal(event.cache_write_tokens, 5);
-    assert.equal(event.reasoning_tokens, 25);
-    assert.equal(event.total_tokens, 380);
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 1);
+    assert.deepEqual(session.turns[0].usage, {
+      input_tokens: 250,
+      output_tokens: 70,
+      cache_read_tokens: 30,
+      cache_write_tokens: 5,
+      reasoning_tokens: 25,
+      provider: "anthropic",
+    });
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("Claude Code preserves separate historical UTC timestamps for cross-day multi-turn sessions", () => {
+test("Claude Code keeps per-turn usage for cross-day multi-turn sessions", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-cross-day-"));
   try {
-    const sessionId = "claude-cross-day";
-    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const sessionFile = path.join(fixtureRoot, "claude-cross-day.jsonl");
     writeFileSync(
       sessionFile,
       [
@@ -845,31 +828,23 @@ test("Claude Code preserves separate historical UTC timestamps for cross-day mul
       ].join("\n")
     );
 
-    const { events, complete } = readFixtureUsage(fixtureRoot);
-    assert.equal(complete.usage_event_count, 2);
-    assert.equal(events.length, 2);
-
-    assert.equal(events[0].turn_id, "turn-0");
-    assert.equal(events[0].external_event_id, `${sessionId}-turn-0`);
-    assert.equal(events[0].timestamp, "2026-10-28T10:00:01.100Z");
-    assert.equal(events[0].input_tokens, 50);
-    assert.equal(events[0].output_tokens, 25);
-
-    assert.equal(events[1].turn_id, "turn-1");
-    assert.equal(events[1].external_event_id, `${sessionId}-turn-1`);
-    assert.equal(events[1].timestamp, "2026-10-29T11:00:03.200Z");
-    assert.equal(events[1].input_tokens, 60);
-    assert.equal(events[1].output_tokens, 30);
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].started_at, "2026-10-28T10:00:00Z");
+    assert.equal(session.turns[0].usage.input_tokens, 50);
+    assert.equal(session.turns[0].usage.output_tokens, 25);
+    assert.equal(session.turns[1].started_at, "2026-10-29T11:00:00Z");
+    assert.equal(session.turns[1].usage.input_tokens, 60);
+    assert.equal(session.turns[1].usage.output_tokens, 30);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("Claude Code filters out empty zero-token turns from usage event stream", () => {
+test("Claude Code omits usage on zero-token turns", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-zero-token-"));
   try {
-    const sessionId = "claude-zero-token";
-    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const sessionFile = path.join(fixtureRoot, "claude-zero-token.jsonl");
     writeFileSync(
       sessionFile,
       [
@@ -888,52 +863,65 @@ test("Claude Code filters out empty zero-token turns from usage event stream", (
       ].join("\n")
     );
 
-    const { events, complete } = readFixtureUsage(fixtureRoot);
-    assert.equal(complete.usage_event_count, 1);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].turn_id, "turn-1");
-    assert.equal(events[0].external_event_id, `${sessionId}-turn-1`);
-    assert.equal(events[0].total_tokens, 120);
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal("usage" in session.turns[0], false, "零 token 轮次不得输出 usage 字段");
+    assert.equal(session.turns[1].usage.input_tokens, 80);
+    assert.equal(session.turns[1].usage.output_tokens, 40);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
 
-test("Claude Code supports incremental cursor skipping for unchanged files", () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-cursor-"));
+test("Claude Code falls back to the default model only when a usage-bearing turn lacks one", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-usage-fallback-model-"));
   try {
-    const sessionId = "claude-cursor-sess";
-    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const sessionFile = path.join(fixtureRoot, "claude-fallback.jsonl");
     writeFileSync(
       sessionFile,
       [
-        message("2026-10-30T05:20:00Z", "user", [{ type: "text", text: "Initial question" }]),
+        message("2026-10-30T06:00:00Z", "user", [{ type: "text", text: "Which model answered?" }]),
         JSON.stringify({
-          timestamp: "2026-10-30T05:20:01.000Z",
+          timestamp: "2026-10-30T06:00:01Z",
           type: "assistant",
           message: {
             role: "assistant",
-            content: [{ type: "text", text: "Initial answer" }],
-            usage: { input_tokens: 40, output_tokens: 20 },
+            content: [{ type: "text", text: "No model field" }],
+            usage: { input_tokens: 10, output_tokens: 5 },
           },
         }),
       ].join("\n")
     );
 
-    const firstRun = readFixtureUsage(fixtureRoot);
-    assert.equal(firstRun.events.length, 1);
-    const cursor = JSON.parse(firstRun.complete.next_cursor);
-    assert.ok(cursor.last_mtime > 0);
-    assert.ok(cursor.processed_files.includes(sessionFile));
-
-    // Second run with cursor should skip file
-    const secondRun = readFixtureUsage(fixtureRoot, { cursor: firstRun.complete.next_cursor });
-    assert.equal(secondRun.events.length, 0);
-    assert.equal(secondRun.complete.usage_event_count, 0);
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns[0].model, "claude-3-7-sonnet-20250219");
+    assert.equal(session.turns[0].usage.provider, "anthropic");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Claude Code no longer dispatches the retired read_usage method", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-no-read-usage-"));
+  try {
+    writeFileSync(path.join(fixtureRoot, "only.jsonl"), [
+      message("2026-10-30T07:00:00Z", "user", [{ type: "text", text: "hi" }]),
+    ].join("\n"));
+
+    const result = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "read_usage", source: { location: fixtureRoot }, params: {} }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const messages = result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const error = messages.find((entry) => entry.type === "error");
+    assert.ok(error, "read_usage 应报不支持");
+    assert.match(error.message, /unsupported method: read_usage/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
 
 function message(timestamp, role, content, extra = {}) {
   return JSON.stringify({ timestamp, type: role, message: { role, content }, ...extra });
@@ -949,22 +937,4 @@ function readFixtureSession(fixtureRoot) {
   const session = messages.find((entry) => entry.type === "item")?.item?.session;
   assert.ok(session);
   return session;
-}
-
-function readFixtureUsage(location, params = {}) {
-  const result = spawnSync(process.execPath, [adapterPath], {
-    encoding: "utf8",
-    input: JSON.stringify({
-      method: "read_usage",
-      source: { location },
-      params,
-    }),
-  });
-  assert.equal(result.status, 0, result.stderr);
-  const messages = result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  const events = messages
-    .filter((message) => message.type === "usage_event")
-    .map((message) => message.usage_event);
-  const complete = messages.find((message) => message.type === "complete")?.item ?? null;
-  return { messages, events, complete };
 }
