@@ -14,13 +14,13 @@ ALTER TABLE conversation_turns ADD COLUMN usage_json TEXT;
 
 -- Partial covering index: the dashboard reads (tenant, started_at) ranges and projects
 -- session_id / model / usage_json straight out of the index.
-CREATE INDEX idx_conversation_turns_usage
+CREATE INDEX IF NOT EXISTS idx_conversation_turns_usage
 ON conversation_turns (tenant_id, started_at, session_id, model, usage_json)
 WHERE usage_json IS NOT NULL;
 
 -- #233 already dropped the legacy usage ledger. These idempotent drops keep databases that
 -- never ran the #233 migrations (fresh/partial upgrades) converging to the same terminal
--- schema; `conversation_usage_daily` is intentionally left for the write-path cutover.
+-- schema; the daily aggregate is retired by 20261124000001.
 DROP INDEX IF EXISTS idx_usage_events_tenant_time;
 DROP INDEX IF EXISTS idx_usage_events_source_time;
 DROP INDEX IF EXISTS idx_usage_events_model_time;

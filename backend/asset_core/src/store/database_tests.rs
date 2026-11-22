@@ -647,7 +647,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .collect::<Result<Vec<_>, _>>()
         .expect("collect table names");
 
-    // 规格 #104 与 ADR-0019 定义的 18 张核心表收敛白名单
+    // 规格 #104 与 ADR-0019 定义的 17 张核心表收敛白名单（#239 删除日汇总表后）
     let expected_core_tables = [
         "agent_execution_bindings",
         "app_extension_catalog_releases",
@@ -663,7 +663,6 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_sessions",
         "conversation_sources",
         "conversation_turns",
-        "conversation_usage_daily",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -675,7 +674,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（17 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -2371,7 +2370,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_sessions",
         "conversation_sources",
         "conversation_turns",
-        "conversation_usage_daily",
         "web_record_parts",
         "web_record_sessions",
         "web_record_turns",
@@ -2382,7 +2380,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 18 core tables"
+        "baseline clean database must match exactly 17 core tables"
     );
 
     // Helper to test oracle rejection
@@ -2440,7 +2438,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             "conversation_sessions",
             "conversation_sources",
             "conversation_turns",
-            "conversation_usage_daily",
             "web_record_parts",
             "web_record_sessions",
             "web_record_turns",
