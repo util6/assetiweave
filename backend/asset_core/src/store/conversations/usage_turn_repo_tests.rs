@@ -1,0 +1,122 @@
+use super::*;
+use crate::backend::store::test_support::create_test_pool;
+
+const TENANT: &str = "usage-turn-tenant";
+
+async fn seed_session(pool: &SqlitePool, session_id: &str) {
+    sqlx::query(
+        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            title, started_at, updated_at, missing, created_at, imported_at, execution_origin, \
+            user_visible) \
+         VALUES (?1, ?2, 'src', 'adapter', ?2, 'S', '2026-11-01T00:00:00Z', \
+            '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
+    )
+    .bind(TENANT)
+    .bind(session_id)
+    .execute(pool)
+    .await
+    .expect("seed session");
+}
+
+async fn seed_turn(
+    pool: &SqlitePool,
+    session_id: &str,
+    turn_index: i64,
+    model: Option<&str>,
+    usage_json: Option<&str>,
+) {
+    sqlx::query(
+        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model, usage_json) \
+         VALUES (?1, ?2, ?3, ?4, 'q', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5, ?6)",
+    )
+    .bind(TENANT)
+    .bind(format!("turn-{session_id}-{turn_index}"))
+    .bind(session_id)
+    .bind(turn_index)
+    .bind(model)
+    .bind(usage_json)
+    .execute(pool)
+    .await
+    .expect("seed turn");
+}
+
+#[tokio::test]
+async fn returns_distinct_provider_models_for_requested_sessions_only() {
+    let pool = create_test_pool().await;
+    seed_session(&pool, "session-a").await;
+    seed_session(&pool, "session-b").await;
+
+    seed_turn(
+        &pool,
+        "session-a",
+        0,
+        Some("gpt-5"),
+        Some(r#"{"in":10,"out":5,"p":"openai"}"#),
+    )
+    .await;
+    // 同一 (provider, model) 必须去重。
+    seed_turn(
+        &pool,
+        "session-a",
+        1,
+        Some("gpt-5"),
+        Some(r#"{"in":1,"out":1,"p":"openai"}"#),
+    )
+    .await;
+    // 缺 provider：按空串归组，交给定价层用 ("", model) 处理。
+    seed_turn(
+        &pool,
+        "session-a",
+        2,
+        Some("claude-sonnet-4"),
+        Some(r#"{"in":3,"out":2}"#),
+    )
+    .await;
+    // 没有 usage_json 的轮次不参与查价。
+    seed_turn(&pool, "session-a", 3, Some("unused-model"), None).await;
+    // 空 model 无法算费。
+    seed_turn(
+        &pool,
+        "session-a",
+        4,
+        Some("   "),
+        Some(r#"{"in":1,"out":1,"p":"openai"}"#),
+    )
+    .await;
+    // 未在本次同步列表里的会话不得混入。
+    seed_turn(
+        &pool,
+        "session-b",
+        0,
+        Some("gemini-3"),
+        Some(r#"{"in":1,"out":1,"p":"google"}"#),
+    )
+    .await;
+
+    let rows =
+        load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &["session-a".to_string()])
+            .await
+            .expect("load usage provider models");
+    assert_eq!(
+        rows,
+        vec![
+            ("".to_string(), "claude-sonnet-4".to_string()),
+            ("openai".to_string(), "gpt-5".to_string()),
+        ]
+    );
+
+    let both = load_usage_provider_models_for_sessions_sqlx(
+        &pool,
+        TENANT,
+        &["session-a".to_string(), "session-b".to_string()],
+    )
+    .await
+    .expect("load usage provider models for both sessions");
+    assert!(both.contains(&("google".to_string(), "gemini-3".to_string())));
+
+    let none = load_usage_provider_models_for_sessions_sqlx(&pool, TENANT, &[])
+        .await
+        .expect("empty session list");
+    assert!(none.is_empty());
+}

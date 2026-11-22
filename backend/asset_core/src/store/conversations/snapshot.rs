@@ -21,7 +21,7 @@ use crate::backend::domain::conversations::triad::{
 };
 use crate::backend::domain::{
     derive_part_id, derive_part_id_key, derive_turn_id, ConversationPart, ConversationRecordKind,
-    ConversationSession, ConversationTurn, NormalizedConversationTurn,
+    ConversationSession, ConversationTurn, NormalizedConversationTurn, TurnUsage,
 };
 use crate::backend::store::{StoreError, StoreResult};
 
@@ -35,6 +35,8 @@ pub(crate) struct RecordTables {
     pub(crate) turns: &'static str,
     pub(crate) parts: &'static str,
     pub(crate) parts_have_attrs: bool,
+    /// 网页记录没有 Token 语义，`web_record_turns` 不带 `usage_json` 列。
+    pub(crate) has_usage: bool,
     pub(crate) turn_id_prefix: &'static str,
     pub(crate) part_id_prefix: &'static str,
 }
@@ -46,6 +48,7 @@ impl ConversationRecordKind {
                 turns: "conversation_turns",
                 parts: "conversation_parts",
                 parts_have_attrs: true,
+                has_usage: true,
                 turn_id_prefix: "conversation-turn",
                 part_id_prefix: "conversation-part",
             },
@@ -53,6 +56,7 @@ impl ConversationRecordKind {
                 turns: "web_record_turns",
                 parts: "web_record_parts",
                 parts_have_attrs: false,
+                has_usage: false,
                 turn_id_prefix: "web-record-turn",
                 part_id_prefix: "web-record-part",
             },
@@ -67,10 +71,70 @@ pub(crate) struct PreparedTurn {
     pub parts: Vec<TriadPart>,
 }
 
+/// 把被「空 `user_text`」过滤掉的轮次用量并给相邻有效轮。
+///
+/// 返回与 `turns` 等长的用量数组：位置仍是宿主原始下标，`prepare_session_snapshot`
+/// 在重排 `turn_index = 0..N` **之前**按下标取值，保证归并不越位。
+///
+/// 归并规则：优先并入前一个有效轮，没有则并入后一个；整段没有有效轮时丢弃并记 debug。
+/// 逐项 Token 相加，`provider` 取宿主轮；费用币种冲突时丢弃 `hc`、保留 Token。
+fn merge_orphan_turn_usages(turns: &[NormalizedConversationTurn]) -> Vec<Option<TurnUsage>> {
+    let mut usages = turns
+        .iter()
+        .map(|turn| turn.usage.clone())
+        .collect::<Vec<_>>();
+    let valid_indices = turns
+        .iter()
+        .enumerate()
+        .filter(|(_, turn)| !turn.user_text.trim().is_empty())
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+
+    for (index, turn) in turns.iter().enumerate() {
+        if !turn.user_text.trim().is_empty() {
+            continue;
+        }
+        let Some(usage) = usages[index].take().filter(TurnUsage::has_tokens) else {
+            continue;
+        };
+        if valid_indices.is_empty() {
+            tracing::debug!(
+                orphan_turn_index = index,
+                "discarding turn usage: snapshot has no valid human turn to absorb it"
+            );
+            continue;
+        }
+        let target = valid_indices
+            .iter()
+            .rev()
+            .find(|candidate| **candidate < index)
+            .copied()
+            .or_else(|| {
+                valid_indices
+                    .iter()
+                    .find(|candidate| **candidate > index)
+                    .copied()
+            });
+        let Some(target) = target else {
+            tracing::debug!(
+                orphan_turn_index = index,
+                "discarding turn usage: no adjacent valid turn"
+            );
+            continue;
+        };
+        match usages[target].as_mut() {
+            Some(host) => host.merge_from(&usage),
+            None => usages[target] = Some(usage),
+        }
+    }
+    usages
+}
+
 /// 把一次会话快照准备成可直接落库的轮次序列。
 ///
-/// 纯内存同步计算：过滤空白轮次、按数组顺序重排 `turn_index = 0..N`、算出位置主键，
-/// 再第二遍拆解三元组与内容事实；父轮次里的子代理锚点在此补算确定性 `child_session_id`。
+/// 纯内存同步计算：先把空轮次的用量并给相邻有效轮，再过滤空白轮次、
+/// 按数组顺序重排 `turn_index = 0..N`、算出位置主键，随后第二遍拆解三元组与内容事实；
+/// 父轮次里的子代理锚点在此补算确定性 `child_session_id`。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_session_snapshot(
     kind: ConversationRecordKind,
@@ -84,14 +148,17 @@ pub(crate) fn prepare_session_snapshot(
     now: &str,
 ) -> Vec<PreparedTurn> {
     let tables = kind.record_tables();
+    // 用量归并必须发生在 turn_index 重排之前：此处下标仍是宿主原始顺序。
+    let turn_usages = merge_orphan_turn_usages(turns);
     let valid_turns = turns
         .iter()
-        .filter(|turn| !turn.user_text.trim().is_empty())
+        .enumerate()
+        .filter(|(_, turn)| !turn.user_text.trim().is_empty())
         .collect::<Vec<_>>();
 
     let mut source_key_to_turn_id = HashMap::<String, String>::new();
     let mut turn_ids = Vec::with_capacity(valid_turns.len());
-    for (index, turn) in valid_turns.iter().enumerate() {
+    for (index, (_, turn)) in valid_turns.iter().enumerate() {
         let turn_id = derive_turn_id(tables.turn_id_prefix, session_id, index as i64);
         if let Some(key) = turn.source_key() {
             source_key_to_turn_id
@@ -112,7 +179,7 @@ pub(crate) fn prepare_session_snapshot(
     let detect_anchors = matches!(kind, ConversationRecordKind::Session);
 
     let mut prepared = Vec::with_capacity(valid_turns.len());
-    for (index, turn) in valid_turns.into_iter().enumerate() {
+    for (index, (source_index, turn)) in valid_turns.into_iter().enumerate() {
         let turn_id = turn_ids[index].clone();
         let turn_index = index as i64;
         let mut triad = split_normalized_turn(split_adapter_id, &turn.user_text, &turn.parts);
@@ -188,6 +255,9 @@ pub(crate) fn prepare_session_snapshot(
                 turn_kind,
                 agent_role,
                 parent_turn_id,
+                usage: turn_usages[source_index]
+                    .clone()
+                    .filter(TurnUsage::has_tokens),
             },
             parts: fold_part_attrs_paths(triad.parts),
         });
@@ -224,9 +294,14 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
         None
     };
 
+    let usage_column = if tables.has_usage {
+        "usage_json"
+    } else {
+        "NULL AS usage_json"
+    };
     let turn_sql = format!(
         "SELECT id, session_id, turn_index, prompt, process, response, \
-                started_at, ended_at, model, imported_at \
+                started_at, ended_at, model, imported_at, {usage_column} \
          FROM {turns} WHERE tenant_id = ?1 AND session_id = ?2 ORDER BY turn_index ASC",
         turns = tables.turns,
     );
@@ -277,6 +352,7 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
         let parsed_process = process_raw
             .as_deref()
             .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok());
+        let usage_json: Option<String> = row.try_get("usage_json").map_err(StoreError::external)?;
         turns.push(ExistingTurnSnapshot {
             turn: ConversationTurn {
                 id: turn_id,
@@ -295,6 +371,7 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
                 parent_turn_id: parsed_process
                     .as_ref()
                     .and_then(|p| p.parent_turn_id.clone()),
+                usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
             },
             parts,
         });
@@ -355,6 +432,15 @@ pub(crate) fn preserve_qa_and_translations(
             .is_some_and(|s| !s.is_empty());
         if new_resp_empty && old_resp_nonempty && entry.turn.prompt == existing.turn.prompt {
             entry.turn.response = existing.turn.response.clone();
+        }
+
+        // 旧适配器（或第三方适配器）重同步时不输出 usage：prompt 未变就没理由清零
+        // 已入库的权威用量，否则每次同步都会静默抹掉历史计费事实。
+        if entry.turn.usage.is_none()
+            && existing.turn.usage.is_some()
+            && entry.turn.prompt == existing.turn.prompt
+        {
+            entry.turn.usage = existing.turn.usage.clone();
         }
 
         // Migrate TurnProcess response translation & command item translations when content matches.
@@ -502,6 +588,35 @@ async fn insert_turn_sqlx_tx(
     tables: RecordTables,
     turn: &ConversationTurn,
 ) -> StoreResult<()> {
+    // 两族表的列清单已不再同构：`conversation_turns` 多一列 `usage_json`，
+    // 网页记录没有 Token 语义，不能也不该写一个永远为 NULL 的列。
+    if tables.has_usage {
+        let insert = format!(
+            "INSERT INTO {turns} (\
+                tenant_id, id, session_id, turn_index, prompt, process, response, \
+                started_at, ended_at, model, imported_at, usage_json\
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            turns = tables.turns,
+        );
+        sqlx::query(sqlx::AssertSqlSafe(insert))
+            .bind(tenant_id)
+            .bind(&turn.id)
+            .bind(&turn.session_id)
+            .bind(turn.turn_index)
+            .bind(&turn.prompt)
+            .bind(&turn.process)
+            .bind(&turn.response)
+            .bind(&turn.started_at)
+            .bind(&turn.ended_at)
+            .bind(&turn.model)
+            .bind(&turn.imported_at)
+            .bind(turn.usage.as_ref().and_then(TurnUsage::encode_json))
+            .execute(&mut **tx)
+            .await
+            .map_err(StoreError::external)?;
+        return Ok(());
+    }
+
     let insert = format!(
         "INSERT INTO {turns} (\
             tenant_id, id, session_id, turn_index, prompt, process, response, \

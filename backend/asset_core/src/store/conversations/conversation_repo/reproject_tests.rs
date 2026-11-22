@@ -1,7 +1,7 @@
 use super::*;
 use crate::backend::domain::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
-    ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
+    ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn, TurnUsage,
 };
 
 #[tokio::test]
@@ -343,6 +343,14 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
                     metadata_json: None,
                 },
             ],
+            // 重投影只重写 parts/process，用量必须原样保结构穿过。
+            usage: Some(TurnUsage {
+                input_tokens: 42,
+                cache_read_tokens: 7,
+                output_tokens: 9,
+                provider: Some("google".to_string()),
+                ..Default::default()
+            }),
             ..Default::default()
         }],
     };
@@ -451,6 +459,22 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
             .map(|c| c.kind.as_str()),
         Some("antigravity.ambient")
     );
+
+    // 用量事实必须原样穿过重投影（只重算 parts/process，不碰 usage_json）。
+    let usage_raw: Option<String> = sqlx::query_scalar(
+        "SELECT usage_json FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2",
+    )
+    .bind(tenant_id)
+    .bind(&session_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let usage =
+        TurnUsage::decode_json(&usage_raw.expect("usage_json preserved")).expect("decodable usage");
+    assert_eq!(usage.input_tokens, 42);
+    assert_eq!(usage.cache_read_tokens, 7);
+    assert_eq!(usage.output_tokens, 9);
+    assert_eq!(usage.provider.as_deref(), Some("google"));
 
     // 3. Re-running with identical transformed state skips SQLite writes cleanly.
     let origins_second = load_sessions_for_reprojection_sqlx(

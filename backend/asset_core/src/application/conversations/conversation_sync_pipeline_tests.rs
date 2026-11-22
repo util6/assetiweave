@@ -147,7 +147,7 @@ esac
     };
     let cancellation = task_runtime.cancellation_token(&task_id).unwrap();
 
-    service
+    let outcome = service
         .sync_conversations_with_control(
             ConversationSyncParams {
                 source_id: Some(source_id),
@@ -162,6 +162,12 @@ esac
         )
         .await
         .unwrap();
+    // #239：同步收尾的按需查价必须作为新字段回传给前端；没有用量轮次时为 0。
+    assert_eq!(
+        outcome.get("newly_priced_models").and_then(Value::as_u64),
+        Some(0),
+        "sync result must expose newly_priced_models: {outcome}"
+    );
 
     let snapshot = task_runtime.get(&task_id).unwrap();
     assert_eq!(snapshot.outcome, Some(TaskOutcome::PartialSuccess));

@@ -372,7 +372,7 @@ fn default_user_visible() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationTurn {
     pub id: String,
     pub session_id: String,
@@ -399,6 +399,9 @@ pub struct ConversationTurn {
     pub agent_role: Option<String>,
     #[serde(default)]
     pub parent_turn_id: Option<String>,
+    /// 当轮 Token 用量事实（紧凑落 `conversation_turns.usage_json`；网页记录恒为 `None`）。
+    #[serde(default)]
+    pub usage: Option<TurnUsage>,
 }
 
 impl ConversationTurn {
