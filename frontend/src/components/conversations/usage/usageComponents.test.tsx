@@ -134,7 +134,6 @@ describe("Usage Components", () => {
               cacheTokens: 500,
               costsByCurrency: [],
               status: "active",
-              diagnostics: [],
             },
           ],
         })}
@@ -208,7 +207,6 @@ describe("Usage Components", () => {
             cacheTokens: 3100000000,
             costsByCurrency: [],
             status: "active",
-            diagnostics: [],
           },
         ]}
         dates={[
@@ -268,7 +266,6 @@ describe("Usage Components", () => {
         cacheTokens: 1,
         costsByCurrency: [],
         status: "active",
-        diagnostics: [],
       },
       mockShortcuts as any,
     );
@@ -304,7 +301,6 @@ describe("Usage Components", () => {
             cacheTokens: 1000000000,
             costsByCurrency: [{ currency: "CNY", amount: 217.46 }],
             status: "active",
-            diagnostics: [],
           },
         ]}
         dates={mockDates}

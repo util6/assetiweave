@@ -305,7 +305,6 @@ pub struct UsageSourceBreakdownDto {
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
     pub status: String,
-    pub diagnostics: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -332,16 +331,6 @@ pub struct UsageDateBreakdownDto {
     pub output_tokens: i64,
     pub cache_tokens: i64,
     pub costs_by_currency: Vec<CurrencyCostDto>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageSourceDiagnosticDto {
-    pub source_id: String,
-    pub adapter_id: String,
-    pub level: String,
-    pub message: String,
-    pub timestamp: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

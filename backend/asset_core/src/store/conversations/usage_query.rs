@@ -635,7 +635,6 @@ pub async fn query_usage_dashboard_sqlx(
                     amount: (agg.cost * 1000.0).round() / 1000.0,
                 }],
                 status: "active".to_string(),
-                diagnostics: Vec::new(),
             }
         })
         .collect::<Vec<_>>();
