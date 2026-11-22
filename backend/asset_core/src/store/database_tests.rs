@@ -212,7 +212,7 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
             .expect("query dropped table");
         assert_eq!(count, 0, "{table} must not exist in converged schema");
     }
-    let expected_turn_cols = vec![
+    let expected_web_turn_cols = vec![
         "tenant_id",
         "id",
         "session_id",
@@ -225,7 +225,13 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
         "model",
         "imported_at",
     ];
-    for table in ["conversation_turns", "web_record_turns"] {
+    // 网页记录没有 Token 语义，`web_record_turns` 不多 `usage_json` 列，两表不再同构。
+    let mut expected_session_turn_cols = expected_web_turn_cols.clone();
+    expected_session_turn_cols.push("usage_json");
+    for (table, expected_turn_cols) in [
+        ("conversation_turns", expected_session_turn_cols),
+        ("web_record_turns", expected_web_turn_cols),
+    ] {
         let columns = conn
             .prepare(&format!(
                 "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
@@ -235,10 +241,14 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
             .expect("query turn columns")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect turn columns");
-        assert_eq!(columns.len(), 11, "{table} 必须严格为 11 列终态结构");
+        assert_eq!(
+            columns.len(),
+            expected_turn_cols.len(),
+            "{table} 列数必须与终态一致"
+        );
         assert_eq!(
             columns, expected_turn_cols,
-            "{table} 列名与顺序必须严格与 11 列终态一致"
+            "{table} 列名与顺序必须严格与终态一致"
         );
         assert!(!columns.contains(&"title".to_string()));
         assert!(!columns.contains(&"turn_kind".to_string()));
@@ -277,6 +287,25 @@ async fn conversation_question_contract_contains_only_stable_metadata() {
     assert_eq!(
         session_idx_count, 2,
         "轮次表上的 tenant_session 索引必须保留"
+    );
+
+    // #239：轮次级用量走部分覆盖索引，且只覆盖真正带用量的行。
+    let usage_index_sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_conversation_turns_usage'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("usage partial index must exist");
+    assert!(
+        usage_index_sql.contains("conversation_turns"),
+        "usage 索引必须建在 conversation_turns 上: {usage_index_sql}"
+    );
+    assert!(
+        usage_index_sql
+            .to_ascii_uppercase()
+            .contains("WHERE USAGE_JSON IS NOT NULL"),
+        "usage 索引必须是 usage_json IS NOT NULL 的部分索引: {usage_index_sql}"
     );
 
     cleanup_database(&db_path);
@@ -669,7 +698,8 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
     );
 
     // 3. 验证关键列与索引
-    for table in ["conversation_turns", "web_record_turns"] {
+    // 网页记录无 Token 语义：`web_record_turns` 恒为 11 列，`conversation_turns` 多 `usage_json`。
+    for (table, expected_columns) in [("conversation_turns", 12), ("web_record_turns", 11)] {
         let columns: Vec<String> = conn
             .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
             .expect("prepare pragma")
@@ -679,8 +709,13 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .expect("collect columns");
         assert_eq!(
             columns.len(),
-            11,
-            "{table} 必须为 11 列终态 (轮次位置身份，稀疏字段内聚至 process JSON)"
+            expected_columns,
+            "{table} 列数必须与终态一致 (轮次位置身份 + conversation_turns.usage_json)"
+        );
+        assert_eq!(
+            columns.contains(&"usage_json".to_string()),
+            expected_columns == 12,
+            "{table} 的 usage_json 列存在性与表族约定不一致"
         );
         assert!(!columns.contains(&"title".to_string()));
         assert!(!columns.contains(&"turn_kind".to_string()));
@@ -1363,12 +1398,13 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
     };
     assert_eq!(
         turn_cols.len(),
-        11,
-        "conversation_turns 必须严格为 11 列终态结构"
+        12,
+        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
     );
     assert!(turn_cols.contains(&"prompt".to_string()));
     assert!(turn_cols.contains(&"process".to_string()));
     assert!(turn_cols.contains(&"response".to_string()));
+    assert!(turn_cols.contains(&"usage_json".to_string()));
     assert!(!turn_cols.contains(&"title".to_string()));
     assert!(!turn_cols.contains(&"turn_kind".to_string()));
     assert!(!turn_cols.contains(&"agent_role".to_string()));
@@ -1389,8 +1425,16 @@ async fn acceptance_spec_126_turn_triad_schema_and_parts_slimming() {
         rows
     };
     assert_eq!(
-        turn_cols, web_turn_cols,
-        "conversation_turns 与 web_record_turns 列结构必须 100% 同构对齐"
+        web_turn_cols.len(),
+        11,
+        "web_record_turns 必须保持 11 列位置身份结构"
+    );
+    assert!(!web_turn_cols.contains(&"usage_json".to_string()));
+    // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
+    assert_eq!(
+        turn_cols[..11],
+        web_turn_cols[..],
+        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
     );
 
     let part_cols: Vec<String> = {
@@ -1658,7 +1702,7 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
 
     let conn = Connection::open(&db_path).expect("open database");
 
-    // 1. 验证 PRAGMA table_info 为 11 列纯净终态
+    // 1. 验证 PRAGMA table_info 为 11 列位置身份 + usage_json 纯净终态
     let turn_cols: Vec<String> = {
         let mut stmt = conn
             .prepare("PRAGMA table_info(conversation_turns)")
@@ -1672,9 +1716,10 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
     };
     assert_eq!(
         turn_cols.len(),
-        11,
-        "conversation_turns 必须严格为 11 列终态结构"
+        12,
+        "conversation_turns 必须为 11 列位置身份 + usage_json 终态结构"
     );
+    assert!(turn_cols.contains(&"usage_json".to_string()));
     assert!(!turn_cols.contains(&"title".to_string()));
     assert!(!turn_cols.contains(&"turn_kind".to_string()));
     assert!(!turn_cols.contains(&"agent_role".to_string()));
@@ -1692,8 +1737,16 @@ async fn acceptance_spec_157_turn_sparse_columns_convergence_and_14_col_slimming
         rows
     };
     assert_eq!(
-        turn_cols, web_turn_cols,
-        "conversation_turns 与 web_record_turns 列结构必须 100% 同构对齐"
+        web_turn_cols.len(),
+        11,
+        "web_record_turns 必须保持 11 列位置身份结构"
+    );
+    assert!(!web_turn_cols.contains(&"usage_json".to_string()));
+    // 网页记录没有 Token 语义，故不再强制与 `conversation_turns` 同构（#239 契约）。
+    assert_eq!(
+        turn_cols[..11],
+        web_turn_cols[..],
+        "conversation_turns 的前 11 列必须与 web_record_turns 保持一致"
     );
 
     // 2. 模拟 18 列存量历史数据场景并验证迁移无损转换
@@ -2641,7 +2694,10 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
             created_at        TEXT NOT NULL,
             updated_at        TEXT NOT NULL
         );
-        DELETE FROM _sqlx_migrations WHERE version = 20261106000001;
+        -- 20261106000001 的重建会丢掉后加的 usage_json，必须让 #239 的迁移一起重放，
+        -- 顺便验证它的 ALTER + 部分索引导航在「表已重建」的库上可重复应用。
+        DELETE FROM _sqlx_migrations
+        WHERE version IN (20261106000001, 20261123000001);
         "#,
     )
     .expect("seed legacy 14-column turns");
@@ -2653,19 +2709,27 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
 
     let conn = Connection::open(&db_path).expect("open migrated database");
 
-    // A. 11 列终态结构
-    for table in ["conversation_turns", "web_record_turns"] {
-        let columns: Vec<String> = conn
-            .prepare(&format!(
-                "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
-            ))
-            .expect("prepare turn columns")
-            .query_map([], |row| row.get::<_, String>(0))
-            .expect("query turn columns")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("collect turn columns");
-        assert_eq!(
-            columns,
+    // A. 11 列位置身份终态；`conversation_turns` 额外带 usage_json，网页记录不带宽表。
+    for (table, expected_columns) in [
+        (
+            "conversation_turns",
+            vec![
+                "tenant_id",
+                "id",
+                "session_id",
+                "turn_index",
+                "prompt",
+                "process",
+                "response",
+                "started_at",
+                "ended_at",
+                "model",
+                "imported_at",
+                "usage_json",
+            ],
+        ),
+        (
+            "web_record_turns",
             vec![
                 "tenant_id",
                 "id",
@@ -2679,7 +2743,20 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
                 "model",
                 "imported_at",
             ],
-            "{table} 必须收缩为 11 列位置身份结构"
+        ),
+    ] {
+        let columns: Vec<String> = conn
+            .prepare(&format!(
+                "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
+            ))
+            .expect("prepare turn columns")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query turn columns")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect turn columns");
+        assert_eq!(
+            columns, expected_columns,
+            "{table} 必须收敛为位置身份终态结构"
         );
     }
 
