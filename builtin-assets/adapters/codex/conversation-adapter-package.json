@@ -2,19 +2,25 @@
   "schema_version": 1,
   "package_id": "io.github.util6.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": [
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "runtime": {
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.1",
+      "date": "2026-11-22",
+      "notes": [
+        "Emit per-turn token usage on read_session turns and retire the read_usage capability."
+      ]
+    },
     {
       "version": "1.7.0",
       "date": "2026-10-04",

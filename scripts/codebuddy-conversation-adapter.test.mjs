@@ -952,3 +952,161 @@ test("CodeBuddy leaves anchor agent_role empty when the dispatch declares no sub
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy attaches turn usage from providerData.rawUsage to the enclosing turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-usage-single-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-usage-1.jsonl");
+    writeFileSync(sessionFile, [
+      JSON.stringify({
+        id: "u-1",
+        timestamp: 1791001000000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Explain the retry policy" }],
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "a-1",
+        timestamp: 1791001001000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "The policy retries three times." }],
+        providerData: {
+          model: "hunyuan-turbos",
+          rawUsage: {
+            prompt_tokens: 1200,
+            completion_tokens: 400,
+            prompt_cache_hit_tokens: 800,
+            cache_creation_input_tokens: 500,
+            completion_thinking_tokens: 300,
+          },
+        },
+        cwd: "/project",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1);
+    const turn = session.turns[0];
+    assert.equal(turn.model, "hunyuan-turbos");
+    assert.deepEqual(turn.usage, {
+      input_tokens: 1200,
+      output_tokens: 400,
+      cache_read_tokens: 800,
+      cache_write_tokens: 500,
+      reasoning_tokens: 300,
+      provider: "tencent",
+    });
+    assert.equal("host_reported_cost" in turn.usage, false, "CodeBuddy 不上报费用，不得伪造 hc");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy accumulates usage from multiple assistant messages in one turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-usage-multi-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-usage-multi.jsonl");
+    writeFileSync(sessionFile, [
+      JSON.stringify({
+        id: "u-1",
+        timestamp: 1791002000000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Refactor the loader" }],
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "a-1",
+        timestamp: 1791002001000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Step one." }],
+        providerData: { model: "hunyuan-turbos", rawUsage: { prompt_tokens: 100, completion_tokens: 30 } },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "a-2",
+        timestamp: 1791002002000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Step two." }],
+        message: { usage: { input_tokens: 150, output_tokens: 40, cache_read_input_tokens: 20 } },
+        cwd: "/project",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1);
+    assert.deepEqual(session.turns[0].usage, {
+      input_tokens: 250,
+      output_tokens: 70,
+      cache_read_tokens: 20,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      provider: "tencent",
+    });
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy omits usage on turns without tokens", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-usage-zero-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-usage-zero.jsonl");
+    writeFileSync(sessionFile, [
+      JSON.stringify({
+        id: "u-1",
+        timestamp: 1791003000000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Turn without usage" }],
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "a-1",
+        timestamp: 1791003001000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "No usage recorded." }],
+        providerData: { model: "hunyuan-turbos", rawUsage: { prompt_tokens: 0, completion_tokens: 0 } },
+        cwd: "/project",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1);
+    assert.equal("usage" in session.turns[0], false);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy no longer dispatches the retired read_usage method", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-no-read-usage-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-1.jsonl");
+    writeFileSync(sessionFile, JSON.stringify({
+      id: "u-1",
+      timestamp: 1791004000000,
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text: "hi" }],
+      cwd: "/project",
+    }));
+
+    const result = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "read_usage", source: { location: sessionFile }, params: {} }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const messages = result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const error = messages.find((entry) => entry.type === "error");
+    assert.ok(error, "read_usage 应报不支持");
+    assert.match(error.message, /unsupported method: read_usage/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
