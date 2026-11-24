@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from "react";
+import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listConversationSyncTasks,
@@ -66,6 +66,18 @@ export function conversationSyncQueryOptions(scope: QueryScope) {
   });
 }
 
+const ConversationSyncContext =
+  createContext<ConversationSyncContextValue | null>(null);
+
+function ConversationSyncContextBridge({ children }: { children?: ReactNode }) {
+  const value = useConversationSync();
+  return (
+    <ConversationSyncContext.Provider value={value}>
+      {children ?? null}
+    </ConversationSyncContext.Provider>
+  );
+}
+
 export function ConversationSyncProvider({
   children,
 }: {
@@ -99,9 +111,13 @@ export function ConversationSyncProvider({
         queryKey={queryKey}
         subscribe={subscribeConversationSyncTasks}
       />
-      {children ?? null}
+      <ConversationSyncContextBridge>{children}</ConversationSyncContextBridge>
     </>
   );
+}
+
+export function useOptionalConversationSync(): ConversationSyncContextValue | null {
+  return useContext(ConversationSyncContext);
 }
 
 export function useConversationSync(): ConversationSyncContextValue {

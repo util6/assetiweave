@@ -4,7 +4,11 @@ import type {
   UsageDashboardFilter,
 } from "../../types/usage";
 import { getConversationUsageDashboard } from "../../services/usage";
-import { syncConversations } from "../../services/conversations";
+import {
+  syncConversations,
+  type ConversationSyncMode,
+} from "../../services/conversations";
+import { useOptionalConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import { UsageHeader } from "../../components/conversations/usage/UsageHeader";
 import {
@@ -15,9 +19,7 @@ import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCar
 import { UsageTrendChart } from "../../components/conversations/usage/UsageTrendChart";
 import { UsageBreakdownTables } from "../../components/conversations/usage/UsageBreakdownTables";
 import { AppSkeleton } from "../../components/foundation/skeleton";
-import { EmptyState } from "../../components/foundation/EmptyState";
-import { Button } from "../../components/ui/button";
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useAppUiStore } from "../../store/ui/appUiStore";
 import type { AppShortcut } from "../../types";
 
@@ -26,7 +28,11 @@ interface UsageDashboardPageProps {
 }
 
 /** 对话同步任务终态后自动刷新看板：category 与 kind 双口径兜底。 */
-const SYNC_INVALIDATION_KEYS = ["conversation/sync", "conversationsync"];
+const SYNC_INVALIDATION_KEYS = [
+  "conversation/sync",
+  "conversation/session_sync",
+  "conversationsync",
+];
 
 /** 同一批同步终态回调可能在极短时间内连发，合并为一次看板查询。 */
 const AUTO_REFRESH_DEBOUNCE_MS = 150;
@@ -42,9 +48,21 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const [dashboard, setDashboard] = useState<UsageDashboardDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [syncing, setSyncing] = useState<boolean>(false);
+  const [startingSync, setStartingSync] = useState<boolean>(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const conversationSync = useOptionalConversationSync();
+  const syncTask = conversationSync?.taskFor("session") ?? null;
+  const handledSyncTaskIdRef = useRef<string | null>(
+    syncTask &&
+      (syncTask.status === "completed" ||
+        syncTask.status === "partial_success" ||
+        syncTask.status === "failed" ||
+        syncTask.status === "cancelled")
+      ? syncTask.id
+      : null,
+  );
 
   const loadDashboard = useCallback(
     async (isBackground = false) => {
@@ -120,20 +138,77 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     prevSettingsPanelRef.current = settingsPanel;
   }, [settingsPanel, loadDashboard]);
 
+  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新，失败时提示。
+  useEffect(() => {
+    if (!syncTask) return;
+    if (
+      handledSyncTaskIdRef.current &&
+      handledSyncTaskIdRef.current !== syncTask.id
+    ) {
+      handledSyncTaskIdRef.current = null;
+    }
+    if (handledSyncTaskIdRef.current === syncTask.id) return;
+
+    if (
+      syncTask.status === "completed" ||
+      syncTask.status === "partial_success"
+    ) {
+      handledSyncTaskIdRef.current = syncTask.id;
+      scheduleAutoRefresh();
+    } else if (syncTask.status === "failed") {
+      handledSyncTaskIdRef.current = syncTask.id;
+      setError(syncTask.error?.message ?? "对话同步失败");
+    }
+  }, [syncTask, scheduleAutoRefresh]);
+
+  const isSyncRunning =
+    startingSync ||
+    syncTask?.status === "running" ||
+    syncTask?.status === "cancelling";
+
   const handleSyncConversations = async () => {
-    setSyncing(true);
+    if (isSyncRunning) return;
+    setStartingSync(true);
     setError(null);
+    handledSyncTaskIdRef.current = null;
+    const mode: ConversationSyncMode =
+      dashboard && dashboard.hero.totalTokens === 0 ? "full" : "incremental";
+    const params = {
+      dry_run: false,
+      record_kind: "session" as const,
+      mode,
+    };
     try {
-      await syncConversations({ mode: "incremental" });
-      await loadDashboard(true);
+      if (conversationSync) {
+        const snapshot = await conversationSync.startSync(params);
+        if (
+          snapshot.status === "completed" ||
+          snapshot.status === "partial_success"
+        ) {
+          handledSyncTaskIdRef.current = snapshot.id;
+          await loadDashboard(true);
+        } else if (snapshot.status === "failed") {
+          handledSyncTaskIdRef.current = snapshot.id;
+          setError(snapshot.error?.message ?? "对话同步失败");
+        }
+      } else {
+        const snapshot = await syncConversations(params);
+        if (
+          !snapshot?.status ||
+          snapshot.status === "completed" ||
+          snapshot.status === "partial_success"
+        ) {
+          await loadDashboard(true);
+        } else if (snapshot.status === "failed") {
+          setError(snapshot.error?.message ?? "对话同步失败");
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setSyncing(false);
+      setStartingSync(false);
     }
   };
-
-  const isEmpty = Boolean(dashboard && dashboard.hero.totalTokens === 0);
 
   return (
     <div className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)] pb-12 w-full">
@@ -148,7 +223,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         </div>
       )}
 
-      {/* Toolbar: 时间 / 实例 / 项目筛选 + 单一刷新入口 + 数据口径元信息 */}
+      {/* Toolbar: 时间 / 实例 / 项目筛选 + 刷新/同步入口 + 数据口径元信息 */}
       <UsageToolbar
         timeRange={timeRange}
         onTimeRangeChange={(r) => setTimeRange(r)}
@@ -166,6 +241,8 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         sources={dashboard?.sources || []}
         onRefresh={() => void loadDashboard(true)}
         refreshing={loading || refreshing}
+        onSync={() => void handleSyncConversations()}
+        syncing={isSyncRunning}
         totalRequests={dashboard?.hero.requestsCount ?? 0}
         modelCount={dashboard?.models.length ?? 0}
         lastRefreshedAt={lastRefreshedAt}
@@ -176,45 +253,24 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           <AppSkeleton layout="cards" label="正在统计用量数据..." />
         </div>
       ) : dashboard ? (
-        isEmpty ? (
-          <EmptyState
-            description="用量随对话同步自动采集。完成一次对话同步后，这里会展示 token、模型与成本明细。"
-            icon={<RefreshCw className="size-5" />}
-            title="暂无用量数据"
-            actions={
-              <Button
-                className="h-10 gap-2 rounded-xl px-4"
-                disabled={syncing}
-                onClick={() => void handleSyncConversations()}
-                type="button"
-              >
-                <RefreshCw
-                  className={syncing ? "size-4 animate-spin" : "size-4"}
-                />
-                <span>{syncing ? "正在同步..." : "立即同步对话"}</span>
-              </Button>
-            }
+        <>
+          {/* Summary Hero Cards: Left Big Card + Right 3 Sub-Cards */}
+          <UsageHeroCard hero={dashboard.hero} />
+
+          {/* Daily Trend Spline Area Chart with peak badges */}
+          <UsageTrendChart data={dashboard.dailyTrend} />
+
+          {/* Side-by-side Tables (By Model & By Instance) + Projects Table + Full-width By Date Table */}
+          <UsageBreakdownTables
+            models={dashboard.models}
+            sources={dashboard.sources}
+            projects={dashboard.projects}
+            dates={dashboard.dates}
+            selectedProject={selectedProject}
+            onSelectProject={(proj) => setSelectedProject(proj)}
+            appShortcuts={appShortcuts}
           />
-        ) : (
-          <>
-            {/* Summary Hero Cards: Left Big Card + Right 3 Sub-Cards */}
-            <UsageHeroCard hero={dashboard.hero} />
-
-            {/* Daily Trend Spline Area Chart with peak badges */}
-            <UsageTrendChart data={dashboard.dailyTrend} />
-
-            {/* Side-by-side Tables (By Model & By Instance) + Projects Table + Full-width By Date Table */}
-            <UsageBreakdownTables
-              models={dashboard.models}
-              sources={dashboard.sources}
-              projects={dashboard.projects}
-              dates={dashboard.dates}
-              selectedProject={selectedProject}
-              onSelectProject={(proj) => setSelectedProject(proj)}
-              appShortcuts={appShortcuts}
-            />
-          </>
-        )
+        </>
       ) : null}
     </div>
   );

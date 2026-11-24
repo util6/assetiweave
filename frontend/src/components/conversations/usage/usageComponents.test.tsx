@@ -21,7 +21,7 @@ function buildToolbarProps(
   overrides: Partial<ToolbarProps> = {},
 ): ToolbarProps {
   return {
-    timeRange: "last_30_days",
+    timeRange: "last_7_days",
     onTimeRangeChange: vi.fn(),
     selectedInstance: "all",
     onInstanceChange: vi.fn(),
@@ -164,6 +164,37 @@ describe("Usage Components", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders right-aligned sync action when onSync is provided", () => {
+    const onSync = vi.fn();
+    render(
+      <UsageToolbar
+        {...buildToolbarProps({
+          onSync,
+          syncing: false,
+        })}
+      />,
+    );
+
+    const syncBtn = screen.getByRole("button", { name: "同步对话" });
+    expect(syncBtn.parentElement?.className).toContain("ml-auto");
+    fireEvent.click(syncBtn);
+    expect(onSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables sync button while syncing", () => {
+    render(
+      <UsageToolbar
+        {...buildToolbarProps({
+          onSync: vi.fn(),
+          syncing: true,
+        })}
+      />,
+    );
+
+    const syncBtn = screen.getByRole("button", { name: "正在同步..." });
+    expect(syncBtn.hasAttribute("disabled")).toBe(true);
   });
 
   it("disables the single refresh action while loading", () => {
@@ -414,6 +445,27 @@ describe("Usage Components", () => {
 
     expect(onDateRangeChange).toHaveBeenCalledTimes(1);
     expect(onTimeRangeChange).toHaveBeenCalledWith("custom");
+  });
+
+  it("resets timeRange to last_7_days when DateRangePicker is cleared", () => {
+    const onTimeRangeChange = vi.fn();
+    const onDateRangeChange = vi.fn();
+
+    render(
+      <UsageToolbar
+        {...buildToolbarProps({
+          timeRange: "custom",
+          onTimeRangeChange,
+          startDate: "2026-03-01",
+          endDate: "2026-03-10",
+          onDateRangeChange,
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByTitle("清空范围"));
+    expect(onDateRangeChange).toHaveBeenCalledWith(null, null);
+    expect(onTimeRangeChange).toHaveBeenCalledWith("last_7_days");
   });
 
   it("renders By Project table and handles project selection click", () => {

@@ -9,7 +9,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UsageDashboardPage } from "./UsageDashboardPage";
+import { ConversationSyncProvider } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import type { TaskView } from "../../types/taskCenter";
 import type { UsageDashboardDto } from "../../types/usage";
@@ -21,13 +23,18 @@ import type { UsageDashboardDto } from "../../types/usage";
  */
 vi.mock("../../components/conversations/usage/UsageToolbar", () => ({
   UsageToolbar: (props: {
+    timeRange: string;
     refreshing: boolean;
+    syncing?: boolean;
     onInstanceChange: (id: string) => void;
     onProjectChange: (path: string) => void;
     onRefresh: () => void;
+    onSync?: () => void;
   }) => (
     <div>
+      <span data-testid="time-range">{props.timeRange}</span>
       <span data-testid="refreshing">{String(props.refreshing)}</span>
+      <span data-testid="syncing">{String(Boolean(props.syncing))}</span>
       <button onClick={() => props.onInstanceChange("src-1")} type="button">
         选择实例
       </button>
@@ -37,12 +44,24 @@ vi.mock("../../components/conversations/usage/UsageToolbar", () => ({
       <button onClick={() => props.onRefresh()} type="button">
         刷新数据
       </button>
+      {props.onSync ? (
+        <button
+          disabled={Boolean(props.syncing)}
+          onClick={() => props.onSync?.()}
+          type="button"
+        >
+          {props.syncing ? "正在同步..." : "同步对话"}
+        </button>
+      ) : null}
     </div>
   ),
 }));
 
 const dashboardMock = vi.hoisted(() => vi.fn());
 const syncMock = vi.hoisted(() => vi.fn());
+const listSyncTasksMock = vi.hoisted(() => vi.fn());
+const subscribeSyncTasksMock = vi.hoisted(() => vi.fn());
+const cancelSyncMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../services/usage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/usage")>();
@@ -54,6 +73,9 @@ vi.mock("../../services/usage", async (importOriginal) => {
 
 vi.mock("../../services/conversations", () => ({
   syncConversations: syncMock,
+  listConversationSyncTasks: listSyncTasksMock,
+  subscribeConversationSyncTasks: subscribeSyncTasksMock,
+  cancelConversationSync: cancelSyncMock,
 }));
 
 function buildDashboard(
@@ -117,6 +139,9 @@ describe("UsageDashboardPage", () => {
   beforeEach(() => {
     dashboardMock.mockReset();
     syncMock.mockReset();
+    listSyncTasksMock.mockReset().mockResolvedValue([]);
+    subscribeSyncTasksMock.mockReset().mockResolvedValue(vi.fn());
+    cancelSyncMock.mockReset();
     dashboardMock.mockResolvedValue(buildDashboard());
     syncMock.mockResolvedValue({ id: "task-conversation-sync" });
   });
@@ -176,7 +201,7 @@ describe("UsageDashboardPage", () => {
     expect(syncMock).not.toHaveBeenCalled();
   });
 
-  it("空数据展示引导卡，点击「立即同步对话」触发增量同步并刷新", async () => {
+  it("空数据直接展示看板内容不拦截，点击工具栏「同步对话」触发全量会话同步并刷新", async () => {
     dashboardMock.mockResolvedValue(
       buildDashboard({
         hero: {
@@ -199,14 +224,96 @@ describe("UsageDashboardPage", () => {
     render(<UsageDashboardPage />);
     await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByText(/用量随对话同步自动采集/)).toBeDefined();
+    // 空数据时直接展示完整看板区域（Hero / 趋势空卡 / 明细表），不再用引导卡遮挡。
+    expect(screen.queryByText(/用量随对话同步自动采集/)).toBeNull();
+    expect(screen.getAllByText("合计 Tokens").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("暂无每日用量趋势数据")).toBeDefined();
+    expect(screen.getByText("暂无模型用量记录")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "立即同步对话" }));
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
 
     await waitFor(() =>
-      expect(syncMock).toHaveBeenCalledWith({ mode: "incremental" }),
+      expect(syncMock).toHaveBeenCalledWith({
+        dry_run: false,
+        record_kind: "session",
+        mode: "full",
+      }),
     );
     await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("有数据时点击工具栏「同步对话」触发增量会话同步", async () => {
+    render(<UsageDashboardPage />);
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+
+    await waitFor(() =>
+      expect(syncMock).toHaveBeenCalledWith({
+        dry_run: false,
+        record_kind: "session",
+        mode: "incremental",
+      }),
+    );
+  });
+
+  it("接入 ConversationSyncProvider 时跟踪同步运行态并在完成后刷新看板", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let listener: ((snapshot: unknown) => void) | undefined;
+    subscribeSyncTasksMock.mockImplementation(
+      async (cb: (snapshot: unknown) => void) => {
+        listener = cb;
+        return vi.fn();
+      },
+    );
+    const runningSnapshot = {
+      id: "sync-run-1",
+      status: "running",
+      source_id: null,
+      adapter_id: null,
+      record_kind: "session",
+      mode: "incremental",
+      dry_run: false,
+      started_at: "2026-11-23T09:00:00Z",
+      finished_at: null,
+      result: null,
+      error: null,
+    };
+    syncMock.mockResolvedValue(runningSnapshot);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConversationSyncProvider>
+          <UsageDashboardPage />
+        </ConversationSyncProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "同步对话" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("syncing").textContent).toBe("true"),
+    );
+    // 任务仍在 running 时不提前刷新看板
+    expect(dashboardMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      listener?.({
+        ...runningSnapshot,
+        status: "completed",
+        finished_at: "2026-11-23T09:00:05Z",
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("syncing").textContent).toBe("false"),
+    );
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(2));
+    queryClient.clear();
   });
 
   it("不再出现增量扫描 / 全量重扫 / 已入库条事件等扫描口径文案", async () => {
