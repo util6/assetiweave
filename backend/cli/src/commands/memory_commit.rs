@@ -54,8 +54,16 @@ pub async fn handle_commit(
 
             let mut commit_results = Vec::new();
             for item in commits_array {
+                let scanned_to_turn = item
+                    .get("scanned_to_turn")
+                    .and_then(|v| v.as_u64())
+                    .map(|u| u as u32)
+                    .or(c.scanned_to_turn);
                 let payload = value_to_commit_payload(item, service, c.project.as_deref()).await?;
-                let res = service.memory().commit_evolution(payload).await?;
+                let res = service
+                    .memory()
+                    .commit_evolution(payload, scanned_to_turn)
+                    .await?;
                 commit_results.push(res);
             }
 
@@ -136,8 +144,16 @@ pub async fn handle_commit(
         }
 
         // Single commit object in JSON
+        let scanned_to_turn = val
+            .get("scanned_to_turn")
+            .and_then(|v| v.as_u64())
+            .map(|u| u as u32)
+            .or(c.scanned_to_turn);
         let payload = value_to_commit_payload(val, service, c.project.as_deref()).await?;
-        let res = service.memory().commit_evolution(payload).await?;
+        let res = service
+            .memory()
+            .commit_evolution(payload, scanned_to_turn)
+            .await?;
         if let Some(w) = &c.window {
             let _ = service.memory().refresh_recent(Some(w.as_str())).await;
         }
@@ -227,7 +243,10 @@ pub async fn handle_commit(
         unexplored_siblings,
     };
 
-    let res = service.memory().commit_evolution(payload).await?;
+    let res = service
+        .memory()
+        .commit_evolution(payload, c.scanned_to_turn)
+        .await?;
     if let Some(w) = &c.window {
         let _ = service.memory().refresh_recent(Some(w.as_str())).await;
     }

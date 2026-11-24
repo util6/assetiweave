@@ -1,5 +1,5 @@
 use crate::backend::domain::memory::evidence::redact_memory_text;
-use crate::backend::domain::memory::{ProjectMemoryState, RecentMemoryState};
+use crate::backend::domain::memory::{ProjectMemoryState, RecentMemoryState, WatermarksLedger};
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -75,6 +75,10 @@ impl MemoryStorage {
 
     pub fn state_recent_file(&self) -> PathBuf {
         self.state_dir().join("recent.json")
+    }
+
+    pub fn state_watermarks_file(&self) -> PathBuf {
+        self.state_dir().join("watermarks.json")
     }
 
     /// Initialize directories without sessions/ directory layer.
@@ -246,6 +250,99 @@ impl MemoryStorage {
         }
 
         Ok(target_path)
+    }
+
+    /// Read raw watermarks ledger JSON from `.state/watermarks.json` if it exists.
+    pub fn read_watermarks_raw(&self) -> std::io::Result<Option<WatermarksLedger>> {
+        let path = self.state_watermarks_file();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let content = fs::read_to_string(path)?;
+        let ledger: WatermarksLedger = serde_json::from_str(&content)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Ok(Some(ledger))
+    }
+
+    /// Atomically write watermarks ledger to `.state/watermarks.json` via same-directory temp rename.
+    pub fn write_watermarks_atomic(&self, ledger: &WatermarksLedger) -> std::io::Result<PathBuf> {
+        let target_path = self.state_watermarks_file();
+        let parent = self.state_dir();
+        fs::create_dir_all(&parent)?;
+
+        let json_text = serde_json::to_string_pretty(ledger)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let redacted = redact_memory_text(&json_text).text;
+
+        let temp_file_name = format!(".tmp_{}.json", Uuid::new_v4());
+        let temp_path = parent.join(temp_file_name);
+
+        fs::write(&temp_path, redacted)?;
+
+        #[cfg(windows)]
+        {
+            if let Ok(metadata) = fs::metadata(&target_path) {
+                let mut perms = metadata.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(&target_path, perms);
+                }
+            }
+        }
+
+        if let Err(e) = fs::rename(&temp_path, &target_path) {
+            fs::remove_file(&temp_path).ok();
+            return Err(e);
+        }
+
+        Ok(target_path)
+    }
+
+    /// List project slugs present under `.state/projects/*.json`.
+    pub fn list_project_slugs(&self) -> std::io::Result<Vec<String>> {
+        let dir = self.state_projects_dir();
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut slugs = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    if !stem.starts_with('.') {
+                        slugs.push(stem.to_string());
+                    }
+                }
+            }
+        }
+        slugs.sort();
+        Ok(slugs)
+    }
+
+    /// 读取全局水位账本；若缺失则自动从既有 `.state/projects/*.json` 中的 `session_watermarks` 无损汇聚并生成。
+    pub fn load_or_migrate_watermarks(&self) -> std::io::Result<WatermarksLedger> {
+        if let Some(ledger) = self.read_watermarks_raw()? {
+            return Ok(ledger);
+        }
+
+        let mut ledger = WatermarksLedger::new();
+        let slugs = self.list_project_slugs()?;
+        for slug in slugs {
+            if let Ok(Some(project_state)) = self.read_project_state(&slug) {
+                for (session_id, watermark) in project_state.session_watermarks {
+                    ledger.set_watermark(
+                        &session_id,
+                        watermark,
+                        Some(project_state.project_slug.clone()),
+                        true,
+                    );
+                }
+            }
+        }
+
+        self.write_watermarks_atomic(&ledger)?;
+        Ok(ledger)
     }
 
     pub fn write_markdown_atomic(

@@ -900,6 +900,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
             window: None,
             range: None,
             parent_session_id: None,
+            order_asc: false,
         })
         .await
         .expect("list sessions in window");

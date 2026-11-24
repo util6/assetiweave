@@ -2434,6 +2434,41 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
         "Only session B should be unprocessed"
     );
     assert_eq!(items_unproc[0]["session_id"], sess_b_id);
+
+    // 3. Reset watermark for project via CLI: both sessions should now re-enter unprocessed queue
+    let mut cmd_reset = aiwc_command();
+    cmd_reset
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args([
+            "memory",
+            "watermark",
+            "reset",
+            "--project",
+            &project_slug,
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let mut cmd_unprocessed2 = aiwc_command();
+    let assert_unprocessed2 = cmd_unprocessed2
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args(["conversation", "list", "--unprocessed", "--format", "json"])
+        .assert()
+        .success();
+
+    let output_unproc2 =
+        String::from_utf8(assert_unprocessed2.get_output().stdout.clone()).expect("valid utf8");
+    let res_unproc2: Value = serde_json::from_str(&output_unproc2).expect("valid json list");
+    let items_unproc2 = res_unproc2["data"].as_array().expect("items is array");
+    assert_eq!(
+        items_unproc2.len(),
+        2,
+        "Both sessions should re-enter unprocessed queue after reset"
+    );
 }
 
 #[test]

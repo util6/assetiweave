@@ -205,6 +205,7 @@ async fn session_count_for_source(service: &AppService, source_id: &str) -> usiz
             window: None,
             range: None,
             parent_session_id: None,
+            order_asc: false,
         })
         .await
         .expect("list conversation sessions")

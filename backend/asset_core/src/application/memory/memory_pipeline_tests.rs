@@ -472,20 +472,55 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         user_visible: Some(false),
     };
 
+    // 1. Internal agent session (user_visible: false)
     crate::backend::store::import_conversation_sessions_sqlx(
         pool,
         tenant_id,
         &source,
-        &[expired_session, internal_session],
+        &[internal_session],
         false,
     )
     .await
     .unwrap();
 
-    // Expired and internal sessions must be ignored -> has_pending_memory_work is FALSE
+    // Internal sessions must be ignored -> has_pending_memory_work is FALSE
     assert!(
         !service.has_pending_memory_work(now).await.unwrap(),
-        "Expired and internal sessions must not trigger pending memory work"
+        "Internal sessions must not trigger pending memory work"
+    );
+
+    // 2. Old/expired session (100h ago, outside 48h/72h window)
+    // #247: 脱钩 48h 窗口，只要存在未处理轮次，即使是 100h / 10 天前的旧会话也必须触发 has_pending_memory_work
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[expired_session],
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        service.has_pending_memory_work(now).await.unwrap(),
+        "Sessions outside 48h window must still trigger pending memory work in #247"
+    );
+
+    let expired_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 's-pending-expired'",
+    )
+    .bind(tenant_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    service
+        .advance_memory_session_watermark("code-expired", &expired_id, 1)
+        .await
+        .unwrap();
+
+    assert!(
+        !service.has_pending_memory_work(now).await.unwrap(),
+        "After advancing watermark, there should be no pending memory work"
     );
 
     // 3. Add an active session within recent window

@@ -12,6 +12,7 @@ pub mod project_consolidation;
 pub mod recent_snapshot;
 pub mod session;
 pub mod tree;
+pub mod watermarks;
 pub mod work_order;
 
 pub use coverage::*;
@@ -24,6 +25,7 @@ pub use project_consolidation::*;
 pub use recent_snapshot::*;
 pub use session::*;
 pub use tree::*;
+pub use watermarks::*;
 pub use work_order::*;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

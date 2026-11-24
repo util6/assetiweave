@@ -79,6 +79,17 @@ impl AppService {
         payload: TopicEvolutionCommitPayload,
         storage: &MemoryStorage,
     ) -> AppResult<MemoryCommitResult> {
+        self.commit_memory_topic_evolution_with_scanned_to_turn_to(payload, None, storage)
+            .await
+    }
+
+    /// Commit an evolution turn and seal watermark to specified scanned turn (or defaults to session turn count).
+    pub async fn commit_memory_topic_evolution_with_scanned_to_turn_to(
+        &self,
+        payload: TopicEvolutionCommitPayload,
+        scanned_to_turn: Option<u32>,
+        storage: &MemoryStorage,
+    ) -> AppResult<MemoryCommitResult> {
         let mut payload = payload;
 
         // Auto-fill turn_started_at if None
@@ -102,6 +113,8 @@ impl AppService {
         }
 
         let slug = payload.project_slug.clone();
+        let source_session_id = payload.new_node.source_session_id.clone();
+        let turn_index = payload.new_node.turn_index;
 
         // 1. Read existing project state (legacy slugs merged), or initialize new
         let mut project_state =
@@ -123,6 +136,43 @@ impl AppService {
         // 5. Update Recent memory state with windowing and its Markdown projection
         self.refresh_recent_memory_state_in(None, storage).await?;
 
+        // 6. Atomically seal watermark in watermarks.json
+        let seal_turn = if let Some(st) = scanned_to_turn {
+            st
+        } else {
+            let resolved_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
+                self.pool(),
+                self.tenant_id(),
+                &source_session_id,
+            )
+            .await
+            .unwrap_or_else(|_| source_session_id.clone());
+
+            let db_turn_count: Option<i64> = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2",
+            )
+            .bind(self.tenant_id())
+            .bind(&resolved_id)
+            .fetch_optional(self.pool())
+            .await
+            .ok()
+            .flatten();
+
+            let count = db_turn_count
+                .filter(|&c| c > 0)
+                .map(|c| c as u32)
+                .unwrap_or(turn_index);
+            count.max(turn_index)
+        };
+
+        let mut ledger = storage
+            .load_or_migrate_watermarks()
+            .map_err(AppError::from)?;
+        ledger.set_watermark(&source_session_id, seal_turn, Some(slug.clone()), true);
+        storage
+            .write_watermarks_atomic(&ledger)
+            .map_err(AppError::from)?;
+
         Ok(result)
     }
 
@@ -134,6 +184,21 @@ impl AppService {
         let storage = self.memory_storage();
         self.commit_memory_topic_evolution_to(payload, &storage)
             .await
+    }
+
+    /// Commit an evolution turn with explicit scanned_to_turn watermark sealing.
+    pub async fn commit_memory_topic_evolution_with_scanned_to_turn(
+        &self,
+        payload: TopicEvolutionCommitPayload,
+        scanned_to_turn: Option<u32>,
+    ) -> AppResult<MemoryCommitResult> {
+        let storage = self.memory_storage();
+        self.commit_memory_topic_evolution_with_scanned_to_turn_to(
+            payload,
+            scanned_to_turn,
+            &storage,
+        )
+        .await
     }
 
     /// Update status of a memory node and trigger projections in specified storage.
@@ -216,15 +281,13 @@ impl AppService {
         turn: u32,
         storage: &MemoryStorage,
     ) -> AppResult<()> {
-        let mut project_state = load_project_state(storage, project_slug)?
-            .unwrap_or_else(|| ProjectMemoryState::new(project_slug));
-
-        project_state.set_watermark(session_id, turn);
-
-        storage
-            .write_project_state_atomic(project_slug, &project_state)
+        let mut ledger = storage
+            .load_or_migrate_watermarks()
             .map_err(AppError::from)?;
-
+        ledger.set_watermark(session_id, turn, Some(project_slug.to_string()), false);
+        storage
+            .write_watermarks_atomic(&ledger)
+            .map_err(AppError::from)?;
         Ok(())
     }
 
@@ -243,13 +306,14 @@ impl AppService {
     /// Check if a session has an existing watermark recorded for a project in specified storage.
     pub async fn check_memory_session_watermark_in(
         &self,
-        project_slug: &str,
+        _project_slug: &str,
         session_id: &str,
         storage: &MemoryStorage,
     ) -> AppResult<Option<u32>> {
-        let project_state = load_project_state(storage, project_slug)?;
-
-        Ok(project_state.and_then(|s| s.get_watermark(session_id)))
+        let ledger = storage
+            .load_or_migrate_watermarks()
+            .map_err(AppError::from)?;
+        Ok(ledger.get_watermark(session_id))
     }
 
     /// Check if a session has an existing watermark recorded for a project.
@@ -260,6 +324,33 @@ impl AppService {
     ) -> AppResult<Option<u32>> {
         let storage = self.memory_storage();
         self.check_memory_session_watermark_in(project_slug, session_id, &storage)
+            .await
+    }
+
+    /// 重置全局或指定项目的会话水位账本游标（不修改任何主题树）。
+    pub async fn reset_memory_watermarks_in(
+        &self,
+        project_slug: Option<&str>,
+        storage: &MemoryStorage,
+    ) -> AppResult<()> {
+        let mut ledger = storage
+            .load_or_migrate_watermarks()
+            .map_err(AppError::from)?;
+        if let Some(slug) = project_slug {
+            ledger.reset_project(slug);
+        } else {
+            ledger.reset_all();
+        }
+        storage
+            .write_watermarks_atomic(&ledger)
+            .map_err(AppError::from)?;
+        Ok(())
+    }
+
+    /// 重置全局或指定项目的会话水位账本游标。
+    pub async fn reset_memory_watermarks(&self, project_slug: Option<&str>) -> AppResult<()> {
+        let storage = self.memory_storage();
+        self.reset_memory_watermarks_in(project_slug, &storage)
             .await
     }
 
@@ -296,11 +387,10 @@ impl AppService {
         self.get_recent_memory_state_in(&storage).await
     }
 
-    /// 全部项目记忆的会话水位索引（8 位会话短 ID → 已处理轮次）。
+    /// 全局水位账本的会话水位索引（8 位会话短 ID → 已处理轮次）。
     ///
-    /// 供会话列表、CLI 视图与「未处理会话发现」批量判定使用：一次遍历所有项目
-    /// 状态即可回答任意多会话的 `watermark`，避免每行都去读状态文件
-    /// （历史未折叠 slug 的收敛写入也会被重复触发）。同一会话多处记录时取最大值。
+    /// 供会话列表、CLI 视图与「未处理会话发现」批量判定使用：
+    /// O(1) 仅读取单文件 `.state/watermarks.json`，不再全量扫描与反序列化各项目状态文件。
     pub async fn memory_session_watermark_index(&self) -> AppResult<HashMap<String, u32>> {
         let storage = self.memory_storage();
         self.memory_session_watermark_index_in(&storage).await
@@ -310,20 +400,10 @@ impl AppService {
         &self,
         storage: &MemoryStorage,
     ) -> AppResult<HashMap<String, u32>> {
-        let mut index: HashMap<String, u32> = HashMap::new();
-        for project in load_all_project_states(storage)? {
-            for (session_id, watermark) in project.session_watermarks {
-                let short_id = crate::backend::domain::conversation_id_fragment(&session_id);
-                if short_id.is_empty() {
-                    continue;
-                }
-                index
-                    .entry(short_id)
-                    .and_modify(|current| *current = (*current).max(watermark))
-                    .or_insert(watermark);
-            }
-        }
-        Ok(index)
+        let ledger = storage
+            .load_or_migrate_watermarks()
+            .map_err(AppError::from)?;
+        Ok(ledger.to_turn_index())
     }
 }
 

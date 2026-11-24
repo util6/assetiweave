@@ -76,6 +76,13 @@ pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()>
                     .await?;
                 render::render_json_value(&res);
             }
+            MemoryWatermarkCommand::Reset(rst) => {
+                let res = service
+                    .memory()
+                    .reset_watermarks(rst.project.as_deref())
+                    .await?;
+                render::render_json_value(&res);
+            }
         },
     }
     Ok(())

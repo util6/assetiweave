@@ -17,6 +17,7 @@ pub struct ConversationSessionListFilter<'a> {
     pub body_match_session_ids: Option<&'a [String]>,
     pub limit: usize,
     pub offset: usize,
+    pub order_asc: bool,
 }
 
 pub async fn list_conversation_sessions_filtered_sqlx(
@@ -39,7 +40,8 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         .body_match_session_ids
         .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
 
-    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(
+    let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
+    let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
                s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
@@ -155,29 +157,31 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                   AND (?9 IS NULL OR COALESCE(s.updated_at, s.imported_at) <= ?9)
               )
           )
-        ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
+        ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
-    )
-    .bind(tenant_id)
-    .bind(filter.adapter_id)
-    .bind(filter.source_id)
-    .bind(needle.as_deref())
-    .bind(id_needle.as_deref())
-    .bind(i64::try_from(filter.limit).map_err(|_| {
-        StoreError::external(format!("invalid conversation limit: {}", filter.limit))
-    })?)
-    .bind(i64::try_from(filter.offset).map_err(|_| {
-        StoreError::external(format!("invalid conversation offset: {}", filter.offset))
-    })?)
-    .bind(filter.since)
-    .bind(filter.until)
-    .bind(project_needle.as_deref())
-    .bind(body_matches.as_deref())
-    .bind(filter.parent_session_id)
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    );
+
+    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(AssertSqlSafe(sql))
+        .bind(tenant_id)
+        .bind(filter.adapter_id)
+        .bind(filter.source_id)
+        .bind(needle.as_deref())
+        .bind(id_needle.as_deref())
+        .bind(i64::try_from(filter.limit).map_err(|_| {
+            StoreError::external(format!("invalid conversation limit: {}", filter.limit))
+        })?)
+        .bind(i64::try_from(filter.offset).map_err(|_| {
+            StoreError::external(format!("invalid conversation offset: {}", filter.offset))
+        })?)
+        .bind(filter.since)
+        .bind(filter.until)
+        .bind(project_needle.as_deref())
+        .bind(body_matches.as_deref())
+        .bind(filter.parent_session_id)
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
 
     rows.into_iter()
         .map(ConversationSessionListItemRow::into_item)
@@ -207,6 +211,7 @@ pub async fn list_conversation_sessions_sqlx(
             body_match_session_ids: None,
             limit,
             offset,
+            order_asc: false,
         },
     )
     .await

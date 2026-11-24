@@ -152,6 +152,12 @@ pub struct MemoryCommitArgs {
     #[arg(long = "unexplored", help = "unexplored sibling node summaries")]
     pub unexplored: Vec<String>,
 
+    #[arg(
+        long,
+        help = "scanned to turn index (watermark cursor seals to this turn or latest turn count)"
+    )]
+    pub scanned_to_turn: Option<u32>,
+
     #[arg(long, help = "recent window duration to refresh (e.g. 48h, 24h)")]
     pub window: Option<String>,
 }
@@ -188,6 +194,18 @@ pub enum MemoryWatermarkCommand {
 
     #[command(about = "Advance session watermark")]
     Advance(MemoryWatermarkAdvanceArgs),
+
+    #[command(about = "Reset session watermarks")]
+    Reset(MemoryWatermarkResetArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct MemoryWatermarkResetArgs {
+    #[arg(
+        long,
+        help = "optional project slug to reset (if omitted, resets all projects)"
+    )]
+    pub project: Option<String>,
 }
 
 #[derive(Args, Debug)]

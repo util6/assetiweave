@@ -74,6 +74,7 @@ impl AppService {
                 body_match_session_ids: body_match_session_ids.as_deref(),
                 limit,
                 offset,
+                order_asc: params.order_asc,
             };
             Ok(
                 crate::backend::store::list_conversation_sessions_filtered_sqlx(

@@ -408,6 +408,7 @@ impl CliService {
             window: args.window.clone(),
             range: args.range.clone(),
             parent_session_id: args.parent.clone(),
+            order_asc: false,
         };
 
         if !args.unprocessed {

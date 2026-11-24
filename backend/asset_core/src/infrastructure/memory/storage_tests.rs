@@ -285,3 +285,68 @@ fn test_read_project_state_merged_ignores_unrelated_prefixed_state() {
 
     std::fs::remove_dir_all(tmp).ok();
 }
+
+#[test]
+fn test_watermarks_atomic_read_write_and_auto_migration() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-wm-test-{}", Uuid::new_v4()));
+    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+
+    // 1. Initially missing returns None
+    assert!(storage.read_watermarks_raw().unwrap().is_none());
+
+    // 2. Prepare two project states with session watermarks
+    let mut proj1 = ProjectMemoryState::new("proj-alpha");
+    proj1.set_watermark("00000000-aaaa-bbbb-cccc-111111111111", 3);
+    proj1.set_watermark("00000000-aaaa-bbbb-cccc-333333333333", 2);
+    storage
+        .write_project_state_atomic("proj-alpha", &proj1)
+        .unwrap();
+
+    let mut proj2 = ProjectMemoryState::new("proj-beta");
+    proj2.set_watermark("00000000-aaaa-bbbb-cccc-222222222222", 5);
+    proj2.set_watermark("00000000-aaaa-bbbb-cccc-333333333333", 8); // higher watermark
+    storage
+        .write_project_state_atomic("proj-beta", &proj2)
+        .unwrap();
+
+    assert!(!storage.state_watermarks_file().exists());
+
+    // 3. First call to load_or_migrate_watermarks triggers lossless migration
+    let migrated = storage.load_or_migrate_watermarks().unwrap();
+    assert!(storage.state_watermarks_file().exists());
+
+    assert_eq!(
+        migrated.get_watermark("00000000-aaaa-bbbb-cccc-111111111111"),
+        Some(3)
+    );
+    assert_eq!(
+        migrated.get_watermark("00000000-aaaa-bbbb-cccc-222222222222"),
+        Some(5)
+    );
+    assert_eq!(
+        migrated.get_watermark("00000000-aaaa-bbbb-cccc-333333333333"),
+        Some(8)
+    );
+
+    // Also look up by 8-char short ID
+    assert_eq!(migrated.get_watermark("11111111"), Some(3));
+    assert_eq!(migrated.get_watermark("22222222"), Some(5));
+    assert_eq!(migrated.get_watermark("33333333"), Some(8));
+
+    // 4. Subsequent read_watermarks_raw returns Some without scanning projects
+    let loaded = storage
+        .read_watermarks_raw()
+        .unwrap()
+        .expect("watermarks file exists");
+    assert_eq!(loaded.get_watermark("33333333"), Some(8));
+
+    // 5. Atomic write with updated watermark
+    let mut updated = loaded;
+    updated.set_watermark("11111111", 10, Some("proj-alpha".to_string()), true);
+    storage.write_watermarks_atomic(&updated).unwrap();
+
+    let re_read = storage.read_watermarks_raw().unwrap().unwrap();
+    assert_eq!(re_read.get_watermark("11111111"), Some(10));
+
+    std::fs::remove_dir_all(tmp).ok();
+}

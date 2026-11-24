@@ -583,3 +583,274 @@ async fn test_legacy_unfolded_slug_state_merges_into_canonical_slug() {
 
     std::fs::remove_dir_all(tmp).ok();
 }
+
+#[tokio::test]
+async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-watermark-reset-{}", Uuid::new_v4()));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
+
+    let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let pool = service.db.pool();
+    let tenant_id = service.tenant_id();
+
+    // 1. 准备测试适配器与数据源，并导入一个 3 轮会话
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "adapter-wm".to_string(),
+        name: "WM Adapter".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationSource {
+        id: "source-wm".to_string(),
+        adapter_id: "adapter-wm".to_string(),
+        name: "WM Source".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/fixture/path".to_string(),
+        config_json: None,
+        enabled: true,
+        last_synced_at: None,
+        last_sync_status: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+        .await
+        .unwrap();
+
+    let now_str = chrono::Utc::now().to_rfc3339();
+    let session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-wm-session-1".to_string(),
+        title: Some("Session 1".to_string()),
+        project_path: Some("/code/project-a".to_string()),
+        started_at: Some(now_str.clone()),
+        updated_at: Some(now_str.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![
+            crate::backend::domain::NormalizedConversationTurn {
+                external_id: Some("t0".to_string()),
+                turn_index: 0,
+                user_text: "Turn 0".to_string(),
+                title: None,
+                started_at: Some(now_str.clone()),
+                ended_at: Some(now_str.clone()),
+                model: None,
+                parts: vec![],
+                ..Default::default()
+            },
+            crate::backend::domain::NormalizedConversationTurn {
+                external_id: Some("t1".to_string()),
+                turn_index: 1,
+                user_text: "Turn 1".to_string(),
+                title: None,
+                started_at: Some(now_str.clone()),
+                ended_at: Some(now_str.clone()),
+                model: None,
+                parts: vec![],
+                ..Default::default()
+            },
+            crate::backend::domain::NormalizedConversationTurn {
+                external_id: Some("t2".to_string()),
+                turn_index: 2,
+                user_text: "Turn 2".to_string(),
+                title: None,
+                started_at: Some(now_str.clone()),
+                ended_at: Some(now_str.clone()),
+                model: None,
+                parts: vec![],
+                ..Default::default()
+            },
+        ],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    };
+
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[session],
+        false,
+    )
+    .await
+    .unwrap();
+
+    let session_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 's-wm-session-1'",
+    )
+    .bind(tenant_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let short_id = crate::backend::domain::conversation_id_fragment(&session_id);
+
+    // 初始状态：未处理列表应包含该会话（turn_count = 3, watermark = 0）
+    let unprocessed = service
+        .list_unprocessed_conversation_sessions(
+            crate::backend::application::memory::UnprocessedSessionScanParams {
+                limit: 10,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(unprocessed.len(), 1);
+    assert_eq!(unprocessed[0].session.id, session_id);
+
+    // 2. Commit topic evolution 并指定 scanned_to_turn: Some(2)
+    let payload = TopicEvolutionCommitPayload {
+        project_slug: "project-a".to_string(),
+        topic_id: "arch".to_string(),
+        topic_name: Some("Architecture".to_string()),
+        parent_node_id: None,
+        parent_new_status: None,
+        new_node: MemoryTreeNode {
+            id: format!("{short_id}#T1"),
+            parent_id: None,
+            topic_id: "arch".to_string(),
+            summary: "Decide storage format".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: session_id.clone(),
+            turn_index: 1,
+            turn_started_at: Some(now_str.clone()),
+            created_at: now_str.clone(),
+            updated_at: now_str.clone(),
+        },
+        unexplored_siblings: Vec::new(),
+    };
+    service
+        .commit_memory_topic_evolution_with_scanned_to_turn(payload, Some(2))
+        .await
+        .unwrap();
+
+    // 水位应被封印至 2，因 turn_count 为 3 > 2，仍有 1 轮未处理
+    assert_eq!(
+        service
+            .check_memory_session_watermark("project-a", &session_id)
+            .await
+            .unwrap(),
+        Some(2)
+    );
+    let unprocessed_after_2 = service
+        .list_unprocessed_conversation_sessions(
+            crate::backend::application::memory::UnprocessedSessionScanParams {
+                limit: 10,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(unprocessed_after_2.len(), 1);
+
+    // 3. Commit 时若未提供 scanned_to_turn，默认封印至 DB 最大 turn_count (3)
+    let payload2 = TopicEvolutionCommitPayload {
+        project_slug: "project-a".to_string(),
+        topic_id: "arch".to_string(),
+        topic_name: Some("Architecture".to_string()),
+        parent_node_id: Some(format!("{short_id}#T1")),
+        parent_new_status: None,
+        new_node: MemoryTreeNode {
+            id: format!("{short_id}#T2"),
+            parent_id: Some(format!("{short_id}#T1")),
+            topic_id: "arch".to_string(),
+            summary: "Implement ledger".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: session_id.clone(),
+            turn_index: 2,
+            turn_started_at: Some(now_str.clone()),
+            created_at: now_str.clone(),
+            updated_at: now_str.clone(),
+        },
+        unexplored_siblings: Vec::new(),
+    };
+    service
+        .commit_memory_topic_evolution_with_scanned_to_turn(payload2, None)
+        .await
+        .unwrap();
+
+    // 水位应自动封印至 3 (DB turn_count)
+    assert_eq!(
+        service
+            .check_memory_session_watermark("project-a", &session_id)
+            .await
+            .unwrap(),
+        Some(3)
+    );
+    // 未处理队列中不再包含此会话
+    let unprocessed_empty = service
+        .list_unprocessed_conversation_sessions(
+            crate::backend::application::memory::UnprocessedSessionScanParams {
+                limit: 10,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(unprocessed_empty.is_empty());
+
+    // 4. 重置 project-a 的水位：
+    // watermarks.json 中该项目的水位被清除，会话重新进入未处理队列
+    // 但 .state/projects/project-a.json 中的知识树与节点完好无损！
+    service
+        .reset_memory_watermarks(Some("project-a"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        service
+            .check_memory_session_watermark("project-a", &session_id)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // 会话重新进入未处理队列
+    let unprocessed_reentered = service
+        .list_unprocessed_conversation_sessions(
+            crate::backend::application::memory::UnprocessedSessionScanParams {
+                limit: 10,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(unprocessed_reentered.len(), 1);
+    assert_eq!(unprocessed_reentered[0].session.id, session_id);
+
+    // 验证 .state/projects/project-a.json 知识树完好无损
+    let proj_state = service
+        .get_project_memory_state("project-a")
+        .await
+        .unwrap()
+        .expect("project state exists");
+    assert!(proj_state.topic_trees.contains_key("arch"));
+    let arch_tree = proj_state.topic_trees.get("arch").unwrap();
+    assert_eq!(arch_tree.nodes.len(), 2);
+    assert!(arch_tree.nodes.contains_key(&format!("{short_id}#T1")));
+    assert!(arch_tree.nodes.contains_key(&format!("{short_id}#T2")));
+
+    std::fs::remove_dir_all(tmp).ok();
+}

@@ -1,12 +1,8 @@
 use chrono::{DateTime, Utc};
 
-use crate::backend::application::memory::recent::{
-    RecentConversationSessionListParams, RecentConversationView,
-};
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::conversations::ConversationSessionListItem;
-use crate::backend::store;
 use std::collections::HashMap;
 
 /// 单页拉取条数：未处理过滤必须在分页之前完成，因此内部按页扫描。
@@ -26,47 +22,24 @@ pub struct UnprocessedSessionScanParams {
 }
 
 impl AppService {
-    /// 检查当前租户是否存在待处理的 Memory 任务或事实
-    pub async fn has_pending_memory_work(&self, now: DateTime<Utc>) -> AppResult<bool> {
-        let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-
-        let watermarks = store::load_watermarks_sqlx(pool, tenant_id).await?;
+    /// 检查当前租户是否存在待处理的 Memory 任务或事实。
+    /// 脱钩旧 SQLite 水位表与 48h 窗口，只要存在未处理轮次的会话即返回 true。
+    pub async fn has_pending_memory_work(&self, _now: DateTime<Utc>) -> AppResult<bool> {
         let sessions = self
-            .list_recent_conversation_sessions_at(
-                RecentConversationSessionListParams {
-                    view: RecentConversationView::Time,
-                    window_hours: None,
-                    limit: Some(1000),
-                    offset: Some(0),
-                },
-                now,
-            )
+            .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            })
             .await?;
-
-        for item in sessions {
-            let session = item.session;
-            let updated_at = session.updated_at.as_deref().unwrap_or_default();
-            match watermarks.get(&session.id) {
-                Some(wm) => {
-                    if wm.source_updated_at != updated_at {
-                        return Ok(true);
-                    }
-                }
-                None => {
-                    return Ok(true);
-                }
-            }
-        }
-
-        Ok(false)
+        Ok(!sessions.is_empty())
     }
 
     /// 列出仍有未处理轮次（`watermark < turn_count`）的会话。
     ///
-    /// 未处理判定发生在分页**之前**：先按基础条件逐页扫描，再用项目记忆水位过滤，
-    /// 最后才按 `offset`/`limit` 截断。否则小 `limit`（如默认 15 条）会在水位比对
-    /// 之前就截断结果，让最需要提炼的历史积压会话永远浮不上来。
+    /// 默认按时间正序（ASC，由旧到新）扫描，确保最早积压的会话优先被发现和处理。
+    /// 未处理判定发生在分页**之前**：先按基础条件逐页扫描，再用单文件全局水位过滤，
+    /// 最后才按 `offset`/`limit` 截断。
     pub async fn list_unprocessed_conversation_sessions(
         &self,
         params: UnprocessedSessionScanParams,
@@ -78,6 +51,7 @@ impl AppService {
 
         while scanned < UNPROCESSED_SCAN_CAP && collected.len() < params.offset + params.limit {
             let mut page_params = params.list.clone();
+            page_params.order_asc = true;
             page_params.limit = Some(UNPROCESSED_SCAN_PAGE_SIZE);
             page_params.offset = Some(page_offset);
             let page = self.list_conversation_sessions(page_params).await?;

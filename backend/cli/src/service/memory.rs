@@ -58,10 +58,11 @@ impl<'a> MemoryOperations<'a> {
     pub async fn commit_evolution(
         &self,
         payload: TopicEvolutionCommitPayload,
+        scanned_to_turn: Option<u32>,
     ) -> Result<MemoryCommitResult> {
         let result = self
             .app_service
-            .commit_memory_topic_evolution(payload)
+            .commit_memory_topic_evolution_with_scanned_to_turn(payload, scanned_to_turn)
             .await
             .context("failed to commit memory topic evolution")?;
         Ok(result)
@@ -135,6 +136,18 @@ impl<'a> MemoryOperations<'a> {
             "project_slug": project,
             "session_id": session_id,
             "advanced_to_turn": turn,
+            "success": true,
+        }))
+    }
+
+    pub async fn reset_watermarks(&self, project: Option<&str>) -> Result<Value> {
+        self.app_service
+            .reset_memory_watermarks(project)
+            .await
+            .context("failed to reset memory watermarks")?;
+        Ok(serde_json::json!({
+            "project_slug": project,
+            "reset": true,
             "success": true,
         }))
     }
