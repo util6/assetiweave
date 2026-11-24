@@ -201,6 +201,13 @@ fn resolve_date_range(
     tz_offset_duration: Duration,
 ) -> (NaiveDate, NaiveDate, bool) {
     let today_local = (Utc::now() + tz_offset_duration).date_naive();
+    resolve_date_range_at(filter, today_local)
+}
+
+fn resolve_date_range_at(
+    filter: &UsageDashboardFilter,
+    today_local: NaiveDate,
+) -> (NaiveDate, NaiveDate, bool) {
     let is_custom = filter.time_range.as_deref() == Some("custom")
         || filter.start_date.is_some()
         || filter.end_date.is_some();
@@ -215,10 +222,10 @@ fn resolve_date_range(
             .as_deref()
             .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
         if parsed_start.is_none() && parsed_end.is_none() {
-            parsed_start = Some(today_local - Duration::days(29));
+            parsed_start = Some(today_local - Duration::days(6));
             parsed_end = Some(today_local);
         } else if parsed_start.is_none() {
-            parsed_start = Some(parsed_end.unwrap() - Duration::days(29));
+            parsed_start = Some(parsed_end.unwrap() - Duration::days(6));
         } else if parsed_end.is_none() {
             parsed_end = Some(today_local);
         }
@@ -230,9 +237,10 @@ fn resolve_date_range(
         return (start, end, false);
     }
 
-    match filter.time_range.as_deref().unwrap_or("last_30_days") {
+    match filter.time_range.as_deref().unwrap_or("last_7_days") {
         "today" => (today_local, today_local, false),
         "last_7_days" => (today_local - Duration::days(6), today_local, false),
+        "last_30_days" => (today_local - Duration::days(29), today_local, false),
         "last_90_days" => (today_local - Duration::days(89), today_local, false),
         "this_month" => (
             NaiveDate::from_ymd_opt(today_local.year(), today_local.month(), 1).unwrap(),
@@ -244,7 +252,7 @@ fn resolve_date_range(
             today_local,
             true,
         ),
-        _ => (today_local - Duration::days(29), today_local, false),
+        _ => (today_local - Duration::days(6), today_local, false),
     }
 }
 

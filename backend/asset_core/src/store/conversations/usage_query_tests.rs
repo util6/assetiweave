@@ -777,3 +777,35 @@ async fn distinct_usage_models_only_reads_turns_with_usage() {
         ]
     );
 }
+
+#[test]
+fn resolve_date_range_defaults_to_last_7_days_and_preserves_30_days() {
+    let today = NaiveDate::from_ymd_opt(2026, 11, 23).unwrap();
+
+    let default_range = resolve_date_range_at(&UsageDashboardFilter::default(), today);
+    assert_eq!(
+        default_range,
+        (NaiveDate::from_ymd_opt(2026, 11, 17).unwrap(), today, false)
+    );
+
+    let last_7 = resolve_date_range_at(
+        &UsageDashboardFilter {
+            time_range: Some("last_7_days".to_string()),
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(last_7, default_range);
+
+    let last_30 = resolve_date_range_at(
+        &UsageDashboardFilter {
+            time_range: Some("last_30_days".to_string()),
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        last_30,
+        (NaiveDate::from_ymd_opt(2026, 10, 25).unwrap(), today, false)
+    );
+}

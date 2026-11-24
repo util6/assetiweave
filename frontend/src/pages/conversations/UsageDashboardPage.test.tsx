@@ -150,10 +150,14 @@ describe("UsageDashboardPage", () => {
     cleanup();
   });
 
-  it("首次渲染调用看板查询并按 DTO 渲染", async () => {
+  it("首次渲染默认按近 7 天查询看板并按 DTO 渲染", async () => {
     render(<UsageDashboardPage />);
 
     await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+    expect(dashboardMock.mock.calls[0][0]).toMatchObject({
+      timeRange: "last_7_days",
+    });
+    expect(screen.getByTestId("time-range").textContent).toBe("last_7_days");
     expect(await screen.findByText("100.0 万")).toBeDefined();
     expect(screen.getAllByText("42").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/扫描/)).toBeNull();
