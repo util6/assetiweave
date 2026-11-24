@@ -215,7 +215,7 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
         .commit_memory_topic_evolution_to(
             commit(cumulative_node(
                 "deadbeef#T2",
-                NodeStatus::Continued,
+                NodeStatus::Unexplored,
                 "仍在推进中的分支",
                 None,
                 2,
@@ -282,8 +282,8 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
     );
     assert_eq!(
         tree.nodes.get("deadbeef#T2").map(|n| n.status),
-        Some(NodeStatus::Continued),
-        "进行中分支（continued）不得在重建中丢失"
+        Some(NodeStatus::Unexplored),
+        "待探索分支（unexplored）不得在重建中丢失"
     );
     assert_eq!(
         tree.nodes.get("deadbeef#T3.1").map(|n| n.status),
@@ -367,10 +367,12 @@ async fn test_unattended_pipeline_does_not_write_junk_to_disk() {
 
 #[tokio::test]
 async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-pending-{}.sqlite",
+    let temp_dir = std::env::temp_dir().join(format!(
+        "memory-pipeline-pending-{}",
         uuid::Uuid::new_v4()
     ));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("pending.sqlite");
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
     let tenant_id = service.tenant_id();

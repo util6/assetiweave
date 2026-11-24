@@ -511,8 +511,7 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     assert_eq!(report.skipped_count, 1);
     assert_eq!(runtime.calls(), 0, "No QA turns means 0 LLM calls");
 
-    // Watermark advanced to 0
-    let proj_slug = project_path_to_slug("/code/proj-empty");
+    // Watermark advanced to 0 in global watermarks.json ledger
     let db_session_id: String = sqlx::query_scalar(
         "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = ?2",
     )
@@ -521,12 +520,13 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     .fetch_one(pool)
     .await
     .unwrap();
-    let state = service
-        .get_project_memory_state_in(&proj_slug, &storage)
-        .await
-        .unwrap()
-        .expect("Project state must exist");
-    assert_eq!(state.get_watermark(&db_session_id), Some(0));
+    let short_id = crate::backend::domain::conversation_id_fragment(&db_session_id);
+    let ledger = storage.load_or_migrate_watermarks().unwrap();
+    assert_eq!(
+        ledger.to_turn_index().get(&short_id).copied(),
+        Some(0),
+        "Watermark must be recorded in watermarks.json"
+    );
 
     drop(service);
     std::fs::remove_dir_all(root_base).ok();
