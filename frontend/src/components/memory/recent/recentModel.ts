@@ -184,6 +184,100 @@ export function buildNodeNavigationTarget(
   };
 }
 
+export function buildParentNavigationTarget(
+  node: RecentTreeNodeView,
+  nodeLookup?: Map<string, RecentTreeNodeView>,
+): MemoryNavigationTarget | null {
+  if (!node.parentId) return null;
+  const parentNode = nodeLookup?.get(node.parentId);
+  const parsed = parseNodeAnchor(node.parentId);
+  const sessionId =
+    parentNode?.sourceSessionId?.trim() || parsed?.shortId || "";
+  if (!sessionId) return null;
+
+  const turnStr =
+    parentNode?.turnIndex != null
+      ? String(parentNode.turnIndex)
+      : parsed
+        ? String(parsed.turnNumber)
+        : null;
+
+  return {
+    record_kind: "session",
+    source_id: null,
+    session_id: sessionId,
+    question_id: null,
+    part_id: null,
+    turn_id: turnStr,
+    block_id: turnStr,
+  };
+}
+
+export function formatParentAnchorLabel(
+  parentId: string | null | undefined,
+): string | null {
+  if (!parentId) return null;
+  const parsed = parseNodeAnchor(parentId);
+  if (!parsed) return parentId.trim() || null;
+  const turnLabel =
+    parsed.subIndex !== undefined
+      ? `T${parsed.turnNumber}.${parsed.subIndex}`
+      : `T${parsed.turnNumber}`;
+  return `${parsed.shortId} · ${turnLabel}`;
+}
+
+export function buildNodeLookupMap(
+  projects: RecentProjectView[],
+): Map<string, RecentTreeNodeView> {
+  const map = new Map<string, RecentTreeNodeView>();
+  for (const project of projects) {
+    for (const topic of project.topics ?? []) {
+      for (const node of topic.nodes) {
+        map.set(node.id, node);
+      }
+    }
+  }
+  return map;
+}
+
+export function resolveNodeParentSummary(
+  node: RecentTreeNodeView,
+  nodeLookup?: Map<string, RecentTreeNodeView>,
+): string | null {
+  const explicit = node.parentSummary?.trim();
+  if (explicit) return explicit;
+  if (!node.parentId || !nodeLookup) return null;
+  const parentNode = nodeLookup.get(node.parentId);
+  const fallback = parentNode?.summary?.trim();
+  return fallback || null;
+}
+
+const AGENT_DISPLAY_NAMES: Record<string, string> = {
+  antigravity: "Antigravity",
+  claude: "Claude Code",
+  "claude-code": "Claude Code",
+  codebuddy: "CodeBuddy",
+  codex: "Codex",
+  cursor: "Cursor",
+  gemini: "Gemini CLI",
+  hermes: "Hermes",
+  kiro: "Kiro",
+  openclaw: "OpenClaw",
+  opencode: "OpenCode",
+  qoder: "Qoder",
+  workbuddy: "WorkBuddy",
+  zcode: "ZCode",
+};
+
+export function formatAgentDisplayName(
+  sourceAgent: string | null | undefined,
+): string {
+  const trimmed = sourceAgent?.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  return AGENT_DISPLAY_NAMES[lower] ?? trimmed;
+}
+
 export function computeRecentMetrics(
   stateView: RecentMemoryStateView | null,
 ): RecentMetricsSummary {

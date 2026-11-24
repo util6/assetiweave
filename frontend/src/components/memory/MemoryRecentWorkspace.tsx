@@ -1,12 +1,14 @@
+import clsx from "clsx";
 import {
   AlertCircle,
-  ChevronDown,
-  ChevronUp,
+  Calendar,
   Clock3,
   Filter,
   FolderOpen,
   GitBranch,
+  History,
   Layers,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -24,6 +26,7 @@ import {
   subscribeMemoryTasks,
   updateMemoryNodeStatus,
 } from "../../services/memory";
+import type { AppShortcut } from "../../types";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
@@ -46,13 +49,15 @@ import { Panel } from "../foundation/Panel";
 import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { RecentTopicTree, parseNodeAnchor } from "./RecentTopicTree";
 import { MemoryDateRailView } from "./recent/MemoryDateRailView";
-import { MemoryNodeCard } from "./recent/MemoryNodeCard";
 import {
+  buildNodeLookupMap,
   computeRecentMetrics,
-  extractUnexploredEntries,
   filterRecentProjects,
+  groupProjectsByDateRail,
+  projectStateToRecentProjectView,
   type RecentMetricsSummary,
   type RecentStatusFilter,
   type RecentViewMode,
@@ -61,9 +66,12 @@ import {
 export { parseNodeAnchor };
 
 export interface MemoryRecentWorkspaceProps {
+  appShortcuts?: AppShortcut[];
   onEventOpen?: (event: RecentMemoryEvent) => void;
   onMetricsChange?: (metrics: RecentMetricsSummary) => void;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
+  onStatusFilterChange?: (status: RecentStatusFilter) => void;
+  statusFilter?: RecentStatusFilter;
   t: Translator;
 }
 
@@ -77,9 +85,12 @@ interface DismissedUndoRecord {
 }
 
 export function MemoryRecentWorkspace({
+  appShortcuts = [],
   onEventOpen: _legacyOnEventOpen,
   onMetricsChange,
   onNavigateSession,
+  onStatusFilterChange,
+  statusFilter: controlledStatusFilter,
   t,
 }: MemoryRecentWorkspaceProps) {
   const [view, setView] = useState<RecentViewMode>("project");
@@ -91,11 +102,24 @@ export function MemoryRecentWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
   const [reslicing, setReslicing] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<RecentStatusFilter>("all");
+  const [internalStatusFilter, setInternalStatusFilter] =
+    useState<RecentStatusFilter>("all");
+  const statusFilter = controlledStatusFilter ?? internalStatusFilter;
+  const setStatusFilter = useCallback(
+    (next: RecentStatusFilter) => {
+      if (controlledStatusFilter === undefined) {
+        setInternalStatusFilter(next);
+      }
+      onStatusFilterChange?.(next);
+    },
+    [controlledStatusFilter, onStatusFilterChange],
+  );
+
   const [selectedProjectKey, setSelectedProjectKey] = useState<string>("all");
+  const [selectedTopicKey, setSelectedTopicKey] = useState<string>("all");
+  const [selectedDateKey, setSelectedDateKey] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedWindow, setSelectedWindow] = useState<WindowChoice>("72h");
-  const [focusExpanded, setFocusExpanded] = useState(true);
   const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
   const [dismissedUndo, setDismissedUndo] =
     useState<DismissedUndoRecord | null>(null);
@@ -417,15 +441,138 @@ export function MemoryRecentWorkspace({
     [rawProjects, searchQuery, selectedProjectKey, statusFilter],
   );
 
-  const focusUnexploredEntries = useMemo(() => {
-    if (statusFilter === "completed") return [];
-    const scoped = filterRecentProjects(rawProjects, {
-      projectKey: selectedProjectKey,
-      query: searchQuery,
-      statusFilter: "unexplored",
+  const sidebarProjects = useMemo(() => {
+    return filteredProjects.map((project) => {
+      const fullState = fullProjectStates[project.projectKey];
+      if (!expandedHistorySlugs.has(project.projectKey) || !fullState) {
+        return project;
+      }
+      const converted = projectStateToRecentProjectView(fullState, project);
+      const trimmed = searchQuery.trim();
+      if (!trimmed && statusFilter === "all") {
+        return converted;
+      }
+      const refiltered = filterRecentProjects([converted], {
+        projectKey: "all",
+        query: trimmed,
+        statusFilter,
+      });
+      return refiltered[0] ?? { ...converted, topics: [] };
     });
-    return extractUnexploredEntries(scoped);
-  }, [rawProjects, searchQuery, selectedProjectKey, statusFilter]);
+  }, [
+    expandedHistorySlugs,
+    filteredProjects,
+    fullProjectStates,
+    searchQuery,
+    statusFilter,
+  ]);
+
+  const globalNodeLookup = useMemo(() => {
+    const map = buildNodeLookupMap(rawProjects);
+    for (const fullState of Object.values(fullProjectStates)) {
+      if (!fullState) continue;
+      for (const topic of fullState.topics) {
+        for (const node of topic.nodes) {
+          if (!map.has(node.id)) {
+            map.set(node.id, node);
+          }
+        }
+      }
+    }
+    return map;
+  }, [fullProjectStates, rawProjects]);
+
+  const dateGroups = useMemo(
+    () => groupProjectsByDateRail(filteredProjects, t),
+    [filteredProjects, t],
+  );
+
+  const totalVisibleNodes = useMemo(() => {
+    if (view === "time") {
+      return dateGroups.reduce((sum, day) => sum + day.totalNodes, 0);
+    }
+    return sidebarProjects.reduce(
+      (sum, project) =>
+        sum +
+        (project.topics ?? []).reduce(
+          (topicSum, topic) => topicSum + topic.nodes.length,
+          0,
+        ),
+      0,
+    );
+  }, [dateGroups, sidebarProjects, view]);
+
+  const rightHeaderMeta = useMemo(() => {
+    if (view === "time") {
+      if (selectedDateKey === "all") {
+        return {
+          title: t("memory.recent.nodeStreamTitle"),
+          count: totalVisibleNodes,
+          hasSelection: false,
+        };
+      }
+      const matchedDay = dateGroups.find((d) => d.dateKey === selectedDateKey);
+      return {
+        title: matchedDay
+          ? matchedDay.relativeLabel
+            ? `${matchedDay.relativeLabel} · ${matchedDay.dateTitle}`
+            : matchedDay.dateTitle
+          : selectedDateKey,
+        count: matchedDay?.totalNodes ?? 0,
+        hasSelection: true,
+      };
+    }
+
+    if (selectedTopicKey === "all") {
+      return {
+        title: t("memory.recent.nodeStreamTitle"),
+        count: totalVisibleNodes,
+        hasSelection: false,
+      };
+    }
+
+    if (selectedTopicKey.startsWith("project:")) {
+      const targetProjKey = selectedTopicKey.slice("project:".length);
+      const matchedProj = sidebarProjects.find(
+        (p) => p.projectKey === targetProjKey,
+      );
+      const count = (matchedProj?.topics ?? []).reduce(
+        (s, tp) => s + tp.nodes.length,
+        0,
+      );
+      return {
+        title: matchedProj?.projectTitle ?? targetProjKey,
+        count,
+        hasSelection: true,
+      };
+    }
+
+    for (const project of sidebarProjects) {
+      for (const topic of project.topics ?? []) {
+        if (`${project.projectKey}::${topic.topicId}` === selectedTopicKey) {
+          return {
+            title: `${project.projectTitle} · ${topic.topic}`,
+            count: topic.nodes.length,
+            hasSelection: true,
+          };
+        }
+      }
+    }
+
+    return {
+      title: t("memory.recent.nodeStreamTitle"),
+      count: totalVisibleNodes,
+      hasSelection: false,
+    };
+  }, [
+    dateGroups,
+    selectedDateKey,
+    selectedTopicKey,
+    sidebarProjects,
+    t,
+    totalVisibleNodes,
+    view,
+  ]);
 
   const hasActiveFilters =
     statusFilter !== "all" ||
@@ -435,6 +582,8 @@ export function MemoryRecentWorkspace({
   function clearFilters() {
     setStatusFilter("all");
     setSelectedProjectKey("all");
+    setSelectedTopicKey("all");
+    setSelectedDateKey("all");
     setSearchQuery("");
   }
 
@@ -502,7 +651,11 @@ export function MemoryRecentWorkspace({
               activeId={view}
               ariaLabel={t("memory.recent.viewToggleLabel")}
               items={viewTabs}
-              onSelect={(id) => setView(id)}
+              onSelect={(id) => {
+                setView(id);
+                setSelectedTopicKey("all");
+                setSelectedDateKey("all");
+              }}
               size="sm"
             />
             <ToolbarSingleSelectDropdown
@@ -515,7 +668,10 @@ export function MemoryRecentWorkspace({
             <ToolbarSingleSelectDropdown
               ariaLabel={t("memory.recent.filterProjectAria")}
               icon={<FolderOpen size={14} />}
-              onChange={setSelectedProjectKey}
+              onChange={(nextProj) => {
+                setSelectedProjectKey(nextProj);
+                setSelectedTopicKey("all");
+              }}
               options={projectOptions}
               value={selectedProjectKey}
             />
@@ -588,7 +744,7 @@ export function MemoryRecentWorkspace({
         </Panel>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {loading ? (
           <AppSkeleton label={t("memory.recent.generating")} layout="list" />
         ) : loadError ? (
@@ -642,121 +798,362 @@ export function MemoryRecentWorkspace({
             icon={<GitBranch size={20} />}
             title={t("memory.recent.emptyTitle")}
           />
+        ) : filteredProjects.length === 0 ? (
+          <EmptyState
+            actions={
+              hasActiveFilters ? (
+                <Button
+                  onClick={clearFilters}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <span>{t("memory.recent.searchClear")}</span>
+                </Button>
+              ) : undefined
+            }
+            description={t("memory.recent.filteredEmptyDescription")}
+            icon={<Filter size={20} />}
+            title={t("memory.recent.filteredEmptyTitle")}
+          />
         ) : (
-          <div className="flex flex-col gap-5 pb-4">
-            {focusUnexploredEntries.length > 0 && (
-              <Panel
-                data-testid="unexplored-focus-panel"
-                padding="none"
-                variant="muted"
-              >
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-card-border/65 px-5 py-3.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-xl border border-status-conflict/35 bg-status-conflict/12 text-status-conflict">
-                      <GitBranch size={15} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-title-sm font-semibold text-on-surface">
-                          {t("memory.recent.unexploredFocusTitle")}
-                        </h3>
-                        <Badge tone="conflict">
-                          {focusUnexploredEntries.length}
-                        </Badge>
-                      </div>
-                      <p className="mt-0.5 text-caption text-on-surface-muted">
-                        {t("memory.recent.unexploredFocusSubtitle")}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    aria-expanded={focusExpanded}
-                    onClick={() => setFocusExpanded((prev) => !prev)}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {focusExpanded ? (
-                      <ChevronUp size={15} />
-                    ) : (
-                      <ChevronDown size={15} />
-                    )}
-                  </Button>
-                </header>
+          <div className="grid h-full min-h-0 grid-cols-1 gap-3.5 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+            {/* Left Navigation Pane */}
+            <Panel
+              className="flex min-h-0 flex-col overflow-hidden"
+              padding="none"
+              variant="default"
+            >
+              <header className="flex items-center justify-between gap-2 border-b border-theme-card-border/70 bg-theme-card-header/45 px-4 py-3">
+                <div className="flex items-center gap-2 text-caption font-semibold text-on-surface-variant">
+                  {view === "project" ? (
+                    <Layers size={14} />
+                  ) : (
+                    <Calendar size={14} />
+                  )}
+                  <span>
+                    {view === "project"
+                      ? t("memory.recent.leftTreeTitle")
+                      : t("memory.recent.leftTimelineTitle")}
+                  </span>
+                </div>
+                <span className="font-mono text-caption text-outline">
+                  {totalVisibleNodes}
+                </span>
+              </header>
 
-                {focusExpanded && (
-                  <div className="grid grid-cols-1 gap-3 p-4 xl:grid-cols-2">
-                    {focusUnexploredEntries.map((entry) => (
-                      <MemoryNodeCard
-                        contextLabel={`${entry.projectTitle} · ${entry.topicName}`}
-                        highlightUnexplored
-                        key={`focus-${entry.projectKey}-${entry.node.id}`}
-                        node={entry.node}
-                        onNavigateSession={onNavigateSession}
-                        onStatusChange={(targetNode, nextStatus) =>
-                          void handleStatusChange(
-                            targetNode,
-                            nextStatus,
-                            entry.projectKey,
-                          )
-                        }
-                        showParentContext
-                        t={t}
-                        updating={updatingNodeId === entry.node.id}
-                      />
-                    ))}
-                  </div>
-                )}
-              </Panel>
-            )}
-
-            {filteredProjects.length === 0 ? (
-              <EmptyState
-                actions={
-                  hasActiveFilters ? (
+              <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+                {view === "project" ? (
+                  <div className="flex flex-col gap-2">
                     <Button
-                      onClick={clearFilters}
+                      className={clsx(
+                        "h-9 w-full justify-between rounded-xl px-2.5 text-caption",
+                        selectedTopicKey === "all" &&
+                          "border border-theme-nav-active-border/50 bg-theme-nav-active/75 text-theme-nav-active-fg shadow-[var(--theme-shadow-control-inset)]",
+                      )}
+                      onClick={() => setSelectedTopicKey("all")}
                       size="sm"
                       type="button"
-                      variant="outline"
+                      variant={selectedTopicKey === "all" ? "secondary" : "ghost"}
                     >
-                      <span>{t("memory.recent.searchClear")}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="size-2 shrink-0 rounded-full bg-primary" />
+                        <TruncatedText className="font-semibold">
+                          {t("memory.recent.allTopics")}
+                        </TruncatedText>
+                      </span>
+                      <Badge tone="neutral">{totalVisibleNodes}</Badge>
                     </Button>
-                  ) : undefined
-                }
-                description={t("memory.recent.filteredEmptyDescription")}
-                icon={<Filter size={20} />}
-                title={t("memory.recent.filteredEmptyTitle")}
-              />
-            ) : view === "project" ? (
-              <RecentTopicTree
-                expandedHistorySlugs={expandedHistorySlugs}
-                fullProjectStates={fullProjectStates}
-                loadingProjectSlugs={loadingProjectSlugs}
-                onNavigateSession={onNavigateSession}
-                onStatusChange={(targetNode, nextStatus, projectKey) =>
-                  void handleStatusChange(targetNode, nextStatus, projectKey)
-                }
-                onToggleProjectHistory={(projectKey) =>
-                  void handleToggleProjectHistory(projectKey)
-                }
-                projects={filteredProjects}
-                searchQuery={searchQuery}
-                statusFilter={statusFilter}
-                t={t}
-                updatingNodeId={updatingNodeId}
-              />
-            ) : (
-              <MemoryDateRailView
-                onNavigateSession={onNavigateSession}
-                onStatusChange={(targetNode, nextStatus, projectKey) =>
-                  void handleStatusChange(targetNode, nextStatus, projectKey)
-                }
-                projects={filteredProjects}
-                t={t}
-                updatingNodeId={updatingNodeId}
-              />
-            )}
+
+                    {sidebarProjects.map((project) => {
+                      const projectTopics = project.topics ?? [];
+                      const isExpanded = expandedHistorySlugs.has(
+                        project.projectKey,
+                      );
+                      const isLoadingHistory = loadingProjectSlugs.has(
+                        project.projectKey,
+                      );
+                      const projectSelectionKey = `project:${project.projectKey}`;
+                      const isProjectSelected =
+                        selectedTopicKey === projectSelectionKey;
+                      const historyActionLabel = isLoadingHistory
+                        ? t("memory.recent.projectHistoryLoading")
+                        : isExpanded
+                          ? t("memory.recent.projectHistoryHide")
+                          : t("memory.recent.projectHistoryShow");
+
+                      return (
+                        <div
+                          className="flex flex-col gap-1 pt-1"
+                          key={project.projectKey}
+                        >
+                          <div className="flex items-center justify-between gap-1 px-1">
+                            <Button
+                              className={clsx(
+                                "h-8 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2 text-left text-caption font-semibold",
+                                isProjectSelected
+                                  ? "bg-theme-nav-active/70 text-theme-nav-active-fg"
+                                  : "text-on-surface",
+                              )}
+                              onClick={() =>
+                                setSelectedTopicKey(projectSelectionKey)
+                              }
+                              size="sm"
+                              type="button"
+                              variant="ghost"
+                            >
+                              <FolderOpen
+                                className="shrink-0 text-primary"
+                                size={13}
+                              />
+                              <TruncatedText>
+                                {project.projectTitle}
+                              </TruncatedText>
+                            </Button>
+
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  aria-expanded={isExpanded}
+                                  aria-label={historyActionLabel}
+                                  className="shrink-0 rounded-xl"
+                                  disabled={isLoadingHistory}
+                                  onClick={() =>
+                                    void handleToggleProjectHistory(
+                                      project.projectKey,
+                                    )
+                                  }
+                                  size="icon-sm"
+                                  type="button"
+                                  variant={isExpanded ? "secondary" : "ghost"}
+                                >
+                                  {isLoadingHistory ? (
+                                    <Loader2
+                                      className="animate-spin"
+                                      size={14}
+                                    />
+                                  ) : (
+                                    <History size={14} />
+                                  )}
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {historyActionLabel}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+
+                          <div className="flex flex-col gap-0.5 pl-2.5">
+                            {projectTopics.map((topic) => {
+                              const topicKey = `${project.projectKey}::${topic.topicId}`;
+                              const isSelected = selectedTopicKey === topicKey;
+                              const topicUnexplored = topic.nodes.filter(
+                                (node) => node.status === "unexplored",
+                              ).length;
+
+                              return (
+                                <Button
+                                  className={clsx(
+                                    "h-8 w-full justify-between gap-2 rounded-xl px-2.5 text-left text-caption",
+                                    isSelected
+                                      ? "border border-theme-nav-active-border/50 bg-theme-card text-on-surface shadow-[var(--theme-shadow-control-inset)]"
+                                      : "text-on-surface-variant",
+                                  )}
+                                  key={topicKey}
+                                  onClick={() => setSelectedTopicKey(topicKey)}
+                                  size="sm"
+                                  type="button"
+                                  variant={isSelected ? "outline" : "ghost"}
+                                >
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <span
+                                      className={clsx(
+                                        "size-2 shrink-0 rounded-full",
+                                        topicUnexplored > 0
+                                          ? "bg-status-conflict"
+                                          : "bg-status-create",
+                                      )}
+                                    />
+                                    <TruncatedText className="font-medium">
+                                      {topic.topic}
+                                    </TruncatedText>
+                                  </span>
+                                  <span
+                                    className={clsx(
+                                      "shrink-0 font-mono text-caption",
+                                      topicUnexplored > 0
+                                        ? "font-semibold text-status-conflict"
+                                        : "text-outline",
+                                    )}
+                                  >
+                                    {topic.nodes.length}
+                                  </span>
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <Button
+                      className={clsx(
+                        "h-9 w-full justify-between rounded-xl px-2.5 text-caption",
+                        selectedDateKey === "all" &&
+                          "border border-theme-nav-active-border/50 bg-theme-nav-active/75 text-theme-nav-active-fg shadow-[var(--theme-shadow-control-inset)]",
+                      )}
+                      onClick={() => setSelectedDateKey("all")}
+                      size="sm"
+                      type="button"
+                      variant={selectedDateKey === "all" ? "secondary" : "ghost"}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="size-2 shrink-0 rounded-full bg-status-update" />
+                        <TruncatedText className="font-semibold">
+                          {t("memory.recent.allDates")}
+                        </TruncatedText>
+                      </span>
+                      <Badge tone="neutral">{totalVisibleNodes}</Badge>
+                    </Button>
+
+                    {dateGroups.map((day) => {
+                      const isSelected = selectedDateKey === day.dateKey;
+                      const dayUnexplored = day.projects.reduce(
+                        (sum, proj) =>
+                          sum +
+                          proj.entries.filter(
+                            (e) => e.node.status === "unexplored",
+                          ).length,
+                        0,
+                      );
+                      const label = day.relativeLabel
+                        ? `${day.relativeLabel} · ${day.dateTitle}`
+                        : day.dateTitle;
+
+                      return (
+                        <Button
+                          className={clsx(
+                            "h-8 w-full justify-between gap-2 rounded-xl px-2.5 text-left text-caption",
+                            isSelected
+                              ? "border border-theme-nav-active-border/50 bg-theme-card text-on-surface shadow-[var(--theme-shadow-control-inset)]"
+                              : "text-on-surface-variant",
+                          )}
+                          key={day.dateKey}
+                          onClick={() => setSelectedDateKey(day.dateKey)}
+                          size="sm"
+                          type="button"
+                          variant={isSelected ? "outline" : "ghost"}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={clsx(
+                                "size-2 shrink-0 rounded-full",
+                                dayUnexplored > 0
+                                  ? "bg-status-conflict"
+                                  : "bg-status-create",
+                              )}
+                            />
+                            <TruncatedText className="font-medium">
+                              {label}
+                            </TruncatedText>
+                          </span>
+                          <span className="shrink-0 font-mono text-caption text-outline">
+                            {day.totalNodes}
+                          </span>
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </Panel>
+
+            {/* Right Main List Stage */}
+            <Panel
+              className="flex min-h-0 flex-col overflow-hidden"
+              padding="none"
+              variant="default"
+            >
+              <header className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-card-border/70 bg-theme-card-header/45 px-5 py-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <TruncatedText
+                    as="h2"
+                    className="text-body-sm font-semibold text-on-surface"
+                  >
+                    {rightHeaderMeta.title}
+                  </TruncatedText>
+                  <Badge tone="neutral">
+                    {t("memory.recent.nodeStreamCount", {
+                      count: rightHeaderMeta.count,
+                    })}
+                  </Badge>
+                </div>
+
+                {rightHeaderMeta.hasSelection && (
+                  <Button
+                    className="h-7 rounded-full px-3 text-caption"
+                    onClick={() => {
+                      setSelectedTopicKey("all");
+                      setSelectedDateKey("all");
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    <span>{t("memory.recent.showAllSelection")}</span>
+                  </Button>
+                )}
+              </header>
+
+              <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+                {view === "project" ? (
+                  <RecentTopicTree
+                    appShortcuts={appShortcuts}
+                    expandedHistorySlugs={expandedHistorySlugs}
+                    fullProjectStates={fullProjectStates}
+                    loadingProjectSlugs={loadingProjectSlugs}
+                    nodeLookup={globalNodeLookup}
+                    onNavigateSession={onNavigateSession}
+                    onStatusChange={(targetNode, nextStatus, projectKey) =>
+                      void handleStatusChange(
+                        targetNode,
+                        nextStatus,
+                        projectKey,
+                      )
+                    }
+                    onToggleProjectHistory={(projectKey) =>
+                      void handleToggleProjectHistory(projectKey)
+                    }
+                    projects={filteredProjects}
+                    searchQuery={searchQuery}
+                    selectedTopicKey={selectedTopicKey}
+                    showProjectHistoryAction={false}
+                    statusFilter={statusFilter}
+                    t={t}
+                    updatingNodeId={updatingNodeId}
+                  />
+                ) : (
+                  <MemoryDateRailView
+                    appShortcuts={appShortcuts}
+                    nodeLookup={globalNodeLookup}
+                    onNavigateSession={onNavigateSession}
+                    onStatusChange={(targetNode, nextStatus, projectKey) =>
+                      void handleStatusChange(
+                        targetNode,
+                        nextStatus,
+                        projectKey,
+                      )
+                    }
+                    projects={filteredProjects}
+                    selectedDateKey={selectedDateKey}
+                    t={t}
+                    updatingNodeId={updatingNodeId}
+                  />
+                )}
+              </div>
+            </Panel>
           </div>
         )}
       </div>

@@ -25,7 +25,7 @@ const mockT: Translator = (key, vars) => {
   let value = dict[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      value = value.replace(`{${k}}`, String(v));
+      value = value.split(`{{${k}}}`).join(String(v));
     }
   }
   return value;
@@ -255,8 +255,24 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
       expect(
         screen.getByText(/Earlier design context from continued node/),
       ).toBeTruthy();
-      expect(screen.getByText("codex")).toBeTruthy();
+      expect(screen.getByText("continue")).toBeTruthy();
+      const parentJumpButton = screen.getByRole("button", {
+        name: "跳回父会话 continued-parent · T10",
+      });
+      expect(parentJumpButton.textContent).toBe("T10");
+      expect(screen.getByText("Codex")).toBeTruthy();
       expect(screen.getByText("Design discussion")).toBeTruthy();
+
+      fireEvent.click(parentJumpButton);
+      expect(onNavigateSession).toHaveBeenCalledWith({
+        record_kind: "session",
+        source_id: null,
+        session_id: "continued-parent",
+        question_id: null,
+        part_id: null,
+        turn_id: "10",
+        block_id: "10",
+      });
 
       fireEvent.click(
         screen.getByRole("button", { name: "标为已完成: 098b0c4b#T13" }),
@@ -363,7 +379,9 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
         />,
       );
 
-      expect(screen.getByText("Continued history node")).toBeTruthy();
+      expect(
+        screen.getAllByText("Continued history node").length,
+      ).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("延续中")).toBeTruthy();
       expect(screen.getByText(/已提炼 9 条会话/)).toBeTruthy();
       expect(screen.getByText("水位 9")).toBeTruthy();

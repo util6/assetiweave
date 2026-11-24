@@ -55,7 +55,7 @@ const t: Translator = (key, vars) => {
   let value = dict[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      value = value.replace(`{${k}}`, String(v));
+      value = value.split(`{{${k}}}`).join(String(v));
     }
   }
   return value;
@@ -160,10 +160,11 @@ describe("MemoryRecentWorkspace", () => {
     });
   });
 
-  it("defaults to project tree view with unexplored focus and switches to time view", async () => {
+  it("defaults to two-pane project tree view without duplicate focus wall and switches to time view", async () => {
     render(<MemoryRecentWorkspace t={t} />);
 
-    expect(await screen.findByText("未探索分支焦点")).toBeTruthy();
+    expect(await screen.findByText("项目与主题树")).toBeTruthy();
+    expect(screen.queryByTestId("unexplored-focus-panel")).toBeNull();
     expect(screen.getByTestId("recent-topic-tree")).toBeTruthy();
     expect(
       screen.getAllByText("Add Date Rail timeline switch").length,
@@ -172,6 +173,7 @@ describe("MemoryRecentWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /按时间线/ }));
 
     expect(await screen.findByTestId("memory-date-rail-view")).toBeTruthy();
+    expect(screen.getByText("时间线切片")).toBeTruthy();
     expect(screen.queryByTestId("recent-topic-tree")).toBeNull();
   });
 
@@ -184,7 +186,7 @@ describe("MemoryRecentWorkspace", () => {
       .mockResolvedValueOnce(makeStateFixture());
 
     render(<MemoryRecentWorkspace t={t} />);
-    await screen.findByText("未探索分支焦点");
+    await screen.findByTestId("recent-topic-tree");
 
     const dismissButtons = screen.getAllByRole("button", {
       name: "忽略: sess1234#T4",
