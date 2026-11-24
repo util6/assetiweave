@@ -159,31 +159,38 @@ pub struct ConversationOutlineArgs {
 
     #[arg(
         long,
-        conflicts_with_all = ["qa", "qa_digest", "full"],
+        conflicts_with_all = ["qa", "qa_digest", "full", "layer"],
         help = "Show questions only: [index, turn_id, question, started_at]"
     )]
     pub questions: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["questions", "qa_digest", "full"],
+        conflicts_with_all = ["questions", "qa_digest", "full", "layer"],
         help = "Show QA pairs with answers: [index, turn_id, question, answer, started_at]"
     )]
     pub qa: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["questions", "qa", "full"],
+        conflicts_with_all = ["questions", "qa", "full", "layer"],
         help = "Show QA pairs with digested answers: [index, turn_id, question, answer, started_at]"
     )]
     pub qa_digest: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["questions", "qa", "qa_digest"],
+        conflicts_with_all = ["questions", "qa", "qa_digest", "layer"],
         help = "Show full outline including answers: [index, turn_id, question, activities, cards, answer, started_at]"
     )]
     pub full: bool,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["questions", "qa", "qa_digest", "full"],
+        help = "Explore conversation by layer: outline (L1), process (L2), detail (L3)"
+    )]
+    pub layer: Option<String>,
 }
 
 impl ConversationOutlineArgs {

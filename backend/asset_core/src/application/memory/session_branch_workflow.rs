@@ -155,6 +155,7 @@ impl AppService {
                 .get_conversation_outline(ConversationOutlineParams {
                     id: session.id.clone(),
                     detail_level: ConversationOutlineDetailLevel::Qa,
+                    layer: None,
                 })
                 .await?;
 

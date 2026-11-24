@@ -220,8 +220,13 @@ impl<'a> ConversationOperations<'a> {
         &self,
         id: String,
         detail_level: asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel,
+        layer: Option<String>,
     ) -> Result<Value> {
-        let params = ConversationOutlineParams { id, detail_level };
+        let params = ConversationOutlineParams {
+            id,
+            detail_level,
+            layer,
+        };
         let outline = self
             .app_service
             .get_conversation_outline(params)
@@ -234,10 +239,11 @@ impl<'a> ConversationOperations<'a> {
         &self,
         ids: Vec<String>,
         detail_level: asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel,
+        layer: Option<String>,
     ) -> Result<Value> {
         let outline = self
             .app_service
-            .get_conversation_outlines(&ids, detail_level)
+            .get_conversation_outlines_with_layer(&ids, detail_level, layer)
             .await
             .context("failed to get conversation outline")?;
         Ok(serde_json::to_value(outline)?)

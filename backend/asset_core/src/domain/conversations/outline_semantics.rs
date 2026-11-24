@@ -194,6 +194,57 @@ impl SessionTurnRow {
             },
         }
     }
+
+    /// 按 LayerSpec 把 Turn 事实映射成一行。
+    pub fn from_facts_and_layer(
+        layer: &crate::backend::domain::conversations::LayerSpec,
+        index: usize,
+        facts: SessionTurnFacts,
+    ) -> Self {
+        let SessionTurnFacts {
+            turn_id,
+            question,
+            activities,
+            cards,
+            answer,
+            started_at,
+        } = facts;
+        if layer.carries_process() && layer.carries_answer() {
+            Self::Full {
+                index,
+                turn_id,
+                question,
+                activities,
+                cards,
+                answer,
+                started_at,
+            }
+        } else if layer.carries_process() {
+            Self::Default {
+                index,
+                turn_id,
+                question,
+                activities,
+                cards,
+                started_at,
+            }
+        } else if layer.carries_answer() {
+            Self::Qa {
+                index,
+                turn_id,
+                question,
+                answer,
+                started_at,
+            }
+        } else {
+            Self::Questions {
+                index,
+                turn_id,
+                question,
+                started_at,
+            }
+        }
+    }
 }
 
 impl Serialize for SessionTurnRow {

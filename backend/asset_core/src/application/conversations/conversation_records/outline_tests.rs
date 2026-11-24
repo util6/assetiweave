@@ -2,8 +2,9 @@ use super::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
-    NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+    ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
+    ConversationSource, ConversationSourceKind, NormalizedConversationPart,
+    NormalizedConversationSession, NormalizedConversationTurn,
 };
 use uuid::Uuid;
 
@@ -376,6 +377,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         .get_conversation_outline(ConversationOutlineParams {
             id: full_session_id.clone(),
             detail_level: ConversationOutlineDetailLevel::Questions,
+            layer: None,
         })
         .await
         .expect("get outline with questions mode");
@@ -409,6 +411,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         .get_conversation_outline(ConversationOutlineParams {
             id: full_session_id.clone(),
             detail_level: ConversationOutlineDetailLevel::Qa,
+            layer: None,
         })
         .await
         .expect("get outline with qa mode");
@@ -430,6 +433,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         .get_conversation_outline(ConversationOutlineParams {
             id: full_session_id.clone(),
             detail_level: ConversationOutlineDetailLevel::Full,
+            layer: None,
         })
         .await
         .expect("get outline with full mode");
@@ -470,6 +474,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         .get_conversation_outline(ConversationOutlineParams {
             id: "non-existent-99999999".to_string(),
             detail_level: ConversationOutlineDetailLevel::Default,
+            layer: None,
         })
         .await;
     assert!(matches!(not_found, Err(AppError::NotFound(_))));
@@ -1029,6 +1034,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
         .get_conversation_outline(ConversationOutlineParams {
             id: s1_id.clone(),
             detail_level: ConversationOutlineDetailLevel::QaDigest,
+            layer: None,
         })
         .await
         .expect("get qa digest outline");
@@ -1180,6 +1186,280 @@ async fn test_qa_digest_and_batch_outline_suite() {
         }
         _ => panic!("expected batch outline"),
     }
+
+    drop(service);
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_conversation_outline_layer_exploration() {
+    let (service, root) = setup_fixture_service("layer-exploration").await;
+    let pool = service.db.pool();
+    let tenant_id = "default";
+
+    let adapter_id = "test-adapter-layer";
+    let source_id = "test-source-layer";
+    let timestamp = "2026-10-21T10:00:00Z";
+
+    let adapter = ConversationAdapter {
+        id: adapter_id.to_string(),
+        name: "Test Adapter".to_string(),
+        kind: ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+    let source = ConversationSource {
+        id: source_id.to_string(),
+        adapter_id: adapter_id.to_string(),
+        name: "Test Source".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: "/fixture/path".to_string(),
+        config_json: None,
+        enabled: true,
+        last_synced_at: None,
+        last_sync_status: None,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    };
+
+    let session = NormalizedConversationSession {
+        external_id: "sess-layer-001".to_string(),
+        title: Some("Layer Exploration Title".to_string()),
+        project_path: None,
+        started_at: Some(timestamp.to_string()),
+        updated_at: Some(timestamp.to_string()),
+        source_locator: Some("fixture://sess-layer-001".to_string()),
+        source_fingerprint: Some("fingerprint-layer-1".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-ext-layer-01".to_string()),
+            turn_index: 0,
+            user_text: "Please inspect project and implement feature".to_string(),
+            title: None,
+            started_at: Some(timestamp.to_string()),
+            ended_at: Some(timestamp.to_string()),
+            model: None,
+            parts: vec![
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::FileChange,
+                    text: None,
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: Some("src/model.rs".to_string()),
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Command,
+                    text: None,
+                    language: None,
+                    command: Some("cargo test".to_string()),
+                    cwd: None,
+                    status: Some("success".to_string()),
+                    exit_code: Some(0),
+                    command_label: Some("cargo test".to_string()),
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Text,
+                    text: Some("1. Create schema\n2. Run tests".to_string()),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: Some("Feature roadmap".to_string()),
+                    source_execution_id: None,
+                    content_card: Some(ConversationContentCardDescriptor {
+                        schema_version: 1,
+                        kind: "plan".to_string(),
+                        semantic_role: Some("plan".to_string()),
+                        renderer: None,
+                    }),
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Text,
+                    text: Some("ambient ast scanning".to_string()),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: Some("Ambient AST".to_string()),
+                    source_execution_id: None,
+                    content_card: Some(ConversationContentCardDescriptor {
+                        schema_version: 1,
+                        kind: "antigravity.ambient".to_string(),
+                        semantic_role: Some("ambient".to_string()),
+                        renderer: None,
+                    }),
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Text,
+                    text: Some("Operation succeeded with all tests passing.".to_string()),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: Some(ConversationContentCardDescriptor {
+                        schema_version: 1,
+                        kind: "result".to_string(),
+                        semantic_role: Some("result".to_string()),
+                        renderer: None,
+                    }),
+                    metadata_json: None,
+                },
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .expect("upsert adapter");
+    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+        .await
+        .expect("upsert source");
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[session],
+        false,
+    )
+    .await
+    .expect("import session");
+
+    let full_session_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 'sess-layer-001'",
+    )
+    .bind(tenant_id)
+    .fetch_one(pool)
+    .await
+    .expect("load session id");
+
+    // 1. Layer outline (L1): qa_mode: Digest, roles: [], default_mode: None
+    let outline_l1 = service
+        .get_conversation_outline(
+            ConversationOutlineParams::new(&full_session_id).with_layer("outline"),
+        )
+        .await
+        .expect("outline L1");
+    if let ConversationOutline::Session(s) = &outline_l1 {
+        assert_eq!(
+            s.turns.columns,
+            vec!["index", "turn_id", "question", "answer", "started_at"]
+        );
+        assert_eq!(s.turns.rows.len(), 1);
+        let row_val = serde_json::to_value(&s.turns.rows[0]).unwrap();
+        assert_eq!(row_val.as_array().unwrap().len(), 5);
+    } else {
+        panic!("expected session outline");
+    }
+
+    // 2. Layer process (L2): qa_mode: None, roles: [FileChange, Plan, Command, Subagent]
+    // Ambient & Result excluded from activities
+    let outline_l2 = service
+        .get_conversation_outline(
+            ConversationOutlineParams::new(&full_session_id).with_layer("process"),
+        )
+        .await
+        .expect("outline L2");
+    if let ConversationOutline::Session(s) = &outline_l2 {
+        assert_eq!(
+            s.turns.columns,
+            vec![
+                "index",
+                "turn_id",
+                "question",
+                "activities",
+                "cards",
+                "started_at"
+            ]
+        );
+        assert_eq!(s.turns.rows.len(), 1);
+        let acts = s.turns.rows[0].activities().expect("has activities");
+        assert!(acts.contains(&"src/model.rs".to_string()));
+        assert!(acts.contains(&"cargo test".to_string()));
+        assert!(acts.contains(&"Feature roadmap".to_string()));
+        // Ambient and Result must NOT be in process activities
+        assert!(!acts.contains(&"Ambient AST".to_string()));
+        assert!(!acts.contains(&"Operation succeeded with all tests passing.".to_string()));
+    } else {
+        panic!("expected session outline");
+    }
+
+    // 3. Layer detail (L3): default_mode: Some(Full)
+    // All cards (including Ambient and Result) are included
+    let outline_l3 = service
+        .get_conversation_outline(
+            ConversationOutlineParams::new(&full_session_id).with_layer("detail"),
+        )
+        .await
+        .expect("outline L3");
+    if let ConversationOutline::Session(s) = &outline_l3 {
+        assert_eq!(
+            s.turns.columns,
+            vec![
+                "index",
+                "turn_id",
+                "question",
+                "activities",
+                "cards",
+                "started_at"
+            ]
+        );
+        let acts = s.turns.rows[0].activities().expect("has activities");
+        // All 5 cards are included
+        assert_eq!(acts.len(), 5);
+        assert!(acts.contains(&"ambient ast scanning".to_string()));
+        assert!(acts.contains(&"Operation succeeded with all tests passing.".to_string()));
+    } else {
+        panic!("expected session outline");
+    }
+
+    // 4. Unknown layer returns Validation error with available layers hint
+    let err = service
+        .get_conversation_outline(
+            ConversationOutlineParams::new(&full_session_id).with_layer("invalid_layer_xyz"),
+        )
+        .await
+        .expect_err("unknown layer must fail");
+    assert!(matches!(err, AppError::Validation(_)));
+    let err_msg = err.to_string();
+    assert!(err_msg.contains("Unknown layer 'invalid_layer_xyz'"));
+    assert!(err_msg.contains("outline"));
+    assert!(err_msg.contains("process"));
+    assert!(err_msg.contains("detail"));
 
     drop(service);
     std::fs::remove_dir_all(root).ok();

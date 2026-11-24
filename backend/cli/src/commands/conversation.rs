@@ -74,9 +74,22 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
             );
         }
         ConversationCommands::Outline(o) => {
+            if let Some(ref layer_id) = o.layer {
+                if asset_core::backend::domain::conversations::find_layer(layer_id).is_none() {
+                    let available =
+                        asset_core::backend::domain::conversations::available_layer_ids()
+                            .join(", ");
+                    return Err(CliError::new_with_hint(
+                        "INVALID_LAYER",
+                        format!("Unknown layer '{layer_id}'. Available layers: {available}"),
+                        format!("pass one of: {available}"),
+                    )
+                    .into());
+                }
+            }
             let outline = match service
                 .conversation()
-                .get_outlines(o.ids.clone(), o.detail_level())
+                .get_outlines(o.ids.clone(), o.detail_level(), o.layer.clone())
                 .await
             {
                 Ok(outline) => outline,

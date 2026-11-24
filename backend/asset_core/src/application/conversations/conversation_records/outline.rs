@@ -6,9 +6,10 @@ use crate::backend::domain::conversations::outline::{
     SessionOutline, SessionTurnFacts, SessionTurnRow, TurnCardRow, TurnOutline,
 };
 use crate::backend::domain::conversations::{
-    subagent_activity_summary, ConversationCardDetail, ConversationOutline,
-    ConversationQuestionDetail, ConversationRecordKind, ConversationSessionDetail,
-    SubagentDispatchAnchor, SubagentSessionLink,
+    assemble_turn_activities, available_layer_ids, extract_card_activity, find_layer,
+    subagent_activity_summary, CardExtractorRegistry, CardInput, CardRole, ConversationCardDetail,
+    ConversationOutline, ConversationQuestionDetail, ConversationRecordKind,
+    ConversationSessionDetail, QaMode, SubagentDispatchAnchor, SubagentSessionLink,
 };
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 use crate::backend::store::conversations::outline::ResolvedOutlineTarget;
@@ -47,9 +48,11 @@ impl AppService {
 
         match target {
             ResolvedOutlineTarget::Session { .. } => {
-                build_session_outline(detail, params.detail_level)
+                build_session_outline(detail, params.detail_level, params.layer.as_deref())
             }
-            ResolvedOutlineTarget::Turn { turn_id, .. } => build_turn_outline(detail, &turn_id),
+            ResolvedOutlineTarget::Turn { turn_id, .. } => {
+                build_turn_outline(detail, &turn_id, params.layer.as_deref())
+            }
             ResolvedOutlineTarget::Card {
                 turn_id, card_id, ..
             } => build_card_outline(detail, &turn_id, &card_id),
@@ -60,6 +63,16 @@ impl AppService {
         &self,
         ids: &[String],
         detail_level: ConversationOutlineDetailLevel,
+    ) -> AppResult<ConversationOutline> {
+        self.get_conversation_outlines_with_layer(ids, detail_level, None)
+            .await
+    }
+
+    pub async fn get_conversation_outlines_with_layer(
+        &self,
+        ids: &[String],
+        detail_level: ConversationOutlineDetailLevel,
+        layer: Option<String>,
     ) -> AppResult<ConversationOutline> {
         if ids.is_empty() {
             return Ok(ConversationOutline::Batch {
@@ -72,6 +85,7 @@ impl AppService {
                 .get_conversation_outline(ConversationOutlineParams {
                     id: ids[0].clone(),
                     detail_level,
+                    layer,
                 })
                 .await;
         }
@@ -82,16 +96,24 @@ impl AppService {
                 .get_conversation_outline(ConversationOutlineParams {
                     id: id.clone(),
                     detail_level,
+                    layer: layer.clone(),
                 })
                 .await?;
             items.push(item);
         }
 
         let mut truncated = false;
-        if matches!(
-            detail_level,
-            ConversationOutlineDetailLevel::Qa | ConversationOutlineDetailLevel::Full
-        ) {
+        let is_qa_like = if let Some(ref l) = layer {
+            find_layer(l)
+                .map(|s| s.qa_mode != QaMode::None)
+                .unwrap_or(false)
+        } else {
+            matches!(
+                detail_level,
+                ConversationOutlineDetailLevel::Qa | ConversationOutlineDetailLevel::Full
+            )
+        };
+        if is_qa_like {
             let total_bytes = serde_json::to_vec(&items).map(|v| v.len()).unwrap_or(0);
             if total_bytes > 64 * 1024 {
                 for item in &mut items {
@@ -164,8 +186,26 @@ struct SimpleCardNode {
     command_label: Option<String>,
     status: Option<String>,
     content_chars: usize,
+    semantic_role: Option<String>,
+    file_path: Option<String>,
+    content: Option<String>,
     /// 命中 `kind == "subagent"` 的委派锚点时携带父子下钻信息。
     anchor: Option<SubagentDispatchAnchor>,
+}
+
+impl SimpleCardNode {
+    fn as_card_input(&self) -> CardInput<'_> {
+        CardInput {
+            card_kind: &self.node_type,
+            semantic_role: self.semantic_role.as_deref(),
+            command_label: self.command_label.as_deref(),
+            status: self.status.as_deref(),
+            file_path: self.file_path.as_deref(),
+            content: self.content.as_deref().unwrap_or(""),
+            title: None,
+            anchor: self.anchor.as_ref(),
+        }
+    }
 }
 
 /// 一轮内所有委派锚点的结构化属性，按 Part 主键索引。
@@ -202,6 +242,9 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
             command_label: node.command_label.clone(),
             status: node.status.clone(),
             content_chars: node.content.chars().count(),
+            semantic_role: node.semantic_role.clone(),
+            file_path: node.file_path.clone(),
+            content: Some(node.content.clone()),
             anchor: anchors.get(&node.part_id).cloned(),
         })
         .collect();
@@ -216,6 +259,10 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
 
     for part in unprojected_parts {
         let text_ref = part.text.as_deref().or(part.command.as_deref());
+        let semantic_role = part
+            .content_card
+            .as_ref()
+            .and_then(|c| c.semantic_role.clone());
         cards.push(SimpleCardNode {
             node_id: part.id.clone(),
             part_id: part.id.clone(),
@@ -223,6 +270,9 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
             command_label: part.command_label.clone(),
             status: part.status.clone(),
             content_chars: text_ref.map_or(0, |t| t.chars().count()),
+            semantic_role,
+            file_path: part.file_path.clone(),
+            content: text_ref.map(|s| s.to_string()),
             anchor: anchors.get(&part.id).cloned(),
         });
     }
@@ -259,23 +309,52 @@ fn turn_activities(cards: &[SimpleCardNode]) -> Vec<String> {
 fn build_session_outline(
     detail: ConversationSessionDetail,
     detail_level: ConversationOutlineDetailLevel,
+    layer: Option<&str>,
 ) -> AppResult<ConversationOutline> {
     let session_short_id = crate::backend::domain::conversation_id_fragment(&detail.session.id);
     let link = SubagentSessionLink::from_session(
         &detail.session.execution_origin,
         detail.session.execution_purpose.as_deref(),
     );
+
+    let layer_spec = if let Some(layer_id) = layer {
+        let spec = find_layer(layer_id).ok_or_else(|| {
+            AppError::Validation(format!(
+                "Unknown layer '{layer_id}'. Available layers: {}",
+                available_layer_ids().join(", ")
+            ))
+        })?;
+        Some(spec)
+    } else {
+        None
+    };
+
     let mut all_turns = Vec::new();
-    let need_cards_and_activities = matches!(
-        detail_level,
-        ConversationOutlineDetailLevel::Default | ConversationOutlineDetailLevel::Full
-    );
+    let registry = CardExtractorRegistry::default();
+
+    let need_cards_and_activities = if let Some(spec) = layer_spec {
+        spec.carries_process()
+    } else {
+        matches!(
+            detail_level,
+            ConversationOutlineDetailLevel::Default | ConversationOutlineDetailLevel::Full
+        )
+    };
 
     for question in &detail.questions {
         for turn in &question.turns {
             let (activities, cards_count) = if need_cards_and_activities {
                 let cards = collect_turn_cards(question, &turn.id);
-                (turn_activities(&cards), cards.len())
+                let acts = if let Some(spec) = layer_spec {
+                    assemble_turn_activities(
+                        cards.iter().map(SimpleCardNode::as_card_input),
+                        spec,
+                        &registry,
+                    )
+                } else {
+                    turn_activities(&cards)
+                };
+                (acts, cards.len())
             } else {
                 (Vec::new(), 0)
             };
@@ -288,7 +367,13 @@ fn build_session_outline(
                 "Question".to_string()
             };
 
-            let answer = if detail_level == ConversationOutlineDetailLevel::QaDigest {
+            let answer = if let Some(spec) = layer_spec {
+                match spec.qa_mode {
+                    QaMode::None => None,
+                    QaMode::Digest => turn.response.as_deref().map(truncate_qa_digest),
+                    QaMode::Full => turn.response.clone(),
+                }
+            } else if detail_level == ConversationOutlineDetailLevel::QaDigest {
                 turn.response.as_deref().map(truncate_qa_digest)
             } else {
                 turn.response.clone()
@@ -311,12 +396,23 @@ fn build_session_outline(
     all_turns.sort_by_key(|(turn_index, _)| *turn_index);
     let total_turns = all_turns.len();
 
-    let columns = SessionTurnRow::columns(detail_level);
-    let rows = all_turns
-        .into_iter()
-        .enumerate()
-        .map(|(index, (_, facts))| SessionTurnRow::from_facts(detail_level, index + 1, facts))
-        .collect();
+    let (columns, rows) = if let Some(spec) = layer_spec {
+        let cols = spec.columns();
+        let r = all_turns
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, facts))| SessionTurnRow::from_facts_and_layer(spec, index + 1, facts))
+            .collect();
+        (cols, r)
+    } else {
+        let cols = SessionTurnRow::columns(detail_level);
+        let r = all_turns
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, facts))| SessionTurnRow::from_facts(detail_level, index + 1, facts))
+            .collect();
+        (cols, r)
+    };
 
     Ok(ConversationOutline::Session(SessionOutline {
         session_id: session_short_id,
@@ -334,8 +430,21 @@ fn build_session_outline(
 fn build_turn_outline(
     detail: ConversationSessionDetail,
     target_turn_id: &str,
+    layer: Option<&str>,
 ) -> AppResult<ConversationOutline> {
     let session_short_id = crate::backend::domain::conversation_id_fragment(&detail.session.id);
+
+    let layer_spec = if let Some(layer_id) = layer {
+        let spec = find_layer(layer_id).ok_or_else(|| {
+            AppError::Validation(format!(
+                "Unknown layer '{layer_id}'. Available layers: {}",
+                available_layer_ids().join(", ")
+            ))
+        })?;
+        Some(spec)
+    } else {
+        None
+    };
 
     let mut turns_with_questions = Vec::new();
     for question in &detail.questions {
@@ -359,25 +468,58 @@ fn build_turn_outline(
     let (turn, question) = &turns_with_questions[target_pos];
     let turn_short_id = crate::backend::domain::conversation_id_fragment(&turn.id);
     let cards = collect_turn_cards(question, &turn.id);
+    let registry = CardExtractorRegistry::default();
 
-    let rows: Vec<TurnCardRow> = cards
-        .into_iter()
-        .enumerate()
-        .map(|(idx, card)| TurnCardRow {
-            order: idx + 1,
-            card_id: crate::backend::domain::conversation_id_fragment(&card.node_id),
-            kind: card.node_type,
-            label: card
-                .command_label
-                .or_else(|| card.anchor.as_ref().and_then(|anchor| anchor.title.clone())),
-            status: card.status,
-            chars: card.content_chars,
-            child_session_id: card
-                .anchor
-                .as_ref()
-                .and_then(SubagentDispatchAnchor::short_child_session_id),
-        })
-        .collect();
+    let rows: Vec<TurnCardRow> = if let Some(spec) = layer_spec {
+        cards
+            .into_iter()
+            .filter_map(|card| {
+                let input = card.as_card_input();
+                let role = CardRole::from_card(
+                    input.card_kind,
+                    input.semantic_role,
+                    input.anchor.is_some(),
+                );
+                let _mode = spec.role_mode(role)?;
+                let label = extract_card_activity(&input, spec, &registry)
+                    .or_else(|| card.command_label.clone())
+                    .or_else(|| card.anchor.as_ref().and_then(|a| a.title.clone()));
+                Some((card, label))
+            })
+            .enumerate()
+            .map(|(idx, (card, label))| TurnCardRow {
+                order: idx + 1,
+                card_id: crate::backend::domain::conversation_id_fragment(&card.node_id),
+                kind: card.node_type,
+                label,
+                status: card.status,
+                chars: card.content_chars,
+                child_session_id: card
+                    .anchor
+                    .as_ref()
+                    .and_then(SubagentDispatchAnchor::short_child_session_id),
+            })
+            .collect()
+    } else {
+        cards
+            .into_iter()
+            .enumerate()
+            .map(|(idx, card)| TurnCardRow {
+                order: idx + 1,
+                card_id: crate::backend::domain::conversation_id_fragment(&card.node_id),
+                kind: card.node_type,
+                label: card
+                    .command_label
+                    .or_else(|| card.anchor.as_ref().and_then(|anchor| anchor.title.clone())),
+                status: card.status,
+                chars: card.content_chars,
+                child_session_id: card
+                    .anchor
+                    .as_ref()
+                    .and_then(SubagentDispatchAnchor::short_child_session_id),
+            })
+            .collect()
+    };
 
     let user_question = if !turn.prompt.trim().is_empty() {
         turn.prompt.clone()

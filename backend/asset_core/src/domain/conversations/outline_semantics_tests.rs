@@ -176,3 +176,35 @@ fn rejects_rows_outside_the_contract() {
         assert!(serde_json::from_value::<SessionTurnRow>(value).is_err());
     }
 }
+
+#[test]
+fn test_from_facts_and_layer() {
+    use crate::backend::domain::conversations::outline_layers::{
+        LAYER_DETAIL, LAYER_OUTLINE, LAYER_PROCESS,
+    };
+
+    let mut f = facts(Some("2026-10-21T10:00:00Z"));
+    f.activities = vec!["cargo test".to_string()];
+    f.cards = 1;
+    f.answer = Some("Done".to_string());
+
+    let outline_row = SessionTurnRow::from_facts_and_layer(&LAYER_OUTLINE, 1, f.clone());
+    assert!(matches!(outline_row, SessionTurnRow::Qa { .. }));
+    assert_eq!(outline_row.answer(), Some("Done"));
+    assert_eq!(outline_row.activities(), None);
+
+    let process_row = SessionTurnRow::from_facts_and_layer(&LAYER_PROCESS, 1, f.clone());
+    assert!(matches!(process_row, SessionTurnRow::Default { .. }));
+    assert_eq!(process_row.answer(), None);
+    assert_eq!(
+        process_row.activities(),
+        Some(&["cargo test".to_string()][..])
+    );
+
+    let detail_row = SessionTurnRow::from_facts_and_layer(&LAYER_DETAIL, 1, f);
+    assert!(matches!(detail_row, SessionTurnRow::Default { .. }));
+    assert_eq!(
+        detail_row.activities(),
+        Some(&["cargo test".to_string()][..])
+    );
+}

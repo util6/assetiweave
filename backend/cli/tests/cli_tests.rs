@@ -2656,6 +2656,279 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
 }
 
 #[test]
+fn test_conversation_outline_layer_cli() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("outline_layer_cli_test.db");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let pool = asset_core::store::open_migrated_pool(&db_path)
+            .await
+            .expect("open migrated pool");
+        let tenant_id = "default";
+        let now = "2026-11-04T00:00:00Z".to_string();
+
+        let adapter = asset_core::domain::ConversationAdapter {
+            id: "test-adapter-layer".to_string(),
+            name: "Test Adapter".to_string(),
+            kind: asset_core::domain::ConversationAdapterKind::External,
+            version: "0.1.0".to_string(),
+            enabled: true,
+            manifest_path: None,
+            executable_path: None,
+            content_hash: None,
+            trusted_hash: None,
+            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            protocol_version: Some(1),
+            capabilities: vec!["list".to_string()],
+            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            card_contract_version: Some(1),
+            card_kinds: Vec::new(),
+            projection_version: Some(1),
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let source = asset_core::domain::ConversationSource {
+            id: "test-source-layer".to_string(),
+            adapter_id: "test-adapter-layer".to_string(),
+            name: "Test Source".to_string(),
+            kind: asset_core::domain::ConversationSourceKind::Directory,
+            location: temp_dir.path().to_string_lossy().to_string(),
+            config_json: None,
+            enabled: true,
+            last_synced_at: None,
+            last_sync_status: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+            .await
+            .expect("upsert adapter");
+        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+            .await
+            .expect("upsert source");
+
+        let session1 = asset_core::domain::NormalizedConversationSession {
+            external_id: "layer-s1-ext".to_string(),
+            title: Some("Layer S1".to_string()),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-layer-1".to_string()),
+                turn_index: 0,
+                user_text: "Refactor database engine".to_string(),
+                parts: vec![
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::FileChange,
+                        text: None,
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: Some("src/db.rs".to_string()),
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Command,
+                        text: None,
+                        language: None,
+                        command: Some("cargo check".to_string()),
+                        cwd: None,
+                        status: Some("success".to_string()),
+                        exit_code: Some(0),
+                        command_label: Some("cargo check".to_string()),
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some("ambient analysis".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: Some("ambient scan".to_string()),
+                        source_execution_id: None,
+                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
+                            schema_version: 1,
+                            kind: "antigravity.ambient".to_string(),
+                            semantic_role: Some("ambient".to_string()),
+                            renderer: None,
+                        }),
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some("Database refactoring complete.".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
+                            schema_version: 1,
+                            kind: "result".to_string(),
+                            semantic_role: Some("result".to_string()),
+                            renderer: None,
+                        }),
+                        metadata_json: None,
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        asset_core::store::import_conversation_sessions_sqlx(
+            &pool,
+            tenant_id,
+            &source,
+            &[session1],
+            false,
+        )
+        .await
+        .expect("import session");
+    });
+
+    let mut cmd_init = aiwc_command();
+    let assert_init = cmd_init
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "list", "--format", "json"])
+        .assert()
+        .success();
+    let init_json: Value = serde_json::from_slice(&assert_init.get_output().stdout).unwrap();
+    let s1_id = init_json["data"][0]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 1. --layer outline: columns = ["index", "turn_id", "question", "answer", "started_at"]
+    let mut cmd_outline = aiwc_command();
+    let assert_outline = cmd_outline
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "outline"])
+        .assert()
+        .success();
+    let out_outline: Value = serde_json::from_slice(&assert_outline.get_output().stdout).unwrap();
+    assert_eq!(out_outline["ok"], true);
+    assert_eq!(
+        out_outline["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "question", "answer", "started_at"])
+    );
+
+    // 2. --layer process: columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]
+    // Activities only contain process roles (file_change, command), not ambient or result
+    let mut cmd_process = aiwc_command();
+    let assert_process = cmd_process
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "process"])
+        .assert()
+        .success();
+    let out_process: Value = serde_json::from_slice(&assert_process.get_output().stdout).unwrap();
+    assert_eq!(out_process["ok"], true);
+    assert_eq!(
+        out_process["data"]["turns"]["columns"],
+        serde_json::json!([
+            "index",
+            "turn_id",
+            "question",
+            "activities",
+            "cards",
+            "started_at"
+        ])
+    );
+    let acts = out_process["data"]["turns"]["rows"][0][3]
+        .as_array()
+        .unwrap();
+    let acts_str: Vec<&str> = acts.iter().filter_map(|v| v.as_str()).collect();
+    assert!(acts_str.contains(&"src/db.rs"));
+    assert!(acts_str.contains(&"cargo check"));
+    assert!(!acts_str.contains(&"ambient analysis"));
+    assert!(!acts_str.contains(&"Database refactoring complete."));
+
+    // 3. --layer detail: includes ambient and result
+    let mut cmd_detail = aiwc_command();
+    let assert_detail = cmd_detail
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "detail"])
+        .assert()
+        .success();
+    let out_detail: Value = serde_json::from_slice(&assert_detail.get_output().stdout).unwrap();
+    assert_eq!(out_detail["ok"], true);
+    let detail_acts = out_detail["data"]["turns"]["rows"][0][3]
+        .as_array()
+        .unwrap();
+    let detail_acts_str: Vec<&str> = detail_acts.iter().filter_map(|v| v.as_str()).collect();
+    assert!(detail_acts_str.contains(&"ambient analysis"));
+    assert!(detail_acts_str.contains(&"Database refactoring complete."));
+
+    // 4. Mutual exclusion: --layer with --qa fails at CLI argument parse level
+    let mut cmd_conflict = aiwc_command();
+    cmd_conflict
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "outline",
+            "--qa",
+        ])
+        .assert()
+        .failure();
+
+    // 5. Invalid layer returns INVALID_LAYER error with hint (text & json modes)
+    let mut cmd_invalid_text = aiwc_command();
+    let assert_invalid_text = cmd_invalid_text
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "non_existent_layer",
+        ])
+        .assert()
+        .failure();
+    let stderr_text = String::from_utf8(assert_invalid_text.get_output().stderr.clone()).unwrap();
+    assert!(stderr_text.contains("Unknown layer 'non_existent_layer'"));
+    assert!(stderr_text.contains("Available layers: outline, process, detail"));
+
+    let mut cmd_invalid_json = aiwc_command();
+    let assert_invalid_json = cmd_invalid_json
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "non_existent_layer",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+    let stdout_json = String::from_utf8(assert_invalid_json.get_output().stdout.clone()).unwrap();
+    let json_err: Value = serde_json::from_str(&stdout_json).unwrap();
+    assert_eq!(json_err["ok"], false);
+    assert_eq!(json_err["error"]["code"], "INVALID_LAYER");
+    let hint = json_err["error"]["hint"].as_str().unwrap();
+    assert!(hint.contains("outline"));
+    assert!(hint.contains("process"));
+    assert!(hint.contains("detail"));
+}
+
+#[test]
 fn cli_conversation_adapter_register_dev_and_unregister() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("app.db");

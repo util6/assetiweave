@@ -273,6 +273,8 @@ pub struct ConversationOutlineParams {
     pub id: String,
     #[serde(default)]
     pub detail_level: crate::backend::domain::conversations::ConversationOutlineDetailLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
 }
 
 impl ConversationOutlineParams {
@@ -280,7 +282,13 @@ impl ConversationOutlineParams {
         Self {
             id: id.into(),
             detail_level: Default::default(),
+            layer: None,
         }
+    }
+
+    pub fn with_layer(mut self, layer: impl Into<String>) -> Self {
+        self.layer = Some(layer.into());
+        self
     }
 }
 

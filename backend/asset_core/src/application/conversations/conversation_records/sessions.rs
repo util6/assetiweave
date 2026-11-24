@@ -164,6 +164,7 @@ impl AppService {
         self.get_conversation_outline(crate::backend::application::ConversationOutlineParams {
             id: params.id,
             detail_level: params.detail_level,
+            layer: None,
         })
         .await
     }
