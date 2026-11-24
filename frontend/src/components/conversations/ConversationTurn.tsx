@@ -25,7 +25,7 @@ import type {
   ResolvedConversationTranslationSettings,
 } from "../../store/settings/settingsSchema";
 
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
 import type { ConversationCommandProjection } from "../../services/conversationCommandProjection";
 import {
@@ -412,12 +412,12 @@ export const ConversationTurn = memo(function ConversationTurn({
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span
-              className="select-text rounded-xl border border-primary/25 bg-theme-card/45 px-1.5 py-0.5 font-mono text-code-sm normal-case text-on-surface-muted"
-              title={model.promptBlockId}
-            >
-              {conversationIdFragment(model.promptBlockId)}
-            </span>
+            <ShortIdChip
+              id={model.promptBlockId}
+              idKind="block"
+              size="sm"
+              t={t}
+            />
             <PromptCopyButton
               copied={copied}
               onClick={() => void copyPrompt()}

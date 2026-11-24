@@ -148,6 +148,7 @@ describe("ConversationTurn", () => {
     expect(html).toContain("First question");
     expect(html).toContain("First answer");
     expect(html).toContain('data-conversation-card-id="part-1"');
+    expect(html).toContain('aria-label="复制内容短 ID turn-1-q"');
   });
 
   it("renders the model badge when model is present on the turn", () => {

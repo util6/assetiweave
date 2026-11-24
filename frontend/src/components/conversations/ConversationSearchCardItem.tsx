@@ -5,7 +5,7 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { ConversationSearchHit } from "../../types";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import {
   type ConversationSearchAppChipMeta,
   conversationSearchCardTypeLabel,
@@ -55,26 +55,30 @@ export const ConversationSearchCardItem = memo(
       definition?.label ?? conversationSearchCardTypeLabel(hit.card_type, t);
 
     return (
-      <button
-        aria-label={t("conversation.search.openHit", {
-          title: hit.session.title,
-          type: cardTypeLabel,
-        })}
-        aria-selected={active}
+      <div
         className={clsx(
-          "conversation-search-card group relative flex w-full cursor-pointer flex-col gap-2 rounded-2xl border p-4 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+          "conversation-search-card group relative flex w-full flex-col gap-2 rounded-2xl border p-4 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 focus-within:ring-2 focus-within:ring-primary/60",
           active
             ? "border-primary/50 bg-primary/10 shadow-[inset_3px_0_0_0_rgb(var(--color-primary-strong)),0_2px_12px_rgb(var(--theme-glow)/0.12)]"
             : "border-theme-card-border/60 bg-theme-card/40 hover:border-theme-card-border hover:bg-theme-control-hover/70 hover:shadow-sm",
         )}
         data-hit-key={hitKey}
-        onClick={() => onClick(hit)}
         onMouseEnter={() => onMouseEnter?.(hit)}
         ref={refCallback}
-        type="button"
       >
+        <button
+          aria-label={t("conversation.search.openHit", {
+            title: hit.session.title,
+            type: cardTypeLabel,
+          })}
+          aria-selected={active}
+          className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-none"
+          onClick={() => onClick(hit)}
+          type="button"
+        />
+
         {/* Line 1: Metadata row */}
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="pointer-events-none relative z-10 flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <SearchCardTypeBadge
               cardType={hit.card_type}
@@ -85,12 +89,15 @@ export const ConversationSearchCardItem = memo(
               accentColor={appMeta?.accentColor}
               label={t("conversation.search.appChip", { app: appName })}
             />
-            <SearchHitMetaChip
-              className="font-mono"
-              label={t("conversation.search.sessionChip", {
-                sessionId: conversationIdFragment(hit.session.id),
-              })}
-            />
+            <span className="pointer-events-auto">
+              <ShortIdChip
+                id={hit.session.id}
+                idKind="session"
+                size="sm"
+                stopPropagation
+                t={t}
+              />
+            </span>
             {relativeTime ? (
               <span className="text-code-xs text-on-surface-muted">
                 {relativeTime}
@@ -116,7 +123,7 @@ export const ConversationSearchCardItem = memo(
         <TruncatedText
           as="h3"
           className={clsx(
-            "text-body-sm font-semibold transition-colors",
+            "pointer-events-none relative z-10 text-body-sm font-semibold transition-colors",
             active
               ? "text-primary"
               : "text-on-surface group-hover:text-primary",
@@ -129,7 +136,7 @@ export const ConversationSearchCardItem = memo(
 
         {/* Line 3: Question or Contextual Path if available */}
         {hit.question_title ? (
-          <div className="flex items-center gap-1.5 rounded-lg bg-theme-control/40 px-2 py-1 text-code-xs text-on-surface-variant">
+          <div className="pointer-events-none relative z-10 flex items-center gap-1.5 rounded-lg bg-theme-control/40 px-2 py-1 text-code-xs text-on-surface-variant">
             <MessageSquare className="size-3.5 shrink-0 text-primary/70" />
             <TruncatedText lines={1} tooltip={hit.question_title}>
               {highlightMatch(hit.question_title, query)}
@@ -138,7 +145,7 @@ export const ConversationSearchCardItem = memo(
         ) : null}
 
         {/* Line 4: Snippet content with match highlighting */}
-        <div className="rounded-xl border border-theme-control-border/40 bg-theme-control/30 px-3 py-2 text-body-sm leading-relaxed text-on-surface-variant">
+        <div className="pointer-events-none relative z-10 rounded-xl border border-theme-control-border/40 bg-theme-control/30 px-3 py-2 text-body-sm leading-relaxed text-on-surface-variant">
           <TruncatedText
             className="font-mono text-[12.5px] leading-relaxed break-words"
             lines={3}
@@ -154,14 +161,14 @@ export const ConversationSearchCardItem = memo(
 
         {/* Line 5: Project folder path */}
         {showProjectPath && hit.session.project_path ? (
-          <div className="flex items-center gap-1.5 text-code-xs text-on-surface-muted">
+          <div className="pointer-events-none relative z-10 flex items-center gap-1.5 text-code-xs text-on-surface-muted">
             <Folder className="size-3 shrink-0 text-outline" />
             <TruncatedText className="font-mono">
               {abbreviateHomePath(hit.session.project_path)}
             </TruncatedText>
           </div>
         ) : null}
-      </button>
+      </div>
     );
   },
 );

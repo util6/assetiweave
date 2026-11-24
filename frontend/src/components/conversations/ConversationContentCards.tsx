@@ -52,7 +52,7 @@ import {
 } from "../../store/settings/settingsSchema";
 
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
 import {
   ConversationCardKindIcon,
@@ -394,12 +394,13 @@ function CompactActionCard({
           <CompactActionRowSummary item={item} />
           {idx === 0 ? (
             <div className="flex shrink-0 items-center gap-1.5">
-              <span
-                className="hidden select-text font-mono text-code-xs text-on-surface-muted opacity-0 transition-opacity group-hover:opacity-100 sm:inline"
-                title={block.partId ?? block.id}
-              >
-                {conversationIdFragment(block.partId ?? block.id)}
-              </span>
+              <ShortIdChip
+                className="hidden opacity-0 transition-opacity group-hover:opacity-100 sm:inline-flex"
+                id={block.partId ?? block.id}
+                idKind="block"
+                size="sm"
+                t={t}
+              />
               {isSuccess ? (
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-status-create"
@@ -1120,12 +1121,12 @@ function ConversationContentCard({
           ) : null}
         </div>
         <div className="flex items-center gap-1.5 text-label-caps">
-          <span
-            className="select-text rounded-full border border-inherit bg-theme-card/45 px-2 py-0.5 font-mono text-code-sm normal-case text-on-surface-muted"
-            title={block.partId ?? block.id}
-          >
-            {conversationIdFragment(block.partId ?? block.id)}
-          </span>
+          <ShortIdChip
+            id={block.partId ?? block.id}
+            idKind="block"
+            size="sm"
+            t={t}
+          />
           <span className="text-label-caps text-on-surface-muted">{role}</span>
           <button
             aria-label={copyLabel}
@@ -1377,9 +1378,7 @@ function SubagentTreeCard({
           <span className="text-on-surface-muted text-label-caps">
             Child Session:
           </span>
-          <span className="font-mono text-code-sm text-on-surface-variant bg-theme-control px-2 py-0.5 rounded-md border border-border/30">
-            {childSessionId}
-          </span>
+          <ShortIdChip id={childSessionId} idKind="session" size="sm" t={t} />
         </div>
       ) : null}
 

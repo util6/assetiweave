@@ -381,6 +381,7 @@ export const conversationsEn = {
   "conversation.content.hidden": "All response blocks are currently hidden.",
   "conversation.content.exitCode": "Exit code {{code}}",
   "conversation.content.copy": "Copy {{type}}",
+  "conversation.content.copyShortId": "Copy short content ID {{id}}",
   "conversation.content.copied": "Copied",
   "conversation.content.copyFailed": "Copy failed: {{message}}",
   "conversation.content.revealPath": "Reveal {{type}} path in file manager",

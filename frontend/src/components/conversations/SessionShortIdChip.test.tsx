@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { TooltipProvider } from "../ui/tooltip";
 import { SessionShortIdChip } from "./SessionShortIdChip";
 
@@ -76,5 +77,34 @@ describe("SessionShortIdChip", () => {
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip.className).toContain("ui-tooltip");
     expect(tooltip.textContent).toBe("conversation.session.copyShortId");
+  });
+
+  it("supports block idKind and stopPropagation in ShortIdChip", async () => {
+    const parentClick = vi.fn();
+    render(
+      <I18nProvider>
+        <TooltipProvider>
+          <div onClick={parentClick}>
+            <ShortIdChip
+              id="part-abcdef1234567890"
+              idKind="block"
+              size="sm"
+              stopPropagation
+              t={(key, params) => `${key}:${String(params?.id ?? "")}`}
+            />
+          </div>
+        </TooltipProvider>
+      </I18nProvider>,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "conversation.content.copyShortId:abcdef12",
+    });
+    expect(screen.getByText("abcdef12")).toBeTruthy();
+
+    fireEvent.click(button);
+
+    expect(parentClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("abcdef12"));
   });
 });

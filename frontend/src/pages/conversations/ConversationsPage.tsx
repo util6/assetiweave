@@ -837,7 +837,7 @@ export function ConversationsPage({
           ? {
               blockId: navigationTarget.blockId,
               questionId: navigationTarget.questionId,
-              sessionId: navigationTarget.sessionId,
+              sessionId: targetSession.id,
             }
           : null,
       sessionId: targetSession.id,
@@ -854,12 +854,21 @@ export function ConversationsPage({
   ]);
 
   useEffect(() => {
+    const matchesTargetSession = Boolean(
+      navigationTarget &&
+        sessionDetail &&
+        (sessionDetail.session.id === navigationTarget.sessionId ||
+          conversationIdFragment(sessionDetail.session.id) ===
+            navigationTarget.sessionId ||
+          sessionDetail.session.id.startsWith(navigationTarget.sessionId)),
+    );
     if (
       !navigationTarget ||
       navigationTarget.recordKind !== currentRecordKind ||
       consumedNavigationNonceRef.current === navigationTarget.nonce ||
       startedNavigationNonceRef.current !== navigationTarget.nonce ||
-      sessionDetail?.session.id !== navigationTarget.sessionId
+      !matchesTargetSession ||
+      !sessionDetail
     ) {
       return;
     }
@@ -882,7 +891,7 @@ export function ConversationsPage({
           blockId: resolved.blockId ?? navigationTarget.blockId,
           cardType: resolved.cardType ?? undefined,
           questionId: resolved.questionId,
-          sessionId: navigationTarget.sessionId,
+          sessionId: sessionDetail.session.id,
         };
         focusSearchTarget(
           searchTarget,

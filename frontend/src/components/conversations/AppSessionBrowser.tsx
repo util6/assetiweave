@@ -24,7 +24,6 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { DEFAULT_COLUMN_MIN_WIDTH } from "../../store/settings/settingsSchema";
 import type { Translator } from "../../i18n/I18nProvider";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
 import { iconButtonRecipe } from "../../theme/recipes";
 import type {
   AppKind,
@@ -32,6 +31,7 @@ import type {
   ConversationRecordKind,
   ConversationSessionListItem,
 } from "../../types";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { ColumnPanel, EmptyPanel } from "./ConversationColumns";
 
 /** 服务端静态渲染没有 layout effect；浏览器内仍用 layout effect 避免闪一帧收起态。 */
@@ -471,8 +471,6 @@ function SessionCard({
   showProjectPath?: boolean;
   t: Translator;
 }) {
-  const idFragment = conversationIdFragment(session.id);
-
   return (
     <article className="conversation-session-card group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border px-4 py-4 text-left">
       <span className="min-w-0 select-text">
@@ -489,8 +487,8 @@ function SessionCard({
         <SessionMetaChips
           executionOrigin={session.execution_origin}
           executionPurpose={session.execution_purpose}
-          idFragment={idFragment}
           questions={session.question_count}
+          sessionId={session.id}
           sourceLocator={session.source_locator}
           t={t}
           turns={session.turn_count}
@@ -514,16 +512,16 @@ function SessionCard({
 function SessionMetaChips({
   executionOrigin,
   executionPurpose,
-  idFragment,
   questions,
+  sessionId,
   sourceLocator,
   t,
   turns,
 }: {
   executionOrigin?: string;
   executionPurpose?: string | null;
-  idFragment: string;
   questions: number;
+  sessionId: string;
   sourceLocator?: string | null;
   t: Translator;
   turns: number;
@@ -565,7 +563,7 @@ function SessionMetaChips({
           {originBadge.label}
         </span>
       ) : null}
-      <SessionMetaChip className="font-mono" label={idFragment} />
+      <ShortIdChip id={sessionId} idKind="session" t={t} />
       <SessionMetaChip
         label={t("conversation.session.questionCountChip", {
           count: questions,

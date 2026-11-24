@@ -563,8 +563,10 @@ describe("ConversationContentCards", () => {
     fireEvent.click(screen.getByRole("button", { name: "展开其余 7 条命令" }));
     expect(screen.getByText("command-6")).toBeTruthy();
     expect(screen.queryByText("command-7")).toBeNull();
-    expect(document.querySelectorAll(`[title="${partId}"]`)).toHaveLength(6);
-    expect(document.body.innerHTML).not.toContain(`title="${partId}::display:`);
+    expect(
+      screen.getAllByRole("button", { name: "复制内容短 ID part-she" }),
+    ).toHaveLength(6);
+    expect(document.body.innerHTML).not.toContain(`title="${partId}`);
     expect(screen.getByRole("button", { name: "继续加载命令" })).toBeTruthy();
   });
 
@@ -1731,7 +1733,12 @@ describe("ConversationContentCards", () => {
     expect(screen.getByText("Codebase Researcher")).toBeDefined();
     expect(screen.getByText("Analyze repository layout")).toBeDefined();
     expect(screen.getAllByText("invoked").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("sub-session-42")).toBeDefined();
+    expect(screen.getByText("sub-sess")).toBeDefined();
+    expect(
+      screen.getByRole("button", {
+        name: "复制会话短 ID sub-sess，可直接在 Agent 中使用",
+      }),
+    ).toBeDefined();
   });
 
   it("groups consecutive ambient cards into an AmbientActionGroup and allows expanding and collapsing", () => {
@@ -1833,8 +1840,11 @@ describe("ConversationContentCards", () => {
     ).toBeDefined();
     expect(screen.getByText("第 1-150 行")).toBeDefined();
     expect(screen.queryByText("Tool: read_file")).toBeNull();
-    // Copy button only; no redundant expand details button when all args are summarized
-    expect(compactCard?.querySelectorAll("button")).toHaveLength(1);
+    // Short ID chip + Copy button only; no redundant expand details button when all args are summarized
+    expect(compactCard?.querySelectorAll("button")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "复制内容短 ID 86080376" }),
+    ).toBeDefined();
   });
 
   it("renders start-only, JSON Read, and path:range ambient cards concisely", () => {

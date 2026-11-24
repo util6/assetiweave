@@ -361,6 +361,7 @@ export const conversationsZh = {
   "conversation.content.hidden": "当前回答板块已全部隐藏。",
   "conversation.content.exitCode": "退出码 {{code}}",
   "conversation.content.copy": "复制{{type}}",
+  "conversation.content.copyShortId": "复制内容短 ID {{id}}",
   "conversation.content.copied": "已复制",
   "conversation.content.copyFailed": "复制失败：{{message}}",
   "conversation.content.revealPath": "在文件管理器中显示 {{type}} 路径",

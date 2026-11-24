@@ -624,6 +624,56 @@ describe("ConversationSearchDialog", () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
+  it("copies session short ID from hit card without opening the hit or closing dialog", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const handleOpenHit = vi.fn();
+    const handleClose = vi.fn();
+
+    const searchResult: ConversationSearchResultState = {
+      cardKinds: ["answer"],
+      hits: [dummyHit],
+      includeQuestions: true,
+      query: "assetiweave",
+      recordKind: "session",
+      semanticRoles: [],
+      totalCount: 1,
+    };
+
+    render(
+      <ConversationSearchDialog
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        includeQuestions={true}
+        loading={false}
+        onCardKindToggle={vi.fn()}
+        onClose={handleClose}
+        onOpenHit={handleOpenHit}
+        onQueryChange={vi.fn()}
+        onQuestionToggle={vi.fn()}
+        onSemanticRoleToggle={vi.fn()}
+        onShowAllCardTypes={vi.fn()}
+        open={true}
+        query="assetiweave"
+        result={searchResult}
+        selectedCardKinds={[]}
+        selectedSemanticRoles={[]}
+        t={dummyTranslator}
+      />,
+    );
+
+    const shortIdBtn = screen.getByRole("button", {
+      name: "conversation.session.copyShortId",
+    });
+    fireEvent.click(shortIdBtn);
+
+    expect(writeText).toHaveBeenCalledWith("session-");
+    expect(handleOpenHit).not.toHaveBeenCalled();
+    expect(handleClose).not.toHaveBeenCalled();
+  });
+
   it("closes dialog when pressing Escape in input or clicking close button", () => {
     const handleClose = vi.fn();
 

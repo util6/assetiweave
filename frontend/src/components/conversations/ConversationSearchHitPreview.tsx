@@ -19,7 +19,7 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { ConversationSearchHit } from "../../types";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { Button } from "../ui/button";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
@@ -153,11 +153,11 @@ export function ConversationSearchHitPreview({
               accentColor={appMeta?.accentColor}
               label={t("conversation.search.appChip", { app: appName })}
             />
-            <SearchHitMetaChip
-              className="font-mono"
-              label={t("conversation.search.sessionChip", {
-                sessionId: conversationIdFragment(activeHit.session.id),
-              })}
+            <ShortIdChip
+              id={activeHit.session.id}
+              idKind="session"
+              size="sm"
+              t={t}
             />
           </div>
 
