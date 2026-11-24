@@ -145,6 +145,12 @@ impl AppService {
         window: Option<&str>,
         storage: &MemoryStorage,
     ) -> AppResult<MemoryTreeNode> {
+        if status == NodeStatus::Continued {
+            return Err(AppError::Validation(
+                "node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed".to_string(),
+            ));
+        }
+
         let (mut project_state, slug) = if let Some(raw_slug) = project_slug {
             let slug = if raw_slug.contains('/') || raw_slug.contains('\\') {
                 crate::backend::application::memory::project_path_to_slug(raw_slug)

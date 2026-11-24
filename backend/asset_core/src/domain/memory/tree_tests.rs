@@ -199,7 +199,7 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         topic_id: "auth-rewrite".to_string(),
         topic_name: None,
         parent_node_id: Some("s1#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: None,
         new_node: child_node,
         unexplored_siblings: vec![],
     };
@@ -210,11 +210,12 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
     assert_eq!(state.get_watermark("session-002"), Some(2));
 
     let tree = state.topic_trees.get("auth-rewrite").expect("tree exists");
-    // Parent s1#T1.1 should now be Continued
+    // Under #248 tree ablation: parent s1#T1.1 is Unexplored, but ablated by child s2#T2
     assert_eq!(
         tree.nodes.get("s1#T1.1").unwrap().status,
-        NodeStatus::Continued
+        NodeStatus::Unexplored
     );
+    assert!(tree.is_node_ablated("s1#T1.1"));
     assert_eq!(
         tree.nodes.get("s2#T2").unwrap().status,
         NodeStatus::Completed
@@ -318,7 +319,7 @@ fn test_validate_parent_node_must_exist() {
         topic_id: "topic-1".to_string(),
         topic_name: None,
         parent_node_id: Some("nonexistent_parent".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: None,
         new_node: node,
         unexplored_siblings: vec![],
     };
@@ -364,7 +365,7 @@ fn test_protect_progressed_sibling_nodes() {
     };
     state.apply_evolution(payload1.clone()).unwrap();
 
-    // Progress sibling to Continued
+    // Progress sibling to Completed
     let child = MemoryTreeNode {
         id: "r2#T2".to_string(),
         parent_id: Some("r1#T1.1".to_string()),
@@ -382,7 +383,7 @@ fn test_protect_progressed_sibling_nodes() {
         topic_id: "topic-s".to_string(),
         topic_name: None,
         parent_node_id: Some("r1#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: Some(NodeStatus::Completed),
         new_node: child,
         unexplored_siblings: vec![],
     };
@@ -391,7 +392,7 @@ fn test_protect_progressed_sibling_nodes() {
     let tree = state.topic_trees.get("topic-s").unwrap();
     assert_eq!(
         tree.nodes.get("r1#T1.1").unwrap().status,
-        NodeStatus::Continued
+        NodeStatus::Completed
     );
 
     // Re-commit payload1 with unexplored sibling
@@ -400,7 +401,7 @@ fn test_protect_progressed_sibling_nodes() {
     let tree2 = state.topic_trees.get("topic-s").unwrap();
     assert_eq!(
         tree2.nodes.get("r1#T1.1").unwrap().status,
-        NodeStatus::Continued
+        NodeStatus::Completed
     );
 }
 
@@ -458,4 +459,201 @@ fn test_protect_dismissed_nodes_from_resurrection() {
         tree.nodes.get("d1#T1.1").unwrap().status,
         NodeStatus::Dismissed
     );
+}
+
+#[test]
+fn test_tree_ablation_pure_function() {
+    let mut nodes = HashMap::new();
+    let parent = MemoryTreeNode {
+        id: "p#T1".to_string(),
+        parent_id: None,
+        topic_id: "t".to_string(),
+        summary: "Parent".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "p".to_string(),
+        turn_index: 1,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    nodes.insert(parent.id.clone(), parent);
+
+    // No children -> not ablated
+    assert!(!is_node_ablated("p#T1", &nodes));
+
+    // Add unexplored child -> ablated
+    let child = MemoryTreeNode {
+        id: "c#T2".to_string(),
+        parent_id: Some("p#T1".to_string()),
+        topic_id: "t".to_string(),
+        summary: "Child".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "c".to_string(),
+        turn_index: 2,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    nodes.insert(child.id.clone(), child);
+    assert!(is_node_ablated("p#T1", &nodes));
+    assert!(!is_node_ablated("c#T2", &nodes));
+
+    // When child is dismissed -> parent recovers
+    nodes.get_mut("c#T2").unwrap().status = NodeStatus::Dismissed;
+    assert!(!is_node_ablated("p#T1", &nodes));
+}
+
+#[test]
+fn test_tree_ablation_unexplored_parent_child_and_dismissed_recovery() {
+    // Acceptance criterion:
+    // 未完成父节点 A 挂接未完成子节点 B 时，前沿视图仅展示 - [ ] B ；当 B 被标为 dismissed 后， - [ ] A 自动恢复可见。
+    let mut tree = TopicTree::new("t", "Topic");
+    let node_a = MemoryTreeNode {
+        id: "a#T1".to_string(),
+        parent_id: None,
+        topic_id: "t".to_string(),
+        summary: "Task A".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "a".to_string(),
+        turn_index: 1,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    let node_b = MemoryTreeNode {
+        id: "b#T2".to_string(),
+        parent_id: Some("a#T1".to_string()),
+        topic_id: "t".to_string(),
+        summary: "Task B".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "b".to_string(),
+        turn_index: 2,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    tree.insert_node(node_a, true);
+    tree.insert_node(node_b, false);
+
+    // Only B should be in active unexplored nodes
+    let active = tree.active_unexplored_nodes();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].id, "b#T2");
+
+    // Mark B as dismissed -> A recovers
+    tree.nodes.get_mut("b#T2").unwrap().status = NodeStatus::Dismissed;
+    let active_recovered = tree.active_unexplored_nodes();
+    assert_eq!(active_recovered.len(), 1);
+    assert_eq!(active_recovered[0].id, "a#T1");
+}
+
+#[test]
+fn test_completed_parent_with_new_demand_child_both_preserved() {
+    // Acceptance criterion:
+    // 已完成节点 A 下面挂接新需求节点 B 时， - [x] A 与 - [ ] B 同时保留，互不覆盖。
+    let mut tree = TopicTree::new("t", "Topic");
+    let node_a = MemoryTreeNode {
+        id: "a#T1".to_string(),
+        parent_id: None,
+        topic_id: "t".to_string(),
+        summary: "Task A".to_string(),
+        status: NodeStatus::Completed,
+        source_session_id: "a".to_string(),
+        turn_index: 1,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    let node_b = MemoryTreeNode {
+        id: "b#T2".to_string(),
+        parent_id: Some("a#T1".to_string()),
+        topic_id: "t".to_string(),
+        summary: "Task B".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "b".to_string(),
+        turn_index: 2,
+        turn_started_at: None,
+        created_at: "2026-11-24T10:00:00Z".to_string(),
+        updated_at: "2026-11-24T10:00:00Z".to_string(),
+    };
+    tree.insert_node(node_a, true);
+    tree.insert_node(node_b, false);
+
+    let completed = tree.completed_nodes();
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].id, "a#T1");
+
+    let active = tree.active_unexplored_nodes();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].id, "b#T2");
+}
+
+#[test]
+fn test_multibranch_sibling_leaves_independence() {
+    // Acceptance criterion:
+    // 多叉树下某会话有 4 个独立未完成叶子，承接解决其中第 1 个后，其余 3 个未完成叶子完整保留在待办视图中。
+    let mut tree = TopicTree::new("t", "Topic");
+    for i in 1..=4 {
+        let node = MemoryTreeNode {
+            id: format!("sess#T1.{}", i),
+            parent_id: None,
+            topic_id: "t".to_string(),
+            summary: format!("Branch {}", i),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess".to_string(),
+            turn_index: 1,
+            turn_started_at: None,
+            created_at: "2026-11-24T10:00:00Z".to_string(),
+            updated_at: "2026-11-24T10:00:00Z".to_string(),
+        };
+        tree.insert_node(node, true);
+    }
+    assert_eq!(tree.active_unexplored_nodes().len(), 4);
+
+    // Resolve branch 1 by advancing it with a child node
+    let child_1 = MemoryTreeNode {
+        id: "sess2#T2".to_string(),
+        parent_id: Some("sess#T1.1".to_string()),
+        topic_id: "t".to_string(),
+        summary: "Implemented branch 1".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "sess2".to_string(),
+        turn_index: 2,
+        turn_started_at: None,
+        created_at: "2026-11-24T11:00:00Z".to_string(),
+        updated_at: "2026-11-24T11:00:00Z".to_string(),
+    };
+    tree.insert_node(child_1, false);
+
+    // Active nodes must now have child_1, sess#T1.2, sess#T1.3, sess#T1.4 (4 nodes total; sess#T1.1 is ablated)
+    let active = tree.active_unexplored_nodes();
+    let ids: Vec<&str> = active.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, vec!["sess#T1.2", "sess#T1.3", "sess#T1.4", "sess2#T2"]);
+    assert!(!ids.contains(&"sess#T1.1"));
+}
+
+#[test]
+fn test_historical_continued_nodes_deserialization_and_exclusion() {
+    // Acceptance criterion:
+    // 历史 JSON 中的 continued 节点可无损反序列化读取，且平滑视为历史中间节点
+    let json = r#"{
+        "id": "old#T1",
+        "parent_id": null,
+        "topic_id": "legacy",
+        "summary": "Historical node",
+        "status": "continued",
+        "source_session_id": "legacy-session",
+        "turn_index": 1,
+        "created_at": "2026-10-01T10:00:00Z",
+        "updated_at": "2026-10-01T10:00:00Z"
+    }"#;
+    let node: MemoryTreeNode = serde_json::from_str(json).expect("deserialize continued node");
+    assert_eq!(node.status, NodeStatus::Continued);
+
+    let mut tree = TopicTree::new("legacy", "Legacy Topic");
+    tree.insert_node(node, true);
+
+    // Continued node is neither active unexplored nor completed
+    assert!(tree.active_unexplored_nodes().is_empty());
+    assert!(tree.completed_nodes().is_empty());
 }

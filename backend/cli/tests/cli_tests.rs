@@ -612,7 +612,6 @@ fn test_memory_cli_state_commit_and_watermark() {
         "topic_id": "tree-arch",
         "topic_name": "Tree Architecture",
         "parent_node_id": "s123#T6",
-        "parent_new_status": "continued",
         "new_node": {
             "id": "s123#T7",
             "parent_id": "s123#T6",
@@ -742,15 +741,15 @@ fn test_memory_cli_minimal_commit_and_batch() {
         .join("my-app.md");
     let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
     // Must contain timestamp and ancestry
-    assert!(proj_md.contains("- [s9999#T2](aiwc://session/s9999/turn/2): ["));
-    assert!(proj_md.contains("Implemented database caching *(演进自 [s9999#T1.1])*"));
+    assert!(proj_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
+    assert!(proj_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
 
     // 4. Check recent/latest.md projection
     let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
     let recent_md = std::fs::read_to_string(&recent_md_path).unwrap();
     assert!(recent_md.contains("## 项目: my-app"));
-    assert!(recent_md.contains("- [s9999#T2](aiwc://session/s9999/turn/2): ["));
-    assert!(recent_md.contains("Implemented database caching *(演进自 [s9999#T1.1])*"));
+    assert!(recent_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
+    assert!(recent_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
 }
 
 #[test]
@@ -890,6 +889,100 @@ fn test_memory_cli_status_dismissed_tombstone() {
 
     let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
     assert!(!proj_md.contains("s88#T1.1"));
+}
+
+#[test]
+fn test_memory_cli_rejects_continued_status_and_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. Initial commit
+    let mut cmd = aiwc_command();
+    cmd.env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "rej-proj",
+            "--topic",
+            "t1",
+            "--summary",
+            "Initial node",
+            "--session-id",
+            "sess-123",
+            "--turn",
+            "1",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    // 2. Reject memory status <id> continued
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "status",
+            "sess-123#T1",
+            "continued",
+            "--project",
+            "rej-proj",
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
+
+    // 3. Reject memory commit with --status continued
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "rej-proj",
+            "--topic",
+            "t1",
+            "--summary",
+            "Illegal continued node",
+            "--session-id",
+            "sess-123",
+            "--turn",
+            "2",
+            "--status",
+            "continued",
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
+
+    // 4. Reject memory commit with JSON payload containing parent_new_status: continued
+    let invalid_payload = serde_json::json!({
+        "project": "rej-proj",
+        "session_id": "sess-123",
+        "topic": "t1",
+        "parent_node_id": "sess-123#T1",
+        "parent_new_status": "continued",
+        "summary": "Illegal parent continued commit"
+    });
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--payload",
+            &invalid_payload.to_string(),
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
 }
 
 #[test]

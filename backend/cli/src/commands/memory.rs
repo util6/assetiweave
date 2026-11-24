@@ -87,6 +87,9 @@ async fn handle_status(
     format: OutputFormat,
 ) -> Result<()> {
     let status: NodeStatus = st.status.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
+    if status == NodeStatus::Continued {
+        anyhow::bail!("node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed");
+    }
     let project_slug = st.project.as_deref().map(|p| {
         if p.contains('/') || p.contains('\\') {
             asset_core::application::memory::project_path_to_slug(p)

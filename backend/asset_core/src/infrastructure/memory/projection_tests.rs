@@ -63,10 +63,9 @@ fn test_project_state_to_markdown_populated_and_deterministic() {
     let md2 = project_state_to_markdown(&state);
     assert_eq!(md1, md2, "Projection must be deterministic");
 
-    assert!(
-        md1.contains("- [s1#T1.1](aiwc://session/s1/turn/1): Investigate performance bottleneck")
-    );
-    assert!(md1.contains("- [s1#T1](aiwc://session/s1/turn/1): Initialize topic tree"));
+    assert!(md1
+        .contains("- [ ] [s1#T1.1](aiwc://session/s1/turn/1): Investigate performance bottleneck"));
+    assert!(md1.contains("- [x] [s1#T1](aiwc://session/s1/turn/1): Initialize topic tree"));
     assert!(md1.contains("### 🏷️ Topic: Topic A"));
 }
 
@@ -106,7 +105,7 @@ fn test_recent_state_to_markdown_and_one_way_sync() {
     assert!(recent_md.contains("Recent Work"));
     assert!(recent_md.contains("## 项目: proj-x"));
     assert!(recent_md.contains("### 🏷️ Topic: t1"));
-    assert!(recent_md.contains("- [abc#T5](aiwc://session/abc/turn/5): Completed turn 5"));
+    assert!(recent_md.contains("- [x] [abc#T5](aiwc://session/abc/turn/5): Completed turn 5"));
 
     // Sync to disk
     let proj_file = sync_project_markdown(&storage, &state).expect("sync project");
@@ -189,11 +188,11 @@ fn test_projection_with_timestamps_parent_and_dismissed_exclusion() {
 
     // Completed node with timestamp, without parent
     assert!(proj_md.contains(
-        "- [sess1#T1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Initialize memory engine\n"
+        "- [x] [sess1#T1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Initialize memory engine\n"
     ));
     // Unexplored node with timestamp and parent
     assert!(
-        proj_md.contains("- [sess1#T1.1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Explore Tantivy multi-field ranking *(演进自 [sess1#T1])*\n")
+        proj_md.contains("- [ ] [sess1#T1.1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Explore Tantivy multi-field ranking *(承接自 [sess1#T1])*\n")
     );
     // Dismissed node is EXCLUDED completely
     assert!(!proj_md.contains("sess1#T1.2"));
@@ -205,11 +204,86 @@ fn test_projection_with_timestamps_parent_and_dismissed_exclusion() {
     let recent_md = recent_state_to_markdown(&recent);
 
     assert!(recent_md.contains(
-        "- [sess1#T1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Initialize memory engine\n"
+        "- [x] [sess1#T1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Initialize memory engine\n"
     ));
     assert!(
-        recent_md.contains("- [sess1#T1.1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Explore Tantivy multi-field ranking *(演进自 [sess1#T1])*\n")
+        recent_md.contains("- [ ] [sess1#T1.1](aiwc://session/sess1/turn/1): [2026-11-04 08:30] Explore Tantivy multi-field ranking *(承接自 [sess1#T1])*\n")
     );
     assert!(!recent_md.contains("sess1#T1.2"));
     assert!(!recent_md.contains("Obsolete branch to drop"));
+}
+
+#[test]
+fn test_projection_tree_ablation_and_checkbox_format() {
+    let mut state = ProjectMemoryState::new("proj-ablation");
+    let mut tree = crate::backend::domain::memory::TopicTree::new("topic-1", "Feature Exploration");
+
+    let node_parent = MemoryTreeNode {
+        id: "p#T1".to_string(),
+        parent_id: None,
+        topic_id: "topic-1".to_string(),
+        summary: "Parent design task".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "p".to_string(),
+        turn_index: 1,
+        turn_started_at: Some("2026-11-24T12:00:00Z".to_string()),
+        created_at: "2026-11-24T12:00:00Z".to_string(),
+        updated_at: "2026-11-24T12:00:00Z".to_string(),
+    };
+    let node_child = MemoryTreeNode {
+        id: "c#T2".to_string(),
+        parent_id: Some("p#T1".to_string()),
+        topic_id: "topic-1".to_string(),
+        summary: "Child implementation task".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "c".to_string(),
+        turn_index: 2,
+        turn_started_at: Some("2026-11-24T13:00:00Z".to_string()),
+        created_at: "2026-11-24T13:00:00Z".to_string(),
+        updated_at: "2026-11-24T13:00:00Z".to_string(),
+    };
+    let node_done = MemoryTreeNode {
+        id: "d#T1".to_string(),
+        parent_id: None,
+        topic_id: "topic-1".to_string(),
+        summary: "Completed bootstrap".to_string(),
+        status: NodeStatus::Completed,
+        source_session_id: "d".to_string(),
+        turn_index: 1,
+        turn_started_at: Some("2026-11-24T11:00:00Z".to_string()),
+        created_at: "2026-11-24T11:00:00Z".to_string(),
+        updated_at: "2026-11-24T11:00:00Z".to_string(),
+    };
+
+    tree.insert_node(node_parent, true);
+    tree.insert_node(node_child, false);
+    tree.insert_node(node_done, true);
+    state.topic_trees.insert("topic-1".to_string(), tree);
+
+    let md = project_state_to_markdown(&state);
+
+    // Completed node must have standard - [x]
+    assert!(md
+        .contains("- [x] [d#T1](aiwc://session/d/turn/1): [2026-11-24 11:00] Completed bootstrap"));
+
+    // Active child node must have standard - [ ] with *(承接自 [p#T1])*
+    assert!(md.contains("- [ ] [c#T2](aiwc://session/c/turn/2): [2026-11-24 13:00] Child implementation task *(承接自 [p#T1])*"));
+
+    // Ablated parent node p#T1 must NOT appear in the unexplored list
+    assert!(!md.contains("[p#T1](aiwc://session/p/turn/1)"));
+    assert!(!md.contains("Parent design task"));
+
+    // Now mark child as dismissed -> parent p#T1 automatically recovers and appears as - [ ]
+    state
+        .topic_trees
+        .get_mut("topic-1")
+        .unwrap()
+        .nodes
+        .get_mut("c#T2")
+        .unwrap()
+        .status = NodeStatus::Dismissed;
+    let md_recovered = project_state_to_markdown(&state);
+    assert!(md_recovered
+        .contains("- [ ] [p#T1](aiwc://session/p/turn/1): [2026-11-24 12:00] Parent design task"));
+    assert!(!md_recovered.contains("c#T2"));
 }

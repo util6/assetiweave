@@ -24,16 +24,21 @@ fn format_turn_timestamp(raw: &str) -> String {
 }
 
 fn format_node_line(node: &MemoryTreeNode) -> String {
+    let check = match node.status {
+        NodeStatus::Completed => "- [x]",
+        _ => "- [ ]",
+    };
     let ts_prefix = match &node.turn_started_at {
         Some(raw) if !raw.trim().is_empty() => format!("[{}] ", format_turn_timestamp(raw)),
         _ => String::new(),
     };
     let parent_suffix = match &node.parent_id {
-        Some(pid) if !pid.trim().is_empty() => format!(" *(演进自 [{}])*", pid.trim()),
+        Some(pid) if !pid.trim().is_empty() => format!(" *(承接自 [{}])*", pid.trim()),
         _ => String::new(),
     };
     format!(
-        "- [{}](aiwc://session/{}/turn/{}): {}{}{}\n",
+        "{} [{}](aiwc://session/{}/turn/{}): {}{}{}\n",
+        check,
         node.id,
         node.short_id(),
         node.turn_index,
@@ -60,16 +65,7 @@ pub fn project_state_to_markdown(state: &ProjectMemoryState) -> String {
     let mut has_unexplored = false;
     for key in &topic_keys {
         if let Some(tree) = state.topic_trees.get(*key) {
-            let mut unex_nodes = Vec::new();
-            let mut node_keys: Vec<&String> = tree.nodes.keys().collect();
-            node_keys.sort();
-            for n_key in node_keys {
-                if let Some(node) = tree.nodes.get(n_key) {
-                    if node.status == NodeStatus::Unexplored {
-                        unex_nodes.push(node);
-                    }
-                }
-            }
+            let unex_nodes = tree.active_unexplored_nodes();
             if !unex_nodes.is_empty() {
                 has_unexplored = true;
                 let topic_display = if tree.topic_name.is_empty() {
@@ -93,16 +89,7 @@ pub fn project_state_to_markdown(state: &ProjectMemoryState) -> String {
     let mut has_completed = false;
     for key in &topic_keys {
         if let Some(tree) = state.topic_trees.get(*key) {
-            let mut comp_nodes = Vec::new();
-            let mut node_keys: Vec<&String> = tree.nodes.keys().collect();
-            node_keys.sort();
-            for n_key in node_keys {
-                if let Some(node) = tree.nodes.get(n_key) {
-                    if node.status == NodeStatus::Completed {
-                        comp_nodes.push(node);
-                    }
-                }
-            }
+            let comp_nodes = tree.completed_nodes();
             if !comp_nodes.is_empty() {
                 has_completed = true;
                 let topic_display = if tree.topic_name.is_empty() {
@@ -148,16 +135,7 @@ pub fn recent_state_to_markdown(state: &RecentMemoryState) -> String {
             let mut has_unexplored = false;
             for t_key in &topic_keys {
                 if let Some(tree) = proj.topic_trees.get(*t_key) {
-                    let mut unex_nodes = Vec::new();
-                    let mut node_keys: Vec<&String> = tree.nodes.keys().collect();
-                    node_keys.sort();
-                    for n_key in node_keys {
-                        if let Some(node) = tree.nodes.get(n_key) {
-                            if node.status == NodeStatus::Unexplored {
-                                unex_nodes.push(node);
-                            }
-                        }
-                    }
+                    let unex_nodes = tree.active_unexplored_nodes();
                     if !unex_nodes.is_empty() {
                         has_unexplored = true;
                         let topic_display = if tree.topic_name.is_empty() {
@@ -181,16 +159,7 @@ pub fn recent_state_to_markdown(state: &RecentMemoryState) -> String {
             let mut has_completed = false;
             for t_key in &topic_keys {
                 if let Some(tree) = proj.topic_trees.get(*t_key) {
-                    let mut comp_nodes = Vec::new();
-                    let mut node_keys: Vec<&String> = tree.nodes.keys().collect();
-                    node_keys.sort();
-                    for n_key in node_keys {
-                        if let Some(node) = tree.nodes.get(n_key) {
-                            if node.status == NodeStatus::Completed {
-                                comp_nodes.push(node);
-                            }
-                        }
-                    }
+                    let comp_nodes = tree.completed_nodes();
                     if !comp_nodes.is_empty() {
                         has_completed = true;
                         let topic_display = if tree.topic_name.is_empty() {

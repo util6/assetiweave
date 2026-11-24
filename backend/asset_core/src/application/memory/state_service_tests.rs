@@ -463,6 +463,20 @@ async fn test_update_memory_node_status_explicit_and_scan() {
         .await;
     assert!(err.is_err());
 
+    // 4. Update status to Continued must be rejected
+    let err_cont = service
+        .update_memory_node_status_in(
+            "target#node-1",
+            NodeStatus::Continued,
+            Some("proj-target"),
+            None,
+            &storage,
+        )
+        .await;
+    assert!(err_cont.is_err());
+    let err_msg = err_cont.unwrap_err().to_string();
+    assert!(err_msg.contains("continued"));
+
     std::fs::remove_dir_all(tmp).ok();
 }
 

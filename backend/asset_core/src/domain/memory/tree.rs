@@ -22,6 +22,12 @@ impl NodeStatus {
             Self::Dismissed => "dismissed",
         }
     }
+
+    /// Check whether this status can be explicitly assigned in commits or status updates.
+    /// `Continued` is deprecated as a business state and cannot be assigned.
+    pub fn is_assignable(&self) -> bool {
+        !matches!(self, Self::Continued)
+    }
 }
 
 impl std::fmt::Display for NodeStatus {
@@ -125,6 +131,55 @@ impl TopicTree {
         }
         self.nodes.insert(id, node);
     }
+
+    /// Check whether an unexplored node in this topic tree is ablated by child exploration.
+    pub fn is_node_ablated(&self, node_id: &str) -> bool {
+        is_node_ablated(node_id, &self.nodes)
+    }
+
+    /// Returns active unexplored frontier nodes in deterministic ID order.
+    /// Ablated nodes (superseded by non-dismissed children) and dismissed nodes are excluded.
+    pub fn active_unexplored_nodes(&self) -> Vec<&MemoryTreeNode> {
+        let mut list: Vec<&MemoryTreeNode> = self
+            .nodes
+            .values()
+            .filter(|n| n.status == NodeStatus::Unexplored && !self.is_node_ablated(&n.id))
+            .collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        list
+    }
+
+    /// Returns completed milestone nodes in deterministic ID order.
+    pub fn completed_nodes(&self) -> Vec<&MemoryTreeNode> {
+        let mut list: Vec<&MemoryTreeNode> = self
+            .nodes
+            .values()
+            .filter(|n| n.status == NodeStatus::Completed)
+            .collect();
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        list
+    }
+}
+
+/// Pure deduction function for tree structure ablation.
+///
+/// An `unexplored` node is ablated (superseded by child exploration) if and only if
+/// there exists at least one direct child (`child.parent_id == Some(node_id)`) whose
+/// status is NOT `dismissed`.
+///
+/// If all direct children are `dismissed` (e.g. Cleared false positives), the unexplored node
+/// is NOT ablated and automatically recovers as an active frontier todo item.
+/// `completed` and `dismissed` nodes are never considered ablated.
+pub fn is_node_ablated(node_id: &str, nodes: &HashMap<String, MemoryTreeNode>) -> bool {
+    let Some(node) = nodes.get(node_id) else {
+        return false;
+    };
+    if node.status != NodeStatus::Unexplored {
+        return false;
+    }
+    nodes.values().any(|child| {
+        child.parent_id.as_deref() == Some(node_id) && child.status != NodeStatus::Dismissed
+    })
 }
 
 /// The complete state of a project's memory, containing multi-branch topic trees and session watermarks.
@@ -236,6 +291,20 @@ impl ProjectMemoryState {
         &mut self,
         payload: TopicEvolutionCommitPayload,
     ) -> Result<MemoryCommitResult, String> {
+        if !payload.new_node.status.is_assignable() {
+            return Err("node status 'continued' is deprecated and cannot be assigned; only unexplored, completed, and dismissed are allowed".to_string());
+        }
+        if let Some(parent_status) = payload.parent_new_status {
+            if !parent_status.is_assignable() {
+                return Err("parent node status 'continued' is deprecated and cannot be assigned; only unexplored, completed, and dismissed are allowed".to_string());
+            }
+        }
+        for sibling in &payload.unexplored_siblings {
+            if !sibling.status.is_assignable() {
+                return Err("unexplored sibling status 'continued' is deprecated and cannot be assigned; only unexplored, completed, and dismissed are allowed".to_string());
+            }
+        }
+
         let now = Utc::now().to_rfc3339();
 
         let topic_name = payload
@@ -253,14 +322,15 @@ impl ProjectMemoryState {
             }
         }
 
-        // 1. If parent node ID is specified, verify existence and update parent status and timestamp
+        // 1. If parent node ID is specified, verify existence and optionally update parent status
         if let Some(ref parent_id) = payload.parent_node_id {
             let parent = tree
                 .nodes
                 .get_mut(parent_id)
                 .ok_or_else(|| format!("parent node not found in topic tree: {parent_id}"))?;
-            let new_status = payload.parent_new_status.unwrap_or(NodeStatus::Continued);
-            parent.status = new_status;
+            if let Some(new_status) = payload.parent_new_status {
+                parent.status = new_status;
+            }
             parent.updated_at = now.clone();
         }
 

@@ -171,12 +171,20 @@ pub async fn handle_commit(
         .summary
         .ok_or_else(|| anyhow::anyhow!("--summary is required when not providing --payload"))?;
     let status: NodeStatus = c.status.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
-    let parent_new_status = c
+    if !status.is_assignable() {
+        anyhow::bail!("node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed");
+    }
+    let parent_new_status: Option<NodeStatus> = c
         .parent_status
         .as_deref()
         .map(|s| s.parse())
         .transpose()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
+    if let Some(parent_status) = parent_new_status {
+        if !parent_status.is_assignable() {
+            anyhow::bail!("parent node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed");
+        }
+    }
 
     let now = chrono::Utc::now().to_rfc3339();
     let node_id = MemoryTreeNode::format_id(&short_id, turn, None);
@@ -263,6 +271,17 @@ async fn value_to_commit_payload(
     cli_fallback_project: Option<&str>,
 ) -> Result<TopicEvolutionCommitPayload> {
     if let Ok(mut payload) = serde_json::from_value::<TopicEvolutionCommitPayload>(val.clone()) {
+        if payload.new_node.status == NodeStatus::Continued {
+            anyhow::bail!("node status 'continued' is deprecated and cannot be committed; only unexplored, completed, and dismissed are allowed");
+        }
+        if payload.parent_new_status == Some(NodeStatus::Continued) {
+            anyhow::bail!("parent status 'continued' is deprecated and cannot be committed; only unexplored, completed, and dismissed are allowed");
+        }
+        for sib in &payload.unexplored_siblings {
+            if sib.status == NodeStatus::Continued {
+                anyhow::bail!("sibling status 'continued' is deprecated and cannot be committed; only unexplored, completed, and dismissed are allowed");
+            }
+        }
         if payload.project_slug.contains('/') || payload.project_slug.contains('\\') {
             payload.project_slug =
                 asset_core::application::memory::project_path_to_slug(&payload.project_slug);
@@ -340,6 +359,10 @@ async fn value_to_commit_payload(
         .transpose()
         .map_err(|e| anyhow::anyhow!("{e}"))?;
 
+    if parent_new_status == Some(NodeStatus::Continued) {
+        anyhow::bail!("parent status 'continued' is deprecated and cannot be committed; only unexplored, completed, and dismissed are allowed");
+    }
+
     let now = chrono::Utc::now().to_rfc3339();
 
     let new_node = if let Some(node_val) = obj.get("new_node") {
@@ -412,6 +435,10 @@ async fn value_to_commit_payload(
             updated_at,
         }
     };
+
+    if new_node.status == NodeStatus::Continued {
+        anyhow::bail!("node status 'continued' is deprecated and cannot be committed; only unexplored, completed, and dismissed are allowed");
+    }
 
     let mut unexplored_siblings = Vec::new();
     let raw_siblings = obj
