@@ -71,9 +71,9 @@ impl AppService {
             .map(LocalPricingRow::from)
             .collect();
         let resolver = load_local_pricing_resolver_sqlx(pool, tenant_id, rate).await?;
-        let bindings = load_local_model_bindings_sqlx(pool, tenant_id)
-            .await
-            .unwrap_or_default();
+        // A ledger read failure must surface: silently substituting an empty ledger
+        // would report every model as auto-matched and hide manual rebinds/ignores.
+        let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
 
         Ok(ActivePricingContext {
             rate,
@@ -339,9 +339,7 @@ impl AppService {
         if norm.is_empty() {
             return Ok(None);
         }
-        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id())
-            .await
-            .unwrap_or_default();
+        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id()).await?;
         Ok(bindings
             .into_iter()
             .find(|binding| {
@@ -353,10 +351,19 @@ impl AppService {
     }
 
     /// The lock flag always applies to a real pricing base, never to a display name:
-    /// ledger rebind target → existing `local_model_pricing` key → canonical base.
+    /// ledger rebind target → canonical base → existing `local_model_pricing` key.
     async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
         if let Some(target) = self.ledger_rebind_target(model_id).await? {
             return Ok(target);
+        }
+        let canonical = canonical_base_model(model_id);
+        // Canonicalise *before* trusting an existing row: a legacy display-name row
+        // (`Gemini 4 Neon (High)`) must never take the lock, or the canonical base the
+        // dashboard reads would stay unlocked.
+        if let Some(base) = canonical.as_deref() {
+            if normalize_raw_model(base) != normalize_raw_model(model_id) {
+                return Ok(base.to_string());
+            }
         }
         if get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), model_id)
             .await?
@@ -364,7 +371,27 @@ impl AppService {
         {
             return Ok(model_id.to_string());
         }
-        Ok(canonical_base_model(model_id).unwrap_or_else(|| model_id.to_string()))
+        Ok(canonical.unwrap_or_else(|| model_id.to_string()))
+    }
+
+    /// Reference price carried by any *other* spelling of `base_id`.
+    ///
+    /// A legacy display-name row (`Gemini 4 Neon (High)`) can be the only row holding a
+    /// reference price. Locking the canonical base must reuse that price instead of
+    /// failing, while still writing the lock onto the canonical key.
+    async fn variant_reference_prices(
+        &self,
+        base_id: &str,
+        rate: f64,
+    ) -> AppResult<Option<LocalOverridePrice>> {
+        let rows = load_local_model_pricing_sqlx(self.db.pool(), self.tenant_id()).await?;
+        Ok(rows
+            .iter()
+            .filter(|row| row.base_model_id.trim() != base_id)
+            .filter(|row| {
+                canonical_base_model(&row.base_model_id).is_some_and(|canon| canon == base_id)
+            })
+            .find_map(|row| reference_prices_cny(row, rate)))
     }
 
     pub async fn set_model_pricing_lock(
@@ -403,11 +430,17 @@ impl AppService {
         let rate = load_usd_to_cny_rate_sqlx(pool, tenant_id)
             .await
             .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
-        let prices = existing
+        let prices = match existing
             .as_ref()
             .and_then(|row| reference_prices_cny(row, rate))
-            .or_else(|| bundled_prices_cny(&base_id, rate))
-            .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {base_id}")))?;
+        {
+            Some(prices) => Some(prices),
+            // 规范底座还没有行，但历史展示名变体可能带着用户看过的参考价：沿用它的价
+            // 上锁，锁本身仍然落在规范底座上。
+            None => self.variant_reference_prices(&base_id, rate).await?,
+        }
+        .or_else(|| bundled_prices_cny(&base_id, rate))
+        .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {base_id}")))?;
 
         upsert_local_override_price_sqlx(pool, tenant_id, &base_id, &prices).await?;
         self.build_pricing_status().await

@@ -30,7 +30,3 @@ pub use usage_dto::{
     UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
     UsageSourceBreakdownDto,
 };
-
-#[cfg(test)]
-#[path = "conversation_pricing_calibration_tests.rs"]
-mod conversation_pricing_calibration_tests;

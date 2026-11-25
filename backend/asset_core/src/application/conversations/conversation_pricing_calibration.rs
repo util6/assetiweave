@@ -45,14 +45,28 @@ fn has_valid_reference(row: &LocalModelPricing) -> bool {
         || row.ref_raw_output_per_million.unwrap_or(0.0) > 0.0
 }
 
-/// In-memory view of the canonical row being merged into. Kept separate from the
-/// full row so multiple old rows converging on one base follow "first come, first
-/// kept" without re-reading the table between writes.
-#[derive(Debug, Clone)]
-struct CanonState {
-    provider: String,
-    has_reference: bool,
-    locked: bool,
+/// True when the row already stores exactly this reference snapshot.
+fn ref_snapshot_matches(row: &LocalModelPricing, price: &LocalReferencePrice) -> bool {
+    (price.provider.is_empty() || row.provider == price.provider)
+        && row.ref_source_channel == price.source_channel
+        && row.ref_raw_currency == price.raw_currency
+        && row.ref_raw_input_per_million == price.input_per_million
+        && row.ref_raw_cache_read_per_million == price.cache_read_per_million
+        && row.ref_raw_cache_write_per_million == price.cache_write_per_million
+        && row.ref_raw_reasoning_per_million == price.reasoning_per_million
+        && row.ref_raw_output_per_million == price.output_per_million
+        && row.ref_synced_at == price.synced_at
+}
+
+/// True when the row already stores exactly this locked override.
+fn override_snapshot_matches(row: &LocalModelPricing, price: &LocalOverridePrice) -> bool {
+    row.price_locked
+        && row.override_currency.as_deref() == Some(price.currency.as_str())
+        && row.override_input_per_million == Some(price.input_per_million)
+        && row.override_cache_read_per_million == Some(price.cache_read_per_million)
+        && row.override_cache_write_per_million == Some(price.cache_write_per_million)
+        && row.override_reasoning_per_million == Some(price.reasoning_per_million)
+        && row.override_output_per_million == Some(price.output_per_million)
 }
 
 /// Runs the full idempotent calibration for one tenant.
@@ -123,52 +137,48 @@ pub(crate) async fn calibrate_pricing_ledger_sqlx(
     Ok(report)
 }
 
-/// Folds duplicate / dirty pricing keys into their canonical base.
+/// Folds every spelling of one base into a single canonical `local_model_pricing` row.
 ///
-/// Merge priority is deterministic: rows are visited in `base_model_id` order, so
-/// when several old rows compete for one base the lexicographically smallest row
-/// wins the reference price, the lock, and the provider fallback.
+/// Rows are grouped *before* writing because three kinds of duplicate can coexist:
+/// display-name variants (`Gemini 4 Neon (High)`), suffix variants (`-xhigh`), and
+/// case-only variants (`Gemini-4-Neon`), which SQLite keeps as distinct primary keys
+/// while the in-memory resolver collapses them. Merging row by row would let an
+/// intermediate write drop a lock or a reference price, so each group is merged in
+/// memory and persisted once.
+///
+/// Priority is deterministic: the canonical spelling itself always wins; otherwise the
+/// lexicographically smallest row wins the reference price and the lock. Dirty names
+/// are never canonicalisable and therefore never merged or deleted.
 async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> StoreResult<usize> {
     let rows = load_local_model_pricing_sqlx(pool, tenant_id).await?;
-    let mut states: BTreeMap<String, CanonState> = rows
-        .iter()
-        .map(|row| {
-            (
-                row.base_model_id.trim().to_ascii_lowercase(),
-                CanonState {
-                    provider: row.provider.clone(),
-                    has_reference: has_valid_reference(row),
-                    locked: row.price_locked,
-                },
-            )
-        })
-        .collect();
 
-    let mut merged = 0usize;
+    let mut groups: BTreeMap<String, Vec<&LocalModelPricing>> = BTreeMap::new();
     for row in &rows {
         let Some(canon) = canonical_base_model(&row.base_model_id) else {
-            // Dirty text stays untouched: never merged, never deleted.
             continue;
         };
-        let old_key = row.base_model_id.trim().to_ascii_lowercase();
-        if canon == old_key {
-            continue;
-        }
+        groups.entry(canon).or_default().push(row);
+    }
 
-        let state = states.get(&canon).cloned().unwrap_or_else(|| CanonState {
-            provider: String::new(),
-            has_reference: false,
-            locked: false,
+    let mut merged = 0usize;
+    for (canon, mut group) in groups {
+        // Canonical spelling first, then lexical order, so competing rows resolve the
+        // same way on every run.
+        group.sort_by(|left, right| {
+            let left_exact = left.base_model_id.trim() == canon;
+            let right_exact = right.base_model_id.trim() == canon;
+            right_exact
+                .cmp(&left_exact)
+                .then_with(|| left.base_model_id.cmp(&right.base_model_id))
         });
+        let canonical_row = group
+            .iter()
+            .find(|row| row.base_model_id.trim() == canon)
+            .copied();
 
-        let inherited_provider = if state.provider.trim().is_empty() {
-            row.provider.clone()
-        } else {
-            state.provider.clone()
-        };
-        let ref_to_write =
-            (!state.has_reference && has_valid_reference(row)).then(|| LocalReferencePrice {
-                provider: inherited_provider.clone(),
+        if let Some(row) = group.iter().find(|row| has_valid_reference(row)).copied() {
+            let price = LocalReferencePrice {
+                provider: row.provider.trim().to_string(),
                 source_channel: row.ref_source_channel.clone(),
                 raw_currency: row.ref_raw_currency.clone(),
                 input_per_million: row.ref_raw_input_per_million,
@@ -177,40 +187,41 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
                 reasoning_per_million: row.ref_raw_reasoning_per_million,
                 output_per_million: row.ref_raw_output_per_million,
                 synced_at: row.ref_synced_at.clone(),
-            });
-        let override_to_write = (row.price_locked && !state.locked).then(|| LocalOverridePrice {
-            currency: row
-                .override_currency
-                .clone()
-                .map(|currency| currency.trim().to_string())
-                .filter(|currency| !currency.is_empty())
-                .unwrap_or_else(|| "CNY".to_string()),
-            input_per_million: row.override_input_per_million.unwrap_or(0.0),
-            cache_read_per_million: row.override_cache_read_per_million.unwrap_or(0.0),
-            cache_write_per_million: row.override_cache_write_per_million.unwrap_or(0.0),
-            reasoning_per_million: row.override_reasoning_per_million.unwrap_or(0.0),
-            output_per_million: row.override_output_per_million.unwrap_or(0.0),
-        });
-
-        if let Some(price) = ref_to_write.as_ref() {
-            upsert_local_ref_price_sqlx(pool, tenant_id, &canon, price).await?;
-        }
-        if let Some(price) = override_to_write.as_ref() {
-            upsert_local_override_price_sqlx(pool, tenant_id, &canon, price).await?;
-        }
-        if delete_local_model_pricing_sqlx(pool, tenant_id, &row.base_model_id).await? {
-            merged += 1;
+            };
+            // Writing an unchanged snapshot would bump `updated_at` and make a second
+            // pass observably different, so only write real changes.
+            if canonical_row.is_none_or(|existing| !ref_snapshot_matches(existing, &price)) {
+                upsert_local_ref_price_sqlx(pool, tenant_id, &canon, &price).await?;
+            }
         }
 
-        states.remove(&old_key);
-        states.insert(
-            canon,
-            CanonState {
-                provider: inherited_provider,
-                has_reference: state.has_reference || ref_to_write.is_some(),
-                locked: state.locked || override_to_write.is_some(),
-            },
-        );
+        if let Some(row) = group.iter().find(|row| row.price_locked).copied() {
+            let price = LocalOverridePrice {
+                currency: row
+                    .override_currency
+                    .clone()
+                    .map(|currency| currency.trim().to_string())
+                    .filter(|currency| !currency.is_empty())
+                    .unwrap_or_else(|| "CNY".to_string()),
+                input_per_million: row.override_input_per_million.unwrap_or(0.0),
+                cache_read_per_million: row.override_cache_read_per_million.unwrap_or(0.0),
+                cache_write_per_million: row.override_cache_write_per_million.unwrap_or(0.0),
+                reasoning_per_million: row.override_reasoning_per_million.unwrap_or(0.0),
+                output_per_million: row.override_output_per_million.unwrap_or(0.0),
+            };
+            if canonical_row.is_none_or(|existing| !override_snapshot_matches(existing, &price)) {
+                upsert_local_override_price_sqlx(pool, tenant_id, &canon, &price).await?;
+            }
+        }
+
+        for row in group {
+            if row.base_model_id.trim() == canon {
+                continue;
+            }
+            if delete_local_model_pricing_sqlx(pool, tenant_id, &row.base_model_id).await? {
+                merged += 1;
+            }
+        }
     }
     Ok(merged)
 }
@@ -234,3 +245,7 @@ pub(crate) async fn ensure_pricing_ledger_calibrated_sqlx(
     set_pricing_metadata_sqlx(pool, tenant_id, LEDGER_CALIBRATED_METADATA_KEY, "1").await?;
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "conversation_pricing_calibration_tests.rs"]
+mod tests;
