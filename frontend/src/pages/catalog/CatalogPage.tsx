@@ -262,10 +262,7 @@ export function CatalogPage({
     useCollapsibleHeaderState();
 
   return (
-    <section
-      className="app-bounded-route flex flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]"
-      onScrollCapture={onHeaderScroll}
-    >
+    <section className="app-bounded-route flex flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]">
       <CollapsibleHeader visible={headerVisible}>
         <PageHeader
           actions={
