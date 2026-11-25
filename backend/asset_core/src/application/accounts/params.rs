@@ -1,0 +1,128 @@
+use crate::backend::domain::{
+    AccountAuthType, AccountCredentialSnapshot, AccountDomain, AccountListFilter, AccountStatus,
+    WebBrowserEngine,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// 创建统一账号。
+///
+/// `web` 业务域必须提供 [`WebAccountCreateParams`]（含站点与隔离 Profile 配置），
+/// `acp` 业务域可携带 `api_key` / `oauth_token` / `config_directory` 凭据。
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountCreateParams {
+    pub domain: AccountDomain,
+    pub provider: String,
+    pub auth_type: AccountAuthType,
+    pub display_name: String,
+    #[serde(default)]
+    pub account_identifier: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub metadata_json: Option<String>,
+    /// `domain = web` 时必填。
+    #[serde(default)]
+    pub web: Option<WebAccountCreateParams>,
+    /// 凭据快照；只写入 `0600` 凭据文件，绝不回传。
+    #[serde(default)]
+    pub credentials: Option<AccountCredentialSnapshot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountCreateParams {
+    /// 站点标识，同时作为网页适配器 ID（如 `chatgpt-web`）。
+    pub site_id: String,
+    /// 复用既有对话来源；缺省时由 AppService 自动创建 1:1 来源。
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_name: Option<String>,
+    /// 来源目录；缺省为账号专属工作区（便携锚点落盘）。
+    #[serde(default)]
+    pub source_location: Option<String>,
+    #[serde(default)]
+    pub browser_engine: Option<WebBrowserEngine>,
+    /// 锁定浏览器二进制路径（便携锚点落盘）。
+    #[serde(default)]
+    pub browser_binary_path: Option<String>,
+    #[serde(default)]
+    pub keep_alive_enabled: bool,
+    #[serde(default)]
+    pub keep_alive_interval_hours: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct AccountListParams {
+    #[serde(default)]
+    pub domain: Option<AccountDomain>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub site_id: Option<String>,
+    #[serde(default)]
+    pub status: Option<AccountStatus>,
+}
+
+impl AccountListParams {
+    pub fn into_filter(self) -> AccountListFilter {
+        AccountListFilter {
+            domain: self.domain,
+            provider: clean_optional(self.provider),
+            site_id: clean_optional(self.site_id),
+            status: self.status,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountUpdateParams {
+    pub account_id: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub account_identifier: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub metadata_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountSetEnabledParams {
+    pub account_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountHealthUpdateParams {
+    pub account_id: String,
+    pub status: AccountStatus,
+    #[serde(default)]
+    pub last_verified_at: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub last_error_code: Option<String>,
+    #[serde(default)]
+    pub last_error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountDeleteParams {
+    pub account_id: String,
+    /// 默认保留既有网页记录与隔离目录；显式开启时连带清除。
+    #[serde(default)]
+    pub purge_history: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AccountVerifyParams {
+    pub account_id: String,
+}
+
+fn clean_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
