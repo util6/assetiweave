@@ -49,7 +49,7 @@ export interface UseCollapsibleHeaderOptions {
   topThreshold?: number;
   /** 距离底部多少像素以内视为贴底，只同步基线、绝不展开 (默认 16px) */
   bottomThreshold?: number;
-  /** 可滚动余量低于该值时禁止折叠，避免“收起后无处可滚”的来回弹动 (默认 96px) */
+  /** 可滚动余量低于该值时禁止折叠，避免“收起后无处可滚”的来回弹动 (默认 128px) */
   minScrollableRange?: number;
   /** 可见性翻转后的布局过渡冷却期，期间忽略负向差值 (默认 300ms) */
   layoutTransitionMs?: number;
@@ -200,17 +200,24 @@ export function useCollapsibleHeaderState({
 
       // 4. 布局过渡防反馈：页头收起 → 有界视口变高 → 浏览器把 scrollTop 钳制下降，
       //    这段负向差值不是“用户向上滚动”的意图，只同步基线。
+      //    两个来源都算反馈：翻转后的动画窗口内，或本次观测到视口比翻转时更高。
       //    仅在几何可读时生效：内容已经装得下视口（maxTop 不可推导）时无冷却可言，
       //    否则会把「钳制到顶」这一帧也吞掉，页头卡在收起态再也滚不动。
-      if (
-        maxTop !== null &&
-        clientHeight !== null &&
-        Date.now() - lastTransitionAtRef.current < layoutTransitionMs &&
-        top < anchorRef.current
-      ) {
-        anchorRef.current = top;
-        directionRef.current = 0;
-        return;
+      if (maxTop !== null && clientHeight !== null && top < anchorRef.current) {
+        const viewportGrew =
+          transitionClientHeightRef.current !== null &&
+          clientHeight > transitionClientHeightRef.current;
+        const withinTransition =
+          Date.now() - lastTransitionAtRef.current < layoutTransitionMs;
+        if (viewportGrew || withinTransition) {
+          if (viewportGrew) {
+            // 视口增高只消费一次：之后交给动画窗口兜底，避免长期抑制向上展开
+            transitionClientHeightRef.current = clientHeight;
+          }
+          anchorRef.current = top;
+          directionRef.current = 0;
+          return;
+        }
       }
 
       // 5. 同向累计滞回：方向反转清零重计，累计达到阈值才翻转可见性

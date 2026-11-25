@@ -110,7 +110,7 @@ describe("useCollapsibleHeaderState 可滚动余量守卫", () => {
     const { result } = renderHook(() =>
       useCollapsibleHeaderState({ layoutTransitionMs: 0 }),
     );
-    // maxTop = 650 - 600 = 50，小于默认 minScrollableRange(96)
+    // maxTop = 650 - 600 = 50，小于默认 minScrollableRange(128)
     const surface = { scrollTop: 0, scrollHeight: 650, clientHeight: 600 };
     const scroll = (scrollTop: number) => {
       surface.scrollTop = scrollTop;
