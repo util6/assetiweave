@@ -109,11 +109,6 @@ async fn test_get_recent_memory_snapshot_malformed_json() {
 
 #[tokio::test]
 async fn test_get_recent_memory_snapshot_valid_json_recent_state_file() {
-    let harness = TestHarness::new("valid-state-file");
-    let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
-
     let state_file_json = r#"{
         "schema_version": 1,
         "updated_at": "2026-11-02T12:00:00Z",
@@ -159,12 +154,8 @@ async fn test_get_recent_memory_snapshot_valid_json_recent_state_file() {
         ]
     }"#;
 
-    fs::write(&path, state_file_json).unwrap();
-
-    let res = service
-        .get_recent_memory_snapshot_with_storage(&storage)
-        .await
-        .unwrap();
+    let state_file: RecentStateFile = serde_json::from_str(state_file_json).unwrap();
+    let res = convert_recent_state_file_to_view(state_file);
     assert_eq!(res.status, RecentMemoryStatus::Ready);
 
     let snapshot = res.snapshot.expect("snapshot must be present");
@@ -256,11 +247,6 @@ async fn test_get_recent_memory_snapshot_non_utf8_bytes() {
 
 #[tokio::test]
 async fn test_get_recent_memory_snapshot_circular_references() {
-    let harness = TestHarness::new("circular-refs");
-    let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
-
     let state_file_json = r#"{
         "schema_version": 1,
         "updated_at": "2026-11-02T12:00:00Z",
@@ -298,12 +284,8 @@ async fn test_get_recent_memory_snapshot_circular_references() {
         ]
     }"#;
 
-    fs::write(&path, state_file_json).unwrap();
-
-    let res = service
-        .get_recent_memory_snapshot_with_storage(&storage)
-        .await
-        .unwrap();
+    let state_file: RecentStateFile = serde_json::from_str(state_file_json).unwrap();
+    let res = convert_recent_state_file_to_view(state_file);
     assert_eq!(res.status, RecentMemoryStatus::Ready);
     let snapshot = res.snapshot.unwrap();
     assert_eq!(snapshot.projects.len(), 1);
@@ -313,11 +295,6 @@ async fn test_get_recent_memory_snapshot_circular_references() {
 
 #[tokio::test]
 async fn test_get_recent_memory_snapshot_deep_tree_hierarchy() {
-    let harness = TestHarness::new("deep-tree");
-    let service = harness.create_service().await;
-    let path = harness.state_recent_file(service.tenant_id());
-    let storage = harness.storage(service.tenant_id());
-
     // Generate a 12-level deep hierarchy chain with branching siblings
     let mut nodes = Vec::new();
     let mut parent_id: Option<String> = None;
@@ -381,13 +358,7 @@ async fn test_get_recent_memory_snapshot_deep_tree_hierarchy() {
         }],
     };
 
-    let serialized = serde_json::to_string(&state_file).unwrap();
-    fs::write(&path, serialized).unwrap();
-
-    let res = service
-        .get_recent_memory_snapshot_with_storage(&storage)
-        .await
-        .unwrap();
+    let res = convert_recent_state_file_to_view(state_file);
     assert_eq!(res.status, RecentMemoryStatus::Ready);
     let snapshot = res.snapshot.unwrap();
     let topic = &snapshot.projects[0].topics[0];
@@ -399,7 +370,7 @@ async fn test_get_recent_memory_snapshot_deep_tree_hierarchy() {
 #[tokio::test]
 async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn_started_at() {
     use crate::backend::domain::memory::{
-        MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryState, TopicTree,
+        MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree,
     };
 
     let harness = TestHarness::new("enrich");
@@ -485,33 +456,24 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
         .write_project_state_atomic("users-test-assetiweave", &full_proj)
         .unwrap();
 
-    // Recent slice omits Continued parent & Dismissed node
-    let mut recent_tree = TopicTree::new("ui-rewrite", "UI 重写");
-    recent_tree.insert_node(
-        full_proj.topic_trees["ui-rewrite"].nodes["098b0c4b#T2"].clone(),
-        false,
-    );
-    let mut recent_proj = ProjectMemoryState::new("users-test-assetiweave");
-    recent_proj
-        .topic_trees
-        .insert("ui-rewrite".to_string(), recent_tree);
-
-    let mut recent_state = RecentMemoryState::new();
-    recent_state.window_hours = Some(72);
-    recent_state.updated_at = "2026-11-02T12:00:00Z".to_string();
-    recent_state
-        .projects
-        .insert("users-test-assetiweave".to_string(), recent_proj);
-    storage.write_recent_state_atomic(&recent_state).unwrap();
-
+    // Query purely from .state/projects/*.json without any .state/recent.json
+    // Window [09:00, 09:45] includes child (09:30) but excludes parent (08:00) and dismissed (10:00)
+    assert!(!storage.state_recent_file().exists());
     let view = service
-        .get_recent_memory_snapshot_with_storage(&storage)
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: None,
+                since: Some("2026-11-02T09:00:00Z".to_string()),
+                until: Some("2026-11-02T09:45:00Z".to_string()),
+                all: false,
+            },
+            &storage,
+        )
         .await
         .unwrap();
     assert_eq!(view.status, RecentMemoryStatus::Ready);
     let snap = view.snapshot.unwrap();
-    assert_eq!(snap.window_hours, 72);
-    assert_eq!(snap.target_watermark, "2026-11-02T12:00:00Z");
+    assert_eq!(snap.projects.len(), 1);
 
     let proj = &snap.projects[0];
     assert_eq!(proj.project_title, "assetiweave");
@@ -540,4 +502,229 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
     assert_eq!(full_view.project_title, "assetiweave");
     assert_eq!(full_view.watermark_count, 1);
     assert_eq!(full_view.topics[0].nodes.len(), 2);
+}
+
+#[tokio::test]
+async fn test_pure_time_range_slicing_does_not_leak_old_unexplored_or_parent_timestamp() {
+    use crate::backend::domain::memory::{
+        MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree,
+    };
+
+    let harness = TestHarness::new("pure-slice");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
+
+    let now = chrono::Utc::now();
+    let ten_days_ago = (now - chrono::Duration::days(10)).to_rfc3339();
+    let five_days_ago = (now - chrono::Duration::days(5)).to_rfc3339();
+    let two_hours_ago = (now - chrono::Duration::hours(2)).to_rfc3339();
+
+    let mut tree = TopicTree::new("topic-1", "Pure Slice");
+    // 1. Old unexplored node from 10 days ago (should NOT leak into 48h window)
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "old001#T1.1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "10-day-old hanging unexplored branch".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-old-1".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(ten_days_ago.clone()),
+            created_at: ten_days_ago.clone(),
+            updated_at: ten_days_ago.clone(),
+        },
+        true,
+    );
+
+    // 2. Old unexplored parent from 10 days ago, inherited by today's child
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "old002#T1.1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "10-day-old parent branch".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-old-2".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(ten_days_ago.clone()),
+            created_at: ten_days_ago.clone(),
+            updated_at: ten_days_ago,
+        },
+        true,
+    );
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "new003#T1".to_string(),
+            parent_id: Some("old002#T1.1".to_string()),
+            topic_id: "topic-1".to_string(),
+            summary: "Today's child continuing 10-day-old parent".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "sess-new-3".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(two_hours_ago.clone()),
+            created_at: two_hours_ago.clone(),
+            updated_at: two_hours_ago,
+        },
+        false,
+    );
+
+    // 3. 5-day-old completed node (outside 48h, inside 7d)
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "mid004#T1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "5-day-old completed milestone".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "sess-mid-4".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(five_days_ago.clone()),
+            created_at: five_days_ago.clone(),
+            updated_at: five_days_ago,
+        },
+        true,
+    );
+
+    let mut proj = ProjectMemoryState::new("slice-proj");
+    proj.topic_trees.insert("topic-1".to_string(), tree);
+    storage
+        .write_project_state_atomic("slice-proj", &proj)
+        .unwrap();
+
+    // Verify 48h: ONLY today's node is returned, with parent_summary from 10-day-old parent
+    let view_48h = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("48h".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    assert_eq!(view_48h.status, RecentMemoryStatus::Ready);
+    let nodes_48h = &view_48h.snapshot.unwrap().projects[0].topics[0].nodes;
+    assert_eq!(nodes_48h.len(), 1);
+    assert_eq!(nodes_48h[0].id, "new003#T1");
+    assert_eq!(
+        nodes_48h[0].parent_summary.as_deref(),
+        Some("10-day-old parent branch")
+    );
+
+    // Verify 7d: today's node + 5-day-old node, still NO 10-day-old nodes
+    let view_7d = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("7d".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    let snap_7d = view_7d.snapshot.unwrap();
+    let ids_7d: Vec<&str> = snap_7d.projects[0].topics[0]
+        .nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(ids_7d.len(), 2);
+    assert!(ids_7d.contains(&"new003#T1"));
+    assert!(ids_7d.contains(&"mid004#T1"));
+
+    // Verify all: returns old001#T1.1 (unablated), mid004#T1, new003#T1; old002#T1.1 is ablated!
+    let view_all = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    let snap_all = view_all.snapshot.unwrap();
+    let ids_all: Vec<&str> = snap_all.projects[0].topics[0]
+        .nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(ids_all.len(), 3);
+    assert!(ids_all.contains(&"old001#T1.1"));
+    assert!(ids_all.contains(&"mid004#T1"));
+    assert!(ids_all.contains(&"new003#T1"));
+    assert!(!ids_all.contains(&"old002#T1.1"));
+}
+
+#[tokio::test]
+async fn test_last_sync_receipt_attached_and_reflects_manual_status_update() {
+    use crate::backend::domain::memory::{MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload};
+
+    let harness = TestHarness::new("last-sync-update");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let payload = TopicEvolutionCommitPayload {
+        project_slug: "sync-proj".to_string(),
+        topic_id: "t1".to_string(),
+        topic_name: Some("Sync Topic".to_string()),
+        parent_node_id: None,
+        parent_new_status: None,
+        new_node: MemoryTreeNode {
+            id: "sync01#T1".to_string(),
+            parent_id: None,
+            topic_id: "t1".to_string(),
+            summary: "Initial explored node".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-sync-1".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(now.clone()),
+            created_at: now.clone(),
+            updated_at: now,
+        },
+        unexplored_siblings: vec![],
+    };
+
+    service
+        .commit_memory_topic_evolution_to(payload, &storage)
+        .await
+        .unwrap();
+
+    // Must not create .state/recent.json or recent/latest.md
+    assert!(!storage.state_recent_file().exists());
+    assert!(storage.read_markdown("recent/latest.md").unwrap().is_none());
+
+    // Update node status manually to completed
+    service
+        .update_memory_node_status_in(
+            "sync01#T1",
+            NodeStatus::Completed,
+            Some("sync-proj"),
+            None,
+            &storage,
+        )
+        .await
+        .unwrap();
+
+    // Query immediately reflects completed status AND includes last_sync receipt
+    let view = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("24h".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    assert_eq!(view.status, RecentMemoryStatus::Ready);
+    let receipt = view.last_sync.expect("last_sync receipt must be attached");
+    assert_eq!(receipt.nodes.len(), 1);
+    assert_eq!(receipt.nodes[0].node_id, "sync01#T1");
+    assert_eq!(
+        view.snapshot.unwrap().projects[0].topics[0].nodes[0].status,
+        RecentNodeStatus::Completed
+    );
 }

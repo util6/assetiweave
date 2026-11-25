@@ -132,12 +132,40 @@ async fn test_state_service_commit_evolution_and_watermarks() {
     assert!(proj_md.contains("[s1#T1](aiwc://session/s1/turn/4)"));
     assert!(proj_md.contains("[s1#T1.1](aiwc://session/s1/turn/4)"));
 
-    let recent_state = service.get_recent_memory_state().await.unwrap().unwrap();
-    assert!(recent_state.projects.contains_key("test-proj"));
+    assert!(
+        !storage.state_recent_file().exists(),
+        "commit must not create .state/recent.json"
+    );
+    assert!(
+        storage.read_markdown("recent/latest.md").unwrap().is_none(),
+        "commit must not create recent/latest.md"
+    );
 
-    let recent_md = storage.read_markdown("recent/latest.md").unwrap().unwrap();
-    assert!(recent_md.contains("Recent Work"));
-    assert!(recent_md.contains("## 项目: test-proj"));
+    let last_sync = storage.read_last_sync().unwrap().unwrap();
+    assert!(last_sync.nodes.iter().any(|n| n.node_id == "s1#T1"));
+    assert!(last_sync.nodes.iter().any(|n| n.node_id == "s1#T1.1"));
+
+    let recent_view = service
+        .query_recent_memory_snapshot_with_storage(
+            crate::backend::application::MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        recent_view.status,
+        crate::backend::domain::memory::RecentMemoryStatus::Ready
+    );
+    assert!(recent_view
+        .snapshot
+        .unwrap()
+        .projects
+        .iter()
+        .any(|p| p.project_key == "test-proj"));
+    assert!(recent_view.last_sync.is_some());
 
     std::fs::remove_dir_all(tmp).ok();
 }
@@ -443,13 +471,22 @@ async fn test_update_memory_node_status_explicit_and_scan() {
         .unwrap();
     assert!(!proj_md.contains("target#node-1"));
 
-    // Recent should be empty because only node was dismissed
-    let recent = service
-        .get_recent_memory_state_in(&storage)
+    // Recent slice should be empty because only node was dismissed, and .state/recent.json must not be created
+    assert!(!storage.state_recent_file().exists());
+    let recent_view = service
+        .query_recent_memory_snapshot_with_storage(
+            crate::backend::application::MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
         .await
-        .unwrap()
         .unwrap();
-    assert!(!recent.projects.contains_key("proj-target"));
+    assert_eq!(
+        recent_view.status,
+        crate::backend::domain::memory::RecentMemoryStatus::Empty
+    );
 
     // 3. Not found returns error
     let err = service

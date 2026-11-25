@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
-use asset_core::application::AppService;
+use asset_core::application::{AppService, MemoryRecentQueryParams};
 use asset_core::domain::{
-    MemoryCommitResult, MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload,
+    LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus,
+    TopicEvolutionCommitPayload,
 };
 use serde_json::Value;
 
@@ -14,13 +15,19 @@ impl<'a> MemoryOperations<'a> {
         Self { app_service }
     }
 
-    pub async fn get_recent_snapshot(&self, date: Option<String>) -> Result<Value> {
-        let view = self
+    pub async fn get_recent_snapshot(&self, params: MemoryRecentQueryParams) -> Result<Value> {
+        let (view, md) = self
             .app_service
-            .get_recent_memory_markdown_view(date.as_deref())
+            .query_recent_memory_markdown_and_snapshot(params)
             .await
-            .context("failed to get recent memory markdown")?;
-        Ok(serde_json::to_value(view)?)
+            .context("failed to query recent memory snapshot")?;
+        let exists = view.status == RecentMemoryStatus::Ready && !md.trim().is_empty();
+        let mut val = serde_json::to_value(&view)?;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("exists".to_string(), Value::Bool(exists));
+            obj.insert("content".to_string(), Value::String(md));
+        }
+        Ok(val)
     }
 
     pub async fn get_project(&self, project_path: String) -> Result<Value> {
@@ -48,7 +55,7 @@ impl<'a> MemoryOperations<'a> {
         } else {
             let state = self
                 .app_service
-                .get_recent_memory_state()
+                .query_recent_memory_state(MemoryRecentQueryParams::default())
                 .await
                 .context("failed to get recent memory state")?;
             Ok(serde_json::to_value(state)?)
@@ -73,23 +80,21 @@ impl<'a> MemoryOperations<'a> {
         node_id: &str,
         status: NodeStatus,
         project_slug: Option<&str>,
-        window: Option<&str>,
     ) -> Result<MemoryTreeNode> {
         let node = self
             .app_service
-            .update_memory_node_status(node_id, status, project_slug, window)
+            .update_memory_node_status(node_id, status, project_slug, None)
             .await
             .context("failed to update memory node status")?;
         Ok(node)
     }
 
-    pub async fn refresh_recent(&self, window: Option<&str>) -> Result<Value> {
-        let recent = self
-            .app_service
-            .refresh_recent_memory_state(window)
+    pub async fn record_last_sync(&self, receipt: &LastSyncReceipt) -> Result<()> {
+        self.app_service
+            .record_memory_last_sync(receipt)
             .await
-            .context("failed to refresh recent memory state")?;
-        Ok(serde_json::to_value(recent)?)
+            .context("failed to record memory last sync receipt")?;
+        Ok(())
     }
 
     pub async fn resolve_session_id(&self, session_id: &str) -> String {

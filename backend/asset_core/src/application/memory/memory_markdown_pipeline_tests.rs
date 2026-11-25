@@ -233,12 +233,32 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
     assert!(proj_content.contains("Branch A: evaluate redis cache"));
     assert!(proj_content.contains("Branch C: explore zstd compression"));
 
-    // Verify recent latest generated
-    let recent = storage
-        .read_markdown("recent/latest.md")
+    // Verify recent/latest.md is NOT written on disk, while last_sync.json and read-time slicing work
+    assert!(
+        storage.read_markdown("recent/latest.md").unwrap().is_none(),
+        "commit must not write static recent/latest.md"
+    );
+    let last_sync = storage
+        .read_last_sync()
         .unwrap()
-        .expect("recent latest must exist");
-    assert!(recent.contains("Branch A: evaluate redis cache"));
+        .expect("last_sync.json must exist after commit");
+    assert!(!last_sync.nodes.is_empty());
+
+    let (recent_view, recent_md) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            crate::backend::application::MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        recent_view.status,
+        crate::backend::domain::memory::RecentMemoryStatus::Ready
+    );
+    assert!(recent_md.contains("Branch A: evaluate redis cache"));
 
     // Verify global memory generated
     assert!(report1.global_report.updated);

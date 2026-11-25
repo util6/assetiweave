@@ -16,7 +16,18 @@ pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()>
     match args.command {
         MemoryCommand::Recent(r) => match r.command {
             MemoryRecentCommand::Get(g) => {
-                let res = service.memory().get_recent_snapshot(g.date).await?;
+                let (since, until) = if let Some(d) = g.date {
+                    (Some(d.clone()), Some(d))
+                } else {
+                    (g.since, g.until)
+                };
+                let params = asset_core::application::MemoryRecentQueryParams {
+                    window: g.window,
+                    since,
+                    until,
+                    all: g.all,
+                };
+                let res = service.memory().get_recent_snapshot(params).await?;
                 render::render_memory_markdown_view(&res, format);
             }
         },
@@ -106,12 +117,7 @@ async fn handle_status(
     });
     let res = service
         .memory()
-        .update_node_status(
-            &st.node_id,
-            status,
-            project_slug.as_deref(),
-            st.window.as_deref(),
-        )
+        .update_node_status(&st.node_id, status, project_slug.as_deref())
         .await?;
 
     match format {

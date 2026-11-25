@@ -405,30 +405,73 @@ fn test_memory_cli_help_removes_dead_commands() {
 fn test_memory_cli_read_path_rendered_markdown() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("default");
-    let recent_dir = root.join("recent");
+    let state_projects_dir = root.join(".state").join("projects");
     let projects_dir = root.join("projects");
-    std::fs::create_dir_all(&recent_dir).unwrap();
+    std::fs::create_dir_all(&state_projects_dir).unwrap();
     std::fs::create_dir_all(&projects_dir).unwrap();
 
-    let recent_md = "# Recent Work\n\n### 🍂 待探索的悬空叶子节点 (Unexplored Branches)\n- [s1#T1](aiwc://session/s1/turn/1): 探索新特性\n\n### ✅ 已完成的闭环任务 (Completed Tasks)\n- [s1#T2](aiwc://session/s1/turn/2): 完成架构升级\n";
-    std::fs::write(recent_dir.join("latest.md"), recent_md).unwrap();
+    let now = chrono::Utc::now().to_rfc3339();
+    let project_state = serde_json::json!({
+        "project_slug": "test-proj",
+        "topic_trees": {
+            "general": {
+                "topic_id": "general",
+                "topic_name": "General",
+                "root_node_ids": ["s1#T1", "s1#T2"],
+                "nodes": {
+                    "s1#T1": {
+                        "id": "s1#T1",
+                        "parent_id": null,
+                        "topic_id": "general",
+                        "summary": "探索新特性",
+                        "status": "unexplored",
+                        "source_session_id": "sess-1",
+                        "turn_index": 1,
+                        "turn_started_at": now,
+                        "created_at": now,
+                        "updated_at": now
+                    },
+                    "s1#T2": {
+                        "id": "s1#T2",
+                        "parent_id": null,
+                        "topic_id": "general",
+                        "summary": "完成架构升级",
+                        "status": "completed",
+                        "source_session_id": "sess-1",
+                        "turn_index": 2,
+                        "turn_started_at": now,
+                        "created_at": now,
+                        "updated_at": now
+                    }
+                }
+            }
+        },
+        "session_watermarks": { "sess-1": 2 },
+        "updated_at": now
+    });
+    std::fs::write(
+        state_projects_dir.join("test-proj.json"),
+        serde_json::to_string_pretty(&project_state).unwrap(),
+    )
+    .unwrap();
 
-    let project_md = "# 项目记忆: /test-proj\n\n## 🍂 待探索的悬空叶子节点 (Unexplored Branches)\n- [s1#T1](aiwc://session/s1/turn/1): 探索新特性\n";
+    let project_md = "# 项目记忆: /test-proj\n\n## 🍂 待探索的悬空叶子节点 (Unexplored Branches)\n- [ ] [s1#T1](aiwc://session/s1/turn/1): 探索新特性\n";
     std::fs::write(projects_dir.join("test-proj.md"), project_md).unwrap();
 
     let memory_md = "# 全局长期记忆与工程准则 (Global Memory)\n\n## 📐 通用工程规范与架构准则\n- 本地优先与 Markdown 优先\n";
     std::fs::write(root.join("MEMORY.md"), memory_md).unwrap();
 
-    // 1. aiwc memory recent get (text)
+    // 1. aiwc memory recent get (text, dynamically sliced from .state/projects/*.json)
     let mut cmd = aiwc_command();
     let assert = cmd
         .env("ASSETIWEAVE_MEMORY_ROOT", tmp.path())
-        .args(["memory", "recent", "get"])
+        .args(["memory", "recent", "get", "--all"])
         .assert()
         .success();
     let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     assert!(output.contains("Recent Work"));
-    assert!(output.contains("[s1#T1](aiwc://session/s1/turn/1)"));
+    assert!(output.contains("- [ ] [s1#T1](aiwc://session/s1/turn/1)"));
+    assert!(output.contains("- [x] [s1#T2](aiwc://session/s1/turn/2)"));
 
     // 2. aiwc memory project get <project_path>
     let mut cmd = aiwc_command();
@@ -744,12 +787,61 @@ fn test_memory_cli_minimal_commit_and_batch() {
     assert!(proj_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
     assert!(proj_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
 
-    // 4. Check recent/latest.md projection
+    // 4. Verify .state/recent.json and recent/latest.md are NOT written, while .state/last_sync.json IS written
     let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
-    let recent_md = std::fs::read_to_string(&recent_md_path).unwrap();
-    assert!(recent_md.contains("## 项目: my-app"));
-    assert!(recent_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
-    assert!(recent_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
+    let recent_json_path = memory_root
+        .join("default")
+        .join(".state")
+        .join("recent.json");
+    let last_sync_path = memory_root
+        .join("default")
+        .join(".state")
+        .join("last_sync.json");
+    assert!(
+        !recent_md_path.exists(),
+        "memory commit must not write recent/latest.md"
+    );
+    assert!(
+        !recent_json_path.exists(),
+        "memory commit must not write .state/recent.json"
+    );
+    assert!(
+        last_sync_path.exists(),
+        "memory commit must write .state/last_sync.json"
+    );
+    let last_sync_str = std::fs::read_to_string(&last_sync_path).unwrap();
+    let last_sync_val: Value = serde_json::from_str(&last_sync_str).unwrap();
+    assert!(last_sync_val["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["nodeId"] == "s9999#T2"));
+
+    // 5. Verify `aiwc memory recent get --window 24h` dynamically slices from .state/projects/*.json
+    let mut cmd_recent = aiwc_command();
+    let assert_recent = cmd_recent
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--window", "24h"])
+        .assert()
+        .success();
+    let recent_out = String::from_utf8(assert_recent.get_output().stdout.clone()).unwrap();
+    assert!(recent_out.contains("## 项目: my-app"));
+    assert!(recent_out.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
+    assert!(recent_out.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
+
+    // 6. Verify `aiwc memory recent get --all --format json` returns snapshot + lastSync
+    let mut cmd_recent_json = aiwc_command();
+    let assert_recent_json = cmd_recent_json
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all", "--format", "json"])
+        .assert()
+        .success();
+    let recent_json_out =
+        String::from_utf8(assert_recent_json.get_output().stdout.clone()).unwrap();
+    let recent_json: Value = serde_json::from_str(&recent_json_out).unwrap();
+    assert_eq!(recent_json["ok"], true);
+    assert_eq!(recent_json["data"]["exists"], true);
+    assert!(recent_json["data"]["lastSync"].is_object());
 }
 
 #[test]
@@ -788,7 +880,7 @@ fn test_memory_cli_status_dismissed_tombstone() {
     assert_eq!(json["ok"], true);
     assert_eq!(json["data"]["unexplored_node_ids"][0], "s88#T1.1");
 
-    // Verify s88#T1.1 is in project markdown and recent markdown
+    // Verify s88#T1.1 is in project markdown and dynamic recent get, and recent/latest.md is NOT created
     let proj_md_path = memory_root
         .join("default")
         .join("projects")
@@ -797,8 +889,14 @@ fn test_memory_cli_status_dismissed_tombstone() {
     assert!(proj_md.contains("s88#T1.1"));
 
     let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
-    let recent_md = std::fs::read_to_string(&recent_md_path).unwrap();
-    assert!(recent_md.contains("s88#T1.1"));
+    assert!(!recent_md_path.exists());
+    let recent_before = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all"])
+        .assert()
+        .success();
+    let recent_before_out = String::from_utf8(recent_before.get_output().stdout.clone()).unwrap();
+    assert!(recent_before_out.contains("s88#T1.1"));
 
     // 2. Change status of s88#T1.1 to dismissed
     let mut cmd = aiwc_command();
@@ -835,11 +933,17 @@ fn test_memory_cli_status_dismissed_tombstone() {
         .unwrap();
     assert_eq!(node_status, "dismissed");
 
-    // 4. Node disappears from projects/tombstone-proj.md and recent/latest.md
+    // 4. Node disappears from projects/tombstone-proj.md and dynamic recent get, and recent/latest.md still does not exist
     let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
     assert!(!proj_md.contains("s88#T1.1"));
-    let recent_md = std::fs::read_to_string(&recent_md_path).unwrap();
-    assert!(!recent_md.contains("s88#T1.1"));
+    assert!(!recent_md_path.exists());
+    let recent_after = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all"])
+        .assert()
+        .success();
+    let recent_after_out = String::from_utf8(recent_after.get_output().stdout.clone()).unwrap();
+    assert!(!recent_after_out.contains("s88#T1.1"));
 
     // 5. Re-committing with unexplored sibling with identical ID does NOT resurrect it
     let resurrect_payload = serde_json::json!({

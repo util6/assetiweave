@@ -60,8 +60,9 @@ pub use memory::params::{
     MemoryContextResolveParams, MemoryNodeStatusUpdateParams, MemoryProjectGetParams,
     MemoryProjectStateGetParams, MemoryRebuildReason, MemoryRebuildTarget,
     MemoryRecallSearchParams, MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
-    MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams, MemoryRecentRefreshParams,
-    MemoryScopeRebuildParams, MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams,
+    MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams, MemoryRecentQueryParams,
+    MemoryRecentRefreshParams, MemoryScopeRebuildParams, MemoryTaskGetParams, MemoryTaskListParams,
+    MemoryTaskRetryParams,
 };
 pub use mounting::{
     mounts::BatchMountWorkflowInput,

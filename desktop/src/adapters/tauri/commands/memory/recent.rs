@@ -7,9 +7,10 @@ use crate::backend::application::AppResult as RuntimeAppResult;
 #[tauri::command]
 pub(crate) async fn get_memory_recent_snapshot(
     state: State<'_, AppState>,
+    params: Option<MemoryRecentQueryParams>,
 ) -> RuntimeAppResult<crate::backend::domain::RecentMemoryStateView> {
     AppService::from_runtime(&state.runtime)
-        .get_recent_memory_snapshot()
+        .query_recent_memory_snapshot(params.unwrap_or_default())
         .await
 }
 

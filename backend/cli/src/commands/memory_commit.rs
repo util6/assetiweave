@@ -2,10 +2,12 @@ use crate::args::memory::MemoryCommitArgs;
 use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use asset_core::domain::{
-    MemoryCommitResult, MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload,
+    LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
+    NodeStatus, TopicEvolutionCommitPayload,
 };
+use std::collections::HashSet;
 
 pub async fn handle_commit(
     c: MemoryCommitArgs,
@@ -37,12 +39,7 @@ pub async fn handle_commit(
                 .unwrap_or(false);
 
         if is_batch {
-            let window = val
-                .get("window")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .or_else(|| c.window.clone());
-
+            // Backward compatibility: ignore legacy `window` field in batch payload.
             let commits_array = if let Some(arr) = val.as_array() {
                 arr.clone()
             } else {
@@ -53,6 +50,9 @@ pub async fn handle_commit(
             };
 
             let mut commit_results = Vec::new();
+            let mut sync_entries = Vec::new();
+            let mut scanned_sessions = HashSet::new();
+
             for item in commits_array {
                 let scanned_to_turn = item
                     .get("scanned_to_turn")
@@ -60,10 +60,37 @@ pub async fn handle_commit(
                     .map(|u| u as u32)
                     .or(c.scanned_to_turn);
                 let payload = value_to_commit_payload(item, service, c.project.as_deref()).await?;
+                scanned_sessions.insert(payload.new_node.source_session_id.clone());
+                let has_parent_status_update =
+                    payload.parent_node_id.is_some() && payload.parent_new_status.is_some();
                 let res = service
                     .memory()
                     .commit_evolution(payload, scanned_to_turn)
                     .await?;
+                if has_parent_status_update {
+                    if let Some(ref pid) = res.parent_node_id {
+                        sync_entries.push(LastSyncNodeEntry {
+                            project_slug: res.project_slug.clone(),
+                            topic_id: res.topic_id.clone(),
+                            node_id: pid.clone(),
+                            action: LastSyncNodeAction::Updated,
+                        });
+                    }
+                }
+                sync_entries.push(LastSyncNodeEntry {
+                    project_slug: res.project_slug.clone(),
+                    topic_id: res.topic_id.clone(),
+                    node_id: res.committed_node_id.clone(),
+                    action: LastSyncNodeAction::Created,
+                });
+                for unex_id in &res.unexplored_node_ids {
+                    sync_entries.push(LastSyncNodeEntry {
+                        project_slug: res.project_slug.clone(),
+                        topic_id: res.topic_id.clone(),
+                        node_id: unex_id.clone(),
+                        action: LastSyncNodeAction::Created,
+                    });
+                }
                 commit_results.push(res);
             }
 
@@ -88,6 +115,9 @@ pub async fn handle_commit(
                             .and_then(|v| v.as_str())
                             .unwrap_or("");
                         let resolved_sess = service.memory().resolve_session_id(raw_sess).await;
+                        if !resolved_sess.is_empty() {
+                            scanned_sessions.insert(resolved_sess.clone());
+                        }
                         let turn = obj
                             .get("turn")
                             .or_else(|| obj.get("turn_index"))
@@ -104,11 +134,13 @@ pub async fn handle_commit(
                 }
             }
 
-            service
-                .memory()
-                .refresh_recent(window.as_deref())
-                .await
-                .context("failed to refresh recent memory state")?;
+            let receipt = LastSyncReceipt::new(
+                chrono::Utc::now().to_rfc3339(),
+                scanned_sessions.len(),
+                commit_results.len(),
+                sync_entries,
+            );
+            service.memory().record_last_sync(&receipt).await?;
 
             match format {
                 OutputFormat::Json => {
@@ -154,9 +186,6 @@ pub async fn handle_commit(
             .memory()
             .commit_evolution(payload, scanned_to_turn)
             .await?;
-        if let Some(w) = &c.window {
-            let _ = service.memory().refresh_recent(Some(w.as_str())).await;
-        }
 
         render_single_commit_result(&res, format);
         return Ok(());
@@ -247,9 +276,6 @@ pub async fn handle_commit(
         .memory()
         .commit_evolution(payload, c.scanned_to_turn)
         .await?;
-    if let Some(w) = &c.window {
-        let _ = service.memory().refresh_recent(Some(w.as_str())).await;
-    }
 
     render_single_commit_result(&res, format);
     Ok(())

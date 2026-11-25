@@ -308,9 +308,34 @@ export interface RecentMemorySnapshotView {
   projects: RecentProjectView[];
 }
 
+export type LastSyncNodeAction = "created" | "updated";
+
+export interface LastSyncNodeEntry {
+  projectSlug: string;
+  topicId: string;
+  nodeId: string;
+  action: LastSyncNodeAction;
+}
+
+export interface LastSyncReceipt {
+  schemaVersion: number;
+  syncedAt: string;
+  scannedSessions: number;
+  committedCount: number;
+  nodes: LastSyncNodeEntry[];
+}
+
+export interface MemoryRecentQueryParams {
+  window?: string | null;
+  since?: string | null;
+  until?: string | null;
+  all?: boolean;
+}
+
 export interface RecentMemoryStateView {
   status: RecentMemoryStatus;
   snapshot: RecentMemorySnapshotView | null;
   latestAttemptTaskId: string | null;
   latestAttemptError: RecentMemoryErrorView | null;
+  lastSync?: LastSyncReceipt | null;
 }

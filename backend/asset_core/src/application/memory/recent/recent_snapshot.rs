@@ -1,4 +1,7 @@
-use crate::backend::application::memory::state_loader::load_project_state;
+use super::recent_slicer::{resolve_time_range, slice_projects_to_view_and_state};
+use crate::backend::application::memory::state_loader::{
+    load_all_project_states, load_project_state,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::domain::memory::{
     MemoryProjectStateView, MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryItemView,
@@ -6,6 +9,7 @@ use crate::backend::domain::memory::{
     RecentProjectView, RecentSessionReferenceView, RecentSnapshotPublicationKind, RecentStateFile,
     RecentStateProject, RecentTopicView, RecentTreeNodeView, SourceAvailability,
 };
+use crate::backend::infrastructure::memory::projection::recent_state_to_markdown;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +46,7 @@ pub fn convert_recent_state_file_to_view(state_file: RecentStateFile) -> RecentM
             snapshot: None,
             latest_attempt_task_id: None,
             latest_attempt_error: None,
+            last_sync: None,
         };
     }
 
@@ -159,6 +164,7 @@ pub fn convert_recent_state_file_to_view(state_file: RecentStateFile) -> RecentM
         }),
         latest_attempt_task_id: None,
         latest_attempt_error: None,
+        last_sync: None,
     }
 }
 
@@ -402,15 +408,73 @@ impl AppService {
     }
 
     pub async fn get_recent_memory_snapshot(&self) -> AppResult<RecentMemoryStateView> {
-        let storage = self.memory_storage();
-        self.get_recent_memory_snapshot_with_storage(&storage).await
+        self.query_recent_memory_snapshot(MemoryRecentQueryParams::default())
+            .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn get_recent_memory_snapshot_with_storage(
         &self,
         storage: &MemoryStorage,
     ) -> AppResult<RecentMemoryStateView> {
-        let recent_state_path = storage.root_dir().join(".state").join("recent.json");
+        self.query_recent_memory_snapshot_with_storage(MemoryRecentQueryParams::default(), storage)
+            .await
+    }
+
+    pub async fn query_recent_memory_state(
+        &self,
+        params: MemoryRecentQueryParams,
+    ) -> AppResult<crate::backend::domain::memory::RecentMemoryState> {
+        let storage = self.memory_storage();
+        let configured_window = self
+            .backend_settings()
+            .ok()
+            .map(|s| s.memory.recent_window_hours as i64)
+            .filter(|&h| h > 0)
+            .unwrap_or(48);
+        let range = resolve_time_range(&params, configured_window, chrono::Utc::now())?;
+        let projects = load_all_project_states(&storage)?;
+        let (_view, sliced_state) = slice_projects_to_view_and_state(projects, &range);
+        Ok(sliced_state)
+    }
+
+    /// 读时纯粹时间段机械切片：直接读取 `.state/projects/*.json`，在内存应用树结构消融后，
+    /// 严格按节点自身 `turn_started_at` 过滤，并附带 `.state/last_sync.json` 回执摘要。
+    pub async fn query_recent_memory_snapshot(
+        &self,
+        params: MemoryRecentQueryParams,
+    ) -> AppResult<RecentMemoryStateView> {
+        let storage = self.memory_storage();
+        self.query_recent_memory_snapshot_with_storage(params, &storage)
+            .await
+    }
+
+    pub(crate) async fn query_recent_memory_snapshot_with_storage(
+        &self,
+        params: MemoryRecentQueryParams,
+        storage: &MemoryStorage,
+    ) -> AppResult<RecentMemoryStateView> {
+        let (view, _md) = self
+            .query_recent_memory_markdown_and_snapshot_with_storage(params, storage)
+            .await?;
+        Ok(view)
+    }
+
+    /// 同时返回结构化切片视图与 `- [ ]` / `- [x]` Markdown 投影（供 CLI 与服务端共用）。
+    pub async fn query_recent_memory_markdown_and_snapshot(
+        &self,
+        params: MemoryRecentQueryParams,
+    ) -> AppResult<(RecentMemoryStateView, String)> {
+        let storage = self.memory_storage();
+        self.query_recent_memory_markdown_and_snapshot_with_storage(params, &storage)
+            .await
+    }
+
+    pub(crate) async fn query_recent_memory_markdown_and_snapshot_with_storage(
+        &self,
+        params: MemoryRecentQueryParams,
+        storage: &MemoryStorage,
+    ) -> AppResult<(RecentMemoryStateView, String)> {
         let configured_window = self
             .backend_settings()
             .ok()
@@ -418,69 +482,32 @@ impl AppService {
             .filter(|&h| h > 0)
             .unwrap_or(48);
 
-        if recent_state_path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&recent_state_path) {
-                let trimmed = content.trim();
-                if !trimmed.is_empty() {
-                    if let Ok(state_file) = serde_json::from_str::<RecentStateFile>(trimmed) {
-                        if !state_file.projects.is_empty() {
-                            let mut view = convert_recent_state_file_to_view(state_file);
-                            if let Some(ref mut snapshot) = view.snapshot {
-                                snapshot.window_hours = configured_window;
-                                for proj in snapshot.projects.iter_mut() {
-                                    self.enrich_project_topics(
-                                        storage,
-                                        &proj.project_key,
-                                        &mut proj.project_path,
-                                        &mut proj.project_title,
-                                        &mut proj.topics,
-                                        true,
-                                    )
-                                    .await;
-                                }
-                            }
-                            return Ok(view);
-                        }
-                    } else if let Ok(mem_state) = serde_json::from_str::<
-                        crate::backend::domain::memory::RecentMemoryState,
-                    >(trimmed)
-                    {
-                        let effective_window = mem_state.window_hours.unwrap_or(configured_window);
-                        let state_file = convert_recent_memory_state_to_file(mem_state);
-                        if !state_file.projects.is_empty() {
-                            let mut view = convert_recent_state_file_to_view(state_file);
-                            if let Some(ref mut snapshot) = view.snapshot {
-                                snapshot.window_hours = effective_window;
-                                for proj in snapshot.projects.iter_mut() {
-                                    self.enrich_project_topics(
-                                        storage,
-                                        &proj.project_key,
-                                        &mut proj.project_path,
-                                        &mut proj.project_title,
-                                        &mut proj.topics,
-                                        true,
-                                    )
-                                    .await;
-                                }
-                            }
-                            return Ok(view);
-                        }
-                    } else {
-                        tracing::warn!(
-                            path = %recent_state_path.display(),
-                            "failed to parse .state/recent.json into RecentStateFile or RecentMemoryState; returning empty state"
-                        );
-                    }
-                }
+        let range = resolve_time_range(&params, configured_window, chrono::Utc::now())?;
+        let projects = load_all_project_states(storage)?;
+        let (mut view, sliced_state) = slice_projects_to_view_and_state(projects, &range);
+
+        if let Some(ref mut snapshot) = view.snapshot {
+            for proj in snapshot.projects.iter_mut() {
+                self.enrich_project_topics(
+                    storage,
+                    &proj.project_key,
+                    &mut proj.project_path,
+                    &mut proj.project_title,
+                    &mut proj.topics,
+                    true,
+                )
+                .await;
             }
         }
 
-        Ok(RecentMemoryStateView {
-            status: RecentMemoryStatus::Empty,
-            snapshot: None,
-            latest_attempt_task_id: None,
-            latest_attempt_error: None,
-        })
+        view.last_sync = storage.read_last_sync().ok().flatten();
+        let md = if sliced_state.projects.is_empty() {
+            String::new()
+        } else {
+            recent_state_to_markdown(&sliced_state)
+        };
+
+        Ok((view, md))
     }
 
     pub async fn get_memory_project_state_view(
@@ -542,9 +569,13 @@ impl AppService {
         &self,
         params: MemoryRecentRefreshParams,
     ) -> AppResult<RecentMemoryStateView> {
-        self.refresh_recent_memory_state(params.window.as_deref())
-            .await?;
-        self.get_recent_memory_snapshot().await
+        self.query_recent_memory_snapshot(MemoryRecentQueryParams {
+            window: params.window,
+            since: params.since,
+            until: params.until,
+            all: params.all,
+        })
+        .await
     }
 }
 

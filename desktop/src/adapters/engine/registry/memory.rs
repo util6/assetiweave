@@ -193,13 +193,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "get_memory_recent_snapshot",
         "memory.recent.snapshot.get",
-        "Get the current tenant's structured recent memory state and last-success snapshot",
+        "Get the current tenant's dynamically sliced recent memory state and last sync receipt",
         Read,
         App,
         false,
-        NoParams,
-        ServiceAsync => |service, _params| service.get_recent_memory_snapshot().await,
-        &[],
+        crate::backend::application::MemoryRecentQueryParams,
+        ServiceAsync => |service, params| service.query_recent_memory_snapshot(params).await,
+        &[
+            param!("window", "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"),
+            param!("since", "Optional range start (YYYY-MM-DD or RFC3339)"),
+            param!("until", "Optional range end (YYYY-MM-DD or RFC3339)"),
+            param!("all", "Include all time"),
+        ],
         None,
         since: "0.6.1", deprecated: false
     ),
@@ -379,13 +384,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "refresh_memory_recent_state",
         "memory.recent.refresh",
-        "Re-slice recent memory state by time window",
+        "Re-slice recent memory state by time window or custom range",
         Write,
         App,
         false,
         crate::backend::application::MemoryRecentRefreshParams,
         ServiceAsync => |service, params| service.refresh_memory_recent_state_view(params).await,
-        &[param!("window", "Optional time window such as 24h, 48h, 72h")],
+        &[
+            param!("window", "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"),
+            param!("since", "Optional range start (YYYY-MM-DD or RFC3339)"),
+            param!("until", "Optional range end (YYYY-MM-DD or RFC3339)"),
+            param!("all", "Include all time"),
+        ],
         None,
         since: "0.6.1", deprecated: false
     ),

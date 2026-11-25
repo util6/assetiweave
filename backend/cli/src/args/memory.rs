@@ -44,8 +44,34 @@ pub enum MemoryRecentCommand {
 pub struct MemoryRecentGetArgs {
     #[arg(
         long,
-        help = "specific date snapshot, e.g. 2026-10-26 (defaults to latest)"
+        conflicts_with_all = ["all", "since", "until"],
+        help = "time window shortcut (e.g. 24h, 48h, 72h, 7d, 30d)"
     )]
+    pub window: Option<String>,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["all", "window"],
+        help = "start time (YYYY-MM-DD or RFC3339)"
+    )]
+    pub since: Option<String>,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["all", "window"],
+        help = "end time (YYYY-MM-DD or RFC3339)"
+    )]
+    pub until: Option<String>,
+
+    #[arg(
+        long,
+        default_value_t = false,
+        conflicts_with_all = ["window", "since", "until"],
+        help = "include all time without date/window filtering"
+    )]
+    pub all: bool,
+
+    #[arg(long, hide = true)]
     pub date: Option<String>,
 }
 
@@ -157,9 +183,6 @@ pub struct MemoryCommitArgs {
         help = "scanned to turn index (watermark cursor seals to this turn or latest turn count)"
     )]
     pub scanned_to_turn: Option<u32>,
-
-    #[arg(long, help = "recent window duration to refresh (e.g. 48h, 24h)")]
-    pub window: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -167,18 +190,11 @@ pub struct MemoryStatusArgs {
     #[arg(help = "node ID (e.g. 73c20273#T1)")]
     pub node_id: String,
 
-    #[arg(help = "new node status: completed, dismissed, unexplored, continued")]
+    #[arg(help = "new node status: completed, dismissed, unexplored")]
     pub status: String,
 
     #[arg(long, help = "optional project path or slug")]
     pub project: Option<String>,
-
-    #[arg(
-        long,
-        default_value = "48h",
-        help = "recent window duration (default: 48h)"
-    )]
-    pub window: Option<String>,
 }
 
 #[derive(Args, Debug)]

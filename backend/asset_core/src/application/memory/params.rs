@@ -77,9 +77,27 @@ pub struct MemoryNodeStatusUpdateParams {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct MemoryRecentQueryParams {
+    #[serde(default)]
+    pub window: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct MemoryRecentRefreshParams {
     #[serde(default)]
     pub window: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub all: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

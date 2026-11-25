@@ -1,5 +1,7 @@
 use crate::backend::domain::memory::evidence::redact_memory_text;
-use crate::backend::domain::memory::{ProjectMemoryState, RecentMemoryState, WatermarksLedger};
+use crate::backend::domain::memory::{
+    LastSyncReceipt, ProjectMemoryState, RecentMemoryState, WatermarksLedger,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -79,6 +81,10 @@ impl MemoryStorage {
 
     pub fn state_watermarks_file(&self) -> PathBuf {
         self.state_dir().join("watermarks.json")
+    }
+
+    pub fn state_last_sync_file(&self) -> PathBuf {
+        self.state_dir().join("last_sync.json")
     }
 
     /// Initialize directories without sessions/ directory layer.
@@ -225,6 +231,56 @@ impl MemoryStorage {
         fs::create_dir_all(&parent)?;
 
         let json_text = serde_json::to_string_pretty(state)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let redacted = redact_memory_text(&json_text).text;
+
+        let temp_file_name = format!(".tmp_{}.json", Uuid::new_v4());
+        let temp_path = parent.join(temp_file_name);
+
+        fs::write(&temp_path, redacted)?;
+
+        #[cfg(windows)]
+        {
+            if let Ok(metadata) = fs::metadata(&target_path) {
+                let mut perms = metadata.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(&target_path, perms);
+                }
+            }
+        }
+
+        if let Err(e) = fs::rename(&temp_path, &target_path) {
+            fs::remove_file(&temp_path).ok();
+            return Err(e);
+        }
+
+        Ok(target_path)
+    }
+
+    /// Read lightweight sync receipt JSON from `.state/last_sync.json` if it exists.
+    pub fn read_last_sync(&self) -> std::io::Result<Option<LastSyncReceipt>> {
+        let path = self.state_last_sync_file();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let content = fs::read_to_string(path)?;
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let receipt: LastSyncReceipt = serde_json::from_str(trimmed)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Ok(Some(receipt))
+    }
+
+    /// Atomically write lightweight sync receipt to `.state/last_sync.json` via same-directory temp rename.
+    pub fn write_last_sync_atomic(&self, receipt: &LastSyncReceipt) -> std::io::Result<PathBuf> {
+        let target_path = self.state_last_sync_file();
+        let parent = self.state_dir();
+        fs::create_dir_all(&parent)?;
+
+        let json_text = serde_json::to_string_pretty(receipt)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let redacted = redact_memory_text(&json_text).text;
 

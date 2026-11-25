@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type {
+  LastSyncReceipt,
   MemoryContextResult,
   MemoryNodeStatus,
   MemoryProjectStateView,
@@ -279,6 +280,21 @@ export const memoryProjectStateViewSchema: z.ZodType<MemoryProjectStateView> =
     topics: z.array(recentTopicViewSchema),
   });
 
+export const lastSyncReceiptSchema: z.ZodType<LastSyncReceipt> = z.object({
+  schemaVersion: z.number().int().nonnegative(),
+  syncedAt: z.string(),
+  scannedSessions: z.number().int().nonnegative(),
+  committedCount: z.number().int().nonnegative(),
+  nodes: z.array(
+    z.object({
+      projectSlug: z.string(),
+      topicId: z.string(),
+      nodeId: z.string(),
+      action: z.enum(["created", "updated"]),
+    }),
+  ),
+});
+
 export const recentMemoryStateViewSchema: z.ZodType<RecentMemoryStateView> =
   z.object({
     status: z.enum(["empty", "generating", "ready", "update_failed"]),
@@ -345,4 +361,5 @@ export const recentMemoryStateViewSchema: z.ZodType<RecentMemoryStateView> =
         retryable: z.boolean(),
       })
       .nullable(),
+    lastSync: lastSyncReceiptSchema.nullable().optional(),
   });

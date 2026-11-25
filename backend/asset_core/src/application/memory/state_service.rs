@@ -1,8 +1,8 @@
 use super::state_loader::{load_all_project_states, load_project_state};
 use crate::backend::application::prelude::*;
 use crate::backend::domain::memory::{
-    MemoryCommitResult, MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryState,
-    TopicEvolutionCommitPayload,
+    LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
+    NodeStatus, ProjectMemoryState, RecentMemoryState, TopicEvolutionCommitPayload,
 };
 use crate::backend::infrastructure::memory::projection::sync_project_markdown;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
@@ -22,6 +22,65 @@ fn find_and_update_node_in_project(
         }
     }
     None
+}
+
+fn collect_sync_entries_for_payload(
+    state: &ProjectMemoryState,
+    payload: &TopicEvolutionCommitPayload,
+) -> Vec<LastSyncNodeEntry> {
+    let existing_tree = state.topic_trees.get(&payload.topic_id);
+    let mut entries = Vec::new();
+
+    if let Some(ref parent_id) = payload.parent_node_id {
+        if payload.parent_new_status.is_some() {
+            entries.push(LastSyncNodeEntry {
+                project_slug: payload.project_slug.clone(),
+                topic_id: payload.topic_id.clone(),
+                node_id: parent_id.clone(),
+                action: LastSyncNodeAction::Updated,
+            });
+        }
+    }
+
+    let new_action = if existing_tree
+        .map(|t| t.nodes.contains_key(&payload.new_node.id))
+        .unwrap_or(false)
+    {
+        LastSyncNodeAction::Updated
+    } else {
+        LastSyncNodeAction::Created
+    };
+    entries.push(LastSyncNodeEntry {
+        project_slug: payload.project_slug.clone(),
+        topic_id: payload.topic_id.clone(),
+        node_id: payload.new_node.id.clone(),
+        action: new_action,
+    });
+
+    for sibling in &payload.unexplored_siblings {
+        let existing_node = existing_tree.and_then(|t| t.nodes.get(&sibling.id));
+        if let Some(existing) = existing_node {
+            if existing.status == NodeStatus::Continued
+                || existing.status == NodeStatus::Completed
+                || existing.status == NodeStatus::Dismissed
+            {
+                continue;
+            }
+        }
+        let action = if existing_node.is_some() {
+            LastSyncNodeAction::Updated
+        } else {
+            LastSyncNodeAction::Created
+        };
+        entries.push(LastSyncNodeEntry {
+            project_slug: payload.project_slug.clone(),
+            topic_id: payload.topic_id.clone(),
+            node_id: sibling.id.clone(),
+            action,
+        });
+    }
+
+    entries
 }
 
 impl AppService {
@@ -120,6 +179,9 @@ impl AppService {
         let mut project_state =
             load_project_state(storage, &slug)?.unwrap_or_else(|| ProjectMemoryState::new(&slug));
 
+        // Snapshot node actions for `.state/last_sync.json` before applying evolution
+        let sync_entries = collect_sync_entries_for_payload(&project_state, &payload);
+
         // 2. Apply evolution to domain model
         let result = project_state
             .apply_evolution(payload)
@@ -133,8 +195,12 @@ impl AppService {
         // 4. One-way Markdown projection for project
         sync_project_markdown(storage, &project_state).map_err(AppError::from)?;
 
-        // 5. Update Recent memory state with windowing and its Markdown projection
-        self.refresh_recent_memory_state_in(None, storage).await?;
+        // 5. Atomically write lightweight sync receipt `.state/last_sync.json`
+        //    (no longer writes `.state/recent.json` or `recent/latest.md`)
+        let receipt = LastSyncReceipt::new(result.updated_at.clone(), 1, 1, sync_entries);
+        storage
+            .write_last_sync_atomic(&receipt)
+            .map_err(AppError::from)?;
 
         // 6. Atomically seal watermark in watermarks.json
         let seal_turn = if let Some(st) = scanned_to_turn {
@@ -207,7 +273,7 @@ impl AppService {
         node_id: &str,
         status: NodeStatus,
         project_slug: Option<&str>,
-        window: Option<&str>,
+        _window: Option<&str>,
         storage: &MemoryStorage,
     ) -> AppResult<MemoryTreeNode> {
         if status == NodeStatus::Continued {
@@ -255,7 +321,6 @@ impl AppService {
             .write_project_state_atomic(&slug, &project_state)
             .map_err(AppError::from)?;
         sync_project_markdown(storage, &project_state).map_err(AppError::from)?;
-        self.refresh_recent_memory_state_in(window, storage).await?;
 
         Ok(updated_node)
     }
@@ -404,6 +469,30 @@ impl AppService {
             .load_or_migrate_watermarks()
             .map_err(AppError::from)?;
         Ok(ledger.to_turn_index())
+    }
+
+    /// 原子写入 `.state/last_sync.json` 轻量同步回执（用于批量提交收口）。
+    pub async fn record_memory_last_sync_in(
+        &self,
+        receipt: &LastSyncReceipt,
+        storage: &MemoryStorage,
+    ) -> AppResult<()> {
+        storage
+            .write_last_sync_atomic(receipt)
+            .map_err(AppError::from)?;
+        Ok(())
+    }
+
+    /// 原子写入 `.state/last_sync.json` 轻量同步回执。
+    pub async fn record_memory_last_sync(&self, receipt: &LastSyncReceipt) -> AppResult<()> {
+        let storage = self.memory_storage();
+        self.record_memory_last_sync_in(receipt, &storage).await
+    }
+
+    /// 读取 `.state/last_sync.json` 轻量同步回执。
+    pub async fn get_memory_last_sync(&self) -> AppResult<Option<LastSyncReceipt>> {
+        let storage = self.memory_storage();
+        storage.read_last_sync().map_err(AppError::from)
     }
 }
 

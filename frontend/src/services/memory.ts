@@ -21,6 +21,7 @@ import type {
   MemoryRebuildReason,
   MemoryRebuildResult,
   MemoryRebuildTarget,
+  MemoryRecentQueryParams,
   MemoryScope,
   MemoryTaskView,
   MemoryTreeNode,
@@ -36,7 +37,9 @@ export function subscribeMemoryTasks(listener: () => void) {
   return listen<void>("memory-task-updated", () => listener());
 }
 
-export async function getRecentMemorySnapshot(): Promise<RecentMemoryStateView> {
+export async function getRecentMemorySnapshot(
+  params?: MemoryRecentQueryParams,
+): Promise<RecentMemoryStateView> {
   if (!isTauriRuntime()) {
     return {
       status: "empty",
@@ -45,18 +48,35 @@ export async function getRecentMemorySnapshot(): Promise<RecentMemoryStateView> 
       latestAttemptError: null,
     };
   }
-  return recentMemoryStateViewSchema.parse(
-    await invoke("get_memory_recent_snapshot"),
-  );
+  const payload = params
+    ? await invoke("get_memory_recent_snapshot", {
+        params: {
+          window: params.window ?? null,
+          since: params.since ?? null,
+          until: params.until ?? null,
+          all: params.all ?? false,
+        },
+      })
+    : await invoke("get_memory_recent_snapshot");
+  return recentMemoryStateViewSchema.parse(payload);
 }
 
 export async function refreshMemoryRecentState(
-  window?: string | null,
+  windowOrParams?: string | MemoryRecentQueryParams | null,
 ): Promise<RecentMemoryStateView> {
   requireDesktop();
+  const params: MemoryRecentQueryParams =
+    typeof windowOrParams === "string"
+      ? { window: windowOrParams }
+      : (windowOrParams ?? {});
   return recentMemoryStateViewSchema.parse(
     await invoke("refresh_memory_recent_state", {
-      params: { window: window ?? null },
+      params: {
+        window: params.window ?? null,
+        since: params.since ?? null,
+        until: params.until ?? null,
+        all: params.all ?? false,
+      },
     }),
   );
 }

@@ -2,6 +2,7 @@
 #[allow(clippy::module_inception)]
 pub mod recent;
 pub mod recent_refresh;
+pub mod recent_slicer;
 pub mod recent_snapshot;
 
 pub use recent::{

@@ -367,10 +367,8 @@ async fn test_unattended_pipeline_does_not_write_junk_to_disk() {
 
 #[tokio::test]
 async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "memory-pipeline-pending-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let temp_dir =
+        std::env::temp_dir().join(format!("memory-pipeline-pending-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
     let db_path = temp_dir.join("pending.sqlite");
     let service = AppService::open_with_db_path(db_path).await.unwrap();

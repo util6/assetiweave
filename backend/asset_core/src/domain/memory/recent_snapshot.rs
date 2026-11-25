@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::SourceAvailability;
+use super::{LastSyncReceipt, SourceAvailability};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -27,6 +27,8 @@ pub struct RecentMemoryStateView {
     pub snapshot: Option<RecentMemorySnapshotView>,
     pub latest_attempt_task_id: Option<String>,
     pub latest_attempt_error: Option<RecentMemoryErrorView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync: Option<LastSyncReceipt>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
