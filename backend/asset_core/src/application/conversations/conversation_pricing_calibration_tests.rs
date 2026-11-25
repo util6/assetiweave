@@ -1,4 +1,4 @@
-use super::conversation_pricing_calibration::*;
+use super::*;
 use crate::backend::store::conversations::local_model_binding_repo::{
     load_local_model_bindings_sqlx, normalize_raw_model_norm, upsert_local_model_binding_sqlx,
     LocalBindingAction, LocalModelBinding,
@@ -330,5 +330,77 @@ async fn ensure_runs_once_after_migration() {
             .expect("read marker")
             .as_deref(),
         Some("1")
+    );
+}
+
+/// Two rows differing only by letter case are distinct primary keys for SQLite but a
+/// single key for the in-memory resolver. Merging them must keep both the lock and the
+/// reference price, and must be idempotent.
+#[tokio::test(flavor = "multi_thread")]
+async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
+    let pool = create_test_pool().await;
+    let tenant = "cal-case-dup";
+
+    upsert_local_override_price_sqlx(
+        &pool,
+        tenant,
+        "gemini-4-neon",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 10.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 20.0,
+        },
+    )
+    .await
+    .expect("seed locked canonical row");
+    upsert_local_ref_price_sqlx(
+        &pool,
+        tenant,
+        "Gemini-4-Neon",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.0),
+            output_per_million: Some(2.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed case-variant reference row");
+
+    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+        .await
+        .expect("calibrate");
+    assert_eq!(
+        report.pricing_rows_merged, 1,
+        "the case variant must be folded"
+    );
+
+    let rows = load_local_model_pricing_sqlx(&pool, tenant)
+        .await
+        .expect("load pricing rows");
+    assert_eq!(rows.len(), 1, "only the canonical spelling may survive");
+    let row = &rows[0];
+    assert_eq!(row.base_model_id, "gemini-4-neon");
+    assert!(row.price_locked, "the lock must not be lost");
+    assert_eq!(row.override_input_per_million, Some(10.0));
+    assert_eq!(row.override_output_per_million, Some(20.0));
+    assert_eq!(
+        row.ref_raw_input_per_million,
+        Some(1.0),
+        "the reference snapshot must be inherited from the variant"
+    );
+    assert_eq!(row.ref_raw_output_per_million, Some(2.0));
+
+    let again = calibrate_pricing_ledger_sqlx(&pool, tenant)
+        .await
+        .expect("recalibrate");
+    assert_eq!(
+        again,
+        LedgerCalibrationReport::default(),
+        "a second pass must be a no-op"
     );
 }
