@@ -2,14 +2,20 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = path.resolve(import.meta.dirname, "..");
 const catalogRoot = path.join(root, "builtin-assets");
 const indexPath = path.join(catalogRoot, "index.json");
 const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
-const command = process.argv[2] ?? "check";
-const update = process.argv.includes("--update");
+const GUARDED_ADAPTER_ALLOWLIST = new Set(["antigravity"]);
+const LINE_LIMIT_WARN = 500;
+const LINE_LIMIT_HARD = 1000;
+const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {
+  // Retained temporarily until Spec 02 (#273) slims payload-policy.mjs.
+  antigravity: new Set(["payload-policy.mjs"]),
+};
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -39,109 +45,183 @@ const crc32Table = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
-if (!['check', 'build'].includes(command)) {
-  throw new Error("usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update]");
+export function runCli(argv = process.argv) {
+  const command = argv[2] ?? "check";
+  const update = argv.includes("--update");
+  if (!["check", "build"].includes(command)) {
+    throw new Error("usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update]");
+  }
+
+  assertCanonicalAssetLayout();
+  syncOrCheckGeneratedCopies(command, update);
+  selfTestGeneratedCopyDriftDetection();
+
+  const index = readJson(indexPath);
+  const legacyCatalog = readJson(legacyCatalogPath);
+  assert(index.schema_version === 2, "Catalog v2 index schema_version must be 2");
+  assert(Array.isArray(index.packages) && index.packages.length > 0, "Catalog v2 index packages are required");
+
+  if (command === "build") {
+    fs.rmSync(outputRoot, { force: true, recursive: true });
+    fs.mkdirSync(outputRoot, { recursive: true });
+  }
+
+  const seenPackageVersions = new Set();
+  for (const packageIndex of index.packages) {
+    validatePackageId(packageIndex.package_id);
+    const historyPath = resolveCatalogPath(packageIndex.history_url);
+    const history = readJson(historyPath);
+    assert(history.schema_version === 2, `history schema_version must be 2: ${packageIndex.package_id}`);
+    assert(history.package_id === packageIndex.package_id, `history package_id mismatch: ${packageIndex.package_id}`);
+    assert(Array.isArray(history.releases) && history.releases.length > 0, `history releases are required: ${packageIndex.package_id}`);
+
+    const adapterDir = adapterDirectoryFromHistory(history);
+    assertGuardedAdapterArchitecture(history.adapter_id, adapterDir);
+    const packageManifestPath = path.join(adapterDir, history.package_manifest_file ?? "conversation-adapter-package.json");
+    const adapterManifestPath = path.join(adapterDir, history.adapter_manifest_file ?? "conversation-adapter.json");
+    const packageManifest = readJson(packageManifestPath);
+    const adapterManifest = readJson(adapterManifestPath);
+    assert(packageManifest.package_id === history.package_id, `package manifest id mismatch: ${history.package_id}`);
+    assert(adapterManifest.id === history.adapter_id, `adapter manifest id mismatch: ${history.package_id}`);
+    assert(adapterManifest.version === packageManifest.version, `adapter/package version mismatch: ${history.package_id}`);
+    assert(packageManifest.adapter_manifest === path.basename(adapterManifestPath), `adapter manifest path mismatch: ${history.package_id}`);
+    assert(packageManifest.runtime?.protocol === "stdio-ndjson-v1", `unsupported runtime protocol: ${history.package_id}`);
+    assertVersion(packageManifest.version, `package manifest version: ${history.package_id}`);
+    assertVersion(packageManifest.min_core_version, `minimum Core version: ${history.package_id}`);
+
+    let release = history.releases.find((candidate) => candidate.version === packageManifest.version);
+    if (!release && update) {
+      release = releaseFromPackageManifest(history, packageManifest);
+      history.releases.unshift(release);
+    }
+    assert(release, `history is missing active package version: ${history.package_id}@${packageManifest.version}`);
+    if (update) {
+      packageIndex.stable_version = release.version;
+    }
+    assert(packageIndex.stable_version === release.version || packageIndex.beta_version === release.version,
+      `index does not reference active package version: ${history.package_id}@${release.version}`);
+    assert(release.runtime_protocol === packageManifest.runtime.protocol, `history runtime protocol mismatch: ${history.package_id}`);
+    assert(typeof release.core_compatibility === "string" && release.core_compatibility.trim(),
+      `Core compatibility is required: ${history.package_id}@${release.version}`);
+    const immutableKey = `${history.package_id}@${release.version}`;
+    assert(!seenPackageVersions.has(immutableKey), `duplicate immutable package version: ${immutableKey}`);
+    seenPackageVersions.add(immutableKey);
+
+    const contentHash = hashDirectory(adapterDir);
+    const adapterContentHash = computeAdapterContentHash(adapterDir, adapterManifestPath, adapterManifest);
+    const legacyItem = legacyCatalog.items.find((item) => item.id === history.package_id);
+    assert(legacyItem, `legacy compatibility catalog is missing ${history.package_id}`);
+    if (update) {
+      legacyItem.version = packageManifest.version;
+      legacyItem.expected_package_hash = contentHash;
+      legacyItem.expected_content_hash = adapterContentHash;
+    } else {
+      assert(legacyItem.expected_package_hash === contentHash,
+        `package content hash mismatch: ${history.package_id}; run pnpm conversation-adapters:build --update`);
+      if (legacyItem.expected_content_hash) {
+        assert(legacyItem.expected_content_hash === adapterContentHash,
+          `adapter content hash mismatch: ${history.package_id}; run pnpm conversation-adapters:build --update`);
+      }
+    }
+
+    const artifactName = `${history.package_id}-${release.version}-universal.zip`;
+    assert(release.artifact_url.endsWith(`/${artifactName}`), `artifact filename mismatch: ${immutableKey}`);
+    const artifactPath = command === "build"
+      ? path.join(outputRoot, artifactName)
+      : path.join(fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-adapter-artifact-")), artifactName);
+    buildZip(adapterDir, artifactPath);
+    const artifactBytes = fs.readFileSync(artifactPath);
+    const artifactHash = sha256(artifactBytes);
+    if (update) {
+      release.artifact_sha256 = artifactHash;
+      release.artifact_size = artifactBytes.length;
+    } else {
+      assert(release.artifact_sha256 === artifactHash,
+        `artifact hash mismatch: ${immutableKey}; run pnpm conversation-adapters:build --update`);
+      assert(release.artifact_size === artifactBytes.length,
+        `artifact size mismatch: ${immutableKey}; run pnpm conversation-adapters:build --update`);
+    }
+    if (command === "check") {
+      fs.rmSync(path.dirname(artifactPath), { force: true, recursive: true });
+    }
+    if (update) {
+      writeJson(historyPath, history);
+    }
+  }
+
+  if (update) {
+    index.updated_at = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+    legacyCatalog.updated_at = index.updated_at;
+    writeJson(indexPath, index);
+    writeJson(legacyCatalogPath, legacyCatalog);
+  }
+
+  const verb = command === "build" ? "built" : "checked";
+  console.log(`${verb} ${index.packages.length} conversation adapter packages${update ? " and updated hashes" : ""}`);
 }
 
-assertCanonicalAssetLayout();
-syncOrCheckGeneratedCopies();
-selfTestGeneratedCopyDriftDetection();
-
-const index = readJson(indexPath);
-const legacyCatalog = readJson(legacyCatalogPath);
-assert(index.schema_version === 2, "Catalog v2 index schema_version must be 2");
-assert(Array.isArray(index.packages) && index.packages.length > 0, "Catalog v2 index packages are required");
-
-if (command === "build") {
-  fs.rmSync(outputRoot, { force: true, recursive: true });
-  fs.mkdirSync(outputRoot, { recursive: true });
+export function extractModuleSpecifiers(sourceText) {
+  const withoutComments = String(sourceText ?? "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const specifiers = [];
+  const staticImportRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  const dynamicCallRe = /(?:^|[^\w$.])(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  let match;
+  while ((match = staticImportRe.exec(withoutComments)) !== null) {
+    specifiers.push(match[1]);
+  }
+  while ((match = dynamicCallRe.exec(withoutComments)) !== null) {
+    specifiers.push(match[1]);
+  }
+  return specifiers;
 }
 
-const seenPackageVersions = new Set();
-for (const packageIndex of index.packages) {
-  validatePackageId(packageIndex.package_id);
-  const historyPath = resolveCatalogPath(packageIndex.history_url);
-  const history = readJson(historyPath);
-  assert(history.schema_version === 2, `history schema_version must be 2: ${packageIndex.package_id}`);
-  assert(history.package_id === packageIndex.package_id, `history package_id mismatch: ${packageIndex.package_id}`);
-  assert(Array.isArray(history.releases) && history.releases.length > 0, `history releases are required: ${packageIndex.package_id}`);
-
-  const adapterDir = adapterDirectoryFromHistory(history);
-  const packageManifestPath = path.join(adapterDir, history.package_manifest_file ?? "conversation-adapter-package.json");
-  const adapterManifestPath = path.join(adapterDir, history.adapter_manifest_file ?? "conversation-adapter.json");
-  const packageManifest = readJson(packageManifestPath);
-  const adapterManifest = readJson(adapterManifestPath);
-  assert(packageManifest.package_id === history.package_id, `package manifest id mismatch: ${history.package_id}`);
-  assert(adapterManifest.id === history.adapter_id, `adapter manifest id mismatch: ${history.package_id}`);
-  assert(adapterManifest.version === packageManifest.version, `adapter/package version mismatch: ${history.package_id}`);
-  assert(packageManifest.adapter_manifest === path.basename(adapterManifestPath), `adapter manifest path mismatch: ${history.package_id}`);
-  assert(packageManifest.runtime?.protocol === "stdio-ndjson-v1", `unsupported runtime protocol: ${history.package_id}`);
-  assertVersion(packageManifest.version, `package manifest version: ${history.package_id}`);
-  assertVersion(packageManifest.min_core_version, `minimum Core version: ${history.package_id}`);
-
-  let release = history.releases.find((candidate) => candidate.version === packageManifest.version);
-  if (!release && update) {
-    release = releaseFromPackageManifest(history, packageManifest);
-    history.releases.unshift(release);
+export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
+  const warn = options.warn ?? ((msg) => console.warn(msg));
+  const allowlist = options.allowlist ?? GUARDED_ADAPTER_ALLOWLIST;
+  if (!allowlist.has(adapterId)) {
+    return { guarded: false, checkedFiles: 0, warnings: [] };
   }
-  assert(release, `history is missing active package version: ${history.package_id}@${packageManifest.version}`);
-  if (update) {
-    packageIndex.stable_version = release.version;
-  }
-  assert(packageIndex.stable_version === release.version || packageIndex.beta_version === release.version,
-    `index does not reference active package version: ${history.package_id}@${release.version}`);
-  assert(release.runtime_protocol === packageManifest.runtime.protocol, `history runtime protocol mismatch: ${history.package_id}`);
-  assert(typeof release.core_compatibility === "string" && release.core_compatibility.trim(),
-    `Core compatibility is required: ${history.package_id}@${release.version}`);
-  const immutableKey = `${history.package_id}@${release.version}`;
-  assert(!seenPackageVersions.has(immutableKey), `duplicate immutable package version: ${immutableKey}`);
-  seenPackageVersions.add(immutableKey);
+  const canonicalDir = path.resolve(adapterDir);
+  const exemptions = options.exemptions ?? TEMPORARY_LINE_LIMIT_EXEMPTIONS[adapterId] ?? new Set();
+  const warnings = [];
+  let checkedFiles = 0;
 
-  const contentHash = hashDirectory(adapterDir);
-  const legacyItem = legacyCatalog.items.find((item) => item.id === history.package_id);
-  assert(legacyItem, `legacy compatibility catalog is missing ${history.package_id}`);
-  if (update) {
-    legacyItem.version = packageManifest.version;
-    legacyItem.expected_package_hash = contentHash;
-  } else {
-    assert(legacyItem.expected_package_hash === contentHash,
-      `package content hash mismatch: ${history.package_id}; run pnpm conversation-adapters:build --update`);
+  for (const file of listFiles(canonicalDir)) {
+    if (!/\.(?:mjs|cjs|js|ts|py)$/i.test(file)) continue;
+    checkedFiles += 1;
+    const relative = path.relative(canonicalDir, file).split(path.sep).join("/");
+    const text = fs.readFileSync(file, "utf8");
+
+    if (!exemptions.has(relative)) {
+      const lineCount = text.length === 0 ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
+      if (lineCount > LINE_LIMIT_HARD) {
+        throw new Error(`[${adapterId}] ${relative} has ${lineCount} lines, exceeding hard limit (${LINE_LIMIT_HARD})`);
+      }
+      if (lineCount > LINE_LIMIT_WARN) {
+        const message = `[${adapterId}] warning: ${relative} has ${lineCount} lines (attention threshold ${LINE_LIMIT_WARN})`;
+        warnings.push(message);
+        warn(message);
+      }
+    }
+
+    for (const specifier of extractModuleSpecifiers(text)) {
+      if (specifier.startsWith("node:")) continue;
+      if (specifier.startsWith("/")) {
+        throw new Error(`[${adapterId}] ${relative} imports absolute path outside package boundary: ${specifier}`);
+      }
+      if (specifier.startsWith(".")) {
+        const target = path.resolve(path.dirname(file), specifier);
+        if (target !== canonicalDir && !target.startsWith(`${canonicalDir}${path.sep}`)) {
+          throw new Error(`[${adapterId}] ${relative} imports outside package boundary: ${specifier}`);
+        }
+      }
+    }
   }
 
-  const artifactName = `${history.package_id}-${release.version}-universal.zip`;
-  assert(release.artifact_url.endsWith(`/${artifactName}`), `artifact filename mismatch: ${immutableKey}`);
-  const artifactPath = command === "build"
-    ? path.join(outputRoot, artifactName)
-    : path.join(fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-adapter-artifact-")), artifactName);
-  buildZip(adapterDir, artifactPath);
-  const artifactBytes = fs.readFileSync(artifactPath);
-  const artifactHash = sha256(artifactBytes);
-  if (update) {
-    release.artifact_sha256 = artifactHash;
-    release.artifact_size = artifactBytes.length;
-  } else {
-    assert(release.artifact_sha256 === artifactHash,
-      `artifact hash mismatch: ${immutableKey}; run pnpm conversation-adapters:build --update`);
-    assert(release.artifact_size === artifactBytes.length,
-      `artifact size mismatch: ${immutableKey}; run pnpm conversation-adapters:build --update`);
-  }
-  if (command === "check") {
-    fs.rmSync(path.dirname(artifactPath), { force: true, recursive: true });
-  }
-  if (update) {
-    writeJson(historyPath, history);
-  }
+  return { guarded: true, checkedFiles, warnings };
 }
-
-if (update) {
-  index.updated_at = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
-  legacyCatalog.updated_at = index.updated_at;
-  writeJson(indexPath, index);
-  writeJson(legacyCatalogPath, legacyCatalog);
-}
-
-const verb = command === "build" ? "built" : "checked";
-console.log(`${verb} ${index.packages.length} conversation adapter packages${update ? " and updated hashes" : ""}`);
 
 function adapterDirectoryFromHistory(history) {
   const source = history.releases[0]?.source;
@@ -186,7 +266,7 @@ function releaseFromPackageManifest(history, packageManifest) {
   };
 }
 
-function syncOrCheckGeneratedCopies() {
+function syncOrCheckGeneratedCopies(command, update) {
   for (const [sourceRelative, targetRelative] of generatedCopies) {
     const source = path.join(root, sourceRelative);
     const target = path.join(root, targetRelative);
@@ -304,6 +384,23 @@ function crc32(bytes) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
+function computeAdapterContentHash(adapterDir, adapterManifestPath, adapterManifest) {
+  const manifestHash = sha256(fs.readFileSync(adapterManifestPath));
+  const entryRel = adapterManifest.runtime?.entry
+    ?? (Array.isArray(adapterManifest.command) ? adapterManifest.command[0] : null);
+  const executablePath = entryRel ? path.join(adapterDir, entryRel) : null;
+  const executableHash = executablePath && fs.existsSync(executablePath) && fs.statSync(executablePath).isFile()
+    ? sha256(fs.readFileSync(executablePath))
+    : "";
+  let contentHash = sha256(Buffer.from(`manifest:${manifestHash}\nexecutable:${executableHash}`, "utf8"));
+  const policyPath = path.join(adapterDir, "payload-policy.mjs");
+  if (fs.existsSync(policyPath) && fs.statSync(policyPath).isFile()) {
+    const policyHash = sha256(fs.readFileSync(policyPath));
+    contentHash = sha256(Buffer.from(`${contentHash}\npolicy:${policyHash}`, "utf8"));
+  }
+  return contentHash;
+}
+
 function hashDirectory(directory) {
   const hash = crypto.createHash("sha256");
   for (const file of listFiles(directory)) {
@@ -366,4 +463,8 @@ function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  runCli(process.argv);
 }

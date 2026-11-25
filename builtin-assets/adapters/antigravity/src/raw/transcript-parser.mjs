@@ -1,0 +1,327 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { emitWarning, firstNonEmptyString, collapseWhitespace } from "../lib/protocol.mjs";
+import { displayTurns, extractUserRequestText, sanitizeSessionShortTitle, textPart } from "../lib/text-budget.mjs";
+import { inferProjectPathFromToolCalls, inferProjectPathFromTranscriptSteps } from "../domain/project-path.mjs";
+import { fileOperationFromToolCall, matchPendingFileOperation, operationFromMatchedCall } from "../domain/file-diff.mjs";
+import { isSubagentCall, resolveTurnForStep, subagentAnchorPart, subagentItemsFromCall, subagentStatusFromRegistryState } from "../domain/subagents.mjs";
+import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
+
+export const IGNORED_STEP_TYPES = new Set([
+  "CONVERSATION_HISTORY",
+  "KNOWLEDGE_ARTIFACTS",
+  "CHECKPOINT",
+  "SYSTEM_MESSAGE",
+]);
+
+export const DEFAULT_USAGE_MODEL = "gemini-2.5-pro";
+
+export function findTranscriptFile(conversationDir) {
+  const logsDir = path.join(conversationDir, ".system_generated", "logs");
+  const fullPath = path.join(logsDir, "transcript_full.jsonl");
+  if (existsSync(fullPath)) return fullPath;
+  const shortPath = path.join(logsDir, "transcript.jsonl");
+  if (existsSync(shortPath)) return shortPath;
+  const directFull = path.join(conversationDir, "transcript_full.jsonl");
+  if (existsSync(directFull)) return directFull;
+  const directShort = path.join(conversationDir, "transcript.jsonl");
+  if (existsSync(directShort)) return directShort;
+  return null;
+}
+
+export function conversationDirForTranscript(transcriptPath) {
+  const logsDir = path.dirname(transcriptPath);
+  const systemDir = path.dirname(logsDir);
+  if (path.basename(systemDir) === ".system_generated") return path.dirname(systemDir);
+  return logsDir;
+}
+
+export function readTranscriptSteps(transcriptPath) {
+  const steps = [];
+  let text = "";
+  try {
+    text = readFileSync(transcriptPath, "utf8");
+  } catch {
+    return steps;
+  }
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      steps.push(JSON.parse(line));
+    } catch {
+      continue;
+    }
+  }
+  return steps;
+}
+
+function tokenCount(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+}
+
+export function accumulateTurnUsage(turn, step) {
+  if (!turn || !step) return;
+  const delta = {
+    input_tokens: tokenCount(step.input_tokens),
+    output_tokens: tokenCount(step.output_tokens),
+    cache_read_tokens: tokenCount(step.cache_read_tokens),
+    cache_write_tokens: tokenCount(step.cache_write_tokens),
+    reasoning_tokens: tokenCount(step.reasoning_tokens),
+  };
+  const total = delta.input_tokens + delta.output_tokens + delta.cache_read_tokens
+    + delta.cache_write_tokens + delta.reasoning_tokens;
+  if (total === 0) return;
+  if (!turn.usage) {
+    turn.usage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      provider: "google",
+    };
+  }
+  for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
+  if (!turn.model) turn.model = DEFAULT_USAGE_MODEL;
+}
+
+export function buildTurnsFromSteps(steps, options = {}) {
+  const registryEntries = Array.isArray(options.registryEntries) ? options.registryEntries.slice() : [];
+  const normalizeUserText = typeof options.normalizeUserText === "function"
+    ? options.normalizeUserText
+    : (text) => text;
+  const turns = [];
+  const anchors = [];
+  const stepIndexTurns = new Map();
+  let current = null;
+  let projectPath = null;
+  let currentModel = null;
+  let dispatchOrdinal = 0;
+  const pendingFileOperations = [];
+  const pendingToolCalls = [];
+  const knownFileContents = new Map();
+
+  const takeRegistryEntry = (item) => {
+    if (registryEntries.length === 0) return null;
+    let index = item?.role ? registryEntries.findIndex((entry) => entry.role === item.role) : -1;
+    if (index < 0 && item?.typeName) {
+      index = registryEntries.findIndex((entry) => entry.typeName === item.typeName);
+    }
+    if (index < 0) index = 0;
+    return registryEntries.splice(index, 1)[0] ?? null;
+  };
+
+  const appendDispatchAnchor = (item) => {
+    if (!current) return null;
+    const entry = takeRegistryEntry(item);
+    dispatchOrdinal += 1;
+    const spawnAnchor = entry?.conversationId
+      ?? firstNonEmptyString(item?.id)
+      ?? `${current.external_id}:dispatch:${dispatchOrdinal}`;
+    const childExternalId = entry?.conversationId ?? spawnAnchor;
+    const agentRole = firstNonEmptyString(entry?.role, item?.role, entry?.typeName, item?.typeName);
+    const prompt = firstNonEmptyString(item?.prompt);
+    const title = collapseWhitespace(sanitizeSessionShortTitle(prompt, 80))
+      || firstNonEmptyString(entry?.typeName, entry?.role, item?.typeName, item?.role)
+      || "Subagent task";
+    const part = subagentAnchorPart({
+      childExternalId,
+      spawnAnchor,
+      agentRole,
+      title,
+      status: entry ? subagentStatusFromRegistryState(entry.state) : "completed",
+    });
+    current.parts.push(part);
+    anchors.push({
+      part,
+      turn: current,
+      entry,
+      childId: entry?.conversationId ?? null,
+      agentRole,
+      spawnAnchor,
+      prompt,
+      titleHint: firstNonEmptyString(entry?.typeName, entry?.role, item?.typeName, item?.role),
+    });
+    return part;
+  };
+
+  for (const step of steps) {
+    if (!step) continue;
+    const source = step.source ?? "";
+    const type = step.type ?? "";
+    const timestamp = step.created_at ?? null;
+
+    if (typeof step.content === "string") {
+      const match = step.content.match(/The user changed setting [`']?Model Selection[`']? from .+? to (.+?)(?:\.\s+[A-Z]|\n|$)/i);
+      if (match) {
+        currentModel = match[1].replace(/\.+$/, "").trim();
+        if (current && !current.model) current.model = currentModel;
+      }
+    }
+    if (step.model) {
+      currentModel = String(step.model);
+      if (current && !current.model) current.model = currentModel;
+    }
+
+    if (Number.isInteger(step.step_index) && current) stepIndexTurns.set(step.step_index, current);
+    if (source === "SYSTEM" && IGNORED_STEP_TYPES.has(type)) continue;
+
+    if (type === "USER_INPUT" && source === "USER_EXPLICIT") {
+      const extracted = extractUserRequestText(step.content);
+      const userText = extracted ? normalizeUserText(extracted, turns.length) : null;
+      if (!userText) continue;
+      if (current) turns.push(current);
+      pendingFileOperations.length = 0;
+      pendingToolCalls.length = 0;
+      current = {
+        external_id: `turn-${turns.length}`,
+        turn_index: turns.length,
+        user_text: userText,
+        title: null,
+        started_at: timestamp,
+        ended_at: null,
+        model: currentModel,
+        parts: [],
+      };
+      if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
+      continue;
+    }
+
+    if (!current) continue;
+
+    if (type === "PLANNER_RESPONSE" && (source === "MODEL" || source === "PLANNER" || !source)) {
+      accumulateTurnUsage(current, step);
+    }
+
+    if (type === "PLANNER_RESPONSE" && source === "MODEL") {
+      const responseText = String(step.content ?? "").trim();
+      const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+      const subagentCalls = toolCalls.filter(isSubagentCall);
+      const otherCalls = toolCalls.filter((call) => !isSubagentCall(call));
+
+      if (responseText) {
+        const part = textPart("assistant", responseText);
+        if (part) current.parts.push(part);
+      }
+
+      if (otherCalls.length > 0) {
+        pendingFileOperations.push(
+          ...otherCalls.map((call) => fileOperationFromToolCall(call, knownFileContents)).filter(Boolean),
+        );
+        for (let idx = 0; idx < otherCalls.length; idx += 1) {
+          const call = otherCalls[idx];
+          if (!call?.name) continue;
+          call.execution_id = toolCallExecutionId(call, current.external_id, current.parts.length + idx + 1);
+          pendingToolCalls.push({ executionId: call.execution_id, name: call.name, args: call.args });
+        }
+        current.parts.push(...toolCallParts(otherCalls, current.external_id));
+        projectPath ??= inferProjectPathFromToolCalls(otherCalls);
+      }
+
+      if (subagentCalls.length > 0) {
+        for (const call of subagentCalls) {
+          if (!call?.name) continue;
+          const executionId = toolCallExecutionId(call, current.external_id, current.parts.length + 1);
+          call.execution_id = executionId;
+          pendingToolCalls.push({ executionId, name: call.name, args: call.args, isSubagentDispatch: true });
+        }
+        const items = subagentCalls.flatMap((call) => subagentItemsFromCall(call));
+        if (items.length === 0) {
+          items.push({ role: null, typeName: subagentCalls[0]?.name ?? null, prompt: null, model: null });
+        }
+        for (const item of items) appendDispatchAnchor(item);
+      }
+
+      current.ended_at = timestamp;
+      continue;
+    }
+
+    if (source === "MODEL" || source === "SYSTEM") {
+      const resultTypes = [
+        "RUN_COMMAND", "CODE_ACTION", "VIEW_FILE",
+        "GREP_SEARCH", "LIST_DIRECTORY", "ERROR_MESSAGE", "GENERIC",
+      ];
+      if (resultTypes.includes(type)) {
+        let matchedIndex = -1;
+        if (type === "RUN_COMMAND" || (type === "GENERIC" && /(?:The command|Process)\s+exited\s+with\s+code/i.test(step.content))) {
+          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "run_command");
+        } else if (type === "VIEW_FILE" || (type === "GENERIC" && /File Path:\s*`/i.test(step.content))) {
+          matchedIndex = pendingToolCalls.findIndex((c) => /view_file|read_file|read_url/i.test(c.name));
+        } else if (type === "GREP_SEARCH" || (type === "GENERIC" && /grep|search|find/i.test(step.content))) {
+          matchedIndex = pendingToolCalls.findIndex((c) => /grep|search|find/i.test(c.name));
+        } else if (type === "LIST_DIRECTORY") {
+          matchedIndex = pendingToolCalls.findIndex((c) => /list_dir|list_directory/i.test(c.name));
+        } else if (type === "CODE_ACTION") {
+          matchedIndex = pendingToolCalls.findIndex((c) => /write|replace|edit|patch/i.test(c.name));
+        }
+        if (matchedIndex < 0 && pendingToolCalls.length > 0) {
+          matchedIndex = 0;
+        }
+        const matchedCall = matchedIndex >= 0 ? pendingToolCalls.splice(matchedIndex, 1)[0] : null;
+        const sourceExecutionId = matchedCall?.executionId ?? null;
+
+        if (matchedCall?.isSubagentDispatch || (matchedCall && isSubagentCall(matchedCall))) {
+          current.ended_at = timestamp;
+          continue;
+        }
+
+        const isCodeAction = type === "CODE_ACTION" || (matchedCall && /write|replace|edit|patch/i.test(matchedCall.name));
+        const fileOperation = isCodeAction
+          ? (matchPendingFileOperation(pendingFileOperations, step.content) || operationFromMatchedCall(matchedCall, knownFileContents))
+          : null;
+
+        current.parts.push(...toolResultPart(step, fileOperation, sourceExecutionId, matchedCall));
+        current.ended_at = timestamp;
+      }
+    }
+  }
+  if (current) turns.push(current);
+
+  for (const entry of registryEntries) {
+    const turn = resolveTurnForStep(entry.spawnStepIndex, stepIndexTurns, turns);
+    if (!turn) {
+      emitWarning(`Antigravity subagent ${entry.conversationId} has no dispatching turn; skipped`);
+      continue;
+    }
+    const agentRole = firstNonEmptyString(entry.role, entry.typeName);
+    const title = firstNonEmptyString(entry.typeName, entry.role) ?? "Subagent task";
+    const part = subagentAnchorPart({
+      childExternalId: entry.conversationId,
+      spawnAnchor: entry.conversationId,
+      agentRole,
+      title,
+      status: subagentStatusFromRegistryState(entry.state),
+    });
+    turn.parts.push(part);
+    anchors.push({
+      part,
+      turn,
+      entry,
+      childId: entry.conversationId,
+      agentRole,
+      spawnAnchor: entry.conversationId,
+      prompt: null,
+      titleHint: firstNonEmptyString(entry.typeName, entry.role),
+    });
+  }
+
+  for (let i = 0; i < turns.length; i++) {
+    turns[i].turn_index = i;
+  }
+  if (!projectPath) {
+    projectPath = inferProjectPathFromTranscriptSteps(steps);
+  }
+  if (projectPath) {
+    for (const turn of turns) {
+      for (const part of turn.parts) {
+        if (part.kind === "command" && !part.cwd) {
+          part.cwd = projectPath;
+        }
+      }
+    }
+  }
+  return { turns, projectPath, anchors };
+}
+
+export { displayTurns, extractUserRequestText };
