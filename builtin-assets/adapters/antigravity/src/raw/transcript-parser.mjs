@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { emitWarning, firstNonEmptyString, collapseWhitespace } from "../lib/protocol.mjs";
-import { displayTurns, sanitizeSessionShortTitle } from "../lib/text-budget.mjs";
+import { displayTurns, extractUserRequestText, sanitizeSessionShortTitle, textPart } from "../lib/text-budget.mjs";
 import { inferProjectPathFromToolCalls, inferProjectPathFromTranscriptSteps } from "../domain/project-path.mjs";
 import { fileOperationFromToolCall, matchPendingFileOperation, operationFromMatchedCall } from "../domain/file-diff.mjs";
 import { isSubagentCall, resolveTurnForStep, subagentAnchorPart, subagentItemsFromCall, subagentStatusFromRegistryState } from "../domain/subagents.mjs";
@@ -55,20 +55,6 @@ export function readTranscriptSteps(transcriptPath) {
   return steps;
 }
 
-export function extractUserRequestText(content) {
-  if (!content) return null;
-  const openTag = "<USER_REQUEST>";
-  const closeTag = "</USER_REQUEST>";
-  const startIndex = content.indexOf(openTag);
-  if (startIndex >= 0) {
-    const textStart = startIndex + openTag.length;
-    const endIndex = content.indexOf(closeTag, textStart);
-    const text = endIndex < 0 ? content.slice(textStart) : content.slice(textStart, endIndex);
-    return text.trim() || null;
-  }
-  return String(content).trim() || null;
-}
-
 function tokenCount(value) {
   const num = Number(value);
   return Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
@@ -98,24 +84,6 @@ export function accumulateTurnUsage(turn, step) {
   }
   for (const key of Object.keys(delta)) turn.usage[key] += delta[key];
   if (!turn.model) turn.model = DEFAULT_USAGE_MODEL;
-}
-
-function textPart(role, text) {
-  const trimmed = String(text ?? "").trim();
-  if (!trimmed) return null;
-  return {
-    role,
-    kind: "text",
-    text: trimmed,
-    language: null,
-    command: null,
-    cwd: null,
-    status: null,
-    exit_code: null,
-    metadata_json: role === "assistant"
-      ? JSON.stringify({ content_card: { type: "answer", format: "markdown" } })
-      : null,
-  };
 }
 
 export function buildTurnsFromSteps(steps, options = {}) {
@@ -356,4 +324,4 @@ export function buildTurnsFromSteps(steps, options = {}) {
   return { turns, projectPath, anchors };
 }
 
-export { displayTurns };
+export { displayTurns, extractUserRequestText };

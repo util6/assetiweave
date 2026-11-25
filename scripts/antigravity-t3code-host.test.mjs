@@ -365,9 +365,28 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
       state: "COMPLETED",
       spawnStepIndex: 1,
     }));
+    const nestedSubUuid = "99999999-9999-4999-8999-999999999999";
     writeTranscript(directAcp, subagentUuid, [
       { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:30Z", content: "<USER_REQUEST>Check schema</USER_REQUEST>" },
-      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:45Z", content: "Schema looks good." },
+      {
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-25T01:00:45Z",
+        content: "Schema looks good.",
+        tool_calls: [{ name: "invoke_subagent", args: { Role: "Deep Checker", Prompt: "Verify leaf" } }],
+      },
+    ]);
+    const nestedRegDir = path.join(directAcp, "brain", subagentUuid, ".system_generated", "subagents");
+    mkdirSync(nestedRegDir, { recursive: true });
+    writeFileSync(path.join(nestedRegDir, `${nestedSubUuid}.json`), JSON.stringify({
+      conversationId: nestedSubUuid,
+      subagentDescriptor: { role: "Deep Checker", typeName: "research" },
+      state: "COMPLETED",
+      spawnStepIndex: 1,
+    }));
+    writeTranscript(directAcp, nestedSubUuid, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:50Z", content: "<USER_REQUEST>Verify leaf</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:55Z", content: "Leaf verified." },
     ]);
 
     // seg2 lives under an arbitrary non-hash account dir (Level-2 fallback scan!)
@@ -416,7 +435,7 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
       .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
       .map((ev) => ev.item.session);
 
-    assert.equal(sessions.length, 2, "main session + 1 subagent child");
+    assert.equal(sessions.length, 3, "main session + 2 nested subagent children");
     const main = sessions[0];
     const child = sessions[1];
 
@@ -439,6 +458,50 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
     assert.equal(child.execution_origin, "subagent");
     assert.equal(child.user_visible, false);
     assert.equal(JSON.parse(child.execution_purpose).parent_external_id, `t3code:${tid}`);
+
+    // Direct read_session of nested subagent preserves immediate parent subagent
+    const nestedDesc = descriptors.find((d) => d.external_id === `t3code:${tid}:subagent:${nestedSubUuid}`);
+    assert.ok(nestedDesc, "nested subagent descriptor present");
+    const nestedRead = runAdapter({
+      method: "read_session",
+      source: { kind: "directory", location: stateDir },
+      params: { session_id: nestedDesc.external_id, source_locator: nestedDesc.source_locator },
+    }, { homeDir: sandbox });
+    const nestedSessions = nestedRead
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.equal(nestedSessions.length, 1);
+    assert.equal(
+      JSON.parse(nestedSessions[0].execution_purpose).parent_external_id,
+      `t3code:${tid}:subagent:${subagentUuid}`,
+    );
+
+    // Explicit T3 Code source.location with unprefixed target MUST NOT fall back to nativeHost
+    const unprefixedRead = runAdapter({
+      method: "read_session",
+      source: { kind: "directory", location: stateDir },
+      params: {
+        session_id: nativeSeg1,
+        source_locator: path.join(directAcp, "brain", nativeSeg1, ".system_generated", "logs", "transcript_full.jsonl"),
+      },
+    }, { homeDir: sandbox });
+    assert.equal(unprefixedRead.filter((ev) => ev.type === "item" && ev.item?.kind === "session").length, 0);
+    const unprefixedSkipped = unprefixedRead.find((ev) => ev.type === "item" && ev.item?.kind === "session_skipped");
+    assert.ok(unprefixedSkipped, "unprefixed target under exclusive T3 source emits session_skipped");
+
+    // Non-live empty location MUST NOT escape to default ~/.t3 or ~/.aionui
+    const defaultT3 = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(defaultT3, { recursive: true });
+    cpSync(dbPath, path.join(defaultT3, "statev2.sqlite"));
+    const nonLiveEmpty = runAdapter({
+      method: "list_sessions",
+      source: { kind: "directory", location: "" },
+    }, { homeDir: sandbox });
+    assert.equal(
+      nonLiveEmpty.filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor").length,
+      0,
+      "non-live empty location must not probe default ~/.t3",
+    );
 
     // 3) Missing native files emits session_skipped
     const missingRead = runAdapter({

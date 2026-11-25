@@ -123,6 +123,13 @@ test("AionUi overlay: enriches native CLI sessions in-place with zero duplicates
     db.prepare("INSERT INTO acp_session (conversation_id, agent_id, session_id, last_active_at) VALUES (?, 'a9f3c21e', ?, 4000)")
       .run("conv-team", teamUuid);
 
+    // 4) Non-antigravity extra.backend row even with conv.type = 'antigravity' MUST be ignored
+    const codexMaskedUuid = "66666666-ffff-4666-8666-666666666666";
+    db.prepare("INSERT INTO conversations (id, name, type, extra, created_at, updated_at, project_id, folder_id, name_source) VALUES (?, ?, 'antigravity', ?, 1000, 5000, 'proj-real', 'fold-real', 'user')")
+      .run("conv-codex-masked", "Codex Masked Title", JSON.stringify({ backend: "codex", workspace: realProject }));
+    db.prepare("INSERT INTO acp_session (conversation_id, agent_id, session_id, last_active_at) VALUES (?, 'codex-1', ?, 5000)")
+      .run("conv-codex-masked", codexMaskedUuid);
+
     db.close();
 
     writeCliTranscript(sandbox, normalUuid, [
@@ -169,13 +176,17 @@ You are **Antigravity** (role: teammate). Proceed with your work.
       { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>Plain CLI question</USER_REQUEST>" },
       { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:05Z", content: "CLI reply" },
     ]);
+    writeCliTranscript(sandbox, codexMaskedUuid, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>Native non-aionui question</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:05Z", content: "Native reply" },
+    ]);
 
-    // 1) list_sessions emits 4 unique descriptors (zero duplicates!) and uses AionUi title
+    // 1) list_sessions emits 5 unique descriptors (zero duplicates!) and uses AionUi title only for antigravity backend
     const listEvents = runAdapter({ method: "list_sessions", source: { kind: "live", location: "" } }, { homeDir: sandbox });
     const descriptors = listEvents
       .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
       .map((ev) => ev.item);
-    assert.equal(descriptors.length, 4);
+    assert.equal(descriptors.length, 5);
     const normDesc = descriptors.find((d) => d.external_id === normalUuid);
     assert.equal(normDesc.title, "Custom AionUi Title");
     const tokenBeforeRename = normDesc.version_token;
@@ -207,6 +218,11 @@ You are **Antigravity** (role: teammate). Proceed with your work.
 
     const plainSession = readFor(descriptors.find((d) => d.external_id === plainCliUuid));
     assert.equal(plainSession.execution_origin, "antigravity-cli");
+
+    const codexMaskedDesc = descriptors.find((d) => d.external_id === codexMaskedUuid);
+    assert.notEqual(codexMaskedDesc.title, "Codex Masked Title");
+    const codexMaskedSession = readFor(codexMaskedDesc);
+    assert.equal(codexMaskedSession.execution_origin, "antigravity-cli");
 
     // 3) Rename in AionUi DB updates descriptor version_token
     const dbWrite = new DatabaseSync(dbPath);

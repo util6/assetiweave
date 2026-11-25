@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-const INTERNAL_RUNTIME_DIR_SEGMENTS = [
+export const INTERNAL_RUNTIME_DIR_SEGMENTS = [
   "/agent-executions/",
   "/agent-runs/",
   "/agent-runtimes/",
@@ -106,9 +106,9 @@ export function toPortableProjectPath(p) {
 }
 
 export function isDefaultNativeScope(source) {
+  if (source?.kind && source.kind !== "live") return false;
   const rawLocation = typeof source?.location === "string" ? source.location.trim() : "";
   if (!rawLocation) return true;
-  if (source?.kind && source.kind !== "live") return false;
   const home = path.resolve(getHomeDir());
   const resolved = path.resolve(expandPath(rawLocation));
   const geminiRoot = path.join(home, ".gemini");

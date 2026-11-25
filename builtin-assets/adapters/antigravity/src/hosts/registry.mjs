@@ -4,6 +4,19 @@ import { applyTextBudgets } from "../lib/text-budget.mjs";
 import { finalizeStructuredContentCards } from "../domain/content-cards.mjs";
 
 export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
+  function resolveLocationHosts(context) {
+    const matched = [];
+    for (const host of hosts) {
+      const result = host.matchesLocation(context.location, context);
+      if (!result?.matched) continue;
+      if (result.exclusive) {
+        return { hosts: [host], exclusiveHostId: host.id };
+      }
+      matched.push(host);
+    }
+    return { hosts: matched, exclusiveHostId: null };
+  }
+
   function prepareContext(input) {
     const source = input?.source ?? null;
     const defaultNativeScope = isDefaultNativeScope(source);
@@ -13,7 +26,12 @@ export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
       location: expandPath(source?.location),
       isDefaultNativeScope: defaultNativeScope,
       overlays: [],
+      locationHosts: [],
+      exclusiveHostId: null,
     };
+    const locationMatch = resolveLocationHosts(context);
+    context.locationHosts = locationMatch.hosts;
+    context.exclusiveHostId = locationMatch.exclusiveHostId;
     if (defaultNativeScope) {
       for (const overlay of overlays) {
         if (typeof overlay.loadIndex === "function") {
@@ -25,21 +43,10 @@ export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
     return context;
   }
 
-  function selectHostsForLocation(context) {
-    const matched = [];
-    for (const host of hosts) {
-      const result = host.matchesLocation(context.location, context);
-      if (!result?.matched) continue;
-      if (result.exclusive) return [host];
-      matched.push(host);
-    }
-    return matched;
-  }
-
   function listSessions(input) {
     emitProgress({ stage: "reading", operation: "list_sessions" });
     const context = prepareContext(input);
-    const activeHosts = selectHostsForLocation(context);
+    const activeHosts = context.locationHosts;
     const seenExternalIds = new Set();
     let count = 0;
 
@@ -63,7 +70,7 @@ export function createHostRegistry({ hosts = [], overlays = [] } = {}) {
 
     let selectedHosts = hosts.filter((host) => host.matchesTarget(params, context));
     if (selectedHosts.length === 0) {
-      selectedHosts = selectHostsForLocation(context);
+      selectedHosts = context.locationHosts;
     }
 
     let emittedCount = 0;

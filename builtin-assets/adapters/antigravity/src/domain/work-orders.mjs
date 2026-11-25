@@ -1,39 +1,38 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isInternalExecutionPath } from "../lib/paths.mjs";
+import { INTERNAL_RUNTIME_DIR_SEGMENTS, isInternalExecutionPath } from "../lib/paths.mjs";
+
+const INTERNAL_META_TEXT_MARKERS = [
+  ...INTERNAL_RUNTIME_DIR_SEGMENTS.map((segment) => segment.replace(/^\/|\/$/g, "")),
+  '"is_subagent": true',
+  '"is_subagent":true',
+  '"parent_session_id"',
+  '"parent_thread_id"',
+  '"subagent": true',
+  '"subagent":true',
+];
+
+function hasSubagentMetaFields(meta) {
+  return Boolean(
+    meta?.is_subagent
+    || meta?.subagent
+    || meta?.parent_session_id
+    || meta?.parent_id
+    || meta?.parent_thread_id
+    || meta?.execution_origin === "subagent"
+    || meta?.role === "subagent",
+  );
+}
 
 export function isInternalSessionMeta(metaPath) {
   if (!metaPath || !existsSync(metaPath)) return false;
   try {
     const raw = readFileSync(metaPath, "utf8");
-    if (
-      raw.includes("agent-executions") ||
-      raw.includes("agent-runs") ||
-      raw.includes("agent-runtimes") ||
-      raw.includes("smoke_workspace") ||
-      raw.includes(".system_generated") ||
-      raw.includes("test-scratch") ||
-      raw.includes('"is_subagent": true') ||
-      raw.includes('"is_subagent":true') ||
-      raw.includes('"parent_session_id"') ||
-      raw.includes('"parent_thread_id"') ||
-      raw.includes('"subagent": true') ||
-      raw.includes('"subagent":true')
-    ) {
+    if (INTERNAL_META_TEXT_MARKERS.some((marker) => raw.includes(marker))) {
       return true;
     }
     const meta = JSON.parse(raw);
     if (isInternalExecutionPath(meta.cwd)) return true;
-    if (
-      meta.is_subagent ||
-      meta.subagent ||
-      meta.parent_session_id ||
-      meta.parent_id ||
-      meta.parent_thread_id ||
-      meta.execution_origin === "subagent" ||
-      meta.role === "subagent"
-    ) {
-      return true;
-    }
+    if (hasSubagentMetaFields(meta)) return true;
   } catch {}
   return false;
 }
@@ -44,16 +43,7 @@ export function isSubagentSessionMeta(metaPath) {
     const raw = readFileSync(metaPath, "utf8");
     if (/"(?:is_subagent|subagent)"\s*:\s*true/.test(raw)) return true;
     if (/"(?:parent_session_id|parent_thread_id|parent_external_id)"/.test(raw)) return true;
-    const meta = JSON.parse(raw);
-    return Boolean(
-      meta.is_subagent ||
-      meta.subagent ||
-      meta.parent_session_id ||
-      meta.parent_id ||
-      meta.parent_thread_id ||
-      meta.execution_origin === "subagent" ||
-      meta.role === "subagent"
-    );
+    return hasSubagentMetaFields(JSON.parse(raw));
   } catch {
     return false;
   }

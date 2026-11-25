@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { collapseWhitespace, compactObject, firstNonEmptyString } from "../lib/protocol.mjs";
 import { isUuidDir } from "../lib/paths.mjs";
-import { extractUserRequestText } from "../raw/transcript-parser.mjs";
+import { extractUserRequestText } from "../lib/text-budget.mjs";
 
 export const SUBAGENT_REGISTRY_DIR = path.join(".system_generated", "subagents");
 export const SUBAGENT_PROMPT_FALLBACK = "Subagent execution";

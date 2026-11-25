@@ -2,26 +2,19 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, getHomeDir, isUuidDir } from "../../lib/paths.mjs";
 import { listTables, queryAll, tableColumns } from "../../lib/sqlite.mjs";
-import { firstNonEmptyString } from "../../lib/protocol.mjs";
+import { firstNonEmptyString, parseJsonValue } from "../../lib/protocol.mjs";
 
-function parseJsonSafe(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return null;
+function decodeUriSafe(text) {
   try {
-    return JSON.parse(raw);
+    return decodeURIComponent(text);
   } catch {
-    return null;
+    return text;
   }
 }
 
 function extractUuidFromText(text) {
   if (typeof text !== "string") return null;
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(text);
-    } catch {
-      return text;
-    }
-  })();
+  const decoded = decodeUriSafe(text);
   const match = decoded.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?::turn:(\d+))?$/i);
   if (match && isUuidDir(match[1])) {
     return {
@@ -42,13 +35,7 @@ function extractUuidFromText(text) {
 
 function extractProviderInstanceFromId(rawId) {
   if (typeof rawId !== "string") return null;
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(rawId);
-    } catch {
-      return rawId;
-    }
-  })();
+  const decoded = decodeUriSafe(rawId);
   const match = decoded.match(/provider-instance:([^:]+):/i);
   return match?.[1]?.trim() || null;
 }
@@ -57,13 +44,7 @@ function extractRunIdFromTurn(row, payload) {
   const candidates = [payload?.runId, row?.run_id, payload?.runAttemptId, row?.run_attempt_id, payload?.nodeId, row?.node_id];
   for (const candidate of candidates) {
     if (typeof candidate !== "string") continue;
-    const decoded = (() => {
-      try {
-        return decodeURIComponent(candidate);
-      } catch {
-        return candidate;
-      }
-    })();
+    const decoded = decodeUriSafe(candidate);
     const match = decoded.match(/(run:thread:[^:]+:ordinal:\d+)/);
     if (match) return match[1];
   }
@@ -110,7 +91,7 @@ function readV2OrchestrationData(dbPath, tables) {
     ]);
     if (selectPt) {
       for (const row of queryAll(dbPath, `SELECT ${selectPt} FROM orchestration_v2_projection_provider_threads;`)) {
-        const payload = parseJsonSafe(row.payload_json);
+        const payload = parseJsonValue(row.payload_json);
         const info = {
           providerThreadId: row.provider_thread_id,
           threadId: row.thread_id || payload?.appThreadId || null,
@@ -137,7 +118,7 @@ function readV2OrchestrationData(dbPath, tables) {
     const selectPs = buildSelectColumns(psCols, ["thread_id", "provider", "driver", "payload_json"]);
     if (selectPs) {
       for (const row of queryAll(dbPath, `SELECT ${selectPs} FROM orchestration_v2_projection_provider_sessions;`)) {
-        const payload = parseJsonSafe(row.payload_json);
+        const payload = parseJsonValue(row.payload_json);
         const cwd = firstNonEmptyString(payload?.cwd);
         if (row.thread_id && cwd && !providerSessionCwds.has(row.thread_id)) {
           providerSessionCwds.set(row.thread_id, cwd);
@@ -157,7 +138,7 @@ function readV2OrchestrationData(dbPath, tables) {
     if (selectTurnCols) {
       const orderClause = turnCols.has("ordinal") ? "ORDER BY ordinal ASC, started_at ASC" : "";
       for (const row of queryAll(dbPath, `SELECT ${selectTurnCols} FROM orchestration_v2_projection_provider_turns ${orderClause};`)) {
-        const payload = parseJsonSafe(row.payload_json);
+        const payload = parseJsonValue(row.payload_json);
         const pt = providerThreadMap.get(row.provider_thread_id);
         const driver = firstNonEmptyString(
           payload?.nativeTurnRef?.driver,
@@ -224,7 +205,7 @@ function readV2OrchestrationData(dbPath, tables) {
       const orderMsg = msgCols.has("created_at") ? "ORDER BY created_at ASC, message_id ASC" : "";
       for (const row of queryAll(dbPath, `SELECT ${selectMsgCols} FROM orchestration_v2_projection_messages ${whereRole} ${orderMsg};`)) {
         if (row.role && row.role !== "user") continue;
-        const payload = parseJsonSafe(row.payload_json);
+        const payload = parseJsonValue(row.payload_json);
         const text = firstNonEmptyString(row.text, payload?.text);
         if (!row.thread_id || !text) continue;
         const list = userMessagesByThread.get(row.thread_id) ?? [];
@@ -242,7 +223,7 @@ function readV2OrchestrationData(dbPath, tables) {
 
   const threads = [];
   for (const row of threadRows) {
-    const payload = parseJsonSafe(row.payload_json);
+    const payload = parseJsonValue(row.payload_json);
     if (row.deleted_at || payload?.deletedAt) continue;
 
     const project = projectMap.get(row.project_id);

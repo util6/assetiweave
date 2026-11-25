@@ -181,6 +181,26 @@ export function createT3CodeHost() {
     return { resolvedSegments, allSubagents };
   }
 
+  function sliceSegmentTurns(segTurns, seg, segmentUsageCount, segmentConsumedTurns) {
+    if ((segmentUsageCount.get(seg.nativeSessionId) ?? 1) <= 1) return segTurns;
+    const offset = segmentConsumedTurns.get(seg.nativeSessionId) ?? 0;
+    const sliced = segTurns.slice(offset, offset + seg.turnMeta.length);
+    segmentConsumedTurns.set(seg.nativeSessionId, offset + sliced.length);
+    return sliced;
+  }
+
+  function attachT3CodeSubagentLocators(sessions, threadId, dbPath) {
+    return sessions.map((child) => {
+      const parsedChild = parseT3CodeExternalId(child.external_id);
+      return {
+        ...child,
+        source_locator: parsedChild?.subagentId
+          ? makeT3CodeLocator(threadId, dbPath, parsedChild.subagentId)
+          : child.source_locator,
+      };
+    });
+  }
+
   function readMainThreadSession(thread, state) {
     const { resolvedSegments, allSubagents } = locateThreadSegments(thread, state.locator);
     const summaryStore = createT3CodeSummaryStore(thread);
@@ -226,12 +246,7 @@ export function createT3CodeHost() {
         visitedSubagents.delete(threadExternalId);
         if (!tree) continue;
 
-        let segTurns = tree.session.turns;
-        if ((segmentUsageCount.get(seg.nativeSessionId) ?? 1) > 1) {
-          const offset = segmentConsumedTurns.get(seg.nativeSessionId) ?? 0;
-          segTurns = segTurns.slice(offset, offset + seg.turnMeta.length);
-          segmentConsumedTurns.set(seg.nativeSessionId, offset + segTurns.length);
-        }
+        const segTurns = sliceSegmentTurns(tree.session.turns, seg, segmentUsageCount, segmentConsumedTurns);
 
         for (let idx = 0; idx < segTurns.length; idx += 1) {
           stitchedTurns.push(segTurns[idx]);
@@ -243,12 +258,12 @@ export function createT3CodeHost() {
         const parsed = parseSqliteDb(seg.located.filePath, {
           normalizeUserText: unwrapT3CodePromptText,
         });
-        let segTurns = displayTurns(parsed.turns);
-        if ((segmentUsageCount.get(seg.nativeSessionId) ?? 1) > 1) {
-          const offset = segmentConsumedTurns.get(seg.nativeSessionId) ?? 0;
-          segTurns = segTurns.slice(offset, offset + seg.turnMeta.length);
-          segmentConsumedTurns.set(seg.nativeSessionId, offset + segTurns.length);
-        }
+        const segTurns = sliceSegmentTurns(
+          displayTurns(parsed.turns),
+          seg,
+          segmentUsageCount,
+          segmentConsumedTurns,
+        );
         for (let idx = 0; idx < segTurns.length; idx += 1) {
           stitchedTurns.push(segTurns[idx]);
           stitchedTurnMeta.push(seg.turnMeta[idx] ?? seg.turnMeta[0] ?? null);
@@ -292,15 +307,7 @@ export function createT3CodeHost() {
       turns: stitchedTurns,
     };
 
-    const children = allChildren.map((child) => {
-      const parsedChild = parseT3CodeExternalId(child.external_id);
-      return {
-        ...child,
-        source_locator: parsedChild?.subagentId
-          ? makeT3CodeLocator(thread.threadId, state.source.dbPath, parsedChild.subagentId)
-          : child.source_locator,
-      };
-    });
+    const children = attachT3CodeSubagentLocators(allChildren, thread.threadId, state.source.dbPath);
 
     return { sessions: [mainSession, ...children], skipReason: null };
   }
@@ -317,7 +324,9 @@ export function createT3CodeHost() {
       externalId: makeT3CodeExternalId(thread.threadId, subagentId),
       hidden: true,
       parentLink: {
-        parentExternalId: threadExternalId,
+        parentExternalId: targetSub.parentChildId
+          ? makeT3CodeExternalId(thread.threadId, targetSub.parentChildId)
+          : threadExternalId,
         parentTurnIndex: null,
         agentRole: null,
         spawnAnchor: subagentId,
@@ -328,15 +337,11 @@ export function createT3CodeHost() {
       parentExternalIdForSession: (id) => (id.startsWith(T3CODE_PREFIX) ? id : makeT3CodeExternalId(thread.threadId, id)),
     });
     if (!tree) return { sessions: [], skipReason: "no_turns" };
-    const sessions = materializeSessionTree(tree).map((child) => {
-      const parsedChild = parseT3CodeExternalId(child.external_id);
-      return {
-        ...child,
-        source_locator: parsedChild?.subagentId
-          ? makeT3CodeLocator(thread.threadId, state.source.dbPath, parsedChild.subagentId)
-          : child.source_locator,
-      };
-    });
+    const sessions = attachT3CodeSubagentLocators(
+      materializeSessionTree(tree),
+      thread.threadId,
+      state.source.dbPath,
+    );
     return { sessions, skipReason: null };
   }
 

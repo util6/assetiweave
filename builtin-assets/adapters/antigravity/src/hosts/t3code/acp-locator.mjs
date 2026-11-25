@@ -116,7 +116,7 @@ export function createAcpLocator(stateRoot) {
     return buildFullScanIndex().get(normalizedId) ?? null;
   }
 
-  function collectSubagentsForNative(located, visited = new Set()) {
+  function collectSubagentsForNative(located, visited = new Set(), parentChildId = null) {
     if (!located || located.kind !== "transcript" || !located.conversationDir || !located.brainDir) {
       return [];
     }
@@ -135,6 +135,7 @@ export function createAcpLocator(stateRoot) {
       } catch {}
       collected.push({
         childId,
+        parentChildId,
         conversationDir: childDir,
         brainDir: located.brainDir,
         transcriptPath: childTranscript,
@@ -145,6 +146,7 @@ export function createAcpLocator(stateRoot) {
         ...collectSubagentsForNative(
           { kind: "transcript", brainDir: located.brainDir, conversationDir: childDir },
           visited,
+          childId,
         ),
       );
     }

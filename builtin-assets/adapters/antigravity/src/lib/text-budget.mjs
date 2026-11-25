@@ -168,6 +168,20 @@ export function applyTextBudgets(session) {
   return session;
 }
 
+export function extractUserRequestText(content) {
+  if (!content) return null;
+  const openTag = "<USER_REQUEST>";
+  const closeTag = "</USER_REQUEST>";
+  const startIndex = content.indexOf(openTag);
+  if (startIndex >= 0) {
+    const textStart = startIndex + openTag.length;
+    const endIndex = content.indexOf(closeTag, textStart);
+    const text = endIndex < 0 ? content.slice(textStart) : content.slice(textStart, endIndex);
+    return text.trim() || null;
+  }
+  return String(content).trim() || null;
+}
+
 export function textPart(role, text) {
   const trimmed = String(text ?? "").trim();
   if (!trimmed) return null;

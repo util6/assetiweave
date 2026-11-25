@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, fileUriToProjectPath, getHomeDir, isAppDataPath, isInternalExecutionPath } from "../../lib/paths.mjs";
-import { firstNonEmptyString } from "../../lib/protocol.mjs";
+import { firstNonEmptyString, parseJsonValue } from "../../lib/protocol.mjs";
 import { listTables, queryAll, tableColumns } from "../../lib/sqlite.mjs";
 
 const AIONUI_TEMP_WORKSPACE_PATTERN =
@@ -11,15 +11,6 @@ export function isAionUiTempWorkspace(candidate) {
   if (!candidate || typeof candidate !== "string") return false;
   const normalized = candidate.replace(/\\/g, "/");
   return AIONUI_TEMP_WORKSPACE_PATTERN.test(normalized);
-}
-
-function parseJsonSafe(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
 }
 
 export function resolveAionUiDatabasePath() {
@@ -148,9 +139,9 @@ export function loadAionUiMetadataIndex(dbPath = resolveAionUiDatabasePath()) {
     );
 
     for (const row of rows) {
-      const extra = parseJsonSafe(row.extra) ?? {};
+      const extra = parseJsonValue(row.extra) ?? {};
       const backend = firstNonEmptyString(extra.backend, row.conv_type);
-      if (backend !== "antigravity" && row.conv_type !== "antigravity") continue;
+      if (backend !== "antigravity") continue;
 
       const nativeId = String(row.native_session_id).trim().toLowerCase();
       if (!nativeId) continue;

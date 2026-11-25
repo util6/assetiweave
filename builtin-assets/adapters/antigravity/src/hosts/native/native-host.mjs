@@ -157,7 +157,10 @@ export function createNativeHost() {
       return { matched: true, exclusive: false };
     },
 
-    matchesTarget(params) {
+    matchesTarget(params, context) {
+      if (context?.exclusiveHostId && context.exclusiveHostId !== "native") {
+        return false;
+      }
       if (typeof params?.source_locator === "string" && params.source_locator.startsWith("t3code://")) {
         return false;
       }

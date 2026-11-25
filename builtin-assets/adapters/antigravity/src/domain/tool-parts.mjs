@@ -18,16 +18,6 @@ export function toolCallExecutionId(call, turnId, toolIndex) {
   return `${turnId}:${toolName}:${toolIndex}`;
 }
 
-export function runCommandExecutionIds(toolCalls, turnId) {
-  let commandIndex = 0;
-  return (Array.isArray(toolCalls) ? toolCalls : [])
-    .filter((call) => call?.name === "run_command")
-    .map((call) => {
-      commandIndex += 1;
-      return toolCallExecutionId(call, turnId, commandIndex);
-    });
-}
-
 export function toolCallParts(toolCalls, turnId) {
   if (!Array.isArray(toolCalls)) return [];
   const parts = [];
