@@ -5,6 +5,7 @@ pub mod app_settings;
 pub mod app_settings_canonical;
 pub mod app_settings_io;
 pub mod backup;
+pub mod browser_host;
 pub mod conversations;
 pub mod error;
 pub mod events;
