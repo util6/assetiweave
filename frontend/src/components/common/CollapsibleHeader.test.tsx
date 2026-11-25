@@ -148,6 +148,63 @@ describe("useCollapsibleHeaderState 可滚动余量守卫", () => {
 
     expect(result.current.visible).toBe(true);
   });
+  it("冷却期内可滚动余量跌到守卫线以下时立即自愈展开", () => {
+    const now = 3_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    try {
+      const { result } = renderHook(() =>
+        useCollapsibleHeaderState({ layoutTransitionMs: 300 }),
+      );
+      const surface = { scrollTop: 0, scrollHeight: 1700, clientHeight: 600 };
+      const scroll = (scrollTop: number) => {
+        surface.scrollTop = scrollTop;
+        act(() => {
+          result.current.onScroll({ currentTarget: surface });
+        });
+      };
+
+      scroll(700);
+      expect(result.current.visible).toBe(false);
+
+      // 页头收起 → 视口 600 → 700，同时内容收缩到只比视口高 100（<= 守卫 128）
+      surface.clientHeight = 700;
+      surface.scrollHeight = 800;
+      scroll(100);
+      expect(result.current.visible).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("冷却期内内容收缩到装得下视口时自愈展开，不会卡在收起态", () => {
+    const now = 4_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    try {
+      const { result } = renderHook(() =>
+        useCollapsibleHeaderState({ layoutTransitionMs: 300 }),
+      );
+      const surface = { scrollTop: 0, scrollHeight: 2000, clientHeight: 600 };
+      const scroll = (scrollTop: number) => {
+        surface.scrollTop = scrollTop;
+        act(() => {
+          result.current.onScroll({ currentTarget: surface });
+        });
+      };
+
+      scroll(700);
+      expect(result.current.visible).toBe(false);
+
+      // 内容缩到一屏装得下：滚动余量归零、scrollTop 被浏览器钳到 0，不再有任何滚动事件
+      surface.clientHeight = 700;
+      surface.scrollHeight = 700;
+      scroll(0);
+      expect(result.current.visible).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
 
 describe("useCollapsibleHeaderState 同向累计滞回", () => {

@@ -1,6 +1,12 @@
 /* @vitest-environment jsdom */
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -12,7 +18,9 @@ afterEach(cleanup);
 const t = (key: TranslationKey) => key;
 
 function headerShell(): HTMLElement {
-  const shell = document.querySelector<HTMLElement>(".collapsible-header-shell");
+  const shell = document.querySelector<HTMLElement>(
+    ".collapsible-header-shell",
+  );
   if (!shell) {
     throw new Error("collapsible header shell not rendered");
   }

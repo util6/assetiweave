@@ -101,7 +101,7 @@ export function useCollapsibleHeaderState({
   threshold = 8,
   topThreshold = 10,
   bottomThreshold = 16,
-  minScrollableRange = 96,
+  minScrollableRange = 128,
   layoutTransitionMs = 300,
   initialVisible = true,
 }: UseCollapsibleHeaderOptions = {}) {
@@ -172,13 +172,12 @@ export function useCollapsibleHeaderState({
         lastTargetRef.current = target;
       }
 
-      // 1. 布局过渡防反馈：页头收起 → 有界视口变高 → 浏览器把 scrollTop 钳制下降，
-      //    这段负向差值不是“用户向上滚动”的意图，只同步基线
-      if (
-        clientHeight !== null &&
-        Date.now() - lastTransitionAtRef.current < layoutTransitionMs &&
-        top < anchorRef.current
-      ) {
+      // 1. 最小可滚动余量守卫：余量太小时收起页头会把自己逼到无处可滚，
+      //    随后又被迫弹回，形成震荡；这里强制展开，也是“已收起但余量归零”的自愈路径。
+      //    必须排在冷却之前：收起页头让视口变高后，浏览器会把 scrollTop 钳制到 0，
+      //    这一帧若是被冷却吞掉，可滚动余量已归零就再也不会产生 scroll 事件，页头将永久卡死。
+      if (maxTop !== null && maxTop <= minScrollableRange) {
+        applyVisible(true, clientHeight);
         anchorRef.current = top;
         directionRef.current = 0;
         return;
@@ -192,17 +191,23 @@ export function useCollapsibleHeaderState({
         return;
       }
 
-      // 3. 最小可滚动余量守卫：余量太小时收起页头会把自己逼到无处可滚，
-      //    随后又被迫弹回，形成震荡；这里强制展开，也是“已收起但余量归零”的自愈路径
-      if (maxTop !== null && maxTop <= minScrollableRange) {
-        applyVisible(true, clientHeight);
+      // 3. 触底保护带：过冲被钳制到 maxTop，天然落在带内；只同步基线
+      if (maxTop !== null && top >= maxTop - bottomThreshold) {
         anchorRef.current = top;
         directionRef.current = 0;
         return;
       }
 
-      // 4. 触底保护带：过冲被钳制到 maxTop，天然落在带内；只同步基线
-      if (maxTop !== null && top >= maxTop - bottomThreshold) {
+      // 4. 布局过渡防反馈：页头收起 → 有界视口变高 → 浏览器把 scrollTop 钳制下降，
+      //    这段负向差值不是“用户向上滚动”的意图，只同步基线。
+      //    仅在几何可读时生效：内容已经装得下视口（maxTop 不可推导）时无冷却可言，
+      //    否则会把「钳制到顶」这一帧也吞掉，页头卡在收起态再也滚不动。
+      if (
+        maxTop !== null &&
+        clientHeight !== null &&
+        Date.now() - lastTransitionAtRef.current < layoutTransitionMs &&
+        top < anchorRef.current
+      ) {
         anchorRef.current = top;
         directionRef.current = 0;
         return;
