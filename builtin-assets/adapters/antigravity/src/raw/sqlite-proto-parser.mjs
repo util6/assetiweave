@@ -232,7 +232,7 @@ export function parseSqliteDb(dbPath, options = {}) {
     return { turns: [], projectPath: null };
   }
   const finalProjectPath = metaProjectPath || projectPath;
-  if (isInternalExecutionPath(finalProjectPath)) {
+  if (!options?.allowInternalExecution && isInternalExecutionPath(finalProjectPath)) {
     return { turns: [], projectPath: null };
   }
   return { turns, projectPath: finalProjectPath };

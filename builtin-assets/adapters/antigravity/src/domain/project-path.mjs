@@ -2,6 +2,15 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { findGitRoot, isAppDataPath, isInternalExecutionPath } from "../lib/paths.mjs";
 
+function isInternalArtifactPath(candidate) {
+  if (!candidate || typeof candidate !== "string") return false;
+  const norm = candidate.replace(/\\/g, "/").toLowerCase();
+  return (
+    norm.includes("/.system_generated/")
+    || /\/providers\/antigravity\/[^/]+\/antigravity-acp(?:\/|$)/.test(norm)
+  );
+}
+
 export function inferProjectPathFromToolCalls(toolCalls) {
   if (!Array.isArray(toolCalls)) return null;
   for (const call of toolCalls) {
@@ -17,7 +26,7 @@ export function inferProjectPathFromToolCalls(toolCalls) {
     ]) {
       const raw = args[key];
       const value = typeof raw === "string" ? raw.replace(/^"|"$/g, "") : null;
-      if (value && value.startsWith("/") && !isAppDataPath(value)) {
+      if (value && value.startsWith("/") && !isAppDataPath(value) && !isInternalArtifactPath(value)) {
         let dir = value;
         try {
           if (existsSync(value)) {
@@ -30,7 +39,7 @@ export function inferProjectPathFromToolCalls(toolCalls) {
         }
         const gitRoot = findGitRoot(dir);
         if (gitRoot) return gitRoot;
-        if (!isAppDataPath(dir)) return dir;
+        if (!isAppDataPath(dir) && !isInternalArtifactPath(dir)) return dir;
       }
     }
   }

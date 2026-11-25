@@ -242,6 +242,7 @@ export function createT3CodeHost() {
           externalIdForChild,
           parentExternalIdForSession,
           executionOriginOverride: "antigravity-t3code",
+          allowInternalInferredProject: true,
         });
         visitedSubagents.delete(threadExternalId);
         if (!tree) continue;
@@ -257,6 +258,7 @@ export function createT3CodeHost() {
       } else {
         const parsed = parseSqliteDb(seg.located.filePath, {
           normalizeUserText: unwrapT3CodePromptText,
+          allowInternalExecution: true,
         });
         const segTurns = sliceSegmentTurns(
           displayTurns(parsed.turns),
@@ -285,14 +287,13 @@ export function createT3CodeHost() {
       turn.external_id = `turn-${idx}`;
     });
 
-    const projectPath = toPortableProjectPath(
-      thread.worktreePath || thread.workspaceRoot || inferredProjectFromSegments || inferProjectPath(stitchedTurns),
-    );
+    const dbProjectPath = toPortableProjectPath(thread.worktreePath || thread.workspaceRoot);
+    const projectPath = dbProjectPath || toPortableProjectPath(inferredProjectFromSegments || inferProjectPath(stitchedTurns));
     const title = (!isSyntheticWorkOrderText(thread.title) && thread.title?.trim())
       ? thread.title.trim()
       : titleFromUserText(stitchedTurns[0]?.user_text);
 
-    const versionToken = computeT3CodeVersionToken(thread, resolvedSegments, allSubagents, projectPath);
+    const versionToken = computeT3CodeVersionToken(thread, resolvedSegments, allSubagents, dbProjectPath);
     const mainSession = {
       external_id: threadExternalId,
       title,

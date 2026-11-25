@@ -33,6 +33,7 @@ export function buildSessionTree(options) {
     externalIdForChild = (childId) => childId,
     parentExternalIdForSession = (id) => id,
     executionOriginOverride = null,
+    allowInternalInferredProject = false,
   } = options;
   if (!conversationDir || !externalId) return null;
   if (visited.has(externalId)) {
@@ -95,7 +96,7 @@ export function buildSessionTree(options) {
     turns = [merged];
   } else {
     if (isSyntheticWorkOrderText(turns[0]?.user_text)) return null;
-    if (isInternalExecutionPath(parsed.projectPath)) return null;
+    if (!allowInternalInferredProject && isInternalExecutionPath(parsed.projectPath)) return null;
   }
 
   const inferredProjectPath = parsed.projectPath ?? inferProjectPath(turns);

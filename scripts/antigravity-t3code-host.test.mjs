@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { unwrapT3CodePromptText } from "../builtin-assets/adapters/antigravity/src/hosts/t3code/prompt-unwrap.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterPath = path.join(repositoryRoot, "builtin-assets/adapters/antigravity/adapter.mjs");
@@ -350,10 +351,16 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
         input_tokens: 1000,
         output_tokens: 200,
         content: "Turn 1 answer",
-        tool_calls: [{
-          name: "invoke_subagent",
-          args: { Role: "Researcher", Prompt: "Check schema" },
-        }],
+        tool_calls: [
+          {
+            name: "read_file",
+            args: { Path: path.join(directAcp, "brain", nativeSeg1, ".system_generated", "steps", "2") },
+          },
+          {
+            name: "invoke_subagent",
+            args: { Role: "Researcher", Prompt: "Check schema" },
+          },
+        ],
       },
     ]);
     // Register subagent under seg1
@@ -440,6 +447,7 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
     const child = sessions[1];
 
     assert.equal(main.external_id, `t3code:${tid}`);
+    assert.equal(main.source_fingerprint, mainDesc.version_token, "source_fingerprint must match descriptor version_token");
     assert.equal(main.execution_origin, "antigravity-t3code");
     assert.equal(main.project_path, "~/code-space/my-repo");
     assert.equal(main.turns.length, 2);
@@ -534,6 +542,14 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
       source: { kind: "sqlite", location: dbPath },
     }, { entryPath: path.join(isolatedAdapterDir, "adapter.mjs"), homeDir: sandbox });
     assert.ok(isolatedEvents.some((ev) => ev.type === "item" && ev.item?.external_id === `t3code:${tid}`));
+
+    // 5) Direct unwrap handles uppercase <USER_REQUEST> wrapping lowercase <user_request>
+    assert.equal(
+      unwrapT3CodePromptText(
+        "<USER_REQUEST>\n<t3_code_instructions>\nMode\n</t3_code_instructions>\n<user_request>\nDirect unwrap\n</user_request>\n</USER_REQUEST>",
+      ),
+      "Direct unwrap",
+    );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }

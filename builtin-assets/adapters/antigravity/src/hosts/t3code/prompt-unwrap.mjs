@@ -8,7 +8,7 @@ const T3CODE_WRAPPER_RULES = [
 
 export function unwrapT3CodePromptText(rawText) {
   if (!rawText || typeof rawText !== "string") return null;
-  const innerMatch = rawText.match(/<user_request>([\s\S]*?)<\/user_request>/i);
+  const innerMatch = rawText.match(/<user_request>([\s\S]*?)<\/user_request>/);
   if (innerMatch) {
     const inner = innerMatch[1].trim();
     if (inner) return inner;
