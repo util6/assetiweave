@@ -11,9 +11,9 @@ mod view;
 
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::conversations::local_pricing::LocalPricingRow;
+use crate::backend::domain::conversations::local_pricing::{normalize_raw_model, LocalPricingRow};
 use crate::backend::domain::conversations::pricing::{
-    cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
+    canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
 };
 use crate::backend::domain::conversations::usage::{
     ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
@@ -27,10 +27,11 @@ use crate::backend::infrastructure::tasks::{
     TaskOutput, TaskSpec,
 };
 use crate::backend::store::conversations::local_model_binding_repo::{
-    delete_local_model_binding_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
+    load_local_model_bindings_sqlx, revert_local_model_binding_to_auto_sqlx,
+    upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::backend::store::conversations::local_pricing_repo::{
-    load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
+    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
     set_local_model_price_locked_sqlx, upsert_local_override_price_sqlx, LocalOverridePrice,
 };
 use crate::backend::store::conversations::pricing_repo::{
@@ -70,6 +71,9 @@ impl AppService {
             .map(LocalPricingRow::from)
             .collect();
         let resolver = load_local_pricing_resolver_sqlx(pool, tenant_id, rate).await?;
+        let bindings = load_local_model_bindings_sqlx(pool, tenant_id)
+            .await
+            .unwrap_or_default();
 
         Ok(ActivePricingContext {
             rate,
@@ -78,6 +82,7 @@ impl AppService {
             last_updated,
             resolver,
             local_rows,
+            bindings,
         })
     }
 
@@ -142,7 +147,9 @@ impl AppService {
         &self,
         entry: ModelPriceEntryDto,
     ) -> AppResult<ModelPricingStatusDto> {
-        let base_id = entry_base_id(&entry)
+        let base_id = self
+            .normalize_entry_base_id(&entry)
+            .await?
             .ok_or_else(|| AppError::Validation("模型标识不能为空".to_string()))?;
         let currency = if entry.currency.trim().is_empty() {
             "CNY".to_string()
@@ -288,11 +295,76 @@ impl AppService {
                 .await?;
             }
             None => {
-                delete_local_model_binding_sqlx(pool, tenant_id, raw_model).await?;
+                // "Cancel rebind" is a product action: keep the raw model in the
+                // ledger as `auto` instead of deleting it, so it immediately resolves
+                // back to its canonical base.
+                revert_local_model_binding_to_auto_sqlx(
+                    pool,
+                    tenant_id,
+                    raw_model,
+                    "",
+                    canonical_base_model(raw_model).as_deref(),
+                )
+                .await?;
             }
         }
 
         self.build_pricing_status().await
+    }
+
+    /// Base id a price write must land on.
+    ///
+    /// An explicit ledger `rebind` target wins; otherwise the canonical base derived
+    /// from the raw model name; otherwise the legacy DTO hints. Display names such as
+    /// `Gemini 4 Neon (High)` must never become a `local_model_pricing` key.
+    async fn normalize_entry_base_id(
+        &self,
+        entry: &ModelPriceEntryDto,
+    ) -> AppResult<Option<String>> {
+        let raw_model = entry.raw_model.trim();
+        if !raw_model.is_empty() {
+            if let Some(target) = self.ledger_rebind_target(raw_model).await? {
+                return Ok(Some(target));
+            }
+            if let Some(canonical) = canonical_base_model(raw_model) {
+                return Ok(Some(canonical));
+            }
+        }
+        Ok(entry_base_id(entry))
+    }
+
+    /// The ledger's explicit rebind target for one raw model spelling, if any.
+    async fn ledger_rebind_target(&self, raw_model: &str) -> AppResult<Option<String>> {
+        let norm = normalize_raw_model(raw_model);
+        if norm.is_empty() {
+            return Ok(None);
+        }
+        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id())
+            .await
+            .unwrap_or_default();
+        Ok(bindings
+            .into_iter()
+            .find(|binding| {
+                binding.raw_model_norm == norm && binding.action == LocalBindingAction::Rebind
+            })
+            .and_then(|binding| binding.target_base_model_id)
+            .map(|target| target.trim().to_string())
+            .filter(|target| !target.is_empty()))
+    }
+
+    /// The lock flag always applies to a real pricing base, never to a display name:
+    /// ledger rebind target → existing `local_model_pricing` key → canonical base.
+    async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
+        if let Some(target) = self.ledger_rebind_target(model_id).await? {
+            return Ok(target);
+        }
+        if get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), model_id)
+            .await?
+            .is_some()
+        {
+            return Ok(model_id.to_string());
+        }
+        Ok(canonical_base_model(model_id).unwrap_or_else(|| model_id.to_string()))
     }
 
     pub async fn set_model_pricing_lock(
@@ -304,20 +376,17 @@ impl AppService {
         if clean_id.is_empty() {
             return Err(AppError::Validation("模型标识不能为空".to_string()));
         }
+        let base_id = self.normalize_lock_base_id(&clean_id).await?;
 
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
 
         if !locked {
-            set_local_model_price_locked_sqlx(pool, tenant_id, &clean_id, false).await?;
+            set_local_model_price_locked_sqlx(pool, tenant_id, &base_id, false).await?;
             return self.build_pricing_status().await;
         }
 
-        let existing =
-            crate::backend::store::conversations::local_pricing_repo::get_local_model_pricing_sqlx(
-                pool, tenant_id, &clean_id,
-            )
-            .await?;
+        let existing = get_local_model_pricing_sqlx(pool, tenant_id, &base_id).await?;
 
         let has_override = existing.as_ref().is_some_and(|row| {
             row.override_input_per_million.is_some() || row.override_output_per_million.is_some()
@@ -327,7 +396,7 @@ impl AppService {
         {
             // Re-locking a row that already carries an override (or is already locked):
             // just flip the flag, keep the user's price snapshot.
-            set_local_model_price_locked_sqlx(pool, tenant_id, &clean_id, true).await?;
+            set_local_model_price_locked_sqlx(pool, tenant_id, &base_id, true).await?;
             return self.build_pricing_status().await;
         }
 
@@ -337,10 +406,10 @@ impl AppService {
         let prices = existing
             .as_ref()
             .and_then(|row| reference_prices_cny(row, rate))
-            .or_else(|| bundled_prices_cny(&clean_id, rate))
-            .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {clean_id}")))?;
+            .or_else(|| bundled_prices_cny(&base_id, rate))
+            .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {base_id}")))?;
 
-        upsert_local_override_price_sqlx(pool, tenant_id, &clean_id, &prices).await?;
+        upsert_local_override_price_sqlx(pool, tenant_id, &base_id, &prices).await?;
         self.build_pricing_status().await
     }
 
@@ -369,7 +438,16 @@ impl AppService {
             )
             .await?;
         } else {
-            delete_local_model_binding_sqlx(pool, tenant_id, trimmed_raw).await?;
+            // "Cancel ignore" reverts to the ledger's default `auto` state instead of
+            // deleting the row, so the raw model resolves again immediately.
+            revert_local_model_binding_to_auto_sqlx(
+                pool,
+                tenant_id,
+                trimmed_raw,
+                provider.as_deref().unwrap_or(""),
+                canonical_base_model(trimmed_raw).as_deref(),
+            )
+            .await?;
         }
 
         self.build_pricing_status().await
