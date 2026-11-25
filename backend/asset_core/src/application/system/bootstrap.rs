@@ -70,6 +70,24 @@ impl AppService {
             seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
                 .await?;
         }
+        // #254：历史台账 / 定价底座的一次性收敛（auto 补齐 + 重算、脏文本定价行合并）。
+        // 由 `model_pricing_metadata` 标记短路，每个租户只真正执行一次；纯 SQLite 小表
+        // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
+        // 不阻断启动（下次启动会重试）。
+        for tenant_id in &tenant_ids {
+            if let Err(error) = crate::backend::application::conversations::
+                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(
+                    &pool, tenant_id,
+                )
+                .await
+            {
+                tracing::warn!(
+                    tenant_id = %tenant_id,
+                    %error,
+                    "pricing ledger calibration skipped"
+                );
+            }
+        }
 
         let runtime = AppRuntime::bootstrap(
             db_path.clone(),
@@ -89,10 +107,52 @@ impl AppService {
         let tenant_id = runtime.context().tenant.id.clone();
         migrate_legacy_adapter_hashes(runtime.db().pool(), &tenant_id).await?;
         runtime.refresh_conversation_adapter_catalog().await?;
+        // #260：把存量网页对话来源幂等纳管为初始 `web` 账号槽位。收敛失败只告警，
+        // 不阻断启动——下一次启动会重跑，历史网页记录在任何情况下都不会被动到。
+        adopt_legacy_accounts(&runtime, &tenant_ids).await;
         if role == RuntimeRole::ResidentHost {
             runtime.start_resident_services().await;
         }
         Ok(runtime)
+    }
+}
+
+/// 逐租户执行存量网页来源纳管；单个租户失败不影响其余租户与启动流程。
+///
+/// ADR-0017 的流水线红线针对「请求路径上的 >1s 长任务」；这里是启动收敛，
+/// 发生在运行态开始接受后台工作之前，与既有 `converge_portable_paths`、
+/// `fold_legacy_subagent_pseudo_turns`、`migrate_legacy_adapter_hashes` 同层同性质。
+/// 工作量上界是「每个租户的网页来源条数」，且全流程幂等、可在下次启动重跑。
+async fn adopt_legacy_accounts(
+    runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
+    tenant_ids: &[String],
+) {
+    for tenant_id in tenant_ids {
+        let base = AppService::from_runtime(runtime);
+        let service = if base.tenant_id() == tenant_id {
+            base
+        } else {
+            match base.for_tenant(tenant_id).await {
+                Ok(service) => service,
+                Err(error) => {
+                    tracing::warn!(
+                        action = "account.legacy_adoption.scope_failed",
+                        tenant_id = %tenant_id,
+                        error = %error,
+                        "skipped legacy account adoption for a tenant"
+                    );
+                    continue;
+                }
+            }
+        };
+        if let Err(error) = service.adopt_legacy_web_sources().await {
+            tracing::warn!(
+                action = "account.legacy_adoption.failed",
+                tenant_id = %tenant_id,
+                error = %error,
+                "legacy web source adoption failed; will retry on next startup"
+            );
+        }
     }
 }
 

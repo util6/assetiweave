@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import { RenderSafeScrollSurface } from "../common/rendering";
 import { TruncatedText } from "../foundation/TruncatedText";
 
@@ -20,8 +19,6 @@ export function ColumnPanel({
   scrollRef?: React.Ref<HTMLDivElement>;
   title: string;
 }) {
-  const collapsible = useCollapsibleHeader();
-
   return (
     <section
       className={`conversation-column flex h-full min-h-0 flex-col ${className}`}
@@ -46,7 +43,6 @@ export function ColumnPanel({
         ref={scrollRef}
         tabIndex={0}
         aria-label={title}
-        onScroll={collapsible?.onScroll}
       >
         {children}
       </RenderSafeScrollSurface>

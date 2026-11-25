@@ -57,6 +57,29 @@ function isSelectableLocalTarget(
   return !(sameProvider && sameRawModel);
 }
 
+/**
+ * 改绑候选按「规范底座」聚合：同一底座的多条原始写法只保留一个可选项，
+ * 避免列表里出现指向同一目标底座的冗余展示名变体。
+ *
+ * 保留优先级（数值越小越优先）：原始名已与底座同名（已规范）> 已锁定价格 >
+ * 已有非零生效单价。这样优先展示信息最完整、且与用户预期一致的条目。
+ */
+function selectableCandidateRank(candidate: ModelPriceEntry): number {
+  const raw = getRawModelName(candidate).trim().toLowerCase();
+  const base = getReferenceModelId(candidate).trim().toLowerCase();
+  let rank = 0;
+  if (raw !== base) rank += 4;
+  if (!candidate.priceLocked) rank += 2;
+  if (
+    candidate.inputPerMillion <= 0 &&
+    candidate.outputPerMillion <= 0 &&
+    candidate.cacheReadPerMillion <= 0
+  ) {
+    rank += 1;
+  }
+  return rank;
+}
+
 interface ModelRebindPickerDialogProps {
   targetEntry: ModelPriceEntry;
   localModels: ModelPriceEntry[];
@@ -69,10 +92,21 @@ interface ModelRebindPickerDialogProps {
 export const ModelRebindPickerDialog: React.FC<
   ModelRebindPickerDialogProps
 > = ({ targetEntry, localModels, saving, error, onSelect, onClose }) => {
-  const selectableLocalModels = useMemo(
-    () => localModels.filter((m) => isSelectableLocalTarget(m, targetEntry)),
-    [localModels, targetEntry],
-  );
+  const selectableLocalModels = useMemo(() => {
+    const deduped = new Map<string, ModelPriceEntry>();
+    for (const candidate of localModels) {
+      if (!isSelectableLocalTarget(candidate, targetEntry)) continue;
+      const baseKey = getReferenceModelId(candidate).trim().toLowerCase();
+      const existing = deduped.get(baseKey);
+      if (
+        !existing ||
+        selectableCandidateRank(candidate) < selectableCandidateRank(existing)
+      ) {
+        deduped.set(baseKey, candidate);
+      }
+    }
+    return Array.from(deduped.values());
+  }, [localModels, targetEntry]);
 
   const [pickerSearch, setPickerSearch] = useState<string>("");
   const [manualTargetId, setManualTargetId] = useState<string>("");

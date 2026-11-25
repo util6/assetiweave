@@ -335,63 +335,119 @@ async fn test_windowing_recent_slice_and_cutoff_behavior() {
         .nodes
         .contains_key("node#dismissed"));
 
-    // Verify 3: 24h window
-    let recent_24h = service
-        .refresh_recent_memory_state_in(Some("24h"), &storage)
+    // Verify 3: 24h window (pure time slice: only nodes within last 24h)
+    let (recent_24h, recent_md_24h) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("24h".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
         .await
         .unwrap();
-    let recent_md_24h = storage.read_markdown("recent/latest.md").unwrap().unwrap();
 
-    assert!(recent_24h.projects.contains_key("proj-main"));
-    let nodes_24 = &recent_24h
+    let snap_24 = recent_24h.snapshot.expect("snapshot exists");
+    let proj_24 = snap_24
         .projects
-        .get("proj-main")
-        .unwrap()
-        .topic_trees
-        .get("t1")
-        .unwrap()
-        .nodes;
-    assert!(nodes_24.contains_key("node#unex-100h"));
-    assert!(nodes_24.contains_key("node#comp-10h"));
-    assert!(!nodes_24.contains_key("node#comp-36h"));
-    assert!(!nodes_24.contains_key("node#dismissed"));
+        .iter()
+        .find(|p| p.project_key == "proj-main");
+    assert!(proj_24.is_some());
+    let proj_24 = proj_24.unwrap();
+    let topic_24 = proj_24.topics.iter().find(|t| t.topic_id == "t1").unwrap();
+    let node_ids_24: Vec<&str> = topic_24.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(!node_ids_24.contains(&"node#unex-100h"));
+    assert!(node_ids_24.contains(&"node#comp-10h"));
+    assert!(!node_ids_24.contains(&"node#comp-36h"));
+    assert!(!node_ids_24.contains(&"node#dismissed"));
 
-    assert!(recent_md_24h.contains("node#unex-100h"));
+    assert!(!recent_md_24h.contains("node#unex-100h"));
     assert!(recent_md_24h.contains("node#comp-10h"));
     assert!(!recent_md_24h.contains("node#comp-36h"));
     assert!(!recent_md_24h.contains("node#dismissed"));
 
     // Project-level pruning: proj-old-only has 0 nodes within 24h -> completely pruned!
-    assert!(!recent_24h.projects.contains_key("proj-old-only"));
+    assert!(!snap_24
+        .projects
+        .iter()
+        .any(|p| p.project_key == "proj-old-only"));
     assert!(!recent_md_24h.contains("proj-old-only"));
 
-    // Verify 4: 72h window
-    let recent_72h = service
-        .refresh_recent_memory_state_in(Some("72h"), &storage)
+    // Verify 4: 72h window (pure time slice: comp-10h and comp-36h in, unex-100h out)
+    let (recent_72h, recent_md_72h) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("72h".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
         .await
         .unwrap();
-    let recent_md_72h = storage.read_markdown("recent/latest.md").unwrap().unwrap();
 
-    let nodes_72 = &recent_72h
+    let snap_72 = recent_72h.snapshot.expect("snapshot exists");
+    let proj_72 = snap_72
         .projects
-        .get("proj-main")
-        .unwrap()
-        .topic_trees
-        .get("t1")
-        .unwrap()
-        .nodes;
-    assert!(nodes_72.contains_key("node#unex-100h"));
-    assert!(nodes_72.contains_key("node#comp-10h"));
-    assert!(nodes_72.contains_key("node#comp-36h"));
-    assert!(!nodes_72.contains_key("node#dismissed"));
+        .iter()
+        .find(|p| p.project_key == "proj-main")
+        .unwrap();
+    let topic_72 = proj_72.topics.iter().find(|t| t.topic_id == "t1").unwrap();
+    let node_ids_72: Vec<&str> = topic_72.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(!node_ids_72.contains(&"node#unex-100h"));
+    assert!(node_ids_72.contains(&"node#comp-10h"));
+    assert!(node_ids_72.contains(&"node#comp-36h"));
+    assert!(!node_ids_72.contains(&"node#dismissed"));
 
-    assert!(recent_md_72h.contains("node#unex-100h"));
+    assert!(!recent_md_72h.contains("node#unex-100h"));
     assert!(recent_md_72h.contains("node#comp-10h"));
     assert!(recent_md_72h.contains("node#comp-36h"));
     assert!(!recent_md_72h.contains("node#dismissed"));
 
-    assert!(recent_72h.projects.contains_key("proj-old-only"));
+    assert!(snap_72
+        .projects
+        .iter()
+        .any(|p| p.project_key == "proj-old-only"));
     assert!(recent_md_72h.contains("proj-old-only"));
+
+    // Verify 5: all mode (returns all unablated nodes including 100h-old unexplored node)
+    let (recent_all, recent_md_all) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+
+    let snap_all = recent_all.snapshot.expect("snapshot exists");
+    let proj_all = snap_all
+        .projects
+        .iter()
+        .find(|p| p.project_key == "proj-main")
+        .unwrap();
+    let topic_all = proj_all.topics.iter().find(|t| t.topic_id == "t1").unwrap();
+    let node_ids_all: Vec<&str> = topic_all.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert!(node_ids_all.contains(&"node#unex-100h"));
+    assert!(node_ids_all.contains(&"node#comp-10h"));
+    assert!(node_ids_all.contains(&"node#comp-36h"));
+    assert!(!node_ids_all.contains(&"node#dismissed"));
+
+    assert!(recent_md_all.contains("node#unex-100h"));
+    assert!(recent_md_all.contains("node#comp-10h"));
+    assert!(recent_md_all.contains("node#comp-36h"));
+    assert!(!recent_md_all.contains("node#dismissed"));
+
+    assert!(snap_all
+        .projects
+        .iter()
+        .any(|p| p.project_key == "proj-old-only"));
+    assert!(recent_md_all.contains("proj-old-only"));
+
+    // Verify disk files: recent/latest.md and .state/recent.json must NEVER exist
+    assert!(storage.read_markdown("recent/latest.md").unwrap().is_none());
+    assert!(!storage.state_recent_file().exists());
 
     std::fs::remove_dir_all(tmp).ok();
 }

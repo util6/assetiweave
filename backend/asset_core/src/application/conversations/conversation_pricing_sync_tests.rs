@@ -7,7 +7,7 @@ use crate::backend::infrastructure::conversations::pricing_fetcher::{
 };
 use crate::backend::infrastructure::tasks::{stages, TaskState};
 use crate::backend::store::conversations::local_model_binding_repo::{
-    upsert_local_model_binding_sqlx, LocalBindingAction,
+    load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::backend::store::conversations::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx,
@@ -36,6 +36,31 @@ fn reference_entry(base: &str, input: f64, output: f64) -> RemoteReferenceEntry 
         raw_output_per_million: output,
         ..Default::default()
     }
+}
+
+/// Seeds one usage-bearing turn; the ledger calibration observes these rows.
+async fn seed_usage_turn(
+    pool: &sqlx::SqlitePool,
+    tenant: &str,
+    session_id: &str,
+    turn_id: &str,
+    model: &str,
+    provider: &str,
+) {
+    sqlx::query(
+        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model, usage_json) \
+         VALUES (?1, ?2, ?3, 0, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', ?4, ?5)",
+    )
+    .bind(tenant)
+    .bind(turn_id)
+    .bind(session_id)
+    .bind(model)
+    .bind(format!(r#"{{"in":1000,"p":"{provider}"}}"#))
+    .execute(pool)
+    .await
+    .expect("seed usage row");
 }
 
 #[tokio::test]
@@ -288,4 +313,489 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
     assert_eq!(row.ref_raw_input_per_million, Some(2.5));
     assert_eq!(row.ref_raw_output_per_million, Some(10.0));
     assert!(!row.price_locked, "sync must not lock anything");
+}
+
+/// 同步开始前先校准台账：展示名行折进规范底座、补齐 auto 行，再用最新远端价刷新。
+#[tokio::test]
+async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-calibrate-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "Gemini 4 Neon (High)",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            source_channel: Some("legacy".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.0),
+            output_per_million: Some(2.0),
+            synced_at: Some("2026-01-01T00:00:00Z".to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed display-name row");
+    seed_usage_turn(
+        pool,
+        tenant,
+        "calibrate-session",
+        "calibrate-turn",
+        "gemini-4-neon-high",
+        "google",
+    )
+    .await;
+
+    let handle = service
+        .start_model_pricing_sync_with_fetcher(false, |_rate: f64| {
+            (
+                7.3,
+                TieredFetchOutcome {
+                    channel: PricingSourceChannel::LiteLlm,
+                    entries: vec![reference_entry("gemini-4-neon", 4.0, 12.0)],
+                    rate: 7.3,
+                    catalog_version: "litellm-calibrate".to_string(),
+                    downgraded: false,
+                    warning: None,
+                },
+            )
+        })
+        .expect("start pricing sync");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("pricing sync snapshot");
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    assert!(
+        rows.iter()
+            .all(|row| row.base_model_id != "Gemini 4 Neon (High)"),
+        "display-name row must be folded into its canonical base"
+    );
+    let canon = rows
+        .iter()
+        .find(|row| row.base_model_id == "gemini-4-neon")
+        .expect("canonical row must exist");
+    assert_eq!(
+        canon.ref_raw_input_per_million,
+        Some(4.0),
+        "the canonical row must carry the freshly fetched reference"
+    );
+    assert_eq!(canon.ref_raw_output_per_million, Some(12.0));
+
+    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings");
+    let auto = bindings
+        .iter()
+        .find(|binding| binding.raw_model_norm == "gemini-4-neon-high")
+        .expect("observed raw model must get a ledger row");
+    assert_eq!(auto.action, LocalBindingAction::Auto);
+    assert_eq!(auto.target_base_model_id.as_deref(), Some("gemini-4-neon"));
+}
+
+/// 人工 rebind / ignore 是硬保护：同步与校准都不得改写，也不得补出同 raw 的 auto 行。
+#[tokio::test]
+async fn pricing_sync_preserves_manual_rebind_and_ignore_rows() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-manual-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let rebind_raw = "vendor-model-alias-high";
+    let ignore_raw = "private-relay-model";
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        rebind_raw,
+        "vendor",
+        LocalBindingAction::Rebind,
+        Some("my-custom-base"),
+    )
+    .await
+    .expect("seed rebind");
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        ignore_raw,
+        "vendor",
+        LocalBindingAction::Ignore,
+        None,
+    )
+    .await
+    .expect("seed ignore");
+    seed_usage_turn(
+        pool,
+        tenant,
+        "manual-session",
+        "rebind-turn",
+        rebind_raw,
+        "vendor",
+    )
+    .await;
+    seed_usage_turn(
+        pool,
+        tenant,
+        "manual-session-ignore",
+        "ignore-turn",
+        ignore_raw,
+        "vendor",
+    )
+    .await;
+
+    let before = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings before");
+
+    let handle = service
+        .start_model_pricing_sync_with_fetcher(false, |_rate: f64| {
+            (
+                7.2,
+                TieredFetchOutcome {
+                    channel: PricingSourceChannel::LiteLlm,
+                    entries: vec![
+                        reference_entry(rebind_raw, 1.0, 2.0),
+                        reference_entry(ignore_raw, 1.0, 2.0),
+                    ],
+                    rate: 7.2,
+                    catalog_version: "litellm-manual".to_string(),
+                    downgraded: false,
+                    warning: None,
+                },
+            )
+        })
+        .expect("start pricing sync");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("pricing sync snapshot");
+
+    let after = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings after");
+    for raw in [rebind_raw, ignore_raw] {
+        let old = before
+            .iter()
+            .find(|binding| binding.raw_model_norm == raw)
+            .expect("seeded binding");
+        let now = after
+            .iter()
+            .filter(|binding| binding.raw_model_norm == raw)
+            .collect::<Vec<_>>();
+        assert_eq!(now.len(), 1, "no duplicate ledger row for {raw}");
+        let now = now[0];
+        assert_eq!(now.action, old.action, "action of {raw} must not change");
+        assert_eq!(
+            now.target_base_model_id, old.target_base_model_id,
+            "target of {raw} must not change"
+        );
+        assert_eq!(
+            now.created_at, old.created_at,
+            "created_at of {raw} must not change"
+        );
+    }
+}
+
+/// 远端键带日期版本戳时，落库键必须收敛回底座，绝不写入带日期的键。
+#[tokio::test]
+async fn pricing_sync_never_persists_remote_dated_key() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-dated-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    seed_usage_turn(
+        pool,
+        tenant,
+        "dated-session",
+        "dated-turn",
+        "gemini-4-neon-high",
+        "google",
+    )
+    .await;
+
+    let handle = service
+        .start_model_pricing_sync_with_fetcher(false, |_rate: f64| {
+            (
+                7.3,
+                TieredFetchOutcome {
+                    channel: PricingSourceChannel::LiteLlm,
+                    entries: vec![reference_entry("gemini-4-neon-20250101", 3.0, 9.0)],
+                    rate: 7.3,
+                    catalog_version: "litellm-dated".to_string(),
+                    downgraded: false,
+                    warning: None,
+                },
+            )
+        })
+        .expect("start pricing sync");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("pricing sync snapshot");
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    assert!(
+        rows.iter()
+            .all(|row| !row.base_model_id.contains("20250101")),
+        "remote date-versioned keys must never land in local_model_pricing"
+    );
+    let canon = rows
+        .iter()
+        .find(|row| row.base_model_id == "gemini-4-neon")
+        .expect("canonical base row must exist");
+    assert_eq!(canon.ref_raw_input_per_million, Some(3.0));
+}
+
+/// 会话同步尾声先把新模型落台账再查价；重复调用不重复插入。
+#[tokio::test]
+async fn conversation_sync_records_auto_bindings_idempotently() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-session-ledger-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let source_id = "ledger-source";
+    let external_id = "ledger-session";
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[source_id, external_id]);
+    seed_usage_turn(
+        pool,
+        tenant,
+        &session_id,
+        "ledger-turn",
+        "Gemini 4 Neon (High)",
+        "google",
+    )
+    .await;
+    // 已有有效底座价，查价阶段不会再触网。
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "gemini-4-neon",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.5),
+            output_per_million: Some(6.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed canonical price");
+
+    let results = vec![serde_json::json!({
+        "source_id": source_id,
+        "succeeded_external_ids": [external_id],
+    })];
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+
+    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings");
+    let rows = bindings
+        .iter()
+        .filter(|binding| binding.raw_model_norm == "gemini 4 neon (high)")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.len(),
+        1,
+        "repeat sync must not duplicate the ledger row"
+    );
+    assert_eq!(rows[0].action, LocalBindingAction::Auto);
+    assert_eq!(
+        rows[0].target_base_model_id.as_deref(),
+        Some("gemini-4-neon")
+    );
+}
+
+#[tokio::test]
+async fn conversation_sync_records_dirty_raw_models_with_null_target() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-dirty-ledger-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let source_id = "dirty-source";
+    let external_id = "dirty-session";
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[source_id, external_id]);
+    let dirty_model = "bad \"model\" {\n}";
+    seed_usage_turn(
+        pool,
+        tenant,
+        &session_id,
+        "dirty-turn",
+        dirty_model,
+        "unknown",
+    )
+    .await;
+
+    let results = vec![serde_json::json!({
+        "source_id": source_id,
+        "succeeded_external_ids": [external_id],
+    })];
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+
+    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings");
+    let dirty = bindings
+        .iter()
+        .find(|binding| binding.raw_model == dirty_model)
+        .expect("dirty raw name must be visible in the ledger");
+    assert_eq!(dirty.action, LocalBindingAction::Auto);
+    assert_eq!(
+        dirty.target_base_model_id, None,
+        "a dirty name cannot be auto-merged, but must still be recorded"
+    );
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    assert!(
+        !rows.iter().any(|row| row.base_model_id.contains("bad")),
+        "dirty names must never reach local_model_pricing"
+    );
+}
+
+#[tokio::test]
+async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-rebind-ledger-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let source_id = "rebind-source";
+    let rebind_external_id = "rebind-session";
+    let ignored_external_id = "ignored-session";
+    let rebind_session_id =
+        crate::backend::domain::stable_id("conversation-session", &[source_id, rebind_external_id]);
+    let ignored_session_id = crate::backend::domain::stable_id(
+        "conversation-session",
+        &[source_id, ignored_external_id],
+    );
+    seed_usage_turn(
+        pool,
+        tenant,
+        &rebind_session_id,
+        "rebind-turn",
+        "glm5",
+        "zhipu",
+    )
+    .await;
+    seed_usage_turn(
+        pool,
+        tenant,
+        &ignored_session_id,
+        "ignored-turn",
+        "totally-ignored-model",
+        "zhipu",
+    )
+    .await;
+
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        "glm5",
+        "zhipu",
+        LocalBindingAction::Rebind,
+        Some("my-custom-base"),
+    )
+    .await
+    .expect("seed rebind");
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        "totally-ignored-model",
+        "zhipu",
+        LocalBindingAction::Ignore,
+        None,
+    )
+    .await
+    .expect("seed ignore");
+    // 改绑目标已有有效底座价：查价阶段不会再触网。
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "my-custom-base",
+        &LocalReferencePrice {
+            provider: "zhipu".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(2.0),
+            output_per_million: Some(8.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed rebind target price");
+
+    let results = vec![serde_json::json!({
+        "source_id": source_id,
+        "succeeded_external_ids": [rebind_external_id, ignored_external_id],
+    })];
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    let bases: Vec<&str> = rows.iter().map(|row| row.base_model_id.as_str()).collect();
+    assert!(
+        bases.contains(&"my-custom-base"),
+        "manual rebind target must stay the pricing key, got {bases:?}"
+    );
+    assert!(
+        !bases.contains(&"glm-5"),
+        "the canonical base must not bypass a manual rebind, got {bases:?}"
+    );
+    assert!(
+        !bases.iter().any(|base| base.contains("ignored")),
+        "ignored raw models must never be priced, got {bases:?}"
+    );
 }

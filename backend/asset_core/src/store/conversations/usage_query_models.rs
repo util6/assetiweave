@@ -5,6 +5,18 @@ use std::collections::HashMap;
 
 use super::LoadedUsageRow;
 
+/// Precedence for a bucket that mixes daily rows with different cost bases.
+/// `host_reported` is authoritative, then catalog estimates, then explicit
+/// `ignored` zeros. Any unknown basis ranks below all of them.
+fn cost_basis_rank(basis: &str) -> u8 {
+    match basis {
+        "host_reported" => 3,
+        "catalog_estimated" => 2,
+        "ignored" => 1,
+        _ => 0,
+    }
+}
+
 #[derive(Clone)]
 struct CachedModelResolution {
     bucket_key: String,
@@ -73,7 +85,7 @@ impl ModelBreakdownAccumulator {
                 cache_tokens: 0,
                 cost: 0.0,
                 currency: "CNY".to_string(),
-                cost_basis: row.cost_basis.clone(),
+                cost_basis: "none".to_string(),
             });
 
         if entry.resolved_provider.is_none() && resolution.resolved_provider.is_some() {
@@ -100,7 +112,9 @@ impl ModelBreakdownAccumulator {
         entry.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
         if row.cost_basis != "none" {
             entry.cost += row_cost;
-            entry.cost_basis = row.cost_basis.clone();
+            if cost_basis_rank(&row.cost_basis) >= cost_basis_rank(&entry.cost_basis) {
+                entry.cost_basis = row.cost_basis.clone();
+            }
         }
     }
 

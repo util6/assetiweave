@@ -310,9 +310,10 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                 </td>
               </tr>
             ) : (
-              pagedModels.map((entry, idx) => {
+              pagedModels.map((entry) => {
                 const rawName = getRawModelName(entry);
-                const key = `${entry.provider}::${rawName}::${idx}`;
+                // 每行必须独立成条（同一底座 N 条原始写法），行 key 只由厂商+原始名决定。
+                const key = `${entry.provider}::${rawName}`;
                 const rowEditKey = `${entry.provider}::${rawName}`;
                 const isEditing = editingKey === rowEditKey;
                 const matchMeta = getMatchSourceMeta(entry);

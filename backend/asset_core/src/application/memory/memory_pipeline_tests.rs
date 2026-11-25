@@ -298,7 +298,7 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
         "memory_session_watermarks table must be dropped"
     );
 
-    // 5. 派生视图被重新投影，且包含悬空分支内容
+    // 5. 派生视图被重新投影，且包含悬空分支内容；静态 recent/latest.md 不落盘
     let project_md = storage
         .read_markdown("projects/cumulative-proj.md")
         .unwrap()
@@ -307,13 +307,23 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
         project_md.contains("尚未闭环的悬空分支"),
         "项目 Markdown 必须包含 unexplored 悬空分支"
     );
-    let recent_md = storage
-        .read_markdown("recent/latest.md")
-        .unwrap()
-        .expect("recent markdown regenerated");
     assert!(
-        recent_md.contains("尚未闭环的悬空分支"),
-        "近期工作 Markdown 必须跨窗口保留 unexplored 悬空分支"
+        storage.read_markdown("recent/latest.md").unwrap().is_none(),
+        "recent/latest.md must NOT be generated on disk"
+    );
+    let (_, dynamic_recent_md) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .expect("query recent memory");
+    assert!(
+        dynamic_recent_md.contains("尚未闭环的悬空分支"),
+        "近期工作动态切片必须在 all 模式下保留历史 unexplored 悬空分支"
     );
 
     // 6. 旧默认根目录哨兵资产毫发无损

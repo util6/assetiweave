@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod catalog;
 pub mod codec;
 pub(crate) mod conversation_subagent_fold;
@@ -14,6 +15,7 @@ pub mod sql;
 pub mod sql_system;
 pub mod system;
 
+pub use accounts::*;
 pub use catalog::*;
 pub use codec::*;
 #[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
@@ -31,6 +33,10 @@ pub use system::*;
 
 #[cfg(test)]
 pub mod test_support;
+
+#[cfg(test)]
+#[path = "migrations_254_tests.rs"]
+mod migrations_254_tests;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

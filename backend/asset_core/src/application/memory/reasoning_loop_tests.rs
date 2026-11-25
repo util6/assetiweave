@@ -131,7 +131,7 @@ fn test_parse_commit_decision_simplified() {
       "action": "commit",
       "topic_id": "sqlite-perf",
       "parent_node_id": "098b0c4b#T1",
-      "parent_status": "continued",
+      "parent_status": "completed",
       "title": "Enable WAL mode",
       "detail": "Verified 5x read concurrency throughput",
       "status": "completed",
@@ -144,13 +144,13 @@ fn test_parse_commit_decision_simplified() {
     if let MemoryAgentDecision::Commit(commit) = decision {
         assert_eq!(commit.topic_id.as_deref(), Some("sqlite-perf"));
         assert_eq!(commit.parent_node_id.as_deref(), Some("098b0c4b#T1"));
-        assert_eq!(commit.parent_status, Some(NodeStatus::Continued));
+        assert_eq!(commit.parent_status, Some(NodeStatus::Completed));
 
         let payload = commit.into_payload("assetiweave", "session-123", "098b0c4b", 2);
         assert_eq!(payload.project_slug, "assetiweave");
         assert_eq!(payload.topic_id, "sqlite-perf");
         assert_eq!(payload.parent_node_id.as_deref(), Some("098b0c4b#T1"));
-        assert_eq!(payload.parent_new_status, Some(NodeStatus::Continued));
+        assert_eq!(payload.parent_new_status, Some(NodeStatus::Completed));
         assert_eq!(payload.new_node.id, "098b0c4b#T2");
         assert_eq!(payload.new_node.status, NodeStatus::Completed);
         assert!(payload.new_node.summary.contains("Enable WAL mode"));

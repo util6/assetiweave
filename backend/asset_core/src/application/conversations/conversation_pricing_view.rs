@@ -1,10 +1,11 @@
 use crate::backend::domain::conversations::local_pricing::{
     normalize_raw_model, LocalPricingResolver, LocalPricingRow,
 };
-use crate::backend::domain::conversations::pricing::MatchSource;
+use crate::backend::domain::conversations::pricing::{strip_date_suffix, MatchSource};
 use crate::backend::domain::conversations::usage::ModelPriceEntryDto;
+use crate::backend::store::conversations::local_model_binding_repo::LocalModelBinding;
 use crate::backend::store::conversations::usage_turn_repo::DistinctUsageModelInfo;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct ActivePricingContext {
     pub(super) rate: f64,
@@ -13,6 +14,7 @@ pub(super) struct ActivePricingContext {
     pub(super) last_updated: String,
     pub(super) resolver: LocalPricingResolver,
     pub(super) local_rows: Vec<LocalPricingRow>,
+    pub(super) bindings: Vec<LocalModelBinding>,
 }
 
 pub(super) fn round_cny(value: f64) -> f64 {
@@ -78,47 +80,110 @@ fn local_row_dto(ctx: &ActivePricingContext, row: &LocalPricingRow) -> ModelPric
     )
 }
 
-/// Builds the "local used models" table. Only local rows and actually-used models are
-/// included — never the thousands-of-rows remote catalog.
+/// One raw model spelling to render, merged from the binding ledger and the usage
+/// rollup. Identity is the raw model name — several spellings of the same base model
+/// are deliberately kept as separate rows.
+struct RawModelCandidate {
+    raw_model: String,
+    provider: String,
+}
+
+/// Two base ids name the same pricing row when they differ only by a date stamp.
+fn same_pricing_base(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    strip_date_suffix(left).as_deref() == Some(right)
+        || strip_date_suffix(right).as_deref() == Some(left)
+}
+
+/// Builds the "local used models" table: one row per distinct raw model spelling,
+/// plus priced bases that no raw model points at any more.
+///
+/// Row set = `local_model_bindings` ∪ `conversation_turns` distinct raw models, keyed
+/// by [`normalize_raw_model`]. The ledger wins on conflict (it owns the display
+/// spelling and provider); usage only fills in raw models the ledger has never seen.
+/// All pricing decisions come from [`LocalPricingResolver::resolve`], i.e. the merged
+/// canonical base — never from the display name.
 pub(super) fn build_local_pricing_entries(
     ctx: &ActivePricingContext,
     distinct_local: Vec<DistinctUsageModelInfo>,
 ) -> Vec<ModelPriceEntryDto> {
-    let mut entries = Vec::new();
-    let mut seen_usage = HashSet::new();
-    let mut seen_base = HashSet::new();
+    let mut candidates: Vec<RawModelCandidate> = Vec::new();
+    let mut by_key: HashMap<String, usize> = HashMap::new();
 
-    for item in distinct_local {
-        let usage_key = format!(
-            "{}::{}",
-            item.provider.trim().to_ascii_lowercase(),
-            normalize_raw_model(&item.model)
-        );
-        if !seen_usage.insert(usage_key) {
+    for binding in &ctx.bindings {
+        let raw_model = if binding.raw_model.trim().is_empty() {
+            binding.raw_model_norm.trim()
+        } else {
+            binding.raw_model.trim()
+        };
+        let key = normalize_raw_model(raw_model);
+        if key.is_empty() || by_key.contains_key(&key) {
             continue;
         }
-        let resolved = ctx.resolver.resolve(&item.provider, &item.model);
-        // Dedupe usage-derived rows and local pricing rows on the same normalized
-        // base model id, so a lazily-priced model never shows up twice.
-        let base_key = resolved
-            .as_ref()
-            .and_then(|resolved| resolved.base_model_id.as_deref())
-            .map(normalize_raw_model)
-            .filter(|key| !key.is_empty())
-            .unwrap_or_else(|| normalize_raw_model(&item.model));
-        if !seen_base.insert(base_key) {
-            continue;
-        }
-        entries.push(dto_from_resolved(
-            item.provider,
-            item.model,
-            resolved.as_ref(),
-        ));
+        by_key.insert(key, candidates.len());
+        candidates.push(RawModelCandidate {
+            raw_model: raw_model.to_string(),
+            provider: binding.provider.trim().to_string(),
+        });
     }
 
+    for item in distinct_local {
+        let raw_model = item.model.trim();
+        let key = normalize_raw_model(raw_model);
+        if key.is_empty() {
+            continue;
+        }
+        match by_key.get(&key) {
+            Some(&index) => {
+                let candidate = &mut candidates[index];
+                if candidate.provider.is_empty() && !item.provider.trim().is_empty() {
+                    candidate.provider = item.provider.trim().to_string();
+                }
+            }
+            None => {
+                by_key.insert(key, candidates.len());
+                candidates.push(RawModelCandidate {
+                    raw_model: raw_model.to_string(),
+                    provider: item.provider.trim().to_string(),
+                });
+            }
+        }
+    }
+
+    let mut entries: Vec<ModelPriceEntryDto> = candidates
+        .into_iter()
+        .map(|candidate| {
+            let resolved = ctx
+                .resolver
+                .resolve(&candidate.provider, &candidate.raw_model);
+            dto_from_resolved(candidate.provider, candidate.raw_model, resolved.as_ref())
+        })
+        .collect();
+
+    // Orphan bases: effective (locked or reference-priced) rows nobody points at — a
+    // locked manual price whose raw model is gone, a rebind target with no raw left —
+    // would otherwise disappear entirely. Empty rows materialised by the rebind task
+    // carry no price and stay hidden.
+    let pointed_at: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry.matched_model_id.as_deref())
+        .map(normalize_raw_model)
+        .collect();
+    let mut seen_orphan = HashSet::new();
     for row in &ctx.local_rows {
-        let key = normalize_raw_model(&row.base_model_id);
-        if !seen_base.insert(key) {
+        if !row.is_effective() {
+            continue;
+        }
+        let base = normalize_raw_model(&row.base_model_id);
+        if base.is_empty() || !seen_orphan.insert(base.clone()) {
+            continue;
+        }
+        if pointed_at
+            .iter()
+            .any(|pointed| same_pricing_base(pointed, &base))
+        {
             continue;
         }
         entries.push(local_row_dto(ctx, row));

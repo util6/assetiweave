@@ -14,16 +14,74 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+/// Four spellings of the same base model: two display names, two hyphen ids with
+/// thinking tiers. All must stay separate rows and merge onto `gemini-4-neon`.
+const NEON_ALIASES: [&str; 4] = [
+    "Gemini 4 Neon (High)",
+    "Gemini 4 Neon (XHigh)",
+    "gemini-4-neon-high",
+    "gemini-4-neon-xhigh",
+];
+
+const NEON_BASE: &str = "gemini-4-neon";
+/// `2 USD` at the default 7.25 rate, as raw and CNY prices.
+const NEON_REFERENCE_INPUT_USD: f64 = 2.0;
+const NEON_REFERENCE_OUTPUT_USD: f64 = 8.0;
+const NEON_REFERENCE_INPUT_CNY: f64 = 14.5;
+
+async fn seed_neon_aliases(service: &AppService) {
+    for (index, raw) in NEON_ALIASES.iter().enumerate() {
+        seed_usage_turn_at(
+            service,
+            &format!("neon-turn-{index}"),
+            index as i64,
+            "acme",
+            raw,
+        )
+        .await;
+    }
+}
+
+fn entry_for<'a>(catalog: &'a ModelPricingCatalogDto, raw_model: &str) -> &'a ModelPriceEntryDto {
+    catalog
+        .local_models
+        .iter()
+        .find(|entry| entry.raw_model == raw_model)
+        .unwrap_or_else(|| {
+            panic!(
+                "missing raw model {raw_model:?} in {:?}",
+                catalog
+                    .local_models
+                    .iter()
+                    .map(|entry| entry.raw_model.as_str())
+                    .collect::<Vec<_>>()
+            )
+        })
+}
+
 /// Seeds one turn carrying usage so the pricing layer sees `(provider, model)`.
 async fn seed_usage_turn(service: &AppService, turn_id: &str, provider: &str, model: &str) {
+    seed_usage_turn_at(service, turn_id, 0, provider, model).await;
+}
+
+/// Same as [`seed_usage_turn`] with an explicit `turn_index`, so several turns can
+/// share the test session.
+async fn seed_usage_turn_at(
+    service: &AppService,
+    turn_id: &str,
+    turn_index: i64,
+    provider: &str,
+    model: &str,
+) {
     sqlx::query(
         "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
             started_at, imported_at, model, usage_json) \
-         VALUES (?1, ?2, 'usage-session', 0, 'q', '2026-11-15T00:00:00Z', \
-            '2026-11-15T00:00:00Z', ?3, ?4)",
+         VALUES (?1, ?2, 'usage-session', ?3, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', ?4, ?5)",
     )
     .bind(service.tenant_id())
     .bind(turn_id)
+    .bind(turn_index)
     .bind(model)
     .bind(format!(r#"{{"in":1000,"p":"{provider}"}}"#))
     .execute(service.db.pool())
@@ -408,7 +466,7 @@ async fn pricing_catalog_payload_carries_local_models_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn settings_rows_dedupe_usage_and_local_pricing_by_base_id() {
+async fn settings_rows_merge_usage_and_local_pricing_on_the_same_raw_model() {
     let service = temp_service().await;
     let pool = service.db.pool();
     let tenant = service.tenant_id();
@@ -438,12 +496,21 @@ async fn settings_rows_dedupe_usage_and_local_pricing_by_base_id() {
     assert_eq!(
         catalog.local_models.len(),
         1,
-        "a lazily priced model that also appears in the usage rollup must only show once: {:?}",
+        "one raw model with both usage and a pricing row must still be one row: {:?}",
         catalog.local_models
     );
     assert_eq!(
         catalog.local_models[0].matched_model_id.as_deref(),
         Some("dup-model")
+    );
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load local pricing");
+    assert_eq!(
+        rows.len(),
+        1,
+        "the priced base is not duplicated as an orphan"
     );
 }
 
@@ -482,8 +549,8 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "fetcher must run once");
     assert_eq!(
-        status.local_models_count, 0,
-        "the synchronous status is built before the async pricing task lands"
+        status.local_models_count, 1,
+        "the rebind ledger row is visible immediately, before the async pricing lands"
     );
     let status_after = service
         .get_model_pricing_status()
@@ -510,6 +577,357 @@ async fn rebind_unknown_base_id_prices_it_once_then_binds() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn unpriced_aliases_are_one_row_each_sharing_one_base() {
+    let service = temp_service().await;
+    seed_neon_aliases(&service).await;
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("pricing catalog");
+    assert_eq!(
+        catalog.local_models.len(),
+        NEON_ALIASES.len(),
+        "every raw spelling must keep its own row: {:?}",
+        catalog.local_models
+    );
+
+    for raw in NEON_ALIASES {
+        let entry = entry_for(&catalog, raw);
+        assert_eq!(
+            entry.matched_model_id.as_deref(),
+            Some(NEON_BASE),
+            "{raw} must merge onto the canonical base"
+        );
+        assert_eq!(entry.match_source, "auto_matched", "{raw}");
+        assert!(
+            !entry.price_locked
+                && entry.input_per_million == 0.0
+                && entry.output_per_million == 0.0,
+            "{raw} is unpriced but must still be listed with its base id"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_one_alias_prices_every_alias_and_writes_one_canonical_row() {
+    let service = temp_service().await;
+    seed_neon_aliases(&service).await;
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("pricing catalog");
+    let mut edited = entry_for(&catalog, "Gemini 4 Neon (High)").clone();
+    edited.input_per_million = 10.0;
+    edited.output_per_million = 20.0;
+    service
+        .save_model_price_entry(edited)
+        .await
+        .expect("save edited price");
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("pricing catalog after edit");
+    assert_eq!(catalog.local_models.len(), NEON_ALIASES.len());
+    for raw in NEON_ALIASES {
+        let entry = entry_for(&catalog, raw);
+        assert_eq!(entry.input_per_million, 10.0, "{raw} must follow the base");
+        assert_eq!(entry.output_per_million, 20.0, "{raw} must follow the base");
+        assert!(entry.price_locked, "{raw}");
+        assert_eq!(entry.matched_model_id.as_deref(), Some(NEON_BASE));
+    }
+
+    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load local pricing");
+    let bases: Vec<&str> = rows.iter().map(|row| row.base_model_id.as_str()).collect();
+    assert_eq!(
+        bases,
+        vec![NEON_BASE],
+        "a display name must never become a local_model_pricing key"
+    );
+    assert_eq!(rows[0].override_input_per_million, Some(10.0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn locking_the_base_locks_every_alias_then_falls_back_to_reference() {
+    let service = temp_service().await;
+    seed_neon_aliases(&service).await;
+    upsert_local_ref_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        NEON_BASE,
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            source_channel: Some("litellm".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(NEON_REFERENCE_INPUT_USD),
+            output_per_million: Some(NEON_REFERENCE_OUTPUT_USD),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed reference price");
+
+    service
+        .set_model_pricing_lock(NEON_BASE.to_string(), true)
+        .await
+        .expect("lock base");
+    let locked = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog while locked");
+    for raw in NEON_ALIASES {
+        let entry = entry_for(&locked, raw);
+        assert!(entry.price_locked, "{raw} must be locked through its base");
+        assert_eq!(entry.input_per_million, NEON_REFERENCE_INPUT_CNY, "{raw}");
+    }
+
+    service
+        .set_model_pricing_lock(NEON_BASE.to_string(), false)
+        .await
+        .expect("unlock base");
+    let unlocked = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after unlock");
+    for raw in NEON_ALIASES {
+        let entry = entry_for(&unlocked, raw);
+        assert!(
+            !entry.price_locked,
+            "{raw} must be unlocked through its base"
+        );
+        assert_eq!(
+            entry.input_per_million, NEON_REFERENCE_INPUT_CNY,
+            "{raw} must fall back to the reference price"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_rebind_and_ignore_reverts_the_ledger_to_auto() {
+    let service = temp_service().await;
+    let raw = "Gemini 4 Neon (High)";
+
+    let (_, handle) = service
+        .rebind_model_pricing_alias_with_fetcher(
+            raw.to_string(),
+            Some(NEON_BASE.to_string()),
+            |rate: f64| {
+                (
+                    rate,
+                    outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+                )
+            },
+        )
+        .await
+        .expect("rebind");
+    if let Some(handle) = handle {
+        handle
+            .wait_until_finished(service.runtime.task_runtime())
+            .await
+            .expect("rebind pricing task finished");
+    }
+    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load bindings");
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(
+        bindings[0].action,
+        crate::backend::store::conversations::local_model_binding_repo::LocalBindingAction::Rebind
+    );
+
+    let (_, handle) = service
+        .rebind_model_pricing_alias_with_fetcher(raw.to_string(), None, |rate: f64| {
+            (
+                rate,
+                outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+            )
+        })
+        .await
+        .expect("cancel rebind");
+    assert!(
+        handle.is_none(),
+        "cancelling a rebind spawns no pricing task"
+    );
+    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load bindings after cancel");
+    assert_eq!(
+        bindings.len(),
+        1,
+        "cancel rebind must keep the ledger row instead of deleting it"
+    );
+    assert_eq!(
+        bindings[0].action,
+        crate::backend::store::conversations::local_model_binding_repo::LocalBindingAction::Auto
+    );
+    assert_eq!(bindings[0].target_base_model_id.as_deref(), Some(NEON_BASE));
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after cancel rebind");
+    let entry = entry_for(&catalog, raw);
+    assert_eq!(entry.match_source, "auto_matched");
+    assert!(!entry.is_manual_rebind);
+
+    service
+        .set_model_pricing_ignored(raw.to_string(), Some("acme".to_string()), true)
+        .await
+        .expect("ignore");
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog while ignored");
+    let entry = entry_for(&catalog, raw);
+    assert!(entry.is_ignored);
+    assert_eq!(entry.match_source, "ignored");
+    assert_eq!(entry.matched_model_id, None);
+
+    service
+        .set_model_pricing_ignored(raw.to_string(), Some("acme".to_string()), false)
+        .await
+        .expect("cancel ignore");
+    let bindings = load_local_model_bindings_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load bindings after cancel ignore");
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(
+        bindings[0].action,
+        crate::backend::store::conversations::local_model_binding_repo::LocalBindingAction::Auto
+    );
+    assert_eq!(bindings[0].provider, "acme");
+    assert_eq!(bindings[0].target_base_model_id.as_deref(), Some(NEON_BASE));
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after cancel ignore");
+    let entry = entry_for(&catalog, raw);
+    assert_eq!(entry.match_source, "auto_matched");
+    assert!(!entry.is_ignored);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn orphan_locked_base_stays_in_the_catalog() {
+    let service = temp_service().await;
+    upsert_local_override_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        "legacy-locked-base",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 5.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 9.0,
+        },
+    )
+    .await
+    .expect("seed orphan locked price");
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("pricing catalog");
+    assert_eq!(
+        catalog.local_models.len(),
+        1,
+        "a locked base with no raw model must stay visible: {:?}",
+        catalog.local_models
+    );
+    let entry = &catalog.local_models[0];
+    assert_eq!(entry.raw_model, "legacy-locked-base");
+    assert!(entry.price_locked);
+    assert_eq!(entry.input_per_million, 5.0);
+    assert_eq!(entry.output_per_million, 9.0);
+
+    let status = service
+        .get_model_pricing_status()
+        .await
+        .expect("pricing status");
+    assert_eq!(status.local_models_count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lazy_pricing_keys_the_remote_hit_by_canonical_base() {
+    let service = temp_service().await;
+    let written = service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "Gemini 4 Neon (High)".to_string())],
+            |rate: f64| {
+                (
+                    rate,
+                    outcome(
+                        PricingSourceChannel::LiteLlm,
+                        vec![reference_entry(
+                            NEON_BASE,
+                            NEON_REFERENCE_INPUT_USD,
+                            NEON_REFERENCE_OUTPUT_USD,
+                        )],
+                        rate,
+                        false,
+                    ),
+                )
+            },
+        )
+        .await
+        .expect("lazy pricing");
+    assert_eq!(written, 1);
+
+    let rows = load_local_model_pricing_sqlx(service.db.pool(), service.tenant_id())
+        .await
+        .expect("load local pricing");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].base_model_id, NEON_BASE,
+        "a display name must never be written as a local_model_pricing key"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn display_name_pricing_row_never_satisfies_the_canonical_base() {
+    let service = temp_service().await;
+    upsert_local_ref_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        "gemini 4 neon (high)",
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.0),
+            output_per_million: Some(2.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed legacy display-name row");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    service
+        .ensure_models_priced_with_fetcher(
+            &[("acme".to_string(), "Gemini 4 Neon (High)".to_string())],
+            move |rate: f64| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                (
+                    rate,
+                    outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+                )
+            },
+        )
+        .await
+        .expect("lazy pricing");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "a legacy display-name row must not shadow the canonical base"
+    );
+}
+
 async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
     sqlx::query_scalar::<_, String>(
         "SELECT usage_json FROM conversation_turns \
@@ -520,4 +938,57 @@ async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
     .fetch_one(service.db.pool())
     .await
     .expect("turn usage row exists")
+}
+
+#[tokio::test]
+async fn locking_a_display_name_locks_the_canonical_base_only() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-lock-display-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    // Legacy display-name row is the only carrier of a reference price.
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "Gemini 4 Neon (High)",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.5),
+            output_per_million: Some(6.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed display-name price");
+
+    service
+        .set_model_pricing_lock("Gemini 4 Neon (High)".to_string(), true)
+        .await
+        .expect("lock the model");
+
+    let canonical = get_local_model_pricing_sqlx(pool, tenant, NEON_BASE)
+        .await
+        .expect("read canonical row")
+        .expect("the lock must materialise the canonical base");
+    assert!(canonical.price_locked, "canonical base must be locked");
+    assert!(
+        canonical.override_input_per_million.unwrap_or(0.0) > 0.0,
+        "the lock must inherit the reference price it was created from"
+    );
+
+    let display = get_local_model_pricing_sqlx(pool, tenant, "Gemini 4 Neon (High)")
+        .await
+        .expect("read display row")
+        .expect("display row stays as a reference carrier");
+    assert!(
+        !display.price_locked,
+        "a display-name row must never carry the lock"
+    );
 }
