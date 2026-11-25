@@ -110,8 +110,8 @@ describe("useCollapsibleHeaderState 可滚动余量守卫", () => {
     const { result } = renderHook(() =>
       useCollapsibleHeaderState({ layoutTransitionMs: 0 }),
     );
-    // maxTop = 650 - 600 = 50，小于默认 minScrollableRange(128)
-    const surface = { scrollTop: 0, scrollHeight: 650, clientHeight: 600 };
+    // maxTop = 710 - 600 = 110，落在旧默认 96 之上、新默认 minScrollableRange(128) 之内
+    const surface = { scrollTop: 0, scrollHeight: 710, clientHeight: 600 };
     const scroll = (scrollTop: number) => {
       surface.scrollTop = scrollTop;
       act(() => {
@@ -148,6 +148,33 @@ describe("useCollapsibleHeaderState 可滚动余量守卫", () => {
 
     expect(result.current.visible).toBe(true);
   });
+  it("收起后视口变高把可滚动余量压到守卫内时恢复展开而不是卡死", () => {
+    const { result } = renderHook(() =>
+      useCollapsibleHeaderState({ layoutTransitionMs: 300 }),
+    );
+    // 初始 maxTop = 800 - 600 = 200，可以正常收起
+    const surface = { scrollTop: 0, scrollHeight: 800, clientHeight: 600 };
+    const scroll = (scrollTop: number) => {
+      surface.scrollTop = scrollTop;
+      act(() => {
+        result.current.onScroll({ currentTarget: surface });
+      });
+    };
+
+    scroll(150);
+    expect(result.current.visible).toBe(false);
+
+    // 收起页头 → 视口 600 → 780 → maxTop 归到 20（≤ minScrollableRange）→ scrollTop 被钳到 20
+    surface.clientHeight = 780;
+    scroll(20);
+    // 余量守卫必须比冷却期先判定，否则这一帧被冷却吞掉，页头会永久卡在收起态
+    expect(result.current.visible).toBe(true);
+
+    // 余量依旧不足，继续滚动也不应再收起
+    scroll(10);
+    expect(result.current.visible).toBe(true);
+  });
+
   it("冷却期内可滚动余量跌到守卫线以下时立即自愈展开", () => {
     const now = 3_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -287,10 +314,31 @@ describe("useCollapsibleHeaderState 滚动容器隔离", () => {
     const { result } = renderHook(() =>
       useCollapsibleHeaderState({ layoutTransitionMs: 0 }),
     );
-    const main = { scrollTop: 0, scrollHeight: 2000, clientHeight: 600 };
-    const sidebar = { scrollTop: 0, scrollHeight: 900, clientHeight: 300 };
+    // 容器隔离只对真实 DOM 元素生效，纯对象替身视为同一逻辑源
+    const main = document.createElement("div");
+    Object.defineProperty(main, "scrollHeight", {
+      configurable: true,
+      value: 2000,
+    });
+    Object.defineProperty(main, "clientHeight", {
+      configurable: true,
+      value: 600,
+    });
+    const sidebar = document.createElement("div");
+    Object.defineProperty(sidebar, "scrollHeight", {
+      configurable: true,
+      value: 900,
+    });
+    Object.defineProperty(sidebar, "clientHeight", {
+      configurable: true,
+      value: 300,
+    });
     const scrollMain = (scrollTop: number) => {
-      main.scrollTop = scrollTop;
+      // jsdom 无布局，直接赋值可能被忽略，这里显式覆盖只读几何
+      Object.defineProperty(main, "scrollTop", {
+        configurable: true,
+        value: scrollTop,
+      });
       act(() => {
         result.current.onScroll({ currentTarget: main });
       });

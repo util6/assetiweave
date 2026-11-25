@@ -49,7 +49,7 @@ export interface UseCollapsibleHeaderOptions {
   topThreshold?: number;
   /** 距离底部多少像素以内视为贴底，只同步基线、绝不展开 (默认 16px) */
   bottomThreshold?: number;
-  /** 可滚动余量低于该值时禁止折叠，避免“收起后无处可滚”的来回弹动 (默认 128px) */
+  /** 可滚动余量低于该值时禁止折叠，≈页头释放高度 + 外边距上限 (默认 128px) */
   minScrollableRange?: number;
   /** 可见性翻转后的布局过渡冷却期，期间忽略负向差值 (默认 300ms) */
   layoutTransitionMs?: number;
@@ -157,8 +157,10 @@ export function useCollapsibleHeaderState({
       const { top, maxTop, clientHeight } = readScrollGeometry(target);
 
       // 0. 滚动容器隔离：多栏布局里不同容器共享同一基线会互相污染。
-      //    只有可读到几何的目标才参与容器判定，只给 scrollTop 的调用方保持旧行为
-      if (clientHeight !== null) {
+      //    只有真实 DOM 元素才做实例隔离；只给 scrollTop 的纯对象替身视为同一逻辑源
+      const isElementTarget =
+        typeof Element !== "undefined" && target instanceof Element;
+      if (isElementTarget) {
         if (
           lastTargetRef.current !== null &&
           lastTargetRef.current !== target
