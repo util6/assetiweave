@@ -110,12 +110,17 @@ export function isDefaultNativeScope(source) {
   const rawLocation = typeof source?.location === "string" ? source.location.trim() : "";
   if (!rawLocation) return true;
   const home = path.resolve(getHomeDir());
-  const resolved = path.resolve(expandPath(rawLocation));
+  let resolved = path.resolve(expandPath(rawLocation));
+  const base = path.basename(resolved);
+  if (base === "brain" || base === "conversations") {
+    resolved = path.dirname(resolved);
+  }
   const geminiRoot = path.join(home, ".gemini");
   return (
     resolved === geminiRoot ||
     resolved === path.join(geminiRoot, "antigravity") ||
     resolved === path.join(geminiRoot, "antigravity-cli") ||
-    resolved === path.join(geminiRoot, "antigravity-ide")
+    resolved === path.join(geminiRoot, "antigravity-ide") ||
+    resolved === path.join(geminiRoot, "antigravity-acp")
   );
 }

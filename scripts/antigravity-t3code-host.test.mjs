@@ -503,6 +503,18 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
       "non-live empty location must not probe default ~/.t3",
     );
 
+    // Default live source pointing at ~/.gemini/antigravity-ide/brain MUST still auto-discover ~/.t3
+    const ideBrainDir = path.join(sandbox, ".gemini", "antigravity-ide", "brain");
+    mkdirSync(ideBrainDir, { recursive: true });
+    const ideBrainLive = runAdapter({
+      method: "list_sessions",
+      source: { kind: "live", location: "~/.gemini/antigravity-ide/brain" },
+    }, { homeDir: sandbox });
+    assert.ok(
+      ideBrainLive.some((ev) => ev.type === "item" && ev.item?.external_id === `t3code:${tid}`),
+      "live ~/.gemini/antigravity-ide/brain source must activate default T3 Code discovery",
+    );
+
     // 3) Missing native files emits session_skipped
     const missingRead = runAdapter({
       method: "read_session",

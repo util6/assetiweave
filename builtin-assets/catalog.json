@@ -168,7 +168,7 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "0d344676098025a6673f5ef6e1bd2f500c9b98e300a7f7012a84ec14cab4a87f",
+      "expected_package_hash": "21e5a0cc75edf3c76e1687a8654cd2e7d0cb76bc1c7b1cc8c91f4d1cdd26c556",
       "expected_content_hash": "ba4a51e62e0f60f05bc1d8934a15487539b7f224a4048105bc975137142cf699",
       "source": {
         "type": "github",
