@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen, cleanup } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  cleanup,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UsageHeader } from "./UsageHeader";
 import { UsageHeroCard } from "./UsageHeroCard";
@@ -661,5 +667,57 @@ describe("Usage Components", () => {
 
     // '-' for costBasis === "none"
     expect(screen.getAllByText("-").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("merges unpriced same-base raw models into one row keyed by the canonical base", () => {
+    render(
+      <UsageBreakdownTables
+        models={[
+          {
+            model: "gemini-4-neon",
+            matchedModelId: "gemini-4-neon",
+            rawModels: [
+              "Gemini 4 Neon (High)",
+              "gemini-4-neon-high",
+              "gemini-4-neon-preview",
+              "Gemini 4 Neon Preview (Low)",
+            ],
+            provider: "google",
+            requestsCount: 40,
+            totalTokens: 4000,
+            inputTokens: 3000,
+            outputTokens: 1000,
+            reasoningTokens: 0,
+            cacheTokens: 0,
+            cost: null,
+            currency: "CNY",
+            costBasis: "none",
+            unitPricePerMillion: null,
+          },
+        ]}
+        sources={[]}
+        dates={[]}
+      />,
+    );
+
+    const table = screen.getByRole("region", { name: "按模型用量明细" });
+    const scoped = within(table);
+
+    // 底座名 + 主原始名（请求数最高者）
+    expect(scoped.getByText("gemini-4-neon")).toBeDefined();
+    expect(scoped.getByText("Gemini 4 Neon (High)")).toBeDefined();
+
+    // 其余 3 条折叠进「+3」胶囊
+    const plusBadge = scoped.getByRole("button", { name: /\+3/ });
+    expect(scoped.queryByText("gemini-4-neon-preview")).toBeNull();
+
+    fireEvent.click(plusBadge);
+    expect(scoped.getByText("gemini-4-neon-high")).toBeDefined();
+    expect(scoped.getByText("gemini-4-neon-preview")).toBeDefined();
+    expect(scoped.getByText("Gemini 4 Neon Preview (Low)")).toBeDefined();
+
+    // 未定价：单价与费用显示 '-'，绝不显示 ¥0.00
+    expect(scoped.queryByText("¥0.00")).toBeNull();
+    expect(scoped.getAllByText("-").length).toBeGreaterThanOrEqual(2);
   });
 });
