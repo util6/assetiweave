@@ -6,9 +6,13 @@ use std::{
 
 use anyhow::Context;
 
+use crate::backend::infrastructure::account_credentials::ACCOUNT_CREDENTIALS_DIR_NAME as CREDENTIALS_DIR_NAME;
 use crate::backend::infrastructure::{InfraError, InfraResult};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 网页账号隔离 Profile 在应用数据目录下的默认子目录名。
+const WEB_PROFILES_DIR_NAME: &str = "web-profiles";
+
+#[derive(Debug, Clone)]
 pub struct RuntimeConfig {
     pub home_dir: PathBuf,
     pub db_path: PathBuf,
@@ -17,10 +21,17 @@ pub struct RuntimeConfig {
     /// 记忆存储根目录（租户子目录的父目录）。
     ///
     /// 生产环境默认 `~/.assetiweave/memories`，允许 `ASSETIWEAVE_MEMORY_ROOT` 显式覆盖；
-    /// 绑定非默认数据库路径（临时库 / 测试库）时由 [`Self::anchor_memory_root_for_isolated_db`]
+    /// 绑定非默认数据库路径（临时库 / 测试库）时由 [`Self::anchor_isolated_state_roots`]
     /// 强制重锚定到数据库同级的隔离目录——此时显式环境变量也会被忽略，
     /// 优先级是「隔离安全 > 用户覆盖」，避免测试误触真实记忆资产。
     pub memory_root: PathBuf,
+    /// 账号凭据快照根目录（`0700` 目录 / `0600` 文件）。
+    ///
+    /// 与 `memory_root` 同样的隔离策略：绑定到非当前进程数据库时强制重锚定，
+    /// 避免测试或临时实例写脏用户真实凭据。
+    pub credentials_root: PathBuf,
+    /// 网页账号隔离 Profile 根目录（ADR-0020 便携锚点形态由上层负责折叠）。
+    pub web_profiles_root: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +154,8 @@ impl RuntimeConfig {
         }
 
         Ok(Self {
+            credentials_root: home_dir.join(CREDENTIALS_DIR_NAME),
+            web_profiles_root: home_dir.join(WEB_PROFILES_DIR_NAME),
             home_dir,
             db_path,
             log_dir,
@@ -169,14 +182,14 @@ impl RuntimeConfig {
         Self::from_env_map(&env, &defaults)
     }
 
-    /// 把记忆根目录锚定到数据库同级的隔离目录。
+    /// 把应用状态根目录锚定到数据库同级的隔离目录。
     ///
     /// `environment_db_path` 是本进程解析出的数据库路径。当运行时绑定的数据库
     /// 与之不同（临时库、测试库或显式指定的其它库），说明当前实例不是用户的生产
-    /// 实例，记忆读写必须整体隔离到 `<db_parent>/memories`——此时即使显式设置了
-    /// `ASSETIWEAVE_MEMORY_ROOT` 也不采纳，因为「绝不触碰用户真实记忆」优先于
-    /// 「允许覆盖路径」，否则测试仍可能清空宿主机记忆。
-    pub fn anchor_memory_root_for_isolated_db(&mut self, environment_db_path: &Path) {
+    /// 实例，记忆、账号凭据与网页 Profile 读写必须整体隔离到 `<db_parent>/...`
+    /// ——此时即使显式设置了 `ASSETIWEAVE_MEMORY_ROOT` 也不采纳，因为
+    /// 「绝不触碰用户真实资产」优先于「允许覆盖路径」，否则测试仍可能清空宿主机数据。
+    pub fn anchor_isolated_state_roots(&mut self, environment_db_path: &Path) {
         if self.db_path == environment_db_path {
             return;
         }
@@ -184,9 +197,11 @@ impl RuntimeConfig {
             return;
         };
         self.memory_root = parent.join("memories");
+        self.credentials_root = parent.join(CREDENTIALS_DIR_NAME);
+        self.web_profiles_root = parent.join(WEB_PROFILES_DIR_NAME);
     }
 
-    /// 测试专用：完全不读取进程环境变量，数据库与记忆根目录都锚定在隔离目录下。
+    /// 测试专用：完全不读取进程环境变量，数据库与全部应用状态根目录都锚定在隔离目录下。
     #[cfg(test)]
     pub fn for_isolated_db(db_path: PathBuf) -> Self {
         let parent = db_path
@@ -196,6 +211,8 @@ impl RuntimeConfig {
         Self {
             home_dir: parent.join("home"),
             memory_root: parent.join("memories"),
+            credentials_root: parent.join(CREDENTIALS_DIR_NAME),
+            web_profiles_root: parent.join(WEB_PROFILES_DIR_NAME),
             log_dir: parent.join("logs"),
             db_path,
             policy_path: None,

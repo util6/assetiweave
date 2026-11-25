@@ -201,12 +201,20 @@ fn isolated_db_path_overrides_explicit_memory_root_for_safety() {
 
     // 绑定到另一个（临时/测试）数据库：显式覆盖也必须让位于隔离安全。
     value.db_path = PathBuf::from("/fixture/tmp/db/app.db");
-    value.anchor_memory_root_for_isolated_db(&environment_db_path);
+    value.anchor_isolated_state_roots(&environment_db_path);
     assert_eq!(value.memory_root, PathBuf::from("/fixture/tmp/db/memories"));
+    assert_eq!(
+        value.credentials_root,
+        PathBuf::from("/fixture/tmp/db/credentials")
+    );
+    assert_eq!(
+        value.web_profiles_root,
+        PathBuf::from("/fixture/tmp/db/web-profiles")
+    );
 
     // 绑定回环境解析出的数据库：保持显式覆盖不变。
     let mut production = RuntimeConfig::from_env_map(&env, &defaults).unwrap();
-    production.anchor_memory_root_for_isolated_db(&environment_db_path);
+    production.anchor_isolated_state_roots(&environment_db_path);
     assert_eq!(
         production.memory_root,
         PathBuf::from("/Users/someone/.assetiweave/memories")
@@ -222,4 +230,12 @@ fn isolated_runtime_config_derives_memory_root_beside_database() {
     );
     assert_eq!(config.home_dir, PathBuf::from("/fixture/tmp/db/home"));
     assert_eq!(config.log_dir, PathBuf::from("/fixture/tmp/db/logs"));
+    assert_eq!(
+        config.credentials_root,
+        PathBuf::from("/fixture/tmp/db/credentials")
+    );
+    assert_eq!(
+        config.web_profiles_root,
+        PathBuf::from("/fixture/tmp/db/web-profiles")
+    );
 }
