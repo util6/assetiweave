@@ -1,7 +1,6 @@
 use super::*;
 use crate::backend::application::AppService;
 use crate::backend::infrastructure::tasks::stages;
-use crate::backend::store;
 use chrono::Utc;
 
 #[tokio::test]
@@ -173,7 +172,7 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
     std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
-    let tenant_id = service.tenant_id().to_string();
+    let _tenant_id = service.tenant_id().to_string();
     let storage = service.memory_storage();
 
     // 0. 哨兵：旧版默认记忆根目录（<tmp>/memories）里的资产绝不能被触碰
@@ -246,16 +245,9 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
         .write_markdown_atomic("sessions/legacy-sess.md", "# Legacy session")
         .unwrap();
 
-    let fake_rec = store::MemorySessionWatermarkRecord {
-        tenant_id: tenant_id.clone(),
-        session_id: "fake-sess-1".to_string(),
-        project_path: None,
-        source_updated_at: "2026-10-26T12:00:00Z".to_string(),
-        summary_rel_path: "sessions/fake-sess-1.md".to_string(),
-        has_signal: true,
-        updated_at: "2026-10-26T12:00:00Z".to_string(),
-    };
-    store::upsert_watermark_sqlx(pool, &fake_rec).await.unwrap();
+    let mut wm_ledger = storage.load_or_migrate_watermarks().unwrap();
+    wm_ledger.set_watermark("fake-sess-1", 2, None, true);
+    storage.write_watermarks_atomic(&wm_ledger).unwrap();
 
     // 2. 带 force_rebuild 启动流水线
     let handle = service
@@ -292,9 +284,19 @@ async fn test_force_rebuild_preserves_cumulative_memory_state() {
     );
     assert_eq!(state.get_watermark("sess-cumulative"), Some(3));
 
-    // 4. 水位表同样不得被清空
-    let watermarks_after = store::load_watermarks_sqlx(pool, &tenant_id).await.unwrap();
-    assert!(watermarks_after.contains_key("fake-sess-1"));
+    // 4. 水位账本不得被清空，且旧 SQLite 水位表已清退
+    let wm_after = storage.load_or_migrate_watermarks().unwrap();
+    assert_eq!(wm_after.get_watermark("fake-sess-1"), Some(2));
+    let table_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(
+        !table_exists,
+        "memory_session_watermarks table must be dropped"
+    );
 
     // 5. 派生视图被重新投影，且包含悬空分支内容
     let project_md = storage

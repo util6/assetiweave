@@ -435,14 +435,16 @@ async fn test_zero_sessions_markdown_and_zero_sqlite_watermarks() {
         );
     }
 
-    // 2. Verify ZERO SQLite watermarks written (watermarks are decoupled from SQLite)
-    let sqlite_watermarks =
-        crate::backend::store::memory::watermark_repo::load_watermarks_sqlx(pool, tenant_id)
-            .await
-            .unwrap();
+    // 2. Verify memory_session_watermarks table is dropped (watermarks are single-track in .state/)
+    let table_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
     assert!(
-        sqlite_watermarks.is_empty(),
-        "SQLite memory_session_watermarks table must NOT be written"
+        !table_exists,
+        "memory_session_watermarks table must be dropped"
     );
 
     // 3. Verify .state/projects/<slug>.json contains watermark and topic tree
