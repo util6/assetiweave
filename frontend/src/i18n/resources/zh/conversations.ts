@@ -13,6 +13,22 @@ export const conversationsZh = {
   "conversation.webRecords.subtitle":
     "浏览由用户目录下网页采集脚本导入并独立持久化的 AI 网页对话。",
   "conversation.webRecords.status.syncedAll": "已同步网页对话来源",
+  "conversation.webAccounts.switcherAria": "网页账号切换栏",
+  "conversation.webAccounts.allAccounts": "全部账号",
+  "conversation.webAccounts.emptyHint": "暂未绑定网页账号",
+  "conversation.webAccounts.syncCurrent": "同步当前账号",
+  "conversation.webAccounts.syncCurrentNamed": "同步账号 {{name}}",
+  "conversation.webAccounts.syncAll": "全部同步",
+  "conversation.webAccounts.syncing": "同步中...",
+  "conversation.webAccounts.manage": "管理账号",
+  "conversation.webAccounts.managePending":
+    "网页账号管理弹窗将在后续版本接入。",
+  "conversation.webAccounts.status.active": "在线",
+  "conversation.webAccounts.status.expiring": "即将过期",
+  "conversation.webAccounts.status.needs_reauth": "需验证",
+  "conversation.webAccounts.status.disabled": "已禁用",
+  "conversation.webAccounts.status.error": "异常",
+  "conversation.webAccounts.accountLabel": "{{provider}} · {{name}}（{{status}}）",
   "conversation.scriptMarket.inlineTitle": "脚本市场榜单",
   "conversation.scriptMarket.inlineDescription":
     "需要解析器时可从市场注册（下载并安装）；卸载只停止后续同步并保留插件文件与历史记录。",

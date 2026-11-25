@@ -4,6 +4,13 @@
 
 | canonical capability | Engine methods (aliases) | CLI verb | Tauri command(s) | risk | confirmation |
 | --- | --- | --- | --- | --- | --- |
+| `account.create` | `create_account` | — | `create_account` | `write` | `false` |
+| `account.delete` | `delete_account` | — | `delete_account` | `high-risk-write` | `true` |
+| `account.enabled.set` | `set_account_enabled` | — | `set_account_enabled` | `write` | `false` |
+| `account.get` | `get_account` | — | `get_account` | `read` | `false` |
+| `account.list` | `list_accounts` | — | `list_accounts` | `read` | `false` |
+| `account.update` | `update_account` | — | `update_account` | `write` | `false` |
+| `account.verify` | `verify_account` | — | `verify_account` | `write` | `false` |
 | `agent.catalog.list` | `list_agent_catalog` | — | `list_agent_catalog` | `read` | `false` |
 | `agent.connection.check` | `check_agent_connection` | — | `check_agent_connection` | `read` | `false` |
 | `agent.disable` | `disable_agent` | `assetiweave-cli agent disable <agent-id>` | `disable_agent` | `write` | `false` |

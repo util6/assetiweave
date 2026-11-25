@@ -204,3 +204,10 @@ start_git_source_pull
 get_git_source_pull_task
 list_git_source_pull_tasks
 cancel_git_source_pull
+list_accounts
+get_account
+create_account
+update_account
+set_account_enabled
+verify_account
+delete_account
