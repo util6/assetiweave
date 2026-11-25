@@ -12,10 +12,11 @@ const outputRoot = path.join(root, "target", "conversation-adapter-packages");
 const GUARDED_ADAPTER_ALLOWLIST = new Set(["antigravity"]);
 const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
-const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {
-  // Retained temporarily until Spec 02 (#273) slims payload-policy.mjs.
-  antigravity: new Set(["payload-policy.mjs"]),
-};
+const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
+const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+const PAYLOAD_POLICY_ADAPTERS = [
+  "antigravity", "claude-code", "codebuddy", "codex", "opencode",
+];
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -23,6 +24,16 @@ const generatedCopies = [
   ].map((adapterId) => [
     "builtin-assets/adapters/common/shell-projector.cjs",
     `builtin-assets/adapters/${adapterId}/shell-projector.cjs`,
+  ]),
+  ...PAYLOAD_POLICY_ADAPTERS.flatMap((adapterId) => [
+    [
+      "builtin-assets/adapters/common/payload-policy.mjs",
+      `builtin-assets/adapters/${adapterId}/payload-policy.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/payload-policy",
+      `builtin-assets/adapters/${adapterId}/payload-policy`,
+    ],
   ]),
   ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) => [
     "adapter.js",
@@ -274,7 +285,10 @@ function syncOrCheckGeneratedCopies(command, update) {
     if (command === "build" && update) {
       fs.rmSync(target, { force: true, recursive: true });
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.cpSync(source, target, { recursive: true });
+      fs.cpSync(source, target, {
+        recursive: true,
+        filter: (src) => !IGNORED_PACKAGE_FILES.has(path.basename(src)),
+      });
       continue;
     }
     assert(fs.existsSync(target), `generated Adapter copy is missing: ${targetRelative}; run pnpm conversation-adapters:build --update`);
@@ -283,21 +297,23 @@ function syncOrCheckGeneratedCopies(command, update) {
   }
 }
 
-function pathsEqual(left, right) {
-  const leftStat = fs.statSync(left);
-  const rightStat = fs.statSync(right);
+export function pathsEqual(left, right) {
+  const leftStat = fs.lstatSync(left);
+  const rightStat = fs.lstatSync(right);
+  if (leftStat.isSymbolicLink() || rightStat.isSymbolicLink()) return false;
   if (leftStat.isDirectory() !== rightStat.isDirectory()) return false;
   if (leftStat.isDirectory()) {
-    const leftEntries = fs.readdirSync(left).sort();
-    const rightEntries = fs.readdirSync(right).sort();
+    const leftEntries = fs.readdirSync(left).filter((name) => !IGNORED_PACKAGE_FILES.has(name)).sort();
+    const rightEntries = fs.readdirSync(right).filter((name) => !IGNORED_PACKAGE_FILES.has(name)).sort();
     if (leftEntries.length !== rightEntries.length) return false;
     return leftEntries.every((entry, index) => entry === rightEntries[index]
       && pathsEqual(path.join(left, entry), path.join(right, entry)));
   }
+  if (!leftStat.isFile() || !rightStat.isFile()) return false;
   return fs.readFileSync(left).equals(fs.readFileSync(right));
 }
 
-function selfTestGeneratedCopyDriftDetection() {
+export function selfTestGeneratedCopyDriftDetection() {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-adapter-drift-"));
   try {
     const source = path.join(fixture, "canonical.txt");
@@ -307,6 +323,26 @@ function selfTestGeneratedCopyDriftDetection() {
     assert(pathsEqual(source, target), "generated-copy verifier rejected an identical fixture");
     fs.appendFileSync(target, "drift\n");
     assert(!pathsEqual(source, target), "generated-copy verifier did not detect fixture drift");
+
+    const sourceDir = path.join(fixture, "canonical-dir");
+    const targetDir = path.join(fixture, "generated-dir");
+    fs.mkdirSync(path.join(sourceDir, "nested"), { recursive: true });
+    fs.writeFileSync(path.join(sourceDir, "a.mjs"), "export const a = 1;\n");
+    fs.writeFileSync(path.join(sourceDir, "nested", "b.mjs"), "export const b = 2;\n");
+    fs.cpSync(sourceDir, targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, ".DS_Store"), "ignored");
+    assert(pathsEqual(sourceDir, targetDir), "generated-copy verifier rejected an identical nested directory");
+
+    fs.writeFileSync(path.join(targetDir, "nested", "b.mjs"), "export const b = 999;\n");
+    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect modified nested file");
+
+    fs.writeFileSync(path.join(targetDir, "nested", "b.mjs"), "export const b = 2;\n");
+    fs.writeFileSync(path.join(targetDir, "nested", "orphan.mjs"), "export const orphan = true;\n");
+    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect extra orphan file in directory");
+
+    fs.rmSync(path.join(targetDir, "nested", "orphan.mjs"));
+    fs.rmSync(path.join(targetDir, "nested", "b.mjs"));
+    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect missing nested file in directory");
   } finally {
     fs.rmSync(fixture, { force: true, recursive: true });
   }
@@ -416,7 +452,7 @@ function hashDirectory(directory) {
 function listFiles(directory) {
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if ([".DS_Store", "Thumbs.db", "desktop.ini"].includes(entry.name)) {
+    if (IGNORED_PACKAGE_FILES.has(entry.name)) {
       continue;
     }
     const entryPath = path.join(directory, entry.name);

@@ -16,8 +16,8 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "e4b611f077bf521427fcd3471761ff666905b1282f92e7b967a92ec8eb0421b2",
-      "expected_content_hash": "43d7120aac27b3a900247fc9d00b1145c8e96b694d7c6d02bf60b0d16dd0e6fa",
+      "expected_package_hash": "a405f25f0a9b886b723649984126ed8c01bf29e96df5351a2e0525514d79a50d",
+      "expected_content_hash": "ac9748d0afe72e58750c31375d75478f55afc6c19dc3fc06f12e84cfc6891b6b",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "26b93f2d8fc925cd8c63e1cb65e8bde5bfbb21877fe78868233512bbbf392429",
-      "expected_content_hash": "3974cf1f5ecb6460a3471b62d463c738ee2c785ac6dd1acc1cdf48c6cef00cfe",
+      "expected_package_hash": "39784b144bfaaa24a2369409736ca072be11cebcf497426009f649f7ea0b8181",
+      "expected_content_hash": "c0137addad230c890eb6e9237826f60ab27fa70e5519fe84074cdd8c719132ca",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
@@ -59,8 +59,8 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "b31b0cf7f6573d25945e518aca0c31073f82e530a2cc5a470075e4e9fbd1a4d3",
-      "expected_content_hash": "46337922a2c4d88e07d3965a7c43ac118e0b4aa35118ce859127029a8b438904",
+      "expected_package_hash": "093bdaea343ea84e7ad5d4cc699efcb6d4de3d4093d8527f63f54ed8de39b351",
+      "expected_content_hash": "0aea4fe5bfa0037ae380cf3ae312a947599411f658919277ec6c821f97eaf79e",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
@@ -168,8 +168,8 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "f6219ef08871e08dd4b2875f7922b2ebc2abc70d08bda693416a04f5dc034716",
-      "expected_content_hash": "ba4a51e62e0f60f05bc1d8934a15487539b7f224a4048105bc975137142cf699",
+      "expected_package_hash": "288df50f554b4cfbae8292443305993e0dec6e828387808a97e1c55ce6174d76",
+      "expected_content_hash": "6ac0d43bd84fb503b5a338e94b5bbf166af2b7a618d8c131f197efe53a970084",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "f2cac2046cad3788137ea5e2af42525a68eea688e3bf3540871ba4377fa08cc2",
-      "expected_content_hash": "365a1920eebce9354adc699df7ce1bf98db41be54ca38c1d30af827791ac00d2",
+      "expected_package_hash": "73d73e018e202abc68aec541a247170badb7c08fe823e244329d49113ca91ee8",
+      "expected_content_hash": "234357d25b4a533f544eb2f9cfbf86a265c2455b8277c30ff43d3c2e8c34170a",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
