@@ -275,7 +275,7 @@ async fn recompute_auto_only_updates_auto_rows_and_skips_manual() {
             AutoBindingInput {
                 raw_model: "manual-ignore".to_string(),
                 provider: "azure".to_string(),
-                target_base_model_id: Some("gpt-4o").map(str::to_string),
+                target_base_model_id: Some("gpt-4o".to_string()),
             },
             AutoBindingInput {
                 raw_model: "brand-new-auto".to_string(),
