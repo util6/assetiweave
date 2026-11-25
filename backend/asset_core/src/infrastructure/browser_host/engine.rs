@@ -115,27 +115,14 @@ impl ResolvedBrowser {
     }
 }
 
-/// 纯函数内核解析：账号锁定 → 系统默认（限 Chrome/Edge）→ 固定回退顺序。
-pub fn resolve_browser(
-    locked: Option<&LockedBrowserEngine>,
+/// 纯函数：为新会话选择内核（系统默认优先且限 Chrome / Edge → 固定回退顺序）。
+///
+/// 已锁定内核的账号不走本函数：锁定场景必须逐字复用创建时的二进制路径，
+/// 见 [`crate::backend::infrastructure::browser_host::BrowserSessionRuntime::resolve_browser`]。
+pub fn select_new_session_browser(
     default_engine: Option<BrowserEngine>,
     installed: &[BrowserInstallation],
 ) -> Result<ResolvedBrowser, BrowserHostError> {
-    if let Some(locked) = locked {
-        let installation = installed
-            .iter()
-            .find(|installation| installation.engine == locked.engine)
-            .cloned()
-            .ok_or_else(|| BrowserHostError::LockedEngineUnavailable {
-                engine: locked.engine,
-                stored_path: locked.stored_path.clone(),
-            })?;
-        return Ok(ResolvedBrowser {
-            installation,
-            source: BrowserSelectionSource::Locked,
-        });
-    }
-
     if let Some(default_engine) = default_engine {
         if let Some(installation) = installed
             .iter()

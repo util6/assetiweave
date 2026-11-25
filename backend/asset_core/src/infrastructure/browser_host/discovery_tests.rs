@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::infrastructure::browser_host::test_support::{locked_executable, TestDir};
 
 const MACOS_PLIST_EDGE_DEFAULT: &str = r#"{
   "LSHandlers": [
@@ -83,4 +84,37 @@ fn candidate_paths_cover_both_engines() {
             .iter()
             .any(|path| path.ends_with("Microsoft Edge.app/Contents/MacOS/Microsoft Edge")));
     }
+}
+
+#[test]
+fn locked_browser_reuses_recorded_binary_verbatim() {
+    let dir = TestDir::new("locked-binary");
+    let (locked, expected_path) = locked_executable(&dir, BrowserEngine::Chrome);
+
+    let installation = resolve_locked_browser(&locked).expect("锁定二进制存在时应可解析");
+
+    assert_eq!(installation.engine, BrowserEngine::Chrome);
+    assert_eq!(installation.executable, expected_path);
+    assert_eq!(installation.stored_path, locked.stored_path);
+}
+
+#[test]
+fn locked_browser_missing_binary_reports_structured_error() {
+    let locked = LockedBrowserEngine::new(BrowserEngine::Edge, "~/assetiweave-missing/edge");
+
+    let error = resolve_locked_browser(&locked).expect_err("锁定二进制缺失必须报错");
+
+    assert_eq!(error.code(), "browser_locked_engine_unavailable");
+    assert!(!error.retryable());
+}
+
+#[test]
+fn locked_browser_never_falls_back_to_other_installs() {
+    // 即使宿主机另一个位置仍有同内核，锁定路径缺失也必须报错引导重新绑定。
+    let locked = LockedBrowserEngine::new(
+        BrowserEngine::Chrome,
+        "/Applications/Google Chrome-removed.app/Chrome",
+    );
+    let error = resolve_locked_browser(&locked).expect_err("不得静默改用其它安装点");
+    assert_eq!(error.code(), "browser_locked_engine_unavailable");
 }

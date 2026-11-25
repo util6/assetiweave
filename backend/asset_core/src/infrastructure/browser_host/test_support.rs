@@ -13,6 +13,7 @@ use tokio::sync::watch;
 use crate::backend::infrastructure::browser_host::{
     BrowserEngine, BrowserHost, BrowserHostError, BrowserHostFuture, BrowserInstallation,
     BrowserLaunchRequest, BrowserProcess, BrowserProcessExit, BrowserProcessFuture,
+    LockedBrowserEngine,
 };
 
 /// 临时 Profile 根目录，drop 时递归清理。
@@ -47,6 +48,24 @@ pub fn installation(engine: BrowserEngine) -> BrowserInstallation {
         PathBuf::from(format!("/fake/{}", engine.as_str())),
         format!("~/fake/{}", engine.as_str()),
     )
+}
+
+/// 在临时目录里落一份真实可执行的假二进制，用于验证“锁定路径逐字复用”。
+pub fn locked_executable(dir: &TestDir, engine: BrowserEngine) -> (LockedBrowserEngine, PathBuf) {
+    let bin_dir = dir.path().join("bin");
+    std::fs::create_dir_all(&bin_dir).expect("创建测试二进制目录失败");
+    let path = bin_dir.join(format!("{}-browser", engine.as_str()));
+    std::fs::write(&path, b"#!/bin/sh\nexit 0\n").expect("写入测试二进制失败");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("设置可执行位失败");
+    }
+    let stored_path =
+        crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(&path)
+            .expect("归一化锁定路径失败");
+    (LockedBrowserEngine::new(engine, stored_path), path)
 }
 
 pub struct FakeBrowserHost {
@@ -169,6 +188,7 @@ pub struct FakeBrowserProcess {
     endpoint: String,
     exit: watch::Sender<Option<BrowserProcessExit>>,
     terminate_calls: AtomicUsize,
+    terminate_delay: Mutex<Option<std::time::Duration>>,
 }
 
 impl FakeBrowserProcess {
@@ -178,6 +198,7 @@ impl FakeBrowserProcess {
             endpoint,
             exit,
             terminate_calls: AtomicUsize::new(0),
+            terminate_delay: Mutex::new(None),
         })
     }
 
@@ -191,6 +212,13 @@ impl FakeBrowserProcess {
             code: Some(code),
             success,
         }));
+    }
+
+    pub fn set_terminate_delay(&self, delay: std::time::Duration) {
+        *self
+            .terminate_delay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(delay);
     }
 
     pub fn terminate_calls(&self) -> usize {
@@ -229,11 +257,20 @@ impl BrowserProcess for FakeBrowserProcess {
     }
 
     fn terminate(&self) -> BrowserProcessFuture<'_, ()> {
-        self.terminate_calls.fetch_add(1, Ordering::SeqCst);
-        self.exit.send_replace(Some(BrowserProcessExit {
-            code: None,
-            success: false,
-        }));
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            let delay = *self
+                .terminate_delay
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            self.terminate_calls.fetch_add(1, Ordering::SeqCst);
+            self.exit.send_replace(Some(BrowserProcessExit {
+                code: None,
+                success: false,
+            }));
+            Ok(())
+        })
     }
 }

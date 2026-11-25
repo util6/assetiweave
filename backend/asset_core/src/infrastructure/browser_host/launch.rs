@@ -36,7 +36,7 @@ pub struct BrowserLaunchRequest {
 
 impl BrowserLaunchRequest {
     pub fn cdp_endpoint(&self) -> String {
-        format!("http://127.0.0.1:{}", self.cdp_port)
+        crate::backend::infrastructure::browser_host::loopback_cdp_endpoint(self.cdp_port)
     }
 
     /// Chromium 启动参数。顺序固定，便于审计与测试断言。

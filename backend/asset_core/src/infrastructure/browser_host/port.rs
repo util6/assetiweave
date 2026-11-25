@@ -6,6 +6,11 @@ use crate::backend::infrastructure::browser_host::BrowserHostError;
 
 const PORT_ALLOCATION_ATTEMPTS: usize = 16;
 
+/// 本地 CDP 端点的唯一格式化入口，避免端口到 URL 的拼接规则散落多处。
+pub fn loopback_cdp_endpoint(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
 /// 本地动态 CDP 调试端口分配器。
 ///
 /// 每次分配向内核申请一个 `127.0.0.1:0` 临时端口，并在进程内登记占位，
@@ -78,7 +83,7 @@ impl CdpPortLease {
     }
 
     pub fn endpoint(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        loopback_cdp_endpoint(self.port)
     }
 }
 

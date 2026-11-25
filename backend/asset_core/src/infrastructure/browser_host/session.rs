@@ -78,18 +78,25 @@ impl BrowserSessionRuntime {
     }
 
     /// 解析本次会话实际使用的浏览器内核：账号锁定优先，其次系统默认，最后固定回退。
+    ///
+    /// 锁定账号只校验并使用创建时记录的二进制路径，不再探测系统默认浏览器，
+    /// 因此系统默认切换不会让任何已创建账号掉登录；锁定二进制已卸载则返回结构化错误。
     pub async fn resolve_browser(
         &self,
         locked: Option<&LockedBrowserEngine>,
     ) -> Result<ResolvedBrowser, BrowserHostError> {
+        if let Some(locked) = locked {
+            return Ok(ResolvedBrowser {
+                installation:
+                    crate::backend::infrastructure::browser_host::discovery::resolve_locked_browser(
+                        locked,
+                    )?,
+                source: BrowserSelectionSource::Locked,
+            });
+        }
         let installed: Vec<BrowserInstallation> = self.host.discover_installations().await?;
-        let default_engine = if locked.is_some() {
-            None
-        } else {
-            self.host.detect_default_engine().await?
-        };
-        crate::backend::infrastructure::browser_host::resolve_browser(
-            locked,
+        let default_engine = self.host.detect_default_engine().await?;
+        crate::backend::infrastructure::browser_host::select_new_session_browser(
             default_engine,
             &installed,
         )
@@ -111,6 +118,9 @@ impl BrowserSessionRuntime {
     }
 
     /// 拉起有头极简窗口（`--app=<target_url>`）用于人工接管。
+    ///
+    /// 软超时从窗口拉起时刻起算，并在 [`InteractiveBrowserSession::wait_for_close`]
+    /// 等待期间强制生效；调用方必须等待该方法才能获得超时与关窗语义。
     pub async fn open_interactive(
         &self,
         account_id: &str,
@@ -159,8 +169,10 @@ impl BrowserSessionRuntime {
             resolved,
             profile_dir,
             process,
-            _account_guard: account_guard,
-            _port_lease: port_lease,
+            lifetime: Some(SessionLifetime {
+                _account_guard: account_guard,
+                _port_lease: port_lease,
+            }),
         })
     }
 }
@@ -170,6 +182,12 @@ struct SessionCore {
     resolved: ResolvedBrowser,
     profile_dir: PathBuf,
     process: Arc<dyn BrowserProcess>,
+    /// 账号运行权与端口占位：必须活到进程真正退出之后，否则会留下
+    /// “旧实例仍在关停、新实例已抢占同一 Profile/端口”的窗口。
+    lifetime: Option<SessionLifetime>,
+}
+
+struct SessionLifetime {
     _account_guard: AccountBrowserGuard,
     _port_lease: CdpPortLease,
 }
@@ -194,14 +212,18 @@ impl SessionCore {
 
 impl Drop for SessionCore {
     fn drop(&mut self) {
+        let lifetime = self.lifetime.take();
         if self.process.has_exited() {
             return;
         }
         let process = Arc::clone(&self.process);
         match tokio::runtime::Handle::try_current() {
             Ok(handle) => {
+                // 账号锁与端口占位随 lifetime 一起搬进清理任务：进程真正退出后才释放，
+                // 保证同一账号不会出现新旧实例并存的 Profile 文件锁竞争窗口。
                 handle.spawn(async move {
                     let _ = process.terminate().await;
+                    drop(lifetime);
                 });
             }
             Err(_) => {
@@ -209,6 +231,7 @@ impl Drop for SessionCore {
                     account_id = %self.account_id,
                     "浏览器会话在无异步运行时上下文中释放，依赖进程守卫回收子进程"
                 );
+                drop(lifetime);
             }
         }
     }
@@ -288,7 +311,8 @@ impl InteractiveBrowserSession {
     /// - 浏览器进程自行退出（用户手动关窗）→ [`InteractiveCloseOutcome::UserClosed`]
     /// - 超过软超时（默认 3 分钟）→ [`InteractiveCloseOutcome::TimedOut`]
     ///
-    /// 三种路径都会终止并回收进程、释放账号锁与端口占用。
+    /// 三种路径都会终止并回收进程、释放账号锁与端口占用。完成信号优先于关窗/超时判定：
+    /// 插件已跑完的成果不应因为用户同时关窗而被丢弃。
     pub async fn wait_for_close(
         self,
         finish: Option<&CancellationToken>,

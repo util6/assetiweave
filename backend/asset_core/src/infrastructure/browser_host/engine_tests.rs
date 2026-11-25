@@ -35,22 +35,6 @@ fn fallback_order_is_chrome_then_edge() {
 }
 
 #[test]
-fn locked_engine_wins_even_when_system_default_changed() {
-    let installed = vec![
-        installation(BrowserEngine::Chrome),
-        installation(BrowserEngine::Edge),
-    ];
-    let locked = LockedBrowserEngine::new(BrowserEngine::Chrome, "~/fake/chrome");
-
-    let resolved = resolve_browser(Some(&locked), Some(BrowserEngine::Edge), &installed)
-        .expect("锁定内核应可解析");
-
-    assert_eq!(resolved.engine(), BrowserEngine::Chrome);
-    assert_eq!(resolved.source, BrowserSelectionSource::Locked);
-    assert_eq!(resolved.installation.executable, installed[0].executable);
-}
-
-#[test]
 fn new_session_prefers_supported_system_default() {
     let installed = vec![
         installation(BrowserEngine::Chrome),
@@ -58,58 +42,38 @@ fn new_session_prefers_supported_system_default() {
     ];
 
     let resolved =
-        resolve_browser(None, Some(BrowserEngine::Edge), &installed).expect("系统默认可解析");
+        select_new_session_browser(Some(BrowserEngine::Edge), &installed).expect("系统默认可解析");
 
     assert_eq!(resolved.engine(), BrowserEngine::Edge);
     assert_eq!(resolved.source, BrowserSelectionSource::SystemDefault);
+    assert_eq!(resolved.installation.executable, installed[1].executable);
 }
 
 #[test]
-fn unsupported_or_absent_default_falls_back_to_installed_order() {
+fn absent_default_falls_back_to_installed_order() {
     let installed = vec![
         installation(BrowserEngine::Chrome),
         installation(BrowserEngine::Edge),
     ];
 
-    let resolved = resolve_browser(None, None, &installed).expect("应回退到 Chrome");
+    let resolved = select_new_session_browser(None, &installed).expect("应回退到 Chrome");
     assert_eq!(resolved.engine(), BrowserEngine::Chrome);
     assert_eq!(resolved.source, BrowserSelectionSource::InstalledFallback);
 }
 
 #[test]
-fn fallback_skips_engines_that_are_not_installed() {
+fn default_engine_that_is_not_installed_falls_back_to_installed_order() {
     let installed = vec![installation(BrowserEngine::Edge)];
 
-    let resolved = resolve_browser(None, None, &installed).expect("应回退到 Edge");
+    let resolved = select_new_session_browser(Some(BrowserEngine::Chrome), &installed)
+        .expect("应回退到已安装的 Edge");
     assert_eq!(resolved.engine(), BrowserEngine::Edge);
     assert_eq!(resolved.source, BrowserSelectionSource::InstalledFallback);
 }
 
 #[test]
-fn locked_engine_uninstalled_reports_structured_error() {
-    let installed = vec![installation(BrowserEngine::Edge)];
-    let locked = LockedBrowserEngine::new(BrowserEngine::Chrome, "~/fake/chrome");
-
-    let error = resolve_browser(Some(&locked), Some(BrowserEngine::Edge), &installed)
-        .expect_err("锁定内核已卸载时必须报错");
-
-    assert_eq!(error.code(), "browser_locked_engine_unavailable");
-    assert!(!error.retryable());
-    match error {
-        BrowserHostError::LockedEngineUnavailable {
-            engine,
-            stored_path,
-        } => {
-            assert_eq!(engine, BrowserEngine::Chrome);
-            assert_eq!(stored_path, "~/fake/chrome");
-        }
-        other => panic!("错误类型不符合预期: {other:?}"),
-    }
-}
-
-#[test]
 fn no_installed_browser_reports_not_installed() {
-    let error = resolve_browser(None, None, &[]).expect_err("没有任何浏览器时必须报错");
+    let error = select_new_session_browser(None, &[]).expect_err("没有任何浏览器时必须报错");
     assert_eq!(error.code(), "browser_not_installed");
     assert!(!error.retryable());
 }

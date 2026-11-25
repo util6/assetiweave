@@ -51,8 +51,16 @@ fn retryability_matches_failure_nature() {
 }
 
 #[test]
-fn errors_convert_into_infra_error() {
-    let infra: crate::backend::infrastructure::InfraError =
-        BrowserHostError::NoSupportedBrowser.into();
-    assert!(infra.contains("Chrome"));
+fn errors_convert_into_infra_error_without_becoming_retryable_by_default() {
+    use crate::backend::infrastructure::InfraError;
+
+    let missing: InfraError = BrowserHostError::NoSupportedBrowser.into();
+    assert!(missing.contains("Chrome"));
+    assert!(!missing.retryable(), "浏览器未安装不是可重试失败");
+
+    let invalid: InfraError = BrowserHostError::invalid_request("bad url").into();
+    assert!(!invalid.retryable());
+
+    let launch: InfraError = BrowserHostError::launch_failed("boom").into();
+    assert!(launch.retryable(), "启动失败允许重试");
 }

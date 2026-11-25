@@ -1,6 +1,6 @@
 use super::*;
 use crate::backend::infrastructure::browser_host::test_support::{
-    installation, FakeBrowserHost, TestDir,
+    installation, locked_executable, FakeBrowserHost, TestDir,
 };
 use crate::backend::infrastructure::browser_host::{
     BrowserEngine, BrowserHostError, BrowserSelectionSource, InteractiveCloseOutcome,
@@ -32,7 +32,7 @@ async fn headless_session_uses_locked_engine_profile_and_dynamic_port() {
     let dir = TestDir::new("session-headless");
     let host = both_engines_host().with_default_engine(BrowserEngine::Edge);
     let runtime = BrowserSessionRuntime::new(host.clone(), dir.path());
-    let locked = LockedBrowserEngine::new(BrowserEngine::Chrome, "~/fake/chrome");
+    let (locked, locked_binary) = locked_executable(&dir, BrowserEngine::Chrome);
 
     let session = runtime
         .open_headless("acct-1", Some(&locked))
@@ -41,6 +41,11 @@ async fn headless_session_uses_locked_engine_profile_and_dynamic_port() {
 
     assert_eq!(session.engine(), BrowserEngine::Chrome);
     assert_eq!(session.selection(), BrowserSelectionSource::Locked);
+    assert_eq!(
+        session.executable(),
+        locked_binary,
+        "锁定账号必须逐字复用创建时的二进制"
+    );
     assert_eq!(session.profile_dir(), dir.path().join("acct-1"));
     assert!(
         session.profile_dir().is_dir(),
@@ -48,12 +53,30 @@ async fn headless_session_uses_locked_engine_profile_and_dynamic_port() {
     );
 
     let launch = host.last_launch();
-    assert_eq!(launch.executable, session.executable());
+    assert_eq!(launch.executable, locked_binary);
     assert_eq!(launch.profile_dir, session.profile_dir());
     assert_eq!(launch.cdp_port, port_of(session.cdp_endpoint()));
     assert!(launch.cdp_port > 0);
     assert!(launch.arguments().contains(&"--headless=new".to_string()));
 
+    session.close().await.expect("关闭应成功");
+}
+
+#[tokio::test]
+async fn locked_session_ignores_system_default_and_standard_install_layout() {
+    let dir = TestDir::new("session-locked-strict");
+    let host = both_engines_host().with_default_engine(BrowserEngine::Edge);
+    let runtime = BrowserSessionRuntime::new(host.clone(), dir.path());
+    // 锁定一份不在任何标准安装位置的二进制：必须仍然被逐字使用。
+    let (locked, locked_binary) = locked_executable(&dir, BrowserEngine::Chrome);
+
+    let session = runtime
+        .open_headless("acct-locked", Some(&locked))
+        .await
+        .expect("锁定会话应启动");
+
+    assert_eq!(session.executable(), locked_binary);
+    assert_eq!(host.last_launch().executable, locked_binary);
     session.close().await.expect("关闭应成功");
 }
 
@@ -301,7 +324,7 @@ async fn new_session_follows_default_and_locked_account_survives_default_switch(
 
     // 用户把系统默认切回 Chrome：已锁定 Edge 的老账号不得漂移。
     host.set_default_engine(Some(BrowserEngine::Chrome));
-    let locked = LockedBrowserEngine::new(BrowserEngine::Edge, "~/fake/edge");
+    let (locked, locked_binary) = locked_executable(&dir, BrowserEngine::Edge);
     let existing = runtime
         .open_headless("acct-old", Some(&locked))
         .await
@@ -309,6 +332,7 @@ async fn new_session_follows_default_and_locked_account_survives_default_switch(
 
     assert_eq!(existing.engine(), BrowserEngine::Edge);
     assert_eq!(existing.selection(), BrowserSelectionSource::Locked);
+    assert_eq!(existing.executable(), locked_binary);
     assert_eq!(host.last_launch().engine, BrowserEngine::Edge);
     existing.close().await.expect("关闭应成功");
 }
@@ -345,4 +369,36 @@ async fn runtime_passes_disk_cache_limit_into_launch_arguments() {
         .contains(&"--disk-cache-size=1024".to_string()));
 
     session.close().await.expect("关闭应成功");
+}
+
+#[tokio::test]
+async fn dropping_session_holds_account_lock_until_process_is_reaped() {
+    let dir = TestDir::new("session-drop-order");
+    let host = both_engines_host();
+    let runtime = Arc::new(BrowserSessionRuntime::new(host.clone(), dir.path()));
+    let session = runtime
+        .open_headless("acct-a", None)
+        .await
+        .expect("会话应启动");
+
+    host.last_process()
+        .set_terminate_delay(std::time::Duration::from_millis(120));
+    drop(session);
+
+    // 隐式释放也必须等旧进程回收完成，否则同账号会出现新旧实例并存的 Profile 竞争窗口。
+    let started = std::time::Instant::now();
+    let reopened = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        runtime.open_headless("acct-a", None),
+    )
+    .await
+    .expect("清理完成后必须放行")
+    .expect("重开应成功");
+
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(100),
+        "旧实例关停期间不得放行同账号新实例"
+    );
+    assert_eq!(host.launch_count(), 2);
+    reopened.close().await.expect("关闭应成功");
 }

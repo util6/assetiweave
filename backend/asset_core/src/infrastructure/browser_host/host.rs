@@ -31,13 +31,15 @@ impl BrowserProcessExit {
 
 pub type BrowserHostFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, BrowserHostError>> + Send + 'a>>;
-pub type BrowserProcessFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, BrowserHostError>> + Send + 'a>>;
+/// 进程等待与终止复用同一异步返回形态，避免维护第二份等价别名。
+pub type BrowserProcessFuture<'a, T> = BrowserHostFuture<'a, T>;
 
 /// 已拉起的受管浏览器进程：只暴露 CDP 端点、退出信号与可靠的终止能力。
 pub trait BrowserProcess: Send + Sync {
     fn pid(&self) -> Option<u32>;
 
+    /// 本次会话的 CDP 端点。拉起后立即返回，端口可达性（Chrome 真正打开 devtools
+    /// 端口通常需要数百毫秒到数秒）由调用方/插件自行重试探测。
     fn cdp_endpoint(&self) -> &str;
 
     /// 是否已观测到进程退出。真实实现仅在 `wait_for_exit` / `terminate` 观测后置位。

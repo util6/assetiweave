@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use crate::backend::infrastructure::browser_host::{BrowserEngine, BrowserInstallation};
+use crate::backend::infrastructure::browser_host::{
+    BrowserEngine, BrowserHostError, BrowserInstallation, LockedBrowserEngine,
+};
 use crate::backend::infrastructure::host_process::{
     is_executable_file, run_host_command, HostCommandSpec, HostInput,
 };
@@ -32,6 +34,30 @@ pub fn locate_installation(engine: BrowserEngine) -> Option<BrowserInstallation>
         })?;
     let stored_path = normalize_std_path_for_storage(&executable).ok()?;
     Some(BrowserInstallation::new(engine, executable, stored_path))
+}
+
+/// 解析账号锁定的内核：逐字复用创建时记录的便携二进制路径。
+///
+/// 锁定语义是「永久使用同一份二进制」（Chromium 安全存储密钥与 Profile 绑定），
+/// 因此这里**不会**回退到同内核的其它安装位置：目标二进制已卸载时返回结构化错误，
+/// 由上层引导用户重新绑定内核。
+pub fn resolve_locked_browser(
+    locked: &LockedBrowserEngine,
+) -> Result<BrowserInstallation, BrowserHostError> {
+    let unavailable = || BrowserHostError::LockedEngineUnavailable {
+        engine: locked.engine,
+        stored_path: locked.stored_path.clone(),
+    };
+    let executable = crate::backend::infrastructure::path_utils::expand_path(&locked.stored_path)
+        .map_err(|_| unavailable())?;
+    if !is_executable_file(&executable) {
+        return Err(unavailable());
+    }
+    Ok(BrowserInstallation::new(
+        locked.engine,
+        executable,
+        locked.stored_path.clone(),
+    ))
 }
 
 /// 探测系统默认浏览器；仅当其为 Chrome / Edge 时返回。

@@ -91,7 +91,27 @@ impl BrowserHostError {
 
 impl From<BrowserHostError> for crate::backend::infrastructure::InfraError {
     fn from(error: BrowserHostError) -> Self {
-        crate::backend::infrastructure::InfraError::External(error.to_string())
+        use crate::backend::infrastructure::InfraError;
+        // 保留失败性质（可重试 / 确定性失败），避免全部塌成可重试的外部错误。
+        // 结构化 `code()` 需在进入 InfraError 之前由编排层捕获并透出。
+        match error {
+            BrowserHostError::NoSupportedBrowser => {
+                InfraError::NotFound("未检测到受支持的浏览器（Chrome / Edge）".to_string())
+            }
+            BrowserHostError::LockedEngineUnavailable {
+                engine,
+                stored_path,
+            } => InfraError::NotFound(format!(
+                "账号锁定的浏览器内核 {engine} 已不可用（{stored_path}），请重新绑定浏览器"
+            )),
+            BrowserHostError::InvalidRequest { message }
+            | BrowserHostError::ProfileUnavailable { message } => InfraError::Validation(message),
+            BrowserHostError::PortUnavailable { message } => InfraError::Conflict(message),
+            BrowserHostError::Cancelled { reason } => InfraError::Cancelled(reason),
+            BrowserHostError::LaunchFailed { message } | BrowserHostError::Io { message } => {
+                InfraError::External(message)
+            }
+        }
     }
 }
 
