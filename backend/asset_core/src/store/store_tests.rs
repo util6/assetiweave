@@ -2,10 +2,6 @@
 fn stable_sqlx_repositories_have_zero_positional_try_get() {
     let files = [
         (
-            "watermark_repo.rs",
-            include_str!("memory/watermark_repo.rs"),
-        ),
-        (
             "memory_usage_repo.rs",
             include_str!("memory/memory_usage_repo.rs"),
         ),

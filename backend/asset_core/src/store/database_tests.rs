@@ -3197,3 +3197,167 @@ async fn open_migrated_pool_issues_optimize_pragma_after_migrations() {
     pool.close().await;
     cleanup_database(&db_path);
 }
+
+const DROP_MEMORY_SESSION_WATERMARKS_SQL: &str =
+    include_str!("../../migrations/20261124000002_drop_memory_session_watermarks.sql");
+
+#[tokio::test]
+async fn migrations_drop_memory_session_watermarks_while_preserving_recall_and_usage_tables() {
+    let db_path = temp_database_path("drop-memory-watermarks-migration");
+
+    // 1. 模拟升级前历史数据库：应用 20261124000002 之前的所有迁移
+    let pool = open_pool_migrated_before(&db_path, 20261124000002)
+        .await
+        .expect("open pre-drop pool");
+
+    // 验证 pool 中旧表 memory_session_watermarks 存在
+    let pre_table_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("check memory_session_watermarks existence in pre_pool");
+    assert_eq!(
+        pre_table_count, 1,
+        "memory_session_watermarks 必须在旧迁移中存在"
+    );
+
+    let tenant = "default";
+
+    // 写入即将被清退的旧水位表历史数据
+    sqlx::query(
+        r#"
+        INSERT INTO memory_session_watermarks (
+            tenant_id, session_id, project_path, source_updated_at, summary_rel_path, has_signal, updated_at
+        ) VALUES (?1, 'sess-legacy-001', '/code/legacy-project', '2026-10-26T10:00:00Z', 'sessions/sess-legacy-001.md', 1, '2026-10-26T10:00:00Z')
+        "#
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .expect("insert legacy memory_session_watermarks");
+
+    // 写入活跃的 Recall 会话与轮次数据
+    sqlx::query(
+        r#"
+        INSERT INTO memory_recall_sessions (
+            tenant_id, id, status, scope_json, execution_context_key, agent_id, model, turn_count, active_turn_id, last_error, created_at, updated_at
+        ) VALUES (?1, 'recall-sess-001', 'completed', '{"project_path":"/code/legacy-project"}', 'ctx-wm-1', 'recall-agent', 'gpt-4o', 1, NULL, NULL, '2026-10-26T10:00:00Z', '2026-10-26T10:05:00Z')
+        "#
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .expect("insert recall session");
+
+    sqlx::query(
+        r#"
+        INSERT INTO memory_recall_turns (
+            tenant_id, id, session_id, sequence, conversation_session_id, conversation_turn_id, status, structured_output_json, last_error, created_at, updated_at
+        ) VALUES (?1, 'recall-turn-001', 'recall-sess-001', 1, 'conv-001', 'turn-001', 'completed', '{"summary":"retained summary"}', NULL, '2026-10-26T10:00:00Z', '2026-10-26T10:05:00Z')
+        "#
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .expect("insert recall turn");
+
+    // 写入活跃的 Memory 用量事件
+    sqlx::query(
+        r#"
+        INSERT INTO memory_usage_events (
+            tenant_id, memory_kind, memory_id, use_kind, use_id, used_at
+        ) VALUES (?1, 'recall_session', 'recall-sess-001', 'agent_context', 'prompt-001', '2026-10-26T10:05:00Z')
+        "#
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .expect("insert memory usage event");
+
+    // 2. 执行清退迁移脚本（并重复执行一次验证幂等性）
+    for attempt in 0..2 {
+        sqlx::raw_sql(DROP_MEMORY_SESSION_WATERMARKS_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("drop migration attempt #{attempt} failed: {error}"));
+    }
+
+    // 3. 验收 1：memory_session_watermarks 表及索引彻底消失
+    let table_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("check memory_session_watermarks existence");
+    assert_eq!(table_count, 0, "memory_session_watermarks 表必须已被 DROP");
+
+    let index_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_memory_session_watermarks_tenant_project'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("check idx_memory_session_watermarks_tenant_project existence");
+    assert_eq!(
+        index_count, 0,
+        "idx_memory_session_watermarks_tenant_project 索引必须已被 DROP"
+    );
+
+    // 4. 验收 2：活跃表与数据完全不受影响
+    let recall_session_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM memory_recall_sessions WHERE tenant_id = ?1 AND id = 'recall-sess-001'",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .expect("query memory_recall_sessions count");
+    assert_eq!(
+        recall_session_count, 1,
+        "memory_recall_sessions 历史数据必须完整保留"
+    );
+
+    let recall_turn_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM memory_recall_turns WHERE tenant_id = ?1 AND id = 'recall-turn-001'",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .expect("query memory_recall_turns count");
+    assert_eq!(
+        recall_turn_count, 1,
+        "memory_recall_turns 历史数据必须完整保留"
+    );
+
+    let usage_event_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM memory_usage_events WHERE tenant_id = ?1 AND memory_id = 'recall-sess-001'",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .expect("query memory_usage_events count");
+    assert_eq!(
+        usage_event_count, 1,
+        "memory_usage_events 历史数据必须完整保留"
+    );
+
+    pool.close().await;
+    cleanup_database(&db_path);
+
+    // 5. 验收 3：在全量全新迁移建库（open_migrated_pool）中同样不存在 memory_session_watermarks 表
+    let fresh_db_path = temp_database_path("fresh-after-drop-watermarks");
+    let fresh_pool = open_migrated_pool(&fresh_db_path)
+        .await
+        .expect("open fresh migrated pool");
+    let fresh_table_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks'",
+    )
+    .fetch_one(&fresh_pool)
+    .await
+    .expect("check memory_session_watermarks on fresh migrated pool");
+    assert_eq!(
+        fresh_table_count, 0,
+        "fresh migrated pool 中不得存在 memory_session_watermarks 表"
+    );
+    fresh_pool.close().await;
+    cleanup_database(&fresh_db_path);
+}
