@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { PAYLOAD_POLICY_VERSION } from "../builtin-assets/adapters/codebuddy/payload-policy.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterPath = path.join(repositoryRoot, "builtin-assets/adapters/codebuddy/adapter.mjs");
@@ -1210,6 +1212,289 @@ test("CodeBuddy filters internal agent-runs directories in list_sessions and han
     assert.equal(readSessionResult.turns.length, 1);
     assert.equal(readSessionResult.turns[0].user_text, "整理知识库笔记");
   } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy adapter is 100% self-contained when copied to an isolated temp directory", () => {
+  const isolatedRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-isolated-"));
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-isolated-data-"));
+  try {
+    const isolatedAdapterDir = path.join(isolatedRoot, "codebuddy-plugin");
+    cpSync(path.join(repositoryRoot, "builtin-assets/adapters/codebuddy"), isolatedAdapterDir, { recursive: true });
+    const isolatedEntry = path.join(isolatedAdapterDir, "adapter.mjs");
+
+    const codebuddyRoot = path.join(fixtureRoot, ".codebuddy");
+    const codebuddyProjectDir = path.join(codebuddyRoot, "projects", "proj-a");
+    const subagentsDir = path.join(codebuddyProjectDir, "cb-parent", "subagents");
+    const workbuddyRoot = path.join(fixtureRoot, ".workbuddy");
+    const workbuddyProjectDir = path.join(workbuddyRoot, "projects", "proj-b");
+
+    mkdirSync(subagentsDir, { recursive: true });
+    mkdirSync(workbuddyProjectDir, { recursive: true });
+
+    const parentPath = path.join(codebuddyProjectDir, "cb-parent.jsonl");
+    const childPath = path.join(subagentsDir, "agent-1.jsonl");
+    const workbuddyPath = path.join(workbuddyProjectDir, "wb-session.jsonl");
+    const workbuddyDbPath = path.join(workbuddyRoot, "workbuddy.db");
+
+    writeFileSync(parentPath, [
+      JSON.stringify({
+        id: "u1",
+        sessionId: "cb-parent",
+        timestamp: 1791000000000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Run isolated self-containment checks" }],
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "r1",
+        timestamp: 1791000001000,
+        type: "reasoning",
+        content: [{ type: "thinking", text: "Check repository state before applying changes." }],
+      }),
+      JSON.stringify({
+        id: "c-read",
+        timestamp: 1791000002000,
+        type: "function_call",
+        name: "Read",
+        callId: "iso-read-1",
+        arguments: { path: "README.md" },
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "res-read",
+        timestamp: 1791000002500,
+        type: "function_call_result",
+        name: "Read",
+        callId: "iso-read-1",
+        status: "completed",
+        output: "Project README",
+      }),
+      JSON.stringify({
+        id: "c-bash",
+        timestamp: 1791000003000,
+        type: "function_call",
+        name: "Bash",
+        callId: "iso-bash-1",
+        arguments: { command: "git status", description: "Check git status" },
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "res-bash",
+        timestamp: 1791000003500,
+        type: "function_call_result",
+        name: "Bash",
+        callId: "iso-bash-1",
+        status: "completed",
+        output: "Command: git status\nStdout: On branch main\nStderr: (empty)\nExit Code: 0",
+        providerData: { toolResult: { rawResponse: { exitCode: 0 } } },
+      }),
+      JSON.stringify({
+        id: "c-write",
+        timestamp: 1791000004000,
+        type: "function_call",
+        name: "Write",
+        callId: "iso-write-1",
+        arguments: { path: "src/hello.txt", content: "hello\n" },
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "res-write",
+        timestamp: 1791000004100,
+        type: "function_call_result",
+        name: "Write",
+        callId: "iso-write-1",
+        status: "completed",
+        output: "ok",
+      }),
+      JSON.stringify({
+        id: "c-edit",
+        timestamp: 1791000004500,
+        type: "function_call",
+        name: "Edit",
+        callId: "iso-edit-1",
+        arguments: { path: "src/hello.txt", old_string: "hello", new_string: "hello world" },
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "res-edit",
+        timestamp: 1791000004600,
+        type: "function_call_result",
+        name: "Edit",
+        callId: "iso-edit-1",
+        status: "completed",
+        output: "ok",
+      }),
+      JSON.stringify({
+        id: "c-agent",
+        timestamp: 1791000005000,
+        type: "function_call",
+        name: "Agent",
+        callId: "iso-agent-1",
+        arguments: {
+          description: "Inspect isolated child task",
+          prompt: "Inspect isolated child task",
+          subagent_type: "explorer",
+        },
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "res-agent",
+        timestamp: 1791000006000,
+        type: "function_call_result",
+        name: "Agent",
+        callId: "iso-agent-1",
+        status: "completed",
+        output: "Delegated inspection started",
+      }),
+      JSON.stringify({
+        id: "a1",
+        timestamp: 1791000007000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "All isolated checks passed." }],
+        providerData: {
+          model: "glm-5",
+          rawUsage: {
+            input_tokens: 150,
+            output_tokens: 45,
+            cache_read_input_tokens: 30,
+            cache_creation_input_tokens: 10,
+            reasoning_tokens: 12,
+          },
+        },
+      }),
+    ].join("\n"));
+
+    writeFileSync(childPath, [
+      JSON.stringify({
+        id: "cu1",
+        sessionId: "cb-child-sub-1",
+        timestamp: 1791000005100,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Inspect isolated child task" }],
+        cwd: "/tmp/proj-a",
+      }),
+      JSON.stringify({
+        id: "ca1",
+        sessionId: "cb-child-sub-1",
+        timestamp: 1791000005500,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Child check complete." }],
+      }),
+    ].join("\n"));
+
+    writeFileSync(workbuddyPath, [
+      JSON.stringify({
+        id: "wu1",
+        sessionId: "wb-session",
+        timestamp: 1791000008000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Fallback WorkBuddy prompt" }],
+        cwd: "/tmp/proj-b-fallback",
+      }),
+      JSON.stringify({
+        id: "wa1",
+        sessionId: "wb-session",
+        timestamp: 1791000009000,
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "WorkBuddy response." }],
+      }),
+    ].join("\n"));
+
+    const db = new DatabaseSync(workbuddyDbPath);
+    try {
+      db.exec("CREATE TABLE sessions (id TEXT, title TEXT, custom_title TEXT, cwd TEXT, deleted_at TEXT);");
+      db.prepare("INSERT INTO sessions VALUES (?, ?, ?, ?, NULL)")
+        .run("wb-session", "WorkBuddy Raw Title", "WorkBuddy Custom Title", "/tmp/proj-b-db");
+    } finally {
+      db.close();
+    }
+
+    const runIsolated = (payload) => {
+      const result = spawnSync(process.execPath, [isolatedEntry], {
+        cwd: isolatedRoot,
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    // 1. probe
+    const probeEvents = runIsolated({ method: "probe", source: { location: codebuddyRoot }, params: {} });
+    const probeComplete = probeEvents.find((ev) => ev.type === "complete");
+    assert.equal(probeComplete?.item?.session_count, 0);
+
+    // 2. list_sessions
+    const listEvents = runIsolated({ method: "list_sessions", source: { location: codebuddyRoot }, params: {} });
+    const descriptorIds = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(descriptorIds.sort(), ["cb-child-sub-1", "cb-parent", "wb-session"]);
+    const listComplete = listEvents.find((ev) => ev.type === "complete");
+    assert.equal(listComplete?.item?.snapshot_complete, true);
+
+    // 3. read_session
+    const readEvents = runIsolated({ method: "read_session", source: { location: codebuddyRoot }, params: {} });
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const parentSession = sessions.find((s) => s.external_id === "cb-parent");
+    const childSession = sessions.find((s) => s.external_id === "cb-child-sub-1");
+    const workbuddySession = sessions.find((s) => s.external_id === "wb-session");
+
+    assert.ok(parentSession, "parent session should be emitted");
+    assert.ok(childSession, "subagent child session should be emitted");
+    assert.ok(workbuddySession, "WorkBuddy session should be emitted");
+
+    assert.equal(parentSession.execution_origin, "codebuddy-cli");
+    assert.equal(parentSession.user_visible, true);
+    assert.equal(childSession.execution_origin, "subagent");
+    assert.equal(childSession.user_visible, false);
+    assert.equal(workbuddySession.execution_origin, "workbuddy");
+    assert.equal(workbuddySession.title, "WorkBuddy Custom Title");
+    assert.equal(workbuddySession.project_path, "/tmp/proj-b-db");
+
+    const turn = parentSession.turns[0];
+    assert.ok(turn.usage, "turn.usage should be populated");
+    assert.equal(turn.usage.input_tokens, 150);
+    assert.equal(turn.usage.output_tokens, 45);
+    assert.equal(turn.usage.provider, "tencent");
+
+    const commandPart = turn.parts.find((p) => p.content_card?.kind === "codebuddy.command");
+    const diffPart = turn.parts.find((p) => p.content_card?.kind === "codebuddy.file-change");
+    const reasoningPart = turn.parts.find((p) => p.content_card?.kind === "codebuddy.reasoning");
+    const answerPart = turn.parts.find((p) => p.content_card?.kind === "codebuddy.answer");
+    const subagentPart = turn.parts.find((p) => p.kind === "subagent");
+    assert.ok(commandPart, "codebuddy.command part should exist");
+    assert.ok(diffPart, "codebuddy.file-change part should exist");
+    assert.ok(reasoningPart, "codebuddy.reasoning part should exist");
+    assert.ok(answerPart, "codebuddy.answer part should exist");
+    assert.ok(subagentPart, "subagent anchor part should exist");
+    assert.equal(JSON.parse(subagentPart.metadata_json).child_external_id, "cb-child-sub-1");
+    assert.equal(JSON.parse(commandPart.metadata_json).payload_policy_version, PAYLOAD_POLICY_VERSION);
+
+    // 4. project_command_parts
+    const projEvents = runIsolated({
+      method: "project_command_parts",
+      params: { parts: [{ id: "p1", command: "git status", cwd: "/tmp/proj-a" }] },
+    });
+    const projItem = projEvents.find((ev) => ev.type === "item" && ev.item?.kind === "command_projection");
+    const projComplete = projEvents.find((ev) => ev.type === "complete");
+    assert.ok(projItem, "command_projection item should be emitted");
+    assert.ok(
+      typeof projComplete?.item?.projector_version === "string" && projComplete.item.projector_version.length > 0,
+      "projector_version should be non-empty",
+    );
+  } finally {
+    rmSync(isolatedRoot, { force: true, recursive: true });
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
