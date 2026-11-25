@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CollapsibleHeader,
   CollapsibleHeaderProvider,
@@ -104,26 +104,32 @@ describe("CollapsibleHeader bounded-viewport bounce regression (#255)", () => {
   });
 
   it("stays collapsed while the collapsed header grows the viewport and the browser clamps the offset down", () => {
-    render(<BounceHarness />);
-    const surface = screen.getByTestId("scroll-surface");
-    stubGeometry(surface, { clientHeight: 600, scrollHeight: 1600 });
-    expectHeaderVisibility(false);
+    // 冷却期是真实时间窗口：把时钟钉住，避免机器卡顿把 300ms 窗口跑过去导致偶发失败。
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => 5_000_000);
+    try {
+      render(<BounceHarness />);
+      const surface = screen.getByTestId("scroll-surface");
+      stubGeometry(surface, { clientHeight: 600, scrollHeight: 1600 });
+      expectHeaderVisibility(false);
 
-    scrollTo(surface, 950);
-    expectHeaderVisibility(true);
+      scrollTo(surface, 950);
+      expectHeaderVisibility(true);
 
-    // 页头收起释放高度：有界视口 600 -> 700，maxTop 从 1000 缩到 900。
-    stubGeometry(surface, { clientHeight: 700, scrollHeight: 1600 });
+      // 页头收起释放高度：有界视口 600 -> 700，maxTop 从 1000 缩到 900。
+      stubGeometry(surface, { clientHeight: 700, scrollHeight: 1600 });
 
-    // 浏览器把越界的偏移钳制到新的底部，落在保护带内。
-    scrollTo(surface, 900);
-    expectHeaderVisibility(true);
+      // 浏览器把越界的偏移钳制到新的底部，落在保护带内。
+      scrollTo(surface, 900);
+      expectHeaderVisibility(true);
 
-    // 高度动画期间的后续帧继续被逐帧钳制下降，这些负向差值同样不能展开页头。
-    scrollTo(surface, 880);
-    expectHeaderVisibility(true);
-    scrollTo(surface, 860);
-    expectHeaderVisibility(true);
+      // 高度动画期间的后续帧继续被逐帧钳制下降，这些负向差值同样不能展开页头。
+      scrollTo(surface, 880);
+      expectHeaderVisibility(true);
+      scrollTo(surface, 860);
+      expectHeaderVisibility(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("never collapses when the scrollable range is too small to give back", () => {
