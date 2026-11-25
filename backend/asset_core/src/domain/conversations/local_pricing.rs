@@ -1,10 +1,20 @@
 //! Pure, in-memory local pricing resolver.
 //!
 //! Built once per request from `local_model_pricing` rows + `local_model_bindings`
-//! rules + the bundled seed catalog and the current USD→CNY rate. It answers
-//! `resolve(provider, raw_model)` with the strict 5-level priority:
+//! rules + the bundled seed catalog and the current USD→CNY rate. Resolution is a
+//! strict two-phase pipeline:
 //!
-//! `Ignored → ManualRebind → UserOverride → AutoMatched → Unmatched`.
+//! 1. **Identity merge** (never reads `local_model_pricing`): the binding ledger
+//!    (`ignore` / `rebind` / `auto`) decides the unique base model id; when the raw
+//!    name has no ledger entry yet, [`canonical_base_model`] derives the same
+//!    semantic base deterministically.
+//! 2. **Price lookup** (canonical base only): the merged base is priced from
+//!    `local_model_pricing` (locked override before unlocked reference) and then the
+//!    bundled seed. A base that is still unpriced keeps its id and resolves with all
+//!    zero prices, so identity never depends on pricing availability.
+//!
+//! Match source priority: `Ignored → ManualRebind → UserOverride → AutoMatched`.
+//! `None` means unmerged dirty text (or an explicit `auto` row without a target).
 //!
 //! Effective price rules:
 //! - `price_locked = 1` → `override_*` (all-zero is a legal "priced as free").
@@ -13,8 +23,8 @@
 //! - The bundled seed participates as a read-only fallback with the live rate.
 
 use super::pricing::{
-    candidate_model_names, cny_multiplier, normalize_model_name, strip_date_suffix, MatchSource,
-    PriceCatalog, RemoteReferenceEntry,
+    candidate_model_names, canonical_base_model, cny_multiplier, generate_hyphen_variant,
+    normalize_model_name, strip_date_suffix, MatchSource, PriceCatalog, RemoteReferenceEntry,
 };
 use std::collections::HashMap;
 
@@ -58,11 +68,16 @@ impl LocalPricingRow {
     }
 }
 
-/// A manual binding rule landed in `local_model_bindings`.
+/// One `local_model_bindings` row action, expressed in domain terms.
+///
+/// `Auto` carries the canonical base when one could be derived; `None` means the
+/// raw name is not mergeable (e.g. dirty text). `Rebind` always carries a non-empty
+/// target chosen by the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocalBindingAction {
-    Ignore,
+    Auto(Option<String>),
     Rebind(String),
+    Ignore,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,7 +216,11 @@ impl LocalPricingResolver {
             .is_some_and(|rule| matches!(rule.action, LocalBindingAction::Ignore))
     }
 
-    /// Strict 5-level resolution. `None` means `Unmatched`.
+    /// Two-phase resolution: identity merge, then price lookup on the merged base.
+    ///
+    /// Stage 1 never touches `local_model_pricing`; stage 2 never expands candidates
+    /// from the raw display name. `None` means unmerged dirty text (or an explicit
+    /// `auto` binding with no target).
     pub fn resolve(&self, provider: &str, raw_model: &str) -> Option<ResolvedLocalPrice> {
         let trimmed = raw_model.trim();
         if trimmed.is_empty() {
@@ -209,45 +228,39 @@ impl LocalPricingResolver {
         }
         let norm = normalize_raw_model(trimmed);
 
-        // Level 1 / 2: explicit binding rules.
-        if let Some(rule) = self.bindings.get(&norm) {
+        // Phase 1 · identity merge.
+        let (base, identity_source) = if let Some(rule) = self.bindings.get(&norm) {
             match &rule.action {
                 LocalBindingAction::Ignore => return Some(ResolvedLocalPrice::ignored()),
                 LocalBindingAction::Rebind(target) => {
-                    let resolved = self
-                        .resolve_base(target)
-                        .or_else(|| self.resolve_bundled(provider, target));
-                    return Some(match resolved {
-                        Some(mut resolved) => {
-                            resolved.match_source = MatchSource::ManualRebind;
-                            resolved
-                        }
-                        None => ResolvedLocalPrice {
-                            prices: EffectivePrices::default(),
-                            base_model_id: Some(target.clone()),
-                            match_source: MatchSource::ManualRebind,
-                            price_locked: false,
-                            raw_currency: None,
-                            raw_input_per_million: None,
-                            raw_output_per_million: None,
-                        },
-                    });
+                    let target = target.trim();
+                    if target.is_empty() {
+                        return None;
+                    }
+                    (target.to_string(), MatchSource::ManualRebind)
                 }
+                LocalBindingAction::Auto(Some(target)) => {
+                    let target = target.trim();
+                    if target.is_empty() {
+                        return None;
+                    }
+                    (target.to_string(), MatchSource::AutoMatched)
+                }
+                LocalBindingAction::Auto(None) => return None,
             }
-        }
+        } else {
+            (canonical_base_model(trimmed)?, MatchSource::AutoMatched)
+        };
 
-        // Level 3 + 4: local rows keyed by the normalized raw model.
-        if let Some((base, row)) = self.find_row(trimmed) {
-            if row.price_locked {
-                return Some(self.override_resolution(base, row));
-            }
-            if let Some(resolved) = self.reference_resolution(base, row) {
-                return Some(resolved);
-            }
-        }
-
-        // Level 4 fallback: bundled seed catalog.
-        self.resolve_bundled(provider, trimmed)
+        // Phase 2 · price the unique base (locked row → reference row → seed → unpriced).
+        let mut resolved = self.price_base(provider, &base);
+        resolved.base_model_id = Some(base);
+        resolved.match_source = match identity_source {
+            MatchSource::ManualRebind => MatchSource::ManualRebind,
+            _ if resolved.match_source == MatchSource::UserOverride => MatchSource::UserOverride,
+            _ => MatchSource::AutoMatched,
+        };
+        Some(resolved)
     }
 
     /// In-memory cost entry point: tokens + raw model + provider → CNY cost.
@@ -277,15 +290,6 @@ impl LocalPricingResolver {
         }
     }
 
-    fn find_row(&self, raw_model: &str) -> Option<(String, &LocalPricingRow)> {
-        for candidate in candidate_model_names(raw_model) {
-            if let Some((base, row)) = self.find_base_row(&candidate) {
-                return Some((base, row));
-            }
-        }
-        None
-    }
-
     fn find_base_row(&self, base_model_id: &str) -> Option<(String, &LocalPricingRow)> {
         let key = normalize_model_name(base_model_id);
         if key.is_empty() {
@@ -299,7 +303,62 @@ impl LocalPricingResolver {
                 return Some((row.base_model_id.clone(), row));
             }
         }
+        // Price-lookup expansion is always rooted at the canonical base, never at a
+        // raw display name, so non-canonical pricing rows cannot be selected here.
+        for candidate in self.price_lookup_keys(base_model_id) {
+            if let Some(row) = self.rows_by_base.get(&candidate) {
+                return Some((row.base_model_id.clone(), row));
+            }
+            if let Some(canonical) = self.stripped_bases.get(&candidate) {
+                if let Some(row) = self.rows_by_base.get(canonical) {
+                    return Some((row.base_model_id.clone(), row));
+                }
+            }
+        }
         None
+    }
+
+    /// Deterministic price-lookup spellings for an already-merged base.
+    fn price_lookup_keys(&self, base_model_id: &str) -> Vec<String> {
+        let canonical = canonical_base_model(base_model_id).unwrap_or_else(|| {
+            normalize_model_name(base_model_id)
+                .trim_matches('*')
+                .to_string()
+        });
+        let mut keys = candidate_model_names(&canonical);
+        if let Some(variant) = generate_hyphen_variant(&canonical) {
+            keys.push(variant);
+        }
+        keys.retain(|key| !key.is_empty());
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// Prices one merged base: locked override → unlocked reference → seed → unpriced.
+    fn price_base(&self, provider: &str, base_model_id: &str) -> ResolvedLocalPrice {
+        if let Some((row_base, row)) = self.find_base_row(base_model_id) {
+            if row.price_locked {
+                return self.override_resolution(row_base, row);
+            }
+            if let Some(resolved) = self.reference_resolution(row_base, row) {
+                return resolved;
+            }
+        }
+        if let Some(resolved) = self.resolve_bundled(provider, base_model_id) {
+            return resolved;
+        }
+        let base = canonical_base_model(base_model_id)
+            .unwrap_or_else(|| normalize_model_name(base_model_id));
+        ResolvedLocalPrice {
+            prices: EffectivePrices::default(),
+            base_model_id: Some(base),
+            match_source: MatchSource::AutoMatched,
+            price_locked: false,
+            raw_currency: None,
+            raw_input_per_million: None,
+            raw_output_per_million: None,
+        }
     }
 
     fn override_resolution(&self, base: String, row: &LocalPricingRow) -> ResolvedLocalPrice {
