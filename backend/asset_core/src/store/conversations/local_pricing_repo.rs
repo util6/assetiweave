@@ -288,6 +288,11 @@ impl From<LocalModelPricing> for LocalPricingRow {
     }
 }
 
+/// Maps a store ledger row to a domain rule, preserving all three states.
+///
+/// `Auto(None)` must be kept (never filtered out): an explicit `auto` row with no
+/// target means "this raw name is unmerged dirty text", which is different from
+/// having no ledger row at all (where [`canonical_base_model`] may still merge it).
 fn binding_to_rule(
     binding: super::local_model_binding_repo::LocalModelBinding,
 ) -> Option<LocalBindingRule> {
@@ -302,9 +307,21 @@ fn binding_to_rule(
             let target = binding.target_base_model_id.unwrap_or_default();
             let target = target.trim().to_string();
             if target.is_empty() {
-                return None;
+                // A rebind without a usable target cannot be honoured; degrade to an
+                // unmerged auto rule instead of silently falling back to the catalog.
+                LocalBindingAction::Auto(None)
+            } else {
+                LocalBindingAction::Rebind(target)
             }
-            LocalBindingAction::Rebind(target)
+        }
+        StoreAction::Auto => {
+            let target = binding.target_base_model_id.unwrap_or_default();
+            let target = target.trim().to_string();
+            if target.is_empty() {
+                LocalBindingAction::Auto(None)
+            } else {
+                LocalBindingAction::Auto(Some(target))
+            }
         }
     };
     Some(LocalBindingRule {
