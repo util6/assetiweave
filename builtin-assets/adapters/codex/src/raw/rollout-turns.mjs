@@ -1,0 +1,296 @@
+import { createHash } from "node:crypto";
+import { contentText } from "../lib/json-text.mjs";
+import { compactObject, metadata, smallMetadata, sourceExecutionId } from "../lib/protocol.mjs";
+import { resolvePrompt, textPart } from "../lib/text-budget.mjs";
+import {
+  appendDetectedSkill,
+  appendSkillParts,
+  parseUserMessage,
+  skillDocumentFromOutput,
+  skillPathFromCommand,
+} from "../domain/skills.mjs";
+import { patchExecutionsFromRollout } from "./patch-executions.mjs";
+import {
+  commandFromPayload,
+  cwdFromPayload,
+  exitCodeFromPayload,
+  isToolResultPayload,
+  outputTextFromPayload,
+  statusFromPayload,
+  toolDisplayText,
+  toolNameFromPayload,
+} from "./payload-fields.mjs";
+import {
+  extractExecSandboxAction,
+  formatPlanMarkdown,
+  isLowSignalControlTool,
+  isPlanTool,
+  isToolEvent,
+  parsePlanArguments,
+} from "./tool-events.mjs";
+import { accumulateTurnUsage, DEFAULT_USAGE_PROVIDER } from "./turn-usage.mjs";
+
+/**
+ * 【JSONL 会话日志解析核心引擎】：
+ * 1. 逐行读取与解析 Codex `rollout.jsonl` 中的日志条目；
+ * 2. 识别并匹配 `user` 提问、完整的 `assistant` Markdown 回复以及 `tool` / `exec` 指令执行事件；
+ * 3. 解析 Skill 注入依赖、对齐异步 Tool 执行结果并提取项目工作目录 CWD；
+ * 4. 组装并返回标准化 Turn 列表以及推导出的项目路径。
+ *
+ * @param {string} text - JSONL 日志文件的完整文本内容
+ * @returns {{ turns: Array<object>, projectPath: string|null }} 解析后的 Turn 数组与项目路径
+ */
+export function normalizeTurns(text) {
+  const turns = [];
+  let current = null;
+  const patchExecutions = patchExecutionsFromRollout(text);
+  let projectPath = patchExecutions.projectPath;
+  let pendingSkillRead = null;
+  const planCallIds = new Set();
+  const ambientCallIds = new Set();
+  const droppedControlCallIds = new Set();
+  let currentModel = null;
+  let currentProvider = DEFAULT_USAGE_PROVIDER;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const payload = parsed.payload ?? parsed;
+    projectPath ??= cwdFromPayload(parsed) ?? cwdFromPayload(payload);
+    const role = payload.role;
+    const type = payload.type;
+    if (parsed.type === "turn_context" || payload.type === "turn_context") {
+      const model = payload.model || parsed.model;
+      if (model) {
+        currentModel = String(model);
+        if (current && !current.model) current.model = currentModel;
+      }
+    } else if (parsed.type === "session_meta" || payload.type === "session_meta") {
+      const model = payload.model || parsed.model;
+      if (model) currentModel = String(model);
+      const provider = payload.model_provider || parsed.model_provider;
+      if (provider) currentProvider = String(provider);
+    }
+    if (parsed.type === "event_msg" && payload?.type === "token_count") {
+      accumulateTurnUsage(current, payload.info?.last_token_usage, currentProvider);
+    }
+    if (type === "message" && role === "user") {
+      const userText = contentText(payload.content);
+      const userMessage = parseUserMessage(userText);
+      if (userMessage.skillOnly) {
+        if (current) appendSkillParts(current, userMessage.skills);
+        continue;
+      }
+      if (current) turns.push(current);
+      const effectiveText = resolvePrompt(userMessage.text, "User prompt");
+      current = {
+        external_id: payload.id ?? `turn-${turns.length + 1}`,
+        turn_index: turns.length,
+        user_text: effectiveText,
+        title: null,
+        started_at: parsed.timestamp ?? payload.timestamp ?? null,
+        ended_at: null,
+        model: currentModel,
+        parts: [],
+      };
+      appendSkillParts(current, userMessage.skills);
+    } else if (current && type === "message" && role === "assistant") {
+      const text = contentText(payload.content);
+      if (text.trim()) {
+        const answer = textPart("assistant", text);
+        if (answer) current.parts.push(answer);
+      }
+      current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+    } else if (current && isToolEvent(payload)) {
+      const sourceId = sourceExecutionId(payload);
+      const patchExecution = sourceId ? patchExecutions.records.get(sourceId) : null;
+      const patchTool = String(toolNameFromPayload(payload) ?? "").toLowerCase() === "apply_patch";
+      const nestedPatchTool = sourceId
+        && String(toolNameFromPayload(payload) ?? "").toLowerCase() === "exec"
+        && patchExecutions.nestedPatchCallIds.has(sourceId);
+      const patchInvocation = patchExecution && !isToolResultPayload(payload) && (patchTool || nestedPatchTool);
+      const rawCommand = patchInvocation
+        ? patchExecution.files.join("\n")
+        : commandFromPayload(payload);
+      const sandboxAction = (!rawCommand?.trim() && !patchInvocation && !patchTool && !nestedPatchTool && !isToolResultPayload(payload))
+        ? extractExecSandboxAction(payload)
+        : null;
+      const command = rawCommand?.trim()
+        ? rawCommand
+        : sandboxAction?.kind === "command"
+          ? sandboxAction.command
+          : null;
+      const cwd = patchExecution ? projectPath : cwdFromPayload(payload);
+      const text = patchExecution && isToolResultPayload(payload)
+        ? patchExecution.diff
+        : outputTextFromPayload(payload);
+      const status = statusFromPayload(payload) ?? (patchExecution && isToolResultPayload(payload) ? patchExecution.status : null);
+      const exitCode = exitCodeFromPayload(payload) ?? (patchExecution && isToolResultPayload(payload) ? patchExecution.exitCode : null);
+      const isFailureResult = /^(error|failed|cancelled|canceled)$/i.test(String(status ?? ""))
+        || (typeof exitCode === "number" && exitCode !== 0);
+      if (isToolResultPayload(payload) && sourceId && (
+        (droppedControlCallIds.has(sourceId) && !isFailureResult)
+        || (ambientCallIds.has(sourceId) && !isFailureResult)
+      )) {
+        current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        continue;
+      }
+      const executionId = sourceId ?? (
+        command?.trim() && text.trim()
+          ? `inline-${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 24)}`
+          : null
+      );
+      const readSkillPath = command ? skillPathFromCommand(command) : pendingSkillRead?.path ?? null;
+      const skillDocument = skillDocumentFromOutput(text);
+      const skillPath = readSkillPath ?? skillDocument?.path ?? null;
+      const skillRead = Boolean(skillDocument && skillPath);
+      if (command?.trim()) {
+        current.parts.push({
+          role: "tool",
+          kind: "command",
+          text: null,
+          language: null,
+          command,
+          cwd,
+          status: null,
+          exit_code: null,
+          source_execution_id: executionId,
+          command_label: patchInvocation ? "Edit" : toolNameFromPayload(payload),
+          metadata_json: metadata(
+            compactObject({ type: "command", cwd }),
+            compactObject({ ...smallMetadata(payload), execution_kind: patchInvocation ? "file_change" : undefined }),
+          ),
+        });
+      }
+      if (command?.trim() && skillRead) {
+        appendDetectedSkill(current, skillDocument, skillPath);
+        pendingSkillRead = null;
+      } else if (command?.trim() && text.trim()) {
+        current.parts.push({
+          role: "tool",
+          kind: "tool",
+          text: text.trim(),
+          language: null,
+          command: null,
+          cwd: null,
+          status,
+          exit_code: exitCode,
+          source_execution_id: executionId,
+          metadata_json: metadata(
+            compactObject({ type: "result", format: "plain", status, exit_code: exitCode }),
+            smallMetadata(payload),
+          ),
+        });
+      }
+      if (!command?.trim()) {
+        const displayText = toolDisplayText(payload, text);
+        const planCall = isPlanTool(payload) && !isToolResultPayload(payload);
+        const planData = planCall ? parsePlanArguments(payload) : null;
+        const planMarkdown = planCall ? formatPlanMarkdown(planData) : "";
+        if (planCall && executionId) planCallIds.add(executionId);
+        if (skillRead) {
+          appendDetectedSkill(current, skillDocument, skillPath);
+          pendingSkillRead = null;
+        } else if (sandboxAction?.kind === "ambient") {
+          if (sourceId) ambientCallIds.add(sourceId);
+          current.parts.push({
+            role: "tool",
+            kind: "tool",
+            text: sandboxAction.lines.join("\n"),
+            language: null,
+            command: null,
+            cwd: null,
+            status: null,
+            exit_code: null,
+            source_execution_id: executionId,
+            content_card: {
+              schema_version: 1,
+              kind: "codex.ambient",
+              semantic_role: "ambient",
+              renderer: "compact_action",
+            },
+            metadata_json: metadata(
+              compactObject({
+                type: "ambient",
+                format: "plain",
+                tool_name: toolNameFromPayload(payload),
+                execution_kind: sandboxAction.executionKind,
+                signal: "ambient",
+                source_execution_id: executionId,
+              }),
+              compactObject({
+                ...smallMetadata(payload),
+                execution_kind: sandboxAction.executionKind,
+                signal: "ambient",
+              }),
+            ),
+          });
+        } else if (sandboxAction?.kind === "drop" || isLowSignalControlTool(payload)) {
+          // 低信号控制/空工具调用直接丢弃，不写入数据库
+          if (sourceId) droppedControlCallIds.add(sourceId);
+        } else if (planCall && planMarkdown) {
+          current.parts.push({
+            role: "tool",
+            kind: "tool",
+            text: planMarkdown,
+            language: null,
+            command: null,
+            cwd: null,
+            status: "completed",
+            exit_code: 0,
+            source_execution_id: executionId,
+            metadata_json: metadata(
+              compactObject({
+                type: "plan",
+                format: "markdown",
+                status: "completed",
+                exit_code: 0,
+              }),
+              compactObject({
+                ...smallMetadata(payload),
+                execution_kind: "plan",
+              }),
+            ),
+          });
+        } else if (displayText) {
+          const result = isToolResultPayload(payload);
+          current.parts.push({
+            role: "tool",
+            kind: "tool",
+            text: displayText,
+            language: null,
+            command: null,
+            cwd: null,
+            status: result ? status : null,
+            exit_code: result ? exitCode : null,
+            source_execution_id: result ? executionId : null,
+            metadata_json: metadata(
+              compactObject({
+                type: result ? "result" : "tool",
+                format: result ? "plain" : undefined,
+                status: result ? status : null,
+                exit_code: result ? exitCode : null,
+              }),
+              compactObject({
+                ...smallMetadata(payload),
+                execution_kind: (isPlanTool(payload) && isToolResultPayload(payload)) ? "plan" : undefined,
+              }),
+            ),
+          });
+        }
+      }
+      if (command?.trim() && !skillRead) {
+        pendingSkillRead = readSkillPath ? { path: readSkillPath } : null;
+      } else if (!command?.trim() && !skillRead && isToolResultPayload(payload)) {
+        pendingSkillRead = null;
+      }
+      current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+    }
+  }
+  if (current) turns.push(current);
+  return { turns, projectPath };
+}

@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.2",
+      "channel": "stable",
+      "released_at": "2026-11-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codex-session-1.7.2-universal.zip",
+      "artifact_size": 208461,
+      "artifact_sha256": "5f5ea22591c0489f0cf5807f82927d534bbb60ed61d9354b796ab54ade8879f8",
+      "changelog_markdown": "## 1.7.2\n\n- Modularize the Codex adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.7.1",
       "channel": "stable",
       "released_at": "2026-11-22T00:00:00Z",

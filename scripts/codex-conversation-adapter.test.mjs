@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -2617,6 +2617,238 @@ test("Codex adapter collapses consecutive shell read/search exec_command calls a
     assert.equal(commands.length, 1);
     assert.equal(commands[0].command, "git status");
   } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex adapter is 100% self-contained when copied to an isolated temp directory", () => {
+  const isolatedRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-isolated-"));
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-isolated-data-"));
+  try {
+    const isolatedAdapterDir = path.join(isolatedRoot, "codex-plugin");
+    cpSync(path.join(repositoryRoot, "builtin-assets/adapters/codex"), isolatedAdapterDir, { recursive: true });
+    const isolatedEntry = path.join(isolatedAdapterDir, "adapter.mjs");
+
+    const parentRolloutPath = path.join(fixtureRoot, "rollout-parent.jsonl");
+    const childRolloutPath = path.join(fixtureRoot, "rollout-child.jsonl");
+
+    writeFileSync(parentRolloutPath, [
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:00Z",
+        type: "session_meta",
+        payload: { id: "isolated-parent", cwd: "/tmp/isolated-proj", model_provider: "openai" },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:00Z",
+        type: "turn_context",
+        payload: { model: "gpt-5.4" },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:01Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "Run isolated self-containment checks" }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:02Z",
+        type: "response_item",
+        payload: {
+          type: "custom_tool_call",
+          name: "exec_command",
+          call_id: "iso-cmd-1",
+          input: JSON.stringify({ cmd: "git status", workdir: "/tmp/isolated-proj" }),
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:03Z",
+        type: "response_item",
+        payload: {
+          type: "custom_tool_call_output",
+          call_id: "iso-cmd-1",
+          output: "Chunk ID: 1\nProcess exited with code 0\nOutput:\non branch main",
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:04Z",
+        type: "response_item",
+        payload: {
+          type: "custom_tool_call",
+          name: "apply_patch",
+          call_id: "iso-patch-1",
+          input: "*** Begin Patch\n*** Add File: src/hello.txt\n+hello\n*** End Patch",
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:05Z",
+        type: "event_msg",
+        payload: {
+          type: "patch_apply_end",
+          call_id: "iso-patch-1",
+          success: true,
+          changes: {
+            "src/hello.txt": { type: "add", content: "hello\n" },
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:06Z",
+        type: "response_item",
+        payload: {
+          type: "function_call_output",
+          call_id: "iso-patch-1",
+          output: "applied",
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:07Z",
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "update_plan",
+          call_id: "iso-plan-1",
+          arguments: JSON.stringify({
+            explanation: "Verify isolated execution",
+            plan: [{ step: "Run isolated checks", status: "completed" }],
+          }),
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:08Z",
+        type: "event_msg",
+        payload: {
+          type: "token_count",
+          info: {
+            last_token_usage: {
+              input_tokens: 120,
+              cached_input_tokens: 20,
+              output_tokens: 45,
+              reasoning_output_tokens: 10,
+              cache_write_input_tokens: 0,
+            },
+          },
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:09Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "All isolated checks passed." }],
+        },
+      }),
+    ].join("\n"));
+
+    writeFileSync(childRolloutPath, [
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:02Z",
+        type: "session_meta",
+        payload: { id: "isolated-child", cwd: "/tmp/isolated-proj", model_provider: "openai" },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:03Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "Inspect isolated child task" }],
+        },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:04Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "Child check complete." }],
+        },
+      }),
+    ].join("\n"));
+
+    const childSource = JSON.stringify({
+      subagent: {
+        thread_spawn: {
+          parent_thread_id: "isolated-parent",
+          agent_path: "/root/worker",
+          agent_nickname: "Worker",
+        },
+      },
+    });
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT, source TEXT, thread_source TEXT, cwd TEXT, model TEXT);",
+      "CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT);",
+      `INSERT INTO threads VALUES ('isolated-parent', '${sqlString(parentRolloutPath)}', 'Isolated Parent', '2026-11-26T00:00:09Z', NULL, NULL, '/tmp/isolated-proj', 'gpt-5.4');`,
+      `INSERT INTO threads VALUES ('isolated-child', '${sqlString(childRolloutPath)}', 'Isolated Child', '2026-11-26T00:00:04Z', '${sqlString(childSource)}', 'subagent', '/tmp/isolated-proj', 'gpt-5.4');`,
+      "INSERT INTO thread_spawn_edges VALUES ('isolated-parent', 'isolated-child');",
+    ].join("\n"));
+
+    const runIsolated = (payload) => {
+      const result = spawnSync(process.execPath, [isolatedEntry], {
+        cwd: isolatedRoot,
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+    };
+
+    // 1. probe
+    const probeEvents = runIsolated({ method: "probe", source: { location: fixtureRoot }, params: {} });
+    const probeComplete = probeEvents.find((ev) => ev.type === "complete");
+    assert.equal(probeComplete?.item?.session_count, 0);
+
+    // 2. list_sessions
+    const listEvents = runIsolated({ method: "list_sessions", source: { location: fixtureRoot }, params: {} });
+    const descriptorIds = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(descriptorIds.sort(), ["isolated-child", "isolated-parent"]);
+    const listComplete = listEvents.find((ev) => ev.type === "complete");
+    assert.equal(listComplete?.item?.snapshot_complete, true);
+
+    // 3. read_session
+    const readEvents = runIsolated({ method: "read_session", source: { location: fixtureRoot }, params: {} });
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const parentSession = sessions.find((s) => s.external_id === "isolated-parent");
+    const childSession = sessions.find((s) => s.external_id === "isolated-child");
+    assert.ok(parentSession, "parent session should be emitted");
+    assert.ok(childSession, "child session should be emitted");
+
+    const turn = parentSession.turns[0];
+    assert.ok(turn.usage, "turn.usage should be populated");
+    assert.equal(turn.usage.input_tokens, 120);
+    const commandPart = turn.parts.find((p) => p.content_card?.kind === "codex.command");
+    const diffPart = turn.parts.find((p) => p.content_card?.kind === "codex.file-change");
+    const planPart = turn.parts.find((p) => p.content_card?.kind === "codex.plan");
+    const answerPart = turn.parts.find((p) => p.content_card?.kind === "codex.answer");
+    const subagentPart = turn.parts.find((p) => p.kind === "subagent");
+    assert.ok(commandPart, "codex.command part should exist");
+    assert.ok(diffPart, "codex.file-change part should exist");
+    assert.ok(planPart, "codex.plan part should exist");
+    assert.ok(answerPart, "codex.answer part should exist");
+    assert.ok(subagentPart, "subagent anchor part should exist");
+    assert.equal(JSON.parse(subagentPart.metadata_json).child_external_id, "isolated-child");
+    assert.equal(JSON.parse(commandPart.metadata_json).payload_policy_version, PAYLOAD_POLICY_VERSION);
+
+    // 4. project_command_parts
+    const projEvents = runIsolated({
+      method: "project_command_parts",
+      params: { parts: [{ id: "p1", command: "git status", cwd: "/tmp/proj" }] },
+    });
+    const projItem = projEvents.find((ev) => ev.type === "item" && ev.item?.kind === "command_projection");
+    const projComplete = projEvents.find((ev) => ev.type === "complete");
+    assert.ok(projItem, "command_projection item should be emitted");
+    assert.ok(
+      typeof projComplete?.item?.projector_version === "string" && projComplete.item.projector_version.length > 0,
+      "projector_version should be non-empty",
+    );
+  } finally {
+    rmSync(isolatedRoot, { force: true, recursive: true });
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
