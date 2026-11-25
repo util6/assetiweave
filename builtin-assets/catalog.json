@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-22T00:00:00Z",
+  "updated_at": "2026-11-25T00:00:00Z",
   "items": [
     {
       "id": "io.github.util6.codex-session",
@@ -157,7 +157,7 @@
     {
       "id": "io.github.util6.antigravity-session",
       "name": "Antigravity Session Parser",
-      "version": "1.5.4",
+      "version": "1.6.0",
       "record_kind": "session",
       "provider": "antigravity",
       "adapter_id": "antigravity",
@@ -168,8 +168,8 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "7c7010f45cdde6d101a2d71b1e56e02e2b3cee49ef9b6ee6a18ac91e0149e20b",
-      "expected_content_hash": "c097d0a71920b83c41bfb896a46facf8d580523b853881a69f9abf34d88f770e",
+      "expected_package_hash": "5d4bdba5f22e1a26982dade191c303f39311d76dcbe060c7a862545cead0a2a5",
+      "expected_content_hash": "ba4a51e62e0f60f05bc1d8934a15487539b7f224a4048105bc975137142cf699",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"

@@ -1,0 +1,121 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+const INTERNAL_RUNTIME_DIR_SEGMENTS = [
+  "/agent-executions/",
+  "/agent-runs/",
+  "/agent-runtimes/",
+  "/smoke_workspace/",
+  "/.system_generated/",
+  "/test-scratch/",
+];
+
+const APP_DATA_DIR_SEGMENTS = [
+  "/.assetiweave/",
+  "/library/application support/assetiweave/",
+  "/.gemini/",
+  "/.codebuddy/",
+  "/.claude/",
+  "/.codex/",
+];
+
+export function getHomeDir() {
+  return process.env.HOME || homedir();
+}
+
+export function expandPath(value) {
+  if (!value) return value;
+  if (Array.isArray(value)) return value[0] ? expandPath(value[0]) : null;
+  if (typeof value !== "string") return String(value);
+  const home = getHomeDir();
+  if (value === "~") return home;
+  if (value.startsWith("~/")) return path.join(home, value.slice(2));
+  return value;
+}
+
+export function isUuidDir(name) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(name ?? ""));
+}
+
+export function findGitRoot(startDir) {
+  if (!startDir || typeof startDir !== "string") return null;
+  try {
+    let current = path.resolve(startDir);
+    const root = path.parse(current).root;
+    while (current && current !== root) {
+      if (existsSync(path.join(current, ".git"))) {
+        return current;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  } catch {}
+  return null;
+}
+
+export function isInternalExecutionPath(cwd) {
+  if (!cwd || typeof cwd !== "string") return false;
+  const norm = cwd.replace(/\\/g, "/").toLowerCase();
+  return (
+    INTERNAL_RUNTIME_DIR_SEGMENTS.some((segment) => norm.includes(segment)) ||
+    norm.includes("/mock_")
+  );
+}
+
+export function isAppDataPath(candidate) {
+  if (!candidate || typeof candidate !== "string") return false;
+  const norm = candidate.replace(/\\/g, "/").toLowerCase();
+  const trimmed = norm.replace(/\/+$/, "");
+  return (
+    APP_DATA_DIR_SEGMENTS.some((segment) => norm.includes(segment)) ||
+    trimmed.endsWith("/.assetiweave")
+  );
+}
+
+export function fileUriToProjectPath(uri) {
+  if (!uri || typeof uri !== "string") return null;
+  const trimmed = uri.trim();
+  if (!trimmed.startsWith("file://")) return trimmed.startsWith("/") ? trimmed : null;
+  let rest = trimmed.slice("file://".length);
+  if (!rest.startsWith("/")) {
+    const slash = rest.indexOf("/");
+    rest = slash >= 0 ? rest.slice(slash) : `/${rest}`;
+  }
+  try {
+    return decodeURIComponent(rest);
+  } catch {
+    return rest;
+  }
+}
+
+export function toPortableProjectPath(p) {
+  if (!p || typeof p !== "string") return null;
+  const trimmed = p.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("~/") || trimmed.startsWith("@")) return trimmed;
+  const home = getHomeDir();
+  if (trimmed === home) return "~";
+  const homePrefix = home.endsWith("/") || home.endsWith("\\") ? home : home + path.sep;
+  if (trimmed.startsWith(homePrefix)) {
+    const rel = trimmed.slice(homePrefix.length).replace(/\\/g, "/");
+    return `~/${rel}`;
+  }
+  return trimmed.replace(/\\/g, "/");
+}
+
+export function isDefaultNativeScope(source) {
+  const rawLocation = typeof source?.location === "string" ? source.location.trim() : "";
+  if (!rawLocation) return true;
+  if (source?.kind && source.kind !== "live") return false;
+  const home = path.resolve(getHomeDir());
+  const resolved = path.resolve(expandPath(rawLocation));
+  const geminiRoot = path.join(home, ".gemini");
+  return (
+    resolved === geminiRoot ||
+    resolved === path.join(geminiRoot, "antigravity") ||
+    resolved === path.join(geminiRoot, "antigravity-cli") ||
+    resolved === path.join(geminiRoot, "antigravity-ide")
+  );
+}
