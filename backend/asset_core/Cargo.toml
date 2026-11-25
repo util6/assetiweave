@@ -54,6 +54,23 @@ walkdir = "2"
 process-wrap = { version = "=10.0.0", features = ["tokio1"] }
 which = "=8.0.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Chromium Cookie 解密底座（Issue #262）：AES-CBC 适用于 macOS/Linux v10 载荷，
+# AES-GCM 适用于 Windows v10/v11 载荷，PBKDF2-HMAC-SHA1 负责派生 Safe Storage 密钥。
+aes = "0.8"
+aes-gcm = "0.10"
+cbc = "0.1"
+pbkdf2 = "0.12"
+plist = "1.10"
+sha1 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 仅第二步显式导入时读取 "Chrome Safe Storage" 钥匙串条目，第一步枚举不触碰。
+security-framework = "3.7"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# DPAPI 解开 os_crypt.encrypted_key；注册表读取系统默认浏览器标识。
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+winreg = "0.55"
 
 [lints]
 workspace = true
