@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import type { AppShortcut } from "../../types";
 import type {
+  LastSyncNodeAction,
   MemoryNavigationTarget,
   MemoryNodeStatus,
   MemoryProjectStateView,
@@ -47,6 +48,7 @@ export interface RecentTopicTreeProps {
   appShortcuts?: AppShortcut[];
   expandedHistorySlugs?: Set<string>;
   fullProjectStates?: Record<string, MemoryProjectStateView | null>;
+  lastSyncMap?: Map<string, LastSyncNodeAction>;
   loadingProjectSlugs?: Set<string>;
   nodeLookup?: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
@@ -70,6 +72,7 @@ export function RecentTopicTree({
   appShortcuts = [],
   expandedHistorySlugs,
   fullProjectStates,
+  lastSyncMap,
   loadingProjectSlugs,
   nodeLookup: externalNodeLookup,
   onNavigateSession,
@@ -103,6 +106,7 @@ export function RecentTopicTree({
           expandedHistory={expandedHistorySlugs?.has(item.projectKey) ?? false}
           fullState={fullProjectStates?.[item.projectKey]}
           key={item.projectKey || item.projectTitle || String(index)}
+          lastSyncMap={lastSyncMap}
           loadingHistory={loadingProjectSlugs?.has(item.projectKey) ?? false}
           nodeLookup={fallbackLookup}
           onNavigateSession={onNavigateSession}
@@ -126,6 +130,7 @@ function ProjectTopicTreePanel({
   appShortcuts,
   expandedHistory,
   fullState,
+  lastSyncMap,
   loadingHistory,
   nodeLookup,
   onNavigateSession,
@@ -141,6 +146,7 @@ function ProjectTopicTreePanel({
   appShortcuts: AppShortcut[];
   expandedHistory: boolean;
   fullState?: MemoryProjectStateView | null;
+  lastSyncMap?: Map<string, LastSyncNodeAction>;
   loadingHistory: boolean;
   nodeLookup: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
@@ -310,6 +316,7 @@ function ProjectTopicTreePanel({
           <TopicBranchSection
             appShortcuts={appShortcuts}
             key={topic.topicId}
+            lastSyncMap={lastSyncMap}
             nodeLookup={mergedLookup}
             onNavigateSession={onNavigateSession}
             onStatusChange={
@@ -330,6 +337,7 @@ function ProjectTopicTreePanel({
 
 function TopicBranchSection({
   appShortcuts,
+  lastSyncMap,
   nodeLookup,
   onNavigateSession,
   onStatusChange,
@@ -338,6 +346,7 @@ function TopicBranchSection({
   updatingNodeId,
 }: {
   appShortcuts: AppShortcut[];
+  lastSyncMap?: Map<string, LastSyncNodeAction>;
   nodeLookup: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
   onStatusChange?: (
@@ -400,6 +409,7 @@ function TopicBranchSection({
               appShortcuts={appShortcuts}
               branch={branch}
               key={branch.id}
+              lastSyncMap={lastSyncMap}
               nodeLookup={nodeLookup}
               onNavigateSession={onNavigateSession}
               onStatusChange={onStatusChange}
@@ -416,6 +426,7 @@ function TopicBranchSection({
 function TreeBranchNode({
   appShortcuts,
   branch,
+  lastSyncMap,
   nodeLookup,
   onNavigateSession,
   onStatusChange,
@@ -424,6 +435,7 @@ function TreeBranchNode({
 }: {
   appShortcuts: AppShortcut[];
   branch: TreeHierarchyNode;
+  lastSyncMap?: Map<string, LastSyncNodeAction>;
   nodeLookup: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
   onStatusChange?: (
@@ -448,6 +460,7 @@ function TreeBranchNode({
       <MemoryNodeCard
         appShortcuts={appShortcuts}
         highlightUnexplored
+        lastSyncAction={lastSyncMap?.get(branch.id) ?? null}
         node={branch}
         nodeLookup={nodeLookup}
         onNavigateSession={onNavigateSession}
@@ -464,6 +477,7 @@ function TreeBranchNode({
               appShortcuts={appShortcuts}
               branch={child}
               key={child.id}
+              lastSyncMap={lastSyncMap}
               nodeLookup={nodeLookup}
               onNavigateSession={onNavigateSession}
               onStatusChange={onStatusChange}

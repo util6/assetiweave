@@ -1,16 +1,18 @@
 import clsx from "clsx";
 import {
   ArrowUpRight,
-  CheckCircle2,
+  Check,
   CornerDownRight,
   ExternalLink,
   EyeOff,
   GitBranch,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { AppShortcut } from "../../../types";
 import type {
+  LastSyncNodeAction,
   MemoryNavigationTarget,
   MemoryNodeStatus,
   RecentTreeNodeView,
@@ -45,6 +47,7 @@ export interface MemoryNodeCardProps {
   compactTime?: boolean;
   contextLabel?: string | null;
   highlightUnexplored?: boolean;
+  lastSyncAction?: LastSyncNodeAction | null;
   node: RecentTreeNodeView;
   nodeLookup?: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
@@ -82,6 +85,7 @@ export function MemoryNodeCard({
   compactTime = false,
   contextLabel,
   highlightUnexplored = false,
+  lastSyncAction = null,
   node,
   nodeLookup,
   onNavigateSession,
@@ -120,6 +124,7 @@ export function MemoryNodeCard({
     : formatShortTime(node.recordedAt);
   const isUnavailable = node.sessionAvailable === false;
   const isUnexplored = node.status === "unexplored";
+  const isCompleted = node.status === "completed";
   const isDismissed = node.status === "dismissed";
 
   const normalizedAgent = normalizeAgentKey(node.sourceAgent);
@@ -219,6 +224,19 @@ export function MemoryNodeCard({
               {t(`memory.recent.status.${node.status}`)}
             </Badge>
 
+            {lastSyncAction && (
+              <Badge
+                className="shrink-0 whitespace-nowrap"
+                data-testid="last-sync-badge"
+                tone={lastSyncAction === "created" ? "create" : "update"}
+              >
+                <Sparkles className="mr-1" size={11} />
+                {lastSyncAction === "updated"
+                  ? t("memory.recent.lastSync.badgeUpdated")
+                  : t("memory.recent.lastSync.badgeCreated")}
+              </Badge>
+            )}
+
             {agentDisplayName && (
               <span className="shrink-0 whitespace-nowrap font-medium text-on-surface-variant">
                 {agentDisplayName}
@@ -262,24 +280,51 @@ export function MemoryNodeCard({
               </time>
             )}
 
-            {onStatusChange && isUnexplored && (
+            {onStatusChange && !isDismissed && (
               <>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
-                      aria-label={`${t("memory.recent.action.markCompleted")}: ${node.id}`}
-                      className="size-7 rounded-full text-status-create hover:bg-status-create/12 hover:text-status-create"
+                      aria-checked={isCompleted}
+                      aria-label={
+                        isCompleted
+                          ? `${t("memory.recent.action.markUnexplored")}: ${node.id}`
+                          : `${t("memory.recent.action.markCompleted")}: ${node.id}`
+                      }
+                      className={clsx(
+                        "group/checkbox size-7 rounded-xl border transition-[transform,border-color,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0",
+                        isCompleted
+                          ? "border-status-create/60 bg-status-create text-theme-button-primary-fg hover:bg-status-create/90 hover:text-theme-button-primary-fg"
+                          : "border-theme-control-border/85 bg-theme-control/75 text-transparent hover:border-status-create/60 hover:bg-status-create/10",
+                      )}
                       disabled={updating}
-                      onClick={() => onStatusChange(node, "completed")}
+                      onClick={() =>
+                        onStatusChange(
+                          node,
+                          isCompleted ? "unexplored" : "completed",
+                        )
+                      }
+                      role="checkbox"
                       size="icon-sm"
                       type="button"
                       variant="ghost"
                     >
-                      <CheckCircle2 size={14} />
+                      <Check
+                        className={clsx(
+                          "transition-opacity duration-150",
+                          isCompleted
+                            ? "opacity-100"
+                            : "text-status-create opacity-0 group-hover/checkbox:opacity-50",
+                        )}
+                        size={13}
+                        strokeWidth={2.75}
+                      />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {t("memory.recent.action.markCompleted")}
+                    {isCompleted
+                      ? t("memory.recent.action.markUnexplored")
+                      : t("memory.recent.action.markCompleted")}
                   </TooltipContent>
                 </Tooltip>
 
@@ -303,49 +348,6 @@ export function MemoryNodeCard({
                 </Tooltip>
               </>
             )}
-
-            {onStatusChange &&
-              (node.status === "completed" || node.status === "continued") && (
-                <>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        aria-label={`${t("memory.recent.action.markUnexplored")}: ${node.id}`}
-                        className="size-7 rounded-full"
-                        disabled={updating}
-                        onClick={() => onStatusChange(node, "unexplored")}
-                        size="icon-sm"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <GitBranch size={14} />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {t("memory.recent.action.markUnexplored")}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        aria-label={`${t("memory.recent.action.dismiss")}: ${node.id}`}
-                        className="size-7 rounded-full"
-                        disabled={updating}
-                        onClick={() => onStatusChange(node, "dismissed")}
-                        size="icon-sm"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <EyeOff size={14} />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {t("memory.recent.action.dismiss")}
-                    </TooltipContent>
-                  </Tooltip>
-                </>
-              )}
 
             {onStatusChange && isDismissed && (
               <Button

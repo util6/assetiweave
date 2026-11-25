@@ -87,8 +87,8 @@ describe("MemoryPage", () => {
 
   it("only renders the Recent workspace for the default entry point", async () => {
     renderMemoryPage("recent");
-    expect(await screen.findByText("当前窗口暂无近期记忆")).toBeTruthy();
-    expect(screen.getAllByText("72h").length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findByText("当前时间段暂无记忆节点")).toBeTruthy();
+    expect(screen.getAllByText("48h").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText("今日 / 继续工作")).toBeNull();
     expect(screen.queryByText("自动 Dream")).toBeNull();
   });
@@ -98,7 +98,7 @@ describe("MemoryPage", () => {
     expect(
       await screen.findByRole("heading", { name: "深度回忆" }),
     ).toBeTruthy();
-    expect(screen.queryByText("当前窗口暂无近期记忆")).toBeNull();
+    expect(screen.queryByText("当前时间段暂无记忆节点")).toBeNull();
   });
 
   it("interpolates window hours, parent context, turn jump, and filters via unexplored metric chip", async () => {
@@ -176,10 +176,8 @@ describe("MemoryPage", () => {
     const { fireEvent } = await import("@testing-library/react");
     renderMemoryPage("recent", onNavigate);
 
-    expect(
-      (await screen.findAllByText("48h")).length,
-    ).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("跳回 T21")).toBeTruthy();
+    expect(await screen.findByText("跳回 T21")).toBeTruthy();
+    expect(screen.getAllByText("48h").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("578cd34e").length).toBeGreaterThanOrEqual(2);
     const parentJumpBtn = screen.getByRole("button", {
       name: "跳回父会话 578cd34e · T18",

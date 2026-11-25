@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { AppShortcut } from "../../../types";
 import type {
+  LastSyncNodeAction,
   MemoryNavigationTarget,
   MemoryNodeStatus,
   RecentProjectView,
@@ -15,6 +16,7 @@ import { buildNodeLookupMap, groupProjectsByDateRail } from "./recentModel";
 
 export interface MemoryDateRailViewProps {
   appShortcuts?: AppShortcut[];
+  lastSyncMap?: Map<string, LastSyncNodeAction>;
   nodeLookup?: Map<string, RecentTreeNodeView>;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
   onStatusChange?: (
@@ -30,6 +32,7 @@ export interface MemoryDateRailViewProps {
 
 export function MemoryDateRailView({
   appShortcuts = [],
+  lastSyncMap,
   nodeLookup: externalNodeLookup,
   onNavigateSession,
   onStatusChange,
@@ -109,6 +112,7 @@ export function MemoryDateRailView({
                       contextLabel={entry.topicName}
                       highlightUnexplored
                       key={entry.node.id}
+                      lastSyncAction={lastSyncMap?.get(entry.node.id) ?? null}
                       node={entry.node}
                       nodeLookup={fallbackLookup}
                       onNavigateSession={onNavigateSession}

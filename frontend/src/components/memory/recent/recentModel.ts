@@ -1,8 +1,11 @@
 import type { Translator } from "../../../i18n/I18nProvider";
 import type {
+  LastSyncNodeAction,
+  LastSyncReceipt,
   MemoryNavigationTarget,
   MemoryNodeStatus,
   MemoryProjectStateView,
+  MemoryRecentQueryParams,
   RecentMemoryStateView,
   RecentProjectView,
   RecentTopicView,
@@ -22,6 +25,61 @@ export type TreeHierarchyNode = RecentTreeNodeView & {
 
 export type RecentStatusFilter = "all" | "unexplored" | "completed";
 export type RecentViewMode = "project" | "time";
+export type TimeRangePreset = "24h" | "48h" | "7d" | "30d" | "all" | "custom";
+
+export interface MemoryTimeRangeSelection {
+  preset: TimeRangePreset;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+export function buildRecentQueryParams(
+  selection: MemoryTimeRangeSelection,
+): MemoryRecentQueryParams {
+  if (selection.preset === "all") {
+    return { all: true };
+  }
+  if (
+    selection.preset === "custom" &&
+    (selection.startDate || selection.endDate)
+  ) {
+    return {
+      since: selection.startDate ?? null,
+      until: selection.endDate ?? null,
+      all: false,
+    };
+  }
+  const windowValue =
+    selection.preset === "custom" ? "48h" : selection.preset;
+  return {
+    window: windowValue,
+    all: false,
+  };
+}
+
+export function buildLastSyncNodeMap(
+  lastSync?: LastSyncReceipt | null,
+): Map<string, LastSyncNodeAction> {
+  const map = new Map<string, LastSyncNodeAction>();
+  if (!lastSync?.nodes?.length) return map;
+  for (const entry of lastSync.nodes) {
+    map.set(entry.nodeId, entry.action);
+  }
+  return map;
+}
+
+export function formatWindowMetricValue(
+  windowHours: number,
+  t: Translator,
+): string {
+  if (windowHours <= 0) {
+    return t("memory.recent.timeRangeAll");
+  }
+  if (windowHours >= 168 && windowHours % 24 === 0) {
+    return `${windowHours / 24}d`;
+  }
+  return t("memory.recent.metricHoursUnit", { hours: windowHours });
+}
 
 export interface RecentMetricsSummary {
   projectCount: number;
@@ -305,17 +363,21 @@ export function computeRecentMetrics(
     topicCount,
     nodeCount,
     unexploredCount,
-    windowHours: snapshot?.windowHours ?? 72,
+    windowHours: snapshot?.windowHours ?? 48,
   };
 }
 
 export function filterRecentProjects(
   projects: RecentProjectView[],
   {
+    lastSyncNodeIds,
+    onlyLastSync = false,
     projectKey,
     query,
     statusFilter,
   }: {
+    lastSyncNodeIds?: Set<string>;
+    onlyLastSync?: boolean;
     projectKey: string;
     query: string;
     statusFilter: RecentStatusFilter;
@@ -344,6 +406,9 @@ export function filterRecentProjects(
         topic.topic.toLowerCase().includes(normalizedQuery);
 
       const nextNodes = topic.nodes.filter((node) => {
+        if (onlyLastSync && !lastSyncNodeIds?.has(node.id)) {
+          return false;
+        }
         if (statusFilter !== "all" && node.status !== statusFilter) {
           return false;
         }

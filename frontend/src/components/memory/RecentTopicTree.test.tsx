@@ -241,6 +241,7 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
 
       render(
         <RecentTopicTree
+          lastSyncMap={new Map([["098b0c4b#T13", "created"]])}
           onNavigateSession={onNavigateSession}
           onStatusChange={onStatusChange}
           onToggleProjectHistory={onToggleProjectHistory}
@@ -252,6 +253,7 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
       expect(screen.getByText("Project Alpha")).toBeTruthy();
       expect(screen.getByText("/path/to/alpha")).toBeTruthy();
       expect(screen.getByText("Memory UI Rewrite")).toBeTruthy();
+      expect(screen.getByText("本次新增")).toBeTruthy();
       expect(
         screen.getByText(/Earlier design context from continued node/),
       ).toBeTruthy();
@@ -274,12 +276,25 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
         block_id: "10",
       });
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "标为已完成: 098b0c4b#T13" }),
-      );
+      const unexploredCheckbox = screen.getByRole("checkbox", {
+        name: "标为已完成: 098b0c4b#T13",
+      });
+      expect(unexploredCheckbox.getAttribute("aria-checked")).toBe("false");
+      fireEvent.click(unexploredCheckbox);
       expect(onStatusChange).toHaveBeenCalledWith(
         expect.objectContaining({ id: "098b0c4b#T13" }),
         "completed",
+        "alpha",
+      );
+
+      const completedCheckbox = screen.getByRole("checkbox", {
+        name: "标为待探索: deadbeef#T2",
+      });
+      expect(completedCheckbox.getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(completedCheckbox);
+      expect(onStatusChange).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "deadbeef#T2" }),
+        "unexplored",
         "alpha",
       );
 
@@ -385,7 +400,7 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
       expect(screen.getByText("延续中")).toBeTruthy();
       expect(screen.getByText(/已提炼 9 条会话/)).toBeTruthy();
       expect(screen.getByText("水位 9")).toBeTruthy();
-      expect(screen.getByText("收起为近期切片")).toBeTruthy();
+      expect(screen.getByText("收起为当前切片")).toBeTruthy();
     });
 
     it("abbreviates projectPath with TruncatedText and shows abbreviated path tooltip on overflow without native title", async () => {

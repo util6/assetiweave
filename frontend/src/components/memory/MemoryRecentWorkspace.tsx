@@ -1,14 +1,10 @@
-import clsx from "clsx";
 import {
   AlertCircle,
-  Calendar,
   Clock3,
   Filter,
   FolderOpen,
   GitBranch,
-  History,
   Layers,
-  Loader2,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -49,15 +45,20 @@ import { Panel } from "../foundation/Panel";
 import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { RecentTopicTree, parseNodeAnchor } from "./RecentTopicTree";
 import { MemoryDateRailView } from "./recent/MemoryDateRailView";
+import { MemoryLastSyncBar } from "./recent/MemoryLastSyncBar";
+import { MemoryRecentSidebar } from "./recent/MemoryRecentSidebar";
+import { MemoryTimeRangeBar } from "./recent/MemoryTimeRangeBar";
 import {
+  buildLastSyncNodeMap,
   buildNodeLookupMap,
+  buildRecentQueryParams,
   computeRecentMetrics,
   filterRecentProjects,
   groupProjectsByDateRail,
   projectStateToRecentProjectView,
+  type MemoryTimeRangeSelection,
   type RecentMetricsSummary,
   type RecentStatusFilter,
   type RecentViewMode,
@@ -74,8 +75,6 @@ export interface MemoryRecentWorkspaceProps {
   statusFilter?: RecentStatusFilter;
   t: Translator;
 }
-
-type WindowChoice = "24h" | "48h" | "72h";
 
 interface DismissedUndoRecord {
   nodeId: string;
@@ -119,7 +118,12 @@ export function MemoryRecentWorkspace({
   const [selectedTopicKey, setSelectedTopicKey] = useState<string>("all");
   const [selectedDateKey, setSelectedDateKey] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedWindow, setSelectedWindow] = useState<WindowChoice>("72h");
+  const [timeRange, setTimeRange] = useState<MemoryTimeRangeSelection>({
+    preset: "48h",
+    startDate: null,
+    endDate: null,
+  });
+  const [onlyLastSync, setOnlyLastSync] = useState(false);
   const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
   const [dismissedUndo, setDismissedUndo] =
     useState<DismissedUndoRecord | null>(null);
@@ -137,13 +141,14 @@ export function MemoryRecentWorkspace({
   const isMemoryTaskRunning =
     generating || task?.status === "pending" || task?.status === "running";
 
+  const queryParams = useMemo(
+    () => buildRecentQueryParams(timeRange),
+    [timeRange],
+  );
+
   const applySnapshot = useCallback(
     (nextState: RecentMemoryStateView) => {
       setStateView(nextState);
-      const windowHours = nextState.snapshot?.windowHours ?? 72;
-      const normalizedHours: WindowChoice =
-        windowHours <= 24 ? "24h" : windowHours <= 48 ? "48h" : "72h";
-      setSelectedWindow(normalizedHours);
       onMetricsChange?.(computeRecentMetrics(nextState));
     },
     [onMetricsChange],
@@ -156,7 +161,7 @@ export function MemoryRecentWorkspace({
       }
       setLoadError(null);
       try {
-        const snapshot = await getRecentMemorySnapshot();
+        const snapshot = await getRecentMemorySnapshot(queryParams);
         applySnapshot(snapshot);
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : String(error));
@@ -166,7 +171,7 @@ export function MemoryRecentWorkspace({
         }
       }
     },
-    [applySnapshot],
+    [applySnapshot, queryParams],
   );
 
   useEffect(() => {
@@ -201,26 +206,22 @@ export function MemoryRecentWorkspace({
     };
   }, [loadSnapshot]);
 
-  const handleReslice = useCallback(
-    async (windowOverride?: WindowChoice) => {
-      const targetWindow = windowOverride ?? selectedWindow;
-      setReslicing(true);
-      setActionError(null);
-      try {
-        const nextSnapshot = await refreshMemoryRecentState(targetWindow);
-        applySnapshot(nextSnapshot);
-      } catch (error) {
-        setActionError(
-          t("memory.recent.actionError", {
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        );
-      } finally {
-        setReslicing(false);
-      }
-    },
-    [applySnapshot, selectedWindow, t],
-  );
+  const handleReslice = useCallback(async () => {
+    setReslicing(true);
+    setActionError(null);
+    try {
+      const nextSnapshot = await refreshMemoryRecentState(queryParams);
+      applySnapshot(nextSnapshot);
+    } catch (error) {
+      setActionError(
+        t("memory.recent.actionError", {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setReslicing(false);
+    }
+  }, [applySnapshot, queryParams, t]);
 
   const handleGenerateNow = useCallback(async () => {
     setGenerating(true);
@@ -230,7 +231,7 @@ export function MemoryRecentWorkspace({
         target: "recent",
         reason: "manual",
       });
-      const snapshot = await getRecentMemorySnapshot();
+      const snapshot = await getRecentMemorySnapshot(queryParams);
       applySnapshot(snapshot);
     } catch (error) {
       setActionError(
@@ -241,7 +242,7 @@ export function MemoryRecentWorkspace({
     } finally {
       setGenerating(false);
     }
-  }, [applySnapshot, t]);
+  }, [applySnapshot, queryParams, t]);
 
   const handleToggleProjectHistory = useCallback(
     async (projectKey: string) => {
@@ -299,7 +300,6 @@ export function MemoryRecentWorkspace({
           nodeId: node.id,
           status: nextStatus,
           projectSlug: projectKey,
-          window: selectedWindow,
         });
 
         if (nextStatus === "dismissed") {
@@ -313,7 +313,7 @@ export function MemoryRecentWorkspace({
           setDismissedUndo(null);
         }
 
-        const refreshed = await getRecentMemorySnapshot();
+        const refreshed = await getRecentMemorySnapshot(queryParams);
         applySnapshot(refreshed);
 
         if (expandedHistorySlugs.has(projectKey)) {
@@ -337,7 +337,7 @@ export function MemoryRecentWorkspace({
       applySnapshot,
       dismissedUndo?.nodeId,
       expandedHistorySlugs,
-      selectedWindow,
+      queryParams,
       t,
     ],
   );
@@ -353,9 +353,8 @@ export function MemoryRecentWorkspace({
         nodeId: target.nodeId,
         status: target.previousStatus,
         projectSlug: target.projectKey,
-        window: selectedWindow,
       });
-      const refreshed = await getRecentMemorySnapshot();
+      const refreshed = await getRecentMemorySnapshot(queryParams);
       applySnapshot(refreshed);
       if (expandedHistorySlugs.has(target.projectKey)) {
         const fullState = await getMemoryProjectState(target.projectKey);
@@ -373,7 +372,7 @@ export function MemoryRecentWorkspace({
     } finally {
       setUpdatingNodeId(null);
     }
-  }, [applySnapshot, dismissedUndo, expandedHistorySlugs, selectedWindow, t]);
+  }, [applySnapshot, dismissedUndo, expandedHistorySlugs, queryParams, t]);
 
   const rawProjects = useMemo(
     () => stateView?.snapshot?.projects ?? [],
@@ -422,23 +421,33 @@ export function MemoryRecentWorkspace({
     [rawProjects, t],
   );
 
-  const windowOptions = useMemo(
-    () => [
-      { value: "24h" as const, label: "24h" },
-      { value: "48h" as const, label: "48h" },
-      { value: "72h" as const, label: "72h" },
-    ],
-    [],
+  const lastSyncMap = useMemo(
+    () => buildLastSyncNodeMap(stateView?.lastSync),
+    [stateView?.lastSync],
   );
+  const lastSyncNodeIds = useMemo(
+    () => new Set(lastSyncMap.keys()),
+    [lastSyncMap],
+  );
+  const effectiveOnlyLastSync = onlyLastSync && lastSyncNodeIds.size > 0;
 
   const filteredProjects = useMemo(
     () =>
       filterRecentProjects(rawProjects, {
+        lastSyncNodeIds,
+        onlyLastSync: effectiveOnlyLastSync,
         projectKey: selectedProjectKey,
         query: searchQuery,
         statusFilter,
       }),
-    [rawProjects, searchQuery, selectedProjectKey, statusFilter],
+    [
+      effectiveOnlyLastSync,
+      lastSyncNodeIds,
+      rawProjects,
+      searchQuery,
+      selectedProjectKey,
+      statusFilter,
+    ],
   );
 
   const sidebarProjects = useMemo(() => {
@@ -449,10 +458,12 @@ export function MemoryRecentWorkspace({
       }
       const converted = projectStateToRecentProjectView(fullState, project);
       const trimmed = searchQuery.trim();
-      if (!trimmed && statusFilter === "all") {
+      if (!trimmed && statusFilter === "all" && !effectiveOnlyLastSync) {
         return converted;
       }
       const refiltered = filterRecentProjects([converted], {
+        lastSyncNodeIds,
+        onlyLastSync: effectiveOnlyLastSync,
         projectKey: "all",
         query: trimmed,
         statusFilter,
@@ -460,9 +471,11 @@ export function MemoryRecentWorkspace({
       return refiltered[0] ?? { ...converted, topics: [] };
     });
   }, [
+    effectiveOnlyLastSync,
     expandedHistorySlugs,
     filteredProjects,
     fullProjectStates,
+    lastSyncNodeIds,
     searchQuery,
     statusFilter,
   ]);
@@ -577,7 +590,8 @@ export function MemoryRecentWorkspace({
   const hasActiveFilters =
     statusFilter !== "all" ||
     selectedProjectKey !== "all" ||
-    searchQuery.trim().length > 0;
+    searchQuery.trim().length > 0 ||
+    effectiveOnlyLastSync;
 
   function clearFilters() {
     setStatusFilter("all");
@@ -585,6 +599,7 @@ export function MemoryRecentWorkspace({
     setSelectedTopicKey("all");
     setSelectedDateKey("all");
     setSearchQuery("");
+    setOnlyLastSync(false);
   }
 
   return (
@@ -642,6 +657,7 @@ export function MemoryRecentWorkspace({
           </ToolbarCluster>
         }
         ariaLabel={t("memory.recent.toolbarLabel")}
+        className="relative z-30"
         leading={
           <ToolbarCluster
             ariaLabel={t("memory.recent.viewToggleLabel")}
@@ -675,19 +691,23 @@ export function MemoryRecentWorkspace({
               options={projectOptions}
               value={selectedProjectKey}
             />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("memory.recent.windowAria")}
-              icon={<Clock3 size={14} />}
-              onChange={(nextWindow) => {
-                setSelectedWindow(nextWindow);
-                void handleReslice(nextWindow);
-              }}
-              options={windowOptions}
-              value={selectedWindow}
+            <MemoryTimeRangeBar
+              onChange={setTimeRange}
+              t={t}
+              value={timeRange}
             />
           </ToolbarCluster>
         }
       />
+
+      {stateView?.lastSync && stateView.lastSync.nodes.length > 0 && (
+        <MemoryLastSyncBar
+          lastSync={stateView.lastSync}
+          onToggleOnlyLastSync={() => setOnlyLastSync((prev) => !prev)}
+          onlyLastSync={effectiveOnlyLastSync}
+          t={t}
+        />
+      )}
 
       {actionError && (
         <Panel
@@ -819,256 +839,22 @@ export function MemoryRecentWorkspace({
         ) : (
           <div className="grid h-full min-h-0 grid-cols-1 gap-3.5 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
             {/* Left Navigation Pane */}
-            <Panel
-              className="flex min-h-0 flex-col overflow-hidden"
-              padding="none"
-              variant="default"
-            >
-              <header className="flex items-center justify-between gap-2 border-b border-theme-card-border/70 bg-theme-card-header/45 px-4 py-3">
-                <div className="flex items-center gap-2 text-caption font-semibold text-on-surface-variant">
-                  {view === "project" ? (
-                    <Layers size={14} />
-                  ) : (
-                    <Calendar size={14} />
-                  )}
-                  <span>
-                    {view === "project"
-                      ? t("memory.recent.leftTreeTitle")
-                      : t("memory.recent.leftTimelineTitle")}
-                  </span>
-                </div>
-                <span className="font-mono text-caption text-outline">
-                  {totalVisibleNodes}
-                </span>
-              </header>
-
-              <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
-                {view === "project" ? (
-                  <div className="flex flex-col gap-2">
-                    <Button
-                      className={clsx(
-                        "h-9 w-full justify-between rounded-xl px-2.5 text-caption",
-                        selectedTopicKey === "all" &&
-                          "border border-theme-nav-active-border/50 bg-theme-nav-active/75 text-theme-nav-active-fg shadow-[var(--theme-shadow-control-inset)]",
-                      )}
-                      onClick={() => setSelectedTopicKey("all")}
-                      size="sm"
-                      type="button"
-                      variant={selectedTopicKey === "all" ? "secondary" : "ghost"}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="size-2 shrink-0 rounded-full bg-primary" />
-                        <TruncatedText className="font-semibold">
-                          {t("memory.recent.allTopics")}
-                        </TruncatedText>
-                      </span>
-                      <Badge tone="neutral">{totalVisibleNodes}</Badge>
-                    </Button>
-
-                    {sidebarProjects.map((project) => {
-                      const projectTopics = project.topics ?? [];
-                      const isExpanded = expandedHistorySlugs.has(
-                        project.projectKey,
-                      );
-                      const isLoadingHistory = loadingProjectSlugs.has(
-                        project.projectKey,
-                      );
-                      const projectSelectionKey = `project:${project.projectKey}`;
-                      const isProjectSelected =
-                        selectedTopicKey === projectSelectionKey;
-                      const historyActionLabel = isLoadingHistory
-                        ? t("memory.recent.projectHistoryLoading")
-                        : isExpanded
-                          ? t("memory.recent.projectHistoryHide")
-                          : t("memory.recent.projectHistoryShow");
-
-                      return (
-                        <div
-                          className="flex flex-col gap-1 pt-1"
-                          key={project.projectKey}
-                        >
-                          <div className="flex items-center justify-between gap-1 px-1">
-                            <Button
-                              className={clsx(
-                                "h-8 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2 text-left text-caption font-semibold",
-                                isProjectSelected
-                                  ? "bg-theme-nav-active/70 text-theme-nav-active-fg"
-                                  : "text-on-surface",
-                              )}
-                              onClick={() =>
-                                setSelectedTopicKey(projectSelectionKey)
-                              }
-                              size="sm"
-                              type="button"
-                              variant="ghost"
-                            >
-                              <FolderOpen
-                                className="shrink-0 text-primary"
-                                size={13}
-                              />
-                              <TruncatedText>
-                                {project.projectTitle}
-                              </TruncatedText>
-                            </Button>
-
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  aria-expanded={isExpanded}
-                                  aria-label={historyActionLabel}
-                                  className="shrink-0 rounded-xl"
-                                  disabled={isLoadingHistory}
-                                  onClick={() =>
-                                    void handleToggleProjectHistory(
-                                      project.projectKey,
-                                    )
-                                  }
-                                  size="icon-sm"
-                                  type="button"
-                                  variant={isExpanded ? "secondary" : "ghost"}
-                                >
-                                  {isLoadingHistory ? (
-                                    <Loader2
-                                      className="animate-spin"
-                                      size={14}
-                                    />
-                                  ) : (
-                                    <History size={14} />
-                                  )}
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {historyActionLabel}
-                              </TooltipContent>
-                            </Tooltip>
-                          </div>
-
-                          <div className="flex flex-col gap-0.5 pl-2.5">
-                            {projectTopics.map((topic) => {
-                              const topicKey = `${project.projectKey}::${topic.topicId}`;
-                              const isSelected = selectedTopicKey === topicKey;
-                              const topicUnexplored = topic.nodes.filter(
-                                (node) => node.status === "unexplored",
-                              ).length;
-
-                              return (
-                                <Button
-                                  className={clsx(
-                                    "h-8 w-full justify-between gap-2 rounded-xl px-2.5 text-left text-caption",
-                                    isSelected
-                                      ? "border border-theme-nav-active-border/50 bg-theme-card text-on-surface shadow-[var(--theme-shadow-control-inset)]"
-                                      : "text-on-surface-variant",
-                                  )}
-                                  key={topicKey}
-                                  onClick={() => setSelectedTopicKey(topicKey)}
-                                  size="sm"
-                                  type="button"
-                                  variant={isSelected ? "outline" : "ghost"}
-                                >
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <span
-                                      className={clsx(
-                                        "size-2 shrink-0 rounded-full",
-                                        topicUnexplored > 0
-                                          ? "bg-status-conflict"
-                                          : "bg-status-create",
-                                      )}
-                                    />
-                                    <TruncatedText className="font-medium">
-                                      {topic.topic}
-                                    </TruncatedText>
-                                  </span>
-                                  <span
-                                    className={clsx(
-                                      "shrink-0 font-mono text-caption",
-                                      topicUnexplored > 0
-                                        ? "font-semibold text-status-conflict"
-                                        : "text-outline",
-                                    )}
-                                  >
-                                    {topic.nodes.length}
-                                  </span>
-                                </Button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1">
-                    <Button
-                      className={clsx(
-                        "h-9 w-full justify-between rounded-xl px-2.5 text-caption",
-                        selectedDateKey === "all" &&
-                          "border border-theme-nav-active-border/50 bg-theme-nav-active/75 text-theme-nav-active-fg shadow-[var(--theme-shadow-control-inset)]",
-                      )}
-                      onClick={() => setSelectedDateKey("all")}
-                      size="sm"
-                      type="button"
-                      variant={selectedDateKey === "all" ? "secondary" : "ghost"}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="size-2 shrink-0 rounded-full bg-status-update" />
-                        <TruncatedText className="font-semibold">
-                          {t("memory.recent.allDates")}
-                        </TruncatedText>
-                      </span>
-                      <Badge tone="neutral">{totalVisibleNodes}</Badge>
-                    </Button>
-
-                    {dateGroups.map((day) => {
-                      const isSelected = selectedDateKey === day.dateKey;
-                      const dayUnexplored = day.projects.reduce(
-                        (sum, proj) =>
-                          sum +
-                          proj.entries.filter(
-                            (e) => e.node.status === "unexplored",
-                          ).length,
-                        0,
-                      );
-                      const label = day.relativeLabel
-                        ? `${day.relativeLabel} · ${day.dateTitle}`
-                        : day.dateTitle;
-
-                      return (
-                        <Button
-                          className={clsx(
-                            "h-8 w-full justify-between gap-2 rounded-xl px-2.5 text-left text-caption",
-                            isSelected
-                              ? "border border-theme-nav-active-border/50 bg-theme-card text-on-surface shadow-[var(--theme-shadow-control-inset)]"
-                              : "text-on-surface-variant",
-                          )}
-                          key={day.dateKey}
-                          onClick={() => setSelectedDateKey(day.dateKey)}
-                          size="sm"
-                          type="button"
-                          variant={isSelected ? "outline" : "ghost"}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span
-                              className={clsx(
-                                "size-2 shrink-0 rounded-full",
-                                dayUnexplored > 0
-                                  ? "bg-status-conflict"
-                                  : "bg-status-create",
-                              )}
-                            />
-                            <TruncatedText className="font-medium">
-                              {label}
-                            </TruncatedText>
-                          </span>
-                          <span className="shrink-0 font-mono text-caption text-outline">
-                            {day.totalNodes}
-                          </span>
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </Panel>
+            <MemoryRecentSidebar
+              dateGroups={dateGroups}
+              expandedHistorySlugs={expandedHistorySlugs}
+              loadingProjectSlugs={loadingProjectSlugs}
+              onSelectDateKey={setSelectedDateKey}
+              onSelectTopicKey={setSelectedTopicKey}
+              onToggleProjectHistory={(projectKey) =>
+                void handleToggleProjectHistory(projectKey)
+              }
+              selectedDateKey={selectedDateKey}
+              selectedTopicKey={selectedTopicKey}
+              sidebarProjects={sidebarProjects}
+              t={t}
+              totalVisibleNodes={totalVisibleNodes}
+              view={view}
+            />
 
             {/* Right Main List Stage */}
             <Panel
@@ -1113,6 +899,7 @@ export function MemoryRecentWorkspace({
                     appShortcuts={appShortcuts}
                     expandedHistorySlugs={expandedHistorySlugs}
                     fullProjectStates={fullProjectStates}
+                    lastSyncMap={lastSyncMap}
                     loadingProjectSlugs={loadingProjectSlugs}
                     nodeLookup={globalNodeLookup}
                     onNavigateSession={onNavigateSession}
@@ -1137,6 +924,7 @@ export function MemoryRecentWorkspace({
                 ) : (
                   <MemoryDateRailView
                     appShortcuts={appShortcuts}
+                    lastSyncMap={lastSyncMap}
                     nodeLookup={globalNodeLookup}
                     onNavigateSession={onNavigateSession}
                     onStatusChange={(targetNode, nextStatus, projectKey) =>

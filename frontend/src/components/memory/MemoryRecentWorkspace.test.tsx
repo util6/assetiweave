@@ -29,9 +29,10 @@ vi.mock("../../services/memory", () => ({
     project_path: null,
     session_id: null,
   }),
-  getRecentMemorySnapshot: () => mockGetRecentMemorySnapshot(),
-  refreshMemoryRecentState: (window?: string | null) =>
-    mockRefreshMemoryRecentState(window),
+  getRecentMemorySnapshot: (params?: unknown) =>
+    mockGetRecentMemorySnapshot(params),
+  refreshMemoryRecentState: (params?: unknown) =>
+    mockRefreshMemoryRecentState(params),
   updateMemoryNodeStatus: (params: unknown) =>
     mockUpdateMemoryNodeStatus(params),
   getMemoryProjectState: (slug: string) => mockGetMemoryProjectState(slug),
@@ -198,7 +199,6 @@ describe("MemoryRecentWorkspace", () => {
         nodeId: "sess1234#T4",
         status: "dismissed",
         projectSlug: "assetiweave",
-        window: "72h",
       });
     });
 
@@ -210,7 +210,6 @@ describe("MemoryRecentWorkspace", () => {
         nodeId: "sess1234#T4",
         status: "unexplored",
         projectSlug: "assetiweave",
-        window: "72h",
       });
     });
   });
@@ -261,11 +260,14 @@ describe("MemoryRecentWorkspace", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "根据 .state/projects 重新裁剪当前时间窗口",
+        name: "按当前时间范围重新切片项目状态",
       }),
     );
     await waitFor(() => {
-      expect(mockRefreshMemoryRecentState).toHaveBeenCalledWith("72h");
+      expect(mockRefreshMemoryRecentState).toHaveBeenCalledWith({
+        window: "48h",
+        all: false,
+      });
     });
 
     fireEvent.click(screen.getByRole("button", { name: "AI 提炼" }));
@@ -322,7 +324,7 @@ describe("MemoryRecentWorkspace", () => {
     ).toBeTruthy();
   });
 
-  it("renders empty state CTA when recent.json has no projects", async () => {
+  it("renders empty state CTA when no projects exist in selected time range", async () => {
     mockGetRecentMemorySnapshot.mockResolvedValue({
       status: "empty",
       snapshot: null,
@@ -331,7 +333,7 @@ describe("MemoryRecentWorkspace", () => {
     });
 
     render(<MemoryRecentWorkspace t={t} />);
-    expect(await screen.findByText("当前窗口暂无近期记忆")).toBeTruthy();
+    expect(await screen.findByText("当前时间段暂无记忆节点")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "立即 AI 提炼记忆" }));
     await waitFor(() => {
@@ -345,5 +347,107 @@ describe("MemoryRecentWorkspace", () => {
         { target: "recent", reason: "manual" },
       );
     });
+  });
+
+  it("supports 24h/48h/7d/30d/all presets and custom date range queries", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+      window: "48h",
+      all: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+        window: "7d",
+        all: false,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+        all: true,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /自定义日期范围/ }));
+    fireEvent.click(screen.getByRole("button", { name: "近7天" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          until: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          all: false,
+        }),
+      );
+    });
+  });
+
+  it("toggles binary checkbox between unexplored and completed without window", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "标为已完成: sess1234#T4" }),
+    );
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenCalledWith({
+        nodeId: "sess1234#T4",
+        status: "completed",
+        projectSlug: "assetiweave",
+      });
+    });
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "标为待探索: sess1234#T2" }),
+    );
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenLastCalledWith({
+        nodeId: "sess1234#T2",
+        status: "unexplored",
+        projectSlug: "assetiweave",
+      });
+    });
+  });
+
+  it("highlights lastSync nodes and filters by only-last-sync", async () => {
+    const withLastSync = makeStateFixture();
+    withLastSync.lastSync = {
+      schemaVersion: 1,
+      syncedAt: "2026-11-13T10:00:00Z",
+      scannedSessions: 2,
+      committedCount: 1,
+      nodes: [
+        {
+          projectSlug: "assetiweave",
+          topicId: "topic-ui",
+          nodeId: "sess1234#T4",
+          action: "created",
+        },
+      ],
+    };
+    mockGetRecentMemorySnapshot.mockResolvedValue(withLastSync);
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("memory-last-sync-bar");
+
+    expect(screen.getAllByTestId("last-sync-badge").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Enriched Rust recent_snapshot view"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "仅看本次新增" }));
+    expect(
+      screen.queryByText("Enriched Rust recent_snapshot view"),
+    ).toBeNull();
+    expect(screen.getByText("Add Date Rail timeline switch")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看全部节点" }));
+    expect(
+      screen.getByText("Enriched Rust recent_snapshot view"),
+    ).toBeTruthy();
   });
 });

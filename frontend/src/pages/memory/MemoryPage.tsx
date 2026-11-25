@@ -7,9 +7,10 @@ import {
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { MemoryRecallWorkspace } from "../../components/memory/MemoryRecallWorkspace";
 import { MemoryRecentWorkspace } from "../../components/memory/MemoryRecentWorkspace";
-import type {
-  RecentMetricsSummary,
-  RecentStatusFilter,
+import {
+  formatWindowMetricValue,
+  type RecentMetricsSummary,
+  type RecentStatusFilter,
 } from "../../components/memory/recent/recentModel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -62,9 +63,7 @@ export function MemoryPage({
           },
           {
             label: t("memory.recent.metricWindow"),
-            value: t("memory.recent.metricHoursUnit", {
-              hours: recentMetrics.windowHours,
-            }),
+            value: formatWindowMetricValue(recentMetrics.windowHours, t),
           },
         ]}
       />
