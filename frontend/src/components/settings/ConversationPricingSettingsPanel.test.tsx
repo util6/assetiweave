@@ -576,6 +576,333 @@ describe("ConversationPricingSettingsPanel", () => {
     expect(screen.getByText(/渠道 cache/)).toBeDefined();
   });
 
+  it("renders every raw model of the same base as its own row with source badges", async () => {
+    const sameBaseCatalog = {
+      ...mockCatalog,
+      localModels: [
+        {
+          provider: "google",
+          modelPatterns: ["Gemini 4 Neon (High)"],
+          rawModel: "Gemini 4 Neon (High)",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "user_override",
+          priceLocked: true,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+        {
+          provider: "google",
+          modelPatterns: ["gemini-4-neon-high"],
+          rawModel: "gemini-4-neon-high",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "auto_matched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+      ],
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 2,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
+      sameBaseCatalog,
+    );
+
+    render(<ConversationPricingSettingsPanel />);
+
+    expect(await screen.findByText("Gemini 4 Neon (High)")).toBeDefined();
+    expect(screen.getByText("gemini-4-neon-high")).toBeDefined();
+    expect(screen.getAllByText("gemini-4-neon").length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(screen.getByText("自定义锁定")).toBeDefined();
+    expect(screen.getByText("自动匹配")).toBeDefined();
+  });
+
+  it("matches search on the canonical base id for every raw variant", async () => {
+    const sameBaseCatalog = {
+      ...mockCatalog,
+      localModels: [
+        {
+          provider: "google",
+          modelPatterns: ["Gemini 4 Neon (High)"],
+          rawModel: "Gemini 4 Neon (High)",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "auto_matched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+        {
+          provider: "google",
+          modelPatterns: ["gemini-4-neon-high"],
+          rawModel: "gemini-4-neon-high",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "auto_matched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+      ],
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 2,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
+      sameBaseCatalog,
+    );
+
+    render(<ConversationPricingSettingsPanel />);
+    await screen.findByText("Gemini 4 Neon (High)");
+
+    fireEvent.change(screen.getByPlaceholderText("搜索模型或厂商..."), {
+      target: { value: "gemini-4-neon" },
+    });
+
+    expect(screen.getByText("Gemini 4 Neon (High)")).toBeDefined();
+    expect(screen.getByText("gemini-4-neon-high")).toBeDefined();
+  });
+
+  it("saves the edited raw model and reflects the refreshed base-wide price on every row", async () => {
+    const initialCatalog = {
+      ...mockCatalog,
+      localModels: [
+        {
+          provider: "google",
+          modelPatterns: ["Gemini 4 Neon (High)"],
+          rawModel: "Gemini 4 Neon (High)",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "auto_matched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+        {
+          provider: "google",
+          modelPatterns: ["gemini-4-neon-high"],
+          rawModel: "gemini-4-neon-high",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "auto_matched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+      ],
+    };
+    const refreshedCatalog = {
+      ...initialCatalog,
+      localModels: initialCatalog.localModels.map((m) => ({
+        ...m,
+        priceLocked: true,
+        matchSource: "user_override",
+        inputPerMillion: 99,
+        outputPerMillion: 88,
+      })),
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 2,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog")
+      .mockResolvedValueOnce(initialCatalog)
+      .mockResolvedValue(refreshedCatalog);
+    const saveEntrySpy = vi
+      .spyOn(usageService, "saveModelPriceEntry")
+      .mockResolvedValue(mockStatus);
+
+    render(<ConversationPricingSettingsPanel />);
+
+    const displayRow = (
+      await screen.findByText("Gemini 4 Neon (High)")
+    ).closest("tr");
+    expect(displayRow).not.toBeNull();
+
+    fireEvent.click(
+      within(displayRow as HTMLElement).getByRole("button", { name: /编辑/ }),
+    );
+
+    const spinbuttons = within(displayRow as HTMLElement).getAllByRole(
+      "spinbutton",
+    );
+    fireEvent.change(spinbuttons[0], { target: { value: "99" } });
+    fireEvent.change(spinbuttons[1], { target: { value: "88" } });
+    fireEvent.change(spinbuttons[2], { target: { value: "0" } });
+
+    fireEvent.click(
+      within(displayRow as HTMLElement).getByRole("button", { name: "保存" }),
+    );
+
+    await waitFor(() => {
+      expect(saveEntrySpy).toHaveBeenCalledTimes(1);
+    });
+    expect(saveEntrySpy.mock.calls[0][0]).toMatchObject({
+      rawModel: "Gemini 4 Neon (High)",
+      matchedModelId: "gemini-4-neon",
+      inputPerMillion: 99,
+      outputPerMillion: 88,
+    });
+
+    // 后端刷新后同一底座的两条原始写法都应展示同一新价。
+    await waitFor(() => {
+      expect(screen.getAllByText("¥99.00")).toHaveLength(2);
+      expect(screen.getAllByText("¥88.00")).toHaveLength(2);
+    });
+  });
+
+  it("restores a manual rebind for the current raw model only", async () => {
+    const catalog = {
+      ...mockCatalog,
+      localModels: [
+        {
+          provider: "google",
+          modelPatterns: ["Gemini 4 Neon (Low)"],
+          rawModel: "Gemini 4 Neon (Low)",
+          matchedModelId: "gemini-4-neon",
+          matchSource: "manual_rebind",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: true,
+          currency: "CNY",
+          inputPerMillion: 21,
+          cacheReadPerMillion: 2,
+          cacheWritePerMillion: 3,
+          outputPerMillion: 84,
+          reasoningPerMillion: 84,
+        },
+      ],
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 1,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(catalog);
+    const rebindSpy = vi
+      .spyOn(usageService, "rebindModelPricingAlias")
+      .mockResolvedValue(mockStatus);
+
+    render(<ConversationPricingSettingsPanel />);
+    await screen.findByText("Gemini 4 Neon (Low)");
+
+    fireEvent.click(screen.getByRole("button", { name: /恢复自动/ }));
+
+    await waitFor(() => {
+      expect(rebindSpy).toHaveBeenCalledWith("Gemini 4 Neon (Low)", null);
+    });
+  });
+
+  it("ignores and then restores the current raw model entry", async () => {
+    const catalog = {
+      ...mockCatalog,
+      localModels: [
+        {
+          provider: "custom",
+          modelPatterns: ["custom-unpriced-x"],
+          rawModel: "custom-unpriced-x",
+          matchedModelId: null,
+          matchSource: "unmatched",
+          priceLocked: false,
+          isIgnored: false,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 0,
+          cacheReadPerMillion: 0,
+          cacheWritePerMillion: 0,
+          outputPerMillion: 0,
+          reasoningPerMillion: 0,
+        },
+        {
+          provider: "unknown",
+          modelPatterns: ['ERROR: {"broken":true}'],
+          rawModel: 'ERROR: {"broken":true}',
+          matchedModelId: null,
+          matchSource: "ignored",
+          priceLocked: true,
+          isIgnored: true,
+          isManualRebind: false,
+          currency: "CNY",
+          inputPerMillion: 0,
+          cacheReadPerMillion: 0,
+          cacheWritePerMillion: 0,
+          outputPerMillion: 0,
+          reasoningPerMillion: 0,
+        },
+      ],
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 2,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(catalog);
+    const ignoreSpy = vi
+      .spyOn(usageService, "setModelPricingIgnored")
+      .mockResolvedValue(mockStatus);
+
+    render(<ConversationPricingSettingsPanel />);
+    await screen.findByText("custom-unpriced-x");
+
+    fireEvent.click(screen.getByRole("button", { name: /忽略该原始模型/ }));
+    await waitFor(() => {
+      expect(ignoreSpy).toHaveBeenCalledWith(
+        "custom-unpriced-x",
+        "custom",
+        true,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /恢复该原始模型/ }));
+    await waitFor(() => {
+      expect(ignoreSpy).toHaveBeenLastCalledWith(
+        'ERROR: {"broken":true}',
+        "unknown",
+        false,
+      );
+    });
+  });
+
   it("shows the task error summary when the pricing sync fails", async () => {
     vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue(
       mockStatus,
