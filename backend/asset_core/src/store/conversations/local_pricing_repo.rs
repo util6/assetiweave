@@ -265,6 +265,28 @@ pub async fn set_local_model_price_locked_sqlx(
     Ok(result.rows_affected() > 0)
 }
 
+/// Deletes one local pricing row and reports whether a row was removed.
+///
+/// The id is only trimmed, never canonicalised: callers that merge duplicate rows
+/// must decide the canonical target themselves and delete the exact old key.
+pub async fn delete_local_model_pricing_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    base_model_id: &str,
+) -> StoreResult<bool> {
+    let trimmed = base_model_id.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let result =
+        sqlx::query("DELETE FROM local_model_pricing WHERE tenant_id = ? AND base_model_id = ?")
+            .bind(tenant_id)
+            .bind(trimmed)
+            .execute(pool)
+            .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 impl From<LocalModelPricing> for LocalPricingRow {
     fn from(row: LocalModelPricing) -> Self {
         Self {

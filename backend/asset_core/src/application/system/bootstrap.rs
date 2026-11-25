@@ -70,6 +70,24 @@ impl AppService {
             seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
                 .await?;
         }
+        // #254：历史台账 / 定价底座的一次性收敛（auto 补齐 + 重算、脏文本定价行合并）。
+        // 由 `model_pricing_metadata` 标记短路，每个租户只真正执行一次；纯 SQLite 小表
+        // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
+        // 不阻断启动（下次启动会重试）。
+        for tenant_id in &tenant_ids {
+            if let Err(error) = crate::backend::application::conversations::
+                conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx(
+                    &pool, tenant_id,
+                )
+                .await
+            {
+                tracing::warn!(
+                    tenant_id = %tenant_id,
+                    %error,
+                    "pricing ledger calibration skipped"
+                );
+            }
+        }
 
         let runtime = AppRuntime::bootstrap(
             db_path.clone(),
