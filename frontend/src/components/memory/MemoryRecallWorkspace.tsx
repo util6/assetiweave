@@ -241,7 +241,10 @@ export function MemoryRecallWorkspace({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 pt-3">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
+            data-collapsible-scroll="primary"
+          >
             {session.turns.length === 0 ? (
               <EmptyState
                 description={t("memory.recall.emptyDescription")}

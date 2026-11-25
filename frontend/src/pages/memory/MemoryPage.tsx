@@ -1,10 +1,17 @@
 import { Brain } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+  type UIEvent,
+} from "react";
 import {
   CollapsibleHeader,
   useCollapsibleHeaderState,
 } from "../../components/common/CollapsibleHeader";
 import { PageMetrics } from "../../components/common/PageMetrics";
+import { isPrimaryScrollTarget } from "../../components/common/scrollTargets";
 import { MemoryRecallWorkspace } from "../../components/memory/MemoryRecallWorkspace";
 import { MemoryRecentWorkspace } from "../../components/memory/MemoryRecentWorkspace";
 import {
@@ -107,10 +114,21 @@ function MemoryWorkspacePage({
   const { t } = useI18n();
   const { visible: headerVisible, onScroll: onHeaderScroll } =
     useCollapsibleHeaderState();
+  // 捕获阶段会收到侧边栏等所有后代滚动容器的事件，只让主滚动面板驱动页头。
+  const handleScrollCapture = useCallback(
+    (event: UIEvent<HTMLElement>) => {
+      const target = event.target;
+      if (target === event.currentTarget || !isPrimaryScrollTarget(target)) {
+        return;
+      }
+      onHeaderScroll({ currentTarget: target });
+    },
+    [onHeaderScroll],
+  );
   return (
     <section
       className="flex min-h-0 flex-1 flex-col gap-[var(--app-section-gap)] overflow-hidden px-[var(--app-page-x)] py-[var(--app-page-y)]"
-      onScrollCapture={onHeaderScroll}
+      onScrollCapture={handleScrollCapture}
     >
       <CollapsibleHeader visible={headerVisible}>
         <PageHeader
