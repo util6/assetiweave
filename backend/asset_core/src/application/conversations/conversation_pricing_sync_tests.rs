@@ -640,3 +640,162 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
         Some("gemini-4-neon")
     );
 }
+
+#[tokio::test]
+async fn conversation_sync_records_dirty_raw_models_with_null_target() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-dirty-ledger-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let source_id = "dirty-source";
+    let external_id = "dirty-session";
+    let session_id =
+        crate::backend::domain::stable_id("conversation-session", &[source_id, external_id]);
+    let dirty_model = "bad \"model\" {\n}";
+    seed_usage_turn(
+        pool,
+        tenant,
+        &session_id,
+        "dirty-turn",
+        dirty_model,
+        "unknown",
+    )
+    .await;
+
+    let results = vec![serde_json::json!({
+        "source_id": source_id,
+        "succeeded_external_ids": [external_id],
+    })];
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+
+    let bindings = load_local_model_bindings_sqlx(pool, tenant)
+        .await
+        .expect("load bindings");
+    let dirty = bindings
+        .iter()
+        .find(|binding| binding.raw_model == dirty_model)
+        .expect("dirty raw name must be visible in the ledger");
+    assert_eq!(dirty.action, LocalBindingAction::Auto);
+    assert_eq!(
+        dirty.target_base_model_id, None,
+        "a dirty name cannot be auto-merged, but must still be recorded"
+    );
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    assert!(
+        !rows.iter().any(|row| row.base_model_id.contains("bad")),
+        "dirty names must never reach local_model_pricing"
+    );
+}
+
+#[tokio::test]
+async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-rebind-ledger-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    let source_id = "rebind-source";
+    let rebind_external_id = "rebind-session";
+    let ignored_external_id = "ignored-session";
+    let rebind_session_id =
+        crate::backend::domain::stable_id("conversation-session", &[source_id, rebind_external_id]);
+    let ignored_session_id = crate::backend::domain::stable_id(
+        "conversation-session",
+        &[source_id, ignored_external_id],
+    );
+    seed_usage_turn(
+        pool,
+        tenant,
+        &rebind_session_id,
+        "rebind-turn",
+        "glm5",
+        "zhipu",
+    )
+    .await;
+    seed_usage_turn(
+        pool,
+        tenant,
+        &ignored_session_id,
+        "ignored-turn",
+        "totally-ignored-model",
+        "zhipu",
+    )
+    .await;
+
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        "glm5",
+        "zhipu",
+        LocalBindingAction::Rebind,
+        Some("my-custom-base"),
+    )
+    .await
+    .expect("seed rebind");
+    upsert_local_model_binding_sqlx(
+        pool,
+        tenant,
+        "totally-ignored-model",
+        "zhipu",
+        LocalBindingAction::Ignore,
+        None,
+    )
+    .await
+    .expect("seed ignore");
+    // 改绑目标已有有效底座价：查价阶段不会再触网。
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "my-custom-base",
+        &LocalReferencePrice {
+            provider: "zhipu".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(2.0),
+            output_per_million: Some(8.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed rebind target price");
+
+    let results = vec![serde_json::json!({
+        "source_id": source_id,
+        "succeeded_external_ids": [rebind_external_id, ignored_external_id],
+    })];
+    let _ = service
+        .price_newly_synced_usage_models(&results, None)
+        .await;
+
+    let rows = load_local_model_pricing_sqlx(pool, tenant)
+        .await
+        .expect("load pricing rows");
+    let bases: Vec<&str> = rows.iter().map(|row| row.base_model_id.as_str()).collect();
+    assert!(
+        bases.contains(&"my-custom-base"),
+        "manual rebind target must stay the pricing key, got {bases:?}"
+    );
+    assert!(
+        !bases.contains(&"glm-5"),
+        "the canonical base must not bypass a manual rebind, got {bases:?}"
+    );
+    assert!(
+        !bases.iter().any(|base| base.contains("ignored")),
+        "ignored raw models must never be priced, got {bases:?}"
+    );
+}

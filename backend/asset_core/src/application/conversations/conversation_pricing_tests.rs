@@ -939,3 +939,56 @@ async fn read_turn_usage_json(service: &AppService, turn_id: &str) -> String {
     .await
     .expect("turn usage row exists")
 }
+
+#[tokio::test]
+async fn locking_a_display_name_locks_the_canonical_base_only() {
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-lock-display-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    // Legacy display-name row is the only carrier of a reference price.
+    upsert_local_ref_price_sqlx(
+        pool,
+        tenant,
+        "Gemini 4 Neon (High)",
+        &LocalReferencePrice {
+            provider: "google".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(1.5),
+            output_per_million: Some(6.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed display-name price");
+
+    service
+        .set_model_pricing_lock("Gemini 4 Neon (High)".to_string(), true)
+        .await
+        .expect("lock the model");
+
+    let canonical = get_local_model_pricing_sqlx(pool, tenant, NEON_BASE)
+        .await
+        .expect("read canonical row")
+        .expect("the lock must materialise the canonical base");
+    assert!(canonical.price_locked, "canonical base must be locked");
+    assert!(
+        canonical.override_input_per_million.unwrap_or(0.0) > 0.0,
+        "the lock must inherit the reference price it was created from"
+    );
+
+    let display = get_local_model_pricing_sqlx(pool, tenant, "Gemini 4 Neon (High)")
+        .await
+        .expect("read display row")
+        .expect("display row stays as a reference carrier");
+    assert!(
+        !display.price_locked,
+        "a display-name row must never carry the lock"
+    );
+}
