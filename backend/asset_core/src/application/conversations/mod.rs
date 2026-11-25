@@ -7,6 +7,7 @@ pub mod conversation_adapters;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub mod conversation_pricing;
+pub(crate) mod conversation_pricing_calibration;
 pub mod conversation_pricing_sync;
 pub mod conversation_records;
 pub mod conversation_script_catalog;
@@ -29,3 +30,7 @@ pub use usage_dto::{
     UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
     UsageSourceBreakdownDto,
 };
+
+#[cfg(test)]
+#[path = "conversation_pricing_calibration_tests.rs"]
+mod conversation_pricing_calibration_tests;
