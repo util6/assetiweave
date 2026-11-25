@@ -101,6 +101,31 @@ async fn lock_price(
         .expect("lock price");
 }
 
+/// Seeds `turns` identical usage turns for one raw model and returns the next free
+/// turn index, so a test can build per-model request counts.
+async fn seed_usage_turns(
+    pool: &SqlitePool,
+    session_id: &str,
+    mut turn_index: i64,
+    model: &str,
+    turns: i64,
+    input_tokens: i64,
+) -> i64 {
+    for _ in 0..turns {
+        seed_turn(
+            pool,
+            session_id,
+            turn_index,
+            "2026-02-02T10:00:00Z",
+            Some(model),
+            Some(&format!(r#"{{"in":{input_tokens},"p":"google"}}"#)),
+        )
+        .await;
+        turn_index += 1;
+    }
+    turn_index
+}
+
 #[tokio::test]
 async fn usage_query_plan_is_a_covering_index_scan() {
     let pool = create_test_pool().await;
@@ -808,4 +833,219 @@ fn resolve_date_range_defaults_to_last_7_days_and_preserves_30_days() {
         last_30,
         (NaiveDate::from_ymd_opt(2026, 10, 25).unwrap(), today, false)
     );
+}
+
+/// 未定价模型也必须按「阶段 1 归并底座」合并：四个写法只应出现一行。
+#[tokio::test]
+async fn dashboard_merges_unpriced_model_variants_into_one_base_bucket() {
+    let pool = create_test_pool().await;
+    seed_session(&pool, "neon-session", "src-a", "claude-code", None, true).await;
+    let mut turn_index = 0;
+    for (model, turns) in [
+        ("Gemini 4 Neon (High)", 4),
+        ("Gemini 4 Neon (XHigh)", 3),
+        ("gemini-4-neon-high", 2),
+        ("gemini-4-neon-xhigh", 1),
+    ] {
+        turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
+    }
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
+    let merged = &dashboard.models[0];
+    assert_eq!(merged.model, "gemini-4-neon");
+    assert_eq!(merged.matched_model_id.as_deref(), Some("gemini-4-neon"));
+    assert_eq!(merged.requests_count, 10);
+    assert_eq!(merged.cost, None);
+    assert_eq!(merged.cost_basis, "none");
+    assert_eq!(
+        merged.raw_models,
+        vec![
+            "Gemini 4 Neon (High)".to_string(),
+            "Gemini 4 Neon (XHigh)".to_string(),
+            "gemini-4-neon-high".to_string(),
+            "gemini-4-neon-xhigh".to_string(),
+        ]
+    );
+}
+
+/// 展示名形态的价格行不得把模型拆出独立桶：价格查找只能从规范底座出发。
+#[tokio::test]
+async fn dashboard_ignores_non_canonical_pricing_rows_when_bucketing() {
+    let pool = create_test_pool().await;
+    lock_price(&pool, "gemini-4-neon (high)", 500.0, 1000.0).await;
+    seed_session(&pool, "neon-session", "src-a", "claude-code", None, true).await;
+    let mut turn_index = 0;
+    for (model, turns) in [("Gemini 4 Neon (High)", 2), ("gemini-4-neon-xhigh", 1)] {
+        turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
+    }
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
+    let merged = &dashboard.models[0];
+    assert_eq!(merged.model, "gemini-4-neon");
+    assert_eq!(merged.matched_model_id.as_deref(), Some("gemini-4-neon"));
+    assert_eq!(merged.cost, None);
+    assert_eq!(merged.cost_basis, "none");
+}
+
+/// 规范底座有价时，所有变体共用同一份价格。
+#[tokio::test]
+async fn dashboard_prices_every_variant_of_a_priced_base() {
+    let pool = create_test_pool().await;
+    lock_price(&pool, "gemini-4-neon", 100.0, 200.0).await;
+    seed_session(&pool, "neon-session", "src-a", "claude-code", None, true).await;
+    let mut turn_index = 0;
+    for (model, turns) in [
+        ("Gemini 4 Neon (High)", 4),
+        ("Gemini 4 Neon (XHigh)", 3),
+        ("gemini-4-neon-high", 2),
+        ("gemini-4-neon-xhigh", 1),
+    ] {
+        turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
+    }
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
+    let merged = &dashboard.models[0];
+    assert_eq!(merged.model, "gemini-4-neon");
+    assert_eq!(merged.matched_model_id.as_deref(), Some("gemini-4-neon"));
+    assert_eq!(merged.requests_count, 10);
+    assert_eq!(merged.cost_basis, "catalog_estimated");
+    // 10 × 1000 Token × ¥100/M = ¥1.00
+    assert_eq!(merged.cost, Some(1.0));
+    assert_eq!(merged.unit_price_per_million, Some(100.0));
+    assert_eq!(merged.raw_models.len(), 4);
+}
+
+/// 被 ignore 的原始写法独立成桶，不并入其它写法归并出的底座。
+#[tokio::test]
+async fn dashboard_keeps_ignored_raw_model_in_its_own_bucket() {
+    let pool = create_test_pool().await;
+    lock_price(&pool, "gemini-4-neon", 100.0, 200.0).await;
+    upsert_local_model_binding_sqlx(
+        &pool,
+        TENANT,
+        "gemini-4-neon-xhigh",
+        "google",
+        LocalBindingAction::Ignore,
+        None,
+    )
+    .await
+    .expect("ignore variant");
+    seed_session(&pool, "neon-session", "src-a", "claude-code", None, true).await;
+    let mut turn_index = 0;
+    for (model, turns) in [("Gemini 4 Neon (High)", 2), ("gemini-4-neon-xhigh", 1)] {
+        turn_index = seed_usage_turns(&pool, "neon-session", turn_index, model, turns, 1000).await;
+    }
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    assert_eq!(dashboard.models.len(), 2, "{:?}", dashboard.models);
+    let merged = dashboard
+        .models
+        .iter()
+        .find(|model| model.model == "gemini-4-neon")
+        .expect("merged bucket");
+    assert_eq!(merged.requests_count, 2);
+    assert_eq!(merged.raw_models, vec!["Gemini 4 Neon (High)".to_string()]);
+
+    let ignored = dashboard
+        .models
+        .iter()
+        .find(|model| model.model == "gemini-4-neon-xhigh")
+        .expect("ignored bucket");
+    assert_eq!(ignored.requests_count, 1);
+    assert_eq!(ignored.matched_model_id, None);
+    assert_eq!(ignored.cost, Some(0.0));
+    assert_eq!(ignored.cost_basis, "ignored");
+    assert_eq!(ignored.unit_price_per_million, Some(0.0));
+    assert_eq!(ignored.raw_models, vec!["gemini-4-neon-xhigh".to_string()]);
+}
+
+/// 脏文本无法归并，只能各自独立成桶且不冒充任何底座。
+#[tokio::test]
+async fn dashboard_keeps_dirty_model_names_unmerged() {
+    let pool = create_test_pool().await;
+    seed_session(&pool, "dirty-session", "src-a", "claude-code", None, true).await;
+    let dirty_quoted = "bad \"model\" name";
+    let dirty_newline = "line one\nline two";
+    seed_usage_turns(&pool, "dirty-session", 0, dirty_quoted, 1, 100).await;
+    seed_usage_turns(&pool, "dirty-session", 1, dirty_newline, 1, 100).await;
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    assert_eq!(dashboard.models.len(), 2, "{:?}", dashboard.models);
+    for raw in [dirty_quoted, dirty_newline] {
+        let bucket = dashboard
+            .models
+            .iter()
+            .find(|model| model.model == raw)
+            .unwrap_or_else(|| panic!("missing dirty bucket {raw:?}"));
+        assert_eq!(bucket.matched_model_id, None, "{raw:?}");
+        assert_eq!(bucket.cost, None, "{raw:?}");
+        assert_eq!(bucket.cost_basis, "none", "{raw:?}");
+        assert_eq!(bucket.raw_models, vec![raw.to_string()], "{raw:?}");
+    }
+}
+
+fn usage_row_with_basis(model: &str, cost_basis: &str, requests: i64) -> LoadedUsageRow {
+    LoadedUsageRow {
+        usage_date: NaiveDate::from_ymd_opt(2026, 2, 2).unwrap(),
+        adapter_id: "claude-code".to_string(),
+        source_id: "src-a".to_string(),
+        provider: "google".to_string(),
+        model: model.to_string(),
+        requests_count: requests,
+        input_tokens: 0,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        reasoning_tokens: 0,
+        output_tokens: 0,
+        total_tokens: 0,
+        cost: 0.0,
+        cost_basis: cost_basis.to_string(),
+    }
+}
+
+/// 同一底座下同时存在宿主费用与目录估价时，桶级 `cost_basis` 不得依赖行到达顺序。
+#[test]
+fn model_breakdown_cost_basis_is_order_independent() {
+    let resolver = LocalPricingResolver::new(7.0, Vec::new(), Vec::new());
+    let catalog = usage_row_with_basis("gemini-4-neon", "catalog_estimated", 1);
+    let host = usage_row_with_basis("gemini-4-neon", "host_reported", 1);
+
+    let mut forward = ModelBreakdownAccumulator::new();
+    forward.record_row(&resolver, &catalog, 0.1);
+    forward.record_row(&resolver, &host, 10.0);
+
+    let mut reverse = ModelBreakdownAccumulator::new();
+    reverse.record_row(&resolver, &host, 10.0);
+    reverse.record_row(&resolver, &catalog, 0.1);
+
+    for acc in [forward, reverse] {
+        let models = acc.into_sorted_dtos();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].model, "gemini-4-neon");
+        assert_eq!(models[0].cost_basis, "host_reported");
+        assert_eq!(models[0].cost, Some(10.1));
+    }
 }
