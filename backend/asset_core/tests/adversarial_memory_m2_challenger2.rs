@@ -192,7 +192,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
         topic_id: topic_id.to_string(),
         topic_name: Some("Architecture Evolution".to_string()),
         parent_node_id: Some("sess0#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: None,
         new_node: child_1,
         unexplored_siblings: vec![sub_sib_1],
     };
@@ -202,7 +202,7 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
         .unwrap();
 
     // Verify after Step 2:
-    // - sess0#T1.1 must now be Continued!
+    // - sess0#T1.1 must now be ablated by child exploration!
     // - sess0#T1.2 and sess0#T1.3 (siblings of sess0#T1.1) must NOT be overwritten, dropped, or corrupted!
     let state_after_s1 = storage
         .read_project_state(project_slug)
@@ -216,8 +216,12 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
     let s1 = tree_after_s1.nodes.get("sess0#T1.1").expect("s1 exists");
     assert_eq!(
         s1.status,
-        NodeStatus::Continued,
-        "Parent node status must be updated from Unexplored to Continued"
+        NodeStatus::Unexplored,
+        "Parent node status remains Unexplored in storage"
+    );
+    assert!(
+        tree_after_s1.is_node_ablated("sess0#T1.1"),
+        "Parent node must be ablated by child exploration"
     );
 
     let s2 = tree_after_s1.nodes.get("sess0#T1.2").expect("s2 preserved");
@@ -281,8 +285,12 @@ async fn test_adv_multi_tree_sibling_preservation_and_status_transitions() {
     );
     assert_eq!(
         tree_after_s2.nodes.get("sess0#T1.1").unwrap().status,
-        NodeStatus::Continued,
-        "Sibling 1 must still be Continued"
+        NodeStatus::Unexplored,
+        "Sibling 1 must still be Unexplored in storage"
+    );
+    assert!(
+        tree_after_s2.is_node_ablated("sess0#T1.1"),
+        "Sibling 1 must still be ablated"
     );
     assert_eq!(
         tree_after_s2.nodes.get("sess0#T1.3").unwrap().status,
@@ -367,7 +375,7 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
                 topic_id: topic_id.to_string(),
                 topic_name: Some("Core Engine".to_string()),
                 parent_node_id: Some("init#T1.1".to_string()),
-                parent_new_status: Some(NodeStatus::Continued),
+                parent_new_status: Some(NodeStatus::Completed),
                 new_node: n1,
                 unexplored_siblings: vec![],
             },
@@ -376,11 +384,11 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
         .await
         .unwrap();
 
-    // Verify S1 is Continued
+    // Verify S1 is Completed
     let state = storage.read_project_state(project_slug).unwrap().unwrap();
     assert_eq!(
         state.topic_trees[topic_id].nodes["init#T1.1"].status,
-        NodeStatus::Continued
+        NodeStatus::Completed
     );
 
     // Adversarial step: A stale commit arrives listing "init#T1.1" as an unexplored sibling again!
@@ -414,17 +422,17 @@ async fn test_adv_protect_continued_completed_siblings_from_stale_overwrites() {
         .await
         .unwrap();
 
-    // Empirical assertion: S1 MUST REMAIN Continued, and must NOT be overwritten!
+    // Empirical assertion: S1 MUST REMAIN Completed, and must NOT be overwritten!
     let state_after = storage.read_project_state(project_slug).unwrap().unwrap();
     let s1_node = &state_after.topic_trees[topic_id].nodes["init#T1.1"];
     assert_eq!(
         s1_node.status,
-        NodeStatus::Continued,
-        "Continued node must NOT be overwritten back to Unexplored by stale sibling commit"
+        NodeStatus::Completed,
+        "Completed node must NOT be overwritten back to Unexplored by stale sibling commit"
     );
     assert_eq!(
         s1_node.summary, "Task 1: Add cache",
-        "Summary of Continued node must be preserved from overwrite"
+        "Summary of Completed node must be preserved from overwrite"
     );
 }
 
@@ -498,7 +506,7 @@ async fn test_adv_multi_topic_evolution_coexistence() {
         topic_id: "db".to_string(),
         topic_name: Some("Database & Migrations".to_string()),
         parent_node_id: Some("sess-db#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: Some(NodeStatus::Completed),
         new_node: MemoryTreeNode {
             id: "sess-db-2#T2".to_string(),
             parent_id: Some("sess-db#T1.1".to_string()),
@@ -536,7 +544,7 @@ async fn test_adv_multi_topic_evolution_coexistence() {
 
     assert_eq!(
         state.topic_trees["db"].nodes["sess-db#T1.1"].status,
-        NodeStatus::Continued
+        NodeStatus::Completed
     );
     assert_eq!(
         state.topic_trees["auth"].nodes["sess-auth#T1.1"].status,
@@ -623,17 +631,17 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
         .await
         .unwrap();
 
-    // Verify .state/ files exist
+    // Verify .state/ files exist (project state files exist, recent.json does NOT exist)
     assert!(storage.state_project_file("proj-alpha").exists());
     assert!(storage.state_project_file("proj-beta").exists());
     assert!(storage.state_project_file("proj-gamma").exists());
-    assert!(storage.state_recent_file().exists());
+    assert!(!storage.state_recent_file().exists());
 
-    // Verify project markdown files exist
+    // Verify project markdown files exist, while static recent/latest.md is NOT written
     assert!(storage.projects_dir().join("proj-alpha.md").exists());
     assert!(storage.projects_dir().join("proj-beta.md").exists());
     assert!(storage.projects_dir().join("proj-gamma.md").exists());
-    assert!(storage.recent_dir().join("latest.md").exists());
+    assert!(!storage.recent_dir().join("latest.md").exists());
 
     // EMPIRICAL VERIFICATION: Check sessions/ directory
     let session_files: Vec<_> = fs::read_dir(&sessions_dir)

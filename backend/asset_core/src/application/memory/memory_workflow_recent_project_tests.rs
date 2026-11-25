@@ -1,7 +1,5 @@
 use super::*;
-use crate::backend::domain::memory::{
-    MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryState, TopicTree,
-};
+use crate::backend::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use uuid::Uuid;
 
 #[test]
@@ -171,12 +169,7 @@ async fn test_recent_and_project_workflow_projects_state_files() {
         .write_project_state_atomic("proj-alpha", &proj_state)
         .unwrap();
 
-    // 2. Prepare RecentMemoryState in .state/recent.json
-    let mut recent_state = RecentMemoryState::new();
-    recent_state.upsert_project(proj_state.clone());
-    storage.write_recent_state_atomic(&recent_state).unwrap();
-
-    // 3. Run node 2 workflow
+    // 2. Run node 2 workflow
     let report = service
         .run_recent_and_project_workflow_at(&storage, now)
         .await
@@ -185,7 +178,7 @@ async fn test_recent_and_project_workflow_projects_state_files() {
     assert_eq!(report.project_count, 1);
     assert_eq!(report.session_count, 1);
 
-    // 4. Verify projects/proj-alpha.md is projected
+    // 3. Verify projects/proj-alpha.md is projected
     let proj_md = storage
         .read_markdown("projects/proj-alpha.md")
         .unwrap()
@@ -194,20 +187,9 @@ async fn test_recent_and_project_workflow_projects_state_files() {
     assert!(proj_md.contains("Decoupled MCP stdio"));
     assert!(proj_md.contains("Explore ACP streaming latency"));
 
-    // 5. Verify recent/latest.md and recent/<date>.md are projected
-    let recent_latest = storage
-        .read_markdown("recent/latest.md")
-        .unwrap()
-        .expect("recent/latest.md must exist");
-    assert!(recent_latest.contains("proj-alpha"));
-    assert!(recent_latest.contains("Decoupled MCP stdio"));
-
-    let today_str = now.format("%Y-%m-%d").to_string();
-    let recent_date = storage
-        .read_markdown(format!("recent/{today_str}.md"))
-        .unwrap()
-        .expect("recent/<date>.md must exist");
-    assert_eq!(recent_latest, recent_date);
+    // 4. Verify .state/recent.json and recent/latest.md are NOT projected to disk
+    assert!(storage.read_markdown("recent/latest.md").unwrap().is_none());
+    assert!(!storage.state_recent_file().exists());
 
     // 6. Verify ZERO sessions/*.md generated
     let sessions_dir = storage.sessions_dir();

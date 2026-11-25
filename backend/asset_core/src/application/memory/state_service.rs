@@ -2,7 +2,7 @@ use super::state_loader::{load_all_project_states, load_project_state};
 use crate::backend::application::prelude::*;
 use crate::backend::domain::memory::{
     LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
-    NodeStatus, ProjectMemoryState, RecentMemoryState, TopicEvolutionCommitPayload,
+    NodeStatus, ProjectMemoryState, TopicEvolutionCommitPayload,
 };
 use crate::backend::infrastructure::memory::projection::sync_project_markdown;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
@@ -436,20 +436,6 @@ impl AppService {
         let storage = self.memory_storage();
         self.get_project_memory_state_in(project_slug, &storage)
             .await
-    }
-
-    /// Get strong-typed recent memory state from specified storage.
-    pub async fn get_recent_memory_state_in(
-        &self,
-        storage: &MemoryStorage,
-    ) -> AppResult<Option<RecentMemoryState>> {
-        storage.read_recent_state().map_err(AppError::from)
-    }
-
-    /// Get strong-typed recent memory state.
-    pub async fn get_recent_memory_state(&self) -> AppResult<Option<RecentMemoryState>> {
-        let storage = self.memory_storage();
-        self.get_recent_memory_state_in(&storage).await
     }
 
     /// 全局水位账本的会话水位索引（8 位会话短 ID → 已处理轮次）。

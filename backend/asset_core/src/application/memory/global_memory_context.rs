@@ -58,16 +58,33 @@ impl AppService {
             }
         }
 
-        // 3. Recent Work (recent/latest.md)
-        if let Ok(Some(recent_content)) = storage.read_markdown("recent/latest.md") {
-            if !recent_content.trim().is_empty() {
-                sections.push(format!(
-                    "## 近期研发进展 (Recent Work)\n{}",
-                    recent_content.trim()
-                ));
+        // 3. Recent Work: dynamic read-time slice, falling back to legacy recent/latest.md if present
+        let recent_content = if let Ok((_, md)) = self
+            .query_recent_memory_markdown_and_snapshot_with_storage(
+                MemoryRecentQueryParams::default(),
+                &storage,
+            )
+            .await
+        {
+            if !md.trim().is_empty() {
+                Some((md, "recent_memory".to_string()))
+            } else {
+                None
+            }
+        } else {
+            storage
+                .read_markdown("recent/latest.md")
+                .ok()
+                .flatten()
+                .map(|c| (c, "recent/latest.md".to_string()))
+        };
+
+        if let Some((content, ref_id)) = recent_content {
+            if !content.trim().is_empty() {
+                sections.push(format!("## 近期研发进展 (Recent Work)\n{}", content.trim()));
                 references.push(MemoryContextReference {
                     kind: "recent_memory".to_string(),
-                    id: "recent/latest.md".to_string(),
+                    id: ref_id,
                     source_revision: None,
                     session_id: None,
                 });

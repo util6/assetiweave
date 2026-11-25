@@ -134,7 +134,7 @@ impl AppRuntime {
         };
         let mut config = super::config::RuntimeConfig::from_environment()?;
         let environment_db_path = std::mem::replace(&mut config.db_path, db_path.clone());
-        config.anchor_memory_root_for_isolated_db(&environment_db_path);
+        config.anchor_isolated_state_roots(&environment_db_path);
         let config = Arc::new(config);
 
         let app_runtime = Arc::new(Self {

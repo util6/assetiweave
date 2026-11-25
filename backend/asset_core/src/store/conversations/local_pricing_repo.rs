@@ -265,6 +265,28 @@ pub async fn set_local_model_price_locked_sqlx(
     Ok(result.rows_affected() > 0)
 }
 
+/// Deletes one local pricing row and reports whether a row was removed.
+///
+/// The id is only trimmed, never canonicalised: callers that merge duplicate rows
+/// must decide the canonical target themselves and delete the exact old key.
+pub async fn delete_local_model_pricing_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    base_model_id: &str,
+) -> StoreResult<bool> {
+    let trimmed = base_model_id.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let result =
+        sqlx::query("DELETE FROM local_model_pricing WHERE tenant_id = ? AND base_model_id = ?")
+            .bind(tenant_id)
+            .bind(trimmed)
+            .execute(pool)
+            .await?;
+    Ok(result.rows_affected() > 0)
+}
+
 impl From<LocalModelPricing> for LocalPricingRow {
     fn from(row: LocalModelPricing) -> Self {
         Self {
@@ -288,6 +310,11 @@ impl From<LocalModelPricing> for LocalPricingRow {
     }
 }
 
+/// Maps a store ledger row to a domain rule, preserving all three states.
+///
+/// `Auto(None)` must be kept (never filtered out): an explicit `auto` row with no
+/// target means "this raw name is unmerged dirty text", which is different from
+/// having no ledger row at all (where [`canonical_base_model`] may still merge it).
 fn binding_to_rule(
     binding: super::local_model_binding_repo::LocalModelBinding,
 ) -> Option<LocalBindingRule> {
@@ -302,9 +329,21 @@ fn binding_to_rule(
             let target = binding.target_base_model_id.unwrap_or_default();
             let target = target.trim().to_string();
             if target.is_empty() {
-                return None;
+                // A rebind without a usable target cannot be honoured; degrade to an
+                // unmerged auto rule instead of silently falling back to the catalog.
+                LocalBindingAction::Auto(None)
+            } else {
+                LocalBindingAction::Rebind(target)
             }
-            LocalBindingAction::Rebind(target)
+        }
+        StoreAction::Auto => {
+            let target = binding.target_base_model_id.unwrap_or_default();
+            let target = target.trim().to_string();
+            if target.is_empty() {
+                LocalBindingAction::Auto(None)
+            } else {
+                LocalBindingAction::Auto(Some(target))
+            }
         }
     };
     Some(LocalBindingRule {
