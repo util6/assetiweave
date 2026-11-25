@@ -290,10 +290,10 @@ pub fn build_step1_prompt(
     prompt.push_str("     \"action\": \"commit\",\n");
     prompt.push_str("     \"topic_id\": \"<topic_slug>\",\n");
     prompt.push_str("     \"parent_node_id\": \"<optional_parent_node_id>\",\n");
-    prompt.push_str("     \"parent_status\": \"continued\" | \"completed\",\n");
+    prompt.push_str("     \"parent_status\": \"completed\",\n");
     prompt.push_str("     \"title\": \"<concise conclusion title>\",\n");
     prompt.push_str("     \"detail\": \"<refined technical takeaways>\",\n");
-    prompt.push_str("     \"status\": \"completed\" | \"continued\",\n");
+    prompt.push_str("     \"status\": \"completed\" | \"unexplored\",\n");
     prompt.push_str("     \"unexplored_branches\": [\n");
     prompt.push_str("       {\"title\": \"<orthogonal open topic>\", \"detail\": \"<brief>\"}\n");
     prompt.push_str("     ]\n");

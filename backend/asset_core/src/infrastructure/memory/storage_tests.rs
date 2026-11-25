@@ -51,7 +51,7 @@ fn test_memory_storage_state_atomic_read_write() {
 
     // 1. Initially missing returns None
     assert!(storage.read_project_state("test-slug").unwrap().is_none());
-    assert!(storage.read_recent_state().unwrap().is_none());
+    assert!(!storage.state_recent_file().exists());
 
     // 2. Write project state even if .state/projects does not exist yet (auto-creation)
     let mut proj_state = ProjectMemoryState::new("test-slug");
@@ -99,21 +99,8 @@ fn test_memory_storage_state_atomic_read_write() {
         .contains("abcdefghijklmnopqrstuvwxyz1234567890"));
     assert!(node_read.summary.contains("[REDACTED"));
 
-    // 3. Write recent memory state
-    let mut recent_state = RecentMemoryState::new();
-    recent_state.upsert_project(loaded);
-    let recent_path = storage
-        .write_recent_state_atomic(&recent_state)
-        .expect("write recent state");
-    assert!(recent_path.exists());
-    assert_eq!(recent_path, storage.state_recent_file());
-
-    let loaded_recent = storage
-        .read_recent_state()
-        .expect("read recent")
-        .expect("recent exists");
-    assert_eq!(loaded_recent.projects.len(), 1);
-    assert!(loaded_recent.projects.contains_key("test-slug"));
+    // 3. Verify .state/recent.json is not created
+    assert!(!storage.state_recent_file().exists());
 
     std::fs::remove_dir_all(tmp).ok();
 }

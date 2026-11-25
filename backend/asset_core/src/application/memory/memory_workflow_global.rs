@@ -2,10 +2,42 @@ use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 
 pub fn generate_global_memory_markdown(storage: &MemoryStorage) -> AppResult<String> {
-    let recent_content = storage
-        .read_markdown("recent/latest.md")
-        .map_err(AppError::from)?
-        .unwrap_or_default();
+    let mut recent_lines = Vec::new();
+    if let Ok(projects) = super::state_loader::load_all_project_states(storage) {
+        for proj in projects {
+            for tree in proj.topic_trees.values() {
+                for node in tree.completed_nodes() {
+                    recent_lines.push(format!("- [{}]: {}", node.id, node.summary));
+                    if recent_lines.len() >= 10 {
+                        break;
+                    }
+                }
+                if recent_lines.len() >= 10 {
+                    break;
+                }
+            }
+            if recent_lines.len() >= 10 {
+                break;
+            }
+        }
+    }
+
+    if recent_lines.is_empty() {
+        if let Ok(Some(recent_content)) = storage.read_markdown("recent/latest.md") {
+            for line in recent_content.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("- ")
+                    && !trimmed.contains("无已完成任务")
+                    && !trimmed.contains("无待探索")
+                {
+                    recent_lines.push(trimmed.to_string());
+                    if recent_lines.len() >= 10 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     let mut global_md = String::new();
     global_md.push_str("# 全局长期记忆与工程准则 (Global Memory)\n\n");
@@ -16,26 +48,11 @@ pub fn generate_global_memory_markdown(storage: &MemoryStorage) -> AppResult<Str
     global_md.push_str("- 单层软链接与零跨进程开销原则。\n\n");
 
     global_md.push_str("## 💡 近期研发沉淀事实与决策焦点\n");
-    if recent_content.trim().is_empty() {
+    if recent_lines.is_empty() {
         global_md.push_str("- 暂无近期沉淀事实\n");
     } else {
-        // 从 recent_content 挑选前 10 条已完成任务或要点
-        let mut count = 0;
-        for line in recent_content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("- ")
-                && !trimmed.contains("无已完成任务")
-                && !trimmed.contains("无待探索")
-            {
-                global_md.push_str(&format!("{}\n", trimmed));
-                count += 1;
-                if count >= 10 {
-                    break;
-                }
-            }
-        }
-        if count == 0 {
-            global_md.push_str("- 暂无活跃沉淀要点\n");
+        for line in &recent_lines {
+            global_md.push_str(&format!("{}\n", line));
         }
     }
 

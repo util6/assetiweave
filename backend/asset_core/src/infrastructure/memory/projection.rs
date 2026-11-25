@@ -197,15 +197,6 @@ pub fn sync_project_markdown(
     storage.write_markdown_atomic(rel_path, &md)
 }
 
-/// One-way sync helper: projects `RecentMemoryState` to `recent/latest.md` atomically.
-pub fn sync_recent_markdown(
-    storage: &MemoryStorage,
-    state: &RecentMemoryState,
-) -> std::io::Result<PathBuf> {
-    let md = recent_state_to_markdown(state);
-    storage.write_markdown_atomic("recent/latest.md", &md)
-}
-
 #[cfg(test)]
 #[path = "projection_tests.rs"]
 mod tests;

@@ -121,8 +121,8 @@ impl AppService {
                     return Err(InfraError::Cancelled("memory pipeline cancelled".into()));
                 }
                 guard.progress(0, Some(1), Some("同步近期工作快照与项目状态...".into()));
-                let has_recent_state = storage.read_recent_state().ok().flatten().is_some();
-                let report = if has_recent_state || session_report.processed_count > 0 {
+                let has_projects = storage.state_projects_dir().exists();
+                let report = if has_projects || session_report.processed_count > 0 {
                     let r = service
                         .run_recent_and_project_workflow(&storage)
                         .await
@@ -140,7 +140,7 @@ impl AppService {
                 } else {
                     guard.record_step(
                         "recent_snapshot_skipped",
-                        Some("无近期记忆状态且未产生新提炼节点，跳过快照写入".into()),
+                        Some("无项目记忆状态且未产生新提炼节点，跳过快照维护".into()),
                         Some(1),
                         Some(1),
                     );
@@ -160,8 +160,8 @@ impl AppService {
                     return Err(InfraError::Cancelled("memory pipeline cancelled".into()));
                 }
                 guard.progress(0, Some(1), Some("维护全局长期经验与工程准则...".into()));
-                let has_recent_md = storage.root_dir().join("recent/latest.md").exists();
-                let report = if has_recent_md {
+                let has_projects = storage.state_projects_dir().exists();
+                let report = if has_projects || session_report.processed_count > 0 {
                     let r = service
                         .run_global_memory_workflow(&storage)
                         .await
