@@ -1,10 +1,118 @@
 use super::*;
+use crate::backend::domain::conversations::pricing::MatchSource;
 use crate::backend::store::conversations::{
     get_pricing_metadata_sqlx, load_local_model_bindings_sqlx, set_pricing_metadata_sqlx,
     upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::backend::store::test_support::create_test_pool;
 use sqlx::SqlitePool;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resolver_maps_three_state_bindings() {
+    let pool = create_test_pool().await;
+    let tenant = "t11";
+
+    upsert_local_ref_price_sqlx(
+        &pool,
+        tenant,
+        "gpt-4o",
+        &LocalReferencePrice {
+            provider: "openai".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(2.0),
+            output_per_million: Some(8.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed ref price");
+
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "dirty-rebind-raw",
+        "openai",
+        LocalBindingAction::Rebind,
+        Some("gpt-4o"),
+    )
+    .await
+    .expect("seed rebind");
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "noise-model",
+        "private",
+        LocalBindingAction::Ignore,
+        None,
+    )
+    .await
+    .expect("seed ignore");
+    // `auto` without a target must still be loaded as a rule: otherwise the resolver
+    // would fall through to `canonical_base_model` and merge a name the ledger says
+    // is unmerged dirty text.
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "gpt-4o-2024-08-06",
+        "openai",
+        LocalBindingAction::Auto,
+        None,
+    )
+    .await
+    .expect("seed auto without target");
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "gpt-4o-mini-2024-08-06",
+        "openai",
+        LocalBindingAction::Auto,
+        Some("  gpt-4o  "),
+    )
+    .await
+    .expect("seed auto with target");
+    upsert_local_model_binding_sqlx(
+        &pool,
+        tenant,
+        "blank-target-raw",
+        "openai",
+        LocalBindingAction::Auto,
+        Some("   "),
+    )
+    .await
+    .expect("seed auto with blank target");
+
+    let resolver = load_local_pricing_resolver_sqlx(&pool, tenant, 7.0)
+        .await
+        .expect("load resolver");
+
+    let rebound = resolver
+        .resolve("openai", "dirty-rebind-raw")
+        .expect("rebind resolves");
+    assert_eq!(rebound.match_source, MatchSource::ManualRebind);
+    assert_eq!(rebound.base_model_id.as_deref(), Some("gpt-4o"));
+    assert_eq!(rebound.prices.input_per_million, 14.0);
+
+    let ignored = resolver
+        .resolve("private", "noise-model")
+        .expect("ignore resolves to an ignored row");
+    assert_eq!(ignored.match_source, MatchSource::Ignored);
+    assert_eq!(ignored.base_model_id, None);
+
+    assert!(
+        resolver.resolve("openai", "gpt-4o-2024-08-06").is_none(),
+        "explicit auto(None) must not be dropped and must not fall back to canonical merge"
+    );
+    assert!(
+        resolver.resolve("openai", "blank-target-raw").is_none(),
+        "blank auto target degrades to auto(None)"
+    );
+
+    let auto_matched = resolver
+        .resolve("openai", "gpt-4o-mini-2024-08-06")
+        .expect("auto(Some) resolves");
+    assert_eq!(auto_matched.match_source, MatchSource::AutoMatched);
+    assert_eq!(auto_matched.base_model_id.as_deref(), Some("gpt-4o"));
+}
 
 /// The #239 terminal script that retires the daily aggregate, replayed here so the
 /// legacy-upgrade rehearsal proves the exact production SQL is idempotent.
