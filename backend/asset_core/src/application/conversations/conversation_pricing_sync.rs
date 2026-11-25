@@ -5,12 +5,13 @@
 //! columns of existing/used/rebound local bases are refreshed. User overrides and
 //! the lock flag are never touched, and no historical recalculation runs.
 
+use super::conversation_pricing_calibration::calibrate_pricing_ledger_sqlx;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::local_pricing::{
     match_remote_reference, normalize_raw_model,
 };
-use crate::backend::domain::conversations::pricing::is_dirty_model_name;
+use crate::backend::domain::conversations::pricing::canonical_base_model;
 use crate::backend::domain::conversations::usage::ModelPricingSyncResultDto;
 use crate::backend::infrastructure::conversations::pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION,
@@ -29,7 +30,6 @@ use crate::backend::store::conversations::local_pricing_repo::{
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, set_pricing_metadata_sqlx,
 };
-use crate::backend::store::conversations::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
 use chrono::Utc;
 use std::collections::HashSet;
 use tokio_util::sync::CancellationToken;
@@ -164,6 +164,26 @@ impl AppService {
             let stage_guard = task_ctx
                 .as_ref()
                 .map(|ctx| ctx.enter_stage(stages::FETCH_PRICING));
+            // 同步前先幂等收敛台账：补齐观测到的 auto 行、重算 auto target、
+            // 把非规范定价行折进底座。拉价前的台账是目标集合的唯一事实来源。
+            let calibration = calibrate_pricing_ledger_sqlx(pool, tenant_id).await;
+            if let Some(ref guard) = stage_guard {
+                let message = match &calibration {
+                    Ok(report) => format!(
+                        "台账已校准：新增 {} 条 auto、重算 {} 条、收敛 {} 条底座行",
+                        report.auto_inserted, report.auto_recomputed, report.pricing_rows_merged
+                    ),
+                    Err(error) => format!("台账校准失败（继续同步）：{error}"),
+                };
+                guard.record_step("calibrate_ledger", Some(message), None, None);
+            }
+            if let Err(error) = &calibration {
+                tracing::warn!(
+                    action = "pricing.ledger_calibration",
+                    error = %error,
+                    "pricing ledger calibration failed before fetch; continuing"
+                );
+            }
             if let Some(ref guard) = stage_guard {
                 guard.record_step(
                     "fetch_rate",
@@ -293,8 +313,13 @@ impl AppService {
                 let mut written: HashSet<String> = HashSet::new();
                 let mut count = 0usize;
                 for (provider, model) in targets {
-                    if let Some((base, entry)) = match_remote_reference(&entries, &provider, &model)
+                    if let Some((remote_base, entry)) =
+                        match_remote_reference(&entries, &provider, &model)
                     {
+                        // 远端键可能带日期版本戳；落库键必须再收敛一次到底座。
+                        let Some(base) = canonical_base_model(&remote_base) else {
+                            continue;
+                        };
                         let key = base.to_ascii_lowercase();
                         if !written.insert(key) {
                             continue;
@@ -349,10 +374,14 @@ impl AppService {
     }
 }
 
-/// Union of: existing local bases, rebind targets, and currently used models.
+/// Ledger-driven union of refresh candidates, each resolved to its canonical base.
 ///
-/// Dirty names and explicitly ignored raw models are dropped here so remote keys can
-/// never leak into `local_model_pricing`.
+/// Candidates are: existing `local_model_pricing` bases, ledger rows with
+/// `action != ignore` and a non-empty target, and explicitly requested models.
+/// Every candidate is resolved with "ledger rebind target first → canonical base →
+/// drop", then deduplicated by the resulting base. Dirty text and ignored raw
+/// models therefore can never leak into `local_model_pricing`, and an explicit
+/// model is canonicalised just like everything else.
 async fn collect_refresh_targets(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
@@ -366,24 +395,50 @@ async fn collect_refresh_targets(
         .filter(|binding| binding.action == LocalBindingAction::Ignore)
         .map(|binding| normalize_raw_model(&binding.raw_model_norm))
         .collect();
+    let rebind_targets: std::collections::HashMap<String, String> = bindings
+        .iter()
+        .filter(|binding| binding.action == LocalBindingAction::Rebind)
+        .filter_map(|binding| {
+            let target = binding.target_base_model_id.as_deref()?.trim();
+            (!target.is_empty()).then(|| {
+                (
+                    normalize_raw_model(&binding.raw_model_norm),
+                    target.to_string(),
+                )
+            })
+        })
+        .collect();
 
     let mut targets: Vec<(String, String)> = Vec::new();
     let mut seen = HashSet::new();
     let mut push = |provider: String, model: String| {
-        let trimmed = model.trim().to_string();
-        if trimmed.is_empty()
-            || is_dirty_model_name(&trimmed)
-            || ignore_set.contains(&normalize_raw_model(&trimmed))
-        {
+        let trimmed = model.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let norm = normalize_raw_model(trimmed);
+        if ignore_set.contains(&norm) {
+            return;
+        }
+        // A user rebind wins verbatim; otherwise fold the raw name into its base.
+        let base = match rebind_targets.get(&norm) {
+            Some(target) => target.clone(),
+            None => match canonical_base_model(trimmed) {
+                Some(base) => base,
+                None => return,
+            },
+        };
+        let base = base.trim().to_string();
+        if base.is_empty() {
             return;
         }
         let key = format!(
             "{}::{}",
             provider.to_ascii_lowercase(),
-            trimmed.to_ascii_lowercase()
+            base.to_ascii_lowercase()
         );
         if seen.insert(key) {
-            targets.push((provider, trimmed));
+            targets.push((provider, base));
         }
     };
 
@@ -401,17 +456,15 @@ async fn collect_refresh_targets(
         push(row.provider, row.base_model_id);
     }
     for binding in &bindings {
-        if binding.action == LocalBindingAction::Rebind {
-            if let Some(target) = binding.target_base_model_id.as_deref() {
-                push(String::new(), target.to_string());
-            }
+        if binding.action == LocalBindingAction::Ignore {
+            continue;
         }
-    }
-    for item in load_distinct_usage_provider_models_sqlx(pool, tenant_id)
-        .await
-        .unwrap_or_default()
-    {
-        push(item.provider, item.model);
+        match binding.target_base_model_id.as_deref().map(str::trim) {
+            Some(target) if !target.is_empty() => {}
+            _ => continue,
+        }
+        // Resolve through the raw name so `rebind` keeps its verbatim target.
+        push(binding.provider.clone(), binding.raw_model.clone());
     }
 
     targets
