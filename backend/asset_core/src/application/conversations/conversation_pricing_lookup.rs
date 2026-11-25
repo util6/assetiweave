@@ -10,8 +10,7 @@ use crate::backend::domain::conversations::local_pricing::{
     match_remote_reference, normalize_raw_model,
 };
 use crate::backend::domain::conversations::pricing::{
-    candidate_model_names, is_dirty_model_name, normalize_model_name, strip_date_suffix,
-    RemoteReferenceEntry,
+    canonical_base_model, is_dirty_model_name, normalize_model_name, RemoteReferenceEntry,
 };
 use crate::backend::infrastructure::conversations::pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
@@ -93,6 +92,19 @@ impl AppService {
             .filter(|b| b.action == crate::backend::store::conversations::local_model_binding_repo::LocalBindingAction::Ignore)
             .map(|b| normalize_raw_model(&b.raw_model_norm))
             .collect();
+        let rebind_targets: std::collections::HashMap<String, String> = bindings
+            .iter()
+            .filter_map(|b| {
+                if b.action
+                    != crate::backend::store::conversations::local_model_binding_repo::LocalBindingAction::Rebind
+                {
+                    return None;
+                }
+                let target = b.target_base_model_id.as_deref().map(str::trim)?;
+                (!target.is_empty())
+                    .then(|| (normalize_raw_model(&b.raw_model_norm), target.to_string()))
+            })
+            .collect();
         let bundled = PriceCatalog::bundled_with_rate(rate);
 
         let mut pending: Vec<(String, String)> = Vec::new();
@@ -102,22 +114,32 @@ impl AppService {
             if trimmed.is_empty() || is_dirty_model_name(trimmed) {
                 continue;
             }
-            if ignore_set.contains(&normalize_raw_model(trimmed)) {
+            let norm = normalize_raw_model(trimmed);
+            if ignore_set.contains(&norm) {
                 continue;
             }
-            if row_is_effective(&local_rows, trimmed) {
+            // Everything downstream — the remote lookup key and the
+            // `local_model_pricing` row key — is the canonical base, never the raw
+            // display name.
+            let base = match rebind_targets.get(&norm) {
+                Some(target) => target.clone(),
+                None => match canonical_base_model(trimmed) {
+                    Some(base) => base,
+                    None => continue,
+                },
+            };
+            if row_is_effective(&local_rows, &base) {
                 continue;
             }
-            if bundled.resolve_model(provider, trimmed).is_some() {
+            if bundled.resolve_model(provider, &base).is_some() {
                 continue;
             }
-            let key = format!(
-                "{}::{}",
-                provider.to_ascii_lowercase(),
-                normalize_raw_model(trimmed)
-            );
+            let key = normalize_model_name(&base);
+            if key.is_empty() {
+                continue;
+            }
             if seen.insert(key) {
-                pending.push((provider.clone(), trimmed.to_string()));
+                pending.push((provider.clone(), base));
             }
         }
         if pending.is_empty() {
@@ -257,20 +279,14 @@ fn has_reference_price(row: &LocalModelPricing) -> bool {
         || row.ref_raw_output_per_million.unwrap_or(0.0) > 0.0
 }
 
-fn row_is_effective(rows: &[LocalModelPricing], raw_model: &str) -> bool {
-    let candidates = candidate_model_names(raw_model);
-    for row in rows {
-        let base = normalize_model_name(&row.base_model_id);
-        let stripped = strip_date_suffix(&base);
-        let matches = candidates.iter().any(|candidate| {
-            base.eq_ignore_ascii_case(candidate)
-                || stripped
-                    .as_deref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(candidate))
-        });
-        if matches {
-            return row.price_locked || has_reference_price(row);
-        }
+fn row_is_effective(rows: &[LocalModelPricing], base_model_id: &str) -> bool {
+    let key = normalize_model_name(base_model_id);
+    if key.is_empty() {
+        return false;
     }
-    false
+    // Exact base match only: a legacy row keyed by a raw display name must never
+    // shadow (or satisfy) the canonical base.
+    rows.iter()
+        .find(|row| normalize_model_name(&row.base_model_id) == key)
+        .is_some_and(|row| row.price_locked || has_reference_price(row))
 }

@@ -2,9 +2,11 @@ use super::conversation_adapters::conversation_storage_error;
 use super::conversation_sync_support::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
+use crate::backend::domain::conversations::pricing::canonical_base_model;
 use crate::backend::infrastructure::tasks::{
     stages, StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
 };
+use crate::backend::store::{upsert_auto_bindings_sqlx, AutoBindingInput, AutoBindingWriteMode};
 use serde_json::{json, Value};
 
 /// Whether the caller explicitly asked for a specific source or adapter.
@@ -727,7 +729,7 @@ impl AppService {
     /// 本次同步实际落库的会话里出现过哪些 `(provider, model)`，并按需补齐定价。
     ///
     /// 只针对会话记录：网页记录没有 Token 语义。返回新写入定价的模型数，供同步结果展示。
-    async fn price_newly_synced_usage_models(
+    pub(crate) async fn price_newly_synced_usage_models(
         &self,
         results: &[Value],
         record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
@@ -742,19 +744,14 @@ impl AppService {
         if session_ids.is_empty() {
             return 0;
         }
-        let targets = match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
+        let observed = match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
             self.db.pool(),
             self.tenant_id(),
             &session_ids,
         )
         .await
         {
-            Ok(rows) => rows
-                .into_iter()
-                .filter(|(_, model)| {
-                    !crate::backend::domain::conversations::pricing::is_dirty_model_name(model)
-                })
-                .collect::<Vec<_>>(),
+            Ok(rows) => rows,
             Err(error) => {
                 tracing::warn!(
                     action = "conversation.pricing_lookup",
@@ -764,10 +761,39 @@ impl AppService {
                 return 0;
             }
         };
-        if targets.is_empty() {
+        if observed.is_empty() {
             return 0;
         }
-        match self.ensure_models_priced(&targets).await {
+        // 先把本次观测到的原始模型全部落进台账（只插不改，人工 rebind / ignore 不受影响）。
+        // 脏文本原始模型同样入账，只是 target 为 NULL —— 「本机确实见过这个名字」必须
+        // 在台账里可见，不能因为无法自动归并就消失。台账失败只告警，不影响同步主流程。
+        let binding_inputs: Vec<AutoBindingInput> = observed
+            .iter()
+            .map(|(provider, model)| AutoBindingInput {
+                raw_model: model.clone(),
+                provider: provider.clone(),
+                target_base_model_id: canonical_base_model(model),
+            })
+            .collect();
+        if let Err(error) = upsert_auto_bindings_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            &binding_inputs,
+            AutoBindingWriteMode::InsertMissingOnly,
+        )
+        .await
+        {
+            tracing::warn!(
+                action = "conversation.pricing_lookup",
+                error = %error,
+                "failed to record auto bindings after conversation sync; continuing"
+            );
+        }
+
+        // 查价直接吃原始 `(provider, raw_model)`：台账解析（rebind 目标优先、ignore 跳过、
+        // 其余走规范底座）统一由 `ensure_models_priced` 负责。若在这里先规范化，人工改绑
+        // 与忽略规则会因为查不到原始名而全部失效。
+        match self.ensure_models_priced(&observed).await {
             Ok(count) => count,
             Err(error) => {
                 tracing::warn!(

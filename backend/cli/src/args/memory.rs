@@ -140,7 +140,7 @@ pub struct MemoryCommitArgs {
 
     #[arg(
         long,
-        help = "optional parent node new status (continued or completed)"
+        help = "optional parent node new status (completed, unexplored, dismissed)"
     )]
     pub parent_status: Option<String>,
 
@@ -159,7 +159,7 @@ pub struct MemoryCommitArgs {
     #[arg(
         long,
         default_value = "completed",
-        help = "new node status (completed, continued, unexplored)"
+        help = "new node status (completed, unexplored, dismissed)"
     )]
     pub status: String,
 

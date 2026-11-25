@@ -33,5 +33,9 @@ pub use system::*;
 pub mod test_support;
 
 #[cfg(test)]
+#[path = "migrations_254_tests.rs"]
+mod migrations_254_tests;
+
+#[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;

@@ -42,6 +42,13 @@ fn ignore(raw: &str) -> LocalBindingRule {
     }
 }
 
+fn auto(raw: &str, target: Option<&str>) -> LocalBindingRule {
+    LocalBindingRule {
+        raw_model_norm: normalize_raw_model(raw),
+        action: LocalBindingAction::Auto(target.map(str::to_string)),
+    }
+}
+
 #[test]
 fn ignored_binding_wins_even_for_dirty_names() {
     let resolver = LocalPricingResolver::new(
@@ -158,17 +165,30 @@ fn bundled_seed_is_read_only_fallback() {
 }
 
 #[test]
-fn unmatched_returns_none() {
+fn unpriced_models_still_merge_into_their_canonical_base() {
     let resolver = LocalPricingResolver::new(7.0, vec![], vec![]);
+    for raw in [
+        "Brand New Model (High)",
+        "brand-new-model-xhigh",
+        "brand-new-model",
+    ] {
+        let resolved = resolver
+            .resolve("acme", raw)
+            .unwrap_or_else(|| panic!("expected {raw:?} to merge"));
+        assert_eq!(resolved.base_model_id.as_deref(), Some("brand-new-model"));
+        assert_eq!(resolved.match_source, MatchSource::AutoMatched);
+        assert!(!resolved.price_locked);
+        assert_eq!(resolved.prices, EffectivePrices::default());
+        assert!(!resolved.prices.has_price());
+    }
+}
+
+#[test]
+fn dirty_text_without_a_binding_stays_unmatched() {
+    let resolver = LocalPricingResolver::new(7.0, vec![], vec![]);
+    assert!(resolver.resolve("acme", r#"model "quoted" {x}"#).is_none());
     assert!(resolver
-        .resolve("acme", "totally-unknown-model-xyz-999")
-        .is_none());
-    assert!(resolver
-        .estimate_cost(
-            "acme",
-            "totally-unknown-model-xyz-999",
-            &TokenUsage::default()
-        )
+        .estimate_cost("acme", r#"model "quoted" {x}"#, &TokenUsage::default())
         .is_none());
 }
 
@@ -245,4 +265,115 @@ fn remote_reference_skips_zero_price_and_dirty_targets() {
     }];
     assert!(match_remote_reference(&entries, "openai", "gpt-4o").is_none());
     assert!(match_remote_reference(&entries, "openai", "   ").is_none());
+}
+
+#[test]
+fn canonical_base_is_shared_by_paren_and_hyphen_thinking_variants() {
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![usd_ref(row("gemini-4-neon", "google"), 2.0, 8.0)],
+        vec![],
+    );
+    for raw in [
+        "Gemini 4 Neon (High)",
+        "Gemini 4 Neon (XHigh)",
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+    ] {
+        let resolved = resolver
+            .resolve("google", raw)
+            .unwrap_or_else(|| panic!("{raw:?} should resolve"));
+        assert_eq!(
+            resolved.base_model_id.as_deref(),
+            Some("gemini-4-neon"),
+            "raw {raw:?}"
+        );
+        assert_eq!(resolved.match_source, MatchSource::AutoMatched);
+        assert!((resolved.prices.input_per_million - 14.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn identity_merge_is_not_hijacked_by_non_canonical_pricing_rows() {
+    // A display-name row in `local_model_pricing` must never become the merge base.
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![
+            usd_ref(row("Gemini 4 Neon (High)", "google"), 9.0, 9.0),
+            usd_ref(row("gemini-4-neon-high", "google"), 8.0, 8.0),
+        ],
+        vec![],
+    );
+    for raw in ["Gemini 4 Neon (XHigh)", "gemini-4-neon-xhigh"] {
+        let resolved = resolver.resolve("google", raw).expect("merged");
+        assert_eq!(resolved.base_model_id.as_deref(), Some("gemini-4-neon"));
+        // No canonical row exists, so the display-name rows must not supply a price.
+        assert_eq!(resolved.prices, EffectivePrices::default());
+        assert!(!resolved.price_locked);
+    }
+}
+
+#[test]
+fn auto_binding_targets_drive_stage_two_lookup() {
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![usd_ref(row("gpt-4o", "openai"), 2.5, 10.0)],
+        vec![auto("my-gateway-model", Some("gpt-4o"))],
+    );
+    let resolved = resolver
+        .resolve("proxy", "my-gateway-model")
+        .expect("auto binding resolves");
+    assert_eq!(resolved.base_model_id.as_deref(), Some("gpt-4o"));
+    assert_eq!(resolved.match_source, MatchSource::AutoMatched);
+    assert!((resolved.prices.input_per_million - 17.5).abs() < 1e-9);
+}
+
+#[test]
+fn auto_binding_without_target_is_left_unmerged() {
+    let resolver = LocalPricingResolver::new(7.0, vec![], vec![auto("dirty-model", None)]);
+    assert!(resolver.resolve("proxy", "dirty-model").is_none());
+}
+
+#[test]
+fn explicit_bindings_outrank_canonical_merging() {
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![
+            usd_ref(row("gemini-4-neon", "google"), 1.0, 1.0),
+            usd_ref(row("claude-3-5-sonnet", "anthropic"), 3.0, 15.0),
+        ],
+        vec![
+            ignore("gemini-4-neon-low"),
+            rebind("gemini-4-neon-high", "claude-3-5-sonnet"),
+        ],
+    );
+
+    let ignored = resolver
+        .resolve("google", "gemini-4-neon-low")
+        .expect("ignore still resolves");
+    assert_eq!(ignored.match_source, MatchSource::Ignored);
+    assert!(ignored.base_model_id.is_none());
+
+    let rebound = resolver
+        .resolve("google", "gemini-4-neon-high")
+        .expect("rebind resolves");
+    assert_eq!(rebound.match_source, MatchSource::ManualRebind);
+    assert_eq!(rebound.base_model_id.as_deref(), Some("claude-3-5-sonnet"));
+    assert!((rebound.prices.input_per_million - 21.0).abs() < 1e-9);
+}
+
+#[test]
+fn stage_two_only_prices_the_canonical_base_not_the_raw_name() {
+    // `gpt-4o-tail` and `gpt-4o` share a base, but only the canonical row is priced.
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![
+            usd_ref(row("gpt-4o", "openai"), 2.5, 10.0),
+            usd_ref(row("gpt-4o-tail", "openai"), 100.0, 100.0),
+        ],
+        vec![],
+    );
+    let resolved = resolver.resolve("openai", "gpt-4o-tail").expect("merged");
+    assert_eq!(resolved.base_model_id.as_deref(), Some("gpt-4o"));
+    assert!((resolved.prices.input_per_million - 17.5).abs() < 1e-9);
 }

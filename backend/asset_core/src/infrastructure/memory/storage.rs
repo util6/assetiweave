@@ -1,7 +1,5 @@
 use crate::backend::domain::memory::evidence::redact_memory_text;
-use crate::backend::domain::memory::{
-    LastSyncReceipt, ProjectMemoryState, RecentMemoryState, WatermarksLedger,
-};
+use crate::backend::domain::memory::{LastSyncReceipt, ProjectMemoryState, WatermarksLedger};
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -183,52 +181,6 @@ impl MemoryStorage {
             fs::create_dir_all(&p)?;
             p
         };
-
-        let json_text = serde_json::to_string_pretty(state)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let redacted = redact_memory_text(&json_text).text;
-
-        let temp_file_name = format!(".tmp_{}.json", Uuid::new_v4());
-        let temp_path = parent.join(temp_file_name);
-
-        fs::write(&temp_path, redacted)?;
-
-        #[cfg(windows)]
-        {
-            if let Ok(metadata) = fs::metadata(&target_path) {
-                let mut perms = metadata.permissions();
-                if perms.readonly() {
-                    perms.set_readonly(false);
-                    let _ = fs::set_permissions(&target_path, perms);
-                }
-            }
-        }
-
-        if let Err(e) = fs::rename(&temp_path, &target_path) {
-            fs::remove_file(&temp_path).ok();
-            return Err(e);
-        }
-
-        Ok(target_path)
-    }
-
-    /// Read recent memory state JSON from `.state/recent.json`.
-    pub fn read_recent_state(&self) -> std::io::Result<Option<RecentMemoryState>> {
-        let path = self.state_recent_file();
-        if !path.exists() {
-            return Ok(None);
-        }
-        let content = fs::read_to_string(path)?;
-        let state: RecentMemoryState = serde_json::from_str(&content)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        Ok(Some(state))
-    }
-
-    /// Atomically write recent memory state to `.state/recent.json` via same-directory temp rename.
-    pub fn write_recent_state_atomic(&self, state: &RecentMemoryState) -> std::io::Result<PathBuf> {
-        let target_path = self.state_recent_file();
-        let parent = self.state_dir();
-        fs::create_dir_all(&parent)?;
 
         let json_text = serde_json::to_string_pretty(state)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;

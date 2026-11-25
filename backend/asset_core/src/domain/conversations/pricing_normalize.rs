@@ -366,6 +366,223 @@ fn strip_qwen_version(name: &str) -> Option<String> {
     None
 }
 
+/// Canonical base model id for one raw model name.
+///
+/// This is the *identity* half of the pricing pipeline: it is pure and never
+/// consults `local_model_pricing`, so an unpriced model still folds into the same
+/// base as its priced siblings. Returns `None` for dirty text that must stay
+/// unmerged.
+///
+/// Steps (repeated until the id stabilises):
+/// 1. reject dirty text (`is_dirty_model_name`);
+/// 2. trim, ASCII-lowercase, drop the `models/` prefix and gateway slash prefixes;
+/// 3. strip trailing thinking/effort parentheses, normalise whitespace to
+///    hyphens, collapse separator runs;
+/// 4. strip hyphen-style thinking tiers, price-neutral aliases and date stamps;
+/// 5. normalise vendor hyphen style (`glm5` → `glm-5`, `qwen3` → `qwen-3`).
+pub fn canonical_base_model(raw: &str) -> Option<String> {
+    if is_dirty_model_name(raw) {
+        return None;
+    }
+
+    let mut current = normalize_model_name(raw);
+    if current.is_empty() {
+        return None;
+    }
+    if let Some(last_slash) = current.rfind('/') {
+        let tail = current[last_slash + 1..].trim();
+        if !tail.is_empty() {
+            current = tail.to_string();
+        }
+    }
+
+    // Every step removes or inserts at most one structural token, so a small
+    // bounded loop is enough for chained suffixes like `-xhigh-20250219`.
+    for _ in 0..16 {
+        let next = canonical_base_step(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+        if current.is_empty() {
+            return None;
+        }
+    }
+
+    let trimmed = current.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn canonical_base_step(name: &str) -> String {
+    let mut current = strip_all_trailing_thinking_parens(name);
+    current = normalize_whitespace_and_hyphens(&current);
+    current = collapse_hyphen_runs(&current);
+
+    if let Some(stripped) = strip_thinking_hyphen_suffix(&current) {
+        return stripped;
+    }
+    if let Some(stripped) = strip_guarded_price_neutral_suffix(&current) {
+        return stripped;
+    }
+    if let Some(stripped) = strip_date_suffix(&current) {
+        return stripped;
+    }
+    if let Some(stripped) = strip_free_suffix(&current) {
+        return stripped;
+    }
+    if let Some(stripped) = strip_unambiguous_alias_suffix(&current) {
+        return stripped;
+    }
+    if let Some(stripped) = strip_preview_suffix(&current) {
+        return stripped;
+    }
+    if let Some(with_hyphen) = normalize_vendor_hyphen(&current) {
+        return with_hyphen;
+    }
+    current
+}
+
+fn collapse_hyphen_runs(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.trim().chars() {
+        if ch == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(ch);
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn hyphen_segment_count(name: &str) -> usize {
+    name.split('-')
+        .filter(|segment| !segment.is_empty())
+        .count()
+}
+
+/// True when the last hyphen segment is a family token rather than a bare
+/// version (`neon` yes, `3` / `3.5` / `4.6` no).
+fn ends_with_family_segment(name: &str) -> bool {
+    name.rsplit('-').next().is_some_and(|last| {
+        !last.is_empty() && !last.chars().all(|c| c.is_ascii_digit() || c == '.')
+    })
+}
+
+/// Hyphen-style thinking tiers. These are price-neutral and unambiguous, so they
+/// are always stripped when they trail the id.
+fn strip_thinking_hyphen_suffix(name: &str) -> Option<String> {
+    const TIERS: [&str; 11] = [
+        "-extra-high",
+        "-xhigh",
+        "-minimal",
+        "-reasoning",
+        "-thinking",
+        "-medium",
+        "-high",
+        "-think",
+        "-min",
+        "-med",
+        "-low",
+    ];
+    for suffix in TIERS {
+        if let Some(stripped) = name.strip_suffix(suffix) {
+            if !stripped.is_empty() {
+                return Some(stripped.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Price-neutral suffixes that double as family tokens. `qwen-max`, `deepseek-chat`
+/// and `gpt-3.5-turbo` are canonical families, so these are only stripped when a
+/// dedicated family segment survives (at least `vendor-version-family`).
+fn strip_guarded_price_neutral_suffix(name: &str) -> Option<String> {
+    const SUFFIXES: [&str; 6] = ["-default", "-instruct", "-turbo", "-chat", "-max", "-fast"];
+    for suffix in SUFFIXES {
+        let Some(stripped) = name.strip_suffix(suffix) else {
+            continue;
+        };
+        if stripped.is_empty() {
+            continue;
+        }
+        if hyphen_segment_count(stripped) >= 2 && ends_with_family_segment(stripped) {
+            return Some(stripped.to_string());
+        }
+    }
+    None
+}
+
+fn strip_unambiguous_alias_suffix(name: &str) -> Option<String> {
+    const SUFFIXES: [&str; 8] = [
+        "-experimental",
+        "-latest",
+        "-tail",
+        "-batch",
+        ":batch",
+        "-exp",
+        "-n",
+        "-f",
+    ];
+    for suffix in SUFFIXES {
+        if let Some(stripped) = name.strip_suffix(suffix) {
+            if !stripped.is_empty() {
+                return Some(stripped.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn strip_preview_suffix(name: &str) -> Option<String> {
+    if let Some(stripped) = name.strip_suffix("-preview-f") {
+        if !stripped.is_empty() {
+            return Some(stripped.to_string());
+        }
+    }
+    if let Some(stripped) = name.strip_suffix("-preview") {
+        if !stripped.is_empty() {
+            return Some(stripped.to_string());
+        }
+    }
+    if let Some(idx) = name.find("-preview") {
+        let base = &name[..idx];
+        if !base.is_empty() {
+            return Some(base.to_string());
+        }
+    }
+    None
+}
+
+/// Insert the vendor hyphen when a known vendor token is glued to a version
+/// (`glm5` → `glm-5`, `qwen2.5` → `qwen-2.5`). Idempotent: already-hyphenated
+/// ids are left untouched.
+fn normalize_vendor_hyphen(name: &str) -> Option<String> {
+    for vendor in ["glm", "qwen"] {
+        let mut from = 0;
+        while let Some(offset) = name[from..].find(vendor) {
+            let idx = from + offset;
+            let start_ok = name[..idx]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| !ch.is_ascii_alphanumeric());
+            let after = &name[idx + vendor.len()..];
+            if start_ok && after.starts_with(|ch: char| ch.is_ascii_digit()) {
+                let mut out = String::with_capacity(name.len() + 1);
+                out.push_str(&name[..idx + vendor.len()]);
+                out.push('-');
+                out.push_str(after);
+                return Some(out);
+            }
+            from = idx + vendor.len();
+        }
+    }
+    None
+}
+
 pub fn matches_pattern(pattern: &str, candidate: &str) -> bool {
     let pat = pattern.trim().to_ascii_lowercase();
     let cand = candidate.trim().to_ascii_lowercase();
@@ -423,3 +640,7 @@ pub fn pattern_specificity(pattern: &str, candidate: &str) -> Option<usize> {
         Some(non_wildcards)
     }
 }
+
+#[cfg(test)]
+#[path = "pricing_normalize_tests.rs"]
+mod tests;

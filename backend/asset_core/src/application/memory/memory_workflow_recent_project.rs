@@ -1,7 +1,5 @@
 use crate::backend::application::{AppError, AppResult, AppService};
-use crate::backend::infrastructure::memory::projection::{
-    sync_project_markdown, sync_recent_markdown,
-};
+use crate::backend::infrastructure::memory::projection::sync_project_markdown;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
 use std::fs;
 
@@ -207,31 +205,13 @@ impl AppService {
     pub async fn run_recent_and_project_workflow_at(
         &self,
         storage: &MemoryStorage,
-        now: chrono::DateTime<chrono::Utc>,
+        _now: chrono::DateTime<chrono::Utc>,
     ) -> AppResult<RecentAndProjectWorkflowReport> {
-        // 1. 同步 Recent 记忆状态与 Markdown 投影
         let mut session_count = 0;
-        let recent_state = storage.read_recent_state().map_err(AppError::from)?;
-        if let Some(recent) = recent_state {
-            sync_recent_markdown(storage, &recent).map_err(AppError::from)?;
-            let today_str = now.format("%Y-%m-%d").to_string();
-            let recent_md =
-                crate::backend::infrastructure::memory::projection::recent_state_to_markdown(
-                    &recent,
-                );
-            storage
-                .write_markdown_atomic(format!("recent/{}.md", today_str), &recent_md)
-                .map_err(AppError::from)?;
-            session_count = recent
-                .projects
-                .values()
-                .map(|p| p.session_watermarks.len())
-                .sum();
-        }
-
-        // 2. 遍历 .state/projects/<slug>.json 同步各项目的 Project 记忆投影
-        let projects_dir = storage.state_projects_dir();
         let mut project_count = 0;
+
+        // 遍历 .state/projects/<slug>.json 同步各项目的 Project 记忆投影
+        let projects_dir = storage.state_projects_dir();
         if projects_dir.exists() {
             let entries = fs::read_dir(&projects_dir)
                 .map_err(AppError::from)?
@@ -247,6 +227,7 @@ impl AppService {
                     {
                         sync_project_markdown(storage, &project_state).map_err(AppError::from)?;
                         project_count += 1;
+                        session_count += project_state.session_watermarks.len();
                     }
                 }
             }

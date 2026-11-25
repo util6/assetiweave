@@ -614,7 +614,7 @@ export function MemoryRecentWorkspace({
             className="flex-wrap justify-end"
           >
             <DebouncedToolbarSearch
-              className="w-64 min-w-[14rem]"
+              className="w-52 min-w-0 sm:w-56"
               commitDelayMs={150}
               commitImmediatelyWhen={(next) => next.trim().length === 0}
               onChange={setSearchQuery}
@@ -691,14 +691,17 @@ export function MemoryRecentWorkspace({
               options={projectOptions}
               value={selectedProjectKey}
             />
-            <MemoryTimeRangeBar
-              onChange={setTimeRange}
-              t={t}
-              value={timeRange}
-            />
           </ToolbarCluster>
         }
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <MemoryTimeRangeBar
+          onChange={setTimeRange}
+          t={t}
+          value={timeRange}
+        />
+      </div>
 
       {stateView?.lastSync && stateView.lastSync.nodes.length > 0 && (
         <MemoryLastSyncBar

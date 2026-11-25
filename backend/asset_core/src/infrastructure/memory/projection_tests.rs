@@ -112,18 +112,9 @@ fn test_recent_state_to_markdown_and_one_way_sync() {
     assert!(proj_file.exists());
     assert_eq!(proj_file, storage.projects_dir().join("proj-x.md"));
 
-    let recent_file = sync_recent_markdown(&storage, &recent).expect("sync recent");
-    assert!(recent_file.exists());
-    assert_eq!(recent_file, storage.recent_dir().join("latest.md"));
-
-    let read_back_proj = storage
-        .read_markdown("projects/proj-x.md")
-        .unwrap()
-        .unwrap();
-    assert!(read_back_proj.contains("# 项目记忆: proj-x"));
-
-    let read_back_recent = storage.read_markdown("recent/latest.md").unwrap().unwrap();
-    assert!(read_back_recent.contains("Recent Work"));
+    let recent_md = recent_state_to_markdown(&recent);
+    assert!(recent_md.contains("Recent Work"));
+    assert!(!storage.recent_dir().join("latest.md").exists());
 
     std::fs::remove_dir_all(tmp).ok();
 }

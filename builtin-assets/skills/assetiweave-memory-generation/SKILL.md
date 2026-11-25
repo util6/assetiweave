@@ -1,40 +1,42 @@
 ---
 name: assetiweave-memory-generation
-description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书（增量水位过滤、批量大纲抽取、JSON 数据中枢演进提交与四态动态窗口投影）
+description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书（无窗口全量增量水位过滤、三档分层探索、JSON 数据中枢演进提交与严格二态规则）
 ---
 
 # AssetIWeave Memory Generation SOP & CLI Contract
 
-本 Skill 定义 AssetIWeave 近期工作（Recent Work）、项目记忆（Project Memory）与全局记忆（Global Memory）的标准生成流程与 CLI 工具调用契约。
+本 Skill 定义 AssetIWeave 项目记忆（Project Memory）的标准全量增量提炼流程与 CLI 工具调用契约。
 
 ---
 
 ## 0. 核心架构与最高执行红线 (Architecture & Iron Rules)
 
-### 架构定性：JSON 唯一数据中枢 + 纯函数单向 Markdown 投影
-1. **唯一数据中枢（`.state/` JSON）**：
-   `~/.assetiweave/memories/<tenant>/.state/projects/<slug>.json` 是项目记忆多叉树（Topic Tree）、交互轮次开始时间戳（`turn_started_at`）、四态生命周期与会话处理水位（`session_watermarks`）的**唯一持久化真相源**；`.state/recent.json` 是按动态时间窗口切片出的近期状态缓存。
-2. **零手写 Markdown（单向确定性重绘）**：
-   `projects/<slug>.md` 与 `recent/latest.md` 完全由 Rust 后端根据 `.state/` JSON 数据中枢**自动按时间窗口切片并纯函数覆盖渲染**。
-   **Agent 只需生成并提交结构化 JSON（调用 `aiwc memory commit --format json`），严禁手动编辑或直接写入 `projects/<slug>.md` 与 `recent/*.md`！**
-3. **四态生命周期与动态窗口保留法则**：
-   - `unexplored`（🍂 待探索悬空叶子）：**跨时间窗口常驻保留**。只要状态仍为 `unexplored`，无论产生于何时，均保留在 Markdown 与 GUI 中，绝不因时间窗口滑动而丢失；
-   - `continued`（🌿 演进中节点）：作为树形父节点展示跨轮次/跨会话的演进脉络；
-   - `completed`（✅ 已完成闭环任务）：在 `recent/latest.md` 中**严格按轮次开始时间戳 `turn_started_at` 是否落在本次时间窗口内**滚动过滤展示；
-   - `dismissed`（🗑️ 已废弃/误报墓碑）：代表废案或 AI 误判。在 `.state/` JSON 中持久化保留以防后续重扫复活，但在 Markdown 与 GUI 默认视图中**自动隐藏**。
+### 架构定性：单轨 `.state/` JSON 数据中枢 + 纯函数单向 Markdown 投影
+1. **唯一数据中枢（`.state/projects/<slug>.json`）**：
+   `~/.assetiweave/memories/<tenant>/.state/projects/<slug>.json` 是项目记忆多叉树（Topic Tree）、交互轮次真实开始时间戳（`turn_started_at`）与二态生命周期的**唯一持久化真相源**。
+   会话扫描游标由全局单文件水位账本 `~/.assetiweave/memories/<tenant>/.state/watermarks.json` 集中管理；轻量级同步回执 `~/.assetiweave/memories/<tenant>/.state/last_sync.json` 记录每次同步的变动节点与摘要。
+2. **彻底剥离 Recent 写入心智（读时纯粹时间段机械切片）**：
+   `.state/recent.json` 与 `recent/latest.md` 的磁盘写入已被物理清退。Recent 记忆不再作为磁盘持久化文件写入，而是完全作为**读时纯粹时间段机械切片**，在调用 `aiwc memory recent get`（通过 `--window`、`--since`、`--until` 或 `--all`）时按需动态计算并纯函数呈现。
+3. **零手写 Markdown（单向确定性投影）**：
+   `projects/<slug>.md` 完全由 Rust 后端根据 `.state/projects/<slug>.json` 数据中枢**自动纯函数覆盖渲染**。
+   **Agent 只需生成并提交结构化 JSON（调用 `aiwc memory commit --format json`），严禁手动编辑或直接写入 `projects/<slug>.md`！**
+4. **严格二态生命周期法则（`continued` 已彻底废弃）**：
+   - `unexplored`（- [ ] 待探索悬空叶子）：代表未完成待办或悬空分支，在 Markdown 与 GUI 中常驻展示；
+   - `completed`（- [x] 已完成闭环任务）：代表已彻底落地或解决的任务，直接打勾；
+   - `dismissed`（🗑️ 已废弃/误报墓碑）：代表废案或 AI 误判。在 `.state/` JSON 中持久化保留以防后续重扫复活，但在 Markdown 与 GUI 默认视图中**自动隐藏**；
+   - 🚨 **严禁使用 `continued` 状态**：内部机制 `continued` 已从业务状态中彻底废弃。树形结构的演进脉络直接通过父子节点关系与消融机制体现，用户与展示模型是极简的二态待办（`- [ ]` / `- [x]`），CLI 校验会直接拦截并报错拒绝任何包含 `continued` 的提交。
 
-### 四条最高执行红线（违反将导致严重耗时劣化或不可逆的记忆丢失）
+### 五条最高执行红线（违反将导致严重耗时劣化、因果倒置或记忆丢失）
 1. **强制 `--format json`**：
    AI 调用任何 `aiwc` CLI 命令时，**必须显式加上 `--format json` 参数**，统一解析 `{"ok": true, "data": ...}` 标准信封，严禁在默认的人类终端表格（Table）模式下调用。
 2. **严禁契约摸索、源码逆向与临时采集脚本**：
    本文件第 2 节已完整给出所有命令的参数与 JSON Schema。执行过程中**严禁运行 `--help` 试探命令、严禁 `grep` 或读取仓库 Rust 源码查字段、严禁编写临时 Python 脚本循环调用 CLI**。
-3. **批量分级控体积，防止挤爆上下文**：
-   优先使用 `aiwc conversation list --unprocessed --limit 200 --format json` 一步筛出增量会话，并用 `aiwc conversation outline <id1> <id2> ... --qa-digest --format json` 批量拉取问答摘要骨架；仅对极少数短会话或需核实细节的单个会话使用 `--qa`。
-4. **🚨 严禁对记忆存储目录执行任何物理删除命令（`rm` / `rm -rf` / `find -delete` 等）**：
-   记忆目录（`~/.assetiweave/memories/<tenant>/` 下的 `.state/projects/`、`projects/`、`recent/` 与 `MEMORY.md`）是**累计状态真源**，历史主题、`in-progress` 分支与 `unexplored` 悬空叶子在显式流转为 `completed` / `dismissed` 之前必须永久保留。
-   - ❌ 严禁「遇到格式错乱 / 命名不一致 / 状态看着不对」就直接删除整个目录或某个 `.state/projects/*.json`（一次 `rm -rf` 会物理抹掉数周积累且无法恢复）；
-   - ✅ 状态修正一律走 CLI 增量写接口：`aiwc memory commit --file ... --format json`（追加/演进节点）或 `aiwc memory status <node_id> <状态> --format json`（翻转单节点状态）；
-   - ✅ 仅在用户**明确要求**「彻底重置该项目记忆」并二次确认后，才允许由用户本人手动删除对应 slug 的状态文件，Agent 不得代劳。
+3. **防因果倒置与时间正序分批**：
+   默认执行不限时间窗口的 `aiwc conversation list --unprocessed --limit 200 --format json`。CLI 返回的结果已按**时间正序（从旧到新，ASC 顺序）**排列，**必须严格按从旧到新正序处理**，严禁倒序提炼，以防新会话先于旧会话扫描而导致无法承接旧节点的因果倒置；积压较多时按批次（每批 10~15 个会话）分步推进。
+4. **三档探索逐级下钻，防止挤爆上下文**：
+   主力采用 `--layer outline` 批量拉取问答骨架；仅在缺少文件改动或命令信息时升级到 `--layer process`；仅在需排查路径或核实具体细节时单点下钻 `--layer detail` 或 `card get`。
+5. **🚨 严禁对记忆存储目录执行任何物理删除命令（`rm` / `rm -rf` / `find -delete` 等）**：
+   记忆目录（`~/.assetiweave/memories/<tenant>/`）是累计状态真源。状态修正一律走 CLI 增量写接口：`aiwc memory commit` 或 `aiwc memory status`。
 
 ---
 
@@ -47,62 +49,76 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
 ```bash
 aiwc conversation list --unprocessed --limit 200 --format json
 ```
-- **时间窗口的正确用法**：
-  - 默认（推荐）：只带 `--unprocessed`，按活动时间倒序回溯全部历史会话，凡 `watermark < turn_count` 一律返回；
-  - 仅当用户**明确要求**「只看最近 N 天的增量」时才追加 `--window <24h|48h|72h>`。窗口过滤已覆盖「起始时间在窗口外、但窗口内仍有新交互轮次」的跨期长会话，但仍然会漏掉长期没动静却从未提炼的会话，因此不能作为增量发现的默认口径。
+- **时间正序与因果防倒置**：
+  - `aiwc conversation list --unprocessed` 返回的所有会话**天然按时间正序（ASC，从最早发生的会话到最新发生的会话）排列**。
+  - **铁律**：必须严格按返回列表的顺序（从旧到新）处理，绝不能按更新时间倒序挑拣，确保先发生的会话先落地、后发生的会话能够自然接续和闭环先前的未决节点。
+- **0-Token 短路判定**：
+  若返回的 `data` 为空数组 `[]`，说明所有会话均已处理完毕，**立即结束流程并告知用户无需更新**。
+- **积压较多时的分批推进策略**：
+  若 `data` 条数较多（例如 > 15 条），**取前 10~15 个最早的会话作为第一批**进行 Step 2~Step 4 的提炼和落盘提交。第一批提交成功后水位即刻推进，接着再拉取下一批，直至未处理列表清空。**严禁为图省事随意断崖式跳过历史会话**。
 - **返回字段（`data` 数组每项）**：
   - `short_id`：8 位会话短 ID（如 `"dff13ef0"`）
   - `session_id`：完整会话 ID
   - `project_path`：项目物理路径或便携路径锚点（如 `"~/code-space/assetiweave"`）
-  - `project_slug`：后端已归一化好的项目标识（如 `"code-space-assetiweave"`，便携锚点与物理路径始终折叠为同一 slug，后续命令直接使用此值，无需自行拼算）
+  - `project_slug`：后端已归一化好的项目标识（如 `"code-space-assetiweave"`，后续命令直接使用此值）
   - `turn_count`：会话当前总轮次数（1-based 上限）
-  - `watermark`：该会话在对应项目记忆中已处理到的轮次水位
+  - `watermark`：该会话当前已处理到的轮次水位
   - `unprocessed_turns`：尚未处理的增量轮次数（`turn_count - watermark`）
-- **0-Token 短路判定**：
-  若返回的 `data` 为空数组 `[]`，说明所有会话均已处理完毕，**立即结束流程并告知用户无需更新**。
-- **积压很多时的收敛策略**：
-  若 `data` 条数明显超出单次处理预算（如 > 20 条），按 `updated_at` 倒序取最近的一批先做，并明确告知用户「还有 N 条历史积压会话待下一轮提炼」，**严禁为了省事直接丢弃或断崖式跳过**。
 
-### Step 2：批量拉取增量会话问答骨架 & 读取涉及项目的既有状态
-1. **批量拉取增量会话大纲**：
-   将 Step 1 筛出的多个增量会话 `short_id` 一次性传给 `outline`（建议每批最多传 5~8 个 ID，首选 `--qa-digest` 摘要档防爆上下文；若单会话 `turn_count <= 5` 可直接用 `--qa`）：
+### Step 2：三档探索协议抽取 & 读取涉及项目的既有状态
+1. **批量拉取增量会话大纲（L1 主力档）**：
+   将 Step 1 本批筛出的增量会话 `short_id` 一次性传给 `outline --layer outline`（首选，返回 5 列问答摘要骨架，防爆上下文）：
    ```bash
-   aiwc conversation outline <short_id_1> <short_id_2> <short_id_3> --qa-digest --format json
+   aiwc conversation outline <id1> <id2> <id3> --layer outline --format json
    ```
-   - **增量关注范围**：对于 `watermark > 0` 的会话，前 `watermark` 轮作为背景参考，**重点提炼 `index > watermark` 的新增轮次**。
-   - 若某轮在 `--qa-digest` 下回答被省略（显示 `... [省略 N 字] ...`）且影响关键技术结论提炼，可单独对该会话调用 `aiwc conversation outline <short_id> --qa --format json`。
+   - **增量关注范围**：对于 `watermark > 0` 的会话，前 `watermark` 轮仅作为背景，**重点提炼 `index > watermark` 的新增轮次**。
+   - **升级至 L2（精炼过程档）**：若仅凭问答无法判定改动了哪些文件、执行了什么命令，针对该会话调用：
+     ```bash
+     aiwc conversation outline <short_id> --layer process --format json
+     ```
+     `--layer process` 返回精炼的过程活动（文件改动路径、命令及状态、计划概要、子代理委派），**绝不包含** `ambient`（只读读文件/搜索）与 `result` 噪音。
+   - **升级至 L3（细节与环境探查）**：若需核实深层配置、文件路径细节或查看只读探查内容，才针对具体轮次或卡片查看：
+     ```bash
+     aiwc conversation outline <short_id> --layer detail --format json
+     # 或针对单卡 O(1) 直读：
+     aiwc conversation card get <card_id> --format json
+     ```
 2. **读取涉及项目的既有主题树状态**：
-   对 Step 1 中涉及到的每个 `project_slug`，调用 `memory state get` 查看该项目现有的 `topic_trees`（重点关注现有的 `unexplored` 悬空叶子节点及其 `id`、`topic_id`、`summary`）：
+   对本批中涉及到的每个 `project_slug`，调用 `memory state get` 查看该项目现有的 `topic_trees`（重点关注现有的 `unexplored` 悬空叶子节点及其 `id`、`topic_id`、`summary`）：
    ```bash
    aiwc memory state get --project <project_slug> --format json
    ```
 
 ### Step 3：认知提炼与多叉树分支演进推理
-结合各会话的增量问答与该项目既有 `topic_trees` 进行推理：
+结合各会话的增量问答/过程与该项目既有 `topic_trees` 进行推理：
 
 1. **判定会话是否有实质技术信号**：
-   - 若某会话全篇为闲聊、简单问候或无实质结论的试探，将其归入 **无信号会话（Zero-Signal）**，仅记录到批量提交的 `advance_watermarks` 列表中推进水位，不产生树节点。
+   - 若某会话全篇为闲聊、简单问候或无实质结论的试探，将其归入 **无信号会话（Zero-Signal）**。
+   - 严禁为无信号会话凭空捏造虚假记忆节点，仅将其记录到批量提交的 `advance_watermarks` 列表中推进水位封口。
 2. **与既有主题树（Topic Tree）融合演进**：
-   - **接续或闭环旧悬空叶子**：若本次新轮次解决、验证或继续推进了该项目 `topic_trees` 中已有的某个节点（如 `73c20273#T1`），在提交时将 `topic_id` 设为该既有 Topic，将 `parent_node_id` 设为 `"73c20273#T1"`，并将 `parent_new_status` 设为：
-     - `"completed"`：旧悬空问题已被本轮彻底解决或落地；
-     - `"continued"`：本轮顺着该节点继续推进并产生新进展；
-     - `"dismissed"`：本轮对话明确决定放弃、否决或废除该旧分支方案。
-   - **开启新议题分支**：若属于全新的独立技术问题，命名清晰的语义化 `topic_id`（英文 kebab-case，如 `"memory-cli-convergence"`）与中文 `topic_name`（如 `"Memory CLI 契约收敛"`），`parent_node_id` 置为 `null`。
-3. **严守提炼颗粒度与质量红线**：
-   - ❌ **严禁照抄用户长 Prompt 原文或报错堆栈**：必须提炼为 15~45 字的单行客观技术结论。
-   - ❌ **严禁收录交互过程噪音**：`"ok"`、`"继续"`、`"可以"`、`"1"`、`"按方案一办"` 等推进短语严禁作为独立节点。
-   - 🎯 **单问题多方案不切碎**：若同一轮针对**同一个问题**探讨了备选方案 A/B/C 且尚未拍板，**只生成 1 条**涵盖方案概述的悬空分支（如 `"评估百万级数据存储伸缩方案（含物理分表、行级卡片打包与列瘦身）"`），严禁拆成 3 个碎片叶子。
-   - 🎯 **单轮多独立问题精准分流**：若同一轮诊断出多个互不相关的独立问题（如问题 X 已顺手修复闭环，问题 Y 决定暂缓搁置），则主节点记录已闭环的问题 X（`status: "completed"`），同时在 `unexplored_branches` 中挂入未决的问题 Y。
+   - **接续或闭环旧悬空叶子**：若本次新轮次解决或废弃了该项目 `topic_trees` 中已有的悬空节点（如 `73c20273#T1`）：
+     - 将 `topic_id` 设为该既有 Topic；
+     - 将 `parent_node_id` 设为旧节点 ID `"73c20273#T1"`；
+     - 将 `parent_new_status` 设为 `"completed"`（已彻底解决/落地）或 `"dismissed"`（明确废除该旧方案）；**严禁设为 `continued`**；
+     - 新节点自身的 `status` 设为 `"completed"`。
+   - **优先复用既有 `topic_id`**：若属于既有议题的延续但非单节点接续，直接复用既有的 `topic_id`，防止同一项目内议题碎片化。
+   - **开启新议题分支**：若属于全新技术方向，命名清晰的语义化 `topic_id`（英文 kebab-case，如 `"memory-cli-convergence"`）与中文 `topic_name`（如 `"Memory CLI 契约收敛"`），`parent_node_id` 置为 `null`。
+3. **固化质量与状态铁律**：
+   - 🚨 **严格二态**：新节点 `status` 仅允许 `"completed"`（已解决）或 `"unexplored"`（悬空待办），**严禁输出 `"continued"`**！
+   - 🚨 **轮次时间严格绑定**：多轮结论严格绑定当前会话最新产出该结论的轮次 `turn_index`（1-based 序号）。绝不沿用被承接父会话的时间，后端会自动从 SQLite 会话轮次表提取该轮真实的 `turn_started_at` 时间戳。
+   - 🎯 **单轮多独立问题精准拆分**：若同一轮诊断出多个互不相关的独立问题，已解决的记入主节点（`status: "completed"`），其余未解决的独立问题拆为独立 `[ ]` 叶子放入 `unexplored_branches`。
+   - 🎯 **部分解决旧打包节点**：若旧节点包含多项任务，本轮仅部分完成，在将旧节点打勾闭环（或接续）的同时，**必须在 `unexplored_branches` 中显式挂出剩余未决项**，防止未竟事项蒸发。
+   - 🎯 **单问题多备选方案不切碎**：若同一轮针对同一个问题探讨了备选方案 A/B/C 且未拍板，只生成 1 条涵盖方案概述的悬空分支（`status: "unexplored"`），严禁切成 3 个碎片叶子。
+   - ❌ **严禁照抄长 Prompt 原文或报错堆栈**：必须提炼为 15~45 字的单行客观技术结论，**严禁手写 `[short_id#Tn](aiwc://...)` 锚点前缀**（后端投影器会自动生成锚点与时间戳）。
 
-### Step 4：单次批量提交演进 JSON（自动重绘 Markdown）与全局经验按需沉淀
-1. **批量提交演进状态与水位**：
-   将所有项目的演进提交项与无信号会话水位组装为一个 JSON 文件（例如写入 `/tmp/aiwc_memory_commit.json`），执行 **1 次** `memory commit` 命令：
-   ```bash
-   aiwc memory commit --file /tmp/aiwc_memory_commit.json --format json
-   ```
-   后端将自动从 SQLite 提取每个节点对应轮次的真实开始时间戳 `turn_started_at`、自动生成标准节点 ID（`<short_id>#T<turn>`）、更新 `.state/projects/<slug>.json` 与 `.state/recent.json`，并按窗口自动覆盖生成排好版的 `projects/<slug>.md` 与 `recent/latest.md`。
-2. **（可选）节点 3 · 全局长期记忆 `MEMORY.md` 增量沉淀**：
-   仅当本轮研发中出现了**跨项目通用、长期稳定的工程准则、架构铁律或重大环境避坑经验**时，读取并增量更新 `~/.assetiweave/memories/<tenant>/MEMORY.md`（控制在 100 行以内，严禁写入单项目业务功能进展、具体 Issue 流水或单次测试指标）。
+### Step 4：单次批量提交演进 JSON（自动重绘 Markdown）
+将本批所有项目的演进提交项与无信号会话水位组装为一个 JSON 文件（例如写入 `/tmp/aiwc_memory_commit.json`），执行 **1 次** `memory commit` 命令：
+```bash
+aiwc memory commit --file /tmp/aiwc_memory_commit.json --format json
+```
+- **自动封口机制**：`commits` 数组中的会话，后端默认自动将其水位封口推进至该会话在数据库中的最新总轮次 `turn_count`；如果只提炼了前 N 轮，可通过在 commit 对象中指定 `scanned_to_turn: N` 显式设置游标。
+- **无信号会话封口**：无信号会话放入 `advance_watermarks` 数组，将其 `turn` 推进至 `turn_count`。
+- **提交结果**：后端原子更新 `.state/projects/<slug>.json`、写入单文件全局水位 `.state/watermarks.json`、生成轻量同步回执 `.state/last_sync.json`，并自动覆盖渲染 `projects/<slug>.md`。
 
 ---
 
@@ -110,9 +126,9 @@ aiwc conversation list --unprocessed --limit 200 --format json
 
 > **注意**：以下所有命令均必须携带 `--format json`。
 
-### 2.1 `aiwc conversation list` —— 查询未处理增量会话（默认全量回溯）
+### 2.1 `aiwc conversation list` —— 查询未处理增量会话（默认全量正序）
 ```bash
-# 推荐口径：不限时间窗口，回溯全部未处理会话
+# 推荐口径：不限时间窗口，按时间正序回溯全部未处理会话
 aiwc conversation list --unprocessed --limit 200 --format json
 
 # 仅在用户明确要求「只看最近 N 天」时追加窗口
@@ -138,60 +154,74 @@ aiwc conversation list --window 48h --unprocessed --format json
 }
 ```
 
-### 2.2 `aiwc conversation outline` —— 批量或单会话大纲抽取
+### 2.2 `aiwc conversation outline` —— 三档探索协议（支持批量）
 ```bash
-# 批量抽取多个会话的问答摘要（推荐主力档）
-aiwc conversation outline <id1> <id2> --qa-digest --format json
+# L1 主力档：仅 QA 骨架与时间戳（5 列，防爆上下文）
+aiwc conversation outline <id1> <id2> --layer outline --format json
 
-# 单会话抽取完整问答（仅在短会话或摘要不足以判断结论时使用）
-aiwc conversation outline <id1> --qa --format json
+# L2 精炼过程档：关键开发动作（改动文件、执行命令、计划、子代理，不含 ambient/result，6 列）
+aiwc conversation outline <id1> --layer process --format json
+
+# L3 细节探查档：完整卡片与包含 ambient/result 的全量过程
+aiwc conversation outline <id1> --layer detail --format json
 ```
-- **列序契约（`--qa-digest` 与 `--qa` 完全相同，共 5 列）**：
-  `columns = ["index", "turn_id", "question", "answer", "started_at"]`
-  - `index`（列 0）：**1-based** 轮次序号（提交 `commit` 时的 `turn_index` 必须严格使用此序号）。
-  - `turn_id`（列 1）：轮次 8 位短 ID。
-  - `question`（列 2）：用户提问原文。
-  - `answer`（列 3）：AI 最终回复（`--qa-digest` 下超过 500 字会自动保留前 200 字与后 300 字）。
-  - `started_at`（列 4）：该交互轮次真实的开始时间戳（RFC3339）。
-  - 旧版文档里的 `turn_kind` / `agent_role` / `parent_turn_id`（原列 4~6）已随 ADR-0022 物理删除；子代理改为独立隐藏会话，父轮次只在 `--full` / 默认档的 `activities` 末尾以 `Subagent(<role> -> <child_short_id>)` 呈现。**必须按 `columns` 列序取值，不要沿用旧列号。**
-- **单 ID 与多 ID 返回结构差异**：
-  - 传入 1 个 ID 时：`data` 直接为 `{"level": "session", "session_id": "...", "total_turns": 3, "turns": {"columns": [...], "rows": [...]}}`。
+- **三档列序契约**：
+  - **`--layer outline`（5 列）**：
+    `columns = ["index", "turn_id", "question", "answer", "started_at"]`
+    - `index`（列 0）：**1-based** 轮次序号（提交 `commit` 时的 `turn_index` 必须严格使用此序号）。
+    - `turn_id`（列 1）：轮次 8 位短 ID。
+    - `question`（列 2）：用户提问原文。
+    - `answer`（列 3）：AI 最终回复摘要（超过 500 字时保留首尾高信号内容）。
+    - `started_at`（列 4）：该交互轮次真实的开始时间戳（RFC3339）。
+  - **`--layer process`（6 列）**：
+    `columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+    `activities` 为去重精炼动作列表，仅收录文件修改、命令、计划、子代理委派，**过滤掉只读读文件、搜索等 ambient 噪音**。
+  - **`--layer detail`（6 列）**：
+    `columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+    包含全部动作与 `ambient` 环境探查内容。
+- **单 ID 与多 ID 返回结构**：
+  - 传入 1 个 ID 时：`data` 为 `{"level": "session", "session_id": "...", "total_turns": 3, "turns": {"columns": [...], "rows": [...]}}`。
   - 传入多个 ID 时：`data` 为批量容器 `{"level": "batch", "items": [ {"level": "session", ...}, ... ], "truncated": false}`。
 
-### 2.3 `aiwc memory state get` —— 读取既有项目或近期状态树
+### 2.3 `aiwc conversation card get` —— 单卡精确正文直读
 ```bash
-# 读取指定项目的 .state/projects/<slug>.json（支持传 project_slug 或项目物理路径）
+aiwc conversation card get <card_id> --format json
+```
+
+### 2.4 `aiwc memory state get` —— 读取既有项目状态树
+```bash
+# 读取指定项目的 .state/projects/<slug>.json
 aiwc memory state get --project <project_slug_or_path> --format json
 
 # 读取当前工作目录所属项目的状态树
 aiwc memory state get --current-project --format json
 ```
-返回该项目已有的 `topic_trees`（各 Topic 下的节点 `id`、`parent_id`、`summary`、`status`、`turn_started_at`）以及 `session_watermarks`。
+返回该项目已有的 `topic_trees`（各 Topic 下的节点 `id`、`parent_id`、`summary`、`status`、`turn_started_at`）。
 
-### 2.4 `aiwc memory commit` —— 提交演进节点与推进水位（核心写接口）
+### 2.5 `aiwc memory commit` —— 批量提交演进节点与推进水位（核心写接口）
 推荐使用 `--file <json_path> --format json` 一次性批量提交。
 
-#### 批量提交 JSON 标准模板（Agent 唯一需要构造的结构）：
+#### 批量提交 JSON 标准模板：
 ```json
 {
-  "window": "48h",
   "commits": [
     {
       "project": "code-space-assetiweave",
       "session_id": "dff13ef0",
       "turn_index": 3,
       "topic_id": "memory-cli-convergence",
-      "topic_name": "Memory CLI 契约收敛与性能优化",
+      "topic_name": "Memory CLI 契约收敛与单轨重构",
       "parent_node_id": "21c6034c#T1",
-      "parent_new_status": "continued",
+      "parent_new_status": "completed",
       "status": "completed",
-      "summary": "确立 CLI 零 AI 纯读写定位，移除冗余子命令并支持批量大纲采集 (#174)",
+      "summary": "收敛 CLI 为零 AI 纯读写定位，全面支持三档分层探索与单轨增量提交 (#240)",
       "unexplored_branches": [
         {
-          "turn_index": 2,
-          "summary": "重构桌面端 Recent Work 前端界面以直连 .state JSON 并提供废案一键清理按钮"
+          "turn_index": 3,
+          "summary": "升级前端 Memory 工作区为自选时间段纯粹切片与二态打勾交互 (#251)"
         }
-      ]
+      ],
+      "scanned_to_turn": 3
     }
   ],
   "advance_watermarks": [
@@ -204,40 +234,49 @@ aiwc memory state get --current-project --format json
 }
 ```
 
-#### 字段说明与后端自动补齐规则：
+#### 字段说明与规则：
 | 字段路径 | 必填 | 类型与取值说明 |
 | :--- | :--- | :--- |
-| `window` | 可选 | 本次刷新 `recent/latest.md` 的时间窗口（如 `"24h"`、`"48h"`、`"72h"`，默认 `"48h"`） |
-| `commits[].project` | **必填** | 直接填入 `conversation list` 返回的 `project_slug` 或 `project_path` |
-| `commits[].session_id` | **必填** | 支持直接填 8 位 `short_id`（如 `"dff13ef0"`）或完整 `session_id`，后端自动解析 |
-| `commits[].turn_index` | **必填** | 产生该结论的 **1-based** 轮次序号（对应 `outline` 的 `index` 列） |
+| `commits[].project` | **必填** | 项目标识，填 `conversation list` 返回的 `project_slug` 或 `project_path` |
+| `commits[].session_id` | **必填** | 会话 ID，支持 8 位 `short_id` 或完整 UUID，后端自动解析 |
+| `commits[].turn_index` | **必填** | 产生该结论的 **1-based** 轮次序号（严格对应 outline 的 `index` 列） |
 | `commits[].topic_id` | **必填** | 议题英文标识（如 `"memory-cli-convergence"`）；若接续既有 Topic 则填既有 `topic_id` |
-| `commits[].topic_name` | 推荐 | 议题人类可读中文名称（如 `"Memory CLI 契约收敛"`） |
-| `commits[].parent_node_id` | 可选 | 若接续/闭环/废弃既有节点，填既有节点 ID（如 `"21c6034c#T1"`）；新议题根节点填 `null` 或省略 |
-| `commits[].parent_new_status` | 可选 | 当指定 `parent_node_id` 时，父节点的新状态：`"continued"`（默认）、`"completed"` 或 `"dismissed"` |
-| `commits[].status` | **必填** | 当前新节点状态：`"completed"`（已闭环）、`"continued"`（推进中）或 `"unexplored"`（待探索悬空） |
-| `commits[].summary` | **必填** | 单行精炼技术结论（15~45 字，**严禁手写 `[short_id#Tn](aiwc://...)` 锚点前缀**，投影器会自动生成锚点与时间戳！） |
-| `commits[].unexplored_branches` | 可选 | 同轮次或同会话衍生出的待探索悬空分支数组，每项含 `turn_index`（可选，默认同主节点）与 `summary`（单行描述，同样**不要**手写锚点前缀） |
-| `advance_watermarks[]` | 可选 | 针对无信号会话或最后一轮高于 `commit.turn_index` 的会话，将其水位推进至最新 `turn_count`（含 `project`, `session_id`, `turn`） |
+| `commits[].topic_name` | 推荐 | 议题人类可读中文名称（如 `"Memory CLI 契约收敛与单轨重构"`） |
+| `commits[].parent_node_id` | 可选 | 若接续/闭环既有节点，填既有节点 ID（如 `"21c6034c#T1"`）；新议题根节点填 `null` 或省略 |
+| `commits[].parent_new_status` | 可选 | 当指定 `parent_node_id` 时父节点的新状态：仅限 `"completed"` 或 `"dismissed"`（**严禁 `"continued"`**） |
+| `commits[].status` | **必填** | 当前新节点状态：仅限 `"completed"`（已闭环）或 `"unexplored"`（待探索悬空），**严禁 `"continued"`** |
+| `commits[].summary` | **必填** | 单行精炼技术结论（15~45 字，**严禁手写锚点前缀**，投影器会自动生成锚点与时间戳） |
+| `commits[].unexplored_branches` | 可选 | 衍生出的待探索悬空分支数组，每项含 `summary`（单行描述）与可选 `turn_index`（默认同主节点） |
+| `commits[].scanned_to_turn` | 可选 | 显式指定该会话的水位封口游标（省略时后端默认自动封口至会话数据库总轮次 `turn_count`） |
+| `advance_watermarks[]` | 可选 | 针对无信号会话，将其水位直接推进至最新轮次（含 `project`、`session_id`、`turn`） |
 
 > **后端自动完成的事项（Agent 严禁自行冗余处理）**：
-> - 无需手拼 `<short_id>#T<turn>` 或 `.1/.2` 子节点 ID，后端自动按规范生成；
-> - 无需手查或手填 `turn_started_at`、`created_at`、`updated_at`，后端自动从 SQLite 会话轮次表读取真实的 `turn_started_at` 注入节点；
-> - 无需手动渲染或写回 `projects/<slug>.md` 与 `recent/latest.md`，`memory commit` 执行完毕后已原子同步完成。
+> - 自动按规范生成节点 ID（`<short_id>#T<turn>` 或子节点 `.1/.2`）；
+> - 自动从 SQLite 读取真实的轮次开始时间戳 `turn_started_at` 注入节点；
+> - 自动将水印持久化至 `watermarks.json`；
+> - 自动原子重绘 `projects/<slug>.md` 并生成 `.state/last_sync.json` 同步回执；
+> - 严禁在提交 JSON 中包含已废弃的 `window` 字段。
 
-### 2.5 `aiwc memory status` —— 单节点状态修正与废案清理
-当用户指出某条悬空叶子“其实已经做完（AI 误判）”或“是个废案、以后不再考虑”时，调用此命令直接翻转节点状态并重绘 Markdown：
+### 2.6 `aiwc memory status` —— 单节点状态修正（严格二态）
+当用户指出某条悬空叶子“其实已经做完”或“是个废案不再考虑”时调用：
 ```bash
-# 将废案或无价值悬空分支标记为 dismissed（保留 JSON 墓碑防重入，并立即从 Markdown 悬空列表中隐藏）
+# 标记为已完成闭环（打勾）
+aiwc memory status <node_id> completed --format json
+
+# 标记为废案/忽略（保留 JSON 墓碑防重扫，但在 Markdown 中隐藏）
 aiwc memory status <node_id> dismissed --format json
 
-# 将 AI 误判为悬空的已完成事项修正为 completed
-aiwc memory status <node_id> completed --format json
+# 标记为待探索悬空
+aiwc memory status <node_id> unexplored --format json
 ```
 
-### 2.6 `aiwc memory recent get` / `aiwc memory project get` —— 读取生成的 Markdown 视图
+### 2.7 `aiwc memory recent get` / `aiwc memory project get` —— 读取 Markdown 视图
 ```bash
-aiwc memory recent get --format json
+# 读时纯粹时间段切片（支持 --window, --since, --until, --all）
+aiwc memory recent get --window 48h --format json
+aiwc memory recent get --all --format json
+
+# 读取项目全量记忆
 aiwc memory project get --current-project --format json
 ```
 
@@ -247,8 +286,11 @@ aiwc memory project get --current-project --format json
 
 | 场景 | ❌ 错误做法（严禁） | ✅ 正确做法（标准） |
 | :--- | :--- | :--- |
-| **用户长指令输入** | `summary` 照抄用户命令：`"/implement-spec 落地 #174 及其所有测试"` | 提炼最终闭环成果：`"收敛 Memory CLI 纯读写命令面并支持批量大纲与四态窗口投影 (#174)"` |
-| **锚点前缀重复** | 在 `summary` 字段内手写 `"[dff13ef0#T3](aiwc://...): 确立 CLI..."`（会导致投影器双重嵌套锚点） | `summary` 只写纯文本结论 `"确立 CLI 零 AI 定位..."`，由后端投影器统一冠上锚点与 `turn_started_at` 时间戳 |
-| **单问题多备选方案** | 同一问题讨论了方案 A/B/C 未定，在 `unexplored_branches` 里拆成 3 条平级叶子 | 收敛为 **1 条**问题级悬空叶子：`"评估百万级数据存储伸缩方案（涵盖物理分表、行级打包与列瘦身）"` |
-| **单轮多独立问题部分闭环** | 把已修好的前端按钮违规和未修的 800 行超限问题混为一谈记为完成 | 已修好的记入主节点 `status: "completed"`，未修的文件超限问题放入 `unexplored_branches` |
-| **历史悬空叶子在新会话闭环** | 不查 `memory state get`，直接新建孤立节点，导致旧悬空叶子永远挂在池中 | 查出旧叶子 ID（如 `"73c20273#T1"`），填 `parent_node_id: "73c20273#T1"`, `parent_new_status: "completed"` |
+| **状态赋值** | 节点或父节点设置 `status: "continued"`（导致 CLI 报错拒绝） | 严格二态：仅使用 `completed`、`unexplored`，废案使用 `dismissed` |
+| **增量发现顺序** | 倒序挑选会话进行提炼（因果倒置，后发生的会话先提炼导致无法承接旧节点） | 严格按 `conversation list --unprocessed` 返回的时间正序（从旧到新）依次提炼 |
+| **多轮时间绑定** | 节点沿用数周前父会话的轮次时间，或随意捏造时间戳 | 绑定当前会话最新产出结论的真实 `turn_index`，由后端自动注入真实 `turn_started_at` |
+| **锚点前缀重复** | 在 `summary` 内手写 `"[dff13ef0#T3](aiwc://...): 确立 CLI..."` | `summary` 只写纯文本结论，由后端投影器统一冠上锚点与时间戳 |
+| **无信号会话** | 为闲聊或问候会话捏造虚假技术节点，或者直接忽略导致下次重复扫描 | 不生成节点，在 `advance_watermarks` 中将其推进至最新 `turn_count` 封口 |
+| **单轮多独立问题** | 把已修好的功能和未修的另外两项缺陷混为一谈全部标为完成 | 主节点记录已闭环功能（`status: "completed"`），未修缺陷分别作为独立叶子放入 `unexplored_branches` |
+| **部分解决旧打包节点** | 解决了一部分就将旧打包节点标记完成，剩余未决部分随之丢失 | 标记旧节点完成的同时，在 `unexplored_branches` 中显式挂出剩余未决项 |
+| **提交携带 window** | 在提交 JSON 中写 `"window": "48h"`（将读时切片混入写入链路） | 移除 `window` 字段，提交纯粹的 `commits` 与 `advance_watermarks` |

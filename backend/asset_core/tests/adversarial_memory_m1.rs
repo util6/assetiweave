@@ -94,7 +94,7 @@ async fn test_adv_deeply_nested_tree_generations() {
         .await
         .unwrap();
 
-    // Commit 30 consecutive generations of continued nodes
+    // Commit 30 consecutive generations of descendant nodes
     let mut prev_id = "sess0#T1".to_string();
     for gen in 2..=31 {
         let child_node = MemoryTreeNode {
@@ -115,7 +115,7 @@ async fn test_adv_deeply_nested_tree_generations() {
             topic_id: topic_id.to_string(),
             topic_name: None,
             parent_node_id: Some(prev_id.clone()),
-            parent_new_status: Some(NodeStatus::Continued),
+            parent_new_status: None,
             new_node: child_node,
             unexplored_siblings: vec![],
         };
@@ -144,7 +144,7 @@ async fn test_adv_deeply_nested_tree_generations() {
     );
     assert_eq!(tree.root_node_ids[0], "sess0#T1");
 
-    // Generations 0..29 must be Continued
+    // Generations 0..29 must be Completed
     for gen in 0..=29 {
         let node_id = if gen == 0 {
             "sess0#T1".to_string()
@@ -157,8 +157,8 @@ async fn test_adv_deeply_nested_tree_generations() {
             .unwrap_or_else(|| panic!("missing node {}", node_id));
         assert_eq!(
             n.status,
-            NodeStatus::Continued,
-            "Node {} should have status Continued",
+            NodeStatus::Completed,
+            "Node {} should have status Completed",
             node_id
         );
     }
@@ -174,8 +174,7 @@ async fn test_adv_deeply_nested_tree_generations() {
         .unwrap()
         .expect("markdown exists");
     assert!(proj_md.contains("[sess31#T31](aiwc://session/sess31/turn/31)"));
-    // Continued nodes should NOT be listed in Completed tasks
-    assert!(!proj_md.contains("[sess0#T1](aiwc://session/sess0/turn/1)"));
+    assert!(proj_md.contains("[sess0#T1](aiwc://session/sess0/turn/1)"));
 }
 
 #[tokio::test]
@@ -344,7 +343,7 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
         topic_id: topic_id.to_string(),
         topic_name: None,
         parent_node_id: Some("s1#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: None,
         new_node: oauth_child,
         unexplored_siblings: vec![oauth_sub_sib],
     };
@@ -361,20 +360,23 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
         .unwrap();
     let tree = state.topic_trees.get(topic_id).unwrap();
 
-    // Sibling 1 must now be Continued
+    // Sibling 1 remains Unexplored in storage, but is ablated by child exploration
     assert_eq!(
         tree.nodes.get("s1#T1.1").unwrap().status,
-        NodeStatus::Continued
+        NodeStatus::Unexplored
     );
-    // Siblings 2 and 3 must still be Unexplored
+    assert!(tree.is_node_ablated("s1#T1.1"));
+    // Siblings 2 and 3 must still be Unexplored and not ablated
     assert_eq!(
         tree.nodes.get("s1#T1.2").unwrap().status,
         NodeStatus::Unexplored
     );
+    assert!(!tree.is_node_ablated("s1#T1.2"));
     assert_eq!(
         tree.nodes.get("s1#T1.3").unwrap().status,
         NodeStatus::Unexplored
     );
+    assert!(!tree.is_node_ablated("s1#T1.3"));
     // Sub-sibling must be Unexplored
     assert_eq!(
         tree.nodes.get("s2#T2.1").unwrap().status,
@@ -391,9 +393,9 @@ async fn test_adv_orthogonal_sibling_branching_and_subsequent_continuation() {
         .read_markdown(format!("projects/{}.md", project_slug))
         .unwrap()
         .unwrap();
-    // s1#T1.1 should NOT be in unexplored branches anymore
+    // s1#T1.1 should NOT be in active unexplored branches anymore (ablated)
     let unexplored_section = md2.split("## ✅ 已完成的闭环任务").next().unwrap();
-    assert!(!unexplored_section.contains("- [s1#T1.1]("));
+    assert!(!unexplored_section.contains("- [ ] [s1#T1.1]("));
     assert!(unexplored_section.contains("[s1#T1.2]"));
     assert!(unexplored_section.contains("[s1#T1.3]"));
     assert!(unexplored_section.contains("[s2#T2.1]"));
@@ -465,7 +467,7 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
         topic_id: topic_id.to_string(),
         topic_name: None,
         parent_node_id: Some("r1#T1.1".to_string()),
-        parent_new_status: Some(NodeStatus::Continued),
+        parent_new_status: Some(NodeStatus::Completed),
         new_node: child,
         unexplored_siblings: vec![],
     };
@@ -474,7 +476,7 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
         .await
         .unwrap();
 
-    // Check that S1 is Continued
+    // Check that S1 is Completed
     let state = service
         .get_project_memory_state(project_slug)
         .await
@@ -483,7 +485,7 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
     let tree = state.topic_trees.get(topic_id).unwrap();
     assert_eq!(
         tree.nodes.get("r1#T1.1").unwrap().status,
-        NodeStatus::Continued
+        NodeStatus::Completed
     );
 
     // Turn 1 retry / re-commit: Re-commit original payload1
@@ -505,11 +507,11 @@ async fn test_adv_recommitting_parent_overwrites_continued_sibling() {
         s1_status_after_recommit
     );
 
-    // S1 should remain Continued, not be reverted to Unexplored!
+    // S1 should remain Completed, not be reverted to Unexplored!
     assert_eq!(
         s1_status_after_recommit,
-        NodeStatus::Continued,
-        "BUG FOUND: Re-committing parent payload reverts already-continued sibling back to Unexplored!"
+        NodeStatus::Completed,
+        "BUG FOUND: Re-committing parent payload reverts already-completed sibling back to Unexplored!"
     );
 }
 
@@ -855,29 +857,33 @@ async fn test_adv_malformed_project_state_json_returns_error_not_panic() {
 }
 
 #[tokio::test]
-async fn test_adv_corrupted_recent_json_returns_error_not_panic() {
+async fn test_adv_corrupted_watermarks_json_returns_error_not_panic() {
     let _guard = TEST_MUTEX.lock().await;
-    let harness = TestHarness::new("malformed-recent");
+    let harness = TestHarness::new("malformed-watermarks");
     let service = harness.create_service().await;
     let tenant = service.tenant_id().to_string();
     let storage = harness.storage(&tenant);
 
     storage.init_dirs().unwrap();
-    let recent_file = storage.state_recent_file();
+    let wm_file = storage.state_watermarks_file();
 
-    // Write truncated JSON
-    fs::write(&recent_file, r#"{"projects": {"test": {"project_slug": "#).unwrap();
+    // Write truncated JSON to watermarks ledger
+    fs::write(
+        &wm_file,
+        r#"{"schema_version": 1, "watermarks": {"sess-1": "#,
+    )
+    .unwrap();
 
-    let read_res = storage.read_recent_state();
+    let read_res = storage.load_or_migrate_watermarks();
     assert!(
         read_res.is_err(),
-        "Must return error for malformed recent JSON"
+        "Must return error for malformed watermarks JSON"
     );
 
-    let srv_res = service.get_recent_memory_state().await;
+    let srv_res = service.memory_session_watermark_index().await;
     assert!(
         srv_res.is_err(),
-        "AppService must return Err for malformed recent JSON"
+        "AppService must return Err for malformed watermarks JSON, not panic"
     );
 }
 
