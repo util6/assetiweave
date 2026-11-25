@@ -43,10 +43,6 @@ impl AccountCredentialStore {
             .join(format!("{}.json", validate_account_id(account_id)?)))
     }
 
-    pub fn exists(&self, account_id: &str) -> InfraResult<bool> {
-        Ok(self.path_for(account_id)?.exists())
-    }
-
     pub fn write(&self, account_id: &str, snapshot: &AccountCredentialSnapshot) -> InfraResult<()> {
         let target = self.path_for(account_id)?;
         let payload = serde_json::to_vec_pretty(snapshot)

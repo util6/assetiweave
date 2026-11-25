@@ -5,10 +5,11 @@
 
 use super::dto::{AccountDeleteResult, AccountVerifyResult, AccountView};
 use super::params::{
-    AccountCreateParams, AccountDeleteParams, AccountHealthUpdateParams, AccountListParams,
-    AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
+    clean_optional, AccountCreateParams, AccountDeleteParams, AccountHealthUpdateParams,
+    AccountListParams, AccountSetEnabledParams, AccountUpdateParams, AccountVerifyParams,
 };
 use crate::backend::application::{AppError, AppResult, AppService};
+use crate::backend::domain::agents::account::AgentAccount;
 use crate::backend::domain::{
     Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain, AccountStatus,
     WebSyncAccountConfig,
@@ -55,13 +56,7 @@ impl AppService {
 
     pub async fn get_account(&self, account_id: &str) -> AppResult<AccountView> {
         let account = self.require_account(account_id).await?;
-        let web_sync = if account.is_web() {
-            load_web_sync_config_sqlx(self.db.pool(), self.tenant_id(), &account.id)
-                .await
-                .map_err(AppError::Store)?
-        } else {
-            None
-        };
+        let web_sync = self.load_web_sync_optional(&account).await?;
         Ok(AccountView::new(account, web_sync))
     }
 
@@ -117,6 +112,8 @@ impl AppService {
             None => None,
         };
 
+        // 先写凭据再提交账号：失败路径删掉孤儿凭据文件。反序（先提交后写凭据）
+        // 会让接口返回错误却已经留下一个没有凭据的账号，对调用方更不可恢复。
         let credential_store = self.account_credential_store();
         if let Some(credentials) = &params.credentials {
             credential_store
@@ -199,13 +196,7 @@ impl AppService {
         account.updated_at = now.clone();
 
         let tenant_id = self.tenant_id();
-        let web_sync = if account.is_web() {
-            load_web_sync_config_sqlx(self.db.pool(), tenant_id, &account.id)
-                .await
-                .map_err(AppError::Store)?
-        } else {
-            None
-        };
+        let web_sync = self.load_web_sync_optional(&account).await?;
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
@@ -258,8 +249,14 @@ impl AppService {
             .account_credential_store()
             .read(&account.id)
             .map_err(AppError::Infra)?;
-        let (status, error_code, message) =
+        let (assessed_status, error_code, message) =
             assess_account_credentials(&account, credentials.as_ref());
+        // 验证只反映凭据事实，绝不越权重启用用户手动停用的账号。
+        let status = if account.status == AccountStatus::Disabled {
+            AccountStatus::Disabled
+        } else {
+            assessed_status
+        };
         let now = Utc::now().to_rfc3339();
         account.status = status;
         account.last_verified_at = Some(now.clone());
@@ -292,13 +289,7 @@ impl AppService {
     ) -> AppResult<AccountDeleteResult> {
         let account = self.require_account(&params.account_id).await?;
         let tenant_id = self.tenant_id().to_string();
-        let web_sync = if account.is_web() {
-            load_web_sync_config_sqlx(self.db.pool(), &tenant_id, &account.id)
-                .await
-                .map_err(AppError::Store)?
-        } else {
-            None
-        };
+        let web_sync = self.load_web_sync_optional(&account).await?;
         let now = Utc::now().to_rfc3339();
 
         let mut tx = begin_immediate(self.db.pool())
@@ -344,10 +335,18 @@ impl AppService {
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
 
-        let removed_credentials = self
-            .account_credential_store()
-            .delete(&account.id)
-            .map_err(AppError::Infra)?;
+        let removed_credentials = match self.account_credential_store().delete(&account.id) {
+            Ok(removed) => removed,
+            Err(error) => {
+                tracing::warn!(
+                    action = "account.credentials.delete_failed",
+                    account_id = %account.id,
+                    error = %error,
+                    "account row deleted but its credential file could not be removed"
+                );
+                false
+            }
+        };
         let removed_profile_directory = match (&web_sync, params.purge_history) {
             (Some(web_sync), true) => {
                 self.remove_web_profile_directory(&account.id, &web_sync.profile_stored_path)
@@ -360,6 +359,37 @@ impl AppService {
             removed_credentials,
             removed_profile_directory,
         })
+    }
+
+    /// 把 `acp` 账号投影为 `agent_engine` 执行账号结构；`web` 账号恒为 `None`。
+    ///
+    /// 这是 Spec 2/3 Team 切号的数据层契约入口：投影只读账号与凭据，不产生副作用。
+    pub async fn project_account_as_agent(
+        &self,
+        account_id: &str,
+    ) -> AppResult<Option<AgentAccount>> {
+        let account = self.require_account(account_id).await?;
+        if account.domain != AccountDomain::Acp {
+            return Ok(None);
+        }
+        let credentials = self
+            .account_credential_store()
+            .read(&account.id)
+            .map_err(AppError::Infra)?;
+        super::acp_projection::project_acp_account(&account, credentials.as_ref())
+    }
+
+    /// 网页账号的扩展配置；非 web 账号恒为 `None`。
+    pub(super) async fn load_web_sync_optional(
+        &self,
+        account: &Account,
+    ) -> AppResult<Option<WebSyncAccountConfig>> {
+        if !account.is_web() {
+            return Ok(None);
+        }
+        load_web_sync_config_sqlx(self.db.pool(), self.tenant_id(), &account.id)
+            .await
+            .map_err(AppError::Store)
     }
 
     pub(super) async fn require_account(&self, account_id: &str) -> AppResult<Account> {
@@ -444,12 +474,6 @@ pub(super) fn require_text(value: &str, field: &str) -> AppResult<String> {
         return Err(AppError::Validation(format!("{field} must not be empty")));
     }
     Ok(trimmed.to_string())
-}
-
-pub(super) fn clean_optional(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]

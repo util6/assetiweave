@@ -97,19 +97,6 @@ const INSERT_WEB_CONFIG_SQL: &str = r#"
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 "#;
 
-const UPDATE_WEB_CONFIG_SQL: &str = r#"
-    UPDATE web_sync_account_configs SET
-        site_id = ?3,
-        browser_engine = ?4,
-        browser_binary_stored_path = ?5,
-        profile_stored_path = ?6,
-        source_id = ?7,
-        keep_alive_enabled = ?8,
-        keep_alive_interval_hours = ?9,
-        last_synced_at = ?10
-    WHERE tenant_id = ?1 AND account_id = ?2
-"#;
-
 pub async fn list_accounts_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -281,48 +268,6 @@ pub async fn insert_web_sync_config_sqlx_tx(
         .bind(if config.keep_alive_enabled { 1 } else { 0 })
         .bind(config.keep_alive_interval_hours)
         .bind(&config.last_synced_at)
-        .execute(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(())
-}
-
-pub async fn update_web_sync_config_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    config: &WebSyncAccountConfig,
-) -> StoreResult<()> {
-    let result = sqlx::query(UPDATE_WEB_CONFIG_SQL)
-        .bind(tenant_id)
-        .bind(&config.account_id)
-        .bind(&config.site_id)
-        .bind(config.browser_engine.map(WebBrowserEngine::as_str))
-        .bind(&config.browser_binary_stored_path)
-        .bind(&config.profile_stored_path)
-        .bind(&config.source_id)
-        .bind(if config.keep_alive_enabled { 1 } else { 0 })
-        .bind(config.keep_alive_interval_hours)
-        .bind(&config.last_synced_at)
-        .execute(&mut **tx)
-        .await
-        .map_err(StoreError::external)?;
-    if result.rows_affected() == 0 {
-        return Err(StoreError::NotFound(format!(
-            "web sync account config not found: {}",
-            config.account_id
-        )));
-    }
-    Ok(())
-}
-
-pub async fn delete_web_sync_config_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    account_id: &str,
-) -> StoreResult<()> {
-    sqlx::query("DELETE FROM web_sync_account_configs WHERE tenant_id = ?1 AND account_id = ?2")
-        .bind(tenant_id)
-        .bind(account_id)
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;

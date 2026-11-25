@@ -121,7 +121,8 @@ pub struct AccountVerifyParams {
     pub account_id: String,
 }
 
-fn clean_optional(value: Option<String>) -> Option<String> {
+/// 去空白并把空串折叠为 `None`；账号可选字段的统一清洗规则。
+pub(crate) fn clean_optional(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())

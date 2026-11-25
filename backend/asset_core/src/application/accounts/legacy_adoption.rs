@@ -48,6 +48,8 @@ impl AppService {
 
         let mut adopted = 0usize;
         for source in sources {
+            // 已停用的来源不纳管：解绑账号正是「删除账号 + 停用来源」，
+            // 若把停用来源也纳管，用户删掉的账号会在下次启动复活。
             if !source.enabled || bound.contains(&source.id) {
                 continue;
             }

@@ -74,6 +74,12 @@ impl AppService {
                     .ok_or_else(|| {
                         AppError::NotFound(format!("conversation source not found: {source_id}"))
                     })?;
+                if source.adapter_id != site_id {
+                    return Err(AppError::Validation(format!(
+                        "conversation source `{}` belongs to adapter `{}`, not `{}`",
+                        source.id, source.adapter_id, site_id
+                    )));
+                }
                 let bound = crate::backend::store::find_web_sync_config_by_source_sqlx(
                     pool, tenant_id, source_id,
                 )
@@ -155,7 +161,12 @@ impl AppService {
         let Ok(resolved) = expand_path(stored_path) else {
             return false;
         };
-        if !resolved.starts_with(&root) || !resolved.is_dir() {
+        // `expand_path` 只做锚点拼接，不会折叠 `..`；必须先做词法归一化再比较前缀，
+        // 否则 `~/web-profiles/<id>/../../../Documents` 会绕过根目录约束。
+        let root = lexical_normalize(&root);
+        let resolved = lexical_normalize(&resolved);
+        let inside_root = resolved.starts_with(&root) && resolved != root;
+        if !inside_root || !resolved.is_dir() {
             if resolved.exists() {
                 tracing::warn!(
                     action = "account.profile.remove_skipped",
@@ -166,7 +177,21 @@ impl AppService {
             }
             return false;
         }
-        match std::fs::remove_dir_all(&resolved) {
+        // 词法检查之后再按真实路径复核一次，堵住符号链接逃逸。
+        let (Ok(canon_root), Ok(canon_resolved)) = (root.canonicalize(), resolved.canonicalize())
+        else {
+            return false;
+        };
+        if !canon_resolved.starts_with(&canon_root) || canon_resolved == canon_root {
+            tracing::warn!(
+                action = "account.profile.remove_skipped",
+                account_id = %account_id,
+                path = %canon_resolved.display(),
+                "refused to remove a profile directory that resolves outside the managed root"
+            );
+            return false;
+        }
+        match std::fs::remove_dir_all(&canon_resolved) {
             Ok(()) => true,
             Err(error) => {
                 tracing::warn!(
@@ -179,4 +204,20 @@ impl AppService {
             }
         }
     }
+}
+
+/// 折叠 `.` / `..` 的词法归一化，不触碰文件系统（ADR-0020 读取侧辅助）。
+fn lexical_normalize(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut normalized = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
 }

@@ -1,10 +1,9 @@
-use super::super::acp_projection::project_acp_account;
 use super::super::params::WebAccountCreateParams;
 use super::*;
 use crate::backend::domain::{
     AccountCredentialSnapshot, ConversationAdapter, ConversationAdapterKind,
-    ConversationAdapterTrustState, ConversationSourceKind, CredentialCookie, CredentialCookieJar,
-    WebBrowserEngine,
+    ConversationAdapterTrustState, ConversationSource, ConversationSourceKind, CredentialCookie,
+    CredentialCookieJar, WebBrowserEngine,
 };
 use crate::backend::infrastructure::path_utils::expand_path;
 use sqlx::AssertSqlSafe;
@@ -276,15 +275,46 @@ async fn web_and_acp_domains_keep_independent_lifecycles() {
     assert_eq!(acp_only.len(), 1);
     assert_eq!(acp_only[0].account.provider, "claude");
 
-    let credentials = service
+    let projected = service
+        .project_account_as_agent(&acp.account.id)
+        .await
+        .expect("project acp account")
+        .expect("acp account projects into an agent account");
+    assert_eq!(projected.credential.as_deref(), Some("sk-ant-fixture"));
+    assert!(service
+        .project_account_as_agent(&web.account.id)
+        .await
+        .expect("project web account")
+        .is_none());
+
+    // 生命周期互不干扰：清空 web 账号（含历史与隔离目录）不得影响 acp 账号与凭据。
+    service
+        .delete_account(AccountDeleteParams {
+            account_id: web.account.id.clone(),
+            purge_history: true,
+        })
+        .await
+        .expect("purge web account");
+    assert!(service.get_account(&web.account.id).await.is_err());
+    assert_eq!(
+        service
+            .get_account(&acp.account.id)
+            .await
+            .expect("acp account survives")
+            .account
+            .status,
+        AccountStatus::Active
+    );
+    assert!(service
         .account_credential_store()
         .read(&acp.account.id)
-        .unwrap()
-        .unwrap();
-    assert!(project_acp_account(&acp.account, Some(&credentials))
-        .unwrap()
+        .expect("read acp credentials")
         .is_some());
-    assert!(project_acp_account(&web.account, None).unwrap().is_none());
+    assert!(service
+        .project_account_as_agent(&acp.account.id)
+        .await
+        .expect("project acp account after web purge")
+        .is_some());
 
     drop(service);
     fs::remove_dir_all(&root).ok();
@@ -406,6 +436,22 @@ async fn verify_reports_missing_credentials_and_activation() {
     assert_eq!(reloaded.account.status, AccountStatus::NeedsReauth);
     assert!(reloaded.account.last_verified_at.is_some());
 
+    // 验证不得把用户手动停用的账号重新激活。
+    service
+        .set_account_enabled(AccountSetEnabledParams {
+            account_id: account.account.id.clone(),
+            enabled: false,
+        })
+        .await
+        .expect("disable account");
+    let disabled_verification = service
+        .verify_account(AccountVerifyParams {
+            account_id: account.account.id.clone(),
+        })
+        .await
+        .expect("verify disabled account");
+    assert_eq!(disabled_verification.status, AccountStatus::Disabled);
+
     let with_credentials = service
         .create_account(web_create("chatgpt-web", "With creds"))
         .await
@@ -499,6 +545,72 @@ async fn disabling_account_stops_its_source_from_syncing() {
     .unwrap()
     .unwrap();
     assert!(source.enabled);
+
+    drop(service);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn profile_cleanup_never_escapes_the_managed_root() {
+    let root = fixture_root("profile-escape");
+    let service = open_service(&root).await;
+    seed_web_adapter(&service, "chatgpt-web").await;
+    let view = service
+        .create_account(web_create("chatgpt-web", "Escape"))
+        .await
+        .expect("create account");
+    let web = view.web_sync.expect("web config");
+
+    let outside =
+        std::env::temp_dir().join(format!("assetiweave-profile-outside-{}", Uuid::new_v4()));
+    fs::create_dir_all(&outside).expect("create outside dir");
+    assert!(!service.remove_web_profile_directory(&view.account.id, &outside.to_string_lossy()));
+    assert!(outside.is_dir(), "outside directory must survive");
+
+    // `..` 逃逸同样必须被词法归一化拦住。
+    let traversal = format!("{}/../../../..", web.profile_stored_path);
+    assert!(!service.remove_web_profile_directory(&view.account.id, &traversal));
+
+    drop(service);
+    fs::remove_dir_all(&outside).ok();
+    fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reusing_a_source_from_another_site_is_rejected() {
+    let root = fixture_root("wrong-source");
+    let service = open_service(&root).await;
+    seed_web_adapter(&service, "chatgpt-web").await;
+    seed_web_adapter(&service, "qwen-web").await;
+    let now = Utc::now().to_rfc3339();
+    let foreign_source = ConversationSource {
+        id: "qwen-legacy".to_string(),
+        adapter_id: "qwen-web".to_string(),
+        name: "Qwen legacy".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: "~/qwen-legacy".to_string(),
+        config_json: None,
+        enabled: true,
+        last_synced_at: None,
+        last_sync_status: None,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    crate::backend::store::upsert_conversation_source_sqlx(
+        service.db.pool(),
+        TENANT,
+        &foreign_source,
+    )
+    .await
+    .expect("seed foreign source");
+
+    let mut params = web_create("chatgpt-web", "Wrong site");
+    params.web.as_mut().unwrap().source_id = Some("qwen-legacy".to_string());
+    let error = service
+        .create_account(params)
+        .await
+        .expect_err("cross-site source binding must be rejected");
+    assert!(error.to_string().contains("belongs to adapter"));
 
     drop(service);
     fs::remove_dir_all(&root).ok();

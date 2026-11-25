@@ -6,9 +6,13 @@ use std::{
 
 use anyhow::Context;
 
+use crate::backend::infrastructure::account_credentials::ACCOUNT_CREDENTIALS_DIR_NAME as CREDENTIALS_DIR_NAME;
 use crate::backend::infrastructure::{InfraError, InfraResult};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 网页账号隔离 Profile 在应用数据目录下的默认子目录名。
+const WEB_PROFILES_DIR_NAME: &str = "web-profiles";
+
+#[derive(Debug, Clone)]
 pub struct RuntimeConfig {
     pub home_dir: PathBuf,
     pub db_path: PathBuf,
@@ -150,8 +154,8 @@ impl RuntimeConfig {
         }
 
         Ok(Self {
-            credentials_root: home_dir.join("credentials"),
-            web_profiles_root: home_dir.join("web-profiles"),
+            credentials_root: home_dir.join(CREDENTIALS_DIR_NAME),
+            web_profiles_root: home_dir.join(WEB_PROFILES_DIR_NAME),
             home_dir,
             db_path,
             log_dir,
@@ -193,8 +197,8 @@ impl RuntimeConfig {
             return;
         };
         self.memory_root = parent.join("memories");
-        self.credentials_root = parent.join("credentials");
-        self.web_profiles_root = parent.join("web-profiles");
+        self.credentials_root = parent.join(CREDENTIALS_DIR_NAME);
+        self.web_profiles_root = parent.join(WEB_PROFILES_DIR_NAME);
     }
 
     /// 测试专用：完全不读取进程环境变量，数据库与全部应用状态根目录都锚定在隔离目录下。
@@ -207,8 +211,8 @@ impl RuntimeConfig {
         Self {
             home_dir: parent.join("home"),
             memory_root: parent.join("memories"),
-            credentials_root: parent.join("credentials"),
-            web_profiles_root: parent.join("web-profiles"),
+            credentials_root: parent.join(CREDENTIALS_DIR_NAME),
+            web_profiles_root: parent.join(WEB_PROFILES_DIR_NAME),
             log_dir: parent.join("logs"),
             db_path,
             policy_path: None,

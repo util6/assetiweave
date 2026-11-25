@@ -34,7 +34,7 @@ fn cookie_snapshot() -> AccountCredentialSnapshot {
 fn writes_and_reads_versioned_snapshot_round_trip() {
     let root = fixture_root("roundtrip");
     let store = AccountCredentialStore::new(root.join(ACCOUNT_CREDENTIALS_DIR_NAME));
-    assert!(!store.exists("acc-1").unwrap());
+    assert!(store.read("acc-1").unwrap().is_none());
 
     let mut snapshot = cookie_snapshot();
     snapshot.oauth = Some(OAuthCredential {

@@ -142,11 +142,6 @@ impl AccountStatus {
             _ => None,
         }
     }
-
-    /// 账号是否参与批量同步。
-    pub const fn participates_in_sync(self) -> bool {
-        matches!(self, Self::Active | Self::Expiring)
-    }
 }
 
 /// 统一账号主记录（不含 `tenant_id`：租户边界由仓储层强制）。
@@ -216,35 +211,6 @@ pub struct AccountListFilter {
     pub provider: Option<String>,
     pub site_id: Option<String>,
     pub status: Option<AccountStatus>,
-}
-
-impl AccountListFilter {
-    pub fn matches(&self, account: &Account, web: Option<&WebSyncAccountConfig>) -> bool {
-        if let Some(domain) = self.domain {
-            if account.domain != domain {
-                return false;
-            }
-        }
-        if let Some(provider) = &self.provider {
-            if !account.provider.eq_ignore_ascii_case(provider) {
-                return false;
-            }
-        }
-        if let Some(status) = self.status {
-            if account.status != status {
-                return false;
-            }
-        }
-        if let Some(site_id) = &self.site_id {
-            let Some(web) = web else {
-                return false;
-            };
-            if web.site_id != *site_id {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 /// 版本化凭据快照信封：统一承载网页 Cookie Jar / UA / 扩展令牌与未来 ACP 凭据。

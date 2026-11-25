@@ -118,6 +118,11 @@ impl AppService {
 }
 
 /// 逐租户执行存量网页来源纳管；单个租户失败不影响其余租户与启动流程。
+///
+/// ADR-0017 的流水线红线针对「请求路径上的 >1s 长任务」；这里是启动收敛，
+/// 发生在运行态开始接受后台工作之前，与既有 `converge_portable_paths`、
+/// `fold_legacy_subagent_pseudo_turns`、`migrate_legacy_adapter_hashes` 同层同性质。
+/// 工作量上界是「每个租户的网页来源条数」，且全流程幂等、可在下次启动重跑。
 async fn adopt_legacy_accounts(
     runtime: &std::sync::Arc<crate::backend::infrastructure::runtime::AppRuntime>,
     tenant_ids: &[String],

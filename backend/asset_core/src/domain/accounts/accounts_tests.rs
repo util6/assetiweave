@@ -55,61 +55,6 @@ fn provider_inference_maps_known_web_sites() {
 }
 
 #[test]
-fn list_filter_applies_domain_provider_status_and_site() {
-    let account = Account {
-        id: "acc-1".into(),
-        domain: AccountDomain::Web,
-        provider: "openai".into(),
-        auth_type: AccountAuthType::CookieJar,
-        display_name: "Work".into(),
-        account_identifier: None,
-        avatar_url: None,
-        status: AccountStatus::Active,
-        last_verified_at: None,
-        expires_at: None,
-        last_error_code: None,
-        last_error_message: None,
-        metadata_json: None,
-        created_at: "2026-11-25T00:00:00Z".into(),
-        updated_at: "2026-11-25T00:00:00Z".into(),
-    };
-    let web = WebSyncAccountConfig {
-        account_id: "acc-1".into(),
-        site_id: "chatgpt-web".into(),
-        browser_engine: None,
-        browser_binary_stored_path: None,
-        profile_stored_path: "~/.assetiweave/web-profiles/acc-1".into(),
-        source_id: "src-1".into(),
-        keep_alive_enabled: false,
-        keep_alive_interval_hours: DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
-        last_synced_at: None,
-    };
-
-    let matching = AccountListFilter {
-        domain: Some(AccountDomain::Web),
-        provider: Some("OpenAI".into()),
-        site_id: Some("chatgpt-web".into()),
-        status: Some(AccountStatus::Active),
-    };
-    assert!(matching.matches(&account, Some(&web)));
-
-    let wrong_site = AccountListFilter {
-        site_id: Some("gemini-web".into()),
-        ..AccountListFilter::default()
-    };
-    assert!(!wrong_site.matches(&account, Some(&web)));
-
-    let acp_only = AccountListFilter {
-        domain: Some(AccountDomain::Acp),
-        ..AccountListFilter::default()
-    };
-    assert!(!acp_only.matches(&account, Some(&web)));
-
-    // web 专属过滤条件对没有网页配置的账号恒不命中。
-    assert!(!matching.matches(&account, None));
-}
-
-#[test]
 fn config_directory_comes_from_metadata_json() {
     let mut account = Account {
         id: "acc-acp".into(),

@@ -201,3 +201,32 @@ async fn deleting_account_cascades_web_config_and_updates_status() {
         .unwrap()
         .is_none());
 }
+
+/// #260 的迁移脚本必须可重放：`IF NOT EXISTS` 保证重复执行不报错、不清空既有账号。
+#[tokio::test]
+async fn account_migration_replay_is_idempotent_and_preserves_rows() {
+    let pool = create_test_pool().await;
+    let migration = include_str!("../../../migrations/20261125123001_unified_account_center.sql");
+    let web = account("acc-replay", AccountDomain::Web, "openai");
+    insert_account_with_config(&pool, &web, Some(&web_config("acc-replay", "src-replay"))).await;
+
+    for _ in 0..2 {
+        sqlx::raw_sql(migration)
+            .execute(&pool)
+            .await
+            .expect("replay account migration");
+    }
+
+    assert_eq!(
+        load_account_sqlx(&pool, TENANT, "acc-replay")
+            .await
+            .unwrap()
+            .expect("account survives replay")
+            .id,
+        "acc-replay"
+    );
+    assert!(load_web_sync_config_sqlx(&pool, TENANT, "acc-replay")
+        .await
+        .unwrap()
+        .is_some());
+}
