@@ -7425,6 +7425,12 @@
                         "secure": {
                           "type": "boolean",
                           "default": false
+                        },
+                        "same_site": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
