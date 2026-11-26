@@ -23,7 +23,13 @@ test("Package guard: real antigravity adapter passes line limits and self-contai
   assert.deepEqual(warnings, []);
 });
 
-for (const adapterId of ["codex", "claude-code", "codebuddy"]) {
+for (const { adapterId, minCheckedFiles } of [
+  { adapterId: "codex", minCheckedFiles: 15 },
+  { adapterId: "claude-code", minCheckedFiles: 15 },
+  { adapterId: "codebuddy", minCheckedFiles: 15 },
+  { adapterId: "opencode", minCheckedFiles: 15 },
+  { adapterId: "zcode", minCheckedFiles: 13 },
+]) {
   test(`Package guard: real ${adapterId} adapter is allowlisted and passes line limits and self-containment with zero warnings`, () => {
     const warnings = [];
     const result = assertGuardedAdapterArchitecture(
@@ -32,7 +38,7 @@ for (const adapterId of ["codex", "claude-code", "codebuddy"]) {
       { warn: (msg) => warnings.push(msg) },
     );
     assert.equal(result.guarded, true);
-    assert.ok(result.checkedFiles >= 15);
+    assert.ok(result.checkedFiles >= minCheckedFiles);
     assert.deepEqual(warnings, []);
   });
 }

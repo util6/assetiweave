@@ -26,7 +26,7 @@
     {
       "id": "io.github.util6.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "39784b144bfaaa24a2369409736ca072be11cebcf497426009f649f7ea0b8181",
-      "expected_content_hash": "c0137addad230c890eb6e9237826f60ab27fa70e5519fe84074cdd8c719132ca",
+      "expected_package_hash": "e516ef09a1bb75fa15d63082742210b1a6927fb55e7c78e2387a2ff5f032235b",
+      "expected_content_hash": "554fd69bd254d2c7db4cd6c63824232fa1f5af9b65a7412c25f16b6d0fdcc758",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
@@ -69,7 +69,7 @@
     {
       "id": "io.github.util6.zcode-session",
       "name": "ZCode Session Parser",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "record_kind": "session",
       "provider": "zcode",
       "adapter_id": "zcode",
@@ -81,8 +81,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "3f3da8ff0f30169b3a3cb4ae66f1224897c157c506990d58f2dd804e17f04cb5",
-      "expected_content_hash": "fcb640158454f7aff32521e87ba384dd25aabf33358c289c70544a95e47fab23",
+      "expected_package_hash": "fcb01b426ee42e039a977960ff24e97647c5f12ce7c713252dc1c909539b43ee",
+      "expected_content_hash": "64c8bd9592080be39984c1517d9f4887c1c03ae3ce5b25ca398d2db47adde35f",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"

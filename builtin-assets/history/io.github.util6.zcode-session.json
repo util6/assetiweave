@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "0.6.2",
+      "channel": "stable",
+      "released_at": "2026-11-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.zcode-session-0.6.2-universal.zip",
+      "artifact_size": 59183,
+      "artifact_sha256": "7191e49cfcfa18b1f183154467505edce72dca0d4621821d71490b33eba422f8",
+      "changelog_markdown": "## 0.6.2\n\n- Modularize the ZCode adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
       "version": "0.6.1",
       "channel": "stable",
       "released_at": "2026-11-22T00:00:00Z",
