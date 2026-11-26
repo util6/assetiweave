@@ -8,9 +8,10 @@ use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{Account, AccountAuthType, AccountCredentialSnapshot, AccountStatus};
 use crate::backend::infrastructure::browser_host::LockedBrowserEngine;
 use crate::backend::infrastructure::conversations::web_plugin_v2::{
-    run_web_plugin_v2, WebPluginAction, WebPluginManifest, WebPluginMode, WebPluginV2RunOptions,
-    WebPluginV2RunOutput,
+    run_web_plugin_v2, sanitize_plugin_error_message, WebPluginAction, WebPluginManifest,
+    WebPluginMode, WebPluginV2RunOptions, WebPluginV2RunOutput,
 };
+use crate::backend::infrastructure::error::InfraError;
 use crate::backend::infrastructure::path_utils::expand_path;
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, TaskContext, TaskHandle, TaskKind, TaskOutput,
@@ -51,7 +52,9 @@ impl AppService {
                 .verify_account_with_context(params, Some(&ctx))
                 .await
                 .map_err(|err| {
-                    crate::backend::infrastructure::error::InfraError::external(err.to_string())
+                    crate::backend::infrastructure::error::InfraError::external(
+                        sanitize_plugin_error_message(&err.to_string()),
+                    )
                 })?;
             drop(_auth_guard);
             let _persist_guard = ctx.enter_stage(stages::PERSIST_CREDENTIALS);
@@ -243,6 +246,8 @@ impl AppService {
                 if out.is_ok() || !manifest.supports_mode(WebPluginMode::Headless) {
                     return Ok(whoami_outcome_from_output(&out, current_creds));
                 }
+            } else if let Err(InfraError::Cancelled(msg)) = http_out {
+                return Err(AppError::Cancelled(msg));
             } else if let Err(err) = http_out {
                 if !manifest.supports_mode(WebPluginMode::Headless) {
                     return Err(AppError::Infra(err));
@@ -308,7 +313,10 @@ impl AppService {
         .await;
         let _ = session.close().await;
 
-        let out = run_res.map_err(AppError::Infra)?;
+        let out = run_res.map_err(|err| match err {
+            InfraError::Cancelled(msg) => AppError::Cancelled(msg),
+            other => AppError::Infra(other),
+        })?;
         if let Some(updated) = out.credentials_updated.as_ref() {
             current_creds = Some(apply_credentials_updated(
                 current_creds.as_ref(),
@@ -339,8 +347,11 @@ impl AppService {
         if expires_at.is_some() {
             updated.expires_at = expires_at;
         }
+        let sanitized_message = message
+            .map(|msg| sanitize_plugin_error_message(&msg))
+            .filter(|msg| !msg.is_empty());
         updated.last_error_code = error_code.clone();
-        updated.last_error_message = message.clone();
+        updated.last_error_message = sanitized_message.clone();
         updated.updated_at = now;
         let mut tx = begin_immediate(self.db.pool())
             .await
@@ -354,7 +365,7 @@ impl AppService {
             status,
             verified: error_code.is_none(),
             error_code,
-            message,
+            message: sanitized_message,
         })
     }
 }

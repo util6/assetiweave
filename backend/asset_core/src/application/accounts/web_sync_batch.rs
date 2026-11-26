@@ -1,6 +1,8 @@
 use super::dto::{WebAccountSyncItemResult, WebAccountSyncItemStatus, WebAccountsSyncResult};
 use super::params::{AccountListParams, WebAccountsSyncParams};
-use super::web_sync_orchestrator::{load_source_sync_cursor, SilentSyncStepResult, WebSyncTrigger};
+use super::web_sync_orchestrator::{
+    load_source_sync_cursor, SilentSyncParams, SilentSyncStepResult, WebSyncTrigger,
+};
 use super::web_takeover::{
     locked_engine_from_config, run_interactive_plugin_session, InteractiveSessionOutcome,
     InteractiveSessionParams,
@@ -11,7 +13,8 @@ use crate::backend::domain::{
     WebSyncAccountConfig,
 };
 use crate::backend::infrastructure::conversations::web_plugin_v2::{
-    WebPluginAction, WebPluginManifest, WebPluginMode, WebPluginNeedInteractiveEvent,
+    sanitize_plugin_error_message, WebPluginAction, WebPluginManifest, WebPluginMode,
+    WebPluginNeedInteractiveEvent,
 };
 use crate::backend::infrastructure::tasks::{
     stages, ConflictPolicy, PipelineDescriptor, StageStatus, TaskContext, TaskHandle, TaskKind,
@@ -79,7 +82,9 @@ impl AppService {
                 .sync_web_accounts_with_context(params, trigger, Some(&ctx))
                 .await
                 .map_err(|err| {
-                    crate::backend::infrastructure::error::InfraError::external(err.to_string())
+                    crate::backend::infrastructure::error::InfraError::external(
+                        sanitize_plugin_error_message(&err.to_string()),
+                    )
                 })?;
             Ok(TaskOutput::with_summary(result, "网页账号同步完成"))
         })
@@ -281,15 +286,17 @@ impl AppService {
         task_ctx: Option<&TaskContext>,
     ) -> PhaseOneOutcome {
         match self
-            .run_silent_sync_levels(
-                &target.account,
-                &target.web_sync,
-                &target.manifest,
-                &target.work_dir,
-                target.cursor.as_ref(),
+            .run_silent_sync_levels(SilentSyncParams {
+                account: &target.account,
+                web_sync: &target.web_sync,
+                manifest: &target.manifest,
+                work_dir: &target.work_dir,
+                cursor: target.cursor.as_ref(),
+                persist_realtime: true,
                 task_ctx,
-                Some(stages::HARVEST),
-            )
+                stage_id: Some(stages::HARVEST),
+                cancellation: None,
+            })
             .await
         {
             Ok(SilentSyncStepResult::Succeeded { output }) => {
@@ -374,6 +381,7 @@ impl AppService {
             persist_realtime: true,
             task_ctx,
             stage_id: Some(stages::WAITING_INTERACTIVE),
+            cancellation: None,
         })
         .await;
 
@@ -503,7 +511,9 @@ fn make_error_item(
         skipped_sessions: 0,
         interactive_used,
         error_code: Some(error_code.to_string()),
-        error_message,
+        error_message: error_message
+            .map(|msg| sanitize_plugin_error_message(&msg))
+            .filter(|msg| !msg.is_empty()),
     }
 }
 

@@ -101,6 +101,7 @@ fn credential_completeness_follows_auth_type() {
             expires_at: None,
             http_only: true,
             secure: true,
+            same_site: None,
         }],
     });
     assert!(cookie.is_complete());
@@ -122,4 +123,21 @@ fn credential_completeness_follows_auth_type() {
 
     assert!(AccountCredentialSnapshot::new(AccountAuthType::None).is_complete());
     assert!(!cookie.supports_auth_type(AccountAuthType::ApiKey));
+}
+
+#[test]
+fn credential_cookie_preserves_same_site_and_stays_backwards_compatible() {
+    let legacy_json = r#"{"name":"sid","value":"v1","domain":"chatgpt.com","path":"/","http_only":true,"secure":true}"#;
+    let legacy: CredentialCookie = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(legacy.same_site, None);
+    let legacy_serialized = serde_json::to_string(&legacy).unwrap();
+    assert!(!legacy_serialized.contains("same_site"));
+
+    let with_same_site_json = r#"{"name":"sid","value":"v1","domain":"chatgpt.com","same_site":"Lax","http_only":true,"secure":true}"#;
+    let parsed: CredentialCookie = serde_json::from_str(with_same_site_json).unwrap();
+    assert_eq!(parsed.same_site.as_deref(), Some("Lax"));
+
+    let camel_json = r#"{"name":"sid","value":"v1","domain":"chatgpt.com","sameSite":"None","http_only":true,"secure":true}"#;
+    let camel: CredentialCookie = serde_json::from_str(camel_json).unwrap();
+    assert_eq!(camel.same_site.as_deref(), Some("None"));
 }

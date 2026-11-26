@@ -324,3 +324,188 @@ fs.writeFileSync(path.join(outDir, "harvester-ran.txt"), process.env.ASSETIWEAVE
     drop(service);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dry_run_does_not_mutate_account_credentials_or_launch_interactive() {
+    let root = fixture_root("orch-dry-run");
+    let dir = TestDir::new("orch-dry-run");
+    let (host, exe_path) = locked_fake_host_with_exec(&dir, BrowserEngine::Chrome);
+    let service =
+        open_service_with_fake_browser(&root, host.clone(), Some(Duration::from_secs(10))).await;
+
+    let plugin_js = r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async (input) => {
+  sdk.emitIdentity({
+    account_identifier: "mutated@example.com",
+    display_name: "MUTATED_BY_DRY_RUN"
+  });
+  sdk.emitCredentialsUpdated({
+    cookies: [{ name: "session", value: "MUTATED_COOKIE", domain: "chatgpt.com", sameSite: "Lax", secure: true }],
+    user_agent: "MutatedUA"
+  });
+  if (input.mode === "http") {
+    return { status: "error", error_code: "http_403", error_message: "need headless" };
+  }
+  return {
+    status: "ok",
+    cursor: { since: "2026-11-26T12:00:00Z" },
+    sessions: [{
+      external_id: "conv-dry-1",
+      title: "Dry Run Chat",
+      turns: [{ turn_index: 0, user_text: "hi", parts: [{ role: "assistant", kind: "text", text: "ok" }] }]
+    }]
+  };
+});
+"#;
+    seed_v2_site_adapter(
+        &service,
+        &root,
+        "chatgpt-web",
+        &["http", "headless", "interactive"],
+        plugin_js,
+    )
+    .await;
+
+    // Deliberately leave browser_engine unset so we also verify dry_run skips persist_locked_browser_if_unset.
+    let account = create_web_account(
+        &service,
+        "chatgpt-web",
+        "Original Name",
+        None,
+        Some(exe_path.to_string_lossy().to_string()),
+        Some(cookie_credentials("session", "original-s0", "chatgpt.com")),
+        false,
+    )
+    .await;
+    let web_sync = account.web_sync.clone().unwrap();
+
+    let dry_res = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(web_sync.source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("web".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: true,
+        })
+        .await
+        .expect("dry_run sync succeeds");
+    assert_eq!(dry_res["results"][0]["session_count"].as_u64(), Some(1));
+    assert_eq!(count_web_records(&service, &web_sync.source_id).await, 0);
+
+    let reloaded = service.get_account(&account.account.id).await.unwrap();
+    assert_eq!(reloaded.account.display_name, "Original Name");
+    assert_eq!(reloaded.account.account_identifier, None);
+    assert_eq!(reloaded.web_sync.unwrap().browser_engine, None);
+    let stored = service
+        .account_credential_store()
+        .read(&account.account.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.cookie_jar.unwrap().cookies[0].value, "original-s0");
+
+    // Also verify NeedInteractive under dry_run skips L3 interactive launch and does not mark NeedsReauth.
+    let need_interactive_js = r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async () => {
+  sdk.emitNeedInteractive({
+    reason: "challenge",
+    target_url: "https://chatgpt.com/challenge",
+    message: "Cloudflare challenge"
+  });
+  return { status: "error", error_code: "challenge_required", error_message: "CF" };
+});
+"#;
+    let adapter_dir = root.join("adapters").join("chatgpt-web");
+    fs::write(adapter_dir.join("plugin.cjs"), need_interactive_js).unwrap();
+    let launches_before = host.launch_count();
+    let err = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(web_sync.source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("web".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: true,
+        })
+        .await
+        .expect_err("dry_run with need_interactive returns error without popping L3");
+    assert!(err.to_string().contains("Cloudflare challenge"));
+    assert_eq!(
+        host.launch_count(),
+        launches_before + 1,
+        "dry_run must only run L2 headless, never L3 interactive"
+    );
+    assert!(!matches!(
+        host.last_launch().mode,
+        BrowserLaunchMode::Interactive { .. }
+    ));
+    let reloaded_after_need = service.get_account(&account.account.id).await.unwrap();
+    assert_eq!(reloaded_after_need.account.status, AccountStatus::Active);
+
+    drop(service);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn try_sync_web_account_via_v2_source_propagates_cancellation_promptly() {
+    let root = fixture_root("orch-cancel");
+    let dir = TestDir::new("orch-cancel");
+    let (host, exe_path) = locked_fake_host_with_exec(&dir, BrowserEngine::Chrome);
+    let service =
+        open_service_with_fake_browser(&root, host.clone(), Some(Duration::from_secs(10))).await;
+
+    let slow_plugin = r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async () => {
+  await sdk.sleep(4500);
+  return { status: "ok", sessions: [] };
+});
+"#;
+    seed_v2_site_adapter(&service, &root, "chatgpt-web", &["http"], slow_plugin).await;
+
+    let account = create_web_account(
+        &service,
+        "chatgpt-web",
+        "Slow Cancel",
+        Some(WebBrowserEngine::Chrome),
+        Some(exe_path.to_string_lossy().to_string()),
+        Some(cookie_credentials("session", "s0", "chatgpt.com")),
+        false,
+    )
+    .await;
+    let web_sync = account.web_sync.unwrap();
+    let source = load_conversation_source_sqlx(service.db.pool(), TENANT, &web_sync.source_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let token = tokio_util::sync::CancellationToken::new();
+    let trigger = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        trigger.cancel();
+    });
+
+    let started = std::time::Instant::now();
+    let err = service
+        .try_sync_web_account_via_v2_source(
+            &source,
+            ConversationSyncMode::Incremental,
+            false,
+            Some(&token),
+        )
+        .await
+        .expect_err("cancelled v2 sync must abort promptly");
+    let elapsed = started.elapsed();
+    assert!(
+        matches!(err, AppError::Cancelled(_)),
+        "expected AppError::Cancelled, got {err:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "cancellation took too long: {elapsed:?}"
+    );
+
+    drop(service);
+    let _ = fs::remove_dir_all(&root);
+}

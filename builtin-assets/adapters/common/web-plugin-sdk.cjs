@@ -19,6 +19,7 @@ const net = require("node:net");
 const WEB_PLUGIN_PROTOCOL_VERSION = 2;
 const DEFAULT_CDP_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 350;
+let activeRunResultEmitted = false;
 
 function readPluginInput() {
   const raw = fs.readFileSync(0, "utf8").trim();
@@ -80,6 +81,7 @@ function emitProgress(progress = {}) {
 }
 
 function emitResult(result = {}) {
+  activeRunResultEmitted = true;
   const status = result.status === "error" ? "error" : "ok";
   emit({
     type: "result",
@@ -94,20 +96,28 @@ function emitResult(result = {}) {
 }
 
 async function runPlugin(handler) {
+  activeRunResultEmitted = false;
   try {
     const input = readPluginInput();
     const outcome = await handler(input, sdkApi);
-    if (outcome && typeof outcome === "object" && outcome.emittedResult !== true) {
+    if (
+      !activeRunResultEmitted &&
+      outcome &&
+      typeof outcome === "object" &&
+      outcome.emittedResult !== true
+    ) {
       emitResult({ status: "ok", ...outcome });
     }
   } catch (error) {
-    const code = optionalString(error && error.code) || "plugin_error";
-    const message = error instanceof Error ? error.message : String(error);
-    emitResult({
-      status: "error",
-      error_code: code,
-      error_message: message,
-    });
+    if (!activeRunResultEmitted) {
+      const code = optionalString(error && error.code) || "plugin_error";
+      const message = error instanceof Error ? error.message : String(error);
+      emitResult({
+        status: "error",
+        error_code: code,
+        error_message: message,
+      });
+    }
   }
 }
 
@@ -124,13 +134,29 @@ function normalizeExpiresAt(raw) {
   if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (!trimmed) return null;
-    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) {
       return normalizeExpiresAt(Number(trimmed));
     }
     const date = new Date(trimmed);
-    return Number.isNaN(date.getTime()) ? trimmed : date.toISOString();
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
   return null;
+}
+
+function normalizeSameSite(raw) {
+  if (typeof raw !== "string") return null;
+  switch (raw.trim().toLowerCase()) {
+    case "strict":
+      return "Strict";
+    case "lax":
+      return "Lax";
+    case "none":
+    case "no_restriction":
+    case "norestriction":
+      return "None";
+    default:
+      return null;
+  }
 }
 
 function normalizeCookie(raw, defaultDomain = null) {
@@ -143,14 +169,18 @@ function normalizeCookie(raw, defaultDomain = null) {
   let path = typeof raw.path === "string" && raw.path.trim() ? raw.path.trim() : "/";
   let secure = Boolean(raw.secure);
   const httpOnly = Boolean(raw.http_only ?? raw.httpOnly);
+  let hostOnly = Boolean(raw.host_only ?? raw.hostOnly);
   if (name.startsWith("__Host-")) {
     secure = true;
     path = "/";
+    hostOnly = true;
+    domain = domain.replace(/^\.+/, "");
   } else if (name.startsWith("__Secure-")) {
     secure = true;
   }
   const expiresAt = normalizeExpiresAt(raw.expires_at ?? raw.expiresAt ?? raw.expires);
-  return {
+  const sameSite = normalizeSameSite(raw.same_site ?? raw.sameSite);
+  const normalized = {
     name,
     value,
     domain,
@@ -158,7 +188,12 @@ function normalizeCookie(raw, defaultDomain = null) {
     expires_at: expiresAt,
     http_only: httpOnly,
     secure,
+    same_site: sameSite,
   };
+  if (hostOnly) {
+    normalized.host_only = true;
+  }
+  return normalized;
 }
 
 function normalizeCookieJar(cookies, defaultDomain = null) {
@@ -200,12 +235,21 @@ function cookieMatchesHost(cookie, targetUrlOrHost) {
     const ts = Date.parse(cookie.expires_at);
     if (!Number.isNaN(ts) && ts <= Date.now()) return false;
   }
-  const domain = (cookie.domain || "").toLowerCase().replace(/^\./, "");
-  if (domain && host !== domain && !host.endsWith(`.${domain}`)) {
+  const isHostOnly =
+    (typeof cookie.name === "string" && cookie.name.startsWith("__Host-")) ||
+    Boolean(cookie.host_only ?? cookie.hostOnly);
+  const domain = (cookie.domain || "").toLowerCase().replace(/^\.+/, "");
+  if (isHostOnly) {
+    if (!domain || host !== domain) return false;
+  } else if (domain && host !== domain && !host.endsWith(`.${domain}`)) {
     return false;
   }
   const cookiePath = cookie.path || "/";
-  return pathname.startsWith(cookiePath);
+  if (pathname === cookiePath) return true;
+  if (cookiePath.endsWith("/")) {
+    return pathname.startsWith(cookiePath);
+  }
+  return pathname.startsWith(`${cookiePath}/`);
 }
 
 function toCookieHeader(cookies, targetUrlOrHost = null) {
@@ -218,15 +262,32 @@ function toCookieHeader(cookies, targetUrlOrHost = null) {
 
 function toCdpCookies(cookies, fallbackUrl = null) {
   const fallbackDomain = fallbackUrl ? safeHostname(fallbackUrl) : "";
+  const fallbackProtocol = fallbackUrl ? safeProtocol(fallbackUrl) : "";
   return normalizeCookieJar(cookies, fallbackDomain).map((cookie) => {
+    const isHostOnly =
+      cookie.name.startsWith("__Host-") || Boolean(cookie.host_only ?? cookie.hostOnly);
     const out = {
       name: cookie.name,
       value: cookie.value,
-      domain: cookie.domain || fallbackDomain,
       path: cookie.path || "/",
       secure: Boolean(cookie.secure),
       httpOnly: Boolean(cookie.http_only),
     };
+    if (isHostOnly) {
+      const host = (cookie.domain || fallbackDomain || "").replace(/^\.+/, "");
+      if (host) {
+        const scheme = cookie.secure ? "https:" : fallbackProtocol || "https:";
+        out.url = `${scheme}//${host}${out.path}`;
+      } else if (fallbackUrl) {
+        out.url = fallbackUrl;
+      }
+    } else {
+      out.domain = cookie.domain || fallbackDomain;
+    }
+    const sameSite = normalizeSameSite(cookie.same_site ?? cookie.sameSite);
+    if (sameSite) {
+      out.sameSite = sameSite;
+    }
     if (cookie.expires_at) {
       const ms = Date.parse(cookie.expires_at);
       if (!Number.isNaN(ms)) out.expires = Math.floor(ms / 1000);
@@ -238,6 +299,14 @@ function toCdpCookies(cookies, fallbackUrl = null) {
 function safeHostname(rawUrl) {
   try {
     return new URL(rawUrl).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function safeProtocol(rawUrl) {
+  try {
+    return new URL(rawUrl).protocol;
   } catch {
     return "";
   }
@@ -259,8 +328,11 @@ async function discoverCdpTargets(cdpEndpoint, timeoutMs = DEFAULT_CDP_TIMEOUT_M
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
   while (Date.now() < deadline) {
+    const remainingMs = Math.max(50, deadline - Date.now());
     try {
-      const response = await fetch(`${base}/json/list`);
+      const response = await fetch(`${base}/json/list`, {
+        signal: AbortSignal.timeout(remainingMs),
+      });
       if (response.ok) {
         const targets = await response.json();
         if (Array.isArray(targets)) return targets;
@@ -268,7 +340,9 @@ async function discoverCdpTargets(cdpEndpoint, timeoutMs = DEFAULT_CDP_TIMEOUT_M
     } catch (error) {
       lastError = error;
     }
-    await sleep(200);
+    const sleepMs = Math.min(200, Math.max(0, deadline - Date.now()));
+    if (sleepMs <= 0) break;
+    await sleep(sleepMs);
   }
   throw new Error(
     `CDP endpoint unreachable at ${base}: ${lastError ? lastError.message : "timeout"}`
@@ -401,6 +475,10 @@ function createNodeWebSocket(wsUrl) {
       sendFrame(socket, 0x01, Buffer.from(String(text), "utf8"));
     },
     close() {
+      if (!handshakeDone) {
+        socket.destroy();
+        return;
+      }
       try {
         sendFrame(socket, 0x08, Buffer.alloc(0));
       } catch {
@@ -440,46 +518,160 @@ function sendFrame(socket, opcode, payload) {
   socket.write(Buffer.concat([header, masked]));
 }
 
-function createCdpClient(webSocketDebuggerUrl) {
+function createCdpClient(webSocketDebuggerUrl, options = {}) {
+  const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_CDP_TIMEOUT_MS;
   let nextId = 1;
   const pending = new Map();
   const eventListeners = new Map();
   const ws = openRawWebSocket(webSocketDebuggerUrl);
+  let isOpen = false;
+  let isClosed = false;
+  let fatalError = null;
+  let resolveOpen;
+  let rejectOpen;
+  let openTimer = null;
+
   const opened = new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = (err) => reject(err instanceof Error ? err : new Error("CDP WebSocket failed"));
+    resolveOpen = resolve;
+    rejectOpen = reject;
   });
+
+  function clearOpenTimer() {
+    if (openTimer) {
+      clearTimeout(openTimer);
+      openTimer = null;
+    }
+  }
+
+  function failAll(error) {
+    const err = error instanceof Error ? error : new Error(String(error || "CDP WebSocket failed"));
+    if (!fatalError) fatalError = err;
+    clearOpenTimer();
+    if (!isOpen) {
+      rejectOpen(err);
+    }
+    for (const entry of pending.values()) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.reject(err);
+    }
+    pending.clear();
+  }
+
+  if (Number.isFinite(defaultTimeoutMs) && defaultTimeoutMs > 0) {
+    openTimer = setTimeout(() => {
+      const timeoutErr = new Error(`CDP WebSocket handshake timed out after ${defaultTimeoutMs}ms`);
+      failAll(timeoutErr);
+      try {
+        ws.close();
+      } catch {
+        // ignore close errors
+      }
+    }, defaultTimeoutMs);
+    if (typeof openTimer.unref === "function") openTimer.unref();
+  }
+
+  ws.onopen = () => {
+    clearOpenTimer();
+    isOpen = true;
+    resolveOpen();
+  };
+
+  ws.onerror = (err) => {
+    const error =
+      err instanceof Error
+        ? err
+        : new Error((err && (err.message || err.error?.message)) || "CDP WebSocket failed");
+    failAll(error);
+  };
+
   ws.onmessage = (event) => {
-    const message = JSON.parse(event.data);
+    let message;
+    try {
+      const rawText =
+        typeof event.data === "string"
+          ? event.data
+          : Buffer.isBuffer(event.data)
+            ? event.data.toString("utf8")
+            : String(event.data);
+      message = JSON.parse(rawText);
+    } catch (parseErr) {
+      const err = new Error(
+        `invalid CDP WebSocket JSON: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`
+      );
+      failAll(err);
+      try {
+        ws.close();
+      } catch {
+        // ignore close errors
+      }
+      return;
+    }
+    if (!message || typeof message !== "object") {
+      failAll(new Error("invalid CDP WebSocket payload: expected JSON object"));
+      try {
+        ws.close();
+      } catch {
+        // ignore close errors
+      }
+      return;
+    }
     if (message.id && pending.has(message.id)) {
-      const { resolve, reject } = pending.get(message.id);
+      const entry = pending.get(message.id);
       pending.delete(message.id);
+      if (entry.timer) clearTimeout(entry.timer);
       if (message.error) {
-        reject(new Error(message.error.message || JSON.stringify(message.error)));
+        entry.reject(new Error(message.error.message || JSON.stringify(message.error)));
       } else {
-        resolve(message.result);
+        entry.resolve(message.result);
       }
       return;
     }
     if (message.method && eventListeners.has(message.method)) {
       for (const handler of eventListeners.get(message.method)) {
-        handler(message.params || {});
+        try {
+          handler(message.params || {});
+        } catch {
+          // ignore listener errors
+        }
       }
     }
   };
+
   ws.onclose = () => {
-    for (const { reject } of pending.values()) {
-      reject(new Error("CDP WebSocket closed"));
-    }
-    pending.clear();
+    isClosed = true;
+    failAll(new Error(isOpen ? "CDP WebSocket closed" : "CDP WebSocket closed before handshake"));
   };
+
   return {
-    async send(method, params = {}) {
+    waitForOpen() {
+      if (fatalError) return Promise.reject(fatalError);
+      return opened;
+    },
+    async send(method, params = {}, sendOptions = {}) {
+      if (fatalError) throw fatalError;
+      if (isClosed) throw new Error("CDP WebSocket closed");
       await opened;
+      if (fatalError) throw fatalError;
+      if (isClosed) throw new Error("CDP WebSocket closed");
       const id = nextId++;
+      const cmdTimeoutMs = sendOptions.timeoutMs ?? defaultTimeoutMs;
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params }));
+        let timer = null;
+        if (Number.isFinite(cmdTimeoutMs) && cmdTimeoutMs > 0) {
+          timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`CDP command ${method} timed out after ${cmdTimeoutMs}ms`));
+          }, cmdTimeoutMs);
+          if (typeof timer.unref === "function") timer.unref();
+        }
+        pending.set(id, { resolve, reject, timer });
+        try {
+          ws.send(JSON.stringify({ id, method, params }));
+        } catch (sendErr) {
+          pending.delete(id);
+          if (timer) clearTimeout(timer);
+          reject(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
+        }
       });
     },
     on(method, handler) {
@@ -488,7 +680,13 @@ function createCdpClient(webSocketDebuggerUrl) {
       return () => eventListeners.get(method)?.delete(handler);
     },
     close() {
-      ws.close();
+      isClosed = true;
+      failAll(new Error("CDP WebSocket closed"));
+      try {
+        ws.close();
+      } catch {
+        // ignore close errors
+      }
     },
   };
 }
@@ -507,7 +705,8 @@ async function connectCdp(cdpEndpoint, options = {}) {
   if (!target || !target.webSocketDebuggerUrl) {
     throw new Error(`no debuggable CDP page target at ${cdpEndpoint}`);
   }
-  const client = createCdpClient(target.webSocketDebuggerUrl);
+  const client = createCdpClient(target.webSocketDebuggerUrl, { timeoutMs });
+  await client.waitForOpen();
   return { client, target };
 }
 

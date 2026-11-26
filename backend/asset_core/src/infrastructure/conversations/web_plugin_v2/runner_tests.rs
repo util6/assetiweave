@@ -2,7 +2,7 @@ use super::super::manifest::resolve_web_plugin_v2_manifest;
 use super::*;
 use crate::backend::domain::{
     AccountAuthType, AccountCredentialSnapshot, ConversationAdapter, ConversationAdapterKind,
-    ConversationAdapterTrustState, ConversationSourceKind,
+    ConversationAdapterTrustState, ConversationSourceKind, CredentialCookie, CredentialCookieJar,
 };
 use std::sync::Mutex;
 
@@ -206,6 +206,176 @@ async fn runs_real_node_plugin_using_shared_sdk_for_whoami_and_sync() {
     .expect("interactive sync runs");
     assert!(interactive_sync.is_ok());
     assert_eq!(interactive_sync.sessions.as_ref().map(|s| s.len()), Some(1));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_file_rejects_symlink_escape_outside_work_dir() {
+    let root = temp_dir("symlink-escape");
+    let pkg_dir = root.join("pkg");
+    let work_dir = root.join("work");
+    let common_dir = root.join("common");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::create_dir_all(&work_dir).unwrap();
+
+    let outside_json = root.join("outside.json");
+    std::fs::write(
+        &outside_json,
+        serde_json::json!([{
+            "external_id": "stolen-1",
+            "title": "Outside Secret",
+            "turns": [{
+                "turn_index": 0,
+                "user_text": "hi",
+                "parts": [{ "role": "assistant", "kind": "text", "text": "secret" }]
+            }]
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&outside_json, work_dir.join("escape.json")).unwrap();
+
+    let plugin_script = r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async () => ({
+  status: "ok",
+  sessions_file: "escape.json"
+}));
+"#;
+    let mut adapter = write_stub_v2_plugin(&pkg_dir);
+    std::fs::write(pkg_dir.join("plugin.cjs"), plugin_script).unwrap();
+    adapter.manifest_path = Some(
+        pkg_dir
+            .join("conversation-adapter.json")
+            .to_string_lossy()
+            .to_string(),
+    );
+    let manifest = resolve_web_plugin_v2_manifest(Some(&adapter), None)
+        .unwrap()
+        .expect("v2 manifest");
+    let creds = AccountCredentialSnapshot::new(AccountAuthType::CookieJar);
+
+    let err = run_web_plugin_v2(WebPluginV2RunOptions {
+        manifest: &manifest,
+        action: WebPluginAction::Sync,
+        mode: WebPluginMode::Http,
+        account_id: "acc-1",
+        site_id: "stub-web",
+        target_url: None,
+        cdp_endpoint: None,
+        credentials: Some(&creds),
+        cursor: None,
+        work_dir: &work_dir,
+        common_runtime_dir: Some(&common_dir),
+        settings: &serde_json::json!({}),
+        timeout: Some(Duration::from_secs(15)),
+        cancellation: None,
+        event_sink: None,
+    })
+    .await
+    .expect_err("symlink escaping work_dir must be rejected");
+    assert!(err.to_string().contains("outside work_dir"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runner_redacts_secrets_in_stderr_and_result_error_message() {
+    let root = temp_dir("stderr-redact");
+    let pkg_dir = root.join("pkg");
+    let work_dir = root.join("work");
+    let common_dir = root.join("common");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let adapter = write_stub_v2_plugin(&pkg_dir);
+
+    let mut creds = AccountCredentialSnapshot::new(AccountAuthType::CookieJar);
+    creds.cookie_jar = Some(CredentialCookieJar {
+        cookies: vec![CredentialCookie {
+            name: "__Host-session".to_string(),
+            value: "top-secret-cookie-value".to_string(),
+            domain: "example.com".to_string(),
+            path: Some("/".to_string()),
+            expires_at: None,
+            http_only: true,
+            secure: true,
+            same_site: None,
+        }],
+    });
+
+    // 1. Non-zero exit with secrets on stderr
+    std::fs::write(
+        pkg_dir.join("plugin.cjs"),
+        r#"
+process.stderr.write("HTTP 403 Cookie: __Host-session=top-secret-cookie-value\nAuthorization: Bearer super-secret-jwt-999\n");
+process.exit(1);
+"#,
+    )
+    .unwrap();
+    let manifest = resolve_web_plugin_v2_manifest(Some(&adapter), None)
+        .unwrap()
+        .expect("v2 manifest");
+    let err = run_web_plugin_v2(WebPluginV2RunOptions {
+        manifest: &manifest,
+        action: WebPluginAction::Sync,
+        mode: WebPluginMode::Http,
+        account_id: "acc-1",
+        site_id: "stub-web",
+        target_url: None,
+        cdp_endpoint: None,
+        credentials: Some(&creds),
+        cursor: None,
+        work_dir: &work_dir,
+        common_runtime_dir: Some(&common_dir),
+        settings: &serde_json::json!({}),
+        timeout: Some(Duration::from_secs(15)),
+        cancellation: None,
+        event_sink: None,
+    })
+    .await
+    .expect_err("non-zero exit returns error");
+    let err_str = err.to_string();
+    assert!(!err_str.contains("top-secret-cookie-value"));
+    assert!(!err_str.contains("super-secret-jwt-999"));
+    assert!(err_str.contains("[REDACTED]"));
+
+    // 2. Result error_message with secrets
+    std::fs::write(
+        pkg_dir.join("plugin.cjs"),
+        r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async () => ({
+  status: "error",
+  error_code: "auth_failed",
+  error_message: "failed Authorization: Bearer leaked-token-abc Cookie: sid=top-secret-cookie-value"
+}));
+"#,
+    )
+    .unwrap();
+    let out = run_web_plugin_v2(WebPluginV2RunOptions {
+        manifest: &manifest,
+        action: WebPluginAction::Sync,
+        mode: WebPluginMode::Http,
+        account_id: "acc-1",
+        site_id: "stub-web",
+        target_url: None,
+        cdp_endpoint: None,
+        credentials: Some(&creds),
+        cursor: None,
+        work_dir: &work_dir,
+        common_runtime_dir: Some(&common_dir),
+        settings: &serde_json::json!({}),
+        timeout: Some(Duration::from_secs(15)),
+        cancellation: None,
+        event_sink: None,
+    })
+    .await
+    .expect("result error output");
+    let msg = out.result.unwrap().error_message.unwrap();
+    assert!(!msg.contains("leaked-token-abc"));
+    assert!(!msg.contains("top-secret-cookie-value"));
+    assert!(msg.contains("[REDACTED]"));
 
     let _ = std::fs::remove_dir_all(&root);
 }

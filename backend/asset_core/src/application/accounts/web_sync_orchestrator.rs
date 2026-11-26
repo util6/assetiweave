@@ -12,10 +12,12 @@ use crate::backend::domain::{
 };
 use crate::backend::infrastructure::browser_host::BrowserSession;
 use crate::backend::infrastructure::conversations::web_plugin_v2::{
-    resolve_web_plugin_v2_manifest, run_web_plugin_v2, WebPluginAction, WebPluginManifest,
-    WebPluginMode, WebPluginNeedInteractiveEvent, WebPluginV2RunOptions, WebPluginV2RunOutput,
+    resolve_web_plugin_v2_manifest, run_web_plugin_v2, sanitize_plugin_error_message,
+    sanitize_plugin_error_text, WebPluginAction, WebPluginManifest, WebPluginMode,
+    WebPluginNeedInteractiveEvent, WebPluginV2RunOptions, WebPluginV2RunOutput,
 };
 use crate::backend::infrastructure::conversations::ConversationSourceReadResult;
+use crate::backend::infrastructure::error::InfraError;
 use crate::backend::infrastructure::path_utils::expand_path;
 use crate::backend::infrastructure::tasks::TaskContext;
 use crate::backend::store::{
@@ -26,11 +28,24 @@ use crate::backend::store::{
 use chrono::Utc;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebSyncTrigger {
     ManualInteractive,
     BackgroundSilent,
+}
+
+pub(crate) struct SilentSyncParams<'a> {
+    pub account: &'a Account,
+    pub web_sync: &'a WebSyncAccountConfig,
+    pub manifest: &'a WebPluginManifest,
+    pub work_dir: &'a Path,
+    pub cursor: Option<&'a Value>,
+    pub persist_realtime: bool,
+    pub task_ctx: Option<&'a TaskContext>,
+    pub stage_id: Option<&'a str>,
+    pub cancellation: Option<&'a CancellationToken>,
 }
 
 pub(crate) enum SilentSyncStepResult {
@@ -72,46 +87,48 @@ impl AppService {
             .join(account_id)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn run_silent_sync_levels(
         &self,
-        account: &Account,
-        web_sync: &WebSyncAccountConfig,
-        manifest: &WebPluginManifest,
-        work_dir: &Path,
-        cursor: Option<&Value>,
-        task_ctx: Option<&TaskContext>,
-        stage_id: Option<&str>,
+        params: SilentSyncParams<'_>,
     ) -> AppResult<SilentSyncStepResult> {
         let settings = self.app_settings_value();
         let common_dir = self.common_runtime_dir_path();
-        let cancellation = task_ctx.map(TaskContext::cancellation);
+        let cancellation = params
+            .cancellation
+            .cloned()
+            .or_else(|| params.task_ctx.map(TaskContext::cancellation));
+        if cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return Err(AppError::Cancelled("web sync cancelled".to_string()));
+        }
         let mut current_creds = self
             .account_credential_store()
-            .read(&account.id)
+            .read(&params.account.id)
             .map_err(AppError::Infra)?;
 
-        if manifest.supports_mode(WebPluginMode::Http) && current_creds.is_some() {
+        if params.manifest.supports_mode(WebPluginMode::Http) && current_creds.is_some() {
             let sink = build_realtime_event_sink(
                 self,
-                &account.id,
-                account.auth_type,
+                &params.account.id,
+                params.account.auth_type,
                 current_creds.as_ref(),
-                true,
-                task_ctx,
-                stage_id,
+                params.persist_realtime,
+                params.task_ctx,
+                params.stage_id,
             );
             let http_res = run_web_plugin_v2(WebPluginV2RunOptions {
-                manifest,
+                manifest: params.manifest,
                 action: WebPluginAction::Sync,
                 mode: WebPluginMode::Http,
-                account_id: &account.id,
-                site_id: &web_sync.site_id,
+                account_id: &params.account.id,
+                site_id: &params.web_sync.site_id,
                 target_url: None,
                 cdp_endpoint: None,
                 credentials: current_creds.as_ref(),
-                cursor,
-                work_dir,
+                cursor: params.cursor,
+                work_dir: params.work_dir,
                 common_runtime_dir: Some(&common_dir),
                 settings: &settings,
                 timeout: None,
@@ -125,14 +142,14 @@ impl AppService {
                     if let Some(updated) = output.credentials_updated.as_ref() {
                         current_creds = Some(apply_credentials_updated(
                             current_creds.as_ref(),
-                            account.auth_type,
+                            params.account.auth_type,
                             updated,
                         ));
                     }
                     if output.is_ok() {
                         return Ok(SilentSyncStepResult::Succeeded { output });
                     }
-                    if !manifest.supports_mode(WebPluginMode::Headless) {
+                    if !params.manifest.supports_mode(WebPluginMode::Headless) {
                         if let Some(need) = output.need_interactive {
                             return Ok(SilentSyncStepResult::NeedInteractive {
                                 need,
@@ -144,57 +161,84 @@ impl AppService {
                             .as_ref()
                             .and_then(|r| r.error_message.as_deref())
                             .unwrap_or("http sync failed");
-                        return Err(AppError::External(msg.to_string()));
+                        return Err(AppError::External(sanitize_plugin_error_text(
+                            msg,
+                            current_creds.as_ref(),
+                        )));
                     }
                 }
+                Err(InfraError::Cancelled(msg)) => {
+                    return Err(AppError::Cancelled(msg));
+                }
                 Err(err) => {
-                    if !manifest.supports_mode(WebPluginMode::Headless) {
+                    if !params.manifest.supports_mode(WebPluginMode::Headless) {
                         return Err(AppError::Infra(err));
                     }
                 }
             }
         }
 
-        if !manifest.supports_mode(WebPluginMode::Headless) {
+        if cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return Err(AppError::Cancelled("web sync cancelled".to_string()));
+        }
+
+        if !params.manifest.supports_mode(WebPluginMode::Headless) {
             return Ok(SilentSyncStepResult::NeedInteractive {
                 need: WebPluginNeedInteractiveEvent {
                     reason: crate::backend::infrastructure::conversations::web_plugin_v2::WebPluginInteractiveReason::LoginRequired,
-                    target_url: manifest.site_url.clone(),
+                    target_url: params.manifest.site_url.clone(),
                     message: Some("interactive mode required".to_string()),
                 },
                 credentials: current_creds,
             });
         }
 
-        let locked = locked_engine_from_config(web_sync);
+        let locked = locked_engine_from_config(params.web_sync);
         let session: BrowserSession = self
             .browser_runtime()
-            .open_headless(&account.id, locked.as_ref())
+            .open_headless(&params.account.id, locked.as_ref())
             .await
             .map_err(AppError::from)?;
+        if cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            let _ = session.close().await;
+            return Err(AppError::Cancelled("web sync cancelled".to_string()));
+        }
         let cdp_endpoint = session.cdp_endpoint().to_string();
-        persist_locked_browser_if_unset(self, &account.id, session.engine(), session.executable())
+        if params.persist_realtime {
+            persist_locked_browser_if_unset(
+                self,
+                &params.account.id,
+                session.engine(),
+                session.executable(),
+            )
             .await?;
+        }
         let sink = build_realtime_event_sink(
             self,
-            &account.id,
-            account.auth_type,
+            &params.account.id,
+            params.account.auth_type,
             current_creds.as_ref(),
-            true,
-            task_ctx,
-            stage_id,
+            params.persist_realtime,
+            params.task_ctx,
+            params.stage_id,
         );
         let headless_res = run_web_plugin_v2(WebPluginV2RunOptions {
-            manifest,
+            manifest: params.manifest,
             action: WebPluginAction::Sync,
             mode: WebPluginMode::Headless,
-            account_id: &account.id,
-            site_id: &web_sync.site_id,
+            account_id: &params.account.id,
+            site_id: &params.web_sync.site_id,
             target_url: None,
             cdp_endpoint: Some(&cdp_endpoint),
             credentials: current_creds.as_ref(),
-            cursor,
-            work_dir,
+            cursor: params.cursor,
+            work_dir: params.work_dir,
             common_runtime_dir: Some(&common_dir),
             settings: &settings,
             timeout: None,
@@ -205,11 +249,14 @@ impl AppService {
         // 必须在进入任何交互阶段前立即终止无头进程并释放账号 Profile 锁。
         let _ = session.close().await;
 
-        let output = headless_res.map_err(AppError::Infra)?;
+        let output = headless_res.map_err(|err| match err {
+            InfraError::Cancelled(msg) => AppError::Cancelled(msg),
+            other => AppError::Infra(other),
+        })?;
         if let Some(updated) = output.credentials_updated.as_ref() {
             current_creds = Some(apply_credentials_updated(
                 current_creds.as_ref(),
-                account.auth_type,
+                params.account.auth_type,
                 updated,
             ));
         }
@@ -226,7 +273,10 @@ impl AppService {
                 .as_ref()
                 .and_then(|r| r.error_message.as_deref())
                 .unwrap_or("headless sync failed");
-            Err(AppError::External(msg.to_string()))
+            Err(AppError::External(sanitize_plugin_error_text(
+                msg,
+                current_creds.as_ref(),
+            )))
         }
     }
 
@@ -343,15 +393,17 @@ impl AppService {
         };
 
         match self
-            .run_silent_sync_levels(
-                &account,
-                &web_sync,
-                &manifest,
-                &work_dir,
-                cursor.as_ref(),
-                None,
-                None,
-            )
+            .run_silent_sync_levels(SilentSyncParams {
+                account: &account,
+                web_sync: &web_sync,
+                manifest: &manifest,
+                work_dir: &work_dir,
+                cursor: cursor.as_ref(),
+                persist_realtime: !dry_run,
+                task_ctx: None,
+                stage_id: None,
+                cancellation,
+            })
             .await?
         {
             SilentSyncStepResult::Succeeded { output } => {
@@ -366,6 +418,22 @@ impl AppService {
                 )))
             }
             SilentSyncStepResult::NeedInteractive { need, credentials } => {
+                if dry_run {
+                    let msg = need
+                        .message
+                        .as_deref()
+                        .map(sanitize_plugin_error_message)
+                        .filter(|m| !m.is_empty())
+                        .unwrap_or_else(|| {
+                            "interactive verification required (skipped in dry_run)".to_string()
+                        });
+                    return Err(AppError::External(msg));
+                }
+                if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                    return Err(AppError::Cancelled(
+                        "conversation sync cancelled".to_string(),
+                    ));
+                }
                 if !manifest.supports_mode(WebPluginMode::Interactive) {
                     self.mark_account_needs_reauth(
                         &account.id,
@@ -373,9 +441,13 @@ impl AppService {
                         need.message.as_deref(),
                     )
                     .await?;
-                    return Err(AppError::External(need.message.unwrap_or_else(|| {
-                        "interactive verification required".to_string()
-                    })));
+                    let msg = need
+                        .message
+                        .as_deref()
+                        .map(sanitize_plugin_error_message)
+                        .filter(|m| !m.is_empty())
+                        .unwrap_or_else(|| "interactive verification required".to_string());
+                    return Err(AppError::External(msg));
                 }
                 let target_url = need
                     .target_url
@@ -399,9 +471,10 @@ impl AppService {
                     cursor: cursor.as_ref(),
                     work_dir: &work_dir,
                     settings: &settings,
-                    persist_realtime: true,
+                    persist_realtime: !dry_run,
                     task_ctx: None,
                     stage_id: None,
+                    cancellation,
                 })
                 .await?
                 {
@@ -427,10 +500,12 @@ impl AppService {
                             .result
                             .as_ref()
                             .and_then(|r| r.error_message.as_deref())
-                            .unwrap_or("interactive sync failed");
-                        self.mark_account_needs_reauth(&account.id, "sync_failed", Some(msg))
+                            .map(sanitize_plugin_error_message)
+                            .filter(|m| !m.is_empty())
+                            .unwrap_or_else(|| "interactive sync failed".to_string());
+                        self.mark_account_needs_reauth(&account.id, "sync_failed", Some(&msg))
                             .await?;
-                        Err(AppError::External(msg.to_string()))
+                        Err(AppError::External(msg))
                     }
                     InteractiveSessionOutcome::UserClosed => {
                         self.mark_account_needs_reauth(
@@ -523,7 +598,9 @@ impl AppService {
             account.status = AccountStatus::NeedsReauth;
         }
         account.last_error_code = Some(error_code.to_string());
-        account.last_error_message = error_message.map(str::to_string);
+        account.last_error_message = error_message
+            .map(sanitize_plugin_error_message)
+            .filter(|m| !m.is_empty());
         account.updated_at = Utc::now().to_rfc3339();
         let mut tx = begin_immediate(self.db.pool())
             .await

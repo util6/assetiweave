@@ -93,6 +93,83 @@ sdk.runPlugin(async (input) => {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn verify_preserves_same_site_and_redacts_secrets_in_last_error_message() {
+    let root = fixture_root("verify-samesite-redact");
+    let host = default_fake_host();
+    let service = open_service_with_fake_browser(&root, host.clone(), None).await;
+
+    let plugin_js = r#"
+const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);
+sdk.runPlugin(async () => {
+  sdk.emitCredentialsUpdated({
+    cookies: [{
+      name: "session",
+      value: "raw-verify-secret-123",
+      domain: "chatgpt.com",
+      http_only: true,
+      secure: true,
+      sameSite: "Strict"
+    }]
+  });
+  return {
+    status: "error",
+    error_code: "auth_rejected",
+    error_message: "401 Cookie: session=raw-verify-secret-123 Authorization: Bearer verify-jwt-999"
+  };
+});
+"#;
+    seed_v2_site_adapter(&service, &root, "chatgpt-web", &["http"], plugin_js).await;
+
+    let account = create_web_account(
+        &service,
+        "chatgpt-web",
+        "Verify Redact",
+        None,
+        None,
+        Some(cookie_credentials(
+            "session",
+            "raw-verify-secret-123",
+            "chatgpt.com",
+        )),
+        false,
+    )
+    .await;
+
+    let verified = service
+        .verify_account(AccountVerifyParams {
+            account_id: account.account.id.clone(),
+        })
+        .await
+        .expect("verify completes");
+    assert!(!verified.verified);
+    let verify_msg = verified.message.as_deref().unwrap();
+    assert!(!verify_msg.contains("raw-verify-secret-123"));
+    assert!(!verify_msg.contains("verify-jwt-999"));
+    assert!(verify_msg.contains("[REDACTED]"));
+
+    let reloaded = service.get_account(&account.account.id).await.unwrap();
+    let stored_msg = reloaded.account.last_error_message.as_deref().unwrap();
+    assert!(!stored_msg.contains("raw-verify-secret-123"));
+    assert!(!stored_msg.contains("verify-jwt-999"));
+    assert!(stored_msg.contains("[REDACTED]"));
+
+    let stored_creds = service
+        .account_credential_store()
+        .read(&account.account.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored_creds.cookie_jar.unwrap().cookies[0]
+            .same_site
+            .as_deref(),
+        Some("Strict")
+    );
+
+    drop(service);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn verify_account_task_emits_unified_task_updated_events_and_marks_needs_reauth_without_popup(
 ) {
     let root = fixture_root("verify-task");

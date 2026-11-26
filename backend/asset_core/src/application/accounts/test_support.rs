@@ -138,6 +138,7 @@ pub(crate) fn cookie_credentials(
             expires_at: None,
             http_only: true,
             secure: true,
+            same_site: None,
         }],
     });
     snapshot

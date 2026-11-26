@@ -8,6 +8,7 @@
 
 pub mod manifest;
 pub mod protocol;
+pub mod redact;
 pub mod runner;
 
 pub use manifest::{
@@ -20,6 +21,7 @@ pub use protocol::{
     WebPluginNeedInteractiveEvent, WebPluginProgressEvent, WebPluginResultEvent,
     WebPluginResultStatus, WebPluginV2Event, WebPluginV2Request,
 };
+pub use redact::{sanitize_plugin_error_message, sanitize_plugin_error_text};
 pub use runner::{
     run_web_plugin_v2, WebPluginV2EventSink, WebPluginV2RunOptions, WebPluginV2RunOutput,
 };

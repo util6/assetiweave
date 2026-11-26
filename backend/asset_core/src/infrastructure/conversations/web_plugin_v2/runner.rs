@@ -5,6 +5,7 @@ use super::protocol::{
     WebPluginProgressEvent, WebPluginResultEvent, WebPluginResultStatus, WebPluginV2Event,
     WebPluginV2Request,
 };
+use super::redact::sanitize_plugin_error_text;
 use crate::backend::domain::{AccountCredentialSnapshot, NormalizedConversationSession};
 use crate::backend::infrastructure::conversations::external_parser::validate_normalized_session;
 use crate::backend::infrastructure::conversations::official_runtime::{
@@ -184,7 +185,13 @@ pub async fn run_web_plugin_v2(
             maybe_item = rx.recv(), if channel_open => {
                 match maybe_item {
                     Some(Ok(event)) => {
-                        apply_and_forward_event(event, &mut output, options.event_sink.as_ref()).await?;
+                        apply_and_forward_event(
+                            event,
+                            &mut output,
+                            options.credentials,
+                            options.event_sink.as_ref(),
+                        )
+                        .await?;
                     }
                     Some(Err(err)) => {
                         if stream_parse_error.is_none() {
@@ -202,7 +209,13 @@ pub async fn run_web_plugin_v2(
     while let Ok(item) = rx.try_recv() {
         match item {
             Ok(event) => {
-                apply_and_forward_event(event, &mut output, options.event_sink.as_ref()).await?;
+                apply_and_forward_event(
+                    event,
+                    &mut output,
+                    options.credentials,
+                    options.event_sink.as_ref(),
+                )
+                .await?;
             }
             Err(err) => {
                 if stream_parse_error.is_none() {
@@ -221,15 +234,17 @@ pub async fn run_web_plugin_v2(
         )));
     }
     if let Some(parse_err) = stream_parse_error {
-        return Err(parse_err);
+        return Err(InfraError::external(sanitize_plugin_error_text(
+            &parse_err.to_string(),
+            options.credentials,
+        )));
     }
     if !command_output.status.success() {
         let stderr_text = String::from_utf8_lossy(&command_output.stderr);
+        let sanitized_stderr = sanitize_plugin_error_text(&stderr_text, options.credentials);
         return Err(InfraError::external(format!(
             "web plugin v2 {} exited with status {}: {}",
-            options.manifest.plugin_id,
-            command_output.status,
-            stderr_text.trim()
+            options.manifest.plugin_id, command_output.status, sanitized_stderr
         )));
     }
 
@@ -238,11 +253,12 @@ pub async fn run_web_plugin_v2(
 }
 
 async fn apply_and_forward_event(
-    event: WebPluginV2Event,
+    mut event: WebPluginV2Event,
     output: &mut WebPluginV2RunOutput,
+    credentials: Option<&AccountCredentialSnapshot>,
     sink: Option<&WebPluginV2EventSink>,
 ) -> InfraResult<()> {
-    match &event {
+    match &mut event {
         WebPluginV2Event::Identity(identity) => {
             output.identity = Some(identity.clone());
         }
@@ -250,12 +266,24 @@ async fn apply_and_forward_event(
             output.credentials_updated = Some(creds.clone());
         }
         WebPluginV2Event::NeedInteractive(need) => {
+            if let Some(msg) = need.message.as_mut() {
+                *msg = sanitize_plugin_error_text(msg, credentials);
+            }
             output.need_interactive = Some(need.clone());
         }
         WebPluginV2Event::Progress(progress) => {
+            if let Some(msg) = progress.message.as_mut() {
+                *msg = sanitize_plugin_error_text(msg, credentials);
+            }
             output.progress_events.push(progress.clone());
         }
         WebPluginV2Event::Result(result) => {
+            if let Some(msg) = result.error_message.as_mut() {
+                *msg = sanitize_plugin_error_text(msg, credentials);
+            }
+            for diag in &mut result.diagnostics {
+                *diag = sanitize_plugin_error_text(diag, credentials);
+            }
             output.result = Some(result.clone());
         }
     }
@@ -321,7 +349,18 @@ fn safe_work_dir_file(work_dir: &Path, raw_path: &str) -> InfraResult<PathBuf> {
             "unsafe sessions_file path outside work_dir: {raw_path}"
         )));
     }
-    Ok(work_dir.join(candidate))
+    let canonical_work_dir = std::fs::canonicalize(work_dir).map_err(InfraError::external)?;
+    let joined = work_dir.join(candidate);
+    let canonical_file = std::fs::canonicalize(&joined).map_err(InfraError::external)?;
+    if !canonical_file.starts_with(&canonical_work_dir)
+        || canonical_file == canonical_work_dir
+        || !canonical_file.is_file()
+    {
+        return Err(InfraError::external(format!(
+            "unsafe sessions_file path outside work_dir: {raw_path}"
+        )));
+    }
+    Ok(canonical_file)
 }
 
 fn resolve_sdk_path(common_runtime_dir: Option<&Path>) -> InfraResult<Option<PathBuf>> {

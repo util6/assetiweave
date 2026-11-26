@@ -52,6 +52,7 @@ pub(crate) struct InteractiveSessionParams<'a> {
     pub persist_realtime: bool,
     pub task_ctx: Option<&'a TaskContext>,
     pub stage_id: Option<&'a str>,
+    pub cancellation: Option<&'a CancellationToken>,
 }
 
 pub(crate) fn locked_engine_from_config(
@@ -276,7 +277,11 @@ pub(crate) async fn run_interactive_plugin_session(
     let takeover_gate = params.service.runtime.web_takeover_gate();
     let _takeover_guard = takeover_gate.lock().await;
 
-    if params.task_ctx.is_some_and(TaskContext::is_cancelled) {
+    if params.task_ctx.is_some_and(TaskContext::is_cancelled)
+        || params
+            .cancellation
+            .is_some_and(CancellationToken::is_cancelled)
+    {
         return Ok(InteractiveSessionOutcome::Cancelled);
     }
 
@@ -286,6 +291,16 @@ pub(crate) async fn run_interactive_plugin_session(
         .open_interactive(params.account_id, params.target_url, params.locked_engine)
         .await
         .map_err(AppError::from)?;
+    if params.task_ctx.is_some_and(TaskContext::is_cancelled)
+        || params
+            .cancellation
+            .is_some_and(CancellationToken::is_cancelled)
+    {
+        let cancel_now = CancellationToken::new();
+        cancel_now.cancel();
+        let _ = session.wait_for_close(Some(&cancel_now)).await;
+        return Ok(InteractiveSessionOutcome::Cancelled);
+    }
     let engine = session.engine();
     let executable = session.executable().to_path_buf();
     let cdp_endpoint = session.cdp_endpoint().to_string();
@@ -298,8 +313,9 @@ pub(crate) async fn run_interactive_plugin_session(
     let common_dir = params.service.runtime.config().common_runtime_dir();
     let finish_token = CancellationToken::new();
     let plugin_cancel = params
-        .task_ctx
-        .map(|ctx| ctx.cancellation().child_token())
+        .cancellation
+        .map(CancellationToken::child_token)
+        .or_else(|| params.task_ctx.map(|ctx| ctx.cancellation().child_token()))
         .unwrap_or_default();
     let sink = build_realtime_event_sink(
         params.service,

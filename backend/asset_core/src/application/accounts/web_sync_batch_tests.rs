@@ -384,3 +384,60 @@ async fn batch_sync_timeout_skips_only_timed_out_account_and_silent_mode_never_p
     drop(service);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn batch_sync_redacts_secrets_from_stderr_in_task_snapshot() {
+    let root = fixture_root("batch-redact");
+    let dir = TestDir::new("batch-redact");
+    let (host, exe_path) = locked_fake_host_with_exec(&dir, BrowserEngine::Chrome);
+    let service =
+        open_service_with_fake_browser(&root, host.clone(), Some(Duration::from_secs(5))).await;
+
+    let leaky_plugin = r#"
+process.stderr.write("Cookie: __Host-session=super-secret-batch-cookie\nAuthorization: Bearer secret-batch-jwt\n");
+process.exit(1);
+"#;
+    seed_v2_site_adapter(&service, &root, "chatgpt-web", &["http"], leaky_plugin).await;
+
+    let account = create_web_account(
+        &service,
+        "chatgpt-web",
+        "Leaky",
+        Some(WebBrowserEngine::Chrome),
+        Some(exe_path.to_string_lossy().to_string()),
+        Some(cookie_credentials(
+            "__Host-session",
+            "super-secret-batch-cookie",
+            "chatgpt.com",
+        )),
+        false,
+    )
+    .await;
+
+    let handle = service
+        .start_web_accounts_sync_task(WebAccountsSyncParams {
+            account_ids: vec![account.account.id.clone()],
+            site_id: None,
+            mode: ConversationSyncMode::Incremental,
+            allow_interactive: Some(false),
+        })
+        .expect("start batch task");
+
+    let snapshot = handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("batch finished");
+    let batch_result: WebAccountsSyncResult =
+        serde_json::from_value(snapshot.result.expect("batch result")).expect("decode batch");
+    assert_eq!(batch_result.failed_count, 1);
+    let msg = batch_result.items[0]
+        .error_message
+        .as_deref()
+        .expect("error message present");
+    assert!(!msg.contains("super-secret-batch-cookie"));
+    assert!(!msg.contains("secret-batch-jwt"));
+    assert!(msg.contains("[REDACTED]"));
+
+    drop(service);
+    let _ = fs::remove_dir_all(&root);
+}

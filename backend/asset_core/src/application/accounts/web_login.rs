@@ -12,7 +12,7 @@ use crate::backend::domain::{
 };
 use crate::backend::infrastructure::browser_host::BrowserEngine;
 use crate::backend::infrastructure::conversations::web_plugin_v2::{
-    WebPluginAction, WebPluginV2RunOutput,
+    sanitize_plugin_error_message, WebPluginAction, WebPluginV2RunOutput,
 };
 use crate::backend::infrastructure::path_utils::normalize_std_path_for_storage;
 use crate::backend::infrastructure::tasks::{
@@ -62,7 +62,9 @@ impl AppService {
                 .execute_web_account_login(params, Some(&ctx))
                 .await
                 .map_err(|err| {
-                    crate::backend::infrastructure::error::InfraError::external(err.to_string())
+                    crate::backend::infrastructure::error::InfraError::external(
+                        sanitize_plugin_error_message(&err.to_string()),
+                    )
                 })?;
             Ok(TaskOutput::with_summary(result, "网页账号登录完成"))
         })
@@ -146,6 +148,7 @@ impl AppService {
             persist_realtime: !is_new_candidate,
             task_ctx,
             stage_id: Some(stages::AUTH_VERIFY),
+            cancellation: None,
         })
         .await;
         drop(auth_guard);
@@ -194,8 +197,10 @@ impl AppService {
                 .result
                 .as_ref()
                 .and_then(|r| r.error_message.as_deref())
-                .unwrap_or("login plugin did not report ok");
-            return Err(AppError::External(msg.to_string()));
+                .map(sanitize_plugin_error_message)
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "login plugin did not report ok".to_string());
+            return Err(AppError::External(msg));
         }
 
         let _persist_guard = task_ctx.map(|ctx| ctx.enter_stage(stages::PERSIST_CREDENTIALS));

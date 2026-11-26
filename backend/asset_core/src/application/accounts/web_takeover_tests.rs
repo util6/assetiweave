@@ -22,6 +22,7 @@ fn apply_credentials_updated_preserves_auth_type_and_merges_fields() {
             expires_at: None,
             http_only: true,
             secure: true,
+            same_site: Some("Lax".to_string()),
         }],
         user_agent: Some("Mozilla/5.0 Fresh".to_string()),
         extra: Some(serde_json::json!({ "accessToken": "jwt-1" })),
@@ -102,6 +103,7 @@ sdk.runPlugin(async (input) => {
         persist_realtime: true,
         task_ctx: None,
         stage_id: None,
+        cancellation: None,
     })
     .await
     .expect("run interactive");
@@ -208,6 +210,7 @@ sdk.runPlugin(async () => {
         persist_realtime: true,
         task_ctx: None,
         stage_id: None,
+        cancellation: None,
     })
     .await
     .expect("run user closed");
@@ -233,6 +236,7 @@ sdk.runPlugin(async () => {
         persist_realtime: true,
         task_ctx: None,
         stage_id: None,
+        cancellation: None,
     })
     .await
     .expect("run timed out");
