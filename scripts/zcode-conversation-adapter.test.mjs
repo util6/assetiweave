@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -290,6 +290,157 @@ test("ZCode adapter filters internal agent-runs sessions from list_sessions and 
       .map((m) => m.item.session);
     assert.deepEqual(sessions.map((s) => s.external_id), ["z-user-lib"]);
   } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("ZCode adapter is 100% self-contained when copied to an isolated temp directory", () => {
+  const isolatedRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-isolated-"));
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-isolated-data-"));
+  try {
+    const isolatedAdapterDir = path.join(isolatedRoot, "zcode-plugin");
+    cpSync(path.join(repositoryRoot, "builtin-assets/adapters/zcode"), isolatedAdapterDir, { recursive: true });
+    const isolatedEntry = path.join(isolatedAdapterDir, "adapter.mjs");
+
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({
+      role: "assistant",
+      modelID: "zcode-pro",
+      providerID: "zcode-cloud",
+      tokens: {
+        input: 140,
+        output: 55,
+        reasoning: 15,
+        cache: { read: 25, write: 5 },
+      },
+    });
+    const userPart = JSON.stringify({ type: "text", text: "Update two files and check git status" });
+    const cmdPart = JSON.stringify({
+      type: "tool",
+      callID: "call-iso-1",
+      state: {
+        input: { command: "git status", workdir: "/tmp/isolated-repo" },
+        output: "Chunk ID: 1\nProcess exited with code 0\nOutput:\non branch main",
+        status: "completed",
+        exitCode: 0,
+      },
+    });
+    const multiDiff = [
+      "diff --git a/src/a.js b/src/a.js",
+      "--- a/src/a.js",
+      "+++ b/src/a.js",
+      "@@ -1 +1 @@",
+      "-const a = 1;",
+      "+const a = 2;",
+      "diff --git a/src/b.js b/src/b.js",
+      "--- a/src/b.js",
+      "+++ b/src/b.js",
+      "@@ -1 +1 @@",
+      "-const b = 1;",
+      "+const b = 2;",
+    ].join("\n");
+    const patchPart = JSON.stringify({ type: "patch", patch: multiDiff });
+    const answerPart = JSON.stringify({ type: "text", text: "Updated both files cleanly." });
+
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, path TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('z-iso-internal', 'Internal', 1761800000000, '/Users/me/.assetiweave/agent-runs/run-1', NULL);",
+      "INSERT INTO session VALUES ('z-iso-main', 'Isolated ZCode', 1761809000000, '/tmp/isolated-repo', NULL);",
+      `INSERT INTO message VALUES ('m-int-u', 'z-iso-internal', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p-int-u', 'm-int-u', 'z-iso-internal', 1000, '${sqlString(JSON.stringify({ type: "text", text: "internal" }))}');`,
+      `INSERT INTO message VALUES ('m-int-a', 'z-iso-internal', 1001, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('p-int-a', 'm-int-a', 'z-iso-internal', 1001, '${sqlString(JSON.stringify({ type: "text", text: "done" }))}');`,
+      `INSERT INTO message VALUES ('m-u1', 'z-iso-main', 2000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p-u1', 'm-u1', 'z-iso-main', 2000, '${sqlString(userPart)}');`,
+      `INSERT INTO message VALUES ('m-a1', 'z-iso-main', 2001, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('p-a1', 'm-a1', 'z-iso-main', 2001, '${sqlString(cmdPart)}');`,
+      `INSERT INTO part VALUES ('p-a2', 'm-a1', 'z-iso-main', 2002, '${sqlString(patchPart)}');`,
+      `INSERT INTO part VALUES ('p-a3', 'm-a1', 'z-iso-main', 2003, '${sqlString(answerPart)}');`,
+    ].join("\n"));
+
+    const runIsolated = (payload) => {
+      const result = spawnSync(process.execPath, [isolatedEntry], {
+        cwd: isolatedRoot,
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    // 1. probe
+    const probeEvents = runIsolated({ protocol_version: 1, method: "probe" });
+    const probeComplete = probeEvents.find((ev) => ev.type === "complete");
+    assert.deepEqual(probeComplete?.item, { session_count: 0, turn_count: 0 });
+
+    // 2. list_sessions (verifying internal execution path filtering)
+    const listEvents = runIsolated({
+      protocol_version: 1,
+      method: "list_sessions",
+      source: { location: dbPath },
+      params: {},
+    });
+    const descriptorIds = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(descriptorIds, ["z-iso-main"]);
+    const listComplete = listEvents.find((ev) => ev.type === "complete");
+    assert.equal(listComplete?.item?.snapshot_complete, true);
+
+    // 3. read_session (multi-file diff split, token usage, internal path filtering)
+    const readEvents = runIsolated({
+      protocol_version: 1,
+      method: "read_session",
+      source: { location: dbPath },
+      params: {},
+    });
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.deepEqual(sessions.map((s) => s.external_id), ["z-iso-main"]);
+
+    const turn = sessions[0].turns[0];
+    assert.deepEqual(turn.usage, {
+      input_tokens: 140,
+      output_tokens: 55,
+      cache_read_tokens: 25,
+      cache_write_tokens: 5,
+      reasoning_tokens: 15,
+      provider: "zcode-cloud",
+    });
+
+    const commandPart = turn.parts.find((p) => p.content_card?.kind === "zcode.command");
+    const resultPart = turn.parts.find((p) => p.content_card?.kind === "zcode.result");
+    const diffParts = turn.parts.filter((p) => p.content_card?.kind === "zcode.file-change");
+    const answerCardPart = turn.parts.find((p) => p.content_card?.kind === "zcode.answer");
+    assert.ok(commandPart, "zcode.command part should exist");
+    assert.equal(commandPart.command, "git status");
+    assert.ok(resultPart, "zcode.result part should exist");
+    assert.equal(resultPart.text, "on branch main");
+    assert.equal(diffParts.length, 2, "multi-file diff should split into 2 file-change parts");
+    assert.equal(JSON.parse(diffParts[0].metadata_json).file_path, "src/a.js");
+    assert.equal(JSON.parse(diffParts[1].metadata_json).file_path, "src/b.js");
+    assert.equal(JSON.parse(diffParts[0].metadata_json).file_change_count, 2);
+    assert.ok(answerCardPart, "zcode.answer part should exist");
+
+    // 4. project_command_parts
+    const projEvents = runIsolated({
+      protocol_version: 1,
+      method: "project_command_parts",
+      params: { parts: [{ id: "p1", command: "git status", cwd: "/tmp/isolated-repo" }] },
+    });
+    const projItem = projEvents.find((ev) => ev.type === "item" && ev.item?.kind === "command_projection");
+    const projComplete = projEvents.find((ev) => ev.type === "complete");
+    assert.ok(projItem, "command_projection item should be emitted");
+    assert.ok(
+      typeof projComplete?.item?.projector_version === "string" && projComplete.item.projector_version.length > 0,
+      "projector_version should be non-empty",
+    );
+  } finally {
+    rmSync(isolatedRoot, { force: true, recursive: true });
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
