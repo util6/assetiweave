@@ -464,7 +464,7 @@ async function navigateNewTab(endpoint, url, urlPattern) {
 // ---------------------------------------------------------------------------
 
 /**
- * Attempt to refresh auth credentials by invoking assetiweave-cli auth-detect.
+ * Attempt to refresh auth credentials by invoking aiwc auth-detect.
  * Returns true if the command succeeded.
  *
  * @param {string} harvesterDir - Absolute path to harvester directory
@@ -483,7 +483,7 @@ function tryRefreshAuth(harvesterDir, domain, extraFlags = {}) {
     if (extraFlags.probeURL) {
       args.push("--probe-url", extraFlags.probeURL);
     }
-    execSync("assetiweave-cli " + args.map(shellQuote).join(" "), {
+    execSync("aiwc " + args.map(shellQuote).join(" "), {
       encoding: "utf8",
       timeout: 30000,
       stdio: "pipe",

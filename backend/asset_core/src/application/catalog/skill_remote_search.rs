@@ -118,7 +118,7 @@ pub fn skill_search_candidate_from_github(item: &Value) -> Option<SkillSearchCan
         .or_else(|| item.get("name").and_then(Value::as_str))?
         .to_string();
     Some(SkillSearchCandidate {
-        acquire_command: format!("assetiweave-cli skill acquire --url {url} --yes"),
+        acquire_command: format!("aiwc skill acquire --url {url} --yes"),
         name,
         description: item
             .get("description")
@@ -161,7 +161,7 @@ pub fn skill_search_candidate_from_github_code(item: &Value) -> Option<SkillSear
         .map(|path| format!("{full_name}/{path}"))
         .unwrap_or_else(|| full_name.to_string());
     Some(SkillSearchCandidate {
-        acquire_command: format!("assetiweave-cli skill acquire --url {url} --yes"),
+        acquire_command: format!("aiwc skill acquire --url {url} --yes"),
         name,
         description: repository
             .get("description")
@@ -283,7 +283,7 @@ pub fn skill_search_candidate_from_github_skill_path(
         .map(|path| format!("{full_name}/{path}"))
         .unwrap_or_else(|| full_name.to_string());
     SkillSearchCandidate {
-        acquire_command: format!("assetiweave-cli skill acquire --url {url} --yes"),
+        acquire_command: format!("aiwc skill acquire --url {url} --yes"),
         name,
         description: repo_candidate.description.clone(),
         match_reason: Some(format!(

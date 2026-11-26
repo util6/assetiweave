@@ -241,7 +241,7 @@ impl EngineError {
             kind: "unknown_method".to_string(),
             code: "unknown_method".to_string(),
             message: format!("unknown engine method: {method}"),
-            hint: Some("run `assetiweave-cli schema` to list supported methods".to_string()),
+            hint: Some("run `aiwc schema` to list supported methods".to_string()),
             details: Some(Box::new(json!({ "method": method }))),
             retryable: false,
         }
@@ -266,9 +266,7 @@ impl EngineError {
             kind: "validation".to_string(),
             code: "invalid_params".to_string(),
             message: format!("invalid method params for {method}"),
-            hint: Some(
-                "run `assetiweave-cli schema get <method>` to inspect required params".to_string(),
-            ),
+            hint: Some("run `aiwc schema get <method>` to inspect required params".to_string()),
             details: Some(Box::new(json!({
                 "method": method,
                 "violations": violations

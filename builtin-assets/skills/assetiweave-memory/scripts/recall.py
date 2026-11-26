@@ -39,13 +39,9 @@ def find_workspace_cli() -> str | None:
             try:
                 data = json.loads(pkg.read_text())
                 if data.get("name") == "assetiweave":
-                    candidates = [
-                        directory / "target" / "debug" / "aiwc",
-                        directory / "target" / "debug" / "assetiweave-cli",
-                    ]
-                    for cand in candidates:
-                        if cand.is_file() and os.access(cand, os.X_OK):
-                            return str(cand)
+                    cand = directory / "target" / "debug" / "aiwc"
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        return str(cand)
             except Exception:
                 pass
     return None
@@ -64,7 +60,7 @@ def cli_path() -> str:
         raise RecallError(
             "ASSETIWEAVE_ENV is set to development, but workspace CLI was not found in target/debug/aiwc. Please run: pnpm cli:build"
         )
-    return shutil.which("aiwc") or shutil.which("assetiweave-cli") or "aiwc"
+    return shutil.which("aiwc") or "aiwc"
 
 
 def call_cli(arguments: list[str]) -> dict[str, Any]:

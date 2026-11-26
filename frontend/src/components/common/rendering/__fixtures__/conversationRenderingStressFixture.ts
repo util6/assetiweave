@@ -95,7 +95,7 @@ export function createConversationRenderingStressFixture(): RenderingStressFixtu
         semantic_role: "command",
         renderer: "command",
         role: "tool",
-        content: `assetiweave-cli conversation render --turn ${index + 1}`,
+        content: `aiwc conversation render --turn ${index + 1}`,
         part_order: 2,
         language: null,
         cwd: null,

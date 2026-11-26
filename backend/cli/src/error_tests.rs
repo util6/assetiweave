@@ -106,4 +106,11 @@ fn test_cli_error_serialization() {
             "message": "msg2"
         })
     );
+
+    let account_err =
+        CliError::account_not_found("acc-1").with_details(serde_json::json!({"status": "missing"}));
+    let json_account = serde_json::to_value(&account_err).unwrap();
+    assert_eq!(json_account["code"], "ACCOUNT_NOT_FOUND");
+    assert_eq!(json_account["hint"], "run 'aiwc account list'");
+    assert_eq!(json_account["details"]["status"], "missing");
 }

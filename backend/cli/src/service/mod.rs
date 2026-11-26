@@ -8,6 +8,7 @@ use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
 };
 
+pub mod account;
 pub mod agent;
 pub mod conversation;
 pub mod harvester;
@@ -448,6 +449,10 @@ impl CliService {
 
     pub fn memory(&self) -> memory::MemoryOperations<'_> {
         memory::MemoryOperations::new(&self.app_service)
+    }
+
+    pub fn account(&self) -> account::AccountOperations<'_> {
+        account::AccountOperations::new(&self.app_service)
     }
 
     pub fn agent(&self) -> agent::AgentOperations<'_> {

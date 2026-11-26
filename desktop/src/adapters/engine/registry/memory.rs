@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.get_recent_memory_snapshot().await,
         &[],
-        Some("assetiweave-cli memory recent get"),
+        Some("aiwc memory recent get"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -31,7 +31,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("query", "Optional query for relevance ordering"),
             param!("token_budget", "Maximum context token budget", ["tokenBudget"]),
         ],
-        Some("assetiweave-cli memory context resolve"),
+        Some("aiwc memory context resolve"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -44,7 +44,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryProjectGetParams,
         ServiceAsync => |service, params| service.get_memory_project(params).await,
         &[param!("project_path", "Registered project path", ["projectPath"])],
-        Some("assetiweave-cli memory project get <project-path>"),
+        Some("aiwc memory project get <project-path>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -62,7 +62,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("project_path", "Project path required for project target", ["projectPath"]),
             param!("reason", "Rebuild reason: manual, migration, or projection_repair"),
         ],
-        Some("assetiweave-cli memory rebuild --target <target>"),
+        Some("aiwc memory rebuild --target <target>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -75,7 +75,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryTaskListParams,
         Service => |service, params| service.list_memory_task_views(params),
         &[param!("active_only", "Only active tasks", ["activeOnly"])],
-        Some("assetiweave-cli memory task list"),
+        Some("aiwc memory task list"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -88,7 +88,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryTaskGetParams,
         Service => |service, params| service.get_memory_task_view(params),
         &[param!("task_id", "Memory task identifier", ["taskId"])],
-        Some("assetiweave-cli memory task get <task-id>"),
+        Some("aiwc memory task get <task-id>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -101,7 +101,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryTaskGetParams,
         Service => |service, params| service.cancel_memory_task_view(params),
         &[param!("task_id", "Memory task identifier", ["taskId"])],
-        Some("assetiweave-cli memory task cancel <task-id>"),
+        Some("aiwc memory task cancel <task-id>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -114,7 +114,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryTaskRetryParams,
         ServiceAsync => |service, params| service.retry_memory_task(params).await,
         &[param!("task_id", "Memory task identifier", ["taskId"])],
-        Some("assetiweave-cli memory task retry <task-id>"),
+        Some("aiwc memory task retry <task-id>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -132,7 +132,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("limit", "Maximum number of hits"),
             param!("offset", "Pagination offset"),
         ],
-        Some("assetiweave-cli memory recall search --query <query>"),
+        Some("aiwc memory recall search --query <query>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -145,7 +145,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryRecallSessionCreateParams,
         ServiceAsync => |service, params| service.create_memory_recall_session(params).await,
         &[param!("scope", "Optional Memory scope")],
-        Some("assetiweave-cli memory recall session create"),
+        Some("aiwc memory recall session create"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -158,7 +158,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryRecallSessionGetParams,
         ServiceAsync => |service, params| service.get_memory_recall_session(params).await,
         &[param!("session_id", "Recall session identifier", ["sessionId"])],
-        Some("assetiweave-cli memory recall session get <session-id>"),
+        Some("aiwc memory recall session get <session-id>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -174,7 +174,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Recall session identifier", ["sessionId"]),
             param!("query", "Recall question"),
         ],
-        Some("assetiweave-cli memory recall turn send <session-id> --query <query>"),
+        Some("aiwc memory recall turn send <session-id> --query <query>"),
         since: "0.6.1", deprecated: false
     ),
     command!(
@@ -187,7 +187,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::MemoryRecallTurnCancelParams,
         ServiceAsync => |service, params| service.cancel_memory_recall_turn(params).await,
         &[param!("turn_id", "Recall turn identifier", ["turnId"])],
-        Some("assetiweave-cli memory recall turn cancel <turn-id>"),
+        Some("aiwc memory recall turn cancel <turn-id>"),
         since: "0.6.1", deprecated: false
     ),
     command!(

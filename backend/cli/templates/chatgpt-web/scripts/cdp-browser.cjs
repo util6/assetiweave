@@ -530,7 +530,7 @@ async function navigateNewTab(endpoint, url, urlPattern) {
 // ---------------------------------------------------------------------------
 
 /**
- * 当收到 401/403 认证错误时，尝试通过 `assetiweave-cli conversation web auth-detect` 自动重新探测刷新凭据 Cookie
+ * 当收到 401/403 认证错误时，尝试通过 `aiwc conversation web auth-detect` 自动重新探测刷新凭据 Cookie
  *
  * @param {string} harvesterDir - Harvester 所在的绝对路径目录
  * @param {string} domain - 目标 Cookie 域名 (如 "chatgpt.com")
@@ -548,7 +548,7 @@ function tryRefreshAuth(harvesterDir, domain, extraFlags = {}) {
     if (extraFlags.probeURL) {
       args.push("--probe-url", extraFlags.probeURL);
     }
-    execSync("assetiweave-cli " + args.map(shellQuote).join(" "), {
+    execSync("aiwc " + args.map(shellQuote).join(" "), {
       encoding: "utf8",
       timeout: 30000,
       stdio: "pipe",

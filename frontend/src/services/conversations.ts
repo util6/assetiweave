@@ -2571,7 +2571,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           part_index: 0,
           role: "tool",
           kind: "command",
-          command: "assetiweave-cli conversation sync --source codex-live",
+          command: "aiwc conversation sync --source codex-live",
           content_card: {
             schema_version: 1,
             kind: "command",
@@ -2601,7 +2601,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           semanticRole: "command",
           renderer: "command",
           role: "tool",
-          content: "assetiweave-cli conversation sync --source codex-live",
+          content: "aiwc conversation sync --source codex-live",
         }),
       ],
     },

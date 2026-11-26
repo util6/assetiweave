@@ -7,6 +7,8 @@ pub struct CliError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
 }
 
 impl CliError {
@@ -15,11 +17,17 @@ impl CliError {
             code: code.into(),
             message: message.into(),
             hint: None,
+            details: None,
         }
     }
 
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
         self
     }
 
@@ -32,6 +40,7 @@ impl CliError {
             code: code.into(),
             message: message.into(),
             hint: Some(hint.into()),
+            details: None,
         }
     }
 
@@ -88,6 +97,14 @@ impl CliError {
             "INVALID_PARAMETER",
             "Conversation search query is required",
             "run 'aiwc conversation search --query <QUERY>' or 'aiwc conversation list'",
+        )
+    }
+
+    pub fn account_not_found(account_id: impl std::fmt::Display) -> Self {
+        Self::new_with_hint(
+            "ACCOUNT_NOT_FOUND",
+            format!("Account not found: {account_id}"),
+            "run 'aiwc account list'",
         )
     }
 }

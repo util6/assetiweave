@@ -1477,7 +1477,7 @@ async fn sqlx_conversation_reads_and_filters_questions() {
         kind: ConversationPartKind::Command,
         text: None,
         language: None,
-        command: Some("assetiweave-cli conversation session export".to_string()),
+        command: Some("aiwc conversation session export".to_string()),
         cwd: Some("/tmp/project".to_string()),
         status: Some("completed".to_string()),
         exit_code: Some(0),

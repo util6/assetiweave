@@ -31,8 +31,8 @@ description: 通过 AssetIWeave CLI 整理或接入 AI App 对话记录时使用
 ### 1. 确认 CLI 和 schema
 
 ```bash
-assetiweave-cli version
-assetiweave-cli schema conversation.session.list
+aiwc version
+aiwc schema conversation.session.list
 ```
 
 如果 CLI 不存在，或 schema 中没有 `conversation.*`，停止并说明需要先构建或安装 AssetIWeave。
@@ -42,21 +42,21 @@ assetiweave-cli schema conversation.session.list
 如果用户要求谨慎，或来源是新加的，先 dry-run：
 
 ```bash
-assetiweave-cli conversation sync --dry-run
-assetiweave-cli conversation sync
+aiwc conversation sync --dry-run
+aiwc conversation sync
 ```
 
 同步单个来源：
 
 ```bash
-assetiweave-cli conversation sync --source codex-live
+aiwc conversation sync --source codex-live
 ```
 
 ### 3. 找到 session
 
 ```bash
-assetiweave-cli conversation session list --query "<keyword>" --limit 20
-assetiweave-cli conversation session get <session-id>
+aiwc conversation session list --query "<keyword>" --limit 20
+aiwc conversation session get <session-id>
 ```
 
 优先选择项目、标题、时间或用户描述主题匹配的 session。
@@ -64,8 +64,8 @@ assetiweave-cli conversation session get <session-id>
 ### 4. 检查 question group
 
 ```bash
-assetiweave-cli conversation question list <session-id> --limit 200
-assetiweave-cli conversation question get <question-id>
+aiwc conversation question list <session-id> --limit 200
+aiwc conversation question get <question-id>
 ```
 
 重点检查：
@@ -89,21 +89,21 @@ assetiweave-cli conversation question get <question-id>
 合并：
 
 ```bash
-assetiweave-cli conversation question merge <question-id-1> <question-id-2> --dry-run
-assetiweave-cli conversation question merge <question-id-1> <question-id-2>
+aiwc conversation question merge <question-id-1> <question-id-2> --dry-run
+aiwc conversation question merge <question-id-1> <question-id-2>
 ```
 
 拆分：
 
 ```bash
-assetiweave-cli conversation question split <question-id> --before-turn <turn-id> --dry-run
-assetiweave-cli conversation question split <question-id> --before-turn <turn-id>
+aiwc conversation question split <question-id> --before-turn <turn-id> --dry-run
+aiwc conversation question split <question-id> --before-turn <turn-id>
 ```
 
 执行后重新读取 session：
 
 ```bash
-assetiweave-cli conversation session get <session-id>
+aiwc conversation session get <session-id>
 ```
 
 ### 7. 导出 Markdown
@@ -111,7 +111,7 @@ assetiweave-cli conversation session get <session-id>
 每个 session 导出一个 Markdown 文件：
 
 ```bash
-assetiweave-cli conversation session export <session-id> --output-root <directory>
+aiwc conversation session export <session-id> --output-root <directory>
 ```
 
 如果用户给了目录，使用用户指定目录。未指定时，使用清晰命名的本地导出目录，例如 `~/Desktop/assetiweave-conversations`。
@@ -123,25 +123,25 @@ assetiweave-cli conversation session export <session-id> --output-root <director
 先只读检查新 App 的真实存储位置、schema 和少量结构样本。不要修改来源数据库。然后在产品仓库之外创建 adapter：
 
 ```bash
-assetiweave-cli conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
-assetiweave-cli conversation adapter validate <manifest>
-assetiweave-cli conversation adapter try-run <manifest> --method read_session --location <source> --yes
-assetiweave-cli conversation adapter register <manifest> --yes
-assetiweave-cli conversation source add \
+aiwc conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
+aiwc conversation adapter validate <manifest>
+aiwc conversation adapter try-run <manifest> --method read_session --location <source> --yes
+aiwc conversation adapter register <manifest> --yes
+aiwc conversation source add \
   --id <source-id> \
   --adapter <adapter-id> \
   --name "<source-name>" \
   --kind <sqlite|file|directory|custom> \
   --location <source> \
   --dry-run
-assetiweave-cli conversation source add \
+aiwc conversation source add \
   --id <source-id> \
   --adapter <adapter-id> \
   --name "<source-name>" \
   --kind <sqlite|file|directory|custom> \
   --location <source>
-assetiweave-cli conversation sync --source <source-id> --dry-run
-assetiweave-cli conversation sync --source <source-id>
+aiwc conversation sync --source <source-id> --dry-run
+aiwc conversation sync --source <source-id>
 ```
 
 外部 adapter 是可信可执行脚本。注册前检查 manifest 路径、命令和 hash。不要承诺操作系统级沙箱。
@@ -159,28 +159,28 @@ scripts/zcode-conversation-adapter/adapter.mjs
 
 ```bash
 MANIFEST="<skill-dir>/scripts/zcode-conversation-adapter/conversation-adapter.json"
-assetiweave-cli conversation adapter validate "$MANIFEST"
-assetiweave-cli conversation adapter try-run "$MANIFEST" \
+aiwc conversation adapter validate "$MANIFEST"
+aiwc conversation adapter try-run "$MANIFEST" \
   --method read_session \
   --location ~/.zcode/cli/db/db.sqlite \
   --yes
-assetiweave-cli conversation adapter register "$MANIFEST" --yes
-assetiweave-cli conversation source add \
+aiwc conversation adapter register "$MANIFEST" --yes
+aiwc conversation source add \
   --id zcode-live \
   --adapter zcode \
   --name "ZCode local sessions" \
   --kind sqlite \
   --location ~/.zcode/cli/db/db.sqlite \
   --dry-run
-assetiweave-cli conversation source add \
+aiwc conversation source add \
   --id zcode-live \
   --adapter zcode \
   --name "ZCode local sessions" \
   --kind sqlite \
   --location ~/.zcode/cli/db/db.sqlite
-assetiweave-cli conversation sync --source zcode-live --dry-run
-assetiweave-cli conversation sync --source zcode-live
-assetiweave-cli conversation session list --adapter zcode --limit 20
+aiwc conversation sync --source zcode-live --dry-run
+aiwc conversation sync --source zcode-live
+aiwc conversation session list --adapter zcode --limit 20
 ```
 
 ## 完成检查

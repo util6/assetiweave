@@ -38,7 +38,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("developer", "Use builtin-assets/adapters from the current repository"),
             param!("dry_run", "Validate and preview promotion", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation adapter upgrade [adapter-directory]")
+        Some("aiwc conversation adapter upgrade [adapter-directory]")
     ),
     command!(
         "conversation.adapter_package.inspect",
@@ -53,7 +53,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("package_id", "Optional package identifier", ["packageId"]),
             param!("adapter_id", "Optional adapter identifier", ["adapterId"]),
         ],
-        Some("assetiweave-cli conversation adapter inspect <package-or-adapter-id>")
+        Some("aiwc conversation adapter inspect <package-or-adapter-id>")
     ),
     command!(
         "conversation.adapter_package.prepare_change",
@@ -85,7 +85,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             "Optional catalog JSON URL or local path",
             ["catalogUrl"]
         )],
-        Some("assetiweave-cli conversation adapter list")
+        Some("aiwc conversation adapter list")
     ),
     command!(
         "conversation.adapter_package.releases",

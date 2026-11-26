@@ -120,7 +120,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_conversation_sources().await,
         &[],
-        Some("assetiweave-cli conversation source list")
+        Some("aiwc conversation source list")
     ),
     command!(
         "conversation.source.add",
@@ -135,7 +135,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("source", "Conversation source record"),
             param!("dry_run", "Preview without persisting", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation source add --source-json <json>")
+        Some("aiwc conversation source add --source-json <json>")
     ),
     command!(
         "conversation.source.update",
@@ -150,7 +150,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("source", "Conversation source record"),
             param!("dry_run", "Preview without persisting", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation source update --source-json <json>")
+        Some("aiwc conversation source update --source-json <json>")
     ),
     command!(
         "conversation.source.disable",
@@ -165,7 +165,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("id", "Conversation source identifier"),
             param!("dry_run", "Preview without disabling", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation source disable <source-id>")
+        Some("aiwc conversation source disable <source-id>")
     ),
     command!(
         "conversation.script.catalog",

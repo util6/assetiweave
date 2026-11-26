@@ -103,7 +103,7 @@ async function requestJSON(url, headers) {
   const authProbe = readJSON(path.join(root, "requests", "auth-probe.json"));
   const cookie = authProbe.headers && authProbe.headers.Cookie;
   if (!cookie) {
-    throw new Error("Qwen Cookie 登录状态缺失。请运行: assetiweave-cli conversation web auth-detect " + root + " --domain qianwen.com --credential cookie");
+    throw new Error("Qwen Cookie 登录状态缺失。请运行: aiwc conversation web auth-detect " + root + " --domain qianwen.com --credential cookie");
   }
   const ut = cookieValue(cookie, "cna");
   if (!ut) {

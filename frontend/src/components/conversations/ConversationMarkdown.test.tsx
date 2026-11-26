@@ -17,7 +17,7 @@ describe("ConversationMarkdown", () => {
           "- Question",
           "",
           "```sh",
-          "assetiweave-cli conversation sync --dry-run",
+          "aiwc conversation sync --dry-run",
           "```",
         ].join("\n")}
       />,
@@ -29,7 +29,7 @@ describe("ConversationMarkdown", () => {
     expect(html).toContain("<strong");
     expect(html).toContain("dry run");
     expect(html).toContain("<li>Session</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).toContain("aiwc conversation sync --dry-run");
   });
 
   it("renders markdown tables and mermaid diagrams", () => {

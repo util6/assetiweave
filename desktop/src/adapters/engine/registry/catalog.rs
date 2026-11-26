@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_sources().await,
         &[],
-        Some("assetiweave-cli source list")
+        Some("aiwc source list")
     ),
     command!(
         "source.add",
@@ -45,7 +45,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             ),
             param!("dry_run", "Preview without persisting", ["dryRun"]),
         ],
-        Some("assetiweave-cli source add --name <name> --path <path>")
+        Some("aiwc source add --name <name> --path <path>")
     ),
     command!(
         "source.remove",
@@ -61,7 +61,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("dry_run", "Preview without removing", ["dryRun"]),
             param!("yes", "Confirm the destructive operation"),
         ],
-        Some("assetiweave-cli source remove <source-id> --yes")
+        Some("aiwc source remove <source-id> --yes")
     ),
     command!(
         "source.scan",
@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                 ["dryRun"]
             ),
         ],
-        Some("assetiweave-cli source scan")
+        Some("aiwc source scan")
     ),
     command!(
         "asset.list",
@@ -92,7 +92,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ListAssetsParams,
         ServiceAsync => |service, params| service.list_assets(params).await,
         &[param!("kind", "Optional asset kind filter")],
-        Some("assetiweave-cli asset list")
+        Some("aiwc asset list")
     ),
     command!(
         "skill.list",
@@ -104,7 +104,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_skills().await,
         &[],
-        Some("assetiweave-cli skill list")
+        Some("aiwc skill list")
     ),
     command!(
         "skill.import",
@@ -120,7 +120,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("name", "Optional imported Skill name"),
             param!("dry_run", "Preview without copying", ["dryRun"]),
         ],
-        Some("assetiweave-cli skill import --from <dir>")
+        Some("aiwc skill import --from <dir>")
     ),
     command!(
         "skill.search",
@@ -136,7 +136,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("provider", "Search provider"),
             param!("limit", "Maximum candidate count"),
         ],
-        Some("assetiweave-cli skill search --query <query>")
+        Some("aiwc skill search --query <query>")
     ),
     command!(
         "skill.acquire",
@@ -155,7 +155,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("dry_run", "Preview without cloning or importing", ["dryRun"]),
             param!("yes", "Confirm download and import"),
         ],
-        Some("assetiweave-cli skill acquire --url <github-url> --yes")
+        Some("aiwc skill acquire --url <github-url> --yes")
     ),
     command!(
         "skill.remote.list",
@@ -167,7 +167,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_skill_remote_sources().await,
         &[],
-        Some("assetiweave-cli skill remote list")
+        Some("aiwc skill remote list")
     ),
     command!(
         "skill.remote.check",
@@ -179,7 +179,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::SkillRemoteCheckParams,
         ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
-        Some("assetiweave-cli skill remote check [asset-id]")
+        Some("aiwc skill remote check [asset-id]")
     ),
     command!(
         "skill.backup",
@@ -191,7 +191,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::RequiredAssetIdParams,
         ServiceAsync => |service, params| service.backup_skill(params.asset_id).await,
         &[param!("asset_id", "Asset identifier", ["assetId"])],
-        Some("assetiweave-cli skill backup <asset-id>")
+        Some("aiwc skill backup <asset-id>")
     ),
     command!(
         "skill.delete",
@@ -209,7 +209,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("yes", "Confirm the destructive operation"),
             param!("unmount", "Unmount managed targets before deleting"),
         ],
-        Some("assetiweave-cli skill delete <asset-ref> --yes")
+        Some("aiwc skill delete <asset-ref> --yes")
     ),
     command!(
         "skill.mount",
@@ -225,7 +225,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("profile_id", "Target profile identifier", ["profileId"]),
             param!("dry_run", "Preview without mounting", ["dryRun"]),
         ],
-        Some("assetiweave-cli skill mount <asset-ref> --profile <profile-id>")
+        Some("aiwc skill mount <asset-ref> --profile <profile-id>")
     ),
     command!(
         "skill.unmount",
@@ -241,7 +241,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("profile_id", "Target profile identifier", ["profileId"]),
             param!("dry_run", "Preview without unmounting", ["dryRun"]),
         ],
-        Some("assetiweave-cli skill unmount <asset-ref> --profile <profile-id>")
+        Some("aiwc skill unmount <asset-ref> --profile <profile-id>")
     ),
     command!(
         "skill.group.list",
@@ -253,7 +253,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_skill_groups().await,
         &[],
-        Some("assetiweave-cli skill group list")
+        Some("aiwc skill group list")
     ),
     command!(
         "skill.group.get",
@@ -265,7 +265,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::GroupIdParams,
         ServiceAsync => |service, params| service.get_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
-        Some("assetiweave-cli skill group show <group-id>")
+        Some("aiwc skill group show <group-id>")
     ),
     command!(
         "skill.group.create",
@@ -277,7 +277,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::CreateSkillGroupParams,
         ServiceAsync => |service, params| service.create_skill_group(params.input).await,
         &[param!("input", "Skill group input")],
-        Some("assetiweave-cli skill group create --name <name>")
+        Some("aiwc skill group create --name <name>")
     ),
     command!(
         "skill.group.update",
@@ -289,7 +289,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::UpdateSkillGroupParams,
         ServiceAsync => |service, params| service.update_skill_group(params.group).await,
         &[param!("group", "Complete Skill group record")],
-        Some("assetiweave-cli skill group update <group-id> --json <json>")
+        Some("aiwc skill group update <group-id> --json <json>")
     ),
     command!(
         "skill.group.delete",
@@ -301,7 +301,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::GroupIdParams,
         ServiceAsync => |service, params| service.delete_skill_group(params.group_id).await,
         &[param!("group_id", "Skill group identifier", ["groupId"])],
-        Some("assetiweave-cli skill group delete <group-id> --yes")
+        Some("aiwc skill group delete <group-id> --yes")
     ),
     command!(
         "skill.group.members.set",
@@ -316,7 +316,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("group_id", "Skill group identifier", ["groupId"]),
             param!("asset_ids", "Manual member asset identifiers", ["assetIds"]),
         ],
-        Some("assetiweave-cli skill group members set <group-id> --asset <asset-id>")
+        Some("aiwc skill group members set <group-id> --asset <asset-id>")
     ),
     command!(
         "skill.group.mount",
@@ -332,7 +332,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("profile_id", "Target profile identifier", ["profileId"]),
             param!("dry_run", "Preview without mounting", ["dryRun"]),
         ],
-        Some("assetiweave-cli skill group mount <group-id> --profile <profile-id>")
+        Some("aiwc skill group mount <group-id> --profile <profile-id>")
     ),
     command!(
         "skill.group.unmount",
@@ -349,7 +349,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("dry_run", "Preview without unmounting", ["dryRun"]),
             param!("yes", "Confirm the destructive operation"),
         ],
-        Some("assetiweave-cli skill group unmount <group-id> --profile <profile-id> --yes")
+        Some("aiwc skill group unmount <group-id> --profile <profile-id> --yes")
     ),
     command!(
         "skill.group.exclusive.preview",
@@ -361,7 +361,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.preview_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
-        Some("assetiweave-cli skill group exclusive preview --group <group-id> --profile <profile-id>")
+        Some("aiwc skill group exclusive preview --group <group-id> --profile <profile-id>")
     ),
     command!(
         "skill.group.exclusive.apply",
@@ -373,7 +373,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::SkillGroupExclusiveMountParams,
         ServiceAsync => |service, params| service.apply_skill_group_exclusive_mount(params.input).await,
         &[param!("input", "Exclusive mount input")],
-        Some("assetiweave-cli skill group exclusive apply --group <group-id> --profile <profile-id> --yes")
+        Some("aiwc skill group exclusive apply --group <group-id> --profile <profile-id> --yes")
     ),
     command!(
         "list_assets",
@@ -452,7 +452,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("provider", "Search provider"),
             param!("limit", "Maximum candidate count"),
         ],
-        Some("assetiweave-cli skill search --query <query>")
+        Some("aiwc skill search --query <query>")
     ),
     command!(
         "acquire_skill",
@@ -471,7 +471,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("dry_run", "Preview without cloning or importing", ["dryRun"]),
             param!("yes", "Confirm download and import"),
         ],
-        Some("assetiweave-cli skill acquire --url <github-url> --yes")
+        Some("aiwc skill acquire --url <github-url> --yes")
     ),
     command!(
         "list_skill_remote_sources",
@@ -483,7 +483,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_skill_remote_sources().await,
         &[],
-        Some("assetiweave-cli skill remote list")
+        Some("aiwc skill remote list")
     ),
     command!(
         "check_skill_remote_sources",
@@ -495,7 +495,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::SkillRemoteCheckParams,
         ServiceAsync => |service, params| service.check_skill_remote_sources(params).await,
         &[param!("asset_id", "Optional asset identifier", ["assetId"])],
-        Some("assetiweave-cli skill remote check [asset-id]")
+        Some("aiwc skill remote check [asset-id]")
     ),
     command!(
         "list_sources",

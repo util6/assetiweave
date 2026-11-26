@@ -40,7 +40,7 @@ export function ManualPage({
         "Sync and browse",
         "来源和适配器",
         "Sources and adapters",
-        "aICLI / assetiweave-cli",
+        "aICLI / aiwc",
         "使用方式",
         "How to use",
         "适配器状态",

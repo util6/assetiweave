@@ -1721,7 +1721,7 @@ function fallbackSkillSearch(query: string): SkillSearchResult {
   const candidates = [
     {
       acquire_command:
-        "assetiweave-cli skill acquire --url https://github.com/browser-act/skills --yes",
+        "aiwc skill acquire --url https://github.com/browser-act/skills --yes",
       clone_url: "https://github.com/browser-act/skills.git",
       default_branch: "main",
       description: "Browser automation and agent workflow skills.",
@@ -1733,7 +1733,7 @@ function fallbackSkillSearch(query: string): SkillSearchResult {
     },
     {
       acquire_command:
-        "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes",
+        "aiwc skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes",
       clone_url: "https://github.com/util6/util6-agents.git",
       default_branch: "main",
       description:

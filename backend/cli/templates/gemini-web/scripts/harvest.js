@@ -5,7 +5,7 @@
  * 架构设计与抓取流水线：
  * 1. 【优先路径 - CDP Browser Mode】：优先使用 CDP 连接 Chrome 浏览器，在页面上下文中触发 Batchexecute RPC 请求
  * 2. 【退化路径 - Direct Cookie Mode】：若 CDP 不可用，从 auth-probe.json 中提取 SNlM0e (AT Token) 与 Cookie 进行纯 HTTP Batchexecute
- * 3. 【自动恢复 - Auth Retry】：当 401/403 失败时，触发 `assetiweave-cli auth-detect` 自动刷抓新凭据
+ * 3. 【自动恢复 - Auth Retry】：当 401/403 失败时，触发 `aiwc conversation web auth-detect` 自动刷抓新凭据
  */
 const fs = require("fs");
 const path = require("path");
@@ -165,7 +165,7 @@ function requestHeaders(authProbe) {
   const headers = authProbe.headers || {};
   const cookie = headers.Cookie || headers.cookie;
   if (!cookie) {
-    throw new Error("Gemini cookie login state is missing. Run: assetiweave-cli conversation web auth-detect " + root + " --domain google.com --credential cookie --probe-url https://gemini.google.com/app");
+    throw new Error("Gemini cookie login state is missing. Run: aiwc conversation web auth-detect " + root + " --domain google.com --credential cookie --probe-url https://gemini.google.com/app");
   }
   return {
     "User-Agent": headers["User-Agent"] || headers["user-agent"] || "Mozilla/5.0",
@@ -579,7 +579,7 @@ async function collectViaBrowserContext() {
         `Gemini direct collection failed: ${directMessage}; ` +
         `CDP browser collection also failed: ${browserMessage}. ` +
         `Start Edge/Chrome with --remote-debugging-port=9222 and keep https://gemini.google.com/app open, ` +
-        `or run: assetiweave-cli conversation web auth-detect ${root} --domain google.com --credential cookie --probe-url https://gemini.google.com/app`
+        `or run: aiwc conversation web auth-detect ${root} --domain google.com --credential cookie --probe-url https://gemini.google.com/app`
       );
     }
   }

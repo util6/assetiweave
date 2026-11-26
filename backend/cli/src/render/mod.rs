@@ -294,6 +294,8 @@ pub fn render_profiles(profiles: &[TargetProfileDescriptor], format: OutputForma
     }
 }
 
+pub mod account;
+pub use account::*;
 pub mod conversation;
 pub use conversation::*;
 pub mod memory;

@@ -5080,7 +5080,7 @@ fn github_skill_path_candidate_points_acquire_at_tree_url() {
     );
     assert_eq!(
             candidate.acquire_command,
-            "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
+            "aiwc skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
         );
 }
 
@@ -5101,7 +5101,7 @@ fn github_code_candidate_points_acquire_at_skill_directory() {
     );
     assert_eq!(
             candidate.acquire_command,
-            "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
+            "aiwc skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
         );
 }
 
@@ -5140,7 +5140,7 @@ fn repository_fallback_candidate_explains_missing_skill_path() {
     );
     assert_eq!(
         candidate.acquire_command,
-        "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents --yes"
+        "aiwc skill acquire --url https://github.com/util6/util6-agents --yes"
     );
 }
 

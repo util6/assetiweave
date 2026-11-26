@@ -95,7 +95,7 @@ describe("MarkdownContent", () => {
           "- Question",
           "",
           "```sh",
-          "assetiweave-cli conversation sync --dry-run",
+          "aiwc conversation sync --dry-run",
           "```",
         ].join("\n")}
       />,
@@ -107,7 +107,7 @@ describe("MarkdownContent", () => {
     expect(html).toContain("<strong");
     expect(html).toContain("dry run");
     expect(html).toContain("<li>Session</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).toContain("aiwc conversation sync --dry-run");
   });
 
   it("renders markdown tables and mermaid diagrams", () => {
@@ -265,7 +265,7 @@ describe("MarkdownContent", () => {
     expect(html).toContain("回复与活动");
     expect(html).toContain("同步流程");
     expect(html).toContain("<li>按 Session 导入</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).toContain("aiwc conversation sync --dry-run");
   });
 
   it("renders one human turn with portal cards per dispatched subagent", () => {
@@ -1047,7 +1047,7 @@ describe("MarkdownContent", () => {
     expect(html).toContain("同步流程");
     expect(html).toContain("命令执行结果");
     expect(html).toContain("tests passed");
-    expect(html).not.toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).not.toContain("aiwc conversation sync --dry-run");
 
     const commandOnlyHtml = renderToStaticMarkup(
       <ConversationContentCards
@@ -1064,7 +1064,7 @@ describe("MarkdownContent", () => {
     );
 
     expect(commandOnlyHtml).toContain(
-      "assetiweave-cli conversation sync --dry-run",
+      "aiwc conversation sync --dry-run",
     );
     expect(commandOnlyHtml).not.toContain("tests passed");
     expect(commandOnlyHtml).not.toContain("completed");
@@ -1096,7 +1096,7 @@ describe("MarkdownContent", () => {
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        "assetiweave-cli conversation sync --dry-run",
+        "aiwc conversation sync --dry-run",
       ),
     );
     await waitFor(() => {
@@ -1482,7 +1482,7 @@ describe("MarkdownContent", () => {
       parts: [
         {
           partId: "part-2",
-          command: "assetiweave-cli conversation sync --dry-run",
+          command: "aiwc conversation sync --dry-run",
           commandLabel: undefined,
         },
       ],
@@ -1513,7 +1513,7 @@ describe("MarkdownContent", () => {
     );
 
     expect(
-      screen.getByText("assetiweave-cli conversation sync --dry-run"),
+      screen.getByText("aiwc conversation sync --dry-run"),
     ).toBeTruthy();
     await waitFor(() =>
       expect(onCopyError).toHaveBeenCalledWith(
@@ -2354,7 +2354,7 @@ const questionDetail: ConversationQuestionDetail = {
       part_index: 0,
       role: "tool",
       kind: "command",
-      command: "assetiweave-cli conversation sync --dry-run",
+      command: "aiwc conversation sync --dry-run",
       status: "completed",
       exit_code: 0,
       content_card: {
@@ -2407,7 +2407,7 @@ const questionDetail: ConversationQuestionDetail = {
       turnId: "turn-1",
     }),
     createProjectedNode({
-      content: "assetiweave-cli conversation sync --dry-run",
+      content: "aiwc conversation sync --dry-run",
       legacyAnchorIds: ["part-2-command"],
       nodeType: "command",
       partId: "part-2",

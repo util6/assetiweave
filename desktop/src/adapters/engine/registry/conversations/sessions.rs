@@ -20,7 +20,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("mode", "Synchronization strategy: incremental or full"),
             param!("dry_run", "Preview without importing", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation sync")
+        Some("aiwc conversation sync")
     ),
     command!(
         "conversation.data.audit",
@@ -36,7 +36,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("record_kind", "Optional conversation record kind", ["recordKind"]),
             param!("include_resolved", "Include resolved audit records", ["includeResolved"]),
         ],
-        Some("assetiweave-cli conversation data audit")
+        Some("aiwc conversation data audit")
     ),
     command!(
         "conversation.data.repair",
@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("yes", "Confirm applying repairs"),
             param!("resync", "Run a full source resync before applying safe repairs"),
         ],
-        Some("assetiweave-cli conversation data repair")
+        Some("aiwc conversation data repair")
     ),
     command!(
         "conversation.data.rollback",
@@ -70,7 +70,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("dry_run", "Preview rollback without replacing the database", ["dryRun"]),
             param!("yes", "Confirm restoring the backup"),
         ],
-        Some("assetiweave-cli conversation data rollback")
+        Some("aiwc conversation data rollback")
     ),
     command!(
         "conversation.session.list",
@@ -88,7 +88,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("limit", "Maximum number of sessions"),
             param!("offset", "Pagination offset"),
         ],
-        Some("assetiweave-cli conversation session list")
+        Some("aiwc conversation session list")
     ),
     command!(
         "conversation.command_projection.project",
@@ -118,7 +118,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("roles", "Filter cards by roles or kinds", ["roles"]),
         ],
-        Some("assetiweave-cli conversation session get <session-id>")
+        Some("aiwc conversation session get <session-id>")
     ),
     command!(
         "conversation.session.outline",
@@ -130,7 +130,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ConversationSessionOutlineParams,
         ServiceAsync => |service, params| service.get_conversation_session_outline(params).await,
         &[param!("id", "Session, question, turn, or card identifier", ["anyId"])],
-        Some("assetiweave-cli conversation session outline <any-id>")
+        Some("aiwc conversation session outline <any-id>")
     ),
     command!(
         "conversation.session.export",
@@ -161,7 +161,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             ),
             param!("dry_run", "Preview without writing", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation session export <session-id> --output-root <dir>")
+        Some("aiwc conversation session export <session-id> --output-root <dir>")
     ),
     command!(
         "replay_conversation_session_projection",
@@ -191,7 +191,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("limit", "Maximum number of web records"),
             param!("offset", "Pagination offset"),
         ],
-        Some("assetiweave-cli conversation web-record list")
+        Some("aiwc conversation web-record list")
     ),
     command!(
         "conversation.web-record.get",
@@ -203,7 +203,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ConversationSessionGetParams,
         ServiceAsync => |service, params| service.get_web_record_session(params).await,
         &[param!("session_id", "Web record identifier", ["sessionId"])],
-        Some("assetiweave-cli conversation web-record get <record-id>")
+        Some("aiwc conversation web-record get <record-id>")
     ),
     command!(
         "conversation.web-record.export",
@@ -234,7 +234,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             ),
             param!("dry_run", "Preview without writing", ["dryRun"]),
         ],
-        Some("assetiweave-cli conversation web-record export <record-id> --output-root <dir>")
+        Some("aiwc conversation web-record export <record-id> --output-root <dir>")
     ),
     command!(
         "conversation.question.list",
@@ -251,7 +251,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("limit", "Maximum number of questions"),
             param!("offset", "Pagination offset"),
         ],
-        Some("assetiweave-cli conversation question list <session-id>")
+        Some("aiwc conversation question list <session-id>")
     ),
     command!(
         "conversation.question.get",
@@ -263,7 +263,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ConversationQuestionGetParams,
         ServiceAsync => |service, params| service.get_conversation_question(params).await,
         &[param!("question_id", "Question identifier", ["questionId"])],
-        Some("assetiweave-cli conversation question get <question-id>")
+        Some("aiwc conversation question get <question-id>")
     ),
     command!(
         "conversation.block.list",
@@ -275,7 +275,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ConversationBlockListParams,
         ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
         &[param!("question_id", "Question identifier", ["questionId"])],
-        Some("assetiweave-cli conversation block list <question-id>")
+        Some("aiwc conversation block list <question-id>")
     ),
     command!(
         "conversation.block.get",
@@ -287,7 +287,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::ConversationBlockGetParams,
         ServiceAsync => |service, params| service.get_conversation_block(params).await,
         &[param!("block_id", "Block identifier", ["blockId"])],
-        Some("assetiweave-cli conversation block get <block-id>")
+        Some("aiwc conversation block get <block-id>")
     ),
     command!(
         "translate_conversation_card",

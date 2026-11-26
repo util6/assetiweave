@@ -272,7 +272,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli overview",
+      "cli": "aiwc overview",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -291,7 +291,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli tenant list",
+      "cli": "aiwc tenant list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -310,7 +310,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli tenant active",
+      "cli": "aiwc tenant active",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -351,7 +351,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli tenant create <name>",
+      "cli": "aiwc tenant create <name>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -377,7 +377,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli tenant switch <tenant-id>",
+      "cli": "aiwc tenant switch <tenant-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -396,7 +396,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli doctor",
+      "cli": "aiwc doctor",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -415,7 +415,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli version",
+      "cli": "aiwc version",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -434,7 +434,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli schema",
+      "cli": "aiwc schema",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -461,7 +461,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli schema <method>",
+      "cli": "aiwc schema <method>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -604,7 +604,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli settings show",
+      "cli": "aiwc settings show",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -631,7 +631,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli settings save --json <json>",
+      "cli": "aiwc settings save --json <json>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -1348,7 +1348,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli memory recent get",
+      "cli": "aiwc memory recent get",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1399,7 +1399,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli memory context resolve",
+      "cli": "aiwc memory context resolve",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1428,7 +1428,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory project get <project-path>",
+      "cli": "aiwc memory project get <project-path>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1525,7 +1525,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli memory rebuild --target <target>",
+      "cli": "aiwc memory rebuild --target <target>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1553,7 +1553,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli memory task list",
+      "cli": "aiwc memory task list",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1582,7 +1582,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory task get <task-id>",
+      "cli": "aiwc memory task get <task-id>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1611,7 +1611,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory task cancel <task-id>",
+      "cli": "aiwc memory task cancel <task-id>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1640,7 +1640,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory task retry <task-id>",
+      "cli": "aiwc memory task retry <task-id>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1755,7 +1755,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory recall search --query <query>",
+      "cli": "aiwc memory recall search --query <query>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1811,7 +1811,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli memory recall session create",
+      "cli": "aiwc memory recall session create",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1840,7 +1840,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory recall session get <session-id>",
+      "cli": "aiwc memory recall session get <session-id>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1874,7 +1874,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory recall turn send <session-id> --query <query>",
+      "cli": "aiwc memory recall turn send <session-id> --query <query>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1903,7 +1903,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli memory recall turn cancel <turn-id>",
+      "cli": "aiwc memory recall turn cancel <turn-id>",
       "since": "0.6.1",
       "deprecated": false
     },
@@ -1911,16 +1911,46 @@
       "contract_version": 3,
       "method": "get_memory_recent_snapshot",
       "canonical_method": "memory.recent.snapshot.get",
-      "description": "Get the current tenant's structured recent memory state and last-success snapshot",
+      "description": "Get the current tenant's dynamically sliced recent memory state and last sync receipt",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
       "supports_dry_run": false,
       "params_schema": {
+        "properties": {
+          "window": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range start (YYYY-MM-DD or RFC3339)"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range end (YYYY-MM-DD or RFC3339)"
+          },
+          "all": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include all time"
+          }
+        },
         "type": "object",
         "additionalProperties": false,
-        "required": [],
-        "properties": {}
+        "required": []
       },
       "cli": null,
       "since": "0.6.1",
@@ -2485,7 +2515,7 @@
       "contract_version": 3,
       "method": "refresh_memory_recent_state",
       "canonical_method": "memory.recent.refresh",
-      "description": "Re-slice recent memory state by time window",
+      "description": "Re-slice recent memory state by time window or custom range",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
@@ -2498,7 +2528,28 @@
               "null"
             ],
             "default": null,
-            "description": "Optional time window such as 24h, 48h, 72h"
+            "description": "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range start (YYYY-MM-DD or RFC3339)"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range end (YYYY-MM-DD or RFC3339)"
+          },
+          "all": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include all time"
           }
         },
         "type": "object",
@@ -2612,7 +2663,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli profile list",
+      "cli": "aiwc profile list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4021,7 +4072,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli source list",
+      "cli": "aiwc source list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4228,7 +4279,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli source add --name <name> --path <path>",
+      "cli": "aiwc source add --name <name> --path <path>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4267,7 +4318,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli source remove <source-id> --yes",
+      "cli": "aiwc source remove <source-id> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4315,7 +4366,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli source scan",
+      "cli": "aiwc source scan",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4355,7 +4406,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli asset list",
+      "cli": "aiwc asset list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4374,7 +4425,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli skill list",
+      "cli": "aiwc skill list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4415,7 +4466,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill import --from <dir>",
+      "cli": "aiwc skill import --from <dir>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4459,7 +4510,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill search --query <query>",
+      "cli": "aiwc skill search --query <query>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4521,7 +4572,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill acquire --url <github-url> --yes",
+      "cli": "aiwc skill acquire --url <github-url> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4540,7 +4591,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli skill remote list",
+      "cli": "aiwc skill remote list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4571,7 +4622,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli skill remote check [asset-id]",
+      "cli": "aiwc skill remote check [asset-id]",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4600,7 +4651,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill backup <asset-id>",
+      "cli": "aiwc skill backup <asset-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4657,7 +4708,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill delete <asset-ref> --yes",
+      "cli": "aiwc skill delete <asset-ref> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4714,7 +4765,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill mount <asset-ref> --profile <profile-id>",
+      "cli": "aiwc skill mount <asset-ref> --profile <profile-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4771,7 +4822,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill unmount <asset-ref> --profile <profile-id>",
+      "cli": "aiwc skill unmount <asset-ref> --profile <profile-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4790,7 +4841,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli skill group list",
+      "cli": "aiwc skill group list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4819,7 +4870,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group show <group-id>",
+      "cli": "aiwc skill group show <group-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -4963,7 +5014,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group create --name <name>",
+      "cli": "aiwc skill group create --name <name>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5122,7 +5173,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group update <group-id> --json <json>",
+      "cli": "aiwc skill group update <group-id> --json <json>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5155,7 +5206,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group delete <group-id> --yes",
+      "cli": "aiwc skill group delete <group-id> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5195,7 +5246,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group members set <group-id> --asset <asset-id>",
+      "cli": "aiwc skill group members set <group-id> --asset <asset-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5245,7 +5296,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group mount <group-id> --profile <profile-id>",
+      "cli": "aiwc skill group mount <group-id> --profile <profile-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5295,7 +5346,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group unmount <group-id> --profile <profile-id> --yes",
+      "cli": "aiwc skill group unmount <group-id> --profile <profile-id> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5344,7 +5395,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group exclusive preview --group <group-id> --profile <profile-id>",
+      "cli": "aiwc skill group exclusive preview --group <group-id> --profile <profile-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5397,7 +5448,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill group exclusive apply --group <group-id> --profile <profile-id> --yes",
+      "cli": "aiwc skill group exclusive apply --group <group-id> --profile <profile-id> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5599,7 +5650,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill search --query <query>",
+      "cli": "aiwc skill search --query <query>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5661,7 +5712,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli skill acquire --url <github-url> --yes",
+      "cli": "aiwc skill acquire --url <github-url> --yes",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5680,7 +5731,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli skill remote list",
+      "cli": "aiwc skill remote list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -5711,7 +5762,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli skill remote check [asset-id]",
+      "cli": "aiwc skill remote check [asset-id]",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6457,7 +6508,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli agent market list",
+      "cli": "aiwc agent market list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6486,7 +6537,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent market inspect",
+      "cli": "aiwc agent market inspect",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6510,7 +6561,7 @@
           }
         }
       },
-      "cli": "assetiweave-cli agent market refresh",
+      "cli": "aiwc agent market refresh",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6568,7 +6619,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent install preview",
+      "cli": "aiwc agent install preview",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6587,7 +6638,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli agent installed",
+      "cli": "aiwc agent installed",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6616,7 +6667,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent installed get",
+      "cli": "aiwc agent installed get",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6645,7 +6696,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent uninstall preview",
+      "cli": "aiwc agent uninstall preview",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6715,7 +6766,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent install",
+      "cli": "aiwc agent install",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6767,7 +6818,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent uninstall",
+      "cli": "aiwc agent uninstall",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6796,7 +6847,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent enable <agent-id>",
+      "cli": "aiwc agent enable <agent-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6825,7 +6876,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent disable <agent-id>",
+      "cli": "aiwc agent disable <agent-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -6892,7 +6943,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli agent check",
+      "cli": "aiwc agent check",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -7162,7 +7213,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation adapter upgrade [adapter-directory]",
+      "cli": "aiwc conversation adapter upgrade [adapter-directory]",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -7204,7 +7255,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation adapter inspect <package-or-adapter-id>",
+      "cli": "aiwc conversation adapter inspect <package-or-adapter-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -7294,7 +7345,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation adapter list",
+      "cli": "aiwc conversation adapter list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -8746,7 +8797,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli conversation source list",
+      "cli": "aiwc conversation source list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -8841,7 +8892,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation source add --source-json <json>",
+      "cli": "aiwc conversation source add --source-json <json>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -8936,7 +8987,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation source update --source-json <json>",
+      "cli": "aiwc conversation source update --source-json <json>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -8970,7 +9021,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation source disable <source-id>",
+      "cli": "aiwc conversation source disable <source-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -9769,7 +9820,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation sync",
+      "cli": "aiwc conversation sync",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -9819,7 +9870,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation data audit",
+      "cli": "aiwc conversation data audit",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -9879,7 +9930,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation data repair",
+      "cli": "aiwc conversation data repair",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -9921,7 +9972,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation data rollback",
+      "cli": "aiwc conversation data rollback",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10028,13 +10079,18 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation session list",
+      "cli": "aiwc conversation session list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10133,7 +10189,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation session get <session-id>",
+      "cli": "aiwc conversation session get <session-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10174,7 +10230,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation session outline <any-id>",
+      "cli": "aiwc conversation session outline <any-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10259,7 +10315,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation session export <session-id> --output-root <dir>",
+      "cli": "aiwc conversation session export <session-id> --output-root <dir>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10406,13 +10462,18 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
         "additionalProperties": false,
         "required": []
       },
-      "cli": "assetiweave-cli conversation web-record list",
+      "cli": "aiwc conversation web-record list",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10452,7 +10513,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation web-record get <record-id>",
+      "cli": "aiwc conversation web-record get <record-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10537,7 +10598,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation web-record export <record-id> --output-root <dir>",
+      "cli": "aiwc conversation web-record export <record-id> --output-root <dir>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10591,7 +10652,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation question list <session-id>",
+      "cli": "aiwc conversation question list <session-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10620,7 +10681,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation question get <question-id>",
+      "cli": "aiwc conversation question get <question-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10649,7 +10710,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation block list <question-id>",
+      "cli": "aiwc conversation block list <question-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -10678,7 +10739,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation block get <block-id>",
+      "cli": "aiwc conversation block get <block-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -11062,6 +11123,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
@@ -11400,6 +11466,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
@@ -11844,7 +11915,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation search --query <query>",
+      "cli": "aiwc conversation search --query <query>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -12010,7 +12081,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation search incremental --query <query>",
+      "cli": "aiwc conversation search incremental --query <query>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -12029,7 +12100,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli conversation search index status",
+      "cli": "aiwc conversation search index status",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -12048,7 +12119,7 @@
         "required": [],
         "properties": {}
       },
-      "cli": "assetiweave-cli conversation search index rebuild",
+      "cli": "aiwc conversation search index rebuild",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -12096,7 +12167,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "assetiweave-cli conversation part translation update <part-id> --text <text>",
+      "cli": "aiwc conversation part translation update <part-id> --text <text>",
       "since": "0.1.0",
       "deprecated": false
     },

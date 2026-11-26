@@ -78,20 +78,12 @@ pub fn find_workspace_cli_from(start_dir: &Path) -> Option<PathBuf> {
     let mut current = start_dir.to_path_buf();
     loop {
         if is_assetiweave_workspace(&current) {
-            let candidates = [
-                current
-                    .join("target")
-                    .join("debug")
-                    .join(executable_name("aiwc")),
-                current
-                    .join("target")
-                    .join("debug")
-                    .join(executable_name("assetiweave-cli")),
-            ];
-            for candidate in candidates {
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+            let candidate = current
+                .join("target")
+                .join("debug")
+                .join(executable_name("aiwc"));
+            if candidate.is_file() {
+                return Some(candidate);
             }
             return None;
         }

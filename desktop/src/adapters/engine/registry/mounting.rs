@@ -14,7 +14,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_profiles().await,
         &[],
-        Some("assetiweave-cli profile list")
+        Some("aiwc profile list")
     ),
     command!(
         "list_target_profile_descriptors",

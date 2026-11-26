@@ -14,7 +14,7 @@ description: 诊断并修复 AssetIWeave 对话采集脚本，重点处理 Qwen�
 ### 1. 诊断
 
 ```bash
-assetiweave-cli harvester doctor <harvester-id>
+aiwc harvester doctor <harvester-id>
 ```
 
 根据结构化检查区分：
@@ -29,8 +29,8 @@ assetiweave-cli harvester doctor <harvester-id>
 ### 2. 预览并修复官方脚本
 
 ```bash
-assetiweave-cli harvester repair <harvester-id> --dry-run
-assetiweave-cli harvester repair <harvester-id> --yes
+aiwc harvester repair <harvester-id> --dry-run
+aiwc harvester repair <harvester-id> --yes
 ```
 
 Repair 只恢复官方模板拥有的静态文件和执行权限，并保留认证请求与输出。社区 Harvester 没有可信安装来源时，停止并要求用户提供原始 `--from` 地址或目录。
@@ -42,13 +42,13 @@ Repair 后重新运行 `harvester doctor`。如果仍是 runtime 问题，不要
 先检查现有认证：
 
 ```bash
-assetiweave-cli conversation web auth-check <harvester-directory>
+aiwc conversation web auth-check <harvester-directory>
 ```
 
 只有认证无效时，才从本机已登录浏览器重新检测：
 
 ```bash
-assetiweave-cli conversation web auth-detect <harvester-directory> --browser auto --domain <domain> --credential auto
+aiwc conversation web auth-detect <harvester-directory> --browser auto --domain <domain> --credential auto
 ```
 
 不要输出 Cookie、Token 或 `requests/auth-probe.json` 内容。认证仍失败时，引导用户在受支持浏览器中登录对应网站后重试。
@@ -58,21 +58,21 @@ assetiweave-cli conversation web auth-detect <harvester-directory> --browser aut
 执行本地脚本属于可信代码执行，先取得确认：
 
 ```bash
-assetiweave-cli harvester run <harvester-id> --yes
+aiwc harvester run <harvester-id> --yes
 ```
 
 运行成功后，确认输出中的 `normalized_file`、`session_count` 和 `turn_count`。随后同步对应 Conversation Source：
 
 ```bash
-assetiweave-cli conversation sync --source <source-id> --dry-run
-assetiweave-cli conversation sync --source <source-id>
+aiwc conversation sync --source <source-id> --dry-run
+aiwc conversation sync --source <source-id>
 ```
 
 ### 5. 验证
 
 ```bash
-assetiweave-cli conversation web-record list --source <source-id> --limit 5
-assetiweave-cli conversation web-record get <record-id>
+aiwc conversation web-record list --source <source-id> --limit 5
+aiwc conversation web-record get <record-id>
 ```
 
 只有 Doctor 无阻断项、Harvester 成功生成标准化文件、Source 同步成功且能读取至少一条网页记录，才报告修复完成。网站接口变化导致解析仍失败时，保留 raw 输出并报告需要升级官方模板，不修改来源网站或伪造记录。

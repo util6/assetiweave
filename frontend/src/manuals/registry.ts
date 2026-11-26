@@ -452,7 +452,7 @@ export const manualDocuments = [
       title: "Session 浏览使用手册",
       subtitle: "同步、浏览和导出历史对话",
       overview:
-        "Session 浏览是对话记录下保留的主入口，用于同步外部来源、按 App 浏览 Session、审阅问题内容，并说明来源、适配器和 aICLI/assetiweave-cli 的使用方式。",
+        "Session 浏览是对话记录下保留的主入口，用于同步外部来源、按 App 浏览 Session、审阅问题内容，并说明来源、适配器和 aICLI/aiwc 的使用方式。",
       sections: [
         {
           heading: "同步和浏览",
@@ -520,20 +520,20 @@ export const manualDocuments = [
           ],
         },
         {
-          heading: "aICLI / assetiweave-cli",
-          body: "这里的 aICLI 指外部 AI 工具、Skill 或人工脚本通过 assetiweave-cli 调用 AssetIWeave 的对话能力；UI 只负责浏览和同步，来源与适配器配置主要走 CLI。",
+          heading: "aICLI / aiwc",
+          body: "这里的 aICLI 指外部 AI 工具、Skill 或人工脚本通过 aiwc 调用 AssetIWeave 的对话能力；UI 只负责浏览和同步，来源与适配器配置主要走 CLI。",
           outcomes: [
             "用命令查看当前 adapter 和 source 状态。",
             "按 scaffold、validate、register、source add、try-run 的顺序接入外部解析器。",
             "用 source add/update/disable 和 sync 控制哪些记录进入对话库。",
           ],
           items: [
-            "先列出现有适配器：assetiweave-cli conversation adapter list。",
-            '创建外部适配器骨架：assetiweave-cli conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node。',
-            "校验 manifest：assetiweave-cli conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json。",
-            "试运行读取能力：assetiweave-cli conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes。",
-            '注册适配器并新增来源：assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes；assetiweave-cli conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records。',
-            "预览同步：assetiweave-cli conversation sync --adapter my-app --dry-run；确认后去掉 --dry-run 正式导入。",
+            "先列出现有适配器：aiwc conversation adapter list。",
+            '创建外部适配器骨架：aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node。',
+            "校验 manifest：aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json。",
+            "试运行读取能力：aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes。",
+            '注册适配器并新增来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes；aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records。',
+            "预览同步：aiwc conversation sync --adapter my-app --dry-run；确认后去掉 --dry-run 正式导入。",
           ],
           cautions: [
             "register 和 try-run 会信任或执行外部脚本，确认来源可信后再加 --yes。",
@@ -542,7 +542,7 @@ export const manualDocuments = [
           ],
           keywords: [
             "aICLI",
-            "assetiweave-cli",
+            "aiwc",
             "scaffold",
             "validate",
             "register",
@@ -556,7 +556,7 @@ export const manualDocuments = [
       title: "Session Browser Manual",
       subtitle: "Sync, browse, and export conversation history",
       overview:
-        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing question content, and documenting source, adapter, and aICLI/assetiweave-cli usage.",
+        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing question content, and documenting source, adapter, and aICLI/aiwc usage.",
       sections: [
         {
           heading: "Sync and browse",
@@ -636,20 +636,20 @@ export const manualDocuments = [
           ],
         },
         {
-          heading: "aICLI / assetiweave-cli",
-          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through assetiweave-cli. The UI handles browsing and sync, while source and adapter setup primarily happens through the CLI.",
+          heading: "aICLI / aiwc",
+          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through aiwc. The UI handles browsing and sync, while source and adapter setup primarily happens through the CLI.",
           outcomes: [
             "Inspect current adapter and source state with commands.",
             "Connect an external parser through scaffold, validate, register, source add, and try-run.",
             "Use source add/update/disable and sync to control what enters the conversation library.",
           ],
           items: [
-            "List adapters: assetiweave-cli conversation adapter list.",
-            'Create a skeleton: assetiweave-cli conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node.',
-            "Validate the manifest: assetiweave-cli conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json.",
-            "Try a read method: assetiweave-cli conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes.",
-            'Register the adapter and add a source: assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes; assetiweave-cli conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records.',
-            "Preview sync: assetiweave-cli conversation sync --adapter my-app --dry-run; remove --dry-run to import.",
+            "List adapters: aiwc conversation adapter list.",
+            'Create a skeleton: aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node.',
+            "Validate the manifest: aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json.",
+            "Try a read method: aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes.",
+            'Register the adapter and add a source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes; aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records.',
+            "Preview sync: aiwc conversation sync --adapter my-app --dry-run; remove --dry-run to import.",
           ],
           cautions: [
             "register and try-run trust or execute external scripts; use --yes only after reviewing the source.",
@@ -658,7 +658,7 @@ export const manualDocuments = [
           ],
           keywords: [
             "aICLI",
-            "assetiweave-cli",
+            "aiwc",
             "scaffold",
             "validate",
             "register",
@@ -700,10 +700,10 @@ export const manualDocuments = [
         {
           heading: "CLI",
           items: [
-            '安装网页插件来源：assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes；assetiweave-cli conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized。',
-            "同步网页来源：assetiweave-cli conversation sync --adapter chatgpt-web --record-kind web。",
-            "列出网页记录：assetiweave-cli conversation web-record list。",
-            "查看或导出：assetiweave-cli conversation web-record get <record-id>；assetiweave-cli conversation web-record export <record-id> --output-root <dir>。",
+            '安装网页插件来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes；aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized。',
+            "同步网页来源：aiwc conversation sync --adapter chatgpt-web --record-kind web。",
+            "列出网页记录：aiwc conversation web-record list。",
+            "查看或导出：aiwc conversation web-record get <record-id>；aiwc conversation web-record export <record-id> --output-root <dir>。",
           ],
         },
       ],
@@ -737,10 +737,10 @@ export const manualDocuments = [
         {
           heading: "CLI",
           items: [
-            'Install a web plugin source: assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes; assetiweave-cli conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized.',
-            "Sync a web adapter: assetiweave-cli conversation sync --adapter chatgpt-web --record-kind web.",
-            "List records: assetiweave-cli conversation web-record list.",
-            "Inspect or export: assetiweave-cli conversation web-record get <record-id>; assetiweave-cli conversation web-record export <record-id> --output-root <dir>.",
+            'Install a web plugin source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes; aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized.',
+            "Sync a web adapter: aiwc conversation sync --adapter chatgpt-web --record-kind web.",
+            "List records: aiwc conversation web-record list.",
+            "Inspect or export: aiwc conversation web-record get <record-id>; aiwc conversation web-record export <record-id> --output-root <dir>.",
           ],
         },
       ],

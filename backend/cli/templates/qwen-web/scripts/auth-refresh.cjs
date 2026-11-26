@@ -9,7 +9,7 @@
 const childProcess = require("child_process");
 
 /**
- * 尝试使用 assetiweave-cli auth-detect 刷新指定域名的凭据
+ * 尝试使用 aiwc auth-detect 刷新指定域名的凭据
  *
  * @param {string} harvesterDir - Harvester 绝对路径目录
  * @param {string} domain - 域名 (如 "tongyi.aliyun.com" 或 "qwen.ai")
@@ -17,7 +17,7 @@ const childProcess = require("child_process");
  * @returns {boolean} 是否刷新成功
  */
 function tryRefreshAuth(harvesterDir, domain, options = {}) {
-  const cliPath = options.cliPath || process.env.ASSETIWEAVE_CLI_PATH || "assetiweave-cli";
+  const cliPath = options.cliPath || process.env.ASSETIWEAVE_CLI_PATH || "aiwc";
   const execFileSync = options.execFileSync || childProcess.execFileSync;
   const args = [
     "conversation", "web", "auth-detect", harvesterDir,

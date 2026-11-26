@@ -5,7 +5,7 @@
  * 架构设计与抓取流水线：
  * 1. 【优先路径 - CDP Browser Mode】：优先使用 CDP 连接已有的/无头 Chrome 浏览器上下文，在浏览器环境中安全执行 API 抓取
  * 2. 【退化路径 - Direct Cookie Mode】：若 CDP 不可用，使用已保存的 Cookie/AccessToken 进行直接 HTTP API 请求
- * 3. 【自动恢复 - Auth Retry】：当 401/403 失败时，触发 `assetiweave-cli auth-detect` 尝试重刷新 Cookie 凭据
+ * 3. 【自动恢复 - Auth Retry】：当 401/403 失败时，触发 `aiwc conversation web auth-detect` 尝试重刷新 Cookie 凭据
  * 4. 【增量缓存与导流】：对比本地 sessions.json 的 updated_at 时间戳，未变动会话跳过详情下载
  */
 const fs = require("fs");
@@ -110,7 +110,7 @@ async function resolveAccessToken(authProbe, authHeaders) {
     };
   }
   if (!authHeaders.cookie) {
-    throw new Error("ChatGPT Cookie 登录状态丢失。请运行: assetiweave-cli conversation web auth-detect " + root + " --domain chatgpt.com --credential cookie");
+    throw new Error("ChatGPT Cookie 登录状态丢失。请运行: aiwc conversation web auth-detect " + root + " --domain chatgpt.com --credential cookie");
   }
   const sessionURL = authProbe.url || "https://chatgpt.com/api/auth/session";
   const snapshot = await requestJSON(sessionURL, {
@@ -130,7 +130,7 @@ async function resolveAccessToken(authProbe, authHeaders) {
     ? snapshot.json.accessToken.trim()
     : "";
   if (!token) {
-    throw new Error("ChatGPT session 未能返回 accessToken，请使用 assetiweave-cli 重新探测 Cookie。");
+    throw new Error("ChatGPT session 未能返回 accessToken，请使用 aiwc 重新探测 Cookie。");
   }
   return {
     token,
@@ -460,7 +460,7 @@ function normalizeCollection(listItems, details) {
         `ChatGPT CDP 浏览器抓取失败: ${browserMessage}; ` +
         `直接 Cookie 抓取亦失败: ${directMessage}。` +
         `请启动 Chrome/Edge 带有 --remote-debugging-port=9222 端口并打开 https://chatgpt.com，` +
-        `或运行: assetiweave-cli conversation web auth-detect ${root} --domain chatgpt.com --credential cookie`
+        `或运行: aiwc conversation web auth-detect ${root} --domain chatgpt.com --credential cookie`
       );
     }
   }

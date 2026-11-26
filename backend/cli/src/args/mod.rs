@@ -1,3 +1,4 @@
+pub mod account;
 pub mod agent;
 pub mod api;
 pub mod asset;
@@ -100,6 +101,9 @@ pub enum Commands {
         about = "Manage progressive Memory and persistent Recall"
     )]
     Memory(memory::MemoryArgs),
+
+    #[command(alias = "acc", about = "List and verify bound unified accounts")]
+    Account(account::AccountArgs),
 
     #[command(
         alias = "ag",

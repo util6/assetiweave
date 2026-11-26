@@ -12,8 +12,8 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 1. 确认 CLI 与检索契约：
 
    ```bash
-   assetiweave-cli version
-   assetiweave-cli schema conversation.search
+   aiwc version
+   aiwc schema conversation.search
    ```
 
 2. 从用户问题提取主题、项目、时间范围、记录类型和 Card 类型。用户指向当前项目时优先使用 `--current-project`。
@@ -21,7 +21,7 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 3. 先搜索紧凑证据：
 
    ```bash
-   assetiweave-cli conversation search --query "<关键词>" --current-project --format compact-json --limit 20
+   aiwc conversation search --query "<关键词>" --current-project --format compact-json --limit 20
    ```
 
    按需要添加：
@@ -55,8 +55,8 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 默认检索已有数据。只有用户要求最新记录，或结果明显缺少近期 Session 时，才先预览并同步：
 
 ```bash
-assetiweave-cli conversation sync --dry-run
-assetiweave-cli conversation sync
+aiwc conversation sync --dry-run
+aiwc conversation sync
 ```
 
 网页采集脚本失效、认证过期或环境缺失时，不在本 Skill 内猜测修复；改用 `assetiweave-web-conversation-repair`。

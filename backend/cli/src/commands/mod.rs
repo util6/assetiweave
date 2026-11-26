@@ -1,3 +1,4 @@
+mod account;
 mod agent;
 mod conversation;
 mod harvester;
@@ -24,6 +25,7 @@ pub async fn dispatch(cli: CliArgs) -> Result<()> {
             conversation::handle_conversation(args, cli.format).await?
         }
         Some(Commands::Memory(args)) => memory::handle_memory(args, cli.format).await?,
+        Some(Commands::Account(args)) => account::handle_account(args, cli.format).await?,
         Some(Commands::Agent(args)) => agent::handle_agent(args, cli.format).await?,
         Some(Commands::Harvester(args)) => harvester::handle_harvester(args, cli.format).await?,
         Some(Commands::Settings(args)) => system::handle_settings(args, cli.format).await?,
