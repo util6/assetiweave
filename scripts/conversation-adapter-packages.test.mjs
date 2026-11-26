@@ -23,6 +23,20 @@ test("Package guard: real antigravity adapter passes line limits and self-contai
   assert.deepEqual(warnings, []);
 });
 
+for (const adapterId of ["codex", "claude-code", "codebuddy"]) {
+  test(`Package guard: real ${adapterId} adapter is allowlisted and passes line limits and self-containment with zero warnings`, () => {
+    const warnings = [];
+    const result = assertGuardedAdapterArchitecture(
+      adapterId,
+      path.join(repositoryRoot, "builtin-assets/adapters", adapterId),
+      { warn: (msg) => warnings.push(msg) },
+    );
+    assert.equal(result.guarded, true);
+    assert.ok(result.checkedFiles >= 15);
+    assert.deepEqual(warnings, []);
+  });
+}
+
 test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exemptions injection, and blocks external relative imports", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-fixture-"));
   try {

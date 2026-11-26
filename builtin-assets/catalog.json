@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-25T00:00:00Z",
+  "updated_at": "2026-11-26T00:00:00Z",
   "items": [
     {
       "id": "io.github.util6.codex-session",
@@ -48,7 +48,7 @@
     {
       "id": "io.github.util6.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -59,8 +59,8 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "093bdaea343ea84e7ad5d4cc699efcb6d4de3d4093d8527f63f54ed8de39b351",
-      "expected_content_hash": "0aea4fe5bfa0037ae380cf3ae312a947599411f658919277ec6c821f97eaf79e",
+      "expected_package_hash": "cd171f07b8179d0debe182004ef85cb1f4a0d2533bab3e5310acbf4575851164",
+      "expected_content_hash": "5169bb141996fc3d841cc199caf6466af770301fa77836d837688e2124b1166c",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
@@ -178,7 +178,7 @@
     {
       "id": "io.github.util6.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "73d73e018e202abc68aec541a247170badb7c08fe823e244329d49113ca91ee8",
-      "expected_content_hash": "234357d25b4a533f544eb2f9cfbf86a265c2455b8277c30ff43d3c2e8c34170a",
+      "expected_package_hash": "223a02ca0f6e5dc8b19dcc236f75424780d3d18fd759a5db218f93525a80891a",
+      "expected_content_hash": "8927fc1bd445ce4bc93c684109656d7ece788cb3d39e28ee7907df4e71429579",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"

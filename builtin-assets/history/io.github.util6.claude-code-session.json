@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.4.2",
+      "channel": "stable",
+      "released_at": "2026-11-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.claude-code-session-1.4.2-universal.zip",
+      "artifact_size": 139074,
+      "artifact_sha256": "48130b203e055d505b805b70db2ea5aefde02ad697d3eeae2be6f18321355740",
+      "changelog_markdown": "## 1.4.2\n\n- Modularize the Claude Code adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.4.1",
       "channel": "stable",
       "released_at": "2026-11-22T00:00:00Z",
