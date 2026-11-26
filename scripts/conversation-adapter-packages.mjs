@@ -9,7 +9,6 @@ const catalogRoot = path.join(root, "builtin-assets");
 const indexPath = path.join(catalogRoot, "index.json");
 const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
-const GUARDED_ADAPTER_ALLOWLIST = new Set(["antigravity", "codex", "claude-code", "codebuddy", "opencode", "zcode"]);
 const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
 const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
@@ -190,8 +189,7 @@ export function extractModuleSpecifiers(sourceText) {
 
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
   const warn = options.warn ?? ((msg) => console.warn(msg));
-  const allowlist = options.allowlist ?? GUARDED_ADAPTER_ALLOWLIST;
-  if (!allowlist.has(adapterId)) {
+  if (options.allowlist && !options.allowlist.has(adapterId)) {
     return { guarded: false, checkedFiles: 0, warnings: [] };
   }
   const canonicalDir = path.resolve(adapterDir);

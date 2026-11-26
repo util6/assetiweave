@@ -23,14 +23,17 @@ test("Package guard: real antigravity adapter passes line limits and self-contai
   assert.deepEqual(warnings, []);
 });
 
-for (const { adapterId, minCheckedFiles } of [
+for (const { adapterId, minCheckedFiles, maxWarnings = 0 } of [
   { adapterId: "codex", minCheckedFiles: 15 },
   { adapterId: "claude-code", minCheckedFiles: 15 },
   { adapterId: "codebuddy", minCheckedFiles: 15 },
   { adapterId: "opencode", minCheckedFiles: 15 },
   { adapterId: "zcode", minCheckedFiles: 13 },
+  { adapterId: "chatgpt-web", minCheckedFiles: 5, maxWarnings: 2 },
+  { adapterId: "gemini-web", minCheckedFiles: 5, maxWarnings: 2 },
+  { adapterId: "qwen-web", minCheckedFiles: 5 },
 ]) {
-  test(`Package guard: real ${adapterId} adapter is allowlisted and passes line limits and self-containment with zero warnings`, () => {
+  test(`Package guard: real ${adapterId} adapter is guarded by default and passes hard limits and self-containment`, () => {
     const warnings = [];
     const result = assertGuardedAdapterArchitecture(
       adapterId,
@@ -39,9 +42,24 @@ for (const { adapterId, minCheckedFiles } of [
     );
     assert.equal(result.guarded, true);
     assert.ok(result.checkedFiles >= minCheckedFiles);
-    assert.deepEqual(warnings, []);
+    assert.ok(warnings.length <= maxWarnings, `unexpected warnings for ${adapterId}: ${warnings.join("; ")}`);
   });
 }
+
+test("Package guard: enforces mandatory guard for any new adapter id without allowlist", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-new-adapter-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "brand-new-adapter");
+    mkdirSync(adapterDir, { recursive: true });
+    writeFileSync(path.join(adapterDir, "adapter.mjs"), "import { x } from '../../shared/x.mjs';\n");
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("brand-new-adapter", adapterDir, { warn: () => {} }),
+      /imports outside package boundary/,
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
 
 test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exemptions injection, and blocks external relative imports", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-fixture-"));
