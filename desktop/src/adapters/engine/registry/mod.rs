@@ -6,6 +6,7 @@
 pub(crate) mod types;
 pub(crate) mod dispatch;
 
+pub(crate) mod accounts;
 pub(crate) mod agents;
 pub(crate) mod catalog;
 pub(crate) mod conversations;
@@ -23,6 +24,7 @@ static ALL_COMMANDS: std::sync::LazyLock<Vec<CommandSpec>> = std::sync::LazyLock
     specs.extend_from_slice(mounting::COMMANDS);
     specs.extend_from_slice(catalog::COMMANDS);
     specs.extend_from_slice(agents::COMMANDS);
+    specs.extend_from_slice(accounts::COMMANDS);
     specs.extend_from_slice(&conversations::COMMANDS);
     specs
 });

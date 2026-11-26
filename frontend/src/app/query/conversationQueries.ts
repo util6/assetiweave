@@ -26,6 +26,7 @@ export const conversationKeys = {
     search: string,
     page = 1,
     pageSize = 100,
+    sourceId: string | null = null,
   ) =>
     [
       ...conversationKeys.root(scope),
@@ -34,6 +35,7 @@ export const conversationKeys = {
       search,
       page,
       pageSize,
+      sourceId ?? null,
     ] as const,
   detail: (
     scope: QueryScope,
@@ -54,10 +56,16 @@ export async function loadAllConversationSessionPages(
   listSessions: ListConversationSessionPage,
   query: string | null,
   pageSize = SESSION_PAGE_SIZE,
+  sourceId: string | null = null,
 ): Promise<ConversationSessionListItem[]> {
   const sessions: ConversationSessionListItem[] = [];
   for (let offset = 0; ; offset += pageSize) {
-    const page = await listSessions({ query, limit: pageSize, offset });
+    const page = await listSessions({
+      query,
+      ...(sourceId ? { source_id: sourceId } : {}),
+      limit: pageSize,
+      offset,
+    });
     sessions.push(...page);
     if (page.length < pageSize) {
       return sessions;
@@ -96,15 +104,26 @@ export function conversationSessionsQueryOptions(
   scope: QueryScope,
   recordKind: ConversationRecordKind,
   search: string,
+  sourceId: string | null = null,
 ) {
+  const normalizedSourceId = sourceId?.trim() || null;
   return queryOptions({
-    queryKey: conversationKeys.sessions(scope, recordKind, search),
+    queryKey: conversationKeys.sessions(
+      scope,
+      recordKind,
+      search,
+      1,
+      SESSION_PAGE_SIZE,
+      normalizedSourceId,
+    ),
     queryFn: async (): Promise<ConversationSessionListItem[]> => {
       const listSessions =
         recordKind === "web" ? listWebRecordSessions : listConversationSessions;
       return loadAllConversationSessionPages(
         listSessions,
         search.trim() || null,
+        SESSION_PAGE_SIZE,
+        normalizedSourceId,
       );
     },
     networkMode: "always",

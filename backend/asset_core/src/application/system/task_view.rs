@@ -37,6 +37,8 @@ pub struct TaskView {
     pub change_class: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_ref: Option<AgentSessionRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 fn default_structural_str() -> String {
@@ -65,6 +67,8 @@ pub struct TaskStageView {
     pub agent_session_ref: Option<AgentSessionRef>,
     #[serde(default)]
     pub steps: Vec<TaskStageStepView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -216,6 +220,18 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::SearchIndexReclaim => {
                     "回收搜索索引空间".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountLogin => {
+                    "网页账号登录".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountVerify => {
+                    "网页账号验证".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountSync => {
+                    "网页账号同步".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountKeepalive => {
+                    "网页账号保活".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::Other => "后台任务".to_string(),
             });
 
@@ -300,6 +316,7 @@ impl TaskView {
             revision: snapshot.revision,
             change_class: format!("{:?}", snapshot.change_class).to_ascii_lowercase(),
             agent_session_ref,
+            metadata: snapshot.metadata.clone(),
         }
     }
 }
@@ -394,6 +411,7 @@ impl TaskStageView {
             skipped,
             agent_session_ref: stage.agent_session_ref.clone(),
             steps,
+            metadata: stage.metadata.clone(),
         }
     }
 }

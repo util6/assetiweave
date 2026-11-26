@@ -239,12 +239,27 @@ impl AppService {
         self.get_account(&account.id).await
     }
 
-    /// 单账号验证：首期只校验凭据完整性与配置目录可达性，不做网络调用。
+    /// 单账号验证：Web v2 插件账号走运行态 `whoami`，其余账号校验凭据完整性与目录可达性。
     pub async fn verify_account(
         &self,
         params: AccountVerifyParams,
     ) -> AppResult<AccountVerifyResult> {
+        self.verify_account_with_context(params, None).await
+    }
+
+    pub(crate) async fn verify_account_with_context(
+        &self,
+        params: AccountVerifyParams,
+        task_ctx: Option<&crate::backend::infrastructure::tasks::TaskContext>,
+    ) -> AppResult<AccountVerifyResult> {
         let mut account = self.require_account(&params.account_id).await?;
+        if account.is_web() {
+            if let Some(runtime_result) =
+                self.verify_web_account_runtime(&account, task_ctx).await?
+            {
+                return Ok(runtime_result);
+            }
+        }
         let credentials = self
             .account_credential_store()
             .read(&account.id)

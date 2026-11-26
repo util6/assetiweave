@@ -32,6 +32,7 @@ impl AppService {
             conversation_adapter_catalog: std::sync::Arc::new(
                 crate::backend::domain::conversations::ConversationAdapterCatalog::new(adapters),
             ),
+            browser_runtime: self.browser_runtime.clone(),
         })
     }
 
@@ -62,6 +63,7 @@ impl AppService {
             agent_runtime_manager: snapshot.agent_runtime_manager.clone(),
             agent_runtime: snapshot.agent_runtime.clone(),
             conversation_adapter_catalog: snapshot.conversation_adapter_catalog.clone(),
+            browser_runtime: runtime.browser_runtime(),
         }
     }
 
@@ -99,6 +101,7 @@ impl AppService {
             agent_runtime_manager: service.agent_runtime_manager,
             agent_runtime,
             conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
+            browser_runtime: runtime.browser_runtime(),
         })
     }
 

@@ -19,7 +19,6 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Settings,
-  X,
 } from "lucide-react";
 import {
   DataToolbar,
@@ -38,7 +37,6 @@ import {
   renderingFlags,
   type VirtualizedCollectionHandle,
 } from "../../components/common/rendering";
-import { PathPickerInput } from "../../components/common/PathPickerInput";
 import type { NotificationMessage } from "../../components/notifications/NotificationBanner";
 import {
   conversationCardColor,
@@ -81,12 +79,13 @@ import {
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
+import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
+import { WebAccountSwitcherBar } from "../../components/conversations/WebAccountSwitcherBar";
 import {
   ConversationLoadingState,
   ConversationPreviewLoadingState,
   ConversationTurnSkeleton,
 } from "../../components/conversations/ConversationSkeleton";
-import { DialogFrame } from "../../components/foundation/DialogFrame";
 import { Badge } from "../../components/foundation/Badge";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
 import { Button } from "../../components/ui/button";
@@ -117,7 +116,9 @@ import {
   isWebRecordAdapter,
   loadAllConversationSessionPages,
 } from "../../app/query/conversationQueries";
+import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
+import { useWebAccounts } from "../../hooks/conversations/useWebAccounts";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
@@ -153,6 +154,7 @@ import {
 } from "../../hooks/conversations/useConversationsController";
 import { iconButtonRecipe } from "../../theme/recipes";
 import type {
+  AccountView,
   AppKind,
   AppShortcut,
   ConversationAdapter,
@@ -173,6 +175,7 @@ import {
 } from "../../utils/conversationProjection";
 import type { ConversationNavigationTarget } from "../../router/navigationTargets";
 
+export { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
 export { MarkdownContent } from "../../components/conversations/ConversationMarkdown";
 export { AppSessionBrowser } from "../../components/conversations/AppSessionBrowser";
 export type {
@@ -314,12 +317,48 @@ export function ConversationsPage({
     [],
   );
   const activeScope = queryScope ?? fallbackScope;
+  const handleStartWebSync = useCallback(
+    async ({
+      sourceId,
+      adapterId,
+    }: {
+      sourceId: string | null;
+      adapterId?: string | null;
+    }) => {
+      handledSyncTaskIdRef.current = null;
+      await startSync({
+        dry_run: false,
+        record_kind: "web",
+        source_id: sourceId,
+        ...(adapterId ? { adapter_id: adapterId } : {}),
+      });
+    },
+    [startSync],
+  );
+  const {
+    accounts: webAccounts,
+    accountsLoading: webAccountsLoading,
+    selectedSourceId: selectedWebSourceId,
+    setSelectedSourceId: setSelectedWebSourceId,
+    syncAccount: syncWebAccountItem,
+    syncAll: syncAllWebAccountsItems,
+  } = useWebAccounts({
+    activeScope,
+    enabled: webRecordMode,
+    onError: onNotifyError,
+    onStartWebSync: handleStartWebSync,
+  });
 
   const adaptersQuery = useQuery(
     conversationAdaptersQueryOptions(activeScope, currentRecordKind),
   );
   const sessionsQuery = useQuery(
-    conversationSessionsQueryOptions(activeScope, currentRecordKind, query),
+    conversationSessionsQueryOptions(
+      activeScope,
+      currentRecordKind,
+      query,
+      webRecordMode ? selectedWebSourceId : null,
+    ),
   );
   const sessionDetailQuery = useQuery({
     ...conversationSessionDetailQueryOptions(
@@ -919,6 +958,11 @@ export function ConversationsPage({
         await queryClient.invalidateQueries({
           queryKey: conversationKeys.root(activeScope),
         });
+        if (webRecordMode) {
+          await queryClient.invalidateQueries({
+            queryKey: accountKeys.root(activeScope),
+          });
+        }
         const [, nextSessions] = await Promise.all([
           queryClient.fetchQuery(
             conversationAdaptersQueryOptions(activeScope, currentRecordKind),
@@ -928,6 +972,7 @@ export function ConversationsPage({
               activeScope,
               currentRecordKind,
               query,
+              webRecordMode ? selectedWebSourceId : null,
             ),
           ),
         ]);
@@ -944,6 +989,8 @@ export function ConversationsPage({
       query,
       queryClient,
       reconcileSessionSelection,
+      selectedWebSourceId,
+      webRecordMode,
     ],
   );
 
@@ -1064,12 +1111,29 @@ export function ConversationsPage({
       await startSync({
         dry_run: false,
         record_kind: currentRecordKind,
-        source_id: null,
+        source_id: webRecordMode ? selectedWebSourceId : null,
       });
     } catch (error) {
       onNotifyError(errorMessage(error));
     }
   }
+
+  const handleSelectWebAccount = useCallback(
+    (account: AccountView | null) => {
+      setSelectedWebSourceId(account?.web_sync?.source_id ?? null);
+      if (account?.web_sync?.site_id) {
+        selectApp(canonicalConversationAppId(account.web_sync.site_id));
+      }
+    },
+    [selectApp, setSelectedWebSourceId],
+  );
+
+  const handleManageWebAccounts = useCallback(() => {
+    onNotify({
+      messageKey: "conversation.webAccounts.managePending",
+      tone: "info",
+    });
+  }, [onNotify]);
 
   async function handleSearchIndexRebuild() {
     try {
@@ -1599,6 +1663,21 @@ export function ConversationsPage({
         />
       ) : null}
 
+      {webRecordMode && sessionView === "browser" ? (
+        <WebAccountSwitcherBar
+          accounts={webAccounts}
+          className="mt-4"
+          loading={webAccountsLoading}
+          onManageAccounts={handleManageWebAccounts}
+          onSelectAccount={handleSelectWebAccount}
+          onSyncAccount={(account) => void syncWebAccountItem(account)}
+          onSyncAll={() => void syncAllWebAccountsItems()}
+          selectedSourceId={selectedWebSourceId}
+          syncRunning={syncRunning}
+          t={t}
+        />
+      ) : null}
+
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
         <div
           aria-hidden={sessionView === "detail"}
@@ -2019,125 +2098,6 @@ function compareOptionalDate(
   const leftTime = left ? Date.parse(left) : 0;
   const rightTime = right ? Date.parse(right) : 0;
   return leftTime - rightTime;
-}
-
-export function ConversationExportDialog({
-  availableTypes,
-  contentCardColors,
-  exporting,
-  mode,
-  onClose,
-  onConfirm,
-  onOutputRootChange,
-  onPickOutputRoot,
-  onVisibilityChange,
-  outputRoot,
-  questionCount,
-  t,
-  visibility,
-}: {
-  availableTypes: readonly ConversationContentType[];
-  contentCardColors: ConversationContentCardColorSettings;
-  exporting: boolean;
-  mode: ConversationExportMode;
-  onClose: () => void;
-  onConfirm: () => Promise<void>;
-  onOutputRootChange: (value: string) => void;
-  onPickOutputRoot: () => Promise<string | null>;
-  onVisibilityChange: (
-    type: keyof ConversationContentVisibility,
-    checked: boolean,
-  ) => void;
-  outputRoot: string;
-  questionCount: number;
-  t: Translator;
-  visibility: ConversationContentVisibility;
-}) {
-  const [pickingOutputRoot, setPickingOutputRoot] = useState(false);
-  const scopeLabel =
-    mode === "questions"
-      ? t("conversation.export.scopeQuestions", { count: questionCount })
-      : t("conversation.export.scopeSession", { count: questionCount });
-
-  async function handlePickOutputRoot() {
-    setPickingOutputRoot(true);
-    try {
-      const selected = await onPickOutputRoot();
-      if (selected) {
-        onOutputRootChange(abbreviateHomePath(selected));
-      }
-    } finally {
-      setPickingOutputRoot(false);
-    }
-  }
-
-  return (
-    <DialogFrame
-      busy={exporting}
-      closeLabel={t("conversation.export.close")}
-      description={t("conversation.export.description")}
-      footer={
-        <>
-          <ToolbarTextButton
-            disabled={exporting}
-            icon={<X size={16} />}
-            label={t("toolbar.cancel")}
-            onClick={onClose}
-          />
-          <ToolbarActionButton
-            disabled={exporting}
-            icon={<Download size={17} />}
-            label={
-              exporting
-                ? t("conversation.export.exporting")
-                : t("conversation.export.confirm")
-            }
-            onClick={() => void onConfirm()}
-            primary
-            text={
-              exporting
-                ? t("conversation.export.exporting")
-                : t("conversation.export.confirm")
-            }
-          />
-        </>
-      }
-      icon={<Download size={18} />}
-      onClose={onClose}
-      size="lg"
-      title={t("conversation.export.title")}
-    >
-      <div className="grid gap-4">
-        <div className="grid gap-2 rounded-xl border border-theme-card-border bg-theme-control/55 px-3 py-3">
-          <span className="text-label-caps text-on-surface-muted">
-            {t("conversation.export.scope")}
-          </span>
-          <strong className="text-body-sm text-on-surface">{scopeLabel}</strong>
-        </div>
-        <div className="grid gap-2">
-          <span className="text-label-caps text-on-surface-muted">
-            {t("conversation.session.outputRoot")}
-          </span>
-          <PathPickerInput
-            aria-label={t("conversation.session.outputRoot")}
-            disabled={exporting}
-            onChange={(event) => onOutputRootChange(event.target.value)}
-            onPick={() => void handlePickOutputRoot()}
-            pickLabel={t("conversation.export.pickOutputRoot")}
-            picking={pickingOutputRoot}
-            value={outputRoot}
-          />
-        </div>
-        <ConversationContentFilter
-          availableTypes={availableTypes}
-          colors={contentCardColors}
-          onChange={onVisibilityChange}
-          t={t}
-          visibility={visibility}
-        />
-      </div>
-    </DialogFrame>
-  );
 }
 
 function conversationSearchCardKinds(result: ConversationSearchResult) {

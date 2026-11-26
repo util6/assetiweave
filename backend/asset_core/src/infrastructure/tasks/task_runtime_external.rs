@@ -103,6 +103,7 @@ impl TaskRuntime {
             result: None,
             change_class: TaskChangeClass::Structural,
             agent_session_ref: None,
+            metadata: None,
         };
         tasks.insert(
             task_id,

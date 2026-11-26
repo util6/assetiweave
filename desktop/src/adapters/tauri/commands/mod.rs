@@ -4,6 +4,8 @@
 //! 包含应用配置、数据源管理、资产挂载、会话同步与翻译、Memory 以及 CLI 安装等 IPC 交互逻辑。
 
 #[macro_use]
+pub(crate) mod accounts;
+#[macro_use]
 pub(crate) mod agents;
 #[macro_use]
 pub(crate) mod catalog;
@@ -16,6 +18,7 @@ pub(crate) mod mounting;
 #[macro_use]
 pub(crate) mod system;
 
+pub(crate) use self::accounts::*;
 pub(crate) use self::agents::*;
 pub(crate) use self::catalog::*;
 pub(crate) use self::conversations::*;
@@ -231,7 +234,14 @@ pub(crate) fn command_handler(
         cancel_public_task,
         retry_public_task,
         clear_terminal_tasks,
-        agent_session_get
+        agent_session_get,
+        list_accounts,
+        get_account,
+        create_account,
+        update_account,
+        set_account_enabled,
+        verify_account,
+        delete_account
     ]
 }
 

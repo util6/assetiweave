@@ -97,6 +97,32 @@ const INSERT_WEB_CONFIG_SQL: &str = r#"
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 "#;
 
+const UPDATE_WEB_CONFIG_SQL: &str = r#"
+    UPDATE web_sync_account_configs SET
+        browser_engine = ?3,
+        browser_binary_stored_path = ?4,
+        profile_stored_path = ?5,
+        keep_alive_enabled = ?6,
+        keep_alive_interval_hours = ?7,
+        last_synced_at = ?8
+    WHERE tenant_id = ?1 AND account_id = ?2
+"#;
+
+const FIND_WEB_ACCOUNT_BY_IDENTIFIER_SQL: &str = r#"
+    SELECT a.id, a.domain, a.provider, a.auth_type, a.display_name, a.account_identifier,
+           a.avatar_url, a.status, a.last_verified_at, a.expires_at, a.last_error_code,
+           a.last_error_message, a.metadata_json, a.created_at, a.updated_at
+    FROM accounts a
+    INNER JOIN web_sync_account_configs w
+        ON w.tenant_id = a.tenant_id AND w.account_id = a.id
+    WHERE a.tenant_id = ?1
+      AND a.domain = 'web'
+      AND w.site_id = ?2
+      AND LOWER(TRIM(a.account_identifier)) = LOWER(TRIM(?3))
+    ORDER BY a.created_at ASC, a.id ASC
+    LIMIT 1
+"#;
+
 pub async fn list_accounts_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -272,6 +298,54 @@ pub async fn insert_web_sync_config_sqlx_tx(
         .await
         .map_err(StoreError::external)?;
     Ok(())
+}
+
+pub async fn update_web_sync_config_sqlx_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    tenant_id: &str,
+    config: &WebSyncAccountConfig,
+) -> StoreResult<()> {
+    let result = sqlx::query(UPDATE_WEB_CONFIG_SQL)
+        .bind(tenant_id)
+        .bind(&config.account_id)
+        .bind(config.browser_engine.map(WebBrowserEngine::as_str))
+        .bind(&config.browser_binary_stored_path)
+        .bind(&config.profile_stored_path)
+        .bind(if config.keep_alive_enabled { 1 } else { 0 })
+        .bind(config.keep_alive_interval_hours)
+        .bind(&config.last_synced_at)
+        .execute(&mut **tx)
+        .await
+        .map_err(StoreError::external)?;
+    if result.rows_affected() == 0 {
+        return Err(StoreError::NotFound(format!(
+            "web sync config not found for account: {}",
+            config.account_id
+        )));
+    }
+    Ok(())
+}
+
+pub async fn find_web_account_by_identifier_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    site_id: &str,
+    account_identifier: &str,
+) -> StoreResult<Option<Account>> {
+    let trimmed = account_identifier.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    sqlx::query(FIND_WEB_ACCOUNT_BY_IDENTIFIER_SQL)
+        .bind(tenant_id)
+        .bind(site_id)
+        .bind(trimmed)
+        .fetch_optional(pool)
+        .await
+        .map_err(StoreError::external)?
+        .as_ref()
+        .map(map_account)
+        .transpose()
 }
 
 fn map_account(row: &sqlx::sqlite::SqliteRow) -> StoreResult<Account> {

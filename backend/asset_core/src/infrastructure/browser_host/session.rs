@@ -297,6 +297,10 @@ impl InteractiveBrowserSession {
         self.core.engine()
     }
 
+    pub fn executable(&self) -> &Path {
+        &self.core.resolved.installation.executable
+    }
+
     pub fn profile_dir(&self) -> &Path {
         &self.core.profile_dir
     }

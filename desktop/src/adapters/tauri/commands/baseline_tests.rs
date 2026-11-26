@@ -15,8 +15,8 @@ fn baseline_contains_exactly_200_unique_commands() {
     let baseline = load_baseline_commands();
     assert_eq!(
         baseline.len(),
-        206,
-        "Baseline commands count should be exactly 206"
+        213,
+        "Baseline commands count should be exactly 213"
     );
 }
 
@@ -57,7 +57,7 @@ fn commands_mod_handler_matches_baseline_commands() {
     );
     assert_eq!(
         registered_commands.len(),
-        206,
-        "Total registered commands in commands.rs should be exactly 206"
+        213,
+        "Total registered commands in commands.rs should be exactly 213"
     );
 }

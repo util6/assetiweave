@@ -124,6 +124,7 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:sync"),
@@ -139,6 +140,7 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:persist"),
@@ -154,6 +156,7 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
             }
             if !params.dry_run {
@@ -173,6 +176,7 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
             }
             let _ = task_runtime.set_stages(task_id, stages);

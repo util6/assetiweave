@@ -361,6 +361,21 @@ impl From<crate::backend::infrastructure::extensions::ExtensionError> for AppErr
     }
 }
 
+impl From<crate::backend::infrastructure::browser_host::BrowserHostError> for AppError {
+    fn from(error: crate::backend::infrastructure::browser_host::BrowserHostError) -> Self {
+        use crate::backend::infrastructure::browser_host::BrowserHostError;
+        match &error {
+            BrowserHostError::Cancelled { reason } => Self::Cancelled(reason.clone()),
+            _ => Self::Domain {
+                code: error.code().to_string(),
+                message: error.to_string(),
+                retryable: error.retryable(),
+                details: None,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "error_tests.rs"]
 mod tests;

@@ -13,6 +13,22 @@ export const conversationsEn = {
   "conversation.webRecords.subtitle":
     "Browse AI web conversations imported by user-directory harvesters and stored independently.",
   "conversation.webRecords.status.syncedAll": "Synced web conversation sources",
+  "conversation.webAccounts.switcherAria": "Web account switcher",
+  "conversation.webAccounts.allAccounts": "All Accounts",
+  "conversation.webAccounts.emptyHint": "No web accounts bound yet",
+  "conversation.webAccounts.syncCurrent": "Sync Account",
+  "conversation.webAccounts.syncCurrentNamed": "Sync account {{name}}",
+  "conversation.webAccounts.syncAll": "Sync All",
+  "conversation.webAccounts.syncing": "Syncing...",
+  "conversation.webAccounts.manage": "Manage Accounts",
+  "conversation.webAccounts.managePending":
+    "Full web account management dialog is coming next.",
+  "conversation.webAccounts.status.active": "Active",
+  "conversation.webAccounts.status.expiring": "Expiring",
+  "conversation.webAccounts.status.needs_reauth": "Needs verification",
+  "conversation.webAccounts.status.disabled": "Disabled",
+  "conversation.webAccounts.status.error": "Error",
+  "conversation.webAccounts.accountLabel": "{{provider}} · {{name}} ({{status}})",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
   "conversation.scriptMarket.inlineDescription":
     "Register a parser from the market (download and install); uninstall stops future sync while retaining package files and history.",

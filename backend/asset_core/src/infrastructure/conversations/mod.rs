@@ -36,6 +36,7 @@ pub mod test_fixtures;
 #[cfg(test)]
 mod tests;
 pub mod types;
+pub mod web_plugin_v2;
 
 pub use content_digest::adapter_runtime_content_hash;
 pub use external::{
@@ -54,9 +55,9 @@ pub use official::{
 };
 pub use official_runtime::{
     common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    ensure_reproject_runner_scripts, ensure_shell_command_projector, ensure_web_plugin_sdk,
     materialize_common_runtime_scripts_at, run_reproject_runner, COMMON_RUNTIME_DIR_NAME,
-    COMMON_RUNTIME_FILES,
+    COMMON_RUNTIME_FILES, WEB_PLUGIN_SDK_FILE_NAME,
 };
 pub use package::{
     validate_conversation_adapter_package_dir, ConversationAdapterPackageInstallSource,

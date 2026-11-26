@@ -89,7 +89,11 @@ pub struct AppRuntime {
     pub(super) coordinator_timed_out: AtomicBool,
     pub(super) dispatcher: Mutex<Option<EventDispatcherHandle>>,
     pub(super) session_memory_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
+    pub(super) web_keepalive_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
     pub(super) session_streams: session_streams::SessionStreamRegistry,
+    pub(super) browser_runtime:
+        Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
+    pub(super) web_takeover_gate: Arc<tokio::sync::Mutex<()>>,
     pub(super) target_catalog_dir: PathBuf,
     pub(super) target_catalog: RegistrySnapshot<TargetCatalog>,
     pub(super) builtin_conversation_adapters: Arc<Vec<ConversationAdapter>>,
@@ -136,6 +140,14 @@ impl AppRuntime {
         let environment_db_path = std::mem::replace(&mut config.db_path, db_path.clone());
         config.anchor_isolated_state_roots(&environment_db_path);
         let config = Arc::new(config);
+        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
+            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
+        let browser_runtime = Arc::new(
+            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
+                browser_host,
+                config.web_profiles_root.clone(),
+            ),
+        );
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -149,7 +161,10 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
+            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
+            browser_runtime,
+            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
@@ -216,8 +231,19 @@ impl AppRuntime {
                 )
                 .unwrap_or_else(|_| serde_json::json!({}))
             });
+        let config = Arc::new(super::config::RuntimeConfig::for_isolated_db(
+            db_path.clone(),
+        ));
+        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
+            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
+        let browser_runtime = Arc::new(
+            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
+                browser_host,
+                config.web_profiles_root.clone(),
+            ),
+        );
         Arc::new(Self {
-            db_path: db_path.clone(),
+            db_path,
             db,
             context: ArcSwap::from_pointee(RequestContextSnapshot {
                 tenant: context.tenant.clone(),
@@ -234,11 +260,14 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
+            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
+            browser_runtime,
+            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
-            config: Arc::new(super::config::RuntimeConfig::for_isolated_db(db_path)),
+            config,
             settings: ArcSwap::from_pointee(initial_settings),
             conversation_search_results: Mutex::new(ConversationSearchResultCache::default()),
         })
@@ -398,6 +427,16 @@ impl AppRuntime {
 
     pub fn session_streams(&self) -> &session_streams::SessionStreamRegistry {
         &self.session_streams
+    }
+
+    pub fn browser_runtime(
+        &self,
+    ) -> Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
+        Arc::clone(&self.browser_runtime)
+    }
+
+    pub fn web_takeover_gate(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.web_takeover_gate)
     }
 
     pub fn store_conversation_search_result(

@@ -60,7 +60,11 @@ impl TaskKind {
             | Self::GitSourcePull
             | Self::AgentMarketRefresh
             | Self::ModelPricingSync
-            | Self::ExtensionLifecycle => ResourcePool::Network,
+            | Self::ExtensionLifecycle
+            | Self::WebAccountLogin
+            | Self::WebAccountVerify
+            | Self::WebAccountSync
+            | Self::WebAccountKeepalive => ResourcePool::Network,
 
             Self::AiExecution | Self::Memory => ResourcePool::AgentLlm,
 

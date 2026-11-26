@@ -220,6 +220,23 @@ impl RuntimeConfig {
     }
 }
 
+impl RuntimeConfig {
+    /// 隔离态敏感状态根（生产环境等于 `home_dir`，隔离库/测试实例等于 `<db_parent>`）。
+    pub fn isolated_state_root(&self) -> &Path {
+        self.web_profiles_root.parent().unwrap_or(&self.home_dir)
+    }
+
+    pub fn web_sources_root(&self) -> PathBuf {
+        self.isolated_state_root().join("web-sources")
+    }
+
+    pub fn common_runtime_dir(&self) -> PathBuf {
+        self.isolated_state_root()
+            .join("conversation-adapters")
+            .join("common")
+    }
+}
+
 pub fn runtime_config() -> InfraResult<std::sync::Arc<RuntimeConfig>> {
     if let Some(runtime) = super::current_process_runtime() {
         return Ok(runtime.config());

@@ -11,6 +11,41 @@ pub(crate) struct SurfaceMapping {
 
 pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
+        canonical_method: "account.create",
+        tauri_command: Some("create_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.delete",
+        tauri_command: Some("delete_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.enabled.set",
+        tauri_command: Some("set_account_enabled"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.get",
+        tauri_command: Some("get_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.list",
+        tauri_command: Some("list_accounts"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.update",
+        tauri_command: Some("update_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.verify",
+        tauri_command: Some("verify_account"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "agent.catalog.list",
         tauri_command: Some("list_agent_catalog"),
         note: None,

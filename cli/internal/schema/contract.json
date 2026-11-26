@@ -150,6 +150,13 @@
     "cancel_agent_model_probe",
     "optimize_prompt",
     "check_prompt_optimization_availability",
+    "list_accounts",
+    "get_account",
+    "create_account",
+    "update_account",
+    "set_account_enabled",
+    "verify_account",
+    "delete_account",
     "conversation.adapter_package.register_local",
     "conversation.adapter_package.upgrade_workspace",
     "conversation.adapter_package.inspect",
@@ -7079,6 +7086,598 @@
       },
       "cli": null,
       "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_accounts",
+      "canonical_method": "account.list",
+      "description": "List unified accounts across web and acp domains",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "description": "业务域：账号归属的生命周期边界。",
+                "oneOf": [
+                  {
+                    "description": "网页记录同步账号（浏览器 Profile / Cookie Jar）。",
+                    "type": "string",
+                    "const": "web"
+                  },
+                  {
+                    "description": "ACP（Team / Agent 执行）账号。",
+                    "type": "string",
+                    "const": "acp"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional account domain filter (web or acp)"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional provider filter"
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional web site identifier filter",
+            "aliases": [
+              "siteId"
+            ]
+          },
+          "status": {
+            "description": "Optional account status filter",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "active",
+              "expiring",
+              "needs_reauth",
+              "disabled",
+              "error"
+            ],
+            "default": null
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "get_account",
+      "canonical_method": "account.get",
+      "description": "Get one unified account with optional web sync configuration",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "account_id"
+        ],
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Unified account identifier",
+            "aliases": [
+              "accountId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "create_account",
+      "canonical_method": "account.create",
+      "description": "Create a unified account",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "domain",
+          "provider",
+          "auth_type",
+          "display_name"
+        ],
+        "description": "创建统一账号。\n\n`web` 业务域必须提供 [`WebAccountCreateParams`]（含站点与隔离 Profile 配置），\n`acp` 业务域可携带 `api_key` / `oauth_token` / `config_directory` 凭据。",
+        "type": "object",
+        "properties": {
+          "domain": {
+            "description": "Account domain (web or acp)",
+            "oneOf": [
+              {
+                "description": "网页记录同步账号（浏览器 Profile / Cookie Jar）。",
+                "type": "string",
+                "const": "web"
+              },
+              {
+                "description": "ACP（Team / Agent 执行）账号。",
+                "type": "string",
+                "const": "acp"
+              }
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "Account provider identifier"
+          },
+          "auth_type": {
+            "description": "Authentication type",
+            "type": "string",
+            "enum": [
+              "browser_profile",
+              "cookie_jar",
+              "o_auth_token",
+              "api_key",
+              "config_directory",
+              "none"
+            ],
+            "aliases": [
+              "authType"
+            ]
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Account display name",
+            "aliases": [
+              "displayName"
+            ]
+          },
+          "account_identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional account identifier such as email",
+            "aliases": [
+              "accountIdentifier"
+            ]
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional avatar URL",
+            "aliases": [
+              "avatarUrl"
+            ]
+          },
+          "metadata_json": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional serialized JSON metadata",
+            "aliases": [
+              "metadataJson"
+            ]
+          },
+          "web": {
+            "description": "Optional web sync configuration",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "site_id": {
+                "description": "站点标识，同时作为网页适配器 ID（如 `chatgpt-web`）。",
+                "type": "string"
+              },
+              "source_id": {
+                "description": "复用既有对话来源；缺省时由 AppService 自动创建 1:1 来源。",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "source_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "source_location": {
+                "description": "来源目录；缺省为账号专属工作区（便携锚点落盘）。",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "browser_engine": {
+                "description": "网页账号锁定创建 Profile 时使用的浏览器内核。\n\n锁定是刻意的：切换系统默认浏览器会让既有的 Cookie 解密上下文失效。",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "chrome",
+                  "edge",
+                  null
+                ],
+                "default": null
+              },
+              "browser_binary_path": {
+                "description": "锁定浏览器二进制路径（便携锚点落盘）。",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
+              "keep_alive_enabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "keep_alive_interval_hours": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "default": null
+              }
+            },
+            "required": [
+              "site_id"
+            ],
+            "default": null
+          },
+          "credentials": {
+            "description": "Optional credential snapshot",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "auth_type": {
+                "description": "认证形态。`oauth_token` 为 OAuth 2.0 预留槽位（Spec 1 不实现授权流程）。",
+                "type": "string",
+                "enum": [
+                  "browser_profile",
+                  "cookie_jar",
+                  "o_auth_token",
+                  "api_key",
+                  "config_directory",
+                  "none"
+                ]
+              },
+              "cookie_jar": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "cookies": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "domain": {
+                          "type": "string",
+                          "default": ""
+                        },
+                        "path": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "expires_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "http_only": {
+                          "type": "boolean",
+                          "default": false
+                        },
+                        "secure": {
+                          "type": "boolean",
+                          "default": false
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
+                      ]
+                    },
+                    "default": []
+                  }
+                }
+              },
+              "user_agent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "extension": {
+                "description": "站点扩展字段（如 accessToken、自定义 header）。"
+              },
+              "oauth": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "access_token": {
+                    "type": "string"
+                  },
+                  "refresh_token": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expires_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "access_token"
+                ]
+              },
+              "api_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "env_overrides": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "version",
+              "auth_type"
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "update_account",
+      "canonical_method": "account.update",
+      "description": "Update mutable metadata of a unified account",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "account_id"
+        ],
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Unified account identifier",
+            "aliases": [
+              "accountId"
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional updated display name",
+            "aliases": [
+              "displayName"
+            ]
+          },
+          "account_identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional updated account identifier",
+            "aliases": [
+              "accountIdentifier"
+            ]
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional updated avatar URL",
+            "aliases": [
+              "avatarUrl"
+            ]
+          },
+          "metadata_json": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional updated metadata JSON",
+            "aliases": [
+              "metadataJson"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "set_account_enabled",
+      "canonical_method": "account.enabled.set",
+      "description": "Enable or disable a unified account and its bound conversation source",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "account_id",
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Unified account identifier",
+            "aliases": [
+              "accountId"
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the account is enabled"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "verify_account",
+      "canonical_method": "account.verify",
+      "description": "Verify a unified account credential snapshot",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "account_id"
+        ],
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Unified account identifier",
+            "aliases": [
+              "accountId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "delete_account",
+      "canonical_method": "account.delete",
+      "description": "Delete or unbind a unified account",
+      "risk": "high-risk-write",
+      "confirmation_required": true,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "account_id"
+        ],
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Unified account identifier",
+            "aliases": [
+              "accountId"
+            ]
+          },
+          "purge_history": {
+            "description": "Also remove web conversation history and isolated profile",
+            "type": "boolean",
+            "default": false,
+            "aliases": [
+              "purgeHistory"
+            ]
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "Confirm the high-risk operation"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
       "deprecated": false
     },
     {

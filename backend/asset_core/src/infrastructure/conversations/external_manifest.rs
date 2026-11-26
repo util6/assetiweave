@@ -220,8 +220,42 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
         }
         None => validate_adapter_entry_path("adapter command", &manifest.command[0])?,
     }
+    let web_protocol = manifest.web_plugin_protocol.or_else(|| {
+        manifest
+            .web_plugin
+            .as_ref()
+            .and_then(|section| section.protocol)
+    });
+    if let Some(version) = web_protocol {
+        if version != 2 {
+            return Err(InfraError::external(format!(
+                "unsupported web_plugin_protocol: {version}"
+            )));
+        }
+    }
+    let is_web_v2 = web_protocol == Some(2);
+    if let Some(entry) = manifest.web_entry.as_deref() {
+        validate_adapter_entry_path("web plugin entry", entry)?;
+    }
+    if let Some(runtime) = manifest.web_runtime.as_ref() {
+        validate_adapter_entry_path("web plugin runtime entry", &runtime.entry)?;
+        if let Some(version) = runtime.version.as_deref() {
+            validate_runtime_version_constraint(version)?;
+        }
+    }
+    if let Some(section) = manifest.web_plugin.as_ref() {
+        if let Some(entry) = section.entry.as_deref() {
+            validate_adapter_entry_path("web plugin entry", entry)?;
+        }
+        if let Some(runtime) = section.runtime.as_ref() {
+            validate_adapter_entry_path("web plugin runtime entry", &runtime.entry)?;
+            if let Some(version) = runtime.version.as_deref() {
+                validate_runtime_version_constraint(version)?;
+            }
+        }
+    }
     for capability in &manifest.capabilities {
-        if !matches!(
+        let supported = matches!(
             capability.as_str(),
             "probe"
                 | "list_sessions"
@@ -231,7 +265,9 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
                 | "project_command_parts"
                 // legacy capability, declared by third-party adapters; ignored since #239
                 | "read_usage"
-        ) {
+        ) || (is_web_v2
+            && matches!(capability.as_str(), "login" | "whoami" | "sync"));
+        if !supported {
             return Err(InfraError::external(format!(
                 "unsupported adapter capability: {capability}"
             )));

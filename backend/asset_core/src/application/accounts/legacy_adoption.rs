@@ -213,6 +213,7 @@ fn parse_legacy_probe(raw: &str) -> Option<AccountCredentialSnapshot> {
                         expires_at: None,
                         http_only: false,
                         secure: false,
+                        same_site: None,
                     })
                 })
                 .collect::<Vec<_>>()

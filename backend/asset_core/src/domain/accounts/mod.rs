@@ -304,6 +304,8 @@ pub struct CredentialCookie {
     pub http_only: bool,
     #[serde(default)]
     pub secure: bool,
+    #[serde(default, alias = "sameSite", skip_serializing_if = "Option::is_none")]
+    pub same_site: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
