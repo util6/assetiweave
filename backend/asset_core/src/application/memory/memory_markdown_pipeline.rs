@@ -3,8 +3,8 @@ use super::memory_workflow_recent_project::RecentAndProjectWorkflowReport;
 use super::session_branch_workflow::SessionBranchWorkflowReport;
 use crate::backend::application::AppResult;
 use crate::backend::application::AppService;
-use crate::backend::infrastructure::agent_execution::AgentExecutionRuntime;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
+use agent_contracts::AgentExecutionPort;
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryMarkdownPipelineReport {
@@ -16,7 +16,7 @@ pub struct MemoryMarkdownPipelineReport {
 impl AppService {
     pub async fn run_memory_full_pipeline(
         &self,
-        runtime_override: Option<&dyn AgentExecutionRuntime>,
+        port_override: Option<&dyn AgentExecutionPort>,
         storage_override: Option<&MemoryStorage>,
     ) -> AppResult<MemoryMarkdownPipelineReport> {
         let owned_storage;
@@ -30,7 +30,7 @@ impl AppService {
 
         // 节点 1：单会话认知提炼与多叉树演进
         let session_report = self
-            .run_session_branch_workflow(runtime_override, Some(storage))
+            .run_session_branch_workflow(port_override, Some(storage))
             .await?;
 
         // 节点 2：Recent 汇总与 Project 状态同步

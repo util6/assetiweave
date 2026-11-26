@@ -1,0 +1,503 @@
+//! Shared in-memory provider adapter/session doubles for `agent_providers` tests.
+
+use std::{
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use agent_contracts::{
+    DriverKind, EnsureThreadRequest, ForkThreadRequest, InterruptTurnRequest, ModelDescriptor,
+    OpenSessionRequest, ProbeMode, ProviderAdapter, ProviderCapabilities, ProviderError,
+    ProviderEvent, ProviderEventStream, ProviderHealthState, ProviderInstanceConfig,
+    ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
+    ProviderThreadBinding, ProviderThreadId, ProviderThreadSnapshot, ProviderTurnId,
+    RollbackThreadRequest, RuntimeRequestResponse, StartTurnRequest, SteerTurnRequest,
+    TurnTerminalStatus, TurnUsage, UsageLimitsSnapshot,
+};
+use async_trait::async_trait;
+use chrono::Utc;
+use futures_util::stream;
+
+use crate::{
+    paths::{ControlPlanePaths, PathAnchors},
+    service::{ProviderService, ProviderServiceOptions},
+};
+
+#[derive(Clone, Debug)]
+enum ProbeBehavior {
+    Ready,
+    Error(ProviderError),
+}
+
+/// Configurable adapter double; counts sessions so tests can prove passive hydration
+/// never spawns child processes.
+pub struct FakeAdapter {
+    driver: DriverKind,
+    ready: Mutex<ProbeBehavior>,
+    models: Mutex<Vec<ModelDescriptor>>,
+    usage: Mutex<Option<UsageLimitsSnapshot>>,
+    open_sessions: AtomicUsize,
+    probe_modes: Mutex<Vec<ProbeMode>>,
+    last_instance: Mutex<Option<ProviderInstanceId>>,
+    response_text: Mutex<String>,
+    response_usage: Mutex<Option<TurnUsage>>,
+    terminal: Mutex<(TurnTerminalStatus, Option<ProviderError>)>,
+    snapshot_messages: Mutex<Vec<serde_json::Value>>,
+    closed_sessions: Arc<AtomicUsize>,
+    interrupts: Arc<AtomicUsize>,
+}
+
+impl FakeAdapter {
+    pub fn new(driver: DriverKind) -> Self {
+        Self {
+            driver,
+            ready: Mutex::new(ProbeBehavior::Ready),
+            models: Mutex::new(vec![ModelDescriptor::simple("fake-model", "Fake Model")]),
+            usage: Mutex::new(None),
+            open_sessions: AtomicUsize::new(0),
+            probe_modes: Mutex::new(Vec::new()),
+            last_instance: Mutex::new(None),
+            response_text: Mutex::new("fake response".to_string()),
+            response_usage: Mutex::new(None),
+            terminal: Mutex::new((TurnTerminalStatus::Completed, None)),
+            snapshot_messages: Mutex::new(Vec::new()),
+            closed_sessions: Arc::new(AtomicUsize::new(0)),
+            interrupts: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    pub fn set_response_text(&self, text: impl Into<String>) {
+        *self.response_text.lock().expect("lock") = text.into();
+    }
+
+    pub fn set_response_usage(&self, usage: TurnUsage) {
+        *self.response_usage.lock().expect("lock") = Some(usage);
+    }
+
+    pub fn set_terminal(&self, status: TurnTerminalStatus, error: Option<ProviderError>) {
+        *self.terminal.lock().expect("lock") = (status, error);
+    }
+
+    pub fn set_models(&self, models: Vec<ModelDescriptor>) {
+        *self.models.lock().expect("lock") = models;
+    }
+
+    pub fn set_usage(&self, usage: UsageLimitsSnapshot) {
+        *self.usage.lock().expect("lock") = Some(usage);
+    }
+
+    pub fn set_probe_error(&self, error: ProviderError) {
+        *self.ready.lock().expect("lock") = ProbeBehavior::Error(error);
+    }
+
+    pub fn set_probe_ready(&self) {
+        *self.ready.lock().expect("lock") = ProbeBehavior::Ready;
+    }
+
+    pub fn set_snapshot_messages(&self, messages: Vec<serde_json::Value>) {
+        *self.snapshot_messages.lock().expect("lock") = messages;
+    }
+
+    pub fn open_session_count(&self) -> usize {
+        self.open_sessions.load(Ordering::SeqCst)
+    }
+
+    pub fn probe_modes(&self) -> Vec<ProbeMode> {
+        self.probe_modes.lock().expect("lock").clone()
+    }
+
+    pub fn last_instance(&self) -> Option<ProviderInstanceId> {
+        self.last_instance.lock().expect("lock").clone()
+    }
+
+    pub fn closed_sessions(&self) -> usize {
+        self.closed_sessions.load(Ordering::SeqCst)
+    }
+
+    pub fn interrupts(&self) -> usize {
+        self.interrupts.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl ProviderAdapter for FakeAdapter {
+    fn driver_kind(&self) -> DriverKind {
+        self.driver.clone()
+    }
+
+    async fn capabilities(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<ProviderCapabilities, ProviderError> {
+        Ok(capabilities())
+    }
+
+    async fn probe_status(
+        &self,
+        config: &ProviderInstanceConfig,
+        mode: ProbeMode,
+    ) -> Result<ProviderStatusSnapshot, ProviderError> {
+        self.probe_modes.lock().expect("lock").push(mode);
+        match self.ready.lock().expect("lock").clone() {
+            ProbeBehavior::Error(error) => Err(error),
+            ProbeBehavior::Ready => Ok(ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: self.driver.clone(),
+                display_name: config.display_name.clone(),
+                enabled: config.enabled,
+                installed: true,
+                available: true,
+                state: ProviderHealthState::Ready,
+                auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+                account_identifier: config.account_identifier.clone(),
+                version: Some("1.0.0".to_string()),
+                capabilities: capabilities(),
+                models: self.models.lock().expect("lock").clone(),
+                models_retained: false,
+                usage_limits: self.usage.lock().expect("lock").clone(),
+                checked_at: Utc::now(),
+                error_code: None,
+                message: None,
+            }),
+        }
+    }
+
+    async fn discover_models(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        Ok(self.models.lock().expect("lock").clone())
+    }
+
+    async fn read_usage_limits(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        Ok(self.usage.lock().expect("lock").clone())
+    }
+
+    async fn open_session(
+        &self,
+        input: OpenSessionRequest,
+    ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        self.open_sessions.fetch_add(1, Ordering::SeqCst);
+        *self.last_instance.lock().expect("lock") = Some(input.instance_config.instance_id.clone());
+        Ok(Box::new(FakeSession {
+            driver: self.driver.clone(),
+            instance_id: input.instance_config.instance_id.clone(),
+            capabilities: capabilities(),
+            events: Mutex::new(Vec::new()),
+            text: self.response_text.lock().expect("lock").clone(),
+            usage: self.response_usage.lock().expect("lock").clone(),
+            terminal: self.terminal.lock().expect("lock").clone(),
+            snapshot_messages: self.snapshot_messages.lock().expect("lock").clone(),
+            closed: Arc::clone(&self.closed_sessions),
+            interrupts: Arc::clone(&self.interrupts),
+            usage_limits: self.usage.lock().expect("lock").clone(),
+        }))
+    }
+}
+
+pub struct FakeSession {
+    driver: DriverKind,
+    instance_id: ProviderInstanceId,
+    capabilities: ProviderCapabilities,
+    events: Mutex<Vec<ProviderEvent>>,
+    text: String,
+    usage: Option<TurnUsage>,
+    terminal: (TurnTerminalStatus, Option<ProviderError>),
+    snapshot_messages: Vec<serde_json::Value>,
+    closed: Arc<AtomicUsize>,
+    interrupts: Arc<AtomicUsize>,
+    usage_limits: Option<UsageLimitsSnapshot>,
+}
+
+#[async_trait]
+impl ProviderSession for FakeSession {
+    fn instance_id(&self) -> &ProviderInstanceId {
+        &self.instance_id
+    }
+
+    fn driver_kind(&self) -> DriverKind {
+        self.driver.clone()
+    }
+
+    fn provider_session_id(&self) -> &ProviderSessionId {
+        static SESSION_ID: std::sync::OnceLock<ProviderSessionId> = std::sync::OnceLock::new();
+        SESSION_ID.get_or_init(|| {
+            ProviderSessionId::parse("fake-session").expect("static session id is valid")
+        })
+    }
+
+    fn capabilities(&self) -> &ProviderCapabilities {
+        &self.capabilities
+    }
+
+    fn subscribe_events(&self) -> ProviderEventStream {
+        let events = std::mem::take(&mut *self.events.lock().expect("lock"));
+        Box::pin(stream::iter(events.into_iter().map(Ok)))
+    }
+
+    async fn ensure_thread(
+        &self,
+        input: EnsureThreadRequest,
+    ) -> Result<ProviderThreadBinding, ProviderError> {
+        Ok(ProviderThreadBinding {
+            provider_thread_id: ProviderThreadId::parse(format!(
+                "provider-thread-{}",
+                input.thread_id
+            ))
+            .map_err(|_| ProviderError::Validation {
+                message: "invalid thread id".to_string(),
+            })?,
+            driver: self.driver.clone(),
+            instance_id: self.instance_id.clone(),
+            native_thread_id: Some(format!("native-{}", input.thread_id)),
+            native_storage_root: None,
+        })
+    }
+
+    async fn start_turn(&self, input: StartTurnRequest) -> Result<(), ProviderError> {
+        let provider_turn_id =
+            ProviderTurnId::parse(format!("provider-turn-{}", input.turn_id)).ok();
+        let mut events = vec![ProviderEvent::TurnStarted {
+            thread_id: input.thread_id.clone(),
+            turn_id: input.turn_id.clone(),
+            provider_turn_id: provider_turn_id.clone(),
+            model: Some(input.model_selection.model.clone()),
+        }];
+        if !self.text.is_empty() {
+            events.push(ProviderEvent::TextDelta {
+                thread_id: input.thread_id.clone(),
+                turn_id: input.turn_id.clone(),
+                item_id: None,
+                message_id: None,
+                delta: self.text.clone(),
+            });
+            events.push(ProviderEvent::TextCompleted {
+                thread_id: input.thread_id.clone(),
+                turn_id: input.turn_id.clone(),
+                item_id: None,
+                message_id: None,
+                full_text: self.text.clone(),
+            });
+        }
+        if let Some(usage) = self.usage.clone() {
+            events.push(ProviderEvent::TurnUsageReported {
+                thread_id: input.thread_id.clone(),
+                turn_id: input.turn_id.clone(),
+                usage,
+            });
+        }
+        if let Some(limits) = self.usage_limits.clone() {
+            events.push(ProviderEvent::UsageLimitsUpdated {
+                instance_id: self.instance_id.clone(),
+                limits,
+            });
+        }
+        events.push(ProviderEvent::TurnTerminal {
+            thread_id: input.thread_id,
+            turn_id: input.turn_id,
+            provider_turn_id,
+            status: self.terminal.0,
+            error: self.terminal.1.clone(),
+            prompt_dropped: false,
+            thread_reusable: self.terminal.0 == TurnTerminalStatus::Completed,
+        });
+        *self.events.lock().expect("lock") = events;
+        Ok(())
+    }
+
+    async fn steer_turn(&self, _input: SteerTurnRequest) -> Result<(), ProviderError> {
+        Ok(())
+    }
+
+    async fn interrupt_turn(&self, _input: InterruptTurnRequest) -> Result<(), ProviderError> {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn respond_runtime_request(
+        &self,
+        _input: RuntimeRequestResponse,
+    ) -> Result<(), ProviderError> {
+        Ok(())
+    }
+
+    async fn rollback_thread(
+        &self,
+        _input: RollbackThreadRequest,
+    ) -> Result<ProviderThreadSnapshot, ProviderError> {
+        Err(ProviderError::UnsupportedCapability {
+            capability: "rollback".to_string(),
+            message: "fake does not support rollback".to_string(),
+        })
+    }
+
+    async fn fork_thread(
+        &self,
+        _input: ForkThreadRequest,
+    ) -> Result<ProviderThreadBinding, ProviderError> {
+        Err(ProviderError::UnsupportedCapability {
+            capability: "fork".to_string(),
+            message: "fake does not support fork".to_string(),
+        })
+    }
+
+    async fn read_thread_snapshot(
+        &self,
+        provider_thread_id: &ProviderThreadId,
+    ) -> Result<ProviderThreadSnapshot, ProviderError> {
+        Ok(ProviderThreadSnapshot {
+            binding: ProviderThreadBinding {
+                provider_thread_id: provider_thread_id.clone(),
+                driver: self.driver.clone(),
+                instance_id: self.instance_id.clone(),
+                native_thread_id: None,
+                native_storage_root: None,
+            },
+            messages: self.snapshot_messages.clone(),
+            pending_requests: Vec::new(),
+        })
+    }
+
+    async fn close(&self) -> Result<(), ProviderError> {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn capabilities() -> ProviderCapabilities {
+    ProviderCapabilities {
+        supports_streaming: true,
+        supports_text_generation: true,
+        supports_usage_query: true,
+        supports_turn_token_usage: true,
+        ..ProviderCapabilities::default()
+    }
+}
+
+/// Owns a temporary control-plane sandbox and the service wired to it.
+pub struct TestService {
+    pub dir: tempfile::TempDir,
+    pub service: ProviderService,
+    pub anchors: PathAnchors,
+    pub paths: ControlPlanePaths,
+}
+
+impl TestService {
+    pub async fn new() -> Self {
+        Self::with_adapter(None).await
+    }
+
+    pub async fn with_adapter(adapter: Option<Arc<FakeAdapter>>) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = ControlPlanePaths::rooted_at(dir.path().join("home"));
+        let anchors = sandbox_anchors(dir.path());
+        let service = ProviderService::open(ProviderServiceOptions {
+            paths: Some(paths.clone()),
+            anchors: Some(anchors.clone()),
+            manifest_cache_path: Some(dir.path().join("no-manifest-cache.json")),
+            ..ProviderServiceOptions::default()
+        })
+        .await
+        .expect("service opens");
+        if let Some(adapter) = adapter {
+            service.register_adapter(adapter);
+        }
+        Self {
+            dir,
+            service,
+            anchors,
+            paths,
+        }
+    }
+
+    pub async fn register_adapter(&self, adapter: Arc<FakeAdapter>) {
+        self.service.register_adapter(adapter);
+    }
+
+    pub fn instance_config(&self, id: &str, driver: DriverKind) -> ProviderInstanceConfig {
+        let mut config = ProviderInstanceConfig::new(
+            ProviderInstanceId::parse(id).expect("valid instance id"),
+            driver,
+        );
+        config.display_name = Some(id.to_string());
+        config
+    }
+
+    pub async fn create_instance(
+        &self,
+        id: &str,
+        driver: DriverKind,
+    ) -> crate::domain::ProviderInstanceRecord {
+        self.service
+            .create_instance(self.instance_config(id, driver), None)
+            .await
+            .expect("instance created")
+    }
+}
+
+pub fn sandbox_anchors(root: &std::path::Path) -> PathAnchors {
+    PathAnchors {
+        home: root.join("user"),
+        config: root.join("config"),
+        local_data: root.join("local-data"),
+        data: root.join("data"),
+        cache: root.join("cache"),
+    }
+}
+
+pub fn model(slug: &str) -> ModelDescriptor {
+    ModelDescriptor::simple(slug, slug)
+}
+
+pub fn usage_snapshot(windows: Vec<agent_contracts::UsageLimitWindow>) -> UsageLimitsSnapshot {
+    UsageLimitsSnapshot {
+        checked_at: Utc::now(),
+        windows,
+        zero_spend_cap: None,
+        unavailable_reason: None,
+        unavailable_message: None,
+    }
+}
+
+pub fn window(
+    id: &str,
+    kind: agent_contracts::UsageWindowKind,
+    used_percent: f64,
+    reset_in: Option<Duration>,
+) -> agent_contracts::UsageLimitWindow {
+    agent_contracts::UsageLimitWindow {
+        id: id.to_string(),
+        kind,
+        label: id.to_string(),
+        model_ids: Vec::new(),
+        used_percent,
+        resets_at: reset_in
+            .map(|duration| Utc::now() + chrono::Duration::from_std(duration).expect("duration")),
+        window_duration_mins: Some(300),
+    }
+}
+
+/// Builds a default execution request for bridge tests.
+pub fn execution_request(
+    target: agent_contracts::AgentExecutionTarget,
+    prompt: &str,
+) -> agent_contracts::AgentExecutionRequest {
+    agent_contracts::AgentExecutionRequest {
+        execution_id: format!("exec-{}", uuid::Uuid::new_v4()),
+        target,
+        purpose: agent_contracts::AgentExecutionPurpose::Translation,
+        mode: agent_contracts::AgentExecutionMode::OneShot,
+        prompt: prompt.to_string(),
+        tenant_id: None,
+        limits: agent_contracts::AgentExecutionLimits::default(),
+        recall_tools: None,
+        cancellation: agent_contracts::ExecutionCancellation::new(),
+        observer: None,
+    }
+}

@@ -3,9 +3,9 @@ use crate::backend::domain::agents::definition::AgentId;
 use crate::backend::domain::memory::{
     MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload, TopicTree,
 };
-use crate::backend::infrastructure::agent_execution::{
-    AgentExecutionRuntime, AgentSessionMode, AiExecutionCancellation, AiExecutionLimits,
-    AiExecutionPurpose, AiExecutionRequest,
+use agent_contracts::{
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPurpose,
+    AgentExecutionRequest, AgentExecutionTarget, ExecutionCancellation,
 };
 use serde::{Deserialize, Serialize};
 
@@ -364,7 +364,7 @@ pub fn format_topic_tree_summary(
 /// Execute the ACP inspect/commit 2-step agent loop with single-round fuse and 1-time retry.
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_inspect_commit_loop<F>(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     agent_id: &AgentId,
     model: Option<&str>,
     session_id: &str,
@@ -386,8 +386,7 @@ where
         existing_tree_summary,
     );
 
-    let decision =
-        execute_prompt_with_single_retry(runtime, agent_id, model, &step1_prompt).await?;
+    let decision = execute_prompt_with_single_retry(port, agent_id, model, &step1_prompt).await?;
 
     match decision {
         MemoryAgentDecision::Commit(commit) => {
@@ -404,7 +403,7 @@ where
 
             let step2_prompt = build_step2_prompt(&step1_prompt, target_turn, &q, &a);
             let step2_decision =
-                execute_prompt_with_single_retry(runtime, agent_id, model, &step2_prompt).await?;
+                execute_prompt_with_single_retry(port, agent_id, model, &step2_prompt).await?;
 
             match step2_decision {
                 MemoryAgentDecision::Commit(commit) => {
@@ -443,7 +442,7 @@ where
 }
 
 async fn execute_prompt_with_single_retry(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     agent_id: &AgentId,
     model: Option<&str>,
     initial_prompt: &str,
@@ -452,26 +451,21 @@ async fn execute_prompt_with_single_retry(
     let mut retried = false;
 
     loop {
-        let req = AiExecutionRequest {
+        let req = AgentExecutionRequest {
             execution_id: format!("memgen-{}", uuid::Uuid::new_v4()),
-            agent_id: agent_id.clone(),
-            purpose: AiExecutionPurpose::MemoryGeneration,
-            session_mode: AgentSessionMode::OneShot,
+            target: AgentExecutionTarget::for_legacy_agent(agent_id.as_str())
+                .with_model(model.map(str::to_string)),
+            purpose: AgentExecutionPurpose::MemoryGeneration,
+            mode: AgentExecutionMode::OneShot,
             prompt: current_prompt.clone(),
-            model: model.map(str::to_string),
-            limits: AiExecutionLimits::default(),
-            cancellation: AiExecutionCancellation::default(),
-            progress: None,
             tenant_id: None,
-            execution_context_key: None,
-            binding: None,
-            replay: false,
-            restore_only: false,
+            limits: AgentExecutionLimits::default(),
             recall_tools: None,
-            account: None,
+            cancellation: ExecutionCancellation::new(),
+            observer: None,
         };
 
-        let result = runtime
+        let result = port
             .execute(req)
             .await
             .map_err(|e| AppError::External(e.to_string()))?;

@@ -100,10 +100,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent_contracts"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures-core",
+ "futures-executor",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "agent_engine"
 version = "0.7.0"
 dependencies = [
  "agent-client-protocol",
+ "agent_contracts",
  "anyhow",
  "arc-swap",
  "async-trait",
@@ -126,6 +141,30 @@ dependencies = [
  "url",
  "uuid",
  "validator",
+ "which",
+]
+
+[[package]]
+name = "agent_providers"
+version = "0.7.0"
+dependencies = [
+ "agent_contracts",
+ "async-trait",
+ "chrono",
+ "directories",
+ "dirs 6.0.0",
+ "futures-util",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
  "which",
 ]
 
@@ -254,6 +293,7 @@ version = "0.7.0"
 dependencies = [
  "aes",
  "aes-gcm",
+ "agent_contracts",
  "agent_engine",
  "anyhow",
  "arc-swap",

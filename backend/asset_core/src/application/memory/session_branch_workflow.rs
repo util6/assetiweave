@@ -9,8 +9,8 @@ use crate::backend::application::{AppResult, AppService, ConversationOutlinePara
 use crate::backend::domain::agents::{ActionId, AgentId};
 use crate::backend::domain::conversations::outline::ConversationOutlineDetailLevel;
 use crate::backend::domain::conversations::ConversationOutline;
-use crate::backend::infrastructure::agent_execution::AgentExecutionRuntime;
 use crate::backend::infrastructure::memory::storage::MemoryStorage;
+use agent_contracts::AgentExecutionPort;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionBranchWorkflowReport {
@@ -55,16 +55,16 @@ pub trait SessionBranchExtractorAgent: Send + Sync {
 impl AppService {
     pub async fn run_session_branch_workflow(
         &self,
-        runtime_override: Option<&dyn AgentExecutionRuntime>,
+        port_override: Option<&dyn AgentExecutionPort>,
         storage_override: Option<&MemoryStorage>,
     ) -> AppResult<SessionBranchWorkflowReport> {
-        self.run_session_branch_workflow_at(runtime_override, storage_override, chrono::Utc::now())
+        self.run_session_branch_workflow_at(port_override, storage_override, chrono::Utc::now())
             .await
     }
 
     pub async fn run_session_branch_workflow_at(
         &self,
-        runtime_override: Option<&dyn AgentExecutionRuntime>,
+        port_override: Option<&dyn AgentExecutionPort>,
         storage_override: Option<&MemoryStorage>,
         now: chrono::DateTime<chrono::Utc>,
     ) -> AppResult<SessionBranchWorkflowReport> {
@@ -104,9 +104,9 @@ impl AppService {
             skipped_count: 0,
         };
 
-        // 确定执行运行时与 AgentId / Model
-        let (runtime, agent_id, model) = match runtime_override {
-            Some(rt) => {
+        // 确定执行端口与 AgentId / Model
+        let (execution_port, agent_id, model) = match port_override {
+            Some(port) => {
                 let resolved =
                     self.resolve_available_agent_for(&ActionId::new("memory.generation"));
                 let (agent_id, model) = match resolved {
@@ -116,13 +116,13 @@ impl AppService {
                         None,
                     ),
                 };
-                (rt, agent_id, model)
+                (port, agent_id, model)
             }
             None => {
                 let resolved =
                     self.resolve_available_agent_for(&ActionId::new("memory.generation"));
                 match resolved {
-                    Ok((agent_id, model)) => (self.agent_runtime.as_ref(), agent_id, model),
+                    Ok((agent_id, model)) => (self.agent_execution_port.as_ref(), agent_id, model),
                     Err(_) => {
                         // 无可用认知 Agent，止血关停，不向磁盘写入任何产物
                         report.skipped_count = recent_sessions.len();
@@ -212,7 +212,7 @@ impl AppService {
 
             // 执行 2 步轻量 Agent 循环（含 JSON 脱壳与单次重试）
             let loop_res = execute_inspect_commit_loop(
-                runtime,
+                execution_port,
                 &agent_id,
                 model.as_deref(),
                 &session.id,

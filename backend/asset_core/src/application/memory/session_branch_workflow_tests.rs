@@ -1,16 +1,15 @@
 use super::*;
 use crate::backend::application::memory::project_path_to_slug;
 use crate::backend::application::AppService;
-use crate::backend::domain::agents::AgentProtocol;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
-use crate::backend::infrastructure::agent_execution::executor::BackendFuture;
-use crate::backend::infrastructure::agent_execution::{
-    AgentExecutionRuntime, AiExecutionRequest, AiExecutionResult, SessionCleanupStatus,
+use agent_contracts::{
+    AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest, AgentExecutionResponse,
 };
+use async_trait::async_trait;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use uuid::Uuid;
@@ -39,8 +38,12 @@ impl MockBranchAgentRuntime {
     }
 }
 
-impl AgentExecutionRuntime for MockBranchAgentRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
+#[async_trait]
+impl AgentExecutionPort for MockBranchAgentRuntime {
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
         self.call_count.fetch_add(1, Ordering::SeqCst);
         self.prompts_received
             .lock()
@@ -62,25 +65,27 @@ impl AgentExecutionRuntime for MockBranchAgentRuntime {
             }
         };
 
-        Box::pin(async move {
-            match res {
-                Ok(text) => Ok(AiExecutionResult {
-                    text,
-                    agent_id: request.agent_id,
-                    protocol: AgentProtocol::Acp,
-                    requested_model: request.model,
-                    elapsed_ms: 1,
-                    persistent_binding: None,
-                    replay_text: None,
-                    session_cleanup: SessionCleanupStatus::Deleted,
-                }),
-                Err(err) => Err(
-                    crate::backend::infrastructure::agent_execution::AiExecutionError::Output {
-                        message: err.to_string(),
-                    },
-                ),
-            }
-        })
+        match res {
+            Ok(text) => Ok(AgentExecutionResponse {
+                text,
+                resolved_instance_id: request.target.provider_instance_id.clone(),
+                resolved_agent_id: request
+                    .target
+                    .preferred_target_id()
+                    .unwrap_or("memory-generation")
+                    .to_string(),
+                protocol: "acp".to_string(),
+                requested_model: request.target.model,
+                elapsed_ms: 1,
+                replay_text: None,
+                usage: None,
+            }),
+            Err(err) => Err(AgentExecutionPortError::ExecutionFailed {
+                code: "mock_error".to_string(),
+                message: err.to_string(),
+                retryable: false,
+            }),
+        }
     }
 }
 

@@ -5,9 +5,9 @@ use crate::backend::{
     application::AppResult as RuntimeAppResult,
     domain::agents::AgentId,
     infrastructure::agent_execution::{
-        AgentExecutionRuntime, AgentSessionMode, AiExecutionCancellation, AiExecutionError,
-        AiExecutionLimits, AiExecutionProgressSink, AiExecutionPurpose, AiExecutionRequest,
-        AiExecutionResult,
+        execute_legacy_compat_via_port, AgentSessionMode, AiExecutionCancellation,
+        AiExecutionError, AiExecutionLimits, AiExecutionProgressSink, AiExecutionPurpose,
+        AiExecutionRequest, AiExecutionResult,
     },
 };
 
@@ -34,8 +34,9 @@ impl AppService {
         progress: Option<Arc<dyn AiExecutionProgressSink>>,
     ) -> Result<AiExecutionResult, AiExecutionError> {
         let (agent_id, prompt, model) = prepared;
-        self.agent_runtime
-            .execute(AiExecutionRequest {
+        execute_legacy_compat_via_port(
+            self.agent_execution_port.as_ref(),
+            AiExecutionRequest {
                 execution_id,
                 agent_id,
                 purpose: AiExecutionPurpose::Translation,
@@ -52,8 +53,9 @@ impl AppService {
                 restore_only: false,
                 recall_tools: None,
                 account: None,
-            })
-            .await
+            },
+        )
+        .await
     }
 
     pub fn check_opencode_translation_availability(
@@ -61,7 +63,7 @@ impl AppService {
     ) -> RuntimeAppResult<OpencodeTranslationAvailability> {
         let settings = self.app_settings_value();
         Ok(check_opencode_translation_availability_with_settings(
-            self.agent_runtime()?.as_ref(),
+            self.agent_execution_port.as_ref(),
             &settings,
         ))
     }
@@ -69,7 +71,7 @@ impl AppService {
     pub fn check_prompt_optimization_availability(&self) -> RuntimeAppResult<ActionAvailability> {
         let settings = self.app_settings_value();
         Ok(check_prompt_optimization_availability_with_settings(
-            self.agent_runtime()?.as_ref(),
+            self.agent_execution_port.as_ref(),
             &settings,
         ))
     }
@@ -78,28 +80,28 @@ impl AppService {
         &self,
         params: OpencodeTranslationRequest,
     ) -> RuntimeAppResult<OpencodeTranslationResult> {
-        translate_conversation_card_with_opencode(self.agent_runtime()?, params).await
+        translate_conversation_card_with_opencode(self.agent_execution_port(), params).await
     }
 
     pub async fn translate_conversation_card(
         &self,
         params: ConversationTranslationRequest,
     ) -> RuntimeAppResult<OpencodeTranslationResult> {
-        translate_conversation_card(self.agent_runtime()?, params).await
+        translate_conversation_card(self.agent_execution_port(), params).await
     }
 
     pub async fn optimize_prompt(
         &self,
         params: PromptOptimizationRequest,
     ) -> RuntimeAppResult<PromptOptimizationResult> {
-        optimize_prompt(self.agent_runtime()?, params).await
+        optimize_prompt(self.agent_execution_port(), params).await
     }
 
     pub async fn test_conversation_translation_connection(
         &self,
         params: ConversationTranslationConnectionRequest,
     ) -> RuntimeAppResult<OpencodeTranslationAvailability> {
-        Ok(test_conversation_translation_connection(self.agent_runtime()?, params).await)
+        Ok(test_conversation_translation_connection(self.agent_execution_port(), params).await)
     }
 
     pub fn list_conversation_translation_models(
@@ -107,13 +109,9 @@ impl AppService {
         params: ConversationTranslationModelsRequest,
     ) -> RuntimeAppResult<ConversationTranslationModelsResult> {
         Ok(list_conversation_translation_models(
-            self.agent_runtime()?.as_ref(),
+            self.agent_execution_port.as_ref(),
             params,
         ))
-    }
-
-    fn agent_runtime(&self) -> RuntimeAppResult<Arc<dyn AgentExecutionRuntime>> {
-        Ok(self.agent_runtime.clone())
     }
 }
 

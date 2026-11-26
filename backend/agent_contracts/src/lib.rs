@@ -1,0 +1,58 @@
+//! Zero-I/O, zero-database pure domain contracts for the AssetIWeave control plane.
+//!
+//! This crate is the bottom-most leaf node of the five-crate control-plane topology:
+//! `agent_contracts` <- `agent_engine` <- `agent_providers` <- `agent_orchestrator` <- `remote-control`.
+//! `asset_core` depends solely on `agent_contracts` via [`AgentExecutionPort`].
+
+pub mod adapter;
+pub mod envelope;
+pub mod error;
+pub mod events;
+pub mod execution_port;
+pub mod extensions;
+pub mod ids;
+pub mod provider;
+
+pub use adapter::{
+    ChatAttachment, ChatAttachmentKind, EnsureThreadRequest, ForkThreadRequest,
+    InterruptTurnRequest, OpenSessionRequest, ProviderAdapter, ProviderEventStream,
+    ProviderSession, ProviderThreadBinding, ProviderThreadSnapshot, RollbackTarget,
+    RollbackThreadRequest, RuntimeRequestResponse, SelectionTransitionPlan,
+    SelectionTransitionRequest, SelectionTransitionStrategy, StartTurnRequest, SteerTurnRequest,
+    TurnMessageInput,
+};
+pub use envelope::{
+    CommandEnvelope, ControlPlaneCommand, ControlPlaneEvent, OrderedEventEnvelope, StreamFrame,
+    SubscribeShellRequest, SubscribeThreadRequest,
+};
+pub use error::{ContractValidationError, ProviderError};
+pub use events::{
+    ApprovalDecision, ApprovalOption, FileChangeEntry, FileChangeOperation, PlanStep,
+    PlanStepStatus, PlanUpdateKind, ProviderEvent, ProviderSessionState, RuntimeRequestKind,
+    SubagentStatus, ToolCallKind, ToolCallStatus, TurnTerminalStatus, TurnUsage, TurnUsageStatus,
+    UserInputQuestion, UserInputQuestionOption,
+};
+pub use execution_port::{
+    AgentAvailabilitySnapshot, AgentExecutionCleanup, AgentExecutionErrorView,
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
+    AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest,
+    AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope, AgentTargetSummary,
+    ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
+};
+pub use extensions::{
+    EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,
+    PromptPackInput, PromptPacker, StorageLayout, T3CompatPacker,
+};
+pub use ids::{
+    CheckpointId, CommandId, ContextHandoffId, DriverKind, EnvironmentId, EventId, FailoverPoolId,
+    ItemId, MessageId, PortablePath, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
+    ProviderTurnId, RunId, RuntimeRequestId, SubagentId, TeamSlotId, TeamWorkspaceId, ThreadId,
+    TurnId,
+};
+pub use provider::{
+    is_default_model_sentinel, ModelDescriptor, ModelSelection, PermissionMode, ProbeMode,
+    ProviderAuthStatus, ProviderCapabilities, ProviderEnvVar, ProviderHealthState,
+    ProviderInstanceConfig, ProviderOptionChoice, ProviderOptionDescriptor,
+    ProviderOptionSelection, ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot,
+    UsageUnavailableReason, UsageWindowKind, DEFAULT_MODEL_SENTINEL,
+};

@@ -15,12 +15,13 @@ use std::{
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
     domain::{ConversationAdapter, ConversationAdapterCatalog, RequestContext, Tenant},
-    infrastructure::agent_execution::AgentExecutionRuntime,
+    infrastructure::agent_execution::{execution_port_from_runtime, AgentExecutionRuntime},
     infrastructure::agent_market::AgentRuntimeManager,
     infrastructure::events::{EventDispatcher, EventDispatcherHandle},
     infrastructure::extensions::RegistrySnapshot,
     store::{self, Database},
 };
+use agent_contracts::AgentExecutionPort;
 
 #[cfg(test)]
 use crate::backend::domain::ConversationAdapterTrustState;
@@ -38,6 +39,7 @@ pub struct RequestContextSnapshot {
     pub request_context: RequestContext,
     pub agent_runtime_manager: Arc<AgentRuntimeManager>,
     pub agent_runtime: Arc<dyn AgentExecutionRuntime>,
+    pub agent_execution_port: Arc<dyn AgentExecutionPort>,
     pub conversation_adapter_catalog: Arc<ConversationAdapterCatalog>,
 }
 
@@ -127,10 +129,12 @@ impl AppRuntime {
                 .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
         let db = Database::from_pool(pool);
+        let agent_runtime = agent_runtime_manager.runtime();
         let snapshot = RequestContextSnapshot {
             tenant: context.tenant.clone(),
             request_context: context,
-            agent_runtime: agent_runtime_manager.runtime(),
+            agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
+            agent_runtime,
             agent_runtime_manager,
             conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(
                 conversation_adapters,
@@ -249,6 +253,7 @@ impl AppRuntime {
                 tenant: context.tenant.clone(),
                 request_context: context,
                 agent_runtime_manager,
+                agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
                 agent_runtime,
                 conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(adapters)),
             }),
@@ -420,6 +425,27 @@ impl AppRuntime {
 
     pub fn agent_runtime(&self) -> Arc<dyn AgentExecutionRuntime> {
         self.context().agent_runtime.clone()
+    }
+
+    pub fn agent_execution_port(&self) -> Arc<dyn AgentExecutionPort> {
+        self.context().agent_execution_port.clone()
+    }
+
+    #[cfg(test)]
+    pub async fn for_test_with_execution_port(
+        db_path: PathBuf,
+        db: Database,
+        context: RequestContext,
+        agent_runtime_manager: Arc<AgentRuntimeManager>,
+        agent_runtime: Arc<dyn AgentExecutionRuntime>,
+        agent_execution_port: Arc<dyn AgentExecutionPort>,
+    ) -> Arc<Self> {
+        let runtime =
+            Self::for_test(db_path, db, context, agent_runtime_manager, agent_runtime).await;
+        let mut snapshot = (*runtime.context()).clone();
+        snapshot.agent_execution_port = agent_execution_port;
+        runtime.context.store(Arc::new(snapshot));
+        runtime
     }
     pub fn task_runtime(&self) -> &TaskRuntime {
         &self.task_runtime

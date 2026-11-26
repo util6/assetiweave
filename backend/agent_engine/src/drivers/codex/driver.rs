@@ -1,0 +1,636 @@
+//! Codex first-party native driver: probing, model discovery, usage and session factory.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use agent_contracts::{
+    is_default_model_sentinel, DriverKind, ModelDescriptor, ModelSelection, ProbeMode,
+    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
+    ProviderInstanceConfig, ProviderOptionChoice, ProviderOptionDescriptor, ProviderSession,
+    ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
+    SelectionTransitionStrategy, UsageLimitsSnapshot,
+};
+use async_trait::async_trait;
+use serde_json::Value;
+use tokio::process::Command;
+
+use super::{
+    home::{
+        codex_home_launch_args, expand_portable_path, materialize_codex_shadow_home,
+        resolve_codex_home_layout, CodexHomeLayout,
+    },
+    protocol::CodexProtocol,
+    session::{preferred_rate_limits, CodexSession},
+    usage::codex_usage_limits,
+};
+use crate::drivers::codex::home::CodexHomeError;
+
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Declarative capabilities advertised by the Codex driver.
+pub(super) fn codex_capabilities() -> ProviderCapabilities {
+    ProviderCapabilities {
+        supports_streaming: true,
+        supports_reasoning_stream: true,
+        supports_tool_output_stream: true,
+        supports_tool_approval: true,
+        supports_file_read_approval: true,
+        supports_file_change_approval: true,
+        supports_structured_questions: true,
+        supports_native_resume: true,
+        supports_promptless_resume: false,
+        supports_native_session_list: false,
+        supports_native_session_delete: false,
+        supports_thread_snapshot: true,
+        supports_conversation_rollback: true,
+        supports_native_fork: true,
+        supports_worktree_isolation: false,
+        supports_native_subagents: true,
+        subagents_read_only: false,
+        supports_background_work_wait: true,
+        supports_usage_query: true,
+        supports_turn_token_usage: true,
+        supports_plan_mode: true,
+        emits_proposed_plan: true,
+        supports_interrupt: true,
+        supports_active_steering: true,
+        supports_steering_by_restart: true,
+        supports_text_generation: true,
+        supports_mcp_tools: true,
+        native_permission_enforcement: true,
+        supported_permission_modes: vec![
+            agent_contracts::PermissionMode::Supervised,
+            agent_contracts::PermissionMode::AutoAcceptEdits,
+            agent_contracts::PermissionMode::Auto,
+            agent_contracts::PermissionMode::FullAccess,
+        ],
+        max_recommended_handoff_chars: None,
+    }
+}
+
+/// Static fallback catalog shown before an active Codex probe succeeds.
+pub fn fallback_models() -> Vec<ModelDescriptor> {
+    [
+        ("gpt-6.1-sol", "GPT-6.1 Sol", false, false),
+        ("gpt-6-astra", "GPT-6 Astra", false, false),
+        ("gpt-6-luna", "GPT-6 Luna", false, false),
+        ("gpt-6-sol", "GPT-6 Sol", true, true),
+        ("gpt-5.6-sol", "GPT-5.6 Sol", true, true),
+        ("gpt-5.6-terra", "GPT-5.6 Terra", true, true),
+        ("gpt-5.6-luna", "GPT-5.6 Luna", true, true),
+        ("gpt-5.5", "GPT-5.5", true, true),
+    ]
+    .into_iter()
+    .map(|(slug, name, is_legacy, _)| {
+        let mut model = ModelDescriptor::simple(slug, name);
+        model.is_legacy = is_legacy;
+        model
+    })
+    .collect()
+}
+
+/// First-party Codex App Server driver.
+#[derive(Clone, Debug)]
+pub struct CodexDriver {
+    host_home: PathBuf,
+}
+
+impl Default for CodexDriver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CodexDriver {
+    /// Creates a driver rooted at the current user's home directory.
+    pub fn new() -> Self {
+        Self {
+            host_home: dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+        }
+    }
+
+    /// Creates a driver with an explicit host home (tests and headless CLI).
+    pub fn with_host_home(host_home: impl Into<PathBuf>) -> Self {
+        Self {
+            host_home: host_home.into(),
+        }
+    }
+
+    fn layout(&self, config: &ProviderInstanceConfig) -> CodexHomeLayout {
+        resolve_codex_home_layout(config, &self.host_home)
+    }
+
+    fn resolve_binary(&self, config: &ProviderInstanceConfig) -> Result<PathBuf, ProviderError> {
+        if let Some(override_path) = config.binary_override_path.as_ref() {
+            let path = expand_portable_path(override_path.as_str(), &self.host_home);
+            return if path.is_file() {
+                Ok(path)
+            } else {
+                Err(ProviderError::RuntimeUnavailable {
+                    message: format!(
+                        "Configured Codex binary '{}' does not exist.",
+                        path.display()
+                    ),
+                })
+            };
+        }
+        which::which("codex").map_err(|_| ProviderError::RuntimeUnavailable {
+            message: "Codex CLI was not found on PATH. Install Codex or set a binary path."
+                .to_string(),
+        })
+    }
+
+    fn environment(
+        &self,
+        config: &ProviderInstanceConfig,
+        layout: &CodexHomeLayout,
+    ) -> HashMap<String, String> {
+        let mut env: HashMap<String, String> = std::env::vars()
+            .filter(|(name, _)| {
+                name != "CODEX_HOME" && name != "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"
+            })
+            .collect();
+        for var in &config.env_overrides {
+            if !var.name.trim().is_empty() {
+                env.insert(var.name.clone(), var.value.clone());
+            }
+        }
+        env.insert(
+            "CODEX_HOME".to_string(),
+            layout.process_home().to_string_lossy().to_string(),
+        );
+        env.insert(
+            "CODEX_INTERNAL_ORIGINATOR_OVERRIDE".to_string(),
+            "assetiweave".to_string(),
+        );
+        env
+    }
+
+    fn launch_args(layout: &CodexHomeLayout, config: &ProviderInstanceConfig) -> Vec<String> {
+        let mut args = codex_home_launch_args(layout);
+        args.extend(config.launch_args.iter().cloned());
+        args
+    }
+
+    async fn binary_version(binary: &Path, env: &HashMap<String, String>) -> Option<String> {
+        let output = tokio::time::timeout(
+            VERSION_TIMEOUT,
+            Command::new(binary)
+                .arg("--version")
+                .env_clear()
+                .envs(env)
+                .output(),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        text.split_whitespace().last().map(str::to_string)
+    }
+
+    fn auth_status(layout: &CodexHomeLayout) -> ProviderAuthStatus {
+        if layout.process_home().join("auth.json").is_file() {
+            ProviderAuthStatus::Authenticated
+        } else {
+            ProviderAuthStatus::Unknown
+        }
+    }
+
+    async fn spawn_protocol(
+        &self,
+        config: &ProviderInstanceConfig,
+        layout: &CodexHomeLayout,
+        cwd: &str,
+    ) -> Result<CodexProtocol, ProviderError> {
+        let binary = self.resolve_binary(config)?;
+        let env = self.environment(config, layout);
+        let args = Self::launch_args(layout, config);
+        CodexProtocol::spawn(&binary.to_string_lossy(), &args, &env, cwd)
+    }
+}
+
+fn map_models(response: &Value) -> Vec<ModelDescriptor> {
+    response
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|models| {
+            models
+                .iter()
+                .filter_map(|model| {
+                    let slug = model.get("model").and_then(Value::as_str)?;
+                    let name = model
+                        .get("displayName")
+                        .and_then(Value::as_str)
+                        .unwrap_or(slug);
+                    let mut descriptor = ModelDescriptor::simple(slug, name);
+                    descriptor.is_default = model
+                        .get("isDefault")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let efforts = model
+                        .get("supportedReasoningEfforts")
+                        .and_then(Value::as_array)
+                        .map(|efforts| {
+                            efforts
+                                .iter()
+                                .filter_map(|effort| {
+                                    let id =
+                                        effort.get("reasoningEffort").and_then(Value::as_str)?;
+                                    let default =
+                                        model.get("defaultReasoningEffort").and_then(Value::as_str)
+                                            == Some(id);
+                                    Some(ProviderOptionChoice {
+                                        id: id.to_string(),
+                                        label: effort_label(id),
+                                        description: None,
+                                        is_default: default,
+                                    })
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    if !efforts.is_empty() {
+                        let current = model
+                            .get("defaultReasoningEffort")
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
+                        descriptor
+                            .option_descriptors
+                            .push(ProviderOptionDescriptor::Select {
+                                id: "reasoningEffort".to_string(),
+                                label: "Reasoning".to_string(),
+                                description: None,
+                                options: efforts,
+                                current_value: current,
+                                role: None,
+                            });
+                    }
+                    Some(descriptor)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn effort_label(id: &str) -> String {
+    match id {
+        "minimal" => "Minimal",
+        "low" => "Low",
+        "medium" => "Medium",
+        "high" => "High",
+        "xhigh" => "Extra High",
+        _ => id,
+    }
+    .to_string()
+}
+
+struct CodexProbe {
+    version: Option<String>,
+    models: Vec<ModelDescriptor>,
+    usage: Option<UsageLimitsSnapshot>,
+    account_type: Option<String>,
+}
+
+async fn run_probe(
+    driver: &CodexDriver,
+    config: &ProviderInstanceConfig,
+    include_usage: bool,
+    cwd: &str,
+) -> Result<CodexProbe, ProviderError> {
+    let layout = driver.layout(config);
+    materialize_codex_shadow_home(&layout).map_err(home_error)?;
+    let protocol = driver.spawn_protocol(config, &layout, cwd).await?;
+    let initialized = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        protocol.request(
+            "initialize",
+            serde_json::json!({
+                "clientInfo": {
+                    "name": "assetiweave",
+                    "title": "AssetIWeave",
+                    "version": env!("CARGO_PKG_VERSION"),
+                },
+                "capabilities": { "experimentalApi": true },
+            }),
+        ),
+    )
+    .await
+    .map_err(|_| ProviderError::Timeout {
+        message: "Codex App Server did not answer initialize.".to_string(),
+    })??;
+    protocol.notify("initialized", Value::Null)?;
+
+    let version = match initialized
+        .get("userAgent")
+        .and_then(Value::as_str)
+        .and_then(|agent| agent.split('/').next_back())
+    {
+        Some(version) => Some(version.to_string()),
+        None => match driver.resolve_binary(config) {
+            Ok(binary) => {
+                let env = driver.environment(config, &layout);
+                CodexDriver::binary_version(&binary, &env).await
+            }
+            Err(_) => None,
+        },
+    };
+
+    let account = protocol
+        .request("account/read", serde_json::json!({}))
+        .await?;
+    let account_type = account
+        .get("account")
+        .and_then(|account| account.get("type"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if account_type.is_none()
+        && account
+            .get("requiresOpenaiAuth")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        protocol.kill().await;
+        return Err(ProviderError::AuthRequired {
+            message: "Codex CLI is not authenticated. Run `codex login` for this instance."
+                .to_string(),
+            requires_sign_in: true,
+        });
+    }
+
+    let mut models = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut params = serde_json::Map::new();
+        if let Some(cursor) = cursor.take() {
+            params.insert("cursor".to_string(), Value::String(cursor));
+        }
+        let page = protocol
+            .request("model/list", Value::Object(params))
+            .await?;
+        models.extend(map_models(&page));
+        cursor = page
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if cursor.is_none() {
+            break;
+        }
+    }
+
+    let usage = if include_usage {
+        let response = protocol
+            .request("account/rateLimits/read", Value::Null)
+            .await?;
+        preferred_rate_limits(&response)
+            .map(|limits| codex_usage_limits(&limits, chrono::Utc::now()))
+    } else {
+        None
+    };
+    protocol.kill().await;
+
+    Ok(CodexProbe {
+        version,
+        models,
+        usage,
+        account_type,
+    })
+}
+
+fn home_error(error: CodexHomeError) -> ProviderError {
+    match error {
+        CodexHomeError::Io { .. } => ProviderError::RuntimeUnavailable {
+            message: error.to_string(),
+        },
+        _ => ProviderError::Validation {
+            message: error.to_string(),
+        },
+    }
+}
+
+fn unavailable_status(
+    config: &ProviderInstanceConfig,
+    installed: bool,
+    version: Option<String>,
+    auth_status: ProviderAuthStatus,
+    state: ProviderHealthState,
+    message: String,
+) -> ProviderStatusSnapshot {
+    ProviderStatusSnapshot {
+        instance_id: config.instance_id.clone(),
+        driver: DriverKind::Codex,
+        display_name: config.display_name.clone(),
+        enabled: config.enabled,
+        installed,
+        available: false,
+        state,
+        auth_status,
+        account_identifier: config.account_identifier.clone(),
+        version,
+        capabilities: codex_capabilities(),
+        models: fallback_models(),
+        models_retained: false,
+        usage_limits: None,
+        checked_at: chrono::Utc::now(),
+        error_code: Some("codex_unavailable".to_string()),
+        message: Some(message),
+    }
+}
+
+#[async_trait]
+impl ProviderAdapter for CodexDriver {
+    fn driver_kind(&self) -> DriverKind {
+        DriverKind::Codex
+    }
+
+    async fn capabilities(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<ProviderCapabilities, ProviderError> {
+        Ok(codex_capabilities())
+    }
+
+    async fn probe_status(
+        &self,
+        config: &ProviderInstanceConfig,
+        mode: ProbeMode,
+    ) -> Result<ProviderStatusSnapshot, ProviderError> {
+        if !config.enabled {
+            return Ok(unavailable_status(
+                config,
+                false,
+                None,
+                ProviderAuthStatus::Unknown,
+                ProviderHealthState::Disabled,
+                "Codex instance is disabled.".to_string(),
+            ));
+        }
+        let layout = self.layout(config);
+        let binary = match self.resolve_binary(config) {
+            Ok(binary) => binary,
+            Err(error) => {
+                return Ok(unavailable_status(
+                    config,
+                    false,
+                    None,
+                    ProviderAuthStatus::Unknown,
+                    ProviderHealthState::Error,
+                    error.to_string(),
+                ))
+            }
+        };
+        let env = self.environment(config, &layout);
+        let version = CodexDriver::binary_version(&binary, &env).await;
+
+        if mode == ProbeMode::Passive {
+            return Ok(ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::Codex,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: ProviderHealthState::Ready,
+                auth_status: CodexDriver::auth_status(&layout),
+                account_identifier: config.account_identifier.clone(),
+                version,
+                capabilities: codex_capabilities(),
+                models: fallback_models(),
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+            });
+        }
+
+        match run_probe(self, config, true, ".").await {
+            Ok(probe) => Ok(ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::Codex,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: ProviderHealthState::Ready,
+                auth_status: if probe.account_type.is_some() {
+                    ProviderAuthStatus::Authenticated
+                } else {
+                    CodexDriver::auth_status(&layout)
+                },
+                account_identifier: config.account_identifier.clone(),
+                version: probe.version.or(version),
+                capabilities: codex_capabilities(),
+                models: probe.models,
+                models_retained: false,
+                usage_limits: probe.usage,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+            }),
+            Err(error) => Ok(unavailable_status(
+                config,
+                true,
+                version,
+                CodexDriver::auth_status(&layout),
+                if matches!(error, ProviderError::AuthRequired { .. }) {
+                    ProviderHealthState::Warning
+                } else {
+                    ProviderHealthState::Error
+                },
+                error.to_string(),
+            )),
+        }
+    }
+
+    async fn discover_models(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        let probe = run_probe(self, config, false, ".").await?;
+        Ok(probe.models)
+    }
+
+    async fn read_usage_limits(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        let probe = run_probe(self, config, true, ".").await?;
+        Ok(probe.usage)
+    }
+
+    async fn plan_selection_transition(
+        &self,
+        input: SelectionTransitionRequest,
+    ) -> Result<SelectionTransitionPlan, ProviderError> {
+        let from = self.layout(&input.from_instance);
+        let to = self.layout(&input.to_instance);
+        if from.continuation_key == to.continuation_key {
+            return Ok(SelectionTransitionPlan {
+                strategy: SelectionTransitionStrategy::InPlace,
+                reason: Some(
+                    "Instances share a CODEX_HOME and isolate only auth.json.".to_string(),
+                ),
+            });
+        }
+        if from.shared_home == to.shared_home {
+            return Ok(SelectionTransitionPlan {
+                strategy: SelectionTransitionStrategy::NativeReload,
+                reason: Some(
+                    "Instances share native Codex session storage; the thread reloads without a handoff summary."
+                        .to_string(),
+                ),
+            });
+        }
+        Ok(SelectionTransitionPlan {
+            strategy: SelectionTransitionStrategy::PortableHandoff,
+            reason: Some(
+                "Instances use different CODEX_HOME directories, so context must be handed off."
+                    .to_string(),
+            ),
+        })
+    }
+
+    async fn open_session(
+        &self,
+        input: agent_contracts::OpenSessionRequest,
+    ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        input
+            .instance_config
+            .validate()
+            .map_err(|error| ProviderError::Validation {
+                message: error.to_string(),
+            })?;
+        if !input.instance_config.enabled {
+            return Err(ProviderError::Validation {
+                message: "Codex instance is disabled.".to_string(),
+            });
+        }
+        let layout = self.layout(&input.instance_config);
+        materialize_codex_shadow_home(&layout).map_err(home_error)?;
+        let protocol = self
+            .spawn_protocol(&input.instance_config, &layout, &input.cwd)
+            .await?;
+        let session = CodexSession::open(input, protocol, None).await?;
+        Ok(Box::new(session))
+    }
+}
+
+/// Returns the model sent to Codex for a selection, resolving the default sentinel.
+pub fn resolved_model(selection: &ModelSelection) -> Option<String> {
+    if is_default_model_sentinel(&selection.model) {
+        None
+    } else {
+        Some(selection.model.clone())
+    }
+}
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;
