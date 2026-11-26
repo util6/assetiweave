@@ -1,0 +1,158 @@
+import { ADAPTER_ID } from "../lib/protocol.mjs";
+import { createUnifiedNewFileDiff, createUnifiedReplaceDiff } from "./file-diff.mjs";
+
+export const READ_TOOLS = ["Read", "present_files", "show_widget", "widget_guidelines"];
+export const SEARCH_TOOLS = ["Grep", "Glob", "WebSearch"];
+
+export function executionKindForTool(toolName) {
+  if (READ_TOOLS.includes(toolName)) return "read";
+  if (SEARCH_TOOLS.includes(toolName)) return "search";
+  return null;
+}
+
+export function extractBashOutput(text) {
+  const stdoutM = text.match(/Stdout:\s*([\s\S]*?)(?:\nStderr:|$)/i);
+  const stderrM = text.match(/Stderr:\s*([\s\S]*?)(?:\nExit Code:|$)/i);
+  const out = (stdoutM ? stdoutM[1].trim() : "").replace(/^\(empty\)$/, "");
+  const err = (stderrM ? stderrM[1].trim() : "").replace(/^\(empty\)$/, "");
+  if (out && err) return `${out}\n${err}`;
+  if (out) return out;
+  if (err) return err;
+  return text.replace(/^Command:.*?\n/i, "").replace(/Exit Code:.*$/i, "").trim();
+}
+
+export function buildWriteFileChangePart({ toolName, callId, args, cwd }) {
+  const diffText = createUnifiedNewFileDiff(args.path, args.content);
+  return {
+    role: "tool",
+    kind: "file_change",
+    text: diffText,
+    language: null,
+    command: null,
+    cwd: cwd || null,
+    status: "success",
+    exit_code: 0,
+    source_execution_id: callId,
+    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: args.path }),
+    content_card: {
+      schema_version: 1,
+      kind: `${ADAPTER_ID}.file-change`,
+      semantic_role: "file-change",
+      renderer: "diff",
+    },
+  };
+}
+
+export function buildEditFileChangePart({ toolName, callId, args, cwd }) {
+  const diffText = createUnifiedReplaceDiff(args.path, args.old_string, args.new_string);
+  return {
+    role: "tool",
+    kind: "file_change",
+    text: diffText,
+    language: null,
+    command: null,
+    cwd: cwd || null,
+    status: "success",
+    exit_code: 0,
+    source_execution_id: callId,
+    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: args.path }),
+    content_card: {
+      schema_version: 1,
+      kind: `${ADAPTER_ID}.file-change`,
+      semantic_role: "file-change",
+      renderer: "diff",
+    },
+  };
+}
+
+export function buildToolCallPart({ toolName, callId, args, cwd }) {
+  const executionKind = executionKindForTool(toolName);
+  const signal = executionKind ? "ambient" : undefined;
+
+  let command = null;
+  let desc = null;
+  let kind = "tool";
+  let commandLabel = null;
+  if (toolName === "Bash" && args?.command) {
+    kind = "command";
+    command = args.command;
+    desc = args.description || args.command;
+    const rawDesc = typeof args.description === "string" ? args.description.trim() : null;
+    commandLabel = rawDesc || null;
+  } else {
+    desc = typeof args === "object" ? JSON.stringify(args) : String(args || "");
+    const rawDesc = typeof args?.description === "string"
+      ? args.description.trim()
+      : (typeof args?.subagent_type === "string" ? args.subagent_type.trim() : null);
+    commandLabel = rawDesc || null;
+  }
+
+  return {
+    role: "tool",
+    kind,
+    text: desc,
+    language: null,
+    command,
+    cwd: cwd || null,
+    status: null,
+    exit_code: null,
+    source_execution_id: callId,
+    command_label: commandLabel,
+    metadata_json: JSON.stringify({
+      tool_name: toolName,
+      execution_kind: executionKind,
+      signal,
+      file_path: args?.path,
+      command_label: commandLabel,
+    }),
+    content_card: {
+      schema_version: 1,
+      kind: kind === "command" ? `${ADAPTER_ID}.command` : `${ADAPTER_ID}.tool`,
+      renderer: kind === "command" ? "command" : "plain",
+    },
+  };
+}
+
+export function buildToolResultPart({ matchedTool, matchedCall, callId, entry, outputText }) {
+  let resolvedOutput = outputText;
+  let status = entry.status === "failed" ? "failed" : "success";
+  let exitCode = entry.providerData?.toolResult?.rawResponse?.exitCode;
+
+  const executionKind = executionKindForTool(matchedTool);
+  const signal = executionKind ? "ambient" : undefined;
+
+  if (matchedTool === "Bash") {
+    if (exitCode == null) {
+      const m = resolvedOutput.match(/Exit Code:\s*(\d+)/i);
+      if (m) exitCode = parseInt(m[1], 10);
+    }
+    if (exitCode == null) exitCode = status === "failed" ? 1 : 0;
+    status = exitCode === 0 ? "success" : "failed";
+    resolvedOutput = extractBashOutput(resolvedOutput);
+  }
+
+  return {
+    role: "tool",
+    kind: "tool",
+    text: resolvedOutput,
+    language: null,
+    command: null,
+    cwd: entry.cwd || null,
+    status,
+    exit_code: exitCode,
+    source_execution_id: callId,
+    metadata_json: JSON.stringify({
+      status,
+      exit_code: exitCode,
+      execution_kind: executionKind,
+      signal,
+      file_path: matchedCall?.args?.path,
+      tool_name: matchedTool,
+    }),
+    content_card: {
+      schema_version: 1,
+      kind: `${ADAPTER_ID}.result`,
+      renderer: matchedTool === "Bash" ? "terminal_output" : "plain",
+    },
+  };
+}

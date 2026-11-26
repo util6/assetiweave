@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { PAYLOAD_POLICY_VERSION } from "../builtin-assets/adapters/claude-code/payload-policy.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterPath = path.join(repositoryRoot, "builtin-assets/adapters/claude-code/adapter.mjs");
@@ -918,6 +919,217 @@ test("Claude Code no longer dispatches the retired read_usage method", () => {
     assert.ok(error, "read_usage 应报不支持");
     assert.match(error.message, /unsupported method: read_usage/);
   } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Claude Code adapter is 100% self-contained when copied to an isolated temp directory", () => {
+  const isolatedRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-isolated-"));
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-isolated-data-"));
+  try {
+    const isolatedAdapterDir = path.join(isolatedRoot, "claude-code-plugin");
+    cpSync(path.join(repositoryRoot, "builtin-assets/adapters/claude-code"), isolatedAdapterDir, { recursive: true });
+    const isolatedEntry = path.join(isolatedAdapterDir, "adapter.mjs");
+
+    const parentSessionId = "isolated-parent";
+    const parentFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    const subagentDir = path.join(fixtureRoot, parentSessionId, "subagents");
+    mkdirSync(subagentDir, { recursive: true });
+    const agentFile = path.join(subagentDir, "agent-iso1.jsonl");
+    const agentMetaFile = path.join(subagentDir, "agent-iso1.meta.json");
+
+    writeFileSync(parentFile, [
+      message("2026-11-26T00:00:00Z", "user", [{ type: "text", text: "Run isolated self-containment checks" }], {
+        cwd: "/tmp/isolated-proj",
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:01Z",
+        type: "assistant",
+        message: {
+          role: "assistant",
+          model: "claude-sonnet-4-20250514",
+          content: [
+            { type: "thinking", thinking: "Inspecting isolated workspace state" },
+            {
+              type: "tool_use",
+              id: "iso-bash-1",
+              name: "Bash",
+              input: { command: "git status", description: "Check status" },
+            },
+          ],
+          usage: {
+            input_tokens: 100,
+            output_tokens: 40,
+            cache_read_input_tokens: 20,
+            cache_creation_input_tokens: 10,
+            reasoning_tokens: 15,
+          },
+        },
+      }),
+      message("2026-11-26T00:00:02Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "iso-bash-1",
+        content: "Process exited with code 0\nOutput:\non branch main",
+      }]),
+      message("2026-11-26T00:00:03Z", "assistant", [{
+        type: "tool_use",
+        id: "iso-edit-1",
+        name: "Edit",
+        input: { file_path: "/tmp/isolated-proj/src/app.ts", old_string: "a", new_string: "b" },
+      }]),
+      message("2026-11-26T00:00:04Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "iso-edit-1",
+        content: "Updated file",
+      }], {
+        toolUseResult: {
+          filePath: "/tmp/isolated-proj/src/app.ts",
+          structuredPatch: [{
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: ["-a", "+b"],
+          }],
+        },
+      }),
+      message("2026-11-26T00:00:05Z", "assistant", [{
+        type: "tool_use",
+        id: "iso-agent-1",
+        name: "Agent",
+        input: { description: "Verify subagent isolation", subagent_type: "worker" },
+      }]),
+      message("2026-11-26T00:00:06Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "iso-agent-1",
+        content: "Async agent launched",
+      }]),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:07Z",
+        type: "assistant",
+        message: {
+          role: "assistant",
+          model: "claude-sonnet-4-20250514",
+          content: [{ type: "text", text: "All isolated checks passed." }],
+          usage: {
+            input_tokens: 20,
+            output_tokens: 10,
+            cache_read_input_tokens: 0,
+            cache_creation_input_tokens: 0,
+            reasoning_tokens: 0,
+          },
+        },
+      }),
+    ].join("\n"));
+
+    writeFileSync(agentMetaFile, JSON.stringify({
+      toolUseId: "iso-agent-1",
+      agentType: "worker",
+      description: "Verify subagent isolation",
+    }));
+
+    writeFileSync(agentFile, [
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:05.500Z",
+        sessionId: parentSessionId,
+        type: "user",
+        message: { role: "user", content: [{ type: "text", text: "Inspect isolated child task" }] },
+      }),
+      JSON.stringify({
+        timestamp: "2026-11-26T00:00:06.500Z",
+        sessionId: parentSessionId,
+        type: "assistant",
+        message: {
+          role: "assistant",
+          model: "claude-sonnet-4-20250514",
+          content: [{ type: "text", text: "Child check complete." }],
+        },
+      }),
+    ].join("\n"));
+
+    const runIsolated = (payload) => {
+      const result = spawnSync(process.execPath, [isolatedEntry], {
+        cwd: isolatedRoot,
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+    };
+
+    // 1. probe
+    const probeEvents = runIsolated({ method: "probe", source: { location: fixtureRoot }, params: {} });
+    const probeComplete = probeEvents.find((ev) => ev.type === "complete");
+    assert.equal(probeComplete?.item?.session_count, 0);
+
+    // 2. list_sessions
+    const listEvents = runIsolated({ method: "list_sessions", source: { location: fixtureRoot }, params: {} });
+    const descriptorIds = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(descriptorIds.sort(), [parentSessionId, `${parentSessionId}:subagent:iso1`]);
+    const listComplete = listEvents.find((ev) => ev.type === "complete");
+    assert.equal(listComplete?.item?.snapshot_complete, true);
+
+    // 3. read_session (directory + source_locator single-file check)
+    const readEvents = runIsolated({ method: "read_session", source: { location: fixtureRoot }, params: {} });
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const parentSession = sessions.find((s) => s.external_id === parentSessionId);
+    const childSession = sessions.find((s) => s.external_id === `${parentSessionId}:subagent:iso1`);
+    assert.ok(parentSession, "parent session should be emitted");
+    assert.ok(childSession, "child session should be emitted");
+    assert.equal(parentSession.user_visible, true);
+    assert.equal(parentSession.execution_origin, "user");
+    assert.equal(childSession.user_visible, false);
+    assert.equal(childSession.execution_origin, "subagent");
+
+    const turn = parentSession.turns[0];
+    assert.ok(turn.usage, "turn.usage should be populated");
+    assert.equal(turn.usage.input_tokens, 120);
+    assert.equal(turn.usage.output_tokens, 50);
+    assert.equal(turn.usage.cache_read_tokens, 20);
+    assert.equal(turn.usage.cache_write_tokens, 10);
+    assert.equal(turn.usage.reasoning_tokens, 15);
+    const reasoningPart = turn.parts.find((p) => p.content_card?.kind === "claude-code.reasoning");
+    const commandPart = turn.parts.find((p) => p.content_card?.kind === "claude-code.command");
+    const diffPart = turn.parts.find((p) => p.content_card?.kind === "claude-code.file-change");
+    const answerPart = turn.parts.find((p) => p.content_card?.kind === "claude-code.answer");
+    const subagentPart = turn.parts.find((p) => p.kind === "subagent");
+    assert.ok(reasoningPart, "claude-code.reasoning part should exist");
+    assert.ok(commandPart, "claude-code.command part should exist");
+    assert.ok(diffPart, "claude-code.file-change part should exist");
+    assert.ok(answerPart, "claude-code.answer part should exist");
+    assert.ok(subagentPart, "subagent anchor part should exist");
+    assert.equal(JSON.parse(subagentPart.metadata_json).child_external_id, `${parentSessionId}:subagent:iso1`);
+    assert.equal(JSON.parse(commandPart.metadata_json).payload_policy_version, PAYLOAD_POLICY_VERSION);
+
+    const locatorEvents = runIsolated({
+      method: "read_session",
+      source: { location: fixtureRoot },
+      params: { source_locator: agentFile },
+    });
+    const locatorSessions = locatorEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.equal(locatorSessions.length, 1);
+    assert.equal(locatorSessions[0].external_id, `${parentSessionId}:subagent:iso1`);
+
+    // 4. project_command_parts
+    const projEvents = runIsolated({
+      method: "project_command_parts",
+      params: { parts: [{ id: "p1", command: "git status", cwd: "/tmp/isolated-proj" }] },
+    });
+    const projItem = projEvents.find((ev) => ev.type === "item" && ev.item?.kind === "command_projection");
+    const projComplete = projEvents.find((ev) => ev.type === "complete");
+    assert.ok(projItem, "command_projection item should be emitted");
+    assert.ok(
+      typeof projComplete?.item?.projector_version === "string" && projComplete.item.projector_version.length > 0,
+      "projector_version should be non-empty",
+    );
+  } finally {
+    rmSync(isolatedRoot, { force: true, recursive: true });
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });

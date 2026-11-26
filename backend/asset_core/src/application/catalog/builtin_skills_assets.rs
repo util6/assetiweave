@@ -11,6 +11,21 @@ pub(super) const ORGANIZER_ZCODE_ADAPTER: &[u8] =
     include_bytes!("../../../../../builtin-assets/adapters/zcode/adapter.mjs");
 pub(super) const ORGANIZER_ZCODE_SHELL_PROJECTOR: &[u8] =
     include_bytes!("../../../../../builtin-assets/adapters/zcode/shell-projector.cjs");
+macro_rules! zcode_src_embedded {
+    ($rel:literal) => {
+        EmbeddedFile {
+            relative_path: concat!(
+                "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/",
+                $rel
+            ),
+            contents: include_bytes!(concat!(
+                "../../../../../builtin-assets/adapters/zcode/",
+                $rel
+            )),
+            executable: false,
+        }
+    };
+}
 pub(super) const RECALL_SKILL: &[u8] =
     include_bytes!("../../../../../builtin-assets/skills/assetiweave-conversation-recall/SKILL.md");
 pub(super) const RECALL_MANIFEST: &[u8] = include_bytes!(
@@ -67,6 +82,17 @@ pub(super) const EMBEDDED_FILES: &[EmbeddedFile] = &[
         contents: ORGANIZER_ZCODE_SHELL_PROJECTOR,
         executable: false,
     },
+    zcode_src_embedded!("src/domain/content-cards.mjs"),
+    zcode_src_embedded!("src/domain/file-diff.mjs"),
+    zcode_src_embedded!("src/hosts/zcode/sqlite-sessions.mjs"),
+    zcode_src_embedded!("src/hosts/zcode/zcode-host.mjs"),
+    zcode_src_embedded!("src/lib/paths.mjs"),
+    zcode_src_embedded!("src/lib/protocol.mjs"),
+    zcode_src_embedded!("src/lib/sqlite.mjs"),
+    zcode_src_embedded!("src/raw/parts.mjs"),
+    zcode_src_embedded!("src/raw/payload-fields.mjs"),
+    zcode_src_embedded!("src/raw/turn-usage.mjs"),
+    zcode_src_embedded!("src/raw/turns.mjs"),
     EmbeddedFile {
         relative_path: "assetiweave-conversation-recall/SKILL.md",
         contents: RECALL_SKILL,

@@ -215,6 +215,50 @@ fn packaged_zcode_adapter_matches_the_builtin_asset_source() {
         ORGANIZER_ZCODE_SHELL_PROJECTOR,
         include_bytes!("../../../../../builtin-assets/adapters/zcode/shell-projector.cjs")
     );
+
+    let zcode_source_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/zcode/src");
+    let mut disk_rel_paths = Vec::new();
+    let mut stack = vec![zcode_source_root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read zcode src dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
+                let rel = path
+                    .strip_prefix(&zcode_source_root)
+                    .expect("strip prefix")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                disk_rel_paths.push(format!("src/{rel}"));
+            }
+        }
+    }
+    disk_rel_paths.sort();
+
+    let prefix = "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/";
+    let mut embedded_src_paths = Vec::new();
+    for file in EMBEDDED_FILES {
+        if let Some(rel) = file.relative_path.strip_prefix(prefix) {
+            if rel.starts_with("src/") {
+                let disk_bytes = std::fs::read(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../builtin-assets/adapters/zcode")
+                        .join(rel),
+                )
+                .expect("read zcode src file from disk");
+                assert_eq!(
+                    file.contents,
+                    disk_bytes.as_slice(),
+                    "embedded {rel} drifted"
+                );
+                embedded_src_paths.push(rel.to_string());
+            }
+        }
+    }
+    embedded_src_paths.sort();
+    assert_eq!(embedded_src_paths, disk_rel_paths);
 }
 
 #[test]

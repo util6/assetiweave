@@ -1,0 +1,268 @@
+import path from "node:path";
+import { emit } from "../lib/protocol.mjs";
+import { buildReasoningPart, buildUserTurn, extractAssistantMessageParts } from "../domain/content-cards.mjs";
+import {
+  childExternalIdForFile,
+  isSubagentSessionPath,
+  subagentAnchorPart,
+  subagentExternalId,
+  summarizeReport,
+  updateSubagentAnchor,
+} from "../domain/subagents.mjs";
+import {
+  buildEditFileChangePart,
+  buildToolCallPart,
+  buildToolResultPart,
+  buildWriteFileChangePart,
+} from "../domain/tool-parts.mjs";
+import {
+  extractReasoningText,
+  extractToolOutputText,
+  extractUserContentText,
+  extractUserPrompt,
+} from "./message-extractors.mjs";
+import { findSubagentsForSession } from "./subagent-files.mjs";
+import { accumulateTurnUsage } from "./turn-usage.mjs";
+
+export function handleAgentDispatch({
+  entry,
+  args,
+  callId,
+  sessionId,
+  sessionIdFallback,
+  filePath,
+  currentTurn,
+  pendingToolCalls,
+  subagentFiles,
+  subagentIndex,
+}) {
+  if (subagentFiles.length === 0 && (sessionId || sessionIdFallback)) {
+    const rechecked = findSubagentsForSession(filePath, sessionId || sessionIdFallback);
+    if (rechecked.length > 0) subagentFiles.push(...rechecked);
+  }
+  let matchedChildId = null;
+  let matchedChildPath = null;
+  let nextSubagentIndex = subagentIndex;
+  if (subagentFiles.length > 0) {
+    const desc = args?.description || "";
+    const p = args?.prompt || "";
+    const found = subagentFiles.find((s) => (desc && s.prompt.includes(desc)) || (p && s.prompt.includes(p.slice(0, 30))));
+    if (found) {
+      matchedChildId = found.id;
+      matchedChildPath = found.path;
+    } else if (nextSubagentIndex < subagentFiles.length) {
+      matchedChildId = subagentFiles[nextSubagentIndex].id;
+      matchedChildPath = subagentFiles[nextSubagentIndex].path;
+      nextSubagentIndex += 1;
+    }
+  }
+  const parentExternalId = sessionId || sessionIdFallback || path.basename(filePath ?? "", ".jsonl");
+  const matchedChild = matchedChildPath
+    ? subagentFiles.find((candidate) => candidate.path === matchedChildPath)
+    : null;
+  // 子文件自带独立 sessionId 时直接采用；否则按 <parent>:subagent:<stem> 确定性派生。
+  const childExternalId = matchedChild
+    ? childExternalIdForFile(matchedChild, parentExternalId)
+    : subagentExternalId(parentExternalId, matchedChildId ?? callId);
+  const declaredRole = typeof args?.subagent_type === "string" ? args.subagent_type.trim() : "";
+  if (!declaredRole) {
+    emit("warning", {
+      message: `CodeBuddy subagent ${matchedChildId ?? callId} has no subagent_type; agent_role left empty`,
+    });
+  }
+  const anchorPart = subagentAnchorPart({
+    childExternalId,
+    spawnAnchor: callId,
+    agentRole: declaredRole || null,
+    title: args?.description || args?.prompt || args?.subagent_type || "Agent",
+    status: "running",
+  });
+  currentTurn.parts.push(anchorPart);
+  pendingToolCalls.set(callId, {
+    toolName: "Agent",
+    args,
+    matchedChildId,
+    matchedChildPath,
+    anchorTurnId: currentTurn.external_id,
+    anchorPart,
+    childExternalId,
+    parentExternalId,
+  });
+  if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+  return nextSubagentIndex;
+}
+
+export function handleToolCall({
+  entry,
+  currentTurn,
+  pendingToolCalls,
+  sessionId,
+  sessionIdFallback,
+  filePath,
+  subagentFiles,
+  subagentIndex,
+}) {
+  const toolUseItem = Array.isArray(entry.content) ? entry.content.find((c) => c?.type === "tool_use") : null;
+  const toolName = entry.name || toolUseItem?.name || "tool";
+  const callId = entry.callId || entry.id || toolUseItem?.id;
+  let args = entry.arguments || toolUseItem?.input;
+  if (typeof args === "string") {
+    try { args = JSON.parse(args); } catch {}
+  }
+  pendingToolCalls.set(callId, { toolName, args });
+
+  if (toolName === "Agent") {
+    return handleAgentDispatch({
+      entry,
+      args,
+      callId,
+      sessionId,
+      sessionIdFallback,
+      filePath,
+      currentTurn,
+      pendingToolCalls,
+      subagentFiles,
+      subagentIndex,
+    });
+  }
+
+  if (toolName === "Write" && args?.path && args?.content != null) {
+    currentTurn.parts.push(buildWriteFileChangePart({ toolName, callId, args, cwd: entry.cwd }));
+    if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+    return subagentIndex;
+  }
+
+  if (toolName === "Edit" && args?.path && args?.old_string != null && args?.new_string != null) {
+    currentTurn.parts.push(buildEditFileChangePart({ toolName, callId, args, cwd: entry.cwd }));
+    if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+    return subagentIndex;
+  }
+
+  currentTurn.parts.push(buildToolCallPart({ toolName, callId, args, cwd: entry.cwd }));
+  if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+  return subagentIndex;
+}
+
+export function handleToolResult({ entry, currentTurn, pendingToolCalls }) {
+  const callId = entry.callId || entry.id;
+  const matchedCall = pendingToolCalls.get(callId);
+  const matchedTool = matchedCall?.toolName;
+
+  if (matchedTool === "Write" || matchedTool === "Edit") {
+    if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+    return;
+  }
+
+  // 子代理派发结果只用于回填锚点摘要；不切轮、不内联、不造续接伪轮次。
+  if (matchedTool === "Agent") {
+    const outputText = extractToolOutputText(entry.output);
+    updateSubagentAnchor(matchedCall.anchorPart, {
+      status: entry.status === "failed" ? "failed" : "completed",
+      report_summary: summarizeReport(outputText),
+    });
+    if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+    return;
+  }
+
+  const outputText = extractToolOutputText(entry.output);
+  currentTurn.parts.push(buildToolResultPart({ matchedTool, matchedCall, callId, entry, outputText }));
+  if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+}
+
+export function parseJsonl(text, sessionIdFallback, filePath) {
+  const lines = text.trim().split("\n");
+  let sessionId = sessionIdFallback;
+  let projectPath = null;
+  let sessionTitle = null;
+  const turns = [];
+  let currentTurn = null;
+  const pendingToolCalls = new Map();
+  const subagentFiles = findSubagentsForSession(filePath, sessionIdFallback);
+  let subagentIndex = 0;
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+
+    if (entry.sessionId && !sessionId) sessionId = entry.sessionId;
+    if (entry.cwd && !projectPath) projectPath = entry.cwd;
+    if (entry.type === "summary" && entry.summary && !sessionTitle) {
+      sessionTitle = entry.summary;
+    }
+
+    if (entry.type === "message" && entry.role === "user") {
+      if (entry.providerData?.skipRun === true) continue;
+      const rawText = extractUserContentText(entry);
+      const prompt = extractUserPrompt(rawText);
+      if (!prompt) continue;
+
+      if (currentTurn && currentTurn.parts.length > 0) {
+        turns.push(currentTurn);
+      }
+      currentTurn = buildUserTurn({ entry, prompt, turnIndex: turns.length });
+      continue;
+    }
+
+    if (!currentTurn) continue;
+
+    accumulateTurnUsage(currentTurn, entry);
+
+    if (entry.type === "reasoning") {
+      const reasoningText = extractReasoningText(entry);
+      if (reasoningText && reasoningText.trim()) {
+        currentTurn.parts.push(buildReasoningPart({ text: reasoningText.trim(), cwd: entry.cwd }));
+      }
+      if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+      continue;
+    }
+
+    if (
+      entry.type === "function_call" ||
+      (entry.type === "message" && entry.role === "assistant" && Array.isArray(entry.content) && entry.content.some((c) => c?.type === "tool_use"))
+    ) {
+      subagentIndex = handleToolCall({
+        entry,
+        currentTurn,
+        pendingToolCalls,
+        sessionId,
+        sessionIdFallback,
+        filePath,
+        subagentFiles,
+        subagentIndex,
+      });
+      continue;
+    }
+
+    if (entry.type === "function_call_result" || (entry.type === "message" && entry.role === "tool")) {
+      handleToolResult({ entry, currentTurn, pendingToolCalls });
+      continue;
+    }
+
+    if (entry.type === "message" && entry.role === "assistant") {
+      currentTurn.parts.push(...extractAssistantMessageParts(entry));
+      if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+      if (!currentTurn.model && (entry.providerData?.model || entry.providerData?.requestModelId)) {
+        currentTurn.model = entry.providerData.model || entry.providerData.requestModelId;
+      }
+      continue;
+    }
+  }
+
+  if (currentTurn && currentTurn.parts.length > 0) {
+    turns.push(currentTurn);
+  }
+
+  return {
+    sessionId,
+    projectPath,
+    sessionTitle,
+    turns,
+    isSubagent: isSubagentSessionPath(filePath),
+    executionOrigin: isSubagentSessionPath(filePath) ? "subagent" : null,
+  };
+}

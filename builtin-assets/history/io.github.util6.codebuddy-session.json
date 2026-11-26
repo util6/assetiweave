@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.4.3",
+      "channel": "stable",
+      "released_at": "2026-11-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codebuddy-session-1.4.3-universal.zip",
+      "artifact_size": 128904,
+      "artifact_sha256": "4fdd5c0236be2f70188313954d82be373d8c28b13fe71d2c87357e205b12ef0e",
+      "changelog_markdown": "## 1.4.3\n\n- Modularize the CodeBuddy adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.4.2",
       "channel": "stable",
       "released_at": "2026-11-22T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codebuddy-session-1.4.2-universal.zip",
-      "artifact_size": 121332,
-      "artifact_sha256": "b70a8fc8dddb905b580cfe95f8e9d6e5710aba49f81f27abad6f1a7bfbb2f9ad",
+      "artifact_size": 123608,
+      "artifact_sha256": "202212745dfc48f0042256ff3da701aeecdbecab610d5f92b36519bf0ce49b74",
       "changelog_markdown": "## 1.4.2\n\n- Emit per-turn token usage on read_session turns and retire the read_usage capability.",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
