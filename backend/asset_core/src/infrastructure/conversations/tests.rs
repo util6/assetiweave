@@ -771,6 +771,14 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         card_contract_version: None,
         projection_version: Some(1),
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
 
     let runtime = adapter_execution_runtime(&manifest).expect("legacy js runtime");
@@ -1654,6 +1662,14 @@ printf '%s\n' '{"type":"complete","item":{}}'
         card_contract_version: None,
         projection_version: Some(1),
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
     fs::write(
         &manifest,
@@ -3923,6 +3939,14 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         card_contract_version: None,
         projection_version: Some(1),
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();

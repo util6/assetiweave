@@ -31,6 +31,14 @@ pub enum TaskKind {
     DatabaseSpaceReclaim,
     /// 会话搜索索引的孤儿代际与漂移目录回收（启动期影子任务）。
     SearchIndexReclaim,
+    /// 网页账号受管浏览器登录。
+    WebAccountLogin,
+    /// 网页账号在线校验（whoami）。
+    WebAccountVerify,
+    /// 网页账号在线同步（含 L1→L2→L3 串行接管排队）。
+    WebAccountSync,
+    /// 网页账号 24h 后台静默保活（Shadow 准入，绝不弹窗）。
+    WebAccountKeepalive,
     #[serde(other)]
     Other,
 }
@@ -70,6 +78,10 @@ impl TaskKind {
             Self::ModelPricingSync => "conversation/pricing_sync",
             Self::DatabaseSpaceReclaim => "system/database_space",
             Self::SearchIndexReclaim => "search/index_reclaim",
+            Self::WebAccountLogin => "account/web_login",
+            Self::WebAccountVerify => "account/web_verify",
+            Self::WebAccountSync => "account/web_sync",
+            Self::WebAccountKeepalive => "account/web_keepalive",
             Self::Other => "other",
         }
     }
@@ -88,6 +100,9 @@ impl TaskKind {
             | Self::AiExecution
             | Self::RemoteSkillAcquire
             | Self::ExtensionLifecycle
+            | Self::WebAccountLogin
+            | Self::WebAccountVerify
+            | Self::WebAccountSync
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
             | Self::DatabaseSpaceReclaim => TaskAdmission::Managed,
 
@@ -99,6 +114,7 @@ impl TaskKind {
             Self::ConversationDataMaintenance
             | Self::AgentMarketRefresh
             | Self::Memory
+            | Self::WebAccountKeepalive
             // 索引空间回收是启动期的静默收尾，不该在任务中心制造噪音。
             | Self::SearchIndexReclaim => TaskAdmission::Shadow,
 
@@ -253,6 +269,8 @@ pub struct TaskStage {
     pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
     #[serde(default)]
     pub steps: Vec<TaskStageStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -436,6 +454,8 @@ pub struct TaskSnapshot {
     pub change_class: TaskChangeClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
 }
 
 impl TaskSnapshot {
@@ -467,6 +487,7 @@ impl TaskSnapshot {
             result: None,
             change_class: TaskChangeClass::Structural,
             agent_session_ref: None,
+            metadata: None,
         }
     }
 }

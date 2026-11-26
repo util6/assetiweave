@@ -9,6 +9,32 @@ pub(super) const DEFAULT_MAX_CONTROL_LINE_BYTES: usize = 8 * 1024 * 1024;
 pub(super) const DEFAULT_MAX_ITEM_LINE_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const DEFAULT_MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct WebPluginManifestSection {
+    #[serde(
+        default,
+        alias = "protocolVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub protocol: Option<u32>,
+    #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
+    #[serde(
+        default,
+        alias = "targetDomains",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub target_domains: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<ConversationAdapterRuntime>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationAdapterManifest {
     #[serde(alias = "schemaVersion")]
@@ -31,6 +57,39 @@ pub struct ConversationAdapterManifest {
     pub card_kinds: Vec<ConversationCardKindDefinition>,
     #[serde(default, alias = "projectionVersion")]
     pub projection_version: Option<u32>,
+    #[serde(
+        default,
+        alias = "webPluginProtocol",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub web_plugin_protocol: Option<u32>,
+    #[serde(
+        default,
+        alias = "targetDomains",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub target_domains: Vec<String>,
+    #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
+    #[serde(
+        default,
+        alias = "webCapabilities",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub web_capabilities: Vec<String>,
+    #[serde(
+        default,
+        alias = "webModes",
+        alias = "modes",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub web_modes: Vec<String>,
+    #[serde(default, alias = "webEntry", skip_serializing_if = "Option::is_none")]
+    pub web_entry: Option<String>,
+    #[serde(default, alias = "webRuntime", skip_serializing_if = "Option::is_none")]
+    pub web_runtime: Option<ConversationAdapterRuntime>,
+    #[serde(default, alias = "webPlugin", skip_serializing_if = "Option::is_none")]
+    pub web_plugin: Option<WebPluginManifestSection>,
 }
 
 impl ConversationAdapterManifest {

@@ -38,3 +38,68 @@ pub struct AccountVerifyResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountLoginResult {
+    pub account: AccountView,
+    pub created: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WebAccountSyncItemStatus {
+    Succeeded,
+    NeedsReauth,
+    SkippedUserClosed,
+    SkippedTimeout,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountSyncItemResult {
+    pub account_id: String,
+    pub site_id: String,
+    pub status: WebAccountSyncItemStatus,
+    pub imported_sessions: usize,
+    pub changed_sessions: usize,
+    pub skipped_sessions: usize,
+    pub interactive_used: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountsSyncResult {
+    pub items: Vec<WebAccountSyncItemResult>,
+    pub succeeded_count: usize,
+    pub needs_reauth_count: usize,
+    pub skipped_count: usize,
+    pub failed_count: usize,
+    #[serde(default)]
+    pub takeover_queue_order: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebPluginWhoamiOutcome {
+    pub verified: bool,
+    pub account_identifier: Option<String>,
+    pub display_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub expires_at: Option<String>,
+    pub credentials: Option<crate::backend::domain::AccountCredentialSnapshot>,
+    pub need_interactive: Option<
+        crate::backend::infrastructure::conversations::web_plugin_v2::WebPluginNeedInteractiveEvent,
+    >,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebKeepaliveRunReport {
+    pub checked_accounts: usize,
+    pub refreshed_accounts: usize,
+    pub needs_reauth_accounts: usize,
+    pub failed_accounts: usize,
+}

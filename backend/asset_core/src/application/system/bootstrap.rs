@@ -112,6 +112,9 @@ impl AppService {
         adopt_legacy_accounts(&runtime, &tenant_ids).await;
         if role == RuntimeRole::ResidentHost {
             runtime.start_resident_services().await;
+            crate::backend::application::accounts::web_keepalive::spawn_web_keepalive_scheduler(
+                &runtime,
+            );
         }
         Ok(runtime)
     }

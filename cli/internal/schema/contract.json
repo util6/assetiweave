@@ -1911,16 +1911,46 @@
       "contract_version": 3,
       "method": "get_memory_recent_snapshot",
       "canonical_method": "memory.recent.snapshot.get",
-      "description": "Get the current tenant's structured recent memory state and last-success snapshot",
+      "description": "Get the current tenant's dynamically sliced recent memory state and last sync receipt",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
       "supports_dry_run": false,
       "params_schema": {
+        "properties": {
+          "window": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range start (YYYY-MM-DD or RFC3339)"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range end (YYYY-MM-DD or RFC3339)"
+          },
+          "all": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include all time"
+          }
+        },
         "type": "object",
         "additionalProperties": false,
-        "required": [],
-        "properties": {}
+        "required": []
       },
       "cli": null,
       "since": "0.6.1",
@@ -2485,7 +2515,7 @@
       "contract_version": 3,
       "method": "refresh_memory_recent_state",
       "canonical_method": "memory.recent.refresh",
-      "description": "Re-slice recent memory state by time window",
+      "description": "Re-slice recent memory state by time window or custom range",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
@@ -2498,7 +2528,28 @@
               "null"
             ],
             "default": null,
-            "description": "Optional time window such as 24h, 48h, 72h"
+            "description": "Optional time window such as 24h, 48h, 72h, 7d, 30d, or all"
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range start (YYYY-MM-DD or RFC3339)"
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional range end (YYYY-MM-DD or RFC3339)"
+          },
+          "all": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include all time"
           }
         },
         "type": "object",
@@ -10028,6 +10079,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
@@ -10406,6 +10462,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
@@ -11062,6 +11123,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",
@@ -11400,6 +11466,11 @@
               "null"
             ],
             "default": null
+          },
+          "order_asc": {
+            "type": "boolean",
+            "default": false,
+            "description": "order asc"
           }
         },
         "type": "object",

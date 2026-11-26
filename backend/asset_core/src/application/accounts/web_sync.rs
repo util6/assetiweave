@@ -98,8 +98,7 @@ impl AppService {
                         &self
                             .runtime
                             .config()
-                            .home_dir
-                            .join("web-sources")
+                            .web_sources_root()
                             .join(&site_id)
                             .join(&account.id),
                     )?,

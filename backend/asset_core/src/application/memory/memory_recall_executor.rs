@@ -128,6 +128,7 @@ impl AppService {
             skipped: Vec::new(),
             agent_session_ref: None,
             steps: Vec::new(),
+            metadata: None,
         }];
         progress.set_stages(stages);
 

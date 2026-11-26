@@ -38,6 +38,16 @@ pub mod stages {
 
     // 会话同步收尾的按需查价 (ConversationSync)
     pub const PRICE_USAGE_MODELS: &str = "price_usage_models";
+
+    // 网页账号登录 / 同步 / 接管 / 保活 (#265)
+    pub const LAUNCH_BROWSER: &str = "launch_browser";
+    pub const AUTH_VERIFY: &str = "auth_verify";
+    pub const HARVEST: &str = "harvest";
+    pub const NORMALIZE: &str = "normalize";
+    pub const IMPORT: &str = "import";
+    pub const WAITING_INTERACTIVE: &str = "waiting_interactive";
+    pub const PERSIST_CREDENTIALS: &str = "persist_credentials";
+    pub const KEEPALIVE: &str = "keepalive";
 }
 
 /// 开放任务分类。
@@ -167,6 +177,7 @@ impl PipelineDescriptor {
                 skipped: Vec::new(),
                 agent_session_ref: None,
                 steps: Vec::new(),
+                metadata: None,
             })
             .collect()
     }
@@ -463,6 +474,12 @@ impl StageGuard {
         let _ =
             self.runtime
                 .set_stage_agent_session_ref(&self.task_id, &self.stage_id, session_ref);
+    }
+
+    pub fn set_metadata(&self, metadata: Option<serde_json::Value>) {
+        let _ = self
+            .runtime
+            .set_stage_metadata(&self.task_id, &self.stage_id, metadata);
     }
 
     /// 显式标记阶段为跳过 (Skipped)

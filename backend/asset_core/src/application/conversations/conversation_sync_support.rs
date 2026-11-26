@@ -128,6 +128,19 @@ impl AppService {
         };
         let read_result = match ready_check {
             Ok(()) => {
+                if web_record_source {
+                    if let Some(v2_value) = self
+                        .try_sync_web_account_via_v2_source(
+                            source,
+                            params.mode,
+                            params.dry_run,
+                            cancellation,
+                        )
+                        .await?
+                    {
+                        return Ok(Some(v2_value));
+                    }
+                }
                 if !params.dry_run && web_record_source {
                     crate::backend::infrastructure::conversations::run_conversation_harvester_with_control(
                         adapter.as_ref(),

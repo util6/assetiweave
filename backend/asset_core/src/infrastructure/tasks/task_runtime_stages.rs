@@ -27,6 +27,37 @@ impl TaskRuntime {
         Ok(snapshot)
     }
 
+    pub fn set_stage_metadata(
+        &self,
+        task_id: &str,
+        stage_id: &str,
+        metadata: Option<serde_json::Value>,
+    ) -> InfraResult<TaskSnapshot> {
+        if self.is_noop {
+            return Ok(TaskSnapshot::empty(task_id));
+        }
+        let snapshot = {
+            let mut tasks = self
+                .tasks
+                .lock()
+                .map_err(|_| InfraError::Conflict("任务注册表不可用".to_string()))?;
+            let entry = tasks
+                .get_mut(task_id)
+                .ok_or_else(|| InfraError::NotFound(format!("任务不存在: {task_id}")))?;
+            if let Some(stage) = entry.snapshot.stages.iter_mut().find(|s| s.id == stage_id) {
+                stage.metadata = metadata.clone();
+            }
+            entry.snapshot.metadata = metadata;
+            Self::flush_cosmetic_locked(entry, &self.events);
+            entry.snapshot.change_class = TaskChangeClass::Structural;
+            entry.snapshot.revision += 1;
+            entry.snapshot.updated_at = Utc::now().to_rfc3339();
+            entry.snapshot.clone()
+        };
+        self.publish(&snapshot);
+        Ok(snapshot)
+    }
+
     pub fn set_stage_agent_session_ref(
         &self,
         task_id: &str,
@@ -118,6 +149,7 @@ impl TaskRuntime {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 };
                 entry.snapshot.stages.push(stage);
             }
@@ -316,6 +348,7 @@ impl TaskRuntime {
                     skipped: skipped.clone(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 };
                 entry.snapshot.stages.push(stage);
             }

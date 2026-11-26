@@ -121,6 +121,39 @@ pub struct AccountVerifyParams {
     pub account_id: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountLoginParams {
+    pub site_id: String,
+    #[serde(default)]
+    pub account_id: Option<String>,
+    #[serde(default)]
+    pub target_url: Option<String>,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub keep_alive_enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountsSyncParams {
+    #[serde(default)]
+    pub account_ids: Vec<String>,
+    #[serde(default)]
+    pub site_id: Option<String>,
+    #[serde(default)]
+    pub mode: crate::backend::application::ConversationSyncMode,
+    #[serde(default)]
+    pub allow_interactive: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountKeepaliveParams {
+    pub account_id: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub interval_hours: Option<i64>,
+}
+
 /// 去空白并把空串折叠为 `None`；账号可选字段的统一清洗规则。
 pub(crate) fn clean_optional(value: Option<String>) -> Option<String> {
     value

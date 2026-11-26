@@ -158,6 +158,8 @@ impl Default for MemorySettings {
 pub struct ConversationsSettings {
     #[serde(default = "default_conversation_full_sync")]
     pub auto_full_sync_on_startup: bool,
+    #[serde(default)]
+    pub web_account_keep_alive_enabled: bool,
 }
 
 fn default_conversation_full_sync() -> bool {
@@ -168,6 +170,7 @@ impl Default for ConversationsSettings {
     fn default() -> Self {
         Self {
             auto_full_sync_on_startup: DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
+            web_account_keep_alive_enabled: false,
         }
     }
 }
@@ -293,6 +296,10 @@ impl BackendSettings {
 
     pub fn auto_full_sync_on_startup(&self) -> bool {
         self.conversations.auto_full_sync_on_startup
+    }
+
+    pub fn web_account_keep_alive_enabled(&self) -> bool {
+        self.conversations.web_account_keep_alive_enabled
     }
 
     pub fn resolve_agent_for_action(&self, action: &str) -> Option<(&str, Option<&str>)> {

@@ -46,6 +46,11 @@ fn common_runtime_materialization_fills_missing_files_without_overwriting_existi
         root.join(REPROJECT_RUNNER_FILE_NAME).is_file(),
         "the reproject runner is released into common/"
     );
+    assert_eq!(
+        fs::read_to_string(root.join(WEB_PLUGIN_SDK_FILE_NAME)).expect("read released web sdk"),
+        WEB_PLUGIN_SDK_SCRIPT,
+        "web-plugin-sdk.cjs is released into common/"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

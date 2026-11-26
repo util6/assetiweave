@@ -101,6 +101,7 @@ async fn persisted_acp_probe_uses_a_process_capable_runtime_after_restart() {
         agent_runtime_manager: manager,
         agent_runtime,
         conversation_adapter_catalog: app_runtime.conversation_adapter_catalog(),
+        browser_runtime: app_runtime.browser_runtime(),
     };
 
     let models = service
@@ -398,6 +399,7 @@ async fn acp_service_fixture() -> (
         agent_runtime_manager: manager,
         agent_runtime,
         conversation_adapter_catalog: app_runtime.conversation_adapter_catalog(),
+        browser_runtime: app_runtime.browser_runtime(),
     };
 
     (service, repository, root)

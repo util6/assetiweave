@@ -33,14 +33,16 @@ pub const REPROJECT_RUNNER_FILE_NAME: &str = "reproject-runner.mjs";
 pub const SHELL_PROJECTOR_FILE_NAME: &str = "shell-projector.cjs";
 pub const SHELL_PROJECTOR_ADAPTER_FILE_NAME: &str = "projector-adapter.cjs";
 pub const SHELL_PROJECTOR_MANIFEST_FILE_NAME: &str = "projector-manifest.json";
+pub const WEB_PLUGIN_SDK_FILE_NAME: &str = "web-plugin-sdk.cjs";
 
 /// Every host-owned helper that lives in `common/`.
-pub const COMMON_RUNTIME_FILES: [&str; 5] = [
+pub const COMMON_RUNTIME_FILES: [&str; 6] = [
     PAYLOAD_POLICY_FILE_NAME,
     REPROJECT_RUNNER_FILE_NAME,
     SHELL_PROJECTOR_FILE_NAME,
     SHELL_PROJECTOR_ADAPTER_FILE_NAME,
     SHELL_PROJECTOR_MANIFEST_FILE_NAME,
+    WEB_PLUGIN_SDK_FILE_NAME,
 ];
 
 const PAYLOAD_POLICY_SCRIPT: &str =
@@ -53,6 +55,8 @@ const SHELL_PROJECTOR_ADAPTER_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-adapter.cjs");
 const SHELL_PROJECTOR_MANIFEST: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-manifest.json");
+const WEB_PLUGIN_SDK_SCRIPT: &str =
+    include_str!("../../../../../builtin-assets/adapters/common/web-plugin-sdk.cjs");
 
 static COMMON_RUNTIME_MATERIALIZE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -105,6 +109,10 @@ pub fn materialize_common_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf
         &root.join(SHELL_PROJECTOR_MANIFEST_FILE_NAME),
         SHELL_PROJECTOR_MANIFEST.as_bytes(),
     )?;
+    write_if_missing(
+        &root.join(WEB_PLUGIN_SDK_FILE_NAME),
+        WEB_PLUGIN_SDK_SCRIPT.as_bytes(),
+    )?;
     if runner_created {
         make_executable(&root.join(REPROJECT_RUNNER_FILE_NAME))?;
     }
@@ -112,6 +120,13 @@ pub fn materialize_common_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf
         make_executable(&root.join(SHELL_PROJECTOR_ADAPTER_FILE_NAME))?;
     }
     Ok(root.to_path_buf())
+}
+
+/// Resolve the shared Web Plugin v2 SDK from `common/`, releasing the fallback
+/// only when the external script is missing.
+pub fn ensure_web_plugin_sdk() -> InfraResult<PathBuf> {
+    let root = ensure_common_runtime_scripts()?;
+    Ok(root.join(WEB_PLUGIN_SDK_FILE_NAME))
 }
 
 /// Resolve the reproject runner from `common/`, releasing the fallback only
