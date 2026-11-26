@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -779,6 +779,148 @@ test("OpenCode no longer dispatches the retired read_usage method", () => {
     assert.ok(error, "read_usage 应报不支持");
     assert.match(error.message, /unsupported method: read_usage/);
   } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode adapter is 100% self-contained when copied to an isolated temp directory", () => {
+  const isolatedRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-isolated-"));
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-isolated-data-"));
+  try {
+    const isolatedAdapterDir = path.join(isolatedRoot, "opencode-plugin");
+    cpSync(path.join(repositoryRoot, "builtin-assets/adapters/opencode"), isolatedAdapterDir, { recursive: true });
+    const isolatedEntry = path.join(isolatedAdapterDir, "adapter.mjs");
+
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const parentSummary = JSON.stringify({
+      role: "user",
+      time: { created: "2026-11-26T00:00:00Z" },
+      summary: {
+        diffs: [{
+          file: "src/large.ts",
+          status: "modified",
+          patch: `@@ -1 +1 @@\n-old\n+${"x".repeat(4096)}`,
+        }],
+      },
+    });
+    const parentAssistantData = JSON.stringify({
+      role: "assistant",
+      modelID: "claude-3-7-sonnet",
+      providerID: "anthropic",
+      cost: 0.0025,
+      currency: "USD",
+      time: { created: "2026-11-26T00:00:01Z" },
+      tokens: {
+        input: 120,
+        output: 45,
+        reasoning: 10,
+        cache: { read: 20, write: 5 },
+      },
+    });
+    const childAssistantData = JSON.stringify({
+      role: "assistant",
+      modelID: "claude-3-7-sonnet",
+      time: { created: "2026-11-26T00:00:03Z" },
+    });
+
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, project TEXT, updated_at TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT);",
+      "INSERT INTO session VALUES ('iso-parent', 'Isolated Parent', '/tmp/isolated-proj', '2026-11-26T00:00:05Z', NULL);",
+      "INSERT INTO session VALUES ('iso-child', 'Inspect subagent (@explore subagent)', '/tmp/isolated-proj', '2026-11-26T00:00:03Z', 'iso-parent');",
+      `INSERT INTO message VALUES ('msg-p-u', 'iso-parent', '${sqlString(parentSummary)}');`,
+      `INSERT INTO part VALUES ('part-p-u', 'msg-p-u', 'iso-parent', '${sqlString(JSON.stringify({ type: "text", text: "Run isolated checks" }))}');`,
+      `INSERT INTO message VALUES ('msg-p-a', 'iso-parent', '${sqlString(parentAssistantData)}');`,
+      `INSERT INTO part VALUES ('part-p-cmd', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "tool", command: "git status", output: "clean", callID: "call-cmd-1", status: "completed", exit_code: 0 }))}');`,
+      `INSERT INTO part VALUES ('part-p-patch', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "patch", hash: "patch-iso", files: ["src/large.ts"] }))}');`,
+      `INSERT INTO part VALUES ('part-p-task', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "tool", tool: "task", callID: "call-sub-1", state: { status: "completed", input: { description: "Inspect subagent", subagent_type: "explore", prompt: "Inspect isolated child" }, metadata: { sessionId: "iso-child" }, output: "Child output" } }))}');`,
+      `INSERT INTO part VALUES ('part-p-ans', 'msg-p-a', 'iso-parent', '${sqlString(JSON.stringify({ type: "text", text: "Isolated summary complete." }))}');`,
+      `INSERT INTO message VALUES ('msg-c-u', 'iso-child', '${sqlString(JSON.stringify({ role: "user", time: { created: "2026-11-26T00:00:02Z" } }))}');`,
+      `INSERT INTO part VALUES ('part-c-u', 'msg-c-u', 'iso-child', '${sqlString(JSON.stringify({ type: "text", text: "Inspect isolated child" }))}');`,
+      `INSERT INTO message VALUES ('msg-c-a', 'iso-child', '${sqlString(childAssistantData)}');`,
+      `INSERT INTO part VALUES ('part-c-a', 'msg-c-a', 'iso-child', '${sqlString(JSON.stringify({ type: "text", text: "Child check complete." }))}');`,
+    ].join("\n"));
+
+    const runIsolated = (payload, extraEnv = {}) => {
+      const result = spawnSync(process.execPath, [isolatedEntry], {
+        cwd: isolatedRoot,
+        encoding: "utf8",
+        input: JSON.stringify(payload),
+        env: { ...process.env, ...extraEnv },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    };
+
+    // 1. probe
+    const probeEvents = runIsolated({ method: "probe", source: { location: dbPath }, params: {} });
+    assert.equal(probeEvents.find((ev) => ev.type === "complete")?.item?.session_count, 0);
+
+    // 2. list_sessions
+    const listEvents = runIsolated({ method: "list_sessions", source: { location: dbPath }, params: {} });
+    const descriptorIds = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(descriptorIds.sort(), ["iso-child", "iso-parent"]);
+    assert.equal(listEvents.find((ev) => ev.type === "complete")?.item?.snapshot_complete, true);
+
+    // 3. read_session (subagents + summary diff budget degradation + turn usage)
+    const readEvents = runIsolated(
+      { method: "read_session", source: { location: dbPath }, params: {} },
+      { ASSETIWEAVE_PATCH_BUDGET_BYTES: "512" },
+    );
+    const warnings = readEvents.filter((ev) => ev.type === "warning");
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].message, /exceeded safety budget/);
+
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const parentSession = sessions.find((s) => s.external_id === "iso-parent");
+    const childSession = sessions.find((s) => s.external_id === "iso-child");
+    assert.ok(parentSession, "parent session should be emitted");
+    assert.ok(childSession, "child session should be emitted");
+    assert.equal(childSession.execution_origin, "subagent");
+
+    const turn = parentSession.turns[0];
+    assert.equal(turn.model, "claude-3-7-sonnet");
+    assert.deepEqual(turn.usage, {
+      input_tokens: 120,
+      output_tokens: 45,
+      cache_read_tokens: 20,
+      cache_write_tokens: 5,
+      reasoning_tokens: 10,
+      provider: "anthropic",
+      host_reported_cost: 0.0025,
+      host_reported_currency: "USD",
+    });
+
+    const commandPart = turn.parts.find((p) => p.content_card?.kind === "opencode.command");
+    const diffPart = turn.parts.find((p) => p.content_card?.kind === "opencode.file-change");
+    const subagentPart = turn.parts.find((p) => p.kind === "subagent");
+    const answerPart = turn.parts.find((p) => p.content_card?.kind === "opencode.answer");
+    assert.ok(commandPart, "opencode.command part should exist");
+    assert.ok(diffPart, "opencode.file-change part should exist");
+    assert.ok(subagentPart, "subagent anchor part should exist");
+    assert.ok(answerPart, "opencode.answer part should exist");
+    assert.equal(JSON.parse(subagentPart.metadata_json).child_external_id, "iso-child");
+    assert.equal(JSON.parse(diffPart.metadata_json).content_reduced, true);
+
+    // 4. project_command_parts
+    const projEvents = runIsolated({
+      method: "project_command_parts",
+      params: { parts: [{ id: "p1", command: "git status", cwd: "/tmp/proj" }] },
+    });
+    const projItem = projEvents.find((ev) => ev.type === "item" && ev.item?.kind === "command_projection");
+    const projComplete = projEvents.find((ev) => ev.type === "complete");
+    assert.ok(projItem, "command_projection item should be emitted");
+    assert.ok(
+      typeof projComplete?.item?.projector_version === "string" && projComplete.item.projector_version.length > 0,
+      "projector_version should be non-empty",
+    );
+  } finally {
+    rmSync(isolatedRoot, { force: true, recursive: true });
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
