@@ -1016,3 +1016,54 @@ test("opencode T3 host resolves OPENCODE_DATA_DIR, XDG_DATA_HOME and OPENCODE_DB
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("opencode live source with ~/.local/share/opencode/opencode.db still discovers T3 threads and multi-account DBs", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-live-loc-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const altData = path.join(sandbox, "accounts", "alt");
+    writeSettings(stateRoot, [{
+      instanceId: "opencode_alt",
+      environment: [{ name: "XDG_DATA_HOME", value: altData }],
+    }]);
+
+    const repo = path.join(sandbox, "repos", "oc-live-loc");
+    mkdirSync(repo, { recursive: true });
+    const defaultDb = createNativeDb(defaultNativeDbPath(sandbox));
+    insertNativeSession(defaultDb, { sessionId: NATIVE_A, title: "T3 Owned", project: repo });
+    insertNativeTurn(defaultDb, { sessionId: NATIVE_A, suffix: "1", userText: "raw prompt" });
+    defaultDb.close();
+
+    const altDb = createNativeDb(path.join(altData, "opencode", "opencode.db"));
+    insertNativeSession(altDb, { sessionId: NATIVE_B, title: "Alt Account Session", project: repo });
+    insertNativeTurn(altDb, { sessionId: NATIVE_B, suffix: "1", userText: "alt prompt" });
+    altDb.close();
+
+    const tid = "9999aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const t3Db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    insertThread(t3Db, { threadId: tid, title: "OC Live T3", providerInstanceId: "opencode", worktreePath: repo });
+    const pt = insertOpencodeProviderThread(t3Db, { threadId: tid, instanceId: "opencode", nativeId: NATIVE_A });
+    insertOpencodeTurn(t3Db, { threadId: tid, providerThreadId: pt, nativeId: NATIVE_A, instanceId: "opencode", ordinal: 1 });
+    insertUserMessage(t3Db, { messageId: "oc-ll-1", threadId: tid, ordinal: 1, nodeId: "node-oc-1", text: "Clean OC prompt", runId: `run:thread:${tid}:ordinal:1` });
+    t3Db.close();
+
+    for (const loc of ["~/.local/share/opencode/opencode.db", "~/.local/share/opencode"]) {
+      const ids = descriptorsOf(runAdapter(
+        { method: "list_sessions", source: { kind: "live", location: loc }, params: {} },
+        { homeDir: sandbox },
+      )).map((d) => d.external_id);
+      assert.ok(ids.includes(`t3code:${tid}`), `live location ${loc} must discover T3 OpenCode thread`);
+      assert.ok(!ids.includes(NATIVE_A), `live location ${loc} must shield claimed native id ${NATIVE_A}`);
+      assert.ok(ids.includes(NATIVE_B), `live location ${loc} must aggregate multi-account DB session`);
+
+      const read = sessionsOf(runAdapter(
+        { method: "read_session", source: { kind: "live", location: loc }, params: { session_id: `t3code:${tid}` } },
+        { homeDir: sandbox },
+      ));
+      assert.equal(read.length, 1, `live location ${loc} must read T3 OpenCode thread by session_id`);
+    }
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

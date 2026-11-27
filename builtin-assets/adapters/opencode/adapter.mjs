@@ -33,7 +33,7 @@ const location = typeof source?.location === "string" && source.location.trim() 
 const explicitT3Source = location ? resolveT3CodeSourceFromLocation(location) : null;
 
 function resolveNativeDbs() {
-  if (location) {
+  if (location && !isDefaultNativeScope(source)) {
     const resolved = path.resolve(expandPath(location));
     if (!existsSync(resolved)) return [];
     try {
@@ -137,7 +137,11 @@ try {
     let sessions;
     if (explicitT3Source || targetIsT3) {
       try {
-        sessions = t3codeHost.readSession({ sourceLocation: location, sessionId, sourceLocator });
+        sessions = t3codeHost.readSession({
+          sourceLocation: explicitT3Source ? location : null,
+          sessionId,
+          sourceLocator,
+        });
       } catch {
         sessions = [];
       }

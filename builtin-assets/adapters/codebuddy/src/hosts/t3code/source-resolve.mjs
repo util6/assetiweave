@@ -76,11 +76,21 @@ export function resolveDefaultT3CodeSource() {
 }
 
 /**
- * 仅"默认原生作用域"（live/未指定 kind 且没有显式 location）才允许自动探测宿主机 T3 目录。
- * 任何显式目录/文件都走独立路由判断，绝不在自定义目录场景越界探测 `~/.t3`。
+ * 仅"默认原生作用域"（live/未指定 kind，且未指定 location 或指向默认 ~/.codebuddy / ~/.workbuddy* 生态目录）
+ * 才允许自动探测宿主机 T3 目录；任何其他显式目录/文件都走独立路由判断，绝不在自定义目录场景越界探测 `~/.t3`。
  */
 export function isDefaultNativeScope(source) {
   if (source?.kind && source.kind !== "live") return false;
   const rawLocation = typeof source?.location === "string" ? source.location.trim() : "";
-  return rawLocation.length === 0;
+  if (!rawLocation) return true;
+  const home = path.resolve(homedir());
+  let resolved = path.resolve(expandPath(rawLocation));
+  if (path.basename(resolved) === "projects") {
+    resolved = path.dirname(resolved);
+  }
+  return (
+    resolved === path.join(home, ".codebuddy") ||
+    resolved === path.join(home, ".workbuddy") ||
+    resolved === path.join(home, ".workbuddy-ai")
+  );
 }

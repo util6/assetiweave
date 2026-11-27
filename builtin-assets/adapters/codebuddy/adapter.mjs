@@ -77,7 +77,11 @@ try {
     let sessions;
     if (explicitT3Source || targetIsT3) {
       try {
-        sessions = t3codeHost.readSession({ sourceLocation: location, sessionId, sourceLocator });
+        sessions = t3codeHost.readSession({
+          sourceLocation: explicitT3Source ? location : null,
+          sessionId,
+          sourceLocator,
+        });
       } catch {
         sessions = [];
       }

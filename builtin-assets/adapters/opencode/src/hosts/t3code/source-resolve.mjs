@@ -85,11 +85,14 @@ export function resolveDefaultT3CodeSource() {
 }
 
 /**
- * 只有默认原生作用域（live / 未指定 location）才允许自动探测宿主机 T3 目录；
- * 任意显式目录都走独占判断，绝不在自定义目录场景越界探测 `~/.t3`。
+ * 只有默认原生作用域（live / 未指定 kind，且未指定 location 或指向默认 ~/.local/share/opencode[/opencode.db]）
+ * 才允许自动探测宿主机 T3 目录；任意其他显式目录/文件都走独占判断，绝不在自定义目录场景越界探测 `~/.t3`。
  */
 export function isDefaultNativeScope(source) {
   if (source?.kind && source.kind !== "live") return false;
   const rawLocation = typeof source?.location === "string" ? source.location.trim() : "";
-  return rawLocation.length === 0;
+  if (!rawLocation) return true;
+  const resolved = path.resolve(expandPath(rawLocation));
+  const defaultDir = path.resolve(path.join(expandPath("~"), ".local", "share", "opencode"));
+  return resolved === defaultDir || resolved === path.join(defaultDir, "opencode.db");
 }

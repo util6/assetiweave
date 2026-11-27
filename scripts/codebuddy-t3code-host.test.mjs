@@ -817,3 +817,54 @@ test("codebuddy T3 host falls back to array index only when turn and message cou
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("codebuddy live source with ~/.codebuddy or ~/.workbuddy location still discovers and reads T3 threads", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cb-t3-live-loc-"));
+  try {
+    mkdirSync(path.join(sandbox, ".codebuddy", "projects"), { recursive: true });
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const account = writeInstance(stateRoot, { driverKey: "workbuddy", instanceId: "workbuddy", platform: "workbuddy" });
+    writeSettings(stateRoot, [{ instanceId: "workbuddy", driverKey: "workbuddy", displayName: "WorkBuddy" }]);
+
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const repo = path.join(sandbox, "repos", "live-loc-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "ffff6666-6666-4666-8666-666666666666";
+    const nativeId = "ffff6666-0000-4000-8000-000000000006";
+
+    insertThread(db, { threadId: tid, title: "Live Scope Thread", providerInstanceId: "workbuddy", worktreePath: repo });
+    const pt = insertAcpProviderThread(db, { threadId: tid, instanceId: "workbuddy", nativeId });
+    insertAcpTurn(db, { threadId: tid, providerThreadId: pt, nativeId, instanceId: "workbuddy", ordinal: 1, turnNumber: 1 });
+    insertUserMessage(db, { messageId: "ll-1", threadId: tid, ordinal: 1, nodeId: "node-ll-1", text: "Hello from T3 live scope", runId: `run:thread:${tid}:ordinal:1` });
+    db.close();
+
+    writeSession(account.profileDir, "live-loc-project", nativeId, [
+      userLine({ id: "ll-u1", timestamp: 1791000000000, text: "Hello from T3 live scope", cwd: repo }),
+      assistantLine({ id: "ll-a1", timestamp: 1791000001000, text: "Hi there", cwd: repo }),
+    ]);
+
+    for (const loc of ["~/.codebuddy", "~/.codebuddy/projects", "~/.workbuddy"]) {
+      const list = descriptorsOf(runAdapter({
+        method: "list_sessions",
+        source: { kind: "live", location: loc },
+        params: {},
+      }, { homeDir: sandbox }));
+      assert.ok(
+        list.some((d) => d.external_id === `t3code:${tid}`),
+        `live location ${loc} must discover T3 Code WorkBuddy thread`,
+      );
+
+      // Even without source_locator, read_session with default live location must resolve default T3 DB.
+      const read = sessionsOf(runAdapter({
+        method: "read_session",
+        source: { kind: "live", location: loc },
+        params: { session_id: `t3code:${tid}` },
+      }, { homeDir: sandbox }));
+      assert.equal(read.length, 1, `live location ${loc} must read T3 Code thread by session_id`);
+      assert.equal(read[0].execution_origin, "workbuddy-t3code");
+    }
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
