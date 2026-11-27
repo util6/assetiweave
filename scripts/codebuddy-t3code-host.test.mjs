@@ -585,6 +585,21 @@ test("codebuddy T3 host folds native subagents, filters mirror rows, and keeps d
     assert.equal(delegated.user_visible, true);
     const purpose = JSON.parse(delegated.execution_purpose);
     assert.equal(purpose.parent_thread_id, tid);
+    assert.equal(purpose.kind, "delegate_task");
+    assert.equal(purpose.parent_external_id, `t3code:${tid}`);
+    assert.deepEqual(
+      Object.keys(purpose).sort(),
+      [
+        "agent_role",
+        "delegated_from",
+        "kind",
+        "parent_external_id",
+        "parent_thread_id",
+        "parent_turn_index",
+        "relationship_to_parent",
+        "spawn_anchor",
+      ],
+    );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }

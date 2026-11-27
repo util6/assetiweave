@@ -97,6 +97,7 @@ function selectThreadRows(dbPath, tables) {
   selectJson(parts, columns, "$.creationSource", "creation_source");
   selectJson(parts, columns, "$.lineage.relationshipToParent", "relationship_to_parent");
   selectJson(parts, columns, "$.lineage.parentThreadId", "parent_thread_id");
+  selectJson(parts, columns, "$.lineage.delegatedFrom", "delegated_from");
   selectJson(parts, columns, "$.historyOrigin", "history_origin");
   selectJson(parts, columns, "$.providerInstanceId", "payload_instance");
   const where = columns.has("deleted_at") ? "WHERE deleted_at IS NULL" : "";
@@ -259,6 +260,7 @@ export function readThreadSummaries(dbPath) {
       creationSource: firstNonEmpty(row.creation_source),
       relationshipToParent: firstNonEmpty(row.relationship_to_parent),
       parentThreadId: firstNonEmpty(row.parent_thread_id),
+      delegatedFrom: firstNonEmpty(row.delegated_from),
       historyOrigin: firstNonEmpty(row.history_origin),
       acpTurns,
     });

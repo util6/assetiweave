@@ -168,7 +168,7 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "540368ae4de51e3273bf095dacf675c74d88f3d32e3ca0487741b733c1be49f5",
+      "expected_package_hash": "aefd665cfc5c2c569332c7eb5ba09c2b787f1eeaf74ed49a1ca3273e4af644af",
       "expected_content_hash": "2be800213092b097e55bd43d8ff30bb23761c7ca9be3177d2e00888d0ee809ae",
       "source": {
         "type": "github",
@@ -190,7 +190,7 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "052d1471ed4bd237e15a2a42da5e6d3e2566d917e50cdce7aa15ff816108ac13",
+      "expected_package_hash": "bdabc4001d6a1b44183c4eba2e5c7d0c91d51382806fc2163f69ecf07b6541a8",
       "expected_content_hash": "c8c1c0b600a72b121fee9a2cfd849f64c0e975d613cbca37758b41d8a6b130e3",
       "source": {
         "type": "github",

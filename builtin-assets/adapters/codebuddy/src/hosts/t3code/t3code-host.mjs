@@ -272,7 +272,16 @@ export function createT3CodeHost() {
       source_fingerprint: computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath),
       execution_origin: origin,
       execution_purpose: delegated
-        ? JSON.stringify({ delegated_from: thread.parentThreadId, parent_thread_id: thread.parentThreadId })
+        ? JSON.stringify({
+          kind: "delegate_task",
+          parent_external_id: thread.parentThreadId ? makeT3CodeExternalId(thread.parentThreadId) : null,
+          parent_turn_index: null,
+          agent_role: null,
+          spawn_anchor: null,
+          delegated_from: thread.delegatedFrom ?? null,
+          parent_thread_id: thread.parentThreadId ?? null,
+          relationship_to_parent: thread.relationshipToParent ?? null,
+        })
         : origin,
       user_visible: true,
       turns: stitchedTurns,

@@ -129,9 +129,11 @@ function buildDelegatePurpose(thread) {
   const parentThreadId = delegation.parentThreadId ?? null;
   return JSON.stringify({
     kind: "delegate_task",
-    delegated: true,
-    delegated_from: delegation.delegatedFrom ?? null,
     parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
+    parent_turn_index: null,
+    agent_role: null,
+    spawn_anchor: null,
+    delegated_from: delegation.delegatedFrom ?? null,
     parent_thread_id: parentThreadId,
     relationship_to_parent: delegation.relationshipToParent ?? null,
   });

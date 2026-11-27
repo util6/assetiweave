@@ -846,6 +846,22 @@ test("T3 Code host: filters native subagent mirror rows but keeps delegate_task 
     assert.equal(purpose.kind, "delegate_task");
     assert.equal(purpose.parent_external_id, `t3code:${parentTid}`);
     assert.equal(purpose.parent_thread_id, parentTid);
+    assert.equal(purpose.relationship_to_parent, "delegate");
+    // 五个适配器共享的委派血缘键位：与原生子代理的 execution_purpose 同一套前缀，
+    // 任何适配器不得自创命名，否则检索与清理工具无法统一识别。
+    assert.deepEqual(
+      Object.keys(purpose).sort(),
+      [
+        "agent_role",
+        "delegated_from",
+        "kind",
+        "parent_external_id",
+        "parent_thread_id",
+        "parent_turn_index",
+        "relationship_to_parent",
+        "spawn_anchor",
+      ],
+    );
 
     const mirrorRead = runAdapter({
       method: "read_session",
