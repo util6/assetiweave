@@ -10,10 +10,11 @@ import { buildSessionTree, materializeSessionTree } from "../native/session-tree
 import { createAcpLocator } from "./acp-locator.mjs";
 import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import {
-  readT3CodeOrchestration,
+  detectT3CodeSchemaDialect,
   resolveDefaultT3CodeSource,
   resolveT3CodeSourceFromLocation,
 } from "./schema-db.mjs";
+import { loadAntigravityThreads, loadAntigravityUserMessages } from "./thread-query.mjs";
 
 const T3CODE_PREFIX = "t3code:";
 const T3CODE_LOCATOR_PROTOCOL = "t3code:";
@@ -122,6 +123,20 @@ function createT3CodeSummaryStore(thread) {
   };
 }
 
+function buildDelegatePurpose(thread) {
+  const delegation = thread.delegation;
+  if (!delegation) return null;
+  const parentThreadId = delegation.parentThreadId ?? null;
+  return JSON.stringify({
+    kind: "delegate_task",
+    delegated: true,
+    delegated_from: delegation.delegatedFrom ?? null,
+    parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
+    parent_thread_id: parentThreadId,
+    relationship_to_parent: delegation.relationshipToParent ?? null,
+  });
+}
+
 export function createT3CodeHost() {
   function resolveActiveSource(location, context, locatorDbPath = null) {
     if (locatorDbPath) {
@@ -138,26 +153,18 @@ export function createT3CodeHost() {
     return null;
   }
 
-  function getLoadedState(context, locatorDbPath = null) {
+  function getState(context, locatorDbPath = null) {
     const source = resolveActiveSource(context.location, context, locatorDbPath);
     if (!source) return null;
     const cacheKey = source.dbPath;
-    context._t3codeCache ??= new Map();
-    if (context._t3codeCache.has(cacheKey)) {
-      return context._t3codeCache.get(cacheKey);
+    context._t3codeState ??= new Map();
+    if (context._t3codeState.has(cacheKey)) {
+      return context._t3codeState.get(cacheKey);
     }
-    const data = readT3CodeOrchestration(source.dbPath);
-    if (!data) {
-      context._t3codeCache.set(cacheKey, null);
-      return null;
-    }
-    const state = {
-      source,
-      data,
-      locator: createAcpLocator(source.stateRoot),
-      threadMap: new Map(data.threads.map((t) => [t.threadId, t])),
-    };
-    context._t3codeCache.set(cacheKey, state);
+    const state = detectT3CodeSchemaDialect(source.dbPath)
+      ? { source, locator: createAcpLocator(source.stateRoot) }
+      : null;
+    context._t3codeState.set(cacheKey, state);
     return state;
   }
 
@@ -281,7 +288,7 @@ export function createT3CodeHost() {
       };
     }
 
-    alignCleanUserMessages(stitchedTurns, stitchedTurnMeta, thread.userMessages);
+    alignCleanUserMessages(stitchedTurns, stitchedTurnMeta, thread.userMessages ?? []);
     stitchedTurns.forEach((turn, idx) => {
       turn.turn_index = idx;
       turn.external_id = `turn-${idx}`;
@@ -304,7 +311,7 @@ export function createT3CodeHost() {
       source_fingerprint: versionToken,
       user_visible: true,
       execution_origin: "antigravity-t3code",
-      execution_purpose: null,
+      execution_purpose: buildDelegatePurpose(thread),
       turns: stitchedTurns,
     };
 
@@ -371,11 +378,11 @@ export function createT3CodeHost() {
     },
 
     listDescriptors(context) {
-      const state = getLoadedState(context);
+      const state = getState(context);
       if (!state) return [];
 
       const descriptors = [];
-      for (const thread of state.data.threads) {
+      for (const thread of loadAntigravityThreads(state.source.dbPath)) {
         const { resolvedSegments, allSubagents } = locateThreadSegments(thread, state.locator);
         const projectPath = toPortableProjectPath(thread.worktreePath || thread.workspaceRoot);
         const versionToken = computeT3CodeVersionToken(thread, resolvedSegments, allSubagents, projectPath);
@@ -405,7 +412,7 @@ export function createT3CodeHost() {
       const threadId = parsedLocator?.threadId ?? parsedId?.threadId ?? null;
       const subagentId = parsedLocator?.subagentId ?? parsedId?.subagentId ?? null;
 
-      const state = getLoadedState(context, parsedLocator?.dbPath);
+      const state = getState(context, parsedLocator?.dbPath);
       if (!state) {
         return { sessions: [], skipReason: "missing_source" };
       }
@@ -414,10 +421,12 @@ export function createT3CodeHost() {
         return { sessions: [], skipReason: "not_found" };
       }
 
-      const thread = state.threadMap.get(threadId);
+      const thread = loadAntigravityThreads(state.source.dbPath, { threadId })
+        .find((candidate) => candidate.threadId === threadId) ?? null;
       if (!thread) {
         return { sessions: [], skipReason: "not_found" };
       }
+      thread.userMessages = loadAntigravityUserMessages(state.source.dbPath, threadId);
 
       emitProgress({
         stage: "parse",
