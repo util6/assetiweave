@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { expandPath } from "./paths.mjs";
 
@@ -68,4 +69,20 @@ export function sqlCoalesce(expressions) {
 
 export function pick(columns, candidates) {
   return candidates.find((name) => columns.includes(name));
+}
+
+export function listTables(dbPath) {
+  if (!dbPath || !existsSync(dbPath)) return new Set();
+  return new Set(
+    sqliteJson(dbPath, "SELECT name FROM sqlite_master WHERE type = 'table'")
+      .map((row) => String(row.name)),
+  );
+}
+
+export function tableColumns(dbPath, table) {
+  if (!dbPath || !existsSync(dbPath)) return new Set();
+  return new Set(
+    sqliteJson(dbPath, `PRAGMA table_info(${quoteIdent(table)})`)
+      .map((row) => String(row.name)),
+  );
 }

@@ -26,7 +26,7 @@
     {
       "id": "io.github.util6.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.4.2",
+      "version": "1.5.0",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "e516ef09a1bb75fa15d63082742210b1a6927fb55e7c78e2387a2ff5f032235b",
-      "expected_content_hash": "554fd69bd254d2c7db4cd6c63824232fa1f5af9b65a7412c25f16b6d0fdcc758",
+      "expected_package_hash": "7a8d22378520a2044c224ae2dac7c5e17f6281e6c7f01fa36fc238f147362a52",
+      "expected_content_hash": "b6daad44b022d8da48802cc580c49620eb6b79fb6401bd95659f56dda95d386b",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
