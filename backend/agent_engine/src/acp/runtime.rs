@@ -357,6 +357,59 @@ fn protocol_logger(options: &AcpRuntimeOptions) -> Arc<dyn ProtocolLogSink> {
     }
 }
 
+fn process_raw_event(
+    event: ProviderEvent,
+    merger: &mut TextDeltaMerger,
+    settlements: &mut HashMap<TurnId, TurnSettlement>,
+    settled_turns: &mut std::collections::HashSet<TurnId>,
+    events: &broadcast::Sender<ProviderEvent>,
+    background: &Arc<AtomicUsize>,
+) {
+    match &event {
+        ProviderEvent::TextDelta { .. } => {
+            for merged in merger.push(event) {
+                publish(merged, events, background);
+            }
+        }
+        ProviderEvent::TurnTerminal {
+            thread_id,
+            turn_id,
+            status,
+            error,
+            prompt_dropped,
+            thread_reusable,
+            ..
+        } => {
+            for merged in merger.flush() {
+                publish(merged, events, background);
+            }
+            if !settled_turns.insert(turn_id.clone()) {
+                return;
+            }
+            let mut settlement = settlements
+                .remove(turn_id)
+                .unwrap_or_else(|| TurnSettlement::new(thread_id.clone(), turn_id.clone()));
+            for settled in
+                settlement.settle(*status, error.clone(), *prompt_dropped, *thread_reusable)
+            {
+                publish(settled, events, background);
+            }
+        }
+        _ => {
+            for merged in merger.flush() {
+                publish(merged, events, background);
+            }
+            if let Some((thread_id, turn_id)) = event_turn(&event) {
+                settlements
+                    .entry(turn_id.clone())
+                    .or_insert_with(|| TurnSettlement::new(thread_id, turn_id))
+                    .observe(&event);
+            }
+            publish(event, events, background);
+        }
+    }
+}
+
 fn spawn_pump(
     mut raw_rx: mpsc::UnboundedReceiver<ProviderEvent>,
     events: broadcast::Sender<ProviderEvent>,
@@ -368,72 +421,63 @@ fn spawn_pump(
     tokio::spawn(async move {
         let mut merger = TextDeltaMerger::new(64, Duration::from_millis(33));
         let mut settlements: HashMap<TurnId, TurnSettlement> = HashMap::new();
+        let mut settled_turns: std::collections::HashSet<TurnId> = std::collections::HashSet::new();
         let mut disconnect_seen = false;
         let mut interval = tokio::time::interval(Duration::from_millis(16));
         loop {
             tokio::select! {
-                biased;
                 changed = disconnect.changed(), if !disconnect_seen => {
                     if changed.is_err() {
                         disconnect_seen = true;
                         continue;
                     }
                     if let Some(error) = disconnect.borrow().clone() {
-                            disconnect_seen = true;
-                            bridge.cancel_pending();
-                            for event in merger.flush() {
+                        disconnect_seen = true;
+                        bridge.cancel_pending();
+                        while let Ok(buffered) = raw_rx.try_recv() {
+                            process_raw_event(
+                                buffered,
+                                &mut merger,
+                                &mut settlements,
+                                &mut settled_turns,
+                                &events,
+                                &background,
+                            );
+                        }
+                        for event in merger.flush() {
+                            publish(event, &events, &background);
+                        }
+                        for (turn_id, mut settlement) in settlements.drain() {
+                            if !settled_turns.insert(turn_id) {
+                                continue;
+                            }
+                            for event in settlement.settle(
+                                TurnTerminalStatus::Failed,
+                                Some(error.clone()),
+                                false,
+                                false,
+                            ) {
                                 publish(event, &events, &background);
                             }
-                            for (_, mut settlement) in settlements.drain() {
-                                for event in settlement.settle(
-                                    TurnTerminalStatus::Failed,
-                                    Some(error.clone()),
-                                    false,
-                                    false,
-                                ) {
-                                    publish(event, &events, &background);
-                                }
-                            }
-                            let _ = events.send(ProviderEvent::SessionStateChanged {
-                                session_id: provider_session_id.clone(),
-                                status: agent_contracts::ProviderSessionState::Error,
-                                capabilities: None,
-                                error: Some(error.to_string()),
-                            });
                         }
+                        let _ = events.send(ProviderEvent::SessionStateChanged {
+                            session_id: provider_session_id.clone(),
+                            status: agent_contracts::ProviderSessionState::Error,
+                            capabilities: None,
+                            error: Some(error.to_string()),
+                        });
+                    }
                 }
                 raw = raw_rx.recv() => {
                     let Some(event) = raw else { break };
-                    match &event {
-                        ProviderEvent::TextDelta { .. } => {
-                            for merged in merger.push(event) {
-                                publish(merged, &events, &background);
-                            }
-                        }
-                        ProviderEvent::TurnTerminal { thread_id, turn_id, status, error, prompt_dropped, thread_reusable, .. } => {
-                            for merged in merger.flush() {
-                                publish(merged, &events, &background);
-                            }
-                            let mut settlement = settlements
-                                .remove(turn_id)
-                                .unwrap_or_else(|| TurnSettlement::new(thread_id.clone(), turn_id.clone()));
-                            for settled in settlement.settle(*status, error.clone(), *prompt_dropped, *thread_reusable) {
-                                publish(settled, &events, &background);
-                            }
-                        }
-                        _ => {
-                            for merged in merger.flush() {
-                                publish(merged, &events, &background);
-                            }
-                            if let Some((thread_id, turn_id)) = event_turn(&event) {
-                                settlements
-                                    .entry(turn_id.clone())
-                                    .or_insert_with(|| TurnSettlement::new(thread_id, turn_id))
-                                    .observe(&event);
-                            }
-                            publish(event, &events, &background);
-                        }
-                    }
+                    process_raw_event(
+                        event,
+                        &mut merger,
+                        &mut settlements,
+                        &mut settled_turns,
+                        &events,
+                        &background,
+                    );
                 }
                 _ = interval.tick() => {
                     for merged in merger.tick(std::time::Instant::now()) {

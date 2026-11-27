@@ -394,11 +394,13 @@ impl ProviderSession for ClaudeSession {
                 let decision = input
                     .decision
                     .or(match input.option_id.as_deref() {
-                        Some("decline") => Some(ApprovalDecision::Decline),
+                        Some("allow") | Some("allow_once") | Some("accept")
+                        | Some("accept_once") | Some("approve") => Some(ApprovalDecision::Accept),
+                        Some("decline") | Some("deny") => Some(ApprovalDecision::Decline),
                         Some("cancel") => Some(ApprovalDecision::Cancel),
-                        _ => Some(ApprovalDecision::Accept),
+                        _ => Some(ApprovalDecision::Cancel),
                     })
-                    .unwrap_or(ApprovalDecision::Accept);
+                    .unwrap_or(ApprovalDecision::Cancel);
                 let (behavior, message) = match decision {
                     ApprovalDecision::Accept
                     | ApprovalDecision::AcceptForSession

@@ -36,7 +36,6 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) struct CodexSessionShared {
     pub instance_id: ProviderInstanceId,
     pub session_id: ProviderSessionId,
-    pub provider_thread_id: ProviderThreadId,
     pub capabilities: ProviderCapabilities,
     pub cwd: String,
     pub events: broadcast::Sender<ProviderEvent>,
@@ -63,7 +62,7 @@ fn runtime_request_id(event: &ProviderEvent) -> Option<RuntimeRequestId> {
 }
 
 impl CodexSessionShared {
-    async fn fail_pending_requests(&self, message: &str) {
+    async fn fail_pending_requests(&self, thread_id: &ThreadId, message: &str) {
         let mut pending = self.pending.lock().await;
         for (request_id, request) in pending.drain() {
             let rpc_id = match &request {
@@ -71,22 +70,20 @@ impl CodexSessionShared {
                 | CodexPendingRequest::UserInput { rpc_id, .. } => rpc_id.clone(),
             };
             let _ = self.protocol.respond_error(&rpc_id, message);
-            if let Ok(thread_id) = ThreadId::parse(self.provider_thread_id.as_str()) {
-                let event = match request {
-                    CodexPendingRequest::Approval { .. } => ProviderEvent::ApprovalResolved {
-                        thread_id,
-                        request_id,
-                        decision: ApprovalDecision::Cancel,
-                        feedback: Some(message.to_string()),
-                    },
-                    CodexPendingRequest::UserInput { .. } => ProviderEvent::UserInputResolved {
-                        thread_id,
-                        request_id,
-                        answers: BTreeMap::new(),
-                    },
-                };
-                let _ = self.events.send(event);
-            }
+            let event = match request {
+                CodexPendingRequest::Approval { .. } => ProviderEvent::ApprovalResolved {
+                    thread_id: thread_id.clone(),
+                    request_id,
+                    decision: ApprovalDecision::Cancel,
+                    feedback: Some(message.to_string()),
+                },
+                CodexPendingRequest::UserInput { .. } => ProviderEvent::UserInputResolved {
+                    thread_id: thread_id.clone(),
+                    request_id,
+                    answers: BTreeMap::new(),
+                },
+            };
+            let _ = self.events.send(event);
         }
     }
 }
@@ -106,15 +103,6 @@ impl CodexSession {
     ) -> Result<Self, ProviderError> {
         let thread_id = input.thread_id.clone();
         let native_thread = native_thread.or_else(|| input.resume_native_thread_id.clone());
-        let provider_thread_id = native_thread
-            .as_deref()
-            .and_then(|native| ProviderThreadId::parse(native).ok())
-            .or_else(|| {
-                ProviderThreadId::parse(format!("codex-{}", input.provider_session_id)).ok()
-            })
-            .ok_or_else(|| ProviderError::Validation {
-                message: "Could not derive a Codex provider thread id.".to_string(),
-            })?;
         let capabilities = super::driver::codex_capabilities();
         let (events, _) = broadcast::channel(512);
         let mapper = CodexEventMapper::new(
@@ -125,7 +113,6 @@ impl CodexSession {
         let shared = Arc::new(CodexSessionShared {
             instance_id: input.instance_config.instance_id.clone(),
             session_id: input.provider_session_id.clone(),
-            provider_thread_id: provider_thread_id.clone(),
             capabilities: capabilities.clone(),
             cwd: input.cwd.clone(),
             events,
@@ -314,6 +301,7 @@ async fn run_reader(shared: Arc<CodexSessionShared>, thread_id: ThreadId) {
                 if shared.closed.swap(true, Ordering::SeqCst) {
                     break;
                 }
+                shared.fail_pending_requests(&thread_id, &message).await;
                 let _ = shared.events.send(ProviderEvent::SessionStateChanged {
                     session_id: shared.session_id.clone(),
                     status: ProviderSessionState::Error,
@@ -324,7 +312,6 @@ async fn run_reader(shared: Arc<CodexSessionShared>, thread_id: ThreadId) {
                     let event = shared.mapper.lock().await.process_exit_event(&message);
                     let _ = shared.events.send(event);
                 }
-                let _ = thread_id;
                 break;
             }
         }
@@ -347,11 +334,13 @@ fn resolve_decision(input: &RuntimeRequestResponse) -> ApprovalDecision {
         return decision;
     }
     match input.option_id.as_deref() {
+        Some("accept") | Some("accept_once") | Some("allow") | Some("allow_once")
+        | Some("approve") => ApprovalDecision::Accept,
         Some("acceptForSession") | Some("accept_for_session") => ApprovalDecision::AcceptForSession,
         Some("acceptAlways") | Some("accept_always") => ApprovalDecision::AcceptAlways,
         Some("decline") => ApprovalDecision::Decline,
         Some("cancel") => ApprovalDecision::Cancel,
-        _ => ApprovalDecision::Accept,
+        _ => ApprovalDecision::Cancel,
     }
 }
 
@@ -753,7 +742,7 @@ impl ProviderSession for CodexSession {
             return Ok(());
         }
         self.shared
-            .fail_pending_requests("Codex session closed.")
+            .fail_pending_requests(&self.thread_id, "Codex session closed.")
             .await;
         self.shared.protocol.kill().await;
         emit(

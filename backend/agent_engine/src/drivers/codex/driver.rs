@@ -150,9 +150,7 @@ impl CodexDriver {
         layout: &CodexHomeLayout,
     ) -> HashMap<String, String> {
         let mut env: HashMap<String, String> = std::env::vars()
-            .filter(|(name, _)| {
-                name != "CODEX_HOME" && name != "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"
-            })
+            .filter(|(name, _)| crate::sandbox::environment::is_safe_inherited(name))
             .collect();
         for var in &config.env_overrides {
             if !var.name.trim().is_empty() {

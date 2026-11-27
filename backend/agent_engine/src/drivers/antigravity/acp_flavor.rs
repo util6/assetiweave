@@ -139,7 +139,7 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         supports_tool_approval: true,
         supports_file_read_approval: true,
         supports_file_change_approval: true,
-        supports_structured_questions: true,
+        supports_structured_questions: false,
         supports_native_resume: true,
         supports_promptless_resume: false,
         supports_native_session_list: false,

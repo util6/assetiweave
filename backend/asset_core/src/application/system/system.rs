@@ -137,6 +137,7 @@ impl AppService {
             agent_runtime: service.agent_runtime,
             agent_execution_port,
             conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
+            browser_runtime: runtime.browser_runtime(),
         })
     }
 

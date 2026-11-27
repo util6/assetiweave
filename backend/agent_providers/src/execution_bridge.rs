@@ -462,6 +462,7 @@ impl AssetCoreExecutionBridge {
             app_context: Vec::new(),
         });
         notify_phase(observer, AgentExecutionPhase::Prompting);
+        let mut stream = session.subscribe_events();
         session
             .start_turn(StartTurnRequest {
                 thread_id: thread_id.clone(),
@@ -480,8 +481,6 @@ impl AssetCoreExecutionBridge {
             })
             .await
             .map_err(AgentExecutionPortError::Provider)?;
-
-        let mut stream = session.subscribe_events();
         let mut text = String::new();
         let mut usage: Option<TurnUsage> = None;
         let mut provider_turn_id: Option<ProviderTurnId> = None;

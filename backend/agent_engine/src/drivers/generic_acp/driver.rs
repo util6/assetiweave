@@ -140,7 +140,17 @@ impl ProviderAdapter for GenericAcpDriver {
         )?;
         let cwd = canonicalize_workspace(&input.cwd)?;
         let host_env: BTreeMap<String, String> = std::env::vars().collect();
-        let child_env = build_child_environment(&host_env, config, &plan);
+        let mut child_env = build_child_environment(&host_env, config, &plan);
+        let declared_override_keys: std::collections::HashSet<String> = config
+            .env_overrides
+            .iter()
+            .map(|var| var.name.to_ascii_uppercase())
+            .collect();
+        for (key, value) in launch.env {
+            if !declared_override_keys.contains(&key.to_ascii_uppercase()) {
+                child_env.insert(key, value);
+            }
+        }
 
         let mut options = AcpRuntimeOptions::new(
             input.thread_id,

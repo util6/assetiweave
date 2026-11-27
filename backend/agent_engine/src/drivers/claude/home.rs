@@ -138,7 +138,8 @@ pub fn claude_environment(
     let mut env: HashMap<String, String> = host_environment
         .iter()
         .filter(|(name, _)| {
-            !CLAUDE_HOST_SESSION_VARIABLES.contains(&name.as_str())
+            crate::sandbox::environment::is_safe_inherited(name)
+                && !CLAUDE_HOST_SESSION_VARIABLES.contains(&name.as_str())
                 && !LEAKED_ENVIRONMENT_VARIABLES.contains(&name.as_str())
         })
         .map(|(name, value)| (name.clone(), value.clone()))

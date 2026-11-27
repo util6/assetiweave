@@ -185,11 +185,12 @@ impl ProviderAdapter for FakeAdapter {
     ) -> Result<Box<dyn ProviderSession>, ProviderError> {
         self.open_sessions.fetch_add(1, Ordering::SeqCst);
         *self.last_instance.lock().expect("lock") = Some(input.instance_config.instance_id.clone());
+        let (events, _) = tokio::sync::broadcast::channel(128);
         Ok(Box::new(FakeSession {
             driver: self.driver.clone(),
             instance_id: input.instance_config.instance_id.clone(),
             capabilities: capabilities(),
-            events: Mutex::new(Vec::new()),
+            events,
             text: self.response_text.lock().expect("lock").clone(),
             usage: self.response_usage.lock().expect("lock").clone(),
             terminal: self.terminal.lock().expect("lock").clone(),
@@ -205,7 +206,7 @@ pub struct FakeSession {
     driver: DriverKind,
     instance_id: ProviderInstanceId,
     capabilities: ProviderCapabilities,
-    events: Mutex<Vec<ProviderEvent>>,
+    events: tokio::sync::broadcast::Sender<ProviderEvent>,
     text: String,
     usage: Option<TurnUsage>,
     terminal: (TurnTerminalStatus, Option<ProviderError>),
@@ -237,8 +238,16 @@ impl ProviderSession for FakeSession {
     }
 
     fn subscribe_events(&self) -> ProviderEventStream {
-        let events = std::mem::take(&mut *self.events.lock().expect("lock"));
-        Box::pin(stream::iter(events.into_iter().map(Ok)))
+        let receiver = self.events.subscribe();
+        Box::pin(stream::unfold(receiver, |mut receiver| async move {
+            loop {
+                match receiver.recv().await {
+                    Ok(event) => return Some((Ok(event), receiver)),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        }))
     }
 
     async fn ensure_thread(
@@ -307,7 +316,9 @@ impl ProviderSession for FakeSession {
             prompt_dropped: false,
             thread_reusable: self.terminal.0 == TurnTerminalStatus::Completed,
         });
-        *self.events.lock().expect("lock") = events;
+        for event in events {
+            let _ = self.events.send(event);
+        }
         Ok(())
     }
 

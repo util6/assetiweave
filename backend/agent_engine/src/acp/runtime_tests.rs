@@ -266,10 +266,18 @@ async fn crash_settles_open_tool_calls_and_turn() {
         !matches!(error, ProviderError::UsageLimit { .. }),
         "crash must not be classified as a rate limit"
     );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, ProviderEvent::TurnTerminal { .. }))
+            .count(),
+        1,
+        "crash must emit TurnTerminal at most once"
+    );
     assert!(events.iter().any(|event| matches!(
         event,
         ProviderEvent::ToolCallCompleted { status, .. }
-            if !matches!(status, agent_contracts::ToolCallStatus::Completed)
+            if matches!(status, agent_contracts::ToolCallStatus::Failed)
     )));
 }
 
