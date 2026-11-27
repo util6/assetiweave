@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.qwen-web-0.6.0-universal.zip",
+      "artifact_size": 80647,
+      "artifact_sha256": "5a48be429e26429e047d7f164399b8de7a971aa8e5c370be8585ba7b489195f3",
+      "changelog_markdown": "## 0.6.0\n\n- Migrate the Qwen web adapter to the v2 web plugin protocol and shared JS SDK.\n- Add whoami/login identity detection, L1 HTTP incremental sync, baxia challenge and ticket-expiry diagnostics, and interactive takeover continuation.\n- Remove the legacy auth-refresh script, plaintext auth-probe dependency and old CLI calls.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
+      }
+    },
+    {
       "version": "0.5.0",
       "channel": "stable",
       "released_at": "2026-10-04T00:00:00Z",

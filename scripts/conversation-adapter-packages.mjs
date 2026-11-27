@@ -34,18 +34,30 @@ const generatedCopies = [
       `builtin-assets/adapters/${adapterId}/payload-policy`,
     ],
   ]),
-  ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) => [
-    "adapter.js",
-    "conversation-adapter.json",
-    "shell-projector.cjs",
-    "harvester.json",
-    "web-harvester.json",
-    "requests",
-    "scripts",
-  ].map((relative) => [
-    `builtin-assets/adapters/${adapterId}/${relative}`,
-    `cli/internal/harvesters/templates/${adapterId}/${relative}`,
-  ])),
+  ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) =>
+    [
+      "adapter.js",
+      "conversation-adapter.json",
+      "shell-projector.cjs",
+      "web-plugin.cjs",
+      "lib",
+      "plugin.js",
+      "qwen-identity.cjs",
+      "qwen-protocol.cjs",
+      "qwen-sync.cjs",
+      "harvester.json",
+      "web-harvester.json",
+      "requests",
+      "scripts",
+    ]
+      .filter((relative) =>
+        fs.existsSync(path.join(root, "builtin-assets", "adapters", adapterId, relative))
+      )
+      .map((relative) => [
+        `builtin-assets/adapters/${adapterId}/${relative}`,
+        `cli/internal/harvesters/templates/${adapterId}/${relative}`,
+      ])
+  ),
 ];
 const crc32Table = Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -275,6 +287,19 @@ function releaseFromPackageManifest(history, packageManifest) {
   };
 }
 
+function pruneGeneratedWebAdapterTargets() {
+  for (const adapterId of ["chatgpt-web", "gemini-web", "qwen-web"]) {
+    const sourceDir = path.join(root, "builtin-assets", "adapters", adapterId);
+    const targetDir = path.join(root, "cli", "internal", "harvesters", "templates", adapterId);
+    if (!fs.existsSync(targetDir)) continue;
+    for (const name of fs.readdirSync(targetDir)) {
+      if (!fs.existsSync(path.join(sourceDir, name))) {
+        fs.rmSync(path.join(targetDir, name), { force: true, recursive: true });
+      }
+    }
+  }
+}
+
 function syncOrCheckGeneratedCopies(command, update) {
   for (const [sourceRelative, targetRelative] of generatedCopies) {
     const source = path.join(root, sourceRelative);
@@ -292,6 +317,9 @@ function syncOrCheckGeneratedCopies(command, update) {
     assert(fs.existsSync(target), `generated Adapter copy is missing: ${targetRelative}; run pnpm conversation-adapters:build --update`);
     assert(pathsEqual(source, target),
       `generated Adapter copy drifted: ${targetRelative}; run pnpm conversation-adapters:build --update`);
+  }
+  if (command === "build" && update) {
+    pruneGeneratedWebAdapterTargets();
   }
 }
 

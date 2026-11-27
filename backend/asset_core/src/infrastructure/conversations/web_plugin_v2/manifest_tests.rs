@@ -152,3 +152,32 @@ fn rejects_parent_traversal_in_web_plugin_entry() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn resolves_official_chatgpt_web_plugin_manifest() {
+    let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/chatgpt-web/conversation-adapter.json");
+    let adapter = adapter_with_manifest("chatgpt-web", &manifest_path);
+    let resolved = resolve_web_plugin_v2_manifest(Some(&adapter), None)
+        .expect("resolve chatgpt-web v2 manifest")
+        .expect("chatgpt-web must declare web_plugin_protocol = 2");
+
+    assert_eq!(resolved.site_url.as_deref(), Some("https://chatgpt.com/"));
+    assert!(resolved.target_domains.contains(&"chatgpt.com".to_string()));
+    assert!(resolved
+        .target_domains
+        .contains(&"auth.openai.com".to_string()));
+    assert!(resolved.supports_capability(WebPluginCapability::Login));
+    assert!(resolved.supports_capability(WebPluginCapability::Whoami));
+    assert!(resolved.supports_capability(WebPluginCapability::Sync));
+    assert!(resolved.supports_mode(WebPluginMode::Http));
+    assert!(resolved.supports_mode(WebPluginMode::Headless));
+    assert!(resolved.supports_mode(WebPluginMode::Interactive));
+    assert_eq!(
+        resolved
+            .runtime
+            .as_ref()
+            .map(|runtime| runtime.entry.as_str()),
+        Some("web-plugin.cjs")
+    );
+}
