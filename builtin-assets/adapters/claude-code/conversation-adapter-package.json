@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.5.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Add a self-contained T3 Code host for shared-directory sessions: claim all non-import T3 threads (including deleted ones) to mask their bound native sessions, aggregate CLAUDE_CONFIG_DIR multi-account roots, stitch account-switched JSONL segments into t3code:<threadId>, align clean DB prompts by runId/nodeId with wrapper unwrapping, fold native subagents, and keep delegate_task threads visible with lineage."
+      ]
+    },
     {
       "version": "1.4.2",
       "date": "2026-11-26",

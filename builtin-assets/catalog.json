@@ -48,7 +48,7 @@
     {
       "id": "io.github.util6.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.4.2",
+      "version": "1.5.0",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -59,8 +59,8 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "cd171f07b8179d0debe182004ef85cb1f4a0d2533bab3e5310acbf4575851164",
-      "expected_content_hash": "5169bb141996fc3d841cc199caf6466af770301fa77836d837688e2124b1166c",
+      "expected_package_hash": "2ac91cd51314575af59f27773c223e75099d12ac054119e0c3ef1cc0125b44a3",
+      "expected_content_hash": "9a5d2ed7cf909351ff592402500e17c2b92b94a97d07f035e0ad1775b2f7b993",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"

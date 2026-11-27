@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.5.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.claude-code-session-1.5.0-universal.zip",
+      "artifact_size": 192199,
+      "artifact_sha256": "60ad491d9495eedd4eabd19b7f6f9ee6401db345f8da2750081574e342af8946",
+      "changelog_markdown": "## 1.5.0\n\n- Add a self-contained T3 Code host for shared-directory sessions: claim all non-import T3 threads (including deleted ones) to mask their bound native sessions, aggregate CLAUDE_CONFIG_DIR multi-account roots, stitch account-switched JSONL segments into t3code:<threadId>, align clean DB prompts by runId/nodeId with wrapper unwrapping, fold native subagents, and keep delegate_task threads visible with lineage.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.4.2",
       "channel": "stable",
       "released_at": "2026-11-26T00:00:00Z",
