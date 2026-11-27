@@ -24,7 +24,13 @@ export function resolveStateDbPath(sourceLocation) {
  * 查询 Codex 的 SQLite 数据库 (`state_5.sqlite`) 表中的 `threads` 基础会话元数据列表
  * @returns {Array<object>} 查到的 Session 数据库元数据行对象列表
  */
-export function sessionRows({ sourceLocation = null, sessionId = null, includeTitle = true, includeSubagents = false } = {}) {
+export function sessionRows({
+  sourceLocation = null,
+  sessionId = null,
+  includeTitle = true,
+  includeSubagents = false,
+  claimedNativeIds = null,
+} = {}) {
   const dbPath = resolveStateDbPath(sourceLocation);
   if (!dbPath) return [];
   emitProgress({
@@ -62,6 +68,10 @@ export function sessionRows({ sourceLocation = null, sessionId = null, includeTi
   if (sessionId != null) {
     filters.push(`${quoteIdent(idCol)} = ${quoteSqlString(sessionId)}`);
   }
+  if (claimedNativeIds && claimedNativeIds.size > 0) {
+    const claimed = [...claimedNativeIds].map((value) => quoteSqlString(String(value))).join(", ");
+    filters.push(`${quoteIdent(idCol)} NOT IN (${claimed})`);
+  }
 
   const whereClause = filters.length > 0 ? ` WHERE ${filters.join(" AND ")}` : "";
   const orderClause = sessionId == null ? " ORDER BY rowid DESC" : "";
@@ -79,10 +89,15 @@ export function sessionRows({ sourceLocation = null, sessionId = null, includeTi
  * @param {string|null} [sourceLocation=null] - 数据源路径
  * @returns {Array<object>} 包含 external_id, updated_at, source_locator, version_token 的描述符列表
  */
-export function listSessions(sourceLocation = null) {
+export function listSessions(sourceLocation = null, options = {}) {
   // 子代理线程也必须出现在描述符里：增量同步靠这份集合给缺失会话打 missing，
   // 漏掉隐藏子会话会让它们每轮都被误判为“源已消失”而删除。
-  return sessionRows({ sourceLocation, includeTitle: false, includeSubagents: true }).flatMap((row) => {
+  return sessionRows({
+    sourceLocation,
+    includeTitle: false,
+    includeSubagents: true,
+    claimedNativeIds: options.claimedNativeIds ?? null,
+  }).flatMap((row) => {
     if (isInternalExecutionPath(row.cwd)) return [];
     const externalId = String(row.id);
     const updatedAt = row.updated_at == null ? null : String(row.updated_at);

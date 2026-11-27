@@ -5,7 +5,7 @@
     {
       "id": "io.github.util6.codex-session",
       "name": "Codex Session Parser",
-      "version": "1.7.2",
+      "version": "1.8.0",
       "record_kind": "session",
       "provider": "codex",
       "adapter_id": "codex",
@@ -16,8 +16,8 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "de0864385176e85a04c0e2fddd4db2eb78df8b7be1720d2c879e846d31bad244",
-      "expected_content_hash": "4e787243412a6d5b036dabf1b22914803fc3cf66d86da839e6f82e119359c34e",
+      "expected_package_hash": "d87cc7c5bbd7dad3700031f94eb440d0548420aa3e8840e97861b513baa77592",
+      "expected_content_hash": "913c9d56468f1faed74029ad4cf6bbd3afa5951f418608a5eae67076f982947e",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
