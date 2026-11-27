@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.antigravity-session",
   "name": "Antigravity Session Parser",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,15 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.6.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Refactor the T3 Code orchestration reader into a two-phase per-thread point query: list_sessions filters by driver in SQL and extracts only short metadata (no message bodies, no heavy execution tables), while read_session point-queries turns and clean user prompts for the single target thread.",
+        "Read user message bodies from payload_json.text to match the real projection dialect while staying compatible with legacy text columns.",
+        "Exclude native subagent mirror projection rows (thread:subagent:* namespace and provider-created subagent lineage) and keep delegate_task threads visible with parent-thread lineage metadata."
+      ]
+    },
     {
       "version": "1.6.0",
       "date": "2026-11-25",

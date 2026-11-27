@@ -120,6 +120,92 @@ function writeTranscript(acpRoot, sessionId, steps) {
   return filePath;
 }
 
+function acpRootFor(stateDir, instanceId = "antigravity") {
+  return path.join(stateDir, "providers", "antigravity", sha256(instanceId), "antigravity-acp");
+}
+
+function insertThread(db, {
+  tid,
+  projectId = "proj-1",
+  title,
+  payload = {},
+  providerInstanceId = "antigravity",
+  archivedAt = null,
+  deletedAt = null,
+}) {
+  db.prepare(`INSERT INTO orchestration_v2_projection_threads
+    (thread_id, project_id, title, default_provider, created_at, updated_at, archived_at, deleted_at, payload_json, provider_instance_id)
+    VALUES (?, ?, ?, 'antigravity', '2026-11-25T01:00:00Z', '2026-11-25T02:00:00Z', ?, ?, ?, ?)`)
+    .run(tid, projectId, title, archivedAt, deletedAt, JSON.stringify(payload), providerInstanceId);
+}
+
+function insertProviderThread(db, {
+  tid,
+  ptId,
+  nativeId,
+  provider = "antigravity",
+  driver = "antigravity",
+  providerInstanceId = "antigravity",
+  payload = {},
+}) {
+  db.prepare(`INSERT INTO orchestration_v2_projection_provider_threads
+    (provider_thread_id, thread_id, provider, updated_at, payload_json, driver, provider_instance_id)
+    VALUES (?, ?, ?, '2026-11-25T02:00:00Z', ?, ?, ?)`)
+    .run(
+      ptId,
+      tid,
+      provider,
+      JSON.stringify({ driver, providerInstanceId, nativeThreadRef: nativeId ? { nativeId } : null, ...payload }),
+      driver,
+      providerInstanceId,
+    );
+}
+
+function insertTurn(db, {
+  tid,
+  ptId,
+  nativeId,
+  ordinal = 1,
+  driver = "antigravity",
+  nodeId = null,
+  runId = null,
+  startedAt = "2026-11-25T01:00:00Z",
+  completedAt = "2026-11-25T01:01:00Z",
+}) {
+  db.prepare(`INSERT INTO orchestration_v2_projection_provider_turns
+    (provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at, completed_at, payload_json)
+    VALUES (?, ?, ?, ?, ?, 'completed', ?, ?, ?)`)
+    .run(
+      `provider-turn:provider:${driver}:native-turn:${nativeId}:turn:${ordinal}`,
+      tid,
+      ptId,
+      nodeId ?? `node:run:${tid}:${ordinal}`,
+      ordinal,
+      startedAt,
+      completedAt,
+      JSON.stringify({
+        nativeTurnRef: { driver, nativeId: `${nativeId}:turn:${ordinal}` },
+        ...(runId ? { runId } : {}),
+        ...(nodeId ? { nodeId } : {}),
+      }),
+    );
+}
+
+function insertMessage(db, {
+  messageId,
+  tid,
+  text,
+  role = "user",
+  runId = null,
+  nodeId = null,
+  createdAt = "2026-11-25T01:00:00Z",
+}) {
+  db.prepare(`INSERT INTO orchestration_v2_projection_messages
+    (message_id, thread_id, run_id, node_id, role, created_at, updated_at, payload_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(messageId, tid, runId, nodeId, role, createdAt, createdAt, JSON.stringify({ text }));
+}
+
 test("T3 Code host: dual-track discovery excludes dev dirs, respects delete vs archive, and isolates custom dirs", () => {
   const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-dual-track-"));
   try {
@@ -550,6 +636,252 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
       ),
       "Direct unwrap",
     );
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("T3 Code host: list phase keeps unrelated bodies and heavy tables out of the descriptor stream", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-memory-"));
+  try {
+    const stateDir = path.join(sandbox, "t3-memory-state");
+    mkdirSync(stateDir, { recursive: true });
+    const dbPath = path.join(stateDir, "statev2.sqlite");
+    const db = createT3CodeDb(dbPath);
+
+    const targetTid = "a1a1a1a1-1111-4111-8111-a1a1a1a1a1a1";
+    const targetNative = "b1b1b1b1-1111-4111-8111-b1b1b1b1b1b1";
+    db.prepare("INSERT INTO projection_projects (project_id, title, workspace_root, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .run("proj-1", "memory-repo", path.join(sandbox, "repos", "memory-repo"), "2026-11-25T01:00:00Z", "2026-11-25T05:00:00Z");
+
+    insertThread(db, { tid: targetTid, title: "Memory Target Thread" });
+    insertProviderThread(db, { tid: targetTid, ptId: "pt-target", nativeId: targetNative });
+    insertTurn(db, { tid: targetTid, ptId: "pt-target", nativeId: targetNative, nodeId: "node:run:target:1", runId: "run:thread:target:ordinal:1" });
+    insertMessage(db, { messageId: "msg-target", tid: targetTid, text: "Target clean prompt" });
+
+    // Heavy unrelated data: other drivers' threads with large message bodies plus a heavy execution table.
+    const sentinel = "UNRELATED_BODY_SENTINEL_SHOULD_NEVER_ESCAPE";
+    const filler = `${sentinel} ` + "x".repeat(40 * 1024);
+    db.exec("CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, item_id TEXT, payload_json TEXT);");
+    const insertMsg = db.prepare(`INSERT INTO orchestration_v2_projection_messages
+      (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
+      VALUES (?, ?, NULL, NULL, 'user', 0, '2026-11-25T01:00:00Z', '2026-11-25T01:00:00Z', ?)`);
+    const insertItem = db.prepare("INSERT INTO orchestration_v2_projection_turn_items (thread_id, item_id, payload_json) VALUES (?, ?, ?)");
+    for (let i = 0; i < 120; i += 1) {
+      const otherTid = `codex-thread-${String(i).padStart(3, "0")}`;
+      insertThread(db, { tid: otherTid, title: `Unrelated ${i}`, providerInstanceId: "codex" });
+      insertProviderThread(db, {
+        tid: otherTid,
+        ptId: `pt-codex-${i}`,
+        nativeId: null,
+        provider: "codex",
+        driver: "codex",
+        providerInstanceId: "codex",
+      });
+      for (let j = 0; j < 8; j += 1) insertMsg.run(`${otherTid}-msg-${j}`, otherTid, JSON.stringify({ text: filler }));
+      insertItem.run(otherTid, `${otherTid}-item`, JSON.stringify({ text: filler }));
+    }
+    db.close();
+
+    const acpRoot = acpRootFor(stateDir);
+    writeTranscript(acpRoot, targetNative, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>Raw target prompt</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:05Z", content: "Target answer." },
+    ]);
+
+    const listEvents = runAdapter({
+      method: "list_sessions",
+      source: { kind: "sqlite", location: dbPath },
+    }, { homeDir: sandbox });
+    const descriptors = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+    assert.deepEqual(descriptors.map((d) => d.external_id), [`t3code:${targetTid}`]);
+    assert.ok(!JSON.stringify(listEvents).includes(sentinel), "unrelated message bodies must never reach the descriptor stream");
+    assert.ok(Buffer.byteLength(JSON.stringify(listEvents), "utf8") < 20 * 1024, "descriptor stream must stay small regardless of message volume");
+
+    const readEvents = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: `t3code:${targetTid}`, source_locator: descriptors[0].source_locator },
+    }, { homeDir: sandbox });
+    const sessions = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.equal(sessions.length, 1, "read_session must only produce the requested thread");
+    assert.equal(sessions[0].external_id, `t3code:${targetTid}`);
+    assert.equal(sessions[0].turns.length, 1);
+    assert.equal(sessions[0].turns[0].user_text, "Target clean prompt");
+    assert.ok(!JSON.stringify(readEvents).includes(sentinel));
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("T3 Code host: filters native subagent mirror rows but keeps delegate_task threads visible with lineage", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-subthreads-"));
+  try {
+    const stateDir = path.join(sandbox, "t3-subthread-state");
+    mkdirSync(stateDir, { recursive: true });
+    const dbPath = path.join(stateDir, "statev2.sqlite");
+    const db = createT3CodeDb(dbPath);
+
+    const parentTid = "c1c1c1c1-1111-4111-8111-c1c1c1c1c1c1";
+    const parentNative = "d1d1d1d1-1111-4111-8111-d1d1d1d1d1d1";
+    const nativeSubagentId = "e1e1e1e1-1111-4111-8111-e1e1e1e1e1e1";
+    const mirrorTid = "thread:subagent:0123456789abcdef";
+    const mirrorNative = "f1f1f1f1-1111-4111-8111-f1f1f1f1f1f1";
+    const delegateTid = "a2a2a2a2-2222-4222-8222-a2a2a2a2a2a2";
+    const delegateNative = "b2b2b2b2-2222-4222-8222-b2b2b2b2b2b2";
+
+    insertThread(db, { tid: parentTid, title: "Parent Thread" });
+    insertProviderThread(db, { tid: parentTid, ptId: "pt-parent", nativeId: parentNative });
+    insertTurn(db, { tid: parentTid, ptId: "pt-parent", nativeId: parentNative });
+
+    insertThread(db, {
+      tid: mirrorTid,
+      title: "Mirror Subagent Row",
+      payload: {
+        createdBy: "agent",
+        creationSource: "provider",
+        lineage: { relationshipToParent: "subagent", parentThreadId: parentTid },
+      },
+    });
+    insertProviderThread(db, { tid: mirrorTid, ptId: "pt-mirror", nativeId: mirrorNative });
+    insertTurn(db, { tid: mirrorTid, ptId: "pt-mirror", nativeId: mirrorNative });
+
+    insertThread(db, {
+      tid: delegateTid,
+      title: "Delegated Worker Thread",
+      payload: {
+        createdBy: "agent",
+        creationSource: "web",
+        lineage: { relationshipToParent: "delegate", parentThreadId: parentTid },
+      },
+    });
+    insertProviderThread(db, { tid: delegateTid, ptId: "pt-delegate", nativeId: delegateNative });
+    insertTurn(db, { tid: delegateTid, ptId: "pt-delegate", nativeId: delegateNative });
+    db.close();
+
+    const acpRoot = acpRootFor(stateDir);
+    writeTranscript(acpRoot, parentNative, [
+      {
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-25T01:00:00Z",
+        content: "<USER_REQUEST>Parent prompt</USER_REQUEST>",
+      },
+      {
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-25T01:00:05Z",
+        content: "Delegating.",
+        tool_calls: [{ name: "invoke_subagent", args: { Role: "Researcher", Prompt: "Check mirror" } }],
+      },
+    ]);
+    const subRegDir = path.join(acpRoot, "brain", parentNative, ".system_generated", "subagents");
+    mkdirSync(subRegDir, { recursive: true });
+    writeFileSync(path.join(subRegDir, `${nativeSubagentId}.json`), JSON.stringify({
+      conversationId: nativeSubagentId,
+      subagentDescriptor: { role: "Researcher", typeName: "research" },
+      state: "COMPLETED",
+      spawnStepIndex: 1,
+    }));
+    writeTranscript(acpRoot, nativeSubagentId, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:10Z", content: "<USER_REQUEST>Check mirror</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:15Z", content: "Mirror checked." },
+    ]);
+    writeTranscript(acpRoot, mirrorNative, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>Mirror prompt</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:05Z", content: "Mirror answer." },
+    ]);
+    writeTranscript(acpRoot, delegateNative, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T02:00:00Z", content: "<USER_REQUEST>Delegated work</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T02:00:05Z", content: "Delegated done." },
+    ]);
+
+    const listEvents = runAdapter({
+      method: "list_sessions",
+      source: { kind: "sqlite", location: dbPath },
+    }, { homeDir: sandbox });
+    const descriptors = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+    const ids = descriptors.map((d) => d.external_id).sort();
+    assert.deepEqual(ids, [
+      `t3code:${delegateTid}`,
+      `t3code:${parentTid}`,
+      `t3code:${parentTid}:subagent:${nativeSubagentId}`,
+    ].sort());
+    assert.ok(!ids.includes(`t3code:${mirrorTid}`), "native subagent mirror rows must not surface as top-level sessions");
+
+    const parentDesc = descriptors.find((d) => d.external_id === `t3code:${parentTid}`);
+    const parentRead = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: parentDesc.external_id, source_locator: parentDesc.source_locator },
+    }, { homeDir: sandbox });
+    const parentSessions = parentRead
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    const foldedChild = parentSessions.find((s) => s.external_id === `t3code:${parentTid}:subagent:${nativeSubagentId}`);
+    assert.ok(foldedChild, "native subagent still folds under the parent session");
+    assert.equal(JSON.parse(foldedChild.execution_purpose).parent_external_id, `t3code:${parentTid}`);
+
+    const delegateDesc = descriptors.find((d) => d.external_id === `t3code:${delegateTid}`);
+    assert.ok(delegateDesc, "delegate_task thread stays visible");
+    const delegateRead = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: delegateDesc.external_id, source_locator: delegateDesc.source_locator },
+    }, { homeDir: sandbox });
+    const delegateSessions = delegateRead
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session);
+    assert.equal(delegateSessions.length, 1);
+    const delegated = delegateSessions[0];
+    assert.equal(delegated.user_visible, true);
+    assert.equal(delegated.execution_origin, "antigravity-t3code");
+    const purpose = JSON.parse(delegated.execution_purpose);
+    assert.equal(purpose.kind, "delegate_task");
+    assert.equal(purpose.parent_external_id, `t3code:${parentTid}`);
+    assert.equal(purpose.parent_thread_id, parentTid);
+
+    const mirrorRead = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: `t3code:${mirrorTid}` },
+    }, { homeDir: sandbox });
+    assert.equal(
+      mirrorRead.filter((ev) => ev.type === "item" && ev.item?.kind === "session").length,
+      0,
+      "mirror row must not be readable as a session",
+    );
+    assert.ok(mirrorRead.some((ev) => ev.type === "item" && ev.item?.kind === "session_skipped"));
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("T3 Code host: corrupt orchestration database degrades silently without blocking native scan", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-degrade-"));
+  try {
+    const prodUserdata = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(prodUserdata, { recursive: true });
+    writeFileSync(path.join(prodUserdata, "statev2.sqlite"), "this is definitely not a sqlite database");
+
+    const nativeBrainId = "c3c3c3c3-3333-4333-8333-c3c3c3c3c3c3";
+    writeTranscript(path.join(sandbox, ".gemini", "antigravity"), nativeBrainId, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>Native survives</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-11-25T01:00:05Z", content: "Native ok." },
+    ]);
+
+    const events = runAdapter({ method: "list_sessions", source: { kind: "live", location: "" } }, { homeDir: sandbox });
+    const ids = events
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item.external_id);
+    assert.deepEqual(ids, [nativeBrainId]);
+    assert.ok(events.some((ev) => ev.type === "complete"));
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }
