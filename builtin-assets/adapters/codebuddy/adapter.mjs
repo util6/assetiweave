@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 import shellProjector from "./shell-projector.cjs";
 import { emit, emitProgress, fail } from "./src/lib/protocol.mjs";
 import { createCodeBuddyHost } from "./src/hosts/codebuddy/codebuddy-host.mjs";
+import { createT3CodeHost } from "./src/hosts/t3code/t3code-host.mjs";
+import { isDefaultNativeScope, resolveT3CodeSourceFromLocation } from "./src/hosts/t3code/source-resolve.mjs";
 
 const { projectCommandParts, SHELL_PROJECTOR_VERSION } = shellProjector;
 
@@ -19,6 +21,24 @@ process.stdout.on("error", (err) => {
 
 const input = JSON.parse(readFileSync(0, "utf8") || "{}");
 const host = createCodeBuddyHost();
+const t3codeHost = createT3CodeHost();
+const source = input.source ?? null;
+const location = typeof source?.location === "string" && source.location.trim() ? source.location : null;
+// 显式指向 T3 状态目录 / SQLite 文件时独占路由；默认原生作用域才双轨并行。
+const explicitT3Source = location ? resolveT3CodeSourceFromLocation(location) : null;
+
+function collectNativeDescriptors() {
+  return host.listSessions(location);
+}
+
+function collectT3Descriptors() {
+  try {
+    return t3codeHost.listSessions({ sourceLocation: explicitT3Source ? location : null });
+  } catch {
+    // T3 数据库瞬时锁竞争/结构不匹配时静默降级，绝不阻断原生扫描。
+    return [];
+  }
+}
 
 try {
   if (input.method === "project_command_parts") {
@@ -29,7 +49,11 @@ try {
     emit("complete", { item: { session_count: 0 } });
   } else if (input.method === "list_sessions") {
     emitProgress({ stage: "reading", operation: "list_sessions" });
-    const descriptors = host.listSessions(input.source?.location ?? null);
+    const descriptors = explicitT3Source
+      ? collectT3Descriptors()
+      : isDefaultNativeScope(source)
+        ? [...collectNativeDescriptors(), ...collectT3Descriptors()]
+        : collectNativeDescriptors();
     for (let i = 0; i < descriptors.length; i += 1) {
       const descriptor = descriptors[i];
       if (i === 0 || i === descriptors.length - 1 || (i + 1) % 10 === 0) {
@@ -46,11 +70,20 @@ try {
     emit("complete", { item: { session_count: descriptors.length, snapshot_complete: true } });
   } else if (input.method === "read_session") {
     emitProgress({ stage: "reading", operation: "read_session" });
-    const sessions = host.readSession({
-      sourceLocation: input.source?.location ?? null,
-      sessionId: input.params?.session_id ?? null,
-      sourceLocator: input.params?.source_locator ?? null,
-    });
+    const sessionId = input.params?.session_id ?? null;
+    const sourceLocator = input.params?.source_locator ?? null;
+    const targetIsT3 = (typeof sessionId === "string" && sessionId.startsWith("t3code:"))
+      || (typeof sourceLocator === "string" && sourceLocator.startsWith("t3code://"));
+    let sessions;
+    if (explicitT3Source || targetIsT3) {
+      try {
+        sessions = t3codeHost.readSession({ sourceLocation: location, sessionId, sourceLocator });
+      } catch {
+        sessions = [];
+      }
+    } else {
+      sessions = host.readSession({ sourceLocation: location, sessionId, sourceLocator });
+    }
     for (let i = 0; i < sessions.length; i += 1) {
       const session = sessions[i];
       emitProgress({

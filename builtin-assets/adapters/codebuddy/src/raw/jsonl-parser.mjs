@@ -35,6 +35,7 @@ export function handleAgentDispatch({
   pendingToolCalls,
   subagentFiles,
   subagentIndex,
+  externalIdForChild,
 }) {
   if (subagentFiles.length === 0 && (sessionId || sessionIdFallback)) {
     const rechecked = findSubagentsForSession(filePath, sessionId || sessionIdFallback);
@@ -61,9 +62,12 @@ export function handleAgentDispatch({
     ? subagentFiles.find((candidate) => candidate.path === matchedChildPath)
     : null;
   // 子文件自带独立 sessionId 时直接采用；否则按 <parent>:subagent:<stem> 确定性派生。
-  const childExternalId = matchedChild
-    ? childExternalIdForFile(matchedChild, parentExternalId)
-    : subagentExternalId(parentExternalId, matchedChildId ?? callId);
+  // T3 Code 宿主通过 externalIdForChild 统一改写为 `t3code:<threadId>:subagent:<childId>` 命名空间。
+  const childExternalId = externalIdForChild
+    ? externalIdForChild(matchedChild, matchedChildId ?? callId)
+    : (matchedChild
+        ? childExternalIdForFile(matchedChild, parentExternalId)
+        : subagentExternalId(parentExternalId, matchedChildId ?? callId));
   const declaredRole = typeof args?.subagent_type === "string" ? args.subagent_type.trim() : "";
   if (!declaredRole) {
     emit("warning", {
@@ -101,6 +105,7 @@ export function handleToolCall({
   filePath,
   subagentFiles,
   subagentIndex,
+  externalIdForChild,
 }) {
   const toolUseItem = Array.isArray(entry.content) ? entry.content.find((c) => c?.type === "tool_use") : null;
   const toolName = entry.name || toolUseItem?.name || "tool";
@@ -123,6 +128,7 @@ export function handleToolCall({
       pendingToolCalls,
       subagentFiles,
       subagentIndex,
+      externalIdForChild,
     });
   }
 
@@ -169,7 +175,8 @@ export function handleToolResult({ entry, currentTurn, pendingToolCalls }) {
   if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
 }
 
-export function parseJsonl(text, sessionIdFallback, filePath) {
+export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
+  const externalIdForChild = typeof options.externalIdForChild === "function" ? options.externalIdForChild : null;
   const lines = text.trim().split("\n");
   let sessionId = sessionIdFallback;
   let projectPath = null;
@@ -234,6 +241,7 @@ export function parseJsonl(text, sessionIdFallback, filePath) {
         filePath,
         subagentFiles,
         subagentIndex,
+        externalIdForChild,
       });
       continue;
     }
