@@ -7,6 +7,38 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.5.1",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.opencode-session-1.5.1-universal.zip",
+      "artifact_size": 187520,
+      "artifact_sha256": "7471d474b5381ba5a7e053d28b073286c7a825f05de7a177bd084fb60171069e",
+      "changelog_markdown": "## 1.5.1\n\n- Fix T3 Code host review findings: stitch imported-thread continuation segments without claiming their native base, and resolve multi-account databases through OPENCODE_DATA_DIR / XDG_DATA_HOME / OPENCODE_DB using opcode’s <dataHome>/opencode path rule.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.5.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.opencode-session-1.5.0-universal.zip",
+      "artifact_size": 184969,
+      "artifact_sha256": "2fe6dbdab4a396dd45d6f814156b3058fea21b7d45cff90f2d14c83be9f75182",
+      "changelog_markdown": "## 1.5.0\n\n- Add T3 Code host with claimed native-session shielding, multi-account XDG_DATA_HOME database aggregation, and multi-segment stitching for opaque ses_ ids.\n- Fold native child sessions under t3code:<threadId>, keep delegate_task subthreads visible with lineage metadata, and support explicit T3 directory/SQLite sources.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
       "version": "1.4.2",
       "channel": "stable",
       "released_at": "2026-11-26T00:00:00Z",

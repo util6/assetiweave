@@ -124,11 +124,20 @@ export function linkChildrenToAnchors(turns, children) {
 
 /**
  * 解析一个父会话文件：产出父会话本身 + 它名下全部子代理会话。
+ *
+ * `options` 是 T3 Code 宿主复用本函数的钩子：允许把父会话与子代理的外部标识
+ * 重写进 `t3code:<threadId>` 命名空间并覆盖执行来源，其余解析与子代理挂载逻辑不变。
  * @param {string} filePath
+ * @param {object} [options]
+ * @param {string|null} [options.parentExternalId] - 子代理/锚点命名空间
+ * @param {string|null} [options.mainExternalId] - 父会话自身的 external_id
+ * @param {string|null} [options.originOverride] - 父会话执行来源覆盖
  * @returns {object[]}
  */
-export function buildParentSessionWithChildren(filePath) {
-  const parentExternalId = path.basename(filePath, ".jsonl") || "claude-session";
+export function buildParentSessionWithChildren(filePath, options = {}) {
+  const nativeExternalId = path.basename(filePath, ".jsonl") || "claude-session";
+  const parentExternalId = options.parentExternalId ?? nativeExternalId;
+  const mainExternalId = options.mainExternalId ?? parentExternalId;
   const agentFiles = discoverSubagentFiles(filePath);
   const { text, versionToken } = readStableFile(filePath);
   const parsed = parseJsonl(text, {
@@ -151,7 +160,7 @@ export function buildParentSessionWithChildren(filePath) {
   linkChildrenToAnchors(turns, children);
 
   return [{
-    external_id: parentExternalId,
+    external_id: mainExternalId,
     title: resolveSessionTitle(parsed, turns, filePath),
     project_path: projectPath,
     started_at: turns[0]?.started_at ?? null,
@@ -159,7 +168,7 @@ export function buildParentSessionWithChildren(filePath) {
     source_locator: filePath,
     source_fingerprint: versionToken,
     user_visible: true,
-    execution_origin: "user",
+    execution_origin: options.originOverride ?? "user",
     execution_purpose: null,
     turns,
   }, ...children];

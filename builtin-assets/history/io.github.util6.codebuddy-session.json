@@ -7,6 +7,38 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.5.1",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codebuddy-session-1.5.1-universal.zip",
+      "artifact_size": 175102,
+      "artifact_sha256": "f1e11f701859eb25971b5a63beecd82c456ee1413cb83d021e3e9e099f743eb8",
+      "changelog_markdown": "## 1.5.1\n\n- Fix T3 Code host review findings: treat payload-only deletedAt as deleted, claim only Cockpit-mounted WorkBuddy/CodeBuddy instances, skip threads without any locatable native file, and allow array-index prompt fallback when turn/message counts match.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
+      "version": "1.5.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codebuddy-session-1.5.0-universal.zip",
+      "artifact_size": 172861,
+      "artifact_sha256": "3ef6edc3cc960b6df3aa7f1a65973f7cc291df2614a16f306febb57168c26022",
+      "changelog_markdown": "## 1.5.0\n\n- Add a self-contained T3 Code host covering WorkBuddy and CodeBuddy: aggregate Cockpit multi-account isolated profiles, honor T3 thread boundaries plus delete/archive state, stitch account-switched native JSONL segments into t3code:<threadId>, align clean DB prompts by run/node, unwrap T3 instruction shells, fold native subagents, and attribute workbuddy-t3code / codebuddy-t3code execution origins.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.4.3",
       "channel": "stable",
       "released_at": "2026-11-26T00:00:00Z",

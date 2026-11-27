@@ -63,15 +63,19 @@ export function childRowsForParents(context, dbPath, parentIds) {
   }
 }
 
-export function listSessions(sourceLocation) {
+export function listSessions(sourceLocation, options = {}) {
   const dbPath = expandPath(sourceLocation);
   if (!dbPath || !existsSync(dbPath)) return [];
   const context = sessionQueryContext(dbPath);
   if (!context) return [];
+  const excludeIds = options.excludeIds instanceof Set
+    ? options.excludeIds
+    : new Set(options.excludeIds ?? []);
   // 子代理会话也必须出现在描述符里：增量同步靠这份集合给缺失会话打 missing，
   // 顶层列表由后端 user_visible = 0 过滤，不能在这里隐藏。
   return allSessionRows(context, dbPath)
     .filter((row) => !isInternalExecutionPath(row.project_path))
+    .filter((row) => !excludeIds.has(String(row.id)))
     .map((row) => ({
       external_id: String(row.id),
       updated_at: row.updated_at == null ? null : String(row.updated_at),

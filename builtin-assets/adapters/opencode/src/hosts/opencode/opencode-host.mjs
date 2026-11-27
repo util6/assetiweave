@@ -62,12 +62,15 @@ export function childSessionEntry(childRow, childTurns, dbPath, parentExternalId
  * 父会话的轮次只按真实人类提问切分；子代理派发步在 parts 序列的原位置
  * 保留一个 `kind = "subagent"` 锚点，不再产生 subagent / continuation 伪轮次。
  */
-export function buildSessionBundles(rootRows, context, dbPath) {
-  const roots = rootRows.filter((row) => !isInternalExecutionPath(row.project_path));
+export function buildSessionBundles(rootRows, context, dbPath, excludeIds = new Set()) {
+  const roots = rootRows
+    .filter((row) => !isInternalExecutionPath(row.project_path))
+    .filter((row) => !excludeIds.has(String(row.id)));
   if (roots.length === 0) return [];
   const rootIds = roots.map((row) => String(row.id));
   const childRows = childRowsForParents(context, dbPath, rootIds)
-    .filter((row) => !isInternalExecutionPath(row.project_path));
+    .filter((row) => !isInternalExecutionPath(row.project_path))
+    .filter((row) => !excludeIds.has(String(row.id)));
   const childrenByParent = new Map();
   for (const childRow of childRows) {
     const parentId = String(childRow.parent_id);
@@ -123,22 +126,25 @@ export function buildOrphanChildSession(childRow, childTurns, dbPath, parentExte
   return entry.session;
 }
 
-export function readSession({ sourceLocation = null, sessionId = null } = {}) {
+export function readSession({ sourceLocation = null, sessionId = null, excludeIds = null } = {}) {
   const requestedSessionId = sessionId ?? null;
+  const excluded = excludeIds instanceof Set ? excludeIds : new Set(excludeIds ?? []);
   const dbPath = expandPath(sourceLocation);
   if (!dbPath || !existsSync(dbPath)) return [];
   const context = sessionQueryContext(dbPath);
   if (!context) return [];
 
+  if (requestedSessionId && excluded.has(String(requestedSessionId))) return [];
+
   if (!requestedSessionId) {
-    return buildSessionBundles(topLevelSessionRows(context, dbPath), context, dbPath).flat();
+    return buildSessionBundles(topLevelSessionRows(context, dbPath), context, dbPath, excluded).flat();
   }
 
   const targetRows = sessionRowsById(context, dbPath, String(requestedSessionId));
   if (targetRows.length === 0) return [];
   const target = targetRows[0];
   if (!context.parentCol || !target.parent_id) {
-    return buildSessionBundles(targetRows, context, dbPath).flat();
+    return buildSessionBundles(targetRows, context, dbPath, excluded).flat();
   }
 
   // 直接读取子会话：连同父会话一起解析，才能得到与父会话打包时一致的
@@ -146,7 +152,7 @@ export function readSession({ sourceLocation = null, sessionId = null } = {}) {
   const parentId = String(target.parent_id);
   const parentRows = sessionRowsById(context, dbPath, parentId);
   if (parentRows.length > 0) {
-    for (const bundle of buildSessionBundles(parentRows, context, dbPath)) {
+    for (const bundle of buildSessionBundles(parentRows, context, dbPath, excluded)) {
       const child = bundle.find((session) => session.external_id === String(target.id));
       if (child) return [child];
     }

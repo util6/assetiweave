@@ -7,6 +7,38 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.8.1",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codex-session-1.8.1-universal.zip",
+      "artifact_size": 270336,
+      "artifact_sha256": "2ab033f19e4c35418f8475397ce37cea1a49355fa974d96e120eb3be2d708bc0",
+      "changelog_markdown": "## 1.8.1\n\n- Fix T3 Code claim masking: exclude non-namespace provider-subagent mirror rows from claimedNativeIds and align clean prompts through the shared backfilled-index contract.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
+      "version": "1.8.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codex-session-1.8.0-universal.zip",
+      "artifact_size": 269154,
+      "artifact_sha256": "a79791dcb9d229ed3c41ad074482e79437d14cf5b628db37308f2f84d145cdcc",
+      "changelog_markdown": "## 1.8.0\n\n- Add a self-contained T3 Code host: claim non-import T3 threads into a native mask so deleted threads never resurrect, aggregate multi-account CODEX_HOME and shadow homes by real path, and stitch switched-account native segments into one t3code session with runId-aligned prompts.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.7.2",
       "channel": "stable",
       "released_at": "2026-11-26T00:00:00Z",
