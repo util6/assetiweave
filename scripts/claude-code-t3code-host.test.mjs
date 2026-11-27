@@ -772,3 +772,123 @@ test("claude-code T3 host respects explicit source routing, environment override
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// 6. import 续聊段：基座归原生、续聊段由 T3 缝合；已删导入不复活任一段
+// ---------------------------------------------------------------------------
+
+test("claude-code T3 host stitches only the new continuation segment of an imported thread and never claims its base", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cc-t3-import-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    writeSettings(stateRoot, [{ instanceId: "claude", driver: "claude" }]);
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+
+    const baseA = "c1000000-0000-4000-8000-000000000001";
+    const contA = "c1000000-0000-4000-8000-000000000002";
+    const baseB = "c1000000-0000-4000-8000-000000000003";
+    const contB = "c1000000-0000-4000-8000-000000000004";
+    const importTid = `import:claude:${baseA}`;
+    const deletedImportTid = `import:claude:${baseB}`;
+
+    insertThread(db, {
+      tid: importTid,
+      title: "Imported With Follow-up",
+      payload: { creationSource: "server", historyOrigin: "v1_import" },
+    });
+    insertProviderThread(db, { tid: importTid, ptId: `pt-${importTid}`, nativeId: baseA });
+    insertTurn(db, { tid: importTid, ptId: `pt-${importTid}`, nativeId: baseA, ordinal: 1, runId: "run:thread:imp:ordinal:1" });
+    const contTurn = insertTurn(db, { tid: importTid, ptId: `pt-${importTid}`, nativeId: contA, ordinal: 2, runId: "run:thread:imp:ordinal:2" });
+    insertUserMessage(db, { messageId: "imp-2", tid: importTid, text: "Clean continuation", runId: contTurn.runId, nodeId: contTurn.nodeId });
+
+    insertThread(db, {
+      tid: deletedImportTid,
+      title: "Deleted Imported With Follow-up",
+      deletedAt: "2026-11-25T03:00:00Z",
+      payload: { creationSource: "server", historyOrigin: "v1_import" },
+    });
+    insertProviderThread(db, { tid: deletedImportTid, ptId: `pt-${deletedImportTid}`, nativeId: baseB });
+    insertTurn(db, { tid: deletedImportTid, ptId: `pt-${deletedImportTid}`, nativeId: baseB, ordinal: 1 });
+    insertTurn(db, { tid: deletedImportTid, ptId: `pt-${deletedImportTid}`, nativeId: contB, ordinal: 2 });
+    db.close();
+
+    const claudeRoot = path.join(sandbox, ".claude");
+    writeNativeSession(claudeRoot, "proj-import", baseA, simpleSession(baseA, "imported base prompt", "imported base answer"));
+    writeNativeSession(claudeRoot, "proj-import", contA, simpleSession(contA, "wrapped continuation", "continuation answer"));
+    writeNativeSession(claudeRoot, "proj-import", baseB, simpleSession(baseB, "deleted import base", "deleted import answer"));
+    writeNativeSession(claudeRoot, "proj-import", contB, simpleSession(contB, "deleted import continuation", "deleted continuation answer"));
+
+    const list = descriptorsOf(runAdapter(
+      { method: "list_sessions", source: { location: path.join(claudeRoot, "projects") }, params: {} },
+      { homeDir: sandbox },
+    ));
+    const ids = list.map((d) => d.external_id);
+    assert.ok(ids.includes(baseA), "imported base segment must stay native-owned and visible");
+    assert.ok(ids.includes(baseB), "deleted import base must stay native-owned and visible");
+    assert.ok(ids.includes(`t3code:${importTid}`), "T3 must stitch the new continuation segment");
+    assert.ok(!ids.includes(contA), "continuation segment must be claimed by T3, not duplicated");
+    assert.ok(!ids.includes(contB), "deleted import continuation must not resurface as a bare native session");
+    assert.ok(!ids.includes(`t3code:${deletedImportTid}`), "deleted import thread must never be emitted");
+
+    const desc = list.find((d) => d.external_id === `t3code:${importTid}`);
+    const read = sessionsOf(runAdapter(
+      {
+        method: "read_session",
+        source: { location: path.join(claudeRoot, "projects") },
+        params: { session_id: desc.external_id, source_locator: desc.source_locator },
+      },
+      { homeDir: sandbox },
+    )).find((s) => s.external_id === `t3code:${importTid}`);
+    assert.ok(read);
+    assert.equal(read.turns.length, 1, "only the continuation segment is stitched");
+    assert.equal(read.turns[0].user_text, "Clean continuation");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. 非命名空间形态的镜像行（双 JSON 字段）不得进入屏蔽集合
+// ---------------------------------------------------------------------------
+
+test("claude-code T3 host does not claim non-namespace provider subagent mirror rows", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cc-t3-mirror-fields-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    writeSettings(stateRoot, [{ instanceId: "claude", driver: "claude" }]);
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+
+    const rawTid = "c2000000-0000-4000-8000-000000000001";
+    const rawNative = "c2000000-0000-4000-8000-000000000011";
+    const mirrorTid = "c2000000-0000-4000-8000-000000000002";
+    const mirrorNative = "c2000000-0000-4000-8000-000000000012";
+
+    insertThread(db, { tid: rawTid, title: "Normal T3 Thread" });
+    insertProviderThread(db, { tid: rawTid, ptId: `pt-${rawTid}`, nativeId: rawNative });
+    insertTurn(db, { tid: rawTid, ptId: `pt-${rawTid}`, nativeId: rawNative, ordinal: 1 });
+
+    insertThread(db, {
+      tid: mirrorTid,
+      title: "Mirror Without Namespace",
+      payload: { createdBy: "agent", creationSource: "provider", lineage: { relationshipToParent: "subagent", parentThreadId: rawTid } },
+    });
+    insertProviderThread(db, { tid: mirrorTid, ptId: `pt-${mirrorTid}`, nativeId: mirrorNative });
+    insertTurn(db, { tid: mirrorTid, ptId: `pt-${mirrorTid}`, nativeId: mirrorNative, ordinal: 1 });
+    db.close();
+
+    const claudeRoot = path.join(sandbox, ".claude");
+    writeNativeSession(claudeRoot, "proj-mirror", rawNative, simpleSession(rawNative, "raw prompt", "raw answer"));
+    writeNativeSession(claudeRoot, "proj-mirror", mirrorNative, simpleSession(mirrorNative, "mirror prompt", "mirror answer"));
+
+    const ids = descriptorsOf(runAdapter(
+      { method: "list_sessions", source: { location: path.join(claudeRoot, "projects") }, params: {} },
+      { homeDir: sandbox },
+    )).map((d) => d.external_id);
+    assert.ok(ids.includes(`t3code:${rawTid}`), "normal T3 thread must still be claimed");
+    assert.ok(!ids.includes(rawNative), "claimed native session must be masked");
+    assert.ok(ids.includes(mirrorNative), "non-namespace mirror rows must not over-mask native subagent sessions");
+    assert.ok(!ids.includes(`t3code:${mirrorTid}`), "mirror rows must never be emitted as top-level T3 sessions");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

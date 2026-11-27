@@ -176,13 +176,13 @@ function insertAcpTurn(db, {
   return resolvedNode;
 }
 
-function insertUserMessage(db, { messageId, threadId, ordinal, nodeId, text, role = "user" }) {
+function insertUserMessage(db, { messageId, threadId, ordinal, nodeId, text, role = "user", runId = null }) {
   db.prepare(`INSERT INTO orchestration_v2_projection_messages
     (message_id, thread_id, run_id, node_id, role, created_at, updated_at, payload_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
     messageId,
     threadId,
-    `run:thread:${threadId}:ordinal:${ordinal}`,
+    runId ?? `run:thread:${threadId}:ordinal:${ordinal}`,
     nodeId,
     role,
     "2026-11-25T01:00:00Z",
@@ -689,6 +689,130 @@ test("codebuddy T3 host respects explicit source routing, environment override, 
     } finally {
       rmSync(alternateHome, { force: true, recursive: true });
     }
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("codebuddy T3 host only claims WorkBuddy/CodeBuddy instances, honors payload-only deletion, and skips ghost threads", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cb-t3-scope-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const wb = writeInstance(stateRoot, { driverKey: "workbuddy", instanceId: "workbuddy", platform: "workbuddy" });
+    const foreign = writeInstance(stateRoot, {
+      driverKey: "gemini",
+      instanceId: "gemini_acp",
+      platform: "gemini",
+      commandPath: "/Applications/Gemini.app/Contents/MacOS/Gemini",
+    });
+    writeSettings(stateRoot, [
+      { instanceId: "workbuddy", driverKey: "workbuddy", displayName: "WorkBuddy" },
+      { instanceId: "gemini_acp", driverKey: "gemini", displayName: "Gemini ACP" },
+    ]);
+
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const repo = path.join(sandbox, "repos", "scope-app");
+    mkdirSync(repo, { recursive: true });
+
+    const wbTid = "aaaa1111-1111-4111-8111-111111111111";
+    const wbNative = "aaaa1111-0000-4000-8000-000000000001";
+    const foreignTid = "bbbb2222-2222-4222-8222-222222222222";
+    const foreignNative = "bbbb2222-0000-4000-8000-000000000002";
+    const ghostTid = "cccc3333-3333-4333-8333-333333333333";
+    const ghostNative = "cccc3333-0000-4000-8000-000000000003";
+    const payloadDeletedTid = "dddd4444-4444-4444-8444-444444444444";
+    const payloadDeletedNative = "dddd4444-0000-4000-8000-000000000004";
+
+    for (const [threadId, instanceId, nativeId] of [
+      [wbTid, "workbuddy", wbNative],
+      [foreignTid, "gemini_acp", foreignNative],
+      [ghostTid, "workbuddy", ghostNative],
+      [payloadDeletedTid, "workbuddy", payloadDeletedNative],
+    ]) {
+      insertThread(db, {
+        threadId,
+        title: `Thread ${threadId}`,
+        providerInstanceId: instanceId,
+        worktreePath: repo,
+        payload: threadId === payloadDeletedTid ? { deletedAt: "2026-11-25T03:00:00Z" } : {},
+      });
+      const pt = insertAcpProviderThread(db, { threadId, instanceId, nativeId });
+      insertAcpTurn(db, { threadId, providerThreadId: pt, nativeId, instanceId, ordinal: 1 });
+    }
+    db.close();
+
+    for (const [instance, nativeId] of [
+      [wb, wbNative],
+      [foreign, foreignNative],
+      [wb, payloadDeletedNative],
+    ]) {
+      writeSession(instance.profileDir, "scope-project", nativeId, [
+        userLine({ id: `${nativeId}-u`, timestamp: 1791000000000, text: "raw", cwd: repo }),
+        assistantLine({ id: `${nativeId}-a`, timestamp: 1791000001000, text: "ok", cwd: repo }),
+      ]);
+    }
+    // ghostNative intentionally has no JSONL on disk.
+
+    const listEvents = runAdapter({ method: "list_sessions", source: { kind: "live", location: "" }, params: {} }, { homeDir: sandbox });
+    const ids = descriptorsOf(listEvents).map((d) => d.external_id).sort();
+    assert.deepEqual(ids, [`t3code:${wbTid}`], "only WorkBuddy/CodeBuddy instances with a locatable native file may surface");
+    assert.ok(!ids.some((id) => id.includes(foreignTid)), "foreign ACP instance threads must not be claimed");
+    assert.ok(!ids.some((id) => id.includes(ghostTid)), "threads without any locatable native file must not produce ghost descriptors");
+    assert.ok(!ids.some((id) => id.includes(payloadDeletedTid)), "payload-only deletedAt must be treated as deleted");
+
+    const ghostRead = runAdapter({
+      method: "read_session",
+      source: { kind: "live", location: "" },
+      params: { session_id: `t3code:${ghostTid}` },
+    }, { homeDir: sandbox });
+    assert.equal(sessionsOf(ghostRead).length, 0, "ghost thread must not be readable");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("codebuddy T3 host falls back to array index only when turn and message counts match", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cb-t3-fallback-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const account = writeInstance(stateRoot, { driverKey: "workbuddy", instanceId: "workbuddy", platform: "workbuddy" });
+    writeSettings(stateRoot, [{ instanceId: "workbuddy", driverKey: "workbuddy", displayName: "WorkBuddy" }]);
+
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const repo = path.join(sandbox, "repos", "fallback-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "eeee5555-5555-4555-8555-555555555555";
+    const nativeId = "eeee5555-0000-4000-8000-000000000005";
+
+    insertThread(db, { threadId: tid, title: "Fallback Thread", providerInstanceId: "workbuddy", worktreePath: repo });
+    const pt = insertAcpProviderThread(db, { threadId: tid, instanceId: "workbuddy", nativeId });
+    insertAcpTurn(db, { threadId: tid, providerThreadId: pt, nativeId, instanceId: "workbuddy", ordinal: 1, turnNumber: 1 });
+    insertAcpTurn(db, { threadId: tid, providerThreadId: pt, nativeId, instanceId: "workbuddy", ordinal: 2, turnNumber: 2 });
+    // Neither runId nor nodeId matches, but counts are equal -> index fallback is allowed.
+    insertUserMessage(db, { messageId: "fb-1", threadId: tid, ordinal: 1, nodeId: "node-unmatched-1", text: "Clean fallback one", runId: "run:unknown:1" });
+    insertUserMessage(db, { messageId: "fb-2", threadId: tid, ordinal: 2, nodeId: "node-unmatched-2", text: "Clean fallback two", runId: "run:unknown:2" });
+    db.close();
+
+    writeSession(account.profileDir, "fallback-project", nativeId, [
+      userLine({ id: "f-u1", timestamp: 1791000000000, text: "raw one", cwd: repo }),
+      assistantLine({ id: "f-a1", timestamp: 1791000001000, text: "answer one", cwd: repo }),
+      userLine({ id: "f-u2", timestamp: 1791000002000, text: "raw two", cwd: repo }),
+      assistantLine({ id: "f-a2", timestamp: 1791000003000, text: "answer two", cwd: repo }),
+    ]);
+
+    const main = sessionsOf(runAdapter({
+      method: "read_session",
+      source: { kind: "live", location: "" },
+      params: { session_id: `t3code:${tid}` },
+    }, { homeDir: sandbox })).find((s) => s.external_id === `t3code:${tid}`);
+    assert.ok(main);
+    assert.deepEqual(
+      main.turns.map((turn) => turn.user_text),
+      ["Clean fallback one", "Clean fallback two"],
+      "equal turn/message counts must allow array-index fallback in codebuddy",
+    );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }

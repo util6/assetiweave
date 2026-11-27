@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.5.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Fix T3 Code host review findings: stitch imported-thread continuation segments without claiming their native base, and resolve multi-account databases through OPENCODE_DATA_DIR / XDG_DATA_HOME / OPENCODE_DB using opcode’s <dataHome>/opencode path rule."
+      ]
+    },
     {
       "version": "1.5.0",
       "date": "2026-11-27",

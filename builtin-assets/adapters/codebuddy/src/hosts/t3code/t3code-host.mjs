@@ -168,8 +168,9 @@ export function createT3CodeHost() {
 
   function loadState(source) {
     if (!source) return null;
-    const { threads } = readThreadSummaries(source.dbPath);
     const instances = discoverInstances(source.stateRoot);
+    const allowedInstanceIds = new Set(instances.map((instance) => instance.instanceId));
+    const { threads } = readThreadSummaries(source.dbPath, { instanceIds: allowedInstanceIds });
     const locator = createNativeSessionLocator(instances);
     return {
       source,
@@ -316,6 +317,8 @@ export function createT3CodeHost() {
     for (const thread of state.threads) {
       if (isExcludedThread(thread)) continue;
       const { resolvedSegments, subagents } = locateThread(thread, state);
+      // 至少一段原生会话文件可定位才产出描述符，避免 list 有、read 空的幽灵会话。
+      if (!resolvedSegments.some((segment) => segment.located?.filePath)) continue;
       const dbProjectPath = thread.worktreePath || thread.workspaceRoot || null;
       descriptors.push({
         external_id: makeT3CodeExternalId(thread.threadId),

@@ -75,6 +75,26 @@ function segmentKey(segment) {
   return `${segment.providerInstanceId ?? ""}::${segment.nativeSessionId}`;
 }
 
+function importBaseOf(thread) {
+  if (!isImportThread(thread)) return null;
+  const match = String(thread?.threadId ?? "").match(/^import:[^:]+:(.+)$/);
+  return match ? match[1] : null;
+}
+
+/**
+ * 导入线程的续聊段：只有导入基座段仍绑定在该线程上时，其余原生段才算 T3 新增的续聊段；
+ * 基座段永远归原生宿主所有。已删除的导入线程不会产出任何 T3 会话，其续聊段仍被屏蔽，不会复活。
+ */
+function threadSegments(thread) {
+  const segments = thread?.segments ?? [];
+  if (!isImportThread(thread)) return segments;
+  const base = importBaseOf(thread);
+  if (!base) return [];
+  const basePresent = segments.some((segment) => String(segment.nativeSessionId) === base);
+  if (!basePresent) return [];
+  return segments.filter((segment) => String(segment.nativeSessionId) !== base);
+}
+
 function groupSegments(segments) {
   const ordered = [...segments].sort((a, b) => a.ordinal - b.ordinal);
   const groups = [];
@@ -256,7 +276,7 @@ export function createT3CodeHost() {
   }
 
   function resolveThread(thread, state) {
-    const groups = groupSegments(thread.segments);
+    const groups = groupSegments(threadSegments(thread));
     const resolvedSegments = groups.map((group) => ({
       ...group,
       located: state.locator.locate(group.nativeSessionId),
@@ -369,8 +389,11 @@ export function createT3CodeHost() {
     if (state.claims) return state.claims;
     const claims = new Set();
     for (const thread of state.threads) {
-      if (isImportThread(thread)) continue;
-      for (const segment of thread.segments) {
+      if (thread.creationSource === "provider" && thread.relationshipToParent === "subagent") continue;
+      const segments = threadSegments(thread);
+      // 纯导入线程的基座段保持原生归属；只有真正新增的续聊段（及其子会话）才纳入认领。
+      if (isImportThread(thread) && segments.length === 0) continue;
+      for (const segment of segments) {
         if (!segment.nativeSessionId) continue;
         claims.add(String(segment.nativeSessionId));
         for (const child of state.locator.childrenOf(segment.nativeSessionId)) {
@@ -387,7 +410,8 @@ export function createT3CodeHost() {
     if (!state) return [];
     const descriptors = [];
     for (const thread of state.threads) {
-      if (thread.deletedAt || isImportThread(thread)) continue;
+      if (thread.deletedAt) continue;
+      if (threadSegments(thread).length === 0) continue;
       const { resolvedSegments, childRows } = resolveThread(thread, state);
       const dbProjectPath = thread.worktreePath || thread.workspaceRoot || null;
       descriptors.push({
@@ -419,7 +443,8 @@ export function createT3CodeHost() {
     const state = loadState(activeSource(sourceLocation, parsedLocator?.dbPath));
     if (!state) return [];
     const thread = state.threadMap.get(threadId);
-    if (!thread || thread.deletedAt || isImportThread(thread)) return [];
+    if (!thread || thread.deletedAt) return [];
+    if (threadSegments(thread).length === 0) return [];
 
     const sessions = readThread(thread, state);
     if (!subagentId) return sessions;

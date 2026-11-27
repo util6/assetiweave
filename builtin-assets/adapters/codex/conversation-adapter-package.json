@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.8.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Fix T3 Code claim masking: exclude non-namespace provider-subagent mirror rows from claimedNativeIds and align clean prompts through the shared backfilled-index contract."
+      ]
+    },
     {
       "version": "1.8.0",
       "date": "2026-11-27",

@@ -8,6 +8,7 @@ import { finalizeStructuredContentCards } from "../../domain/content-cards.mjs";
 import { buildSessionsFromFile } from "../claude-code/claude-code-host.mjs";
 import { linkChildrenToAnchors } from "../claude-code/session-builder.mjs";
 import { aggregateNativeRoots, discoverClaudeInstances } from "./instances.mjs";
+import { normalizeNativeSessionId } from "./ids.mjs";
 import { collectSubagentFiles, createNativeLocator, statOrNull } from "./native-locator.mjs";
 import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
@@ -60,6 +61,32 @@ export function parseT3CodeLocator(locator) {
   } catch {
     return null;
   }
+}
+
+function importBaseNativeId(thread) {
+  if (!thread?.isImport) return null;
+  const match = String(thread.threadId ?? "").match(/^import:[^:]+:(.+)$/);
+  return match ? normalizeNativeSessionId(match[1]) : null;
+}
+
+/**
+ * 导入线程的续聊段：只有导入基线段仍在该线程绑定中时，才判定其余原生段是 T3 新增的续聊段；
+ * 基线段始终归原生宿主所有，绝不纳入认领或缝合。
+ * 已删除的导入线程不会产出任何 T3 会话，其续聊段仍会被屏蔽，因此不会复活。
+ */
+function selectThreadTurns(thread) {
+  if (!thread?.isImport) return thread?.claudeTurns ?? [];
+  const base = importBaseNativeId(thread);
+  if (!base) return [];
+  const allNative = [
+    ...(thread.nativeIds ?? []),
+    ...(thread.claudeTurns ?? []).map((turn) => turn.nativeSessionId),
+  ];
+  const basePresent = allNative.some((nativeId) => normalizeNativeSessionId(nativeId) === base);
+  if (!basePresent) return [];
+  return (thread.claudeTurns ?? []).filter(
+    (turn) => normalizeNativeSessionId(turn.nativeSessionId) !== base,
+  );
 }
 
 function buildSegments(turns) {
@@ -160,7 +187,7 @@ export function createT3CodeHost() {
   }
 
   function locateThread(thread, state) {
-    const segments = buildSegments(thread.claudeTurns);
+    const segments = buildSegments(selectThreadTurns(thread));
     const resolvedSegments = segments.map((segment) => ({
       ...segment,
       located: state.locator.locate(segment.nativeSessionId, segment.providerInstanceId),
@@ -262,7 +289,7 @@ export function createT3CodeHost() {
     if (!state) return [];
     const descriptors = [];
     for (const thread of state.threads) {
-      if (thread.isImport || thread.isMirror || thread.deleted || thread.claudeTurns.length === 0) continue;
+      if (thread.isMirror || thread.deleted || selectThreadTurns(thread).length === 0) continue;
       const { resolvedSegments, subagents } = locateThread(thread, state);
       const dbProjectPath = thread.worktreePath || thread.workspaceRoot || null;
       descriptors.push({
@@ -296,7 +323,9 @@ export function createT3CodeHost() {
     const thread = state.threadMap.get(threadId);
     if (!thread) return { sessions: [], skipReason: "not_found" };
     if (thread.isMirror) return { sessions: [], skipReason: "mirror_subagent_row" };
-    if (thread.isImport) return { sessions: [], skipReason: "external_import" };
+    if (selectThreadTurns(thread).length === 0) {
+      return { sessions: [], skipReason: thread.isImport ? "external_import" : "no_turns" };
+    }
     if (thread.deleted) return { sessions: [], skipReason: "deleted_thread" };
 
     const result = readThread(thread, state);
@@ -312,8 +341,18 @@ export function createT3CodeHost() {
     const { threads } = readClaudeThreads(source.dbPath);
     const claimed = new Set();
     for (const thread of threads) {
-      if (thread.isImport) continue;
-      for (const nativeId of thread.nativeIds) claimed.add(nativeId);
+      // 非命名空间形态的镜像投影行（双 JSON 字段命中）不是独立会话，绝不进入屏蔽集合，
+      // 避免把原生子代理会话误当成顶层会话屏蔽掉。命名空间形态维持既有屏蔽语义。
+      const isNamespaceMirror = String(thread.threadId ?? "").startsWith("thread:subagent:");
+      const isFieldMirror = thread.creationSource === "provider" && thread.relationshipToParent === "subagent";
+      if (isFieldMirror && !isNamespaceMirror) continue;
+      const base = importBaseNativeId(thread);
+      // 纯导入线程的基座段保持原生归属；只有真正新增的续聊段才纳入认领。
+      if (thread.isImport && selectThreadTurns(thread).length === 0) continue;
+      for (const nativeId of thread.nativeIds) {
+        if (base && normalizeNativeSessionId(nativeId) === base) continue;
+        claimed.add(nativeId);
+      }
     }
     return claimed;
   }
