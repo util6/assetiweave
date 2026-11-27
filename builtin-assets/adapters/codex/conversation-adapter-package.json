@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.8.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Add a self-contained T3 Code host: claim non-import T3 threads into a native mask so deleted threads never resurrect, aggregate multi-account CODEX_HOME and shadow homes by real path, and stitch switched-account native segments into one t3code session with runId-aligned prompts."
+      ]
+    },
     {
       "version": "1.7.2",
       "date": "2026-11-26",
