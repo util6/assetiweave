@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.qwen-web",
   "name": "Qwen Web Harvester",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "min_core_version": "0.5.2",
   "record_kind": "web",
   "adapter_manifest": "conversation-adapter.json",
@@ -16,6 +16,15 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.6.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Migrate the Qwen web adapter to the v2 web plugin protocol and shared JS SDK.",
+        "Add whoami/login identity detection, L1 HTTP incremental sync, baxia challenge and ticket-expiry diagnostics, and interactive takeover continuation.",
+        "Remove the legacy auth-refresh script, plaintext auth-probe dependency and old CLI calls."
+      ]
+    },
     {
       "version": "0.5.0",
       "date": "2026-10-04",

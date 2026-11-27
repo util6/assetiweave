@@ -28,19 +28,19 @@
     },
     {
       "package_id": "io.github.util6.chatgpt-web",
-      "stable_version": "0.5.0",
+      "stable_version": "0.6.0",
       "beta_version": null,
       "history_url": "history/io.github.util6.chatgpt-web.json"
     },
     {
       "package_id": "io.github.util6.qwen-web",
-      "stable_version": "0.5.0",
+      "stable_version": "0.6.0",
       "beta_version": null,
       "history_url": "history/io.github.util6.qwen-web.json"
     },
     {
       "package_id": "io.github.util6.gemini-web",
-      "stable_version": "0.5.0",
+      "stable_version": "0.6.0",
       "beta_version": null,
       "history_url": "history/io.github.util6.gemini-web.json"
     },
