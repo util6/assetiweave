@@ -98,12 +98,13 @@ async function readSessionHttp({ sdk, credentials, baseUrl }) {
   };
 }
 
-async function listConversationsHttp({ sdk, credentials, baseUrl, accessToken, onPage }) {
-  const headers = buildHeaders(sdk, credentials, baseUrl, accessToken);
+async function listConversationsHttp({ sdk, credentials, baseUrl, accessToken, onPage, onCookies }) {
+  let latestCookies = Array.isArray(credentials?.cookies) ? credentials.cookies : [];
   const items = [];
   const seen = new Set();
   let total = null;
   for (let page = 1, offset = 0; page <= MAX_PAGES; page += 1, offset += PAGE_LIMIT) {
+    const headers = buildHeaders(sdk, { ...credentials, cookies: latestCookies }, baseUrl, accessToken);
     const params = new URLSearchParams({
       offset: String(offset),
       limit: String(PAGE_LIMIT),
@@ -111,6 +112,10 @@ async function listConversationsHttp({ sdk, credentials, baseUrl, accessToken, o
     });
     const response = await requestJson(`${baseUrl}/backend-api/conversations?${params}`, headers);
     assertOk(response, baseUrl, `conversation list page ${page}`);
+    if (Array.isArray(response.setCookies) && response.setCookies.length > 0) {
+      latestCookies = mergeSetCookies(sdk, { ...credentials, cookies: latestCookies }, response.setCookies, baseUrl);
+      if (typeof onCookies === "function") onCookies(latestCookies);
+    }
     const pageItems = listItemsFromBody(response.json);
     for (const item of pageItems) {
       const id = item && typeof item.id === "string" ? item.id.trim() : "";
@@ -123,16 +128,19 @@ async function listConversationsHttp({ sdk, credentials, baseUrl, accessToken, o
     if (pageItems.length < PAGE_LIMIT) break;
     if (typeof total === "number" && items.length >= total) break;
   }
-  return { items, total };
+  return { items, total, cookies: latestCookies };
 }
 
-async function fetchConversationHttp({ sdk, credentials, baseUrl, accessToken, sessionId }) {
+async function fetchConversationHttp({ sdk, credentials, baseUrl, accessToken, sessionId, onCookies }) {
   const headers = buildHeaders(sdk, credentials, baseUrl, accessToken);
   const response = await requestJson(
     `${baseUrl}/backend-api/conversation/${encodeURIComponent(sessionId)}`,
     headers
   );
   if (response.status >= 200 && response.status < 300) {
+    if (Array.isArray(response.setCookies) && response.setCookies.length > 0 && typeof onCookies === "function") {
+      onCookies(mergeSetCookies(sdk, credentials, response.setCookies, baseUrl));
+    }
     return response.json;
   }
   throw authErrorFromResponse(

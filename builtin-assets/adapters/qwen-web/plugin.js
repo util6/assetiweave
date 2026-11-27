@@ -120,26 +120,42 @@ async function runSync(sdk, input, config, context) {
   let cdp = null;
   try {
     if (input.mode !== "http") cdp = await connectBrowser(sdk, input, context);
-    if (input.mode === "http" && !protocol.hasLoginTicket(context.cookies)) {
-      return emitNeedInteractive(
-        sdk,
-        {
-          reason: "login_required",
-          message: "Qwen 登录票据缺失，请先登录",
-          target_url: config.siteUrl,
-        },
-        config
-      );
+    if (input.mode !== "interactive") {
+      if (!protocol.hasLoginTicket(context.cookies)) {
+        return emitNeedInteractive(
+          sdk,
+          {
+            reason: "login_required",
+            message: "Qwen 登录票据缺失，请先登录",
+            target_url: config.siteUrl,
+          },
+          config
+        );
+      }
+      const expiryFailure = protocol.ticketExpiryFailure(context.cookies, config);
+      if (expiryFailure) return emitNeedInteractive(sdk, expiryFailure, config);
     }
-    const expiryFailure = protocol.ticketExpiryFailure(context.cookies, config);
-    if (expiryFailure) return emitNeedInteractive(sdk, expiryFailure, config);
 
-    const runOnce = () =>
-      sync.syncSessions(sdk, context, {
+    const runOnce = () => {
+      if (input.mode === "interactive") {
+        if (!protocol.hasLoginTicket(context.cookies)) {
+          return Promise.resolve({
+            failure: {
+              reason: "login_required",
+              message: "Qwen 登录票据缺失，请先登录",
+              target_url: config.siteUrl,
+            },
+          });
+        }
+        const expiryFailure = protocol.ticketExpiryFailure(context.cookies, config);
+        if (expiryFailure) return Promise.resolve({ failure: expiryFailure });
+      }
+      return sync.syncSessions(sdk, context, {
         workDir: input.work_dir,
         full: process.env.ASSETIWEAVE_FULL_REPARSE === "1",
         progress: (progress) => sdk.emitProgress(progress),
       });
+    };
     const result =
       input.mode === "interactive"
         ? await runInteractiveWithRetry(sdk, cdp, context, runOnce)
@@ -149,7 +165,6 @@ async function runSync(sdk, input, config, context) {
     emitCredentials(sdk, context);
     return {
       status: "ok",
-      sessions: result.sessions,
       sessions_file: sync.SESSIONS_FILE,
       cursor: result.cursor,
       diagnostics: result.diagnostics,

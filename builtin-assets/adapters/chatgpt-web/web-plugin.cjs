@@ -85,17 +85,37 @@ async function runHttp(input, action, baseUrl) {
     return;
   }
 
+  const activeCredentials = { ...credentials, cookies: auth.cookies };
+  const updateCookies = (cookies) => {
+    if (Array.isArray(cookies) && cookies.length > 0) {
+      auth.cookies = cookies;
+      activeCredentials.cookies = cookies;
+    }
+  };
   const result = await runSyncFlow({
     sdk,
     workDir: workDirOf(input),
     baseUrl,
-    credentials,
+    credentials: activeCredentials,
     auth,
     cursor: input.cursor,
     listConversations: (accessToken) =>
-      http.listConversationsHttp({ sdk, credentials, baseUrl, accessToken }),
+      http.listConversationsHttp({
+        sdk,
+        credentials: activeCredentials,
+        baseUrl,
+        accessToken,
+        onCookies: updateCookies,
+      }),
     fetchConversation: (sessionId, accessToken) =>
-      http.fetchConversationHttp({ sdk, credentials, baseUrl, accessToken, sessionId }),
+      http.fetchConversationHttp({
+        sdk,
+        credentials: activeCredentials,
+        baseUrl,
+        accessToken,
+        sessionId,
+        onCookies: updateCookies,
+      }),
   });
   sdk.emitResult({
     status: "ok",

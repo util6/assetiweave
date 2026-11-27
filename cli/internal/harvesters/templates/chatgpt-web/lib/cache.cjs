@@ -43,7 +43,7 @@ function itemUpdatedAt(item) {
 /**
  * 对比列表中每条会话的更新时间与缓存水位，未变更会话不再拉取详情。
  */
-function selectIncremental(items, cachedById, watermark) {
+function selectIncremental(items, cachedById, _watermark) {
   const pending = [];
   const unchanged = new Set();
   const seen = new Set();
@@ -54,10 +54,6 @@ function selectIncremental(items, cachedById, watermark) {
     const cached = cachedById.get(id);
     const updatedAt = itemUpdatedAt(item);
     if (cached && cached.updated_at && updatedAt && cached.updated_at === updatedAt) {
-      unchanged.add(id);
-      continue;
-    }
-    if (!cached && watermark && updatedAt && updatedAt <= watermark) {
       unchanged.add(id);
       continue;
     }

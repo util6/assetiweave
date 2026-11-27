@@ -8,24 +8,13 @@
  */
 "use strict";
 
-const fs = require("node:fs");
-const path = require("node:path");
-
-function resolveSdk() {
-  const candidates = [
-    process.env.ASSETIWEAVE_WEB_PLUGIN_SDK,
-    path.resolve(__dirname, "..", "common", "web-plugin-sdk.cjs"),
-  ].filter((candidate) => typeof candidate === "string" && candidate.trim().length > 0);
-
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      return require(candidate);
-    }
-  }
-  throw new Error("ASSETIWEAVE_WEB_PLUGIN_SDK is required for gemini-web plugin");
+const sdkPath = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;
+if (!sdkPath || !sdkPath.trim()) {
+  process.stderr.write("ASSETIWEAVE_WEB_PLUGIN_SDK is required for gemini-web plugin\n");
+  process.exit(1);
 }
 
-const sdk = resolveSdk();
+const sdk = require(sdkPath.trim());
 const site = require("./lib/site.cjs");
 const http = require("./lib/http.cjs");
 const cdp = require("./lib/cdp.cjs");

@@ -15,7 +15,7 @@ const protocol = require("./qwen-protocol.cjs");
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
-const SESSIONS_FILE = path.join("output", "normalized", "sessions.json");
+const SESSIONS_FILE = path.join("output", "normalized", "sessions.json").replace(/\\/g, "/");
 
 function sessionsPath(workDir) {
   return path.join(workDir, SESSIONS_FILE);
@@ -211,6 +211,16 @@ async function syncSessions(sdk, context, options) {
       options.progress?.({ stage: "sync", current: index + 1, total, message: "空会话已跳过" });
       continue;
     }
+    const fingerprint = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          sessionId,
+          updatedAt: updatedAt || null,
+          turns,
+        })
+      )
+      .digest("hex");
     sessions.push({
       external_id: sessionId,
       title: protocol.sessionTitleOf(item) || null,
@@ -218,7 +228,7 @@ async function syncSessions(sdk, context, options) {
       started_at: protocol.sessionStartedAtOf(item) || null,
       updated_at: updatedAt || null,
       source_locator: context.config.siteUrl,
-      source_fingerprint: sessionId,
+      source_fingerprint: fingerprint,
       turns,
     });
     options.progress?.({ stage: "sync", current: index + 1, total, message: "已拉取会话" });

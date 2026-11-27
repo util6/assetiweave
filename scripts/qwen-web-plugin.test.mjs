@@ -121,21 +121,23 @@ test("qwen-web sync skips unchanged sessions and writes normalized sessions", as
 
       const final = events.find((event) => event.type === "result");
       assert.equal(final.status, "ok");
-      assert.equal(final.sessions.length, 2);
-      assert.equal(final.sessions[0].external_id, "s-unchanged");
-      assert.equal(final.sessions[0].title, "Cached title");
-      assert.equal(final.sessions[1].turns[0].user_text, "新问题");
-      assert.equal(final.sessions[1].turns[0].parts[0].text, "新回答");
-      assert.deepEqual(
-        JSON.parse(final.sessions[1].turns[0].parts[0].metadata_json).content_card,
-        { type: "answer", format: "markdown" }
-      );
+      assert.equal(final.sessions, undefined, "result must stay lightweight and omit inline sessions");
+      assert.equal(final.sessions_file, "output/normalized/sessions.json");
       assert.equal(final.cursor.session_count, 2);
 
       const written = JSON.parse(
-        fs.readFileSync(path.join(workDir, "output", "normalized", "sessions.json"), "utf8")
+        fs.readFileSync(path.join(workDir, final.sessions_file), "utf8")
       );
       assert.equal(written.sessions.length, 2);
+      assert.equal(written.sessions[0].external_id, "s-unchanged");
+      assert.equal(written.sessions[0].title, "Cached title");
+      assert.equal(written.sessions[1].turns[0].user_text, "新问题");
+      assert.equal(written.sessions[1].turns[0].parts[0].text, "新回答");
+      assert.match(written.sessions[1].source_fingerprint, /^[0-9a-f]{64}$/);
+      assert.deepEqual(
+        JSON.parse(written.sessions[1].turns[0].parts[0].metadata_json).content_card,
+        { type: "answer", format: "markdown" }
+      );
     } finally {
       await stub.close();
     }
@@ -172,8 +174,12 @@ test("qwen-web sync falls back to the v1 session list endpoint", async () => {
       assert.equal(result.status, 0, result.stderr);
       const final = parseEvents(result.stdout).find((event) => event.type === "result");
       assert.equal(final.status, "ok");
-      assert.equal(final.sessions[0].external_id, "s-v1");
-      assert.equal(final.sessions[0].turns[0].parts[0].text, "v1 answer");
+      const written = JSON.parse(
+        fs.readFileSync(path.join(workDir, final.sessions_file), "utf8")
+      );
+      assert.equal(written.sessions[0].external_id, "s-v1");
+      assert.equal(written.sessions[0].turns[0].parts[0].text, "v1 answer");
+      assert.match(written.sessions[0].source_fingerprint, /^[0-9a-f]{64}$/);
     } finally {
       await stub.close();
     }
@@ -291,9 +297,68 @@ test("qwen-web interactive sync resumes after the slider challenge is cleared", 
     const events = parseEvents(result.stdout);
     const final = events.find((event) => event.type === "result");
     assert.equal(final.status, "ok");
-    assert.equal(final.sessions[0].external_id, "s-interactive");
+    const written = JSON.parse(fs.readFileSync(path.join(workDir, final.sessions_file), "utf8"));
+    assert.equal(written.sessions[0].external_id, "s-interactive");
     const credentials = events.find((event) => event.type === "credentials_updated");
     assert.ok(credentials.cookies.some((cookie) => cookie.name === "x5sec"));
+    assert.equal(events.some((event) => event.type === "need_interactive"), false);
+  } finally {
+    await cdp.close();
+    await stub.close();
+    rmSync(workDir, { force: true, recursive: true });
+  }
+});
+
+test("qwen-web interactive sync recovers from an expired hard-TTL ticket via CDP login", async () => {
+  const workDir = mkdtempSync(path.join(tmpdir(), "assetiweave-qwen-ttl-interactive-"));
+  const stub = await startHttpStub({
+    list: [{
+      session_id: "s-relogin",
+      title: "After relogin",
+      update_time: "2026-04-02T00:00:00Z",
+    }],
+    details: {
+      "s-relogin": [{
+        req_id: "round-relogin",
+        request_messages: [{ content: "expired ticket q" }],
+        qwen_response_messages: [{ role: "assistant", contentType: "text", content: "expired ticket a" }],
+      }],
+    },
+  });
+  const cdp = await startCdpStub(() => {
+    if (Date.now() < cdp.freshAt) return [];
+    return [
+      {
+        name: "tongyi_sso_ticket",
+        value: "fresh-ticket",
+        domain: "qianwen.com",
+        path: "/",
+        secure: true,
+        http_only: true,
+        expires: Math.floor(Date.now() / 1000) + 86400,
+      },
+      { name: "cna", value: "fresh-cna", domain: "qianwen.com", path: "/", secure: true },
+    ];
+  });
+  cdp.freshAt = Date.now() + 250;
+  try {
+    const expired = credentialsFixture();
+    expired.cookies[0].expires_at = "2020-01-01T00:00:00Z";
+    const result = await runQwenPlugin(stub.baseUrl, {
+      action: "sync",
+      mode: "interactive",
+      work_dir: workDir,
+      cdp_endpoint: cdp.endpoint,
+      credentials: expired,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const events = parseEvents(result.stdout);
+    const final = events.find((event) => event.type === "result");
+    assert.equal(final.status, "ok");
+    const written = JSON.parse(fs.readFileSync(path.join(workDir, final.sessions_file), "utf8"));
+    assert.equal(written.sessions[0].external_id, "s-relogin");
+    const credentials = events.find((event) => event.type === "credentials_updated");
+    assert.ok(credentials.cookies.some((c) => c.name === "tongyi_sso_ticket" && c.value === "fresh-ticket"));
     assert.equal(events.some((event) => event.type === "need_interactive"), false);
   } finally {
     await cdp.close();
