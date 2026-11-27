@@ -30,9 +30,21 @@ export function loadClaimedNativeIds(dbPath) {
   if (!tables.has(THREADS)) return claimed;
 
   const importBases = new Map();
-  for (const row of queryAll(dbPath, `SELECT thread_id FROM ${THREADS} t;`)) {
+  const threadColumns = tableColumns(dbPath, THREADS);
+  const threadSelects = [
+    columnOrNull(threadColumns, "thread_id", "thread_id", "t"),
+    threadColumns.has("payload_json")
+      ? `${jsonAt("t.payload_json", "$.creationSource")} AS payload_creation_source`
+      : "NULL AS payload_creation_source",
+    threadColumns.has("payload_json")
+      ? `${jsonAt("t.payload_json", "$.lineage.relationshipToParent")} AS payload_relationship`
+      : "NULL AS payload_relationship",
+  ];
+  for (const row of queryAll(dbPath, `SELECT ${threadSelects.join(", ")} FROM ${THREADS} t;`)) {
     const threadId = row?.thread_id;
     if (typeof threadId !== "string" || threadId.startsWith(MIRROR_NAMESPACE)) continue;
+    // 非命名空间形态的镜像行同样不是独立会话：双 JSON 字段同时命中即排除。
+    if (row.payload_creation_source === "provider" && row.payload_relationship === "subagent") continue;
     importBases.set(threadId, importBaseOf(threadId));
   }
 

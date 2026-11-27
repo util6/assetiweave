@@ -639,3 +639,42 @@ test("Codex adapter manifest declares sqlite and directory inputs with a shared 
   assert.ok(manifest.input_kinds.includes("directory"));
   assert.equal(manifest.version, packageManifest.version);
 });
+
+test("Codex T3 host does not claim non-namespace provider subagent mirror rows", () => {
+  const sandbox = makeSandbox("codex-t3-mirror-fields-");
+  try {
+    const codexHome = path.join(sandbox.home, ".codex");
+    const normalNative = "abababab-1111-4111-8111-111111111111";
+    const mirrorNative = "abababab-2222-4222-8222-222222222222";
+    createNativeStateHome(codexHome, [
+      { id: normalNative, rolloutPath: writeRollout(codexHome, normalNative, "普通提问") },
+      { id: mirrorNative, rolloutPath: writeRollout(codexHome, mirrorNative, "镜像原生提问") },
+    ]);
+
+    const stateRoot = path.join(sandbox.home, ".t3", "userdata");
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const normalTid = "cdcdcdcd-1111-4111-8111-111111111111";
+    const mirrorTid = "cdcdcdcd-2222-4222-8222-222222222222";
+
+    insertT3Thread(db, { tid: normalTid, title: "普通 T3 线程" });
+    const ptId = insertProviderThread(db, { tid: normalTid, nativeId: normalNative });
+    insertTurn(db, { tid: normalTid, ptId, nativeSessionId: normalNative });
+
+    // 双 JSON 字段命中，但线程标识不带 thread:subagent: 命名空间。
+    insertT3Thread(db, {
+      tid: mirrorTid,
+      title: "无命名空间镜像行",
+      payload: { createdBy: "agent", creationSource: "provider", lineage: { relationshipToParent: "subagent", parentThreadId: normalTid } },
+    });
+    insertProviderThread(db, { tid: mirrorTid, nativeId: mirrorNative });
+    db.close();
+
+    const ids = descriptorIds(listSessions({}, { homeDir: sandbox.home }));
+    assert.ok(ids.includes(`t3code:${normalTid}`), "normal T3 thread must still be claimed");
+    assert.ok(!ids.includes(normalNative), "claimed normal native session must be masked");
+    assert.ok(ids.includes(mirrorNative), "non-namespace mirror rows must not over-mask native sessions");
+    assert.ok(!ids.includes(`t3code:${mirrorTid}`), "mirror rows must never be emitted as top-level T3 sessions");
+  } finally {
+    sandbox.cleanup();
+  }
+});

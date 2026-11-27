@@ -38,12 +38,14 @@ function readSettings(stateRoot) {
 
 function isAcpInstance(entry) {
   const driver = String(entry?.driver ?? "").toLowerCase();
+  // 其他驱动（codex / opencode / antigravity / claude）绝不归本适配器接管。
+  if (driver && driver !== "acpregistry") return false;
   const commandPath = String(entry?.config?.commandPath ?? "");
   const args = Array.isArray(entry?.config?.commandArgs) ? entry.config.commandArgs : [];
-  const hay = [driver, commandPath, ...args].join(" ").toLowerCase();
+  const hay = [commandPath, ...args, entry?.displayName].filter(Boolean).join(" ").toLowerCase();
+  // 通用 ACP 注册只说明走 ACP，仍需 Cockpit 挂载入口或 WorkBuddy/CodeBuddy 平台线索。
   if (hay.includes("/providers/cockpit/")) return true;
-  if (driver === "acpregistry") return true;
-  return /workbuddy|codebuddy/.test(hay) && (driver === "" || driver === "acpregistry");
+  return /workbuddy|codebuddy/.test(hay);
 }
 
 function resolveInstanceDir(stateRoot, entry, fallbackId) {

@@ -870,3 +870,149 @@ test("opencode T3 host treats ses_ ids from provider thread/turn ids as opaque s
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("opencode T3 host stitches only the new continuation segment of an imported thread and never claims its base", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-import-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+
+    const baseA = "ses_impbase000000000000001a";
+    const contA = "ses_impcont000000000000002a";
+    const baseB = "ses_impbase000000000000001b";
+    const contB = "ses_impcont000000000000002b";
+    const importTid = `import:opencode:${baseA}`;
+    const deletedImportTid = `import:opencode:${baseB}`;
+    const repo = path.join(sandbox, "repos", "import-app");
+    mkdirSync(repo, { recursive: true });
+
+    const t3db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    insertThread(t3db, {
+      threadId: importTid,
+      title: "Imported With Follow-up",
+      providerInstanceId: "opencode",
+      worktreePath: repo,
+      payload: { creationSource: "server", historyOrigin: "v1_import" },
+    });
+    const importPt = insertOpencodeProviderThread(t3db, { threadId: importTid, instanceId: "opencode", nativeId: baseA });
+    insertOpencodeTurn(t3db, { threadId: importTid, providerThreadId: importPt, nativeId: baseA, instanceId: "opencode", ordinal: 1 });
+    const contNode = insertOpencodeTurn(t3db, { threadId: importTid, providerThreadId: importPt, nativeId: contA, instanceId: "opencode", ordinal: 2 });
+    insertUserMessage(t3db, { messageId: "imp-2", threadId: importTid, ordinal: 2, nodeId: contNode, text: "Clean continuation" });
+
+    insertThread(t3db, {
+      threadId: deletedImportTid,
+      title: "Deleted Imported With Follow-up",
+      providerInstanceId: "opencode",
+      worktreePath: repo,
+      deletedAt: "2026-11-25T03:00:00Z",
+      payload: { creationSource: "server", historyOrigin: "v1_import" },
+    });
+    const deletedPt = insertOpencodeProviderThread(t3db, { threadId: deletedImportTid, instanceId: "opencode", nativeId: baseB });
+    insertOpencodeTurn(t3db, { threadId: deletedImportTid, providerThreadId: deletedPt, nativeId: baseB, instanceId: "opencode", ordinal: 1 });
+    insertOpencodeTurn(t3db, { threadId: deletedImportTid, providerThreadId: deletedPt, nativeId: contB, instanceId: "opencode", ordinal: 2 });
+    t3db.close();
+
+    const db = createNativeDb(defaultNativeDbPath(sandbox));
+    for (const [sessionId, text] of [
+      [baseA, "imported base prompt"],
+      [contA, "<t3_code_instructions>noise</t3_code_instructions>wrapped continuation"],
+      [baseB, "deleted import base"],
+      [contB, "deleted import continuation"],
+    ]) {
+      insertNativeSession(db, { sessionId, title: sessionId, project: repo });
+      insertNativeTurn(db, { sessionId, suffix: "1", userText: text });
+    }
+    db.close();
+
+    const list = descriptorsOf(runAdapter(
+      { method: "list_sessions", source: { kind: "live", location: "" }, params: {} },
+      { homeDir: sandbox },
+    ));
+    const ids = list.map((d) => d.external_id);
+    assert.ok(ids.includes(baseA), "imported base segment must stay native-owned and visible");
+    assert.ok(ids.includes(baseB), "deleted import base must stay native-owned and visible");
+    assert.ok(ids.includes(`t3code:${importTid}`), "T3 must stitch the new continuation segment");
+    assert.ok(!ids.includes(contA), "continuation segment must be claimed by T3, not duplicated");
+    assert.ok(!ids.includes(contB), "deleted import continuation must not resurface as a bare native session");
+    assert.ok(!ids.includes(`t3code:${deletedImportTid}`), "deleted import thread must never be emitted");
+
+    const desc = list.find((d) => d.external_id === `t3code:${importTid}`);
+    const read = sessionsOf(runAdapter(
+      {
+        method: "read_session",
+        source: { kind: "live", location: "" },
+        params: { session_id: desc.external_id, source_locator: desc.source_locator },
+      },
+      { homeDir: sandbox },
+    )).find((s) => s.external_id === `t3code:${importTid}`);
+    assert.ok(read);
+    assert.equal(read.turns.length, 1, "only the continuation segment is stitched");
+    assert.equal(read.turns[0].user_text, "Clean continuation");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("opencode T3 host resolves OPENCODE_DATA_DIR, XDG_DATA_HOME and OPENCODE_DB by the real dataHome/opencode rule", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-dataenv-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const altData = path.join(sandbox, "accounts", "alt");
+    const dirX = path.join(sandbox, "accounts", "x");
+    const dirY = path.join(sandbox, "accounts", "y");
+    writeSettings(stateRoot, [{
+      instanceId: "opencode_env",
+      environment: [
+        { name: "XDG_DATA_HOME", value: altData },
+        { name: "OPENCODE_DB", value: "custom.db" },
+        { name: "OPENCODE_DATA_DIR", value: `${dirX}, ${dirY}` },
+      ],
+    }]);
+
+    const repo = path.join(sandbox, "repos", "data-env");
+    mkdirSync(repo, { recursive: true });
+
+    const sessionDefault = "ses_dataenv00000000000001";
+    const sessionAlt = "ses_dataenv00000000000002";
+    const sessionX = "ses_dataenv00000000000003";
+    const sessionY = "ses_dataenv00000000000004";
+    const sessionDecoy = "ses_dataenv00000000000005";
+
+    const defaultDb = createNativeDb(defaultNativeDbPath(sandbox));
+    insertNativeSession(defaultDb, { sessionId: sessionDefault, title: "Default", project: repo });
+    insertNativeTurn(defaultDb, { sessionId: sessionDefault, suffix: "1", userText: "default prompt" });
+    defaultDb.close();
+
+    for (const [dataHome, sessionId] of [
+      [altData, sessionAlt],
+      [dirX, sessionX],
+      [dirY, sessionY],
+    ]) {
+      const db = createNativeDb(path.join(dataHome, "opencode", "custom.db"));
+      insertNativeSession(db, { sessionId, title: sessionId, project: repo });
+      insertNativeTurn(db, { sessionId, suffix: "1", userText: `prompt ${sessionId}` });
+      db.close();
+    }
+    // 同一数据根下的默认文件名数据库不得被误扫：OPENCODE_DB 才是权威库名。
+    const decoy = createNativeDb(path.join(altData, "opencode", "opencode.db"));
+    insertNativeSession(decoy, { sessionId: sessionDecoy, title: "Decoy", project: repo });
+    insertNativeTurn(decoy, { sessionId: sessionDecoy, suffix: "1", userText: "decoy prompt" });
+    decoy.close();
+
+    const ids = descriptorsOf(runAdapter(
+      { method: "list_sessions", source: { kind: "live", location: "" }, params: {} },
+      { homeDir: sandbox },
+    )).map((d) => d.external_id).sort();
+    assert.deepEqual(
+      ids,
+      [sessionAlt, sessionDefault, sessionX, sessionY].sort(),
+      "all OPENCODE_DATA_DIR roots plus the XDG default must be scanned through <dataHome>/opencode/<OPENCODE_DB>",
+    );
+    assert.ok(!ids.includes(sessionDecoy), "OPENCODE_DB must override the database filename instead of scanning opencode.db");
+    assert.equal(ids.filter((id) => id === sessionAlt).length, 1, "aggregated databases must not duplicate sessions");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

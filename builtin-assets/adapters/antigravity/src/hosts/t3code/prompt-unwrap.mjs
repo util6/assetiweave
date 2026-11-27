@@ -22,9 +22,15 @@ export function unwrapT3CodePromptText(rawText) {
   return cleaned.trim() || null;
 }
 
+/**
+ * 干净用户原话回填：先按 `runId` / `nodeId` 精确匹配；跨 Provider 场景严禁盲贴下标，
+ * 仅当「轮次数量与原话数量相等」时才允许数组下标兜底。
+ * 返回已被回填（精确匹配或下标兜底）的轮次下标集合。
+ */
 export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
+  const matched = new Set();
   if (!Array.isArray(turns) || turns.length === 0 || !Array.isArray(userMessages) || userMessages.length === 0) {
-    return;
+    return matched;
   }
 
   const byNodeId = new Map();
@@ -34,7 +40,6 @@ export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
     if (msg.runId && !byRunId.has(msg.runId)) byRunId.set(msg.runId, msg.text);
   }
 
-  const usedExact = new Set();
   for (let i = 0; i < turns.length; i += 1) {
     const meta = segmentTurnMeta[i];
     const exact = (meta?.nodeId && byNodeId.get(meta.nodeId))
@@ -42,15 +47,19 @@ export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
       || null;
     if (exact && exact.trim()) {
       turns[i].user_text = exact.trim();
-      usedExact.add(i);
+      matched.add(i);
     }
   }
 
-  if (usedExact.size < turns.length && turns.length === userMessages.length) {
+  if (matched.size < turns.length && turns.length === userMessages.length) {
     for (let i = 0; i < turns.length; i += 1) {
-      if (usedExact.has(i)) continue;
+      if (matched.has(i)) continue;
       const fallbackText = userMessages[i]?.text?.trim();
-      if (fallbackText) turns[i].user_text = fallbackText;
+      if (fallbackText) {
+        turns[i].user_text = fallbackText;
+        matched.add(i);
+      }
     }
   }
+  return matched;
 }

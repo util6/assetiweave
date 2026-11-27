@@ -100,7 +100,14 @@ function selectThreadRows(dbPath, tables) {
   selectJson(parts, columns, "$.lineage.delegatedFrom", "delegated_from");
   selectJson(parts, columns, "$.historyOrigin", "history_origin");
   selectJson(parts, columns, "$.providerInstanceId", "payload_instance");
-  const where = columns.has("deleted_at") ? "WHERE deleted_at IS NULL" : "";
+  selectJson(parts, columns, "$.deletedAt", "payload_deleted_at");
+  // 删除态双路判断：列与 payload_json.$.deletedAt 任一命中即视为已删除。
+  const wheres = [];
+  if (columns.has("deleted_at")) wheres.push("deleted_at IS NULL");
+  if (columns.has("payload_json")) {
+    wheres.push("(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.deletedAt') END) IS NULL");
+  }
+  const where = wheres.length ? `WHERE ${wheres.join(" AND ")}` : "";
   return queryAll(dbPath, `SELECT ${parts.join(", ")} FROM ${THREADS} ${where};`);
 }
 
@@ -157,7 +164,8 @@ function selectAcpProviderTurns(dbPath, tables) {
  * 列表阶段只读取短元数据字段（线程、provider thread/turn 的标识与时间），
  * 永不触碰 messages / turn_items / 事件流等重表，也不把完整 payload 载入内存。
  */
-export function readThreadSummaries(dbPath) {
+export function readThreadSummaries(dbPath, options = {}) {
+  const instanceIds = options.instanceIds instanceof Set ? options.instanceIds : null;
   const detected = detectT3CodeSchemaDialect(dbPath);
   if (!detected) return { threads: [] };
 
@@ -184,6 +192,8 @@ export function readThreadSummaries(dbPath) {
       nativeId: firstNonEmpty(row.native_id),
       updatedAt: row.updated_at ?? null,
     };
+    // 只接管经 Cockpit 挂载的 WorkBuddy / CodeBuddy 实例线程，其他 ACP 驱动实例一律不认领。
+    if (instanceIds && info.providerInstanceId && !instanceIds.has(info.providerInstanceId)) continue;
     providerThreadsById.set(info.providerThreadId, info);
     if (info.threadId) {
       const list = providerThreadsByThread.get(info.threadId) ?? [];
@@ -211,6 +221,8 @@ export function readThreadSummaries(dbPath) {
       extractInstanceFromText(row.provider_turn_id),
       extractInstanceFromText(row.provider_thread_id),
     );
+    // 轮次级实例归属校验：非 WorkBuddy / CodeBuddy 实例的轮次不得混入。
+    if (instanceIds && !instanceIds.has(String(providerInstanceId ?? ""))) continue;
     const list = turnsByThread.get(threadId) ?? [];
     list.push({
       ordinal: Number.isInteger(row.ordinal) ? row.ordinal : list.length + 1,
@@ -227,7 +239,7 @@ export function readThreadSummaries(dbPath) {
 
   const threads = [];
   for (const row of selectThreadRows(dbPath, detected.tables)) {
-    if (!row?.thread_id || row.deleted_at) continue;
+    if (!row?.thread_id || row.deleted_at || row.payload_deleted_at) continue;
     const acpProviderThreads = providerThreadsByThread.get(row.thread_id) ?? [];
     let acpTurns = turnsByThread.get(row.thread_id) ?? [];
     if (acpTurns.length === 0) {

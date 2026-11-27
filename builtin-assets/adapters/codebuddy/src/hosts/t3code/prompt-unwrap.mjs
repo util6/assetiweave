@@ -28,8 +28,9 @@ export function unwrapT3CodePromptText(rawText) {
 }
 
 /**
- * 以轮次的 runId / nodeId 精确回填数据库侧的干净用户原话。
- * 返回已命中回填的轮次下标集合，未命中的轮次由调用方回退到正则去壳。
+ * 以轮次的 runId / nodeId 精确回填数据库侧的干净用户原话；
+ * 仅当「轮次数量与原话数量相等」时才允许数组下标兜底。
+ * 返回已被回填（精确匹配或下标兜底）的轮次下标集合，未命中的轮次由调用方回退到正则去壳。
  */
 export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
   const matched = new Set();
@@ -52,6 +53,17 @@ export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
     if (exact && exact.trim()) {
       turns[i].user_text = exact.trim();
       matched.add(i);
+    }
+  }
+
+  if (matched.size < turns.length && turns.length === userMessages.length) {
+    for (let i = 0; i < turns.length; i += 1) {
+      if (matched.has(i)) continue;
+      const fallbackText = userMessages[i]?.text?.trim();
+      if (fallbackText) {
+        turns[i].user_text = fallbackText;
+        matched.add(i);
+      }
     }
   }
   return matched;
