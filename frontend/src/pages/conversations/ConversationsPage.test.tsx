@@ -1060,9 +1060,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(commandOnlyHtml).toContain(
-      "aiwc conversation sync --dry-run",
-    );
+    expect(commandOnlyHtml).toContain("aiwc conversation sync --dry-run");
     expect(commandOnlyHtml).not.toContain("tests passed");
     expect(commandOnlyHtml).not.toContain("completed");
     expect(commandOnlyHtml).toContain("退出码 0");
@@ -1509,9 +1507,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(
-      screen.getByText("aiwc conversation sync --dry-run"),
-    ).toBeTruthy();
+    expect(screen.getByText("aiwc conversation sync --dry-run")).toBeTruthy();
     await waitFor(() =>
       expect(onCopyError).toHaveBeenCalledWith(
         "命令展示解析失败，已保留原始命令：projector exited",
