@@ -247,4 +247,30 @@ describe("AppRouter manual overlay", () => {
     );
     expect(container.querySelector("[aria-hidden='true']")).toBeNull();
   });
+
+  it("scrolls to top when opening the manual and restores prior scroll position on return", async () => {
+    const scrollToSpy = vi.fn();
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 420,
+    });
+    window.scrollTo = scrollToSpy;
+
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("button", { name: "Open web evidence" });
+    fireEvent.click(screen.getByRole("button", { name: "Open manual" }));
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 0 });
+
+    const backButton = await screen.findByRole("button", { name: "返回页面" });
+    fireEvent.click(backButton);
+
+    await waitFor(() => {
+      expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 420 });
+    });
+  });
 });

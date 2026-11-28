@@ -28,7 +28,8 @@ export const conversationsZh = {
   "conversation.webAccounts.status.needs_reauth": "需验证",
   "conversation.webAccounts.status.disabled": "已禁用",
   "conversation.webAccounts.status.error": "异常",
-  "conversation.webAccounts.accountLabel": "{{provider}} · {{name}}（{{status}}）",
+  "conversation.webAccounts.accountLabel":
+    "{{provider}} · {{name}}（{{status}}）",
   "conversation.scriptMarket.inlineTitle": "脚本市场榜单",
   "conversation.scriptMarket.inlineDescription":
     "需要解析器时可从市场注册（下载并安装）；卸载只停止后续同步并保留插件文件与历史记录。",
@@ -466,10 +467,6 @@ export const conversationsZh = {
   "conversation.sync.web.partialFailureAdvice":
     "可用来源已成功导入。请修复下方失败网页来源后，再单独同步该来源。",
   "conversation.sync.web.failedSourcesTitle": "失败网页来源",
-  "conversation.sync.background.title": "后台同步对话记录",
-  "conversation.sync.background.webTitle": "后台同步网页记录",
-  "conversation.sync.background.description":
-    "可继续使用其他功能，完成后会自动刷新。",
   "conversation.markdown.untitledQuestion": "未命名问题",
   "conversation.session.untitled": "未命名会话",
   "conversation.markdown.empty": "暂无可预览内容。",

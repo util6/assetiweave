@@ -28,7 +28,8 @@ export const conversationsEn = {
   "conversation.webAccounts.status.needs_reauth": "Needs verification",
   "conversation.webAccounts.status.disabled": "Disabled",
   "conversation.webAccounts.status.error": "Error",
-  "conversation.webAccounts.accountLabel": "{{provider}} · {{name}} ({{status}})",
+  "conversation.webAccounts.accountLabel":
+    "{{provider}} · {{name}} ({{status}})",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
   "conversation.scriptMarket.inlineDescription":
     "Register a parser from the market (download and install); uninstall stops future sync while retaining package files and history.",
@@ -495,12 +496,6 @@ export const conversationsEn = {
   "conversation.sync.web.partialFailureAdvice":
     "Successful sources were imported. Fix the failed web source below, then sync that source again.",
   "conversation.sync.web.failedSourcesTitle": "Failed web sources",
-  "conversation.sync.background.title":
-    "Syncing conversations in the background",
-  "conversation.sync.background.webTitle":
-    "Syncing web records in the background",
-  "conversation.sync.background.description":
-    "You can keep using other features. Lists refresh when it finishes.",
   "conversation.markdown.untitledQuestion": "Untitled question",
   "conversation.session.untitled": "Untitled session",
   "conversation.markdown.empty": "Nothing to preview yet.",

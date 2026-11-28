@@ -84,9 +84,6 @@ export const commonEn = {
   "backup.notification.batchCompleted":
     "Background backup completed for {{count}} items.",
   "backup.notification.failed": "Background backup failed: {{message}}",
-  "backup.background.title": "Backing up in background",
-  "backup.background.description": "Completed {{completed}} / {{total}}",
-  "backup.background.current": "Current: {{name}}",
   "update.button.check": "Check for updates",
   "update.button.checking": "Checking for updates",
   "update.button.available": "New version available",

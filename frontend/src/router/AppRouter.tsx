@@ -44,6 +44,7 @@ export function AppRouter() {
     catalog.navigationModel.activeSubNavId,
   );
   const [manualRouteKey, setManualRouteKey] = useState<string | null>(null);
+  const manualReturnScrollYRef = useRef<number | null>(null);
   const [conversationNavigationTarget, setConversationNavigationTarget] =
     useState<ConversationNavigationTarget | null>(null);
   const logViewerOpen = useAppUiStore((state) => state.logViewerOpen);
@@ -63,6 +64,7 @@ export function AppRouter() {
 
   useEffect(() => {
     setActiveSubNavId(catalog.navigationModel.activeSubNavId);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     const targetPath = navigationPath(
       catalog.navigationModel,
@@ -156,6 +158,7 @@ export function AppRouter() {
     const targetPath = navigationPath(nextModel, nextSubNavId);
     void router.navigate({ to: targetPath });
     setActiveSubNavId(nextSubNavId);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setConversationNavigationTarget(null);
     persistNavigationModel(nextModel);
@@ -167,6 +170,7 @@ export function AppRouter() {
     }
     const targetPath = navigationPath(catalog.navigationModel, id);
     void router.navigate({ to: targetPath });
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setConversationNavigationTarget(null);
     setActiveSubNavId(id);
@@ -193,6 +197,7 @@ export function AppRouter() {
         : "/conversations/sessions";
     void router.navigate({ to: targetPath });
     setConversationNavigationTarget(target);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setActiveSubNavId(nextSubNavId);
     persistNavigationModel({
@@ -203,8 +208,27 @@ export function AppRouter() {
   }
 
   function openCurrentManual() {
+    if (typeof window !== "undefined") {
+      manualReturnScrollYRef.current = window.scrollY;
+      window.scrollTo?.({ top: 0 });
+    }
     setManualRouteKey(activeRouteKey);
   }
+
+  function closeCurrentManual() {
+    setManualRouteKey(null);
+  }
+
+  useEffect(() => {
+    if (manualRouteKey !== null || manualReturnScrollYRef.current === null) {
+      return;
+    }
+    const targetY = manualReturnScrollYRef.current;
+    manualReturnScrollYRef.current = null;
+    if (typeof window !== "undefined") {
+      window.scrollTo?.({ top: targetY });
+    }
+  }, [manualRouteKey]);
 
   function handleHeaderTabPrefetch(tab: HeaderTabItem) {
     const nextSubNavId =
@@ -293,7 +317,7 @@ export function AppRouter() {
               >
                 <ManualPage
                   routeKey={manualRouteKey}
-                  onBack={() => setManualRouteKey(null)}
+                  onBack={closeCurrentManual}
                 />
               </Suspense>
             ) : null}
