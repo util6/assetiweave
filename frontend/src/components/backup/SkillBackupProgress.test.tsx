@@ -4,24 +4,19 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { SkillBackupTaskSnapshot } from "../../services/catalog";
 import {
   isSkillBackupRunningFor,
-  SkillBackupBackgroundTaskIndicator,
   SkillBackupInlineProgress,
 } from "./SkillBackupProgress";
 
 describe("SkillBackupProgress", () => {
-  it("renders global and local progress for the active backup task", () => {
+  it("renders local progress for the active backup task", () => {
     const html = renderToStaticMarkup(
-      <>
-        <SkillBackupBackgroundTaskIndicator task={runningTask} t={translator} />
-        <SkillBackupInlineProgress
-          assetIds={["skill-b"]}
-          task={runningTask}
-          t={translator}
-        />
-      </>,
+      <SkillBackupInlineProgress
+        assetIds={["skill-b"]}
+        task={runningTask}
+        t={translator}
+      />,
     );
 
-    expect(html).toContain("已完成 1 / 3");
     expect(html).toContain("备份中 1/3");
     expect(html).toContain('aria-valuenow="1"');
   });
@@ -51,9 +46,6 @@ const translator: Translator = (key, params) => {
   const messages: Record<string, string> = {
     "backup.action.running": "正在备份",
     "backup.action.runningCount": "备份中 {{completed}}/{{total}}",
-    "backup.background.current": "当前：{{name}}",
-    "backup.background.description": "已完成 {{completed}} / {{total}}",
-    "backup.background.title": "正在后台备份",
   };
   return Object.entries(params ?? {}).reduce(
     (message, [name, value]) => message.replace(`{{${name}}}`, String(value)),
