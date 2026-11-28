@@ -272,7 +272,19 @@ export function AppRouter() {
         }}
       >
         <div className="contents" key={tenantRouteKey}>
-          <div className="relative min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              aria-hidden={Boolean(manualRouteKey)}
+              className={
+                manualRouteKey
+                  ? "hidden"
+                  : "relative flex min-h-0 flex-1 flex-col"
+              }
+            >
+              <WorkspaceContext.Provider value={workspaceContextValue}>
+                <RouterProvider router={router} />
+              </WorkspaceContext.Provider>
+            </div>
             {manualRouteKey ? (
               <Suspense
                 fallback={
@@ -284,11 +296,7 @@ export function AppRouter() {
                   onBack={() => setManualRouteKey(null)}
                 />
               </Suspense>
-            ) : (
-              <WorkspaceContext.Provider value={workspaceContextValue}>
-                <RouterProvider router={router} />
-              </WorkspaceContext.Provider>
-            )}
+            ) : null}
           </div>
         </div>
       </AppLayout>
