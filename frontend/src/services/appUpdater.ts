@@ -12,9 +12,7 @@ export interface AppUpdateInfo {
 
 export type UpdateProgressHandler = (event: DownloadEvent) => void;
 
-export function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
+export { isTauriRuntime } from "./runtime";
 
 export async function getCurrentAppVersion() {
   const { getVersion } = await import("@tauri-apps/api/app");

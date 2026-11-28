@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 
 export interface ManagedLogFile {
   log_file_path: string;
@@ -88,10 +89,6 @@ export async function writeOperationLog(
     message,
     fields: normalizeLogFields(fields),
   });
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function normalizeLogFields(
