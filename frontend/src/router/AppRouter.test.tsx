@@ -14,6 +14,7 @@ import type { ConversationNavigationTarget } from "./navigationTargets";
 import { AppRouter } from "./AppRouter";
 
 const saveNavigationModelMock = vi.hoisted(() => vi.fn());
+const memoryMountCount = vi.hoisted(() => ({ value: 0 }));
 
 vi.mock("../hooks/catalog/useCatalogController", async () => {
   const React = await vi.importActual<typeof import("react")>("react");
@@ -90,32 +91,54 @@ vi.mock("../app/backgroundTasks/MemoryTaskProvider", () => ({
 vi.mock("../app/updates/AppUpdateDialog", () => ({
   AppUpdateDialog: () => null,
 }));
-vi.mock("../components/backup/SkillBackupProgress", () => ({
-  SkillBackupBackgroundTaskIndicator: () => null,
-}));
-vi.mock("../components/conversations/ConversationToolbarControls", () => ({
-  ConversationBackgroundTaskIndicator: () => null,
-}));
 
-vi.mock("../pages/memory/MemoryPage", () => ({
-  MemoryPage: ({
-    onNavigate,
-  }: {
-    onNavigate?: (target: Record<string, unknown>) => void;
-  }) => (
-    <button
-      onClick={() =>
-        onNavigate?.({
-          block_id: "web-block-1",
-          question_id: "web-question-1",
-          record_kind: "web",
-          session_id: "web-session-1",
-        })
-      }
-      type="button"
-    >
-      Open web evidence
-    </button>
+vi.mock("../pages/memory/MemoryPage", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
+  const { WorkspaceContext } =
+    await vi.importActual<typeof import("./WorkspaceContext")>(
+      "./WorkspaceContext",
+    );
+  return {
+    MemoryPage: ({
+      onNavigate,
+    }: {
+      onNavigate?: (target: Record<string, unknown>) => void;
+    }) => {
+      const workspace = React.useContext(WorkspaceContext);
+      React.useEffect(() => {
+        memoryMountCount.value += 1;
+      }, []);
+      return (
+        <div>
+          <button
+            onClick={() =>
+              onNavigate?.({
+                block_id: "web-block-1",
+                question_id: "web-question-1",
+                record_kind: "web",
+                session_id: "web-session-1",
+              })
+            }
+            type="button"
+          >
+            Open web evidence
+          </button>
+          <button onClick={() => workspace?.onManualOpen()} type="button">
+            Open manual
+          </button>
+        </div>
+      );
+    },
+  };
+});
+
+vi.mock("../manuals/ManualPage", () => ({
+  ManualPage: ({ onBack }: { onBack: () => void }) => (
+    <article>
+      <button onClick={onBack} type="button">
+        返回页面
+      </button>
+    </article>
   ),
 }));
 
@@ -182,5 +205,46 @@ describe("AppRouter Memory evidence navigation", () => {
         "none",
       );
     });
+  });
+});
+
+describe("AppRouter manual overlay", () => {
+  it("keeps the workspace route tree mounted while the manual page is open", async () => {
+    memoryMountCount.value = 0;
+    const { container } = render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    const evidenceButton = await screen.findByRole("button", {
+      name: "Open web evidence",
+    });
+    expect(memoryMountCount.value).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open manual" }));
+    const backButton = await screen.findByRole("button", { name: "返回页面" });
+
+    // 打开手册后，底层路由树仍在 DOM 中，只是被 aria-hidden 隐藏
+    expect(memoryMountCount.value).toBe(1);
+    const hiddenLayer = container.querySelector("[aria-hidden='true']");
+    expect(hiddenLayer).not.toBeNull();
+    expect(hiddenLayer?.contains(evidenceButton)).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "Open web evidence" }),
+    ).toBeNull();
+
+    fireEvent.click(backButton);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "返回页面" })).toBeNull();
+    });
+
+    // 返回后底层页面仍是同一个实例，未被卸载重建
+    expect(memoryMountCount.value).toBe(1);
+    expect(screen.getByRole("button", { name: "Open web evidence" })).toBe(
+      evidenceButton,
+    );
+    expect(container.querySelector("[aria-hidden='true']")).toBeNull();
   });
 });
