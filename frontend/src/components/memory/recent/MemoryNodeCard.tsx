@@ -220,7 +220,10 @@ export function MemoryNodeCard({
         {/* Top Row: Status + Agent + Source Session + Short ID (Left, never wrap chips) | Time + Compact Actions (Right) */}
         <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2 text-caption text-outline">
           <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-hidden">
-            <Badge className="shrink-0 whitespace-nowrap" tone={getStatusBadgeTone(node.status)}>
+            <Badge
+              className="shrink-0 whitespace-nowrap"
+              tone={getStatusBadgeTone(node.status)}
+            >
               {t(`memory.recent.status.${node.status}`)}
             </Badge>
 

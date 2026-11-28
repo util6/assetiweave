@@ -894,11 +894,11 @@ export function ConversationsPage({
   useEffect(() => {
     const matchesTargetSession = Boolean(
       navigationTarget &&
-        sessionDetail &&
-        (sessionDetail.session.id === navigationTarget.sessionId ||
-          conversationIdFragment(sessionDetail.session.id) ===
-            navigationTarget.sessionId ||
-          sessionDetail.session.id.startsWith(navigationTarget.sessionId)),
+      sessionDetail &&
+      (sessionDetail.session.id === navigationTarget.sessionId ||
+        conversationIdFragment(sessionDetail.session.id) ===
+          navigationTarget.sessionId ||
+        sessionDetail.session.id.startsWith(navigationTarget.sessionId)),
     );
     if (
       !navigationTarget ||

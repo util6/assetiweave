@@ -435,19 +435,13 @@ describe("MemoryRecentWorkspace", () => {
     await screen.findByTestId("memory-last-sync-bar");
 
     expect(screen.getAllByTestId("last-sync-badge").length).toBeGreaterThan(0);
-    expect(
-      screen.getByText("Enriched Rust recent_snapshot view"),
-    ).toBeTruthy();
+    expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "仅看本次新增" }));
-    expect(
-      screen.queryByText("Enriched Rust recent_snapshot view"),
-    ).toBeNull();
+    expect(screen.queryByText("Enriched Rust recent_snapshot view")).toBeNull();
     expect(screen.getByText("Add Date Rail timeline switch")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "查看全部节点" }));
-    expect(
-      screen.getByText("Enriched Rust recent_snapshot view"),
-    ).toBeTruthy();
+    expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
   });
 });

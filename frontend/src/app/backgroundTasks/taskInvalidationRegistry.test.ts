@@ -71,7 +71,11 @@ describe("taskInvalidationRegistry account & web sync invalidation", () => {
     queryClient.setQueryData(accountKeys.list(scopeB, { domain: "web" }), []);
 
     await taskInvalidationRegistry.trigger(
-      makeTask({ tenant_id: "tenant-a", kind: "ConversationSync", category: "conversation/sync" }),
+      makeTask({
+        tenant_id: "tenant-a",
+        kind: "ConversationSync",
+        category: "conversation/sync",
+      }),
       queryClient,
     );
 

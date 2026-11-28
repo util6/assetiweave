@@ -27,7 +27,8 @@ export const memoryZh = {
   "memory.recent.metricUnexplored": "待探索",
   "memory.recent.metricWindow": "窗口",
   "memory.recent.metricHoursUnit": "{{hours}}h",
-  "memory.recent.metricUnexploredFilterAria": "筛选仅待探索分支（当前 {{count}} 条）",
+  "memory.recent.metricUnexploredFilterAria":
+    "筛选仅待探索分支（当前 {{count}} 条）",
   "memory.recent.filterStatusAll": "全部状态",
   "memory.recent.filterStatusUnexplored": "仅待探索",
   "memory.recent.filterStatusCompleted": "已完成",

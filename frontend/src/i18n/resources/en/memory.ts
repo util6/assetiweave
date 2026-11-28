@@ -9,7 +9,8 @@ export const memoryEn = {
   "memory.recent.toolbarLabel": "Recent memory toolbar",
   "memory.recent.refresh": "Refresh",
   "memory.recent.reslice": "Reslice",
-  "memory.recent.resliceTitle": "Re-slice project state for the selected time range",
+  "memory.recent.resliceTitle":
+    "Re-slice project state for the selected time range",
   "memory.recent.noProject": "No project",
   "memory.recent.questions": "questions",
   "memory.recent.noEvents": "No visible events.",
@@ -38,7 +39,8 @@ export const memoryEn = {
   "memory.recent.windowAria": "Select time range",
   "memory.recent.timeRangeAll": "All",
   "memory.recent.dateRangePlaceholder": "Custom date range",
-  "memory.recent.lastSync.summary": "{{count}} nodes created/updated in last sync",
+  "memory.recent.lastSync.summary":
+    "{{count}} nodes created/updated in last sync",
   "memory.recent.lastSync.onlyFilter": "Only last sync",
   "memory.recent.lastSync.showAll": "Show all nodes",
   "memory.recent.lastSync.badgeCreated": "New",

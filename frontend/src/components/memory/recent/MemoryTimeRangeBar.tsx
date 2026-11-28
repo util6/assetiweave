@@ -2,10 +2,7 @@ import { useMemo } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
 import { DateRangePicker } from "../../conversations/usage/DateRangePicker";
-import type {
-  MemoryTimeRangeSelection,
-  TimeRangePreset,
-} from "./recentModel";
+import type { MemoryTimeRangeSelection, TimeRangePreset } from "./recentModel";
 
 export interface MemoryTimeRangeBarProps {
   onChange: (next: MemoryTimeRangeSelection) => void;

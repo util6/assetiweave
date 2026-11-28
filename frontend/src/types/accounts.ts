@@ -11,11 +11,7 @@ export type AccountAuthType =
 export type WebBrowserEngine = "chrome" | "edge";
 
 export type AccountStatus =
-  | "active"
-  | "expiring"
-  | "needs_reauth"
-  | "disabled"
-  | "error";
+  "active" | "expiring" | "needs_reauth" | "disabled" | "error";
 
 export interface Account {
   id: string;

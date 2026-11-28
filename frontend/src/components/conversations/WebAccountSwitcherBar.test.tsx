@@ -124,7 +124,9 @@ describe("WebAccountSwitcherBar", () => {
 
     expect(screen.getByTestId("web-account-switcher-bar")).toBeDefined();
     expect(
-      screen.getByRole("button", { name: /All Accounts/i }).getAttribute("aria-pressed"),
+      screen
+        .getByRole("button", { name: /All Accounts/i })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
 
     for (const status of [

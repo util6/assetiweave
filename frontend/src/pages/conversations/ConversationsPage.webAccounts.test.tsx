@@ -37,9 +37,9 @@ const conversationSyncTaskMock = vi.hoisted(() => ({
 }));
 
 vi.mock("../../services/accounts", async () => {
-  const actual = await vi.importActual<typeof import("../../services/accounts")>(
-    "../../services/accounts",
-  );
+  const actual = await vi.importActual<
+    typeof import("../../services/accounts")
+  >("../../services/accounts");
   return {
     ...actual,
     listAccounts: listAccountsMock,

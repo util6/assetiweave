@@ -696,11 +696,7 @@ export function MemoryRecentWorkspace({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <MemoryTimeRangeBar
-          onChange={setTimeRange}
-          t={t}
-          value={timeRange}
-        />
+        <MemoryTimeRangeBar onChange={setTimeRange} t={t} value={timeRange} />
       </div>
 
       {stateView?.lastSync && stateView.lastSync.nodes.length > 0 && (

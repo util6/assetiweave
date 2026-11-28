@@ -254,7 +254,9 @@ export function MemoryRecentSidebar({
                           : "bg-status-create",
                       )}
                     />
-                    <TruncatedText className="font-medium">{label}</TruncatedText>
+                    <TruncatedText className="font-medium">
+                      {label}
+                    </TruncatedText>
                   </span>
                   <span className="shrink-0 font-mono text-caption text-outline">
                     {day.totalNodes}

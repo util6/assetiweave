@@ -49,8 +49,7 @@ export function buildRecentQueryParams(
       all: false,
     };
   }
-  const windowValue =
-    selection.preset === "custom" ? "48h" : selection.preset;
+  const windowValue = selection.preset === "custom" ? "48h" : selection.preset;
   return {
     window: windowValue,
     all: false,
