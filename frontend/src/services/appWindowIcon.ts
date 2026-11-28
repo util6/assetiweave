@@ -1,3 +1,5 @@
+import { isTauriRuntime } from "./runtime";
+
 export type AppWindowIconState = "display";
 
 const mainAppWindowIconAsset = new URL(
@@ -10,10 +12,6 @@ let iconUpdateQueue = Promise.resolve();
 
 export function appWindowIconAsset(_state: AppWindowIconState = "display") {
   return mainAppWindowIconAsset;
-}
-
-export function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function isMacOsRuntime() {

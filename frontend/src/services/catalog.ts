@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -1411,10 +1412,6 @@ function setStoredFallbackSkillGroups(groups: AssetGroupDetail[]) {
     FALLBACK_SKILL_GROUPS_STORAGE_KEY,
     JSON.stringify(groups.map(resolveFallbackGroupDetail)),
   );
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function getStoredFallbackMountStatuses(): AssetMountStatus[] {
