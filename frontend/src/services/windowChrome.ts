@@ -1,3 +1,5 @@
+import { isTauriRuntime } from "./runtime";
+
 export type WindowAction = "close" | "minimize" | "toggleMaximize";
 
 export async function runWindowAction(action: WindowAction) {
@@ -23,8 +25,4 @@ export async function runWindowAction(action: WindowAction) {
   } catch (error) {
     console.error("Window action failed", error);
   }
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

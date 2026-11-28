@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 
 const MAX_PROJECTION_BATCH_SIZE = 128;
 
@@ -201,10 +202,6 @@ function commandHash(value: string) {
     second = Math.imul(second ^ code, 0x85ebca6b);
   }
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 export function __resetConversationCommandProjectionCacheForTests() {

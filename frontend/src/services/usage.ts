@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import type { TaskView } from "../types/taskCenter";
 import type {
   ModelPriceEntry,
@@ -8,12 +9,7 @@ import type {
   UsageDashboardFilter,
 } from "../types/usage";
 
-export function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
-  );
-}
+export { isTauriRuntime };
 
 const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
   hero: {

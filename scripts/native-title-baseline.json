@@ -1,10 +1,6 @@
 {
   "selector": "JSXOpeningElement[name.name=/^(?:[a-z].*|Button|Badge|TruncatedText)$/] > JSXAttribute[name.name=\"title\"]",
   "counts": {
-    "frontend/src/app/backgroundTasks/AgentLifecycleTaskIndicator.tsx": 1,
-    "frontend/src/app/backgroundTasks/AiExecutionTaskIndicator.tsx": 1,
-    "frontend/src/app/backgroundTasks/CatalogTaskIndicator.tsx": 1,
-    "frontend/src/app/backgroundTasks/ConversationDataMaintenanceTaskIndicator.tsx": 1,
     "frontend/src/app/updates/AppUpdateButton.tsx": 1,
     "frontend/src/components/agent-workspace/single/SingleChatHeader.tsx": 1,
     "frontend/src/components/agent-workspace/team/TeamHeader.tsx": 2,

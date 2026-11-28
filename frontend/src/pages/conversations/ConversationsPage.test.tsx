@@ -17,10 +17,7 @@ import {
   type ConversationContentBlock,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
-import {
-  ConversationBackgroundTaskIndicator,
-  ConversationContentFilter,
-} from "../../components/conversations/ConversationToolbarControls";
+import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -1063,9 +1060,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(commandOnlyHtml).toContain(
-      "aiwc conversation sync --dry-run",
-    );
+    expect(commandOnlyHtml).toContain("aiwc conversation sync --dry-run");
     expect(commandOnlyHtml).not.toContain("tests passed");
     expect(commandOnlyHtml).not.toContain("completed");
     expect(commandOnlyHtml).toContain("退出码 0");
@@ -1512,9 +1507,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(
-      screen.getByText("aiwc conversation sync --dry-run"),
-    ).toBeTruthy();
+    expect(screen.getByText("aiwc conversation sync --dry-run")).toBeTruthy();
     await waitFor(() =>
       expect(onCopyError).toHaveBeenCalledWith(
         "命令展示解析失败，已保留原始命令：projector exited",
@@ -2005,31 +1998,6 @@ describe("MarkdownContent", () => {
     expect(screen.queryByRole("tab", { name: "导入表单" })).toBeNull();
     expect(screen.queryByLabelText("插件 manifest")).toBeNull();
     expect(screen.getByRole("tab", { name: /已接入/ })).toBeTruthy();
-  });
-
-  it("renders a global background sync indicator without blocking other controls", () => {
-    const html = renderToStaticMarkup(
-      <ConversationBackgroundTaskIndicator
-        task={{
-          id: "sync-1",
-          status: "running",
-          source_id: null,
-          adapter_id: null,
-          record_kind: "web",
-          dry_run: false,
-          started_at: "2026-06-15T00:00:00Z",
-          finished_at: null,
-          result: null,
-          error: null,
-        }}
-        t={t}
-      />,
-    );
-
-    expect(html).toContain('role="status"');
-    expect(html).toContain("后台同步网页记录");
-    expect(html).toContain("可继续使用其他功能");
-    expect(html).not.toContain("disabled");
   });
 });
 

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import type {
   AccountCreateParams,
   AccountDeleteParams,
@@ -14,13 +15,6 @@ import {
   syncConversations,
   type ConversationSyncTaskSnapshot,
 } from "./conversations";
-
-function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
-  );
-}
 
 function cleanOptional(value: string | null | undefined): string | null {
   const trimmed = value?.trim();

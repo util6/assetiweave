@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import repositoryConversationCatalog from "../../../builtin-assets/catalog.json";
 import type { TaskView } from "../types/taskCenter";
@@ -1983,10 +1984,6 @@ function fallbackSnippet(text: string, needle: string) {
   return `${start > 0 ? "..." : ""}${text.slice(start, end)}${end < text.length ? "..." : ""}`
     .split(/\s+/)
     .join(" ");
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 const now = new Date().toISOString();

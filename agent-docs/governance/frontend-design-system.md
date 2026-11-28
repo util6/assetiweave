@@ -37,7 +37,7 @@ frontend/src/
 
 1. **业务组件禁止发明基础控件**：业务组件（`components/{domain}`）严禁手写原生 `<button>`、`<input>` 或自创方角边框来充当操作按钮或输入项。
 2. **必须优先复用 Foundation / UI Primitives**：
-   - 按钮：统一使用 `import { Button } from "@/components/ui/button"`（或 `components/foundation/SurfaceButton`）。
+   - 按钮：统一使用 `import { Button } from "@/components/ui/button"`。
    - 弹窗：统一使用 `import { DialogFrame } from "@/components/foundation/DialogFrame"`。
    - 标签：统一使用 `import { Badge } from "@/components/foundation/Badge"`。
    - 悬停提示原语：统一使用 `import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"`（`components/ui/tooltip.tsx`），基于 Radix Tooltip 封装毛玻璃浮层样式（`rounded-xl`、`backdrop-blur-xl`）及统一延迟/跳过延迟策略（`DEFAULT_TOOLTIP_DELAY_MS` / `DEFAULT_TOOLTIP_SKIP_DELAY_MS`）。

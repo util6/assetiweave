@@ -8,6 +8,7 @@ import {
   revealPath,
   type BatchMountTaskSnapshot,
 } from "../../services/catalog";
+import { isTauriRuntime } from "../../services/runtime";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 import { useTenantController } from "../tenants/useTenantController";
 import {
@@ -542,10 +543,6 @@ export type CatalogController = ReturnType<typeof useCatalogController>;
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function getProfileName(

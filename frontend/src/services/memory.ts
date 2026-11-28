@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import {
   memoryContextResultSchema,
@@ -288,8 +289,4 @@ function requireDesktop(): void {
   if (!isTauriRuntime()) {
     throw new Error(DESKTOP_REQUIRED);
   }
-}
-
-function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

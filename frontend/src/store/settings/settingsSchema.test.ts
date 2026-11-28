@@ -20,7 +20,7 @@ import {
   resolveFontFamilyCss,
 } from "./settingsSchema";
 
-describe("AppSettingsProvider", () => {
+describe("settingsSchema", () => {
   it("enables startup full conversation sync for older stored settings", () => {
     expect(defaultSettings.conversations.autoFullSyncOnStartup).toBe(
       DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
