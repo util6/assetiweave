@@ -30,6 +30,12 @@ pub struct TurnProcess {
     pub response_card_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_signal: Option<String>,
+    /// 系统触发轮标记：唯一合法非空值 `"system"`，普通轮次缺省不序列化。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
+    /// 系统触发的根标签名，仅在系统轮时稀疏写入。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tag: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TurnProcessItem>,
 }
@@ -46,6 +52,8 @@ impl TurnProcess {
             && self.response_card.is_none()
             && self.response_card_kind.is_none()
             && self.response_signal.is_none()
+            && self.prompt_kind.is_none()
+            && self.prompt_tag.is_none()
             && self.items.is_empty()
     }
 }

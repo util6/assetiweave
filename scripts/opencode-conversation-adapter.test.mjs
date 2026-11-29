@@ -951,3 +951,59 @@ function sqlString(value) {
   return value.replaceAll("'", "''");
 }
 
+
+test("OpenCode classifies system prompts, strips host envelopes, and keeps subagent briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-system-prompts-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const userMessage = (id, created) => `INSERT INTO message VALUES ('${id}', 'session-classify', '${sqlString(JSON.stringify({ role: "user", time: { created } }))}');`;
+    const userPart = (id, messageId, text) => `INSERT INTO part VALUES ('${id}', '${messageId}', 'session-classify', '${sqlString(JSON.stringify({ type: "text", text }))}');`;
+    const assistantMessage = (id, created) => `INSERT INTO message VALUES ('${id}', 'session-classify', '${sqlString(JSON.stringify({ role: "assistant", time: { created } }))}');`;
+    const assistantPart = (id, messageId, text) => `INSERT INTO part VALUES ('${id}', '${messageId}', 'session-classify', '${sqlString(JSON.stringify({ type: "text", text }))}');`;
+
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, project TEXT, updated_at TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT);",
+      "INSERT INTO session VALUES ('session-classify', 'Classify fixture', '/tmp/project', '2026-08-06T00:00:06Z', NULL);",
+      userMessage("m1", "2026-08-06T00:00:00Z"),
+      userPart("p1", "m1", "请解释 <div>example</div> 的语义"),
+      assistantMessage("m2", "2026-08-06T00:00:01Z"),
+      assistantPart("p2", "m2", "它是块级元素。"),
+      userMessage("m3", "2026-08-06T00:00:02Z"),
+      userPart("p3", "m3", "<t3_code_instructions>host</t3_code_instructions>\n\n重构同步管线。"),
+      assistantMessage("m4", "2026-08-06T00:00:03Z"),
+      assistantPart("p4", "m4", "同步管线已重构。"),
+      userMessage("m5", "2026-08-06T00:00:04Z"),
+      userPart("p5", "m5", "<task-notification>\n<summary>Rust tests passed</summary>\n</task-notification>"),
+      assistantMessage("m6", "2026-08-06T00:00:05Z"),
+      assistantPart("p6", "m6", "收到通知。"),
+      "INSERT INTO session VALUES ('session-child-classify', 'Child (@worker subagent)', '/tmp/project', '2026-08-06T00:00:08Z', 'session-classify');",
+      `INSERT INTO message VALUES ('cm1', 'session-child-classify', '${sqlString(JSON.stringify({ role: "user", time: { created: "2026-08-06T00:00:07Z" } }))}');`,
+      `INSERT INTO part VALUES ('cp1', 'cm1', 'session-child-classify', '${sqlString(JSON.stringify({ type: "text", text: "<task-notification>delegation brief</task-notification>" }))}');`,
+      `INSERT INTO message VALUES ('cm2', 'session-child-classify', '${sqlString(JSON.stringify({ role: "assistant", time: { created: "2026-08-06T00:00:08Z" } }))}');`,
+      `INSERT INTO part VALUES ('cp2', 'cm2', 'session-child-classify', '${sqlString(JSON.stringify({ type: "text", text: "子代理完成。" }))}');`,
+    ].join("\n"));
+
+    const sessions = readFixtureSessions(dbPath);
+    const parent = sessions.find((entry) => entry.external_id === "session-classify");
+    assert.ok(parent);
+    assert.equal(parent.turns.length, 3);
+    assert.match(parent.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(parent.turns[0].prompt_kind, undefined);
+    assert.equal(parent.turns[1].user_text, "重构同步管线。");
+    assert.equal(parent.turns[1].prompt_kind, undefined);
+    assert.ok(parent.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.equal(parent.turns[2].prompt_kind, "system");
+    assert.equal(parent.turns[2].prompt_tag, "task-notification");
+    assert.match(parent.turns[2].title ?? "", /Rust tests passed/);
+
+    const child = sessions.find((entry) => entry.external_id === "session-child-classify");
+    assert.ok(child);
+    assert.equal(child.execution_origin, "subagent");
+    assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
+    assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

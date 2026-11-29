@@ -29,13 +29,18 @@ import {
 export function childSessionEntry(childRow, childTurns, dbPath, parentExternalId) {
   const parsed = parseSubagentTitle(childRow.title);
   const rawTitle = childRow.title == null ? null : String(childRow.title).trim();
+  // 子代理会话已由 `execution_origin = "subagent"` 标明，委派 Prompt 永不标记为系统触发轮。
+  const turns = (childTurns ?? []).map((turn) => {
+    const { prompt_kind: _kind, prompt_tag: _tag, ...rest } = turn;
+    return rest;
+  });
   const title = parsed.description
-    || sanitizeSessionShortTitle(childTurns[0]?.user_text)
+    || sanitizeSessionShortTitle(turns[0]?.user_text)
     || rawTitle
     || null;
   return {
     parsed,
-    summary: summarizeChildTurns(childTurns),
+    summary: summarizeChildTurns(turns),
     agentRole: parsed.agentRole ?? null,
     spawnAnchor: null,
     parentTurnIndex: null,
@@ -44,14 +49,14 @@ export function childSessionEntry(childRow, childTurns, dbPath, parentExternalId
       external_id: String(childRow.id),
       title,
       project_path: childRow.project_path == null ? null : String(childRow.project_path),
-      started_at: childTurns[0]?.started_at ?? null,
-      updated_at: childTurns.at(-1)?.ended_at ?? childTurns.at(-1)?.started_at ?? (childRow.updated_at == null ? null : String(childRow.updated_at)),
+      started_at: turns[0]?.started_at ?? null,
+      updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? (childRow.updated_at == null ? null : String(childRow.updated_at)),
       source_locator: dbPath,
       source_fingerprint: sessionVersionToken(childRow),
       user_visible: false,
       execution_origin: "subagent",
       execution_purpose: null,
-      turns: childTurns,
+      turns,
     },
   };
 }

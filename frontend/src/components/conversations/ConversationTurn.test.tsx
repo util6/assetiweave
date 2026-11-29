@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildConversationBlockTurnIndex,
   buildConversationTurnPresentations,
@@ -19,6 +19,8 @@ import type {
   ConversationTurn as ConversationTurnRecord,
   ConversationTurnDetail,
 } from "../../types";
+
+afterEach(cleanup);
 
 const now = "2026-08-16T00:00:00Z";
 const t: Translator = (key, params?: TranslationParams) =>
@@ -345,6 +347,142 @@ describe("ConversationTurn subagent dispatch anchors", () => {
       expect.objectContaining({ childSessionId: "child-1" }),
       expect.objectContaining({ id: "turn-1" }),
     );
+  });
+});
+
+describe("ConversationTurn system prompts", () => {
+  function systemTurnDetail(prompt: string): ConversationTurnDetail {
+    return {
+      ...firstTurnDetail,
+      turn: {
+        ...firstTurn,
+        prompt,
+        prompt_kind: "system",
+        prompt_tag: "task-notification",
+      },
+    };
+  }
+
+  it("renders the neutral system badge and prompt tag without a collapse control for short prompts", () => {
+    const { container } = render(
+      <ConversationTurn
+        controller={contentController()}
+        recordKind="session"
+        t={t}
+        turnDetail={systemTurnDetail(
+          "<task-notification>done</task-notification>",
+        )}
+        visibility={allVisible}
+      />,
+    );
+
+    expect(
+      container.querySelector('[data-prompt-kind-badge="system"]')?.textContent,
+    ).toBe("系统");
+    expect(
+      container.querySelector('[data-prompt-tag="task-notification"]')
+        ?.textContent,
+    ).toBe("<task-notification>");
+    expect(
+      screen.queryByRole("button", { name: "展开完整 Prompt" }),
+    ).toBeNull();
+  });
+
+  it("collapses long system prompts by default and expands them on demand", () => {
+    const longPrompt = Array.from(
+      { length: 12 },
+      (_, index) => `notification ${index + 1}`,
+    ).join("\n");
+    const { container } = render(
+      <ConversationTurn
+        controller={contentController()}
+        recordKind="session"
+        t={t}
+        turnDetail={systemTurnDetail(longPrompt)}
+        visibility={allVisible}
+      />,
+    );
+
+    expect(container.textContent).not.toContain("notification 12");
+    fireEvent.click(screen.getByRole("button", { name: "展开完整 Prompt" }));
+    expect(container.textContent).toContain("notification 12");
+    fireEvent.click(screen.getByRole("button", { name: "收起" }));
+    expect(container.textContent).not.toContain("notification 12");
+  });
+
+  it("auto-expands a highlighted long system prompt without offering a toggle", () => {
+    const longPrompt = Array.from(
+      { length: 12 },
+      (_, index) => `notification ${index + 1}`,
+    ).join("\n");
+    const { container } = render(
+      <ConversationTurn
+        activeBlockId="turn-1-prompt"
+        controller={contentController()}
+        recordKind="session"
+        t={t}
+        turnDetail={systemTurnDetail(longPrompt)}
+        visibility={allVisible}
+      />,
+    );
+
+    expect(container.textContent).toContain("notification 12");
+    expect(
+      screen.queryByRole("button", { name: "展开完整 Prompt" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "收起" })).toBeNull();
+  });
+
+  it("renders prompt_envelope as a collapsed host context accordion rather than an ambient compact card", () => {
+    const envelopeDetail: ConversationTurnDetail = {
+      ...firstTurnDetail,
+      parts: [
+        {
+          id: "part-envelope",
+          turn_id: "turn-1",
+          part_index: 0,
+          role: "system",
+          kind: "metadata",
+          text: "<environment_context>cwd=/repo</environment_context>",
+          content_card: {
+            schema_version: 1,
+            kind: "prompt_envelope",
+            semantic_role: "ambient",
+            renderer: "accordion",
+          },
+        },
+      ],
+      projected_content_nodes: [
+        {
+          ...projectedNode(
+            "part-envelope",
+            "turn-1",
+            "tool",
+            "<environment_context>cwd=/repo</environment_context>",
+          ),
+          node_type: "prompt_envelope",
+          semantic_role: "ambient",
+          renderer: "accordion",
+          role: "system",
+        },
+      ],
+    };
+
+    const { container } = render(
+      <ConversationTurn
+        controller={contentController()}
+        recordKind="session"
+        t={t}
+        turnDetail={envelopeDetail}
+        visibility={allVisible}
+      />,
+    );
+
+    const details = container.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+    expect(details?.querySelector("summary")?.textContent).toBe("宿主上下文");
+    expect(container.textContent).not.toContain("翻查记录");
   });
 });
 

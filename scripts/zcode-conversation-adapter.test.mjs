@@ -444,3 +444,47 @@ test("ZCode adapter is 100% self-contained when copied to an isolated temp direc
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("ZCode classifies system prompts, strips host envelopes, and keeps delegation briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-system-prompts-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    const rows = [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('sess-classify', 'Classify fixture', 1761807000000, '/tmp/repo', NULL);",
+    ];
+    const addTurn = (index, userText, assistantText) => {
+      const t = 1761807000000 + index * 10000;
+      rows.push(`INSERT INTO message VALUES ('msg-u${index}', 'sess-classify', ${t}, '${sqlString(userMsg)}');`);
+      rows.push(`INSERT INTO part VALUES ('part-u${index}', 'msg-u${index}', 'sess-classify', ${t}, '${sqlString(JSON.stringify({ type: "text", text: userText }))}');`);
+      rows.push(`INSERT INTO message VALUES ('msg-a${index}', 'sess-classify', ${t + 1000}, '${sqlString(assistantMsg)}');`);
+      rows.push(`INSERT INTO part VALUES ('part-a${index}', 'msg-a${index}', 'sess-classify', ${t + 1000}, '${sqlString(JSON.stringify({ type: "text", text: assistantText }))}');`);
+    };
+    addTurn(1, "请解释 <div>example</div> 的语义", "它是块级元素。");
+    addTurn(2, "<t3_code_instructions>host</t3_code_instructions>\n\n重构同步管线。", "同步管线已重构。");
+    addTurn(3, "<task-notification>\n<summary>Rust tests passed</summary>\n</task-notification>", "收到通知。");
+    addTurn(4, "逐行审查 src/main.ts 的变更", "审查完成。");
+    runSqlite(dbPath, rows.join("\n"));
+
+    const messages = runAdapter(dbPath, "read_session", { session_id: "sess-classify" });
+    const session = messages.find((m) => m.type === "item" && m.item?.kind === "session")?.item?.session;
+    assert.ok(session);
+    assert.equal(session.turns.length, 4);
+    assert.match(session.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(session.turns[0].prompt_kind, undefined);
+    assert.equal(session.turns[1].user_text, "重构同步管线。");
+    assert.equal(session.turns[1].prompt_kind, undefined);
+    assert.ok(session.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.equal(session.turns[2].prompt_kind, "system");
+    assert.equal(session.turns[2].prompt_tag, "task-notification");
+    assert.match(session.turns[2].title ?? "", /Rust tests passed/);
+    assert.equal(session.turns[3].user_text, "逐行审查 src/main.ts 的变更");
+    assert.equal(session.turns[3].prompt_kind, undefined, "普通委派 Brief 不得被判为系统轮");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

@@ -164,3 +164,61 @@ fn recall_search_hit_accepts_legacy_round_id_and_index() {
     assert_eq!(hit.turn_id, "turn-1");
     assert_eq!(hit.turn_index, 4);
 }
+
+#[test]
+fn recall_references_normalize_legacy_question_prefixes_and_reject_missing_turn_id() {
+    let session_reference: MemoryRecallSessionReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"conversation-session-1","questionId":"conversation-question-abc","turnId":null}"#,
+    )
+    .expect("deserialize legacy prefixed session reference");
+    assert_eq!(
+        session_reference.turn_id.as_deref(),
+        Some("conversation-turn-abc")
+    );
+
+    let web_session_reference: MemoryRecallSessionReference = serde_json::from_str(
+        r#"{"recordKind":"web","sessionId":"web-record-session-1","questionId":"web-record-question-xyz"}"#,
+    )
+    .expect("deserialize legacy web prefixed session reference");
+    assert_eq!(
+        web_session_reference.turn_id.as_deref(),
+        Some("web-record-turn-xyz")
+    );
+
+    let content_prompt_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"conversation-session-1","questionId":"conversation-question-abc","turnId":null,"partId":null,"blockId":"conversation-question-abc-question"}"#,
+    )
+    .expect("deserialize legacy prefixed prompt content reference");
+    assert_eq!(content_prompt_ref.turn_id, "conversation-turn-abc");
+    assert_eq!(content_prompt_ref.block_id, "conversation-turn-abc-prompt");
+
+    let content_part_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"web","sessionId":"web-record-session-1","questionId":"web-record-question-xyz","partId":"web-record-part-1","blockId":"web-record-part-1"}"#,
+    )
+    .expect("deserialize legacy prefixed part content reference");
+    assert_eq!(content_part_ref.turn_id, "web-record-turn-xyz");
+    assert_eq!(content_part_ref.block_id, "web-record-part-1");
+
+    let answer_block_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"s-1","questionId":"turn-1","blockId":"turn-1-answer"}"#,
+    )
+    .expect("deserialize legacy answer block reference");
+    assert_eq!(answer_block_ref.turn_id, "turn-1");
+    assert_eq!(answer_block_ref.block_id, "turn-1-answer");
+
+    let missing_turn = serde_json::from_str::<MemoryRecallContentReference>(
+        r#"{"recordKind":"session","sessionId":"s-1","partId":null,"blockId":"turn-1-prompt"}"#,
+    );
+    assert!(
+        missing_turn.is_err(),
+        "content reference without turnId or questionId must fail deserialization"
+    );
+
+    let blank_turn = serde_json::from_str::<MemoryRecallContentReference>(
+        r#"{"recordKind":"session","sessionId":"s-1","turnId":"   ","questionId":"","blockId":"turn-1-prompt"}"#,
+    );
+    assert!(
+        blank_turn.is_err(),
+        "content reference with blank turnId and questionId must fail deserialization"
+    );
+}

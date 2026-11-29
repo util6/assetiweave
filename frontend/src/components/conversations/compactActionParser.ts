@@ -113,6 +113,7 @@ const BLOCKED_FALLBACK_HEADER_VERBS =
 
 /** Returns true when a block represents a low-noise read/search action suitable for compact rendering. */
 export function isAmbientActionBlock(block: CompactActionBlockInput): boolean {
+  if (block.renderer === "accordion") return false;
   if (block.renderer === "compact_action") return true;
   if (block.signal === "ambient") return true;
 

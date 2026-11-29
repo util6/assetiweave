@@ -270,6 +270,9 @@ pub struct ConversationSearchHit {
     pub incremental: Option<ConversationSearchIncrementalMatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight_segments: Option<Vec<ConversationSearchHighlightSegment>>,
+    /// 命中为系统触发轮 Prompt 时回填 `"system"`，其余命中保持缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

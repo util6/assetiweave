@@ -51,6 +51,52 @@ pub struct NormalizedConversationTurn {
     /// 适配器在 `read_session` 里带出的当轮 Token 用量；缺省表示该轮没有权威用量。
     #[serde(default)]
     pub usage: Option<TurnUsage>,
+    /// 轮次起始输入的种类标记；当前唯一合法非空值为 `"system"`。
+    ///
+    /// 普通用户轮与子代理会话委派轮必须保持缺省（`None`），由 Adapter 按严格
+    /// XML 白名单判定后稀疏下发；后端只做合法性归一。
+    #[serde(default, deserialize_with = "deserialize_prompt_kind")]
+    pub prompt_kind: Option<String>,
+    /// 系统触发的根标签名（如 `"task-notification"`）；仅在 `prompt_kind == "system"` 时附带。
+    #[serde(default, deserialize_with = "deserialize_prompt_tag")]
+    pub prompt_tag: Option<String>,
+}
+
+/// 把适配器下发的原始 `prompt_kind` 归一为唯一合法值：大小写不敏感地接受 `"system"`，
+/// 空串、未知值与 `None` 一律归一为 `None`，避免脏值污染稀疏 `process` JSON。
+pub fn normalize_prompt_kind(raw: Option<&str>) -> Option<String> {
+    let normalized = raw?.trim().to_ascii_lowercase();
+    (normalized == "system").then_some(normalized)
+}
+
+/// 把适配器下发的 `prompt_tag` 去掉前后空白与 XML 尖括号，并限制在上限 64 字符内。
+pub fn normalize_prompt_tag(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .trim()
+        .chars()
+        .filter(|ch| *ch != '<' && *ch != '>')
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    Some(cleaned.chars().take(64).collect())
+}
+
+fn deserialize_prompt_kind<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(normalize_prompt_kind(raw.as_deref()))
+}
+
+fn deserialize_prompt_tag<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(normalize_prompt_tag(raw.as_deref()))
 }
 
 impl NormalizedConversationTurn {

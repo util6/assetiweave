@@ -1498,3 +1498,72 @@ test("CodeBuddy adapter is 100% self-contained when copied to an isolated temp d
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy classifies system prompts, strips host envelopes, and keeps subagent briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-system-prompts-"));
+  try {
+    const parentSessionId = "session-classify";
+    const mainSessionFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    const subagentsDir = path.join(fixtureRoot, parentSessionId, "subagents");
+    mkdirSync(subagentsDir, { recursive: true });
+
+    const userEntry = (id, text, timestamp) => JSON.stringify({
+      id,
+      timestamp,
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text }],
+      cwd: "/project",
+    });
+    const assistantEntry = (id, text, timestamp) => JSON.stringify({
+      id,
+      timestamp,
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text }],
+      cwd: "/project",
+    });
+
+    writeFileSync(mainSessionFile, [
+      userEntry("msg-1", "请解释 <div>example</div> 的语义", 1791000000000),
+      assistantEntry("msg-2", "它是块级元素。", 1791000001000),
+      userEntry("msg-3", "<system-reminder>Repository context only.</system-reminder>\n\n重构同步管线。", 1791000002000),
+      assistantEntry("msg-4", "同步管线已重构。", 1791000003000),
+      userEntry("msg-5", "<task-notification>\n<summary>Rust Option<String> passed</summary>\n</task-notification>", 1791000004000),
+      assistantEntry("msg-6", "收到通知。", 1791000005000),
+      userEntry("msg-7", "帮我查 <user_request>示例</user_request> 在哪剥壳", 1791000006000),
+      assistantEntry("msg-8", "在分类模块里。", 1791000007000),
+    ].join("\n"));
+
+    writeFileSync(path.join(subagentsDir, "agent-neutral.jsonl"), [
+      userEntry("sub-1", "<task-notification>delegation brief</task-notification>", 1791000008000),
+      assistantEntry("sub-2", "子代理完成。", 1791000009000),
+    ].join("\n"));
+
+    const sessions = readFixtureSessions(mainSessionFile);
+    const parent = sessions.find((entry) => entry.external_id === parentSessionId);
+    assert.ok(parent);
+    assert.equal(parent.turns.length, 4);
+    assert.match(parent.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(parent.turns[0].prompt_kind, undefined);
+    assert.equal(parent.turns[1].user_text, "重构同步管线。");
+    assert.equal(parent.turns[1].prompt_kind, undefined);
+    assert.ok(
+      parent.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"),
+      "CodeBuddy 形态 A 必须保留 prompt_envelope 折叠卡片",
+    );
+    assert.equal(parent.turns[2].prompt_kind, "system");
+    assert.equal(parent.turns[2].prompt_tag, "task-notification");
+    assert.match(parent.turns[2].title ?? "", /Rust Option/);
+    assert.equal(parent.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(parent.turns[3].prompt_kind, undefined);
+    assert.ok(!parent.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+
+    const child = sessions.find((entry) => entry.execution_origin === "subagent");
+    assert.ok(child);
+    assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
+    assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

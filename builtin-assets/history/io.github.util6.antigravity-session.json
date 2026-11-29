@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.0",
+      "channel": "stable",
+      "released_at": "2026-11-29T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.antigravity-session-1.7.0-universal.zip",
+      "artifact_size": 272160,
+      "artifact_sha256": "5ededc2dff20ab090c622bf9db35c492eb2a0c0d4bec3190e2aa24a808866fee",
+      "changelog_markdown": "## 1.7.0\n\n- Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.6.2",
       "channel": "stable",
       "released_at": "2026-11-27T00:00:00Z",

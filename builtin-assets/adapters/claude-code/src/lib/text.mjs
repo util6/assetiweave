@@ -33,7 +33,7 @@ export function displayTurns(turns) {
   // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
   const lastIndex = turns.length - 1;
   return turns
-    .filter((turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || index === lastIndex)
+    .filter((turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || turn.prompt_kind === "system" || index === lastIndex)
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

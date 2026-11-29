@@ -68,7 +68,9 @@ describe("frontend architecture boundaries", () => {
       ),
       "utf8",
     );
-    expect(source).not.toMatch(/setSelected(?:App|Project|Session|Question)/);
+    expect(source).not.toMatch(
+      /setSelected(?:App|Project|Session|Turn|Question)/,
+    );
     expect(source).not.toContain("setSessionView(");
     expect(source).not.toContain("setActiveSearchTarget(");
   });

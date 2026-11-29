@@ -239,7 +239,8 @@ function conversationContentBlockSeedToBlock(
     translatedText: card.translated_body,
     format: card.renderer === "markdown" ? "markdown" : "plain",
     signal:
-      card.renderer === "compact_action" || card.semantic_role === "ambient"
+      card.renderer !== "accordion" &&
+      (card.renderer === "compact_action" || card.semantic_role === "ambient")
         ? "ambient"
         : undefined,
   };
@@ -265,10 +266,13 @@ function conversationContentNodeToBlock(
     translatedText: node.translated_content,
     format: node.renderer === "markdown" ? "markdown" : "plain",
     signal:
-      node.signal ??
-      (node.renderer === "compact_action" || node.semantic_role === "ambient"
-        ? "ambient"
-        : undefined),
+      node.renderer === "accordion"
+        ? undefined
+        : (node.signal ??
+          (node.renderer === "compact_action" ||
+          node.semantic_role === "ambient"
+            ? "ambient"
+            : undefined)),
     filePath: node.file_path,
     toolName: node.tool_name,
   };
@@ -1700,6 +1704,9 @@ const builtInCardKinds = new Set([
 ]);
 
 export function conversationCardLabel(kind: string, t: Translator) {
+  if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
+    return t("conversation.content.promptEnvelope");
+  }
   if (builtInCardKinds.has(kind)) {
     return t(`conversation.content.${kind}` as TranslationKey);
   }

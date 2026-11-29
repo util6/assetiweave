@@ -19,10 +19,10 @@ import {
   extractReasoningText,
   extractToolOutputText,
   extractUserContentText,
-  extractUserPrompt,
 } from "./message-extractors.mjs";
 import { findSubagentsForSession } from "./subagent-files.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
 export function handleAgentDispatch({
   entry,
@@ -205,13 +205,22 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
     if (entry.type === "message" && entry.role === "user") {
       if (entry.providerData?.skipRun === true) continue;
       const rawText = extractUserContentText(entry);
-      const prompt = extractUserPrompt(rawText);
+      const classification = classifyPromptText(rawText);
+      const prompt = classification.prompt.trim();
       if (!prompt) continue;
 
-      if (currentTurn && currentTurn.parts.length > 0) {
+      if (currentTurn && (currentTurn.parts.length > 0 || currentTurn.prompt_kind === "system")) {
         turns.push(currentTurn);
       }
-      currentTurn = buildUserTurn({ entry, prompt, turnIndex: turns.length });
+      currentTurn = buildUserTurn({
+        entry,
+        prompt,
+        turnIndex: turns.length,
+        promptKind: classification.promptKind,
+        promptTag: classification.promptTag,
+        title: classification.title,
+        envelope: promptEnvelopePart(classification.envelope),
+      });
       continue;
     }
 

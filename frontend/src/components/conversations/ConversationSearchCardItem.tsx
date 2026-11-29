@@ -85,6 +85,14 @@ export const ConversationSearchCardItem = memo(
               colors={colors}
               t={t}
             />
+            {hit.card_type === "prompt" && hit.prompt_kind === "system" ? (
+              <span
+                className="inline-flex shrink-0 items-center rounded-full border border-theme-card-border/70 bg-theme-control/55 px-2 py-0.5 text-caption font-medium text-on-surface-variant"
+                data-search-prompt-kind-badge="system"
+              >
+                {t("conversation.turn.systemBadge")}
+              </span>
+            ) : null}
             <SearchHitMetaChip
               accentColor={appMeta?.accentColor}
               label={t("conversation.search.appChip", { app: appName })}

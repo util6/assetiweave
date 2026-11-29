@@ -174,7 +174,11 @@ pub fn merge_turn_triad(
             )
         } else if kind_lower.ends_with(".subagent") || kind_lower == "subagent" {
             (ConversationPartRole::Tool, ConversationPartKind::Subagent)
-        } else if kind_lower.ends_with(".skill") || kind_lower == "skill" {
+        } else if kind_lower.ends_with(".skill")
+            || kind_lower == "skill"
+            || kind_lower.ends_with(".prompt_envelope")
+            || kind_lower == "prompt_envelope"
+        {
             (ConversationPartRole::System, ConversationPartKind::Metadata)
         } else {
             (ConversationPartRole::Tool, ConversationPartKind::Tool)

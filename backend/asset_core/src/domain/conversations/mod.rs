@@ -395,6 +395,12 @@ pub struct ConversationTurn {
     /// 当轮 Token 用量事实（紧凑落 `conversation_turns.usage_json`；网页记录恒为 `None`）。
     #[serde(default)]
     pub usage: Option<TurnUsage>,
+    /// 系统触发轮标记：当前唯一合法非空值 `"system"`，普通轮次缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
+    /// 系统触发的根标签名（如 `"task-notification"`），仅在系统轮时附带。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tag: Option<String>,
 }
 
 impl ConversationTurn {

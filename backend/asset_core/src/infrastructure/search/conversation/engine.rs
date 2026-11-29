@@ -25,7 +25,7 @@ pub struct ConversationSearchDocument {
     card_kind: String,
     semantic_role: String,
     prompt_title: String,
-    /// Session 文档承载的会话标题；Question/Card 文档为空。
+    /// Session 文档承载的会话标题；Prompt/Card 文档为空。
     session_title: String,
     /// 子代理会话的可见父会话 ID；根会话为空。
     parent_session_id: String,

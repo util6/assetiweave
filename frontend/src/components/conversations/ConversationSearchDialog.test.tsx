@@ -66,6 +66,7 @@ const dummyTranslator = (key: string, params?: Record<string, unknown>) => {
   if (key === "conversation.search.quickHintsTitle") return "快捷搜索建议";
   if (key === "conversation.search.quickHintsDesc")
     return "支持搜索提问、代码段、命令、文件变更及 Skill 卡片";
+  if (key === "conversation.turn.systemBadge") return "系统";
   return key;
 };
 
@@ -541,6 +542,65 @@ describe("ConversationSearchDialog", () => {
 
     expect(handleOpenHit).toHaveBeenCalledWith(dummyHit);
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds a lightweight system badge only to system prompt hits", () => {
+    const renderDialog = (hit: ConversationSearchHit) => {
+      const result: ConversationSearchResultState = {
+        cardKinds: ["prompt"],
+        hits: [hit],
+        includePrompts: true,
+        query: "通知",
+        recordKind: "session",
+        semanticRoles: [],
+        totalCount: 1,
+      };
+      return render(
+        <ConversationSearchDialog
+          contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+          includePrompts={true}
+          loading={false}
+          onCardKindToggle={vi.fn()}
+          onClose={vi.fn()}
+          onOpenHit={vi.fn()}
+          onQueryChange={vi.fn()}
+          onPromptToggle={vi.fn()}
+          onSemanticRoleToggle={vi.fn()}
+          onShowAllCardTypes={vi.fn()}
+          open={true}
+          query="通知"
+          result={result}
+          selectedCardKinds={[]}
+          selectedSemanticRoles={[]}
+          t={dummyTranslator}
+        />,
+      );
+    };
+    const systemHit: ConversationSearchHit = {
+      ...dummyHit,
+      block_id: "block-system",
+      card_type: "prompt",
+      prompt_kind: "system",
+      prompt_title: "任务完成通知",
+      turn_id: "turn-system",
+    };
+    renderDialog(systemHit);
+    expect(
+      document.querySelector('[data-search-prompt-kind-badge="system"]')
+        ?.textContent,
+    ).toBe("系统");
+    cleanup();
+
+    const plainPromptHit: ConversationSearchHit = {
+      ...dummyHit,
+      block_id: "block-plain",
+      card_type: "prompt",
+      prompt_title: "普通提问",
+    };
+    renderDialog(plainPromptHit);
+    expect(
+      document.querySelector('[data-search-prompt-kind-badge="system"]'),
+    ).toBeNull();
   });
 
   it("supports keyboard arrow navigation and Enter to open active hit", () => {

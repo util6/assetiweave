@@ -426,6 +426,10 @@ export interface ConversationTurn {
   agent_role?: string | null;
   parent_turn_id?: string | null;
   imported_at: string;
+  /** 系统触发轮标记；普通用户轮与子代理委派轮保持缺省。 */
+  prompt_kind?: "system" | null;
+  /** 系统触发的根标签名（如 `task-notification`）。 */
+  prompt_tag?: string | null;
 }
 
 export interface ConversationPart {
@@ -586,6 +590,8 @@ export interface ConversationSearchHit {
   snippet: string;
   score: number;
   highlight_segments?: Array<{ text: string; matched: boolean }>;
+  /** 命中的系统触发轮 Prompt 标记。 */
+  prompt_kind?: "system" | null;
 }
 
 export interface ConversationSearchResult {

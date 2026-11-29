@@ -6,6 +6,7 @@ import { inferProjectPathFromToolCalls, inferProjectPathFromTranscriptSteps } fr
 import { fileOperationFromToolCall, matchPendingFileOperation, operationFromMatchedCall } from "../domain/file-diff.mjs";
 import { isSubagentCall, resolveTurnForStep, subagentAnchorPart, subagentItemsFromCall, subagentStatusFromRegistryState } from "../domain/subagents.mjs";
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
 export const IGNORED_STEP_TYPES = new Set([
   "CONVERSATION_HISTORY",
@@ -165,24 +166,67 @@ export function buildTurnsFromSteps(steps, options = {}) {
     }
 
     if (Number.isInteger(step.step_index) && current) stepIndexTurns.set(step.step_index, current);
+
+    // 纯系统触发步：<SYSTEM_MESSAGE>/<CONTEXT_SUMMARY> 整条注入，不承载真人正文。
+    if (source === "SYSTEM" && (type === "SYSTEM_MESSAGE" || type === "CONTEXT_SUMMARY")) {
+      const content = String(step.content ?? "").trim();
+      if (content) {
+        if (current) turns.push(current);
+        const classification = classifyPromptText(content);
+        current = {
+          external_id: `turn-${turns.length}`,
+          turn_index: turns.length,
+          user_text: content,
+          title: classification.title,
+          started_at: timestamp,
+          ended_at: null,
+          model: currentModel,
+          parts: [],
+          prompt_kind: "system",
+          prompt_tag: classification.promptTag ?? type.toLowerCase(),
+        };
+        if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
+        continue;
+      }
+    }
+
     if (source === "SYSTEM" && IGNORED_STEP_TYPES.has(type)) continue;
 
     if (type === "USER_INPUT" && source === "USER_EXPLICIT") {
-      const extracted = extractUserRequestText(step.content);
-      const userText = extracted ? normalizeUserText(extracted, turns.length) : null;
-      if (!userText) continue;
+      const rawContent = String(step.content ?? "").trim();
+      if (!rawContent) continue;
+      const isUnclosedRequest = /^\s*<USER_REQUEST>/i.test(rawContent) && !/<\/USER_REQUEST>/i.test(rawContent);
+      const inputText = isUnclosedRequest ? extractUserRequestText(rawContent) : rawContent;
+      if (!inputText) continue;
+      const classification = classifyPromptText(inputText);
+      if (
+        classification.promptKind !== "system"
+        && !classification.envelope
+        && /^\s*<USER_REQUEST\b/i.test(rawContent)
+        && !extractUserRequestText(rawContent)
+      ) {
+        continue;
+      }
+      const normalizedText = classification.promptKind === "system"
+        ? classification.prompt
+        : (normalizeUserText(classification.prompt, turns.length) || classification.prompt);
+      if (!normalizedText) continue;
+      const envelope = promptEnvelopePart(classification.envelope);
       if (current) turns.push(current);
       pendingFileOperations.length = 0;
       pendingToolCalls.length = 0;
       current = {
         external_id: `turn-${turns.length}`,
         turn_index: turns.length,
-        user_text: userText,
-        title: null,
+        user_text: normalizedText,
+        title: classification.title,
         started_at: timestamp,
         ended_at: null,
         model: currentModel,
-        parts: [],
+        parts: envelope ? [envelope] : [],
+        ...(classification.promptKind
+          ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+          : {}),
       };
       if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
       continue;

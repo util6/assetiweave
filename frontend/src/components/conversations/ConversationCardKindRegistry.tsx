@@ -175,6 +175,8 @@ const builtInKindIconHints: Record<string, keyof typeof iconHints> = {
   reasoning: "brain",
   skill: "skill",
   "skill-content": "skill",
+  prompt_envelope: "accordion",
+  "prompt-envelope": "accordion",
 };
 
 export function ConversationCardKindIcon({

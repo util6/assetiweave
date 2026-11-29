@@ -388,6 +388,8 @@ pub fn split_turn_triad(
             response_card,
             response_card_kind,
             response_signal,
+            prompt_kind: None,
+            prompt_tag: None,
             items: command_items,
         })
     };

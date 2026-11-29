@@ -153,6 +153,7 @@ pub async fn search_conversation_cards_sqlx(
                     &turn.prompt,
                     id_fragment.as_deref(),
                     &[&session.id, &turn_id, &prompt_block_id],
+                    turn.prompt_kind.as_deref(),
                 );
             }
 
@@ -193,6 +194,7 @@ pub async fn search_conversation_cards_sqlx(
                         &entry.text,
                         id_fragment.as_deref(),
                         &[&session.id, &turn_id, &part.id, &entry_block_id],
+                        None,
                     );
                 }
             }
@@ -396,6 +398,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
             } else {
                 search_highlight_segments(&text, &needle)
             },
+            prompt_kind: is_prompt_card.then(|| turn.prompt_kind.clone()).flatten(),
         });
     }
     Ok(ConversationSearchPage {

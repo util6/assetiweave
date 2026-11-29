@@ -84,6 +84,7 @@ pub(super) const EMBEDDED_FILES: &[EmbeddedFile] = &[
     },
     zcode_src_embedded!("src/domain/content-cards.mjs"),
     zcode_src_embedded!("src/domain/file-diff.mjs"),
+    zcode_src_embedded!("src/domain/prompt-classification.mjs"),
     zcode_src_embedded!("src/hosts/zcode/sqlite-sessions.mjs"),
     zcode_src_embedded!("src/hosts/zcode/zcode-host.mjs"),
     zcode_src_embedded!("src/lib/paths.mjs"),

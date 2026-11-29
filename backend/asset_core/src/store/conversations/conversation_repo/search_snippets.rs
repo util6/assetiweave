@@ -15,6 +15,7 @@ pub(super) fn push_search_hit_if_matching(
     text: &str,
     id_fragment: Option<&str>,
     related_ids: &[&str],
+    prompt_kind: Option<&str>,
 ) {
     if !allowed_types.is_empty()
         && !allowed_types.contains(&card_type)
@@ -37,6 +38,9 @@ pub(super) fn push_search_hit_if_matching(
     }
 
     let link = crate::backend::domain::conversations::subagent_session_link(&session.session);
+    let hit_prompt_kind = (card_type.as_str() == "prompt")
+        .then(|| prompt_kind.map(str::to_string))
+        .flatten();
     hits.push(ConversationSearchHit {
         session: session.clone(),
         turn_id,
@@ -59,6 +63,7 @@ pub(super) fn push_search_hit_if_matching(
         parent_turn_index: link.as_ref().and_then(|link| link.parent_turn_index),
         incremental: None,
         highlight_segments: None,
+        prompt_kind: hit_prompt_kind,
     });
 }
 

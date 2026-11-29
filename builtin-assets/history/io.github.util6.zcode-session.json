@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "0.7.0",
+      "channel": "stable",
+      "released_at": "2026-11-29T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.zcode-session-0.7.0-universal.zip",
+      "artifact_size": 67500,
+      "artifact_sha256": "828354cdeed94454a679bc448f5b3926e8a23f3f4440fe6be87dcdda9bb8c317",
+      "changelog_markdown": "## 0.7.0\n\n- Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
       "version": "0.6.2",
       "channel": "stable",
       "released_at": "2026-11-26T00:00:00Z",

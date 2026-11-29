@@ -1,16 +1,17 @@
 import { normalizeSessionPayload } from "../../payload-policy.mjs";
 import { ADAPTER_ID } from "../lib/protocol.mjs";
 
-export function buildUserTurn({ entry, prompt, turnIndex }) {
+export function buildUserTurn({ entry, prompt, turnIndex, promptKind = null, promptTag = null, title = null, envelope = null }) {
   return {
     external_id: entry.id || `turn-${turnIndex}`,
     turn_index: turnIndex,
     user_text: prompt,
-    title: null,
+    title,
     started_at: entry.timestamp ? new Date(entry.timestamp).toISOString() : null,
     ended_at: null,
     model: null,
     parts: [
+      ...(envelope ? [envelope] : []),
       {
         role: "user",
         kind: "text",
@@ -24,6 +25,7 @@ export function buildUserTurn({ entry, prompt, turnIndex }) {
         metadata_json: null,
       },
     ],
+    ...(promptKind ? { prompt_kind: promptKind, prompt_tag: promptTag } : {}),
   };
 }
 

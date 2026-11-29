@@ -2642,3 +2642,66 @@ test("Antigravity merges consecutive read_file, run_command search, grep_search 
   }
 });
 
+
+test("Antigravity classifies system prompts, strips host envelopes, and keeps subagent briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-system-prompts-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "14000000-0000-4000-8000-000000000001";
+    const childId = "14000000-0000-4000-8000-000000000002";
+
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, "请解释 <div>example</div> 的语义"),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "它是块级元素。" }),
+        userStep(2, "<USER_REQUEST>重构同步管线。</USER_REQUEST>\n<ADDITIONAL_METADATA>time</ADDITIONAL_METADATA>"),
+        step(3, "MODEL", "PLANNER_RESPONSE", { content: "同步管线已重构。" }),
+        userStep(4, "<task-notification>\n<summary>Rust Vec<T> tests passed</summary>\n</task-notification>"),
+        userStep(5, "帮我查 <user_request>示例</user_request> 在哪剥壳"),
+        step(6, "MODEL", "PLANNER_RESPONSE", { content: "在分类模块。" }),
+      ],
+    });
+
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 4);
+    assert.match(session.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(session.turns[0].prompt_kind, undefined);
+    assert.equal(session.turns[1].user_text, "重构同步管线。");
+    assert.equal(session.turns[1].prompt_kind, undefined);
+    assert.ok(session.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.equal(session.turns[2].prompt_kind, "system");
+    assert.equal(session.turns[2].prompt_tag, "task-notification");
+    assert.match(session.turns[2].title ?? "", /Rust Vec/);
+    assert.equal(session.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(session.turns[3].prompt_kind, undefined);
+    assert.ok(!session.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+
+    const parent2 = "14000000-0000-4000-8000-000000000003";
+    const child2 = "14000000-0000-4000-8000-000000000004";
+    writeConversation(brainDir, parent2, {
+      steps: [
+        userStep(0, "派发一个系统样式的委派"),
+        ...dispatchSteps(1, [{ Role: "Neutral Worker", TypeName: "teamwork_preview_worker", Prompt: "<task-notification>delegation brief</task-notification>" }], [child2]),
+      ],
+      subagents: [{ conversationId: child2, role: "Neutral Worker", typeName: "teamwork_preview_worker", spawnStepIndex: 2 }],
+    });
+    writeConversation(brainDir, child2, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "<SYSTEM_MESSAGE>internal role prompt</SYSTEM_MESSAGE>" }),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "子代理完成。" }),
+      ],
+    });
+
+    const transcript2 = path.join(brainDir, parent2, ".system_generated", "logs", "transcript_full.jsonl");
+    const second = runFixtureAdapter({ method: "read_session", source: { location: transcript2 }, params: {} });
+    const neutralChild = second.sessions.find((entry) => entry.external_id === child2);
+    assert.ok(neutralChild);
+    assert.equal(neutralChild.execution_origin, "subagent");
+    assert.equal(neutralChild.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
+    assert.equal(neutralChild.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

@@ -14,6 +14,15 @@ import {
   updateSubagentAnchor,
 } from "../../domain/subagents.mjs";
 import { parseJsonl } from "../../raw/jsonl-turns.mjs";
+
+/** 子代理会话自身已由 `execution_origin = "subagent"` 标明，委派 Prompt 永不标记为系统触发轮。 */
+function clearSystemPromptKind(turns) {
+  for (const turn of turns ?? []) {
+    delete turn.prompt_kind;
+    delete turn.prompt_tag;
+  }
+  return turns;
+}
 import {
   agentIdFromFilePath,
   discoverSubagentFiles,
@@ -32,7 +41,7 @@ export function buildSubagentSession(agentFile, parentExternalId) {
   const meta = readSubagentMeta(agentFile);
   const { text, versionToken } = readStableFile(agentFile);
   const parsed = parseJsonl(text, { parentExternalId, ignoreSidechain: true });
-  const turns = displayTurns(parsed.turns);
+  const turns = clearSystemPromptKind(displayTurns(parsed.turns));
   if (!turns.length) return null;
   const projectPath = parsed.projectPath ?? inferProjectPathFromTurns(turns);
   const title = collapseWhitespace(meta?.description)
@@ -66,7 +75,7 @@ export function buildSubagentSession(agentFile, parentExternalId) {
  */
 export function buildInlineSubagentSession(agentId, rawRows, parentExternalId, parentFilePath) {
   const parsed = parseJsonl(rawRows.join("\n"), { parentExternalId, ignoreSidechain: true });
-  const turns = displayTurns(parsed.turns);
+  const turns = clearSystemPromptKind(displayTurns(parsed.turns));
   if (!turns.length) return null;
   return {
     external_id: subagentExternalId(parentExternalId, agentId),

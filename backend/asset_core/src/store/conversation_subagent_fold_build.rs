@@ -196,6 +196,8 @@ impl Accumulator {
         process.response_signal = self.response.signal;
 
         let title = process.title.clone();
+        let prompt_kind = process.prompt_kind.clone();
+        let prompt_tag = process.prompt_tag.clone();
         let process_json = if process.is_empty() {
             None
         } else {
@@ -219,6 +221,8 @@ impl Accumulator {
                 agent_role: None,
                 parent_turn_id: None,
                 usage: self.usage,
+                prompt_kind,
+                prompt_tag,
             },
             parts,
         }
@@ -366,6 +370,8 @@ impl FoldContext<'_> {
         let turn_id = derive_turn_id("conversation-turn", &child_session_id, 0);
         let child_title = process.title.clone();
         let agent_role = process.agent_role.clone();
+        let prompt_kind = process.prompt_kind.clone();
+        let prompt_tag = process.prompt_tag.clone();
         let process_json = Some(serde_json::to_string(&process).unwrap_or_default());
 
         FoldedChild {
@@ -388,6 +394,8 @@ impl FoldContext<'_> {
                     parent_turn_id: None,
                     // 子代理伪轮次的用量归子会话这一轮，父轮锚点不得重复计。
                     usage: turn.row.usage(),
+                    prompt_kind,
+                    prompt_tag,
                 },
                 parts: turn.parts.clone(),
             },

@@ -9,6 +9,7 @@ import {
   skillDocumentFromOutput,
   skillPathFromCommand,
 } from "../domain/skills.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 import { patchExecutionsFromRollout } from "./patch-executions.mjs";
 import {
   commandFromPayload,
@@ -86,16 +87,23 @@ export function normalizeTurns(text) {
         continue;
       }
       if (current) turns.push(current);
-      const effectiveText = resolvePrompt(userMessage.text, "User prompt");
+      const classification = userMessage.text
+        ? classifyPromptText(userMessage.text)
+        : { prompt: "", promptKind: null, promptTag: null, envelope: null, title: null };
+      const effectiveText = resolvePrompt(classification.prompt, "User prompt");
+      const envelope = promptEnvelopePart(classification.envelope);
       current = {
         external_id: payload.id ?? `turn-${turns.length + 1}`,
         turn_index: turns.length,
         user_text: effectiveText,
-        title: null,
+        title: classification.title,
         started_at: parsed.timestamp ?? payload.timestamp ?? null,
         ended_at: null,
         model: currentModel,
-        parts: [],
+        parts: envelope ? [envelope] : [],
+        ...(classification.promptKind
+          ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+          : {}),
       };
       appendSkillParts(current, userMessage.skills);
     } else if (current && type === "message" && role === "assistant") {

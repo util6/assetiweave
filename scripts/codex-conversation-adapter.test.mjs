@@ -2852,3 +2852,51 @@ test("Codex adapter is 100% self-contained when copied to an isolated temp direc
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Codex classifies system prompts, strips host envelopes, and keeps subagent briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-system-prompts-"));
+  try {
+    const mainRollout = path.join(fixtureRoot, "rollout-classify.jsonl");
+    const childRollout = path.join(fixtureRoot, "rollout-classify-child.jsonl");
+    writeFileSync(mainRollout, [
+      event("2026-09-12T00:00:00Z", "user", "请解释 <div>example</div> 的语义"),
+      event("2026-09-12T00:00:01Z", "assistant", "它是块级元素。"),
+      event("2026-09-12T00:00:02Z", "user", "<environment_context>\n  <cwd>/tmp/project</cwd>\n</environment_context>\n\n重构同步管线。"),
+      event("2026-09-12T00:00:03Z", "assistant", "同步管线已重构。"),
+      event("2026-09-12T00:00:04Z", "user", "<task-notification>\n<summary>Rust tests passed</summary>\n</task-notification>"),
+      event("2026-09-12T00:00:05Z", "assistant", "收到通知。"),
+    ].join("\n"));
+    writeFileSync(childRollout, [
+      event("2026-09-12T00:00:10Z", "user", "<task-notification>delegation brief</task-notification>"),
+      event("2026-09-12T00:00:11Z", "assistant", "子代理完成。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT, thread_source TEXT, source TEXT);",
+      `INSERT INTO threads VALUES ('main-classify', '${sqlString(mainRollout)}', 'Classify', '2026-09-12T00:00:05Z', 'user', 'vscode');`,
+      `INSERT INTO threads VALUES ('child-classify', '${sqlString(childRollout)}', '', '2026-09-12T00:00:11Z', 'subagent', '{"subagent":{"thread_spawn":{"parent_thread_id":"main-classify","depth":1,"agent_path":"/root/explorer","agent_nickname":"Tester","agent_role":"default"}}}');`,
+    ].join("\n"));
+
+    const messages = readSessionMessages(fixtureRoot, "main-classify");
+    const sessions = messages.filter((entry) => entry.type === "item" && entry.item?.session).map((entry) => entry.item.session);
+    const main = sessions.find((entry) => entry.external_id === "main-classify");
+    assert.ok(main);
+    assert.equal(main.turns.length, 3);
+    assert.match(main.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(main.turns[0].prompt_kind, undefined);
+    assert.equal(main.turns[1].user_text, "重构同步管线。");
+    assert.equal(main.turns[1].prompt_kind, undefined);
+    assert.ok(main.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.equal(main.turns[2].prompt_kind, "system");
+    assert.equal(main.turns[2].prompt_tag, "task-notification");
+    assert.match(main.turns[2].title ?? "", /Rust tests passed/);
+
+    const child = sessions.find((entry) => entry.external_id === "child-classify");
+    assert.ok(child);
+    assert.equal(child.execution_origin, "subagent");
+    assert.equal(child.turns[0].prompt_kind, undefined);
+    assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

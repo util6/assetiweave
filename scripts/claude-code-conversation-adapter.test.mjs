@@ -1150,3 +1150,81 @@ function readFixtureSession(fixtureRoot) {
   assert.ok(session);
   return session;
 }
+
+test("Claude Code classifies system prompts, strips host envelopes, and keeps subagent briefs neutral", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-system-prompts-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-classify.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:00Z", "user", [{
+        type: "text",
+        text: "请帮我检查 <div>example</div> 这段写法是否合法",
+      }]),
+      message("2026-08-05T00:00:01Z", "assistant", [{ type: "text", text: "写法合法。" }]),
+      message("2026-08-05T00:00:02Z", "user", [{
+        type: "text",
+        text: "<system-reminder>Repository context only.</system-reminder>\n\n重构同步管线。",
+      }]),
+      message("2026-08-05T00:00:03Z", "assistant", [{ type: "text", text: "同步管线已重构。" }]),
+      message("2026-08-05T00:00:04Z", "user", [{
+        type: "text",
+        text: "<task-notification>\n<summary>Rust Option<String> & Map<string, number> passed</summary>\n<status>completed</status>\n</task-notification>",
+      }]),
+      message("2026-08-05T00:00:05Z", "user", [{
+        type: "text",
+        text: "帮我查 <user_request>示例</user_request> 在哪剥壳",
+      }]),
+      message("2026-08-05T00:00:06Z", "assistant", [{ type: "text", text: "在 domain/prompt-classification.mjs。" }]),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 4);
+
+    assert.match(session.turns[0].user_text, /<div>example<\/div>/);
+    assert.equal(session.turns[0].prompt_kind, undefined, "普通 XML 代码示例不得被判为系统轮");
+
+    assert.equal(session.turns[1].user_text, "重构同步管线。", "夹心壳必须只保留干净正文");
+    assert.equal(session.turns[1].prompt_kind, undefined);
+    const envelope = session.turns[1].parts.find((part) => part.content_card?.kind === "prompt_envelope");
+    assert.ok(envelope, "剥离出的宿主上下文必须落成折叠卡片");
+    assert.match(envelope.text, /<system-reminder>/);
+
+    assert.equal(session.turns[2].prompt_kind, "system");
+    assert.equal(session.turns[2].prompt_tag, "task-notification");
+    assert.match(session.turns[2].title ?? "", /Rust Option/);
+
+    assert.equal(session.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(session.turns[3].prompt_kind, undefined);
+    assert.ok(!session.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+
+    const subagentRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-subagent-neutral-"));
+    const parentFile = path.join(subagentRoot, "session-parent.jsonl");
+    writeFileSync(parentFile, message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "派发子代理" }]));
+    const subagentsDir = path.join(subagentRoot, "session-parent", "subagents");
+    mkdirSync(subagentsDir, { recursive: true });
+    writeFileSync(path.join(subagentsDir, "agent-neutral.jsonl"), [
+      message("2026-08-05T00:00:01Z", "user", [{
+        type: "text",
+        text: "<task-notification>delegation brief</task-notification>",
+      }]),
+      message("2026-08-05T00:00:02Z", "assistant", [{ type: "text", text: "子代理执行完成。" }]),
+    ].join("\n"));
+
+    const subagentResult = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "read_session", source: { location: subagentRoot }, params: {} }),
+    });
+    assert.equal(subagentResult.status, 0, subagentResult.stderr);
+    const subagentSessions = subagentResult.stdout.trim().split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.type === "item" && entry.item?.session)
+      .map((entry) => entry.item.session);
+    const child = subagentSessions.find((entry) => entry.execution_origin === "subagent");
+    assert.ok(child, "必须产出子代理会话");
+    assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
+    assert.equal(child.turns[0].prompt_tag, undefined);
+    rmSync(subagentRoot, { force: true, recursive: true });
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

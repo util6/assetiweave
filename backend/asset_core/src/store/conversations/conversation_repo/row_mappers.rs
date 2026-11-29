@@ -297,6 +297,10 @@ struct TurnProcessSparseMeta {
     agent_role: Option<String>,
     #[serde(default)]
     parent_turn_id: Option<String>,
+    #[serde(default)]
+    prompt_kind: Option<String>,
+    #[serde(default)]
+    prompt_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -323,11 +327,20 @@ impl ConversationTurnRow {
     }
 
     fn into_domain(self) -> ConversationTurn {
-        let (title, turn_kind, agent_role, parent_turn_id) = self
+        let (title, turn_kind, agent_role, parent_turn_id, prompt_kind, prompt_tag) = self
             .process
             .as_deref()
             .and_then(|s| serde_json::from_str::<TurnProcessSparseMeta>(s).ok())
-            .map(|m| (m.title, m.turn_kind, m.agent_role, m.parent_turn_id))
+            .map(|m| {
+                (
+                    m.title,
+                    m.turn_kind,
+                    m.agent_role,
+                    m.parent_turn_id,
+                    m.prompt_kind,
+                    m.prompt_tag,
+                )
+            })
             .unwrap_or_default();
 
         ConversationTurn {
@@ -346,6 +359,8 @@ impl ConversationTurnRow {
             agent_role,
             parent_turn_id,
             usage: self.usage_json.as_deref().and_then(TurnUsage::decode_json),
+            prompt_kind,
+            prompt_tag,
         }
     }
 }

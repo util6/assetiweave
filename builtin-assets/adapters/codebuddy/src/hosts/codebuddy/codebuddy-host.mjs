@@ -75,6 +75,8 @@ export function buildSessionsFromFile(filePath, {
       turn_kind: undefined,
       agent_role: undefined,
       parent_turn_id: undefined,
+      prompt_kind: undefined,
+      prompt_tag: undefined,
     }]
     : parsed.turns;
 

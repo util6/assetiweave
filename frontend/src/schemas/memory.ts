@@ -128,7 +128,7 @@ const memoryRecallSessionReferenceSchema = z.object({
 const memoryRecallContentReferenceSchema = z.object({
   recordKind: z.enum(["session", "web"]),
   sessionId: z.string().min(1),
-  turnId: z.string().nullable(),
+  turnId: z.string().min(1),
   partId: z.string().nullable(),
   blockId: z.string().min(1),
 });

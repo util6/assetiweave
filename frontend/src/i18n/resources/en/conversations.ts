@@ -324,9 +324,13 @@ export const conversationsEn = {
   "conversation.turn.selectForExport": "Select turn {{title}} for batch export",
   "conversation.turn.empty": "This session has no turns.",
   "conversation.turn.emptyForSearch": "No matching turns.",
+  "conversation.turn.emptyForSystemFilter": "All system turns are hidden.",
   "conversation.turn.noSelection": "Select a turn to preview Markdown.",
   "conversation.turn.previewLoading": "Preparing Markdown preview...",
   "conversation.turn.prompt": "Prompt",
+  "conversation.turn.systemBadge": "System",
+  "conversation.turn.expandPrompt": "Show full prompt",
+  "conversation.turn.collapsePrompt": "Collapse",
   "conversation.turn.childCount": "{{count}} subagents",
   "conversation.turn.railToggleSubagents": "Show {{count}} subagents",
   "conversation.turn.status.running": "Running",
@@ -348,6 +352,9 @@ export const conversationsEn = {
   "conversation.turn.parts": "Responses and activity",
   "conversation.turnSidebar.collapse": "Collapse turn list",
   "conversation.turnSidebar.expand": "Expand turn list",
+  "conversation.turnSidebar.filterAll": "All",
+  "conversation.turnSidebar.filterAria": "System turn visibility filter",
+  "conversation.turnSidebar.hideSystem": "Hide system",
   "conversation.part.role.user": "User",
   "conversation.part.role.assistant": "Assistant",
   "conversation.part.role.tool": "Tool",
@@ -361,6 +368,7 @@ export const conversationsEn = {
   "conversation.content.code": "Code",
   "conversation.content.result": "Execution results",
   "conversation.content.ambient": "Background reads",
+  "conversation.content.promptEnvelope": "Host context",
   "conversation.content.subagent": "Subagent",
   "conversation.content.resultSuccess": "success",
   "conversation.content.resultFailed": "failed",
@@ -440,13 +448,13 @@ export const conversationsEn = {
   "conversation.sync.scope": "Scope: {{source}}",
   "conversation.sync.dismiss": "Dismiss sync progress",
   "conversation.sync.incrementalSummary":
-    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} content items across {{sources}} sources.",
+    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} turns across {{sources}} sources.",
   "conversation.sync.incrementalSummaryWithErrors":
-    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} content items across {{sources}} sources; {{errors}} sources failed.",
+    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} turns across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.summary":
-    "Added/updated {{sessions}} sessions and {{turns}} content items, skipped {{skipped}} unchanged sessions across {{sources}} sources.",
+    "Added/updated {{sessions}} sessions and {{turns}} turns, skipped {{skipped}} unchanged sessions across {{sources}} sources.",
   "conversation.sync.summaryWithErrors":
-    "Added/updated {{sessions}} sessions and {{turns}} content items, skipped {{skipped}} unchanged sessions across {{sources}} sources; {{errors}} sources failed.",
+    "Added/updated {{sessions}} sessions and {{turns}} turns, skipped {{skipped}} unchanged sessions across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.summaryUnavailable":
     "Sync completed. Detailed statistics are not available.",
   "conversation.sync.partialFailureAdvice":
@@ -472,13 +480,13 @@ export const conversationsEn = {
     "Web record sync could not finish. Review the error notification and try again.",
   "conversation.sync.web.scope": "Web source: {{source}}",
   "conversation.sync.web.summary":
-    "Added/updated {{sessions}} web records and {{turns}} content items, skipped {{skipped}} unchanged records across {{sources}} sources.",
+    "Added/updated {{sessions}} web records and {{turns}} turns, skipped {{skipped}} unchanged records across {{sources}} sources.",
   "conversation.sync.web.summaryWithErrors":
-    "Added/updated {{sessions}} web records and {{turns}} content items, skipped {{skipped}} unchanged records across {{sources}} sources; {{errors}} sources failed.",
+    "Added/updated {{sessions}} web records and {{turns}} turns, skipped {{skipped}} unchanged records across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.web.incrementalSummary":
-    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} content items across {{sources}} sources.",
+    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} turns across {{sources}} sources.",
   "conversation.sync.web.incrementalSummaryWithErrors":
-    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} content items across {{sources}} sources; {{errors}} sources failed.",
+    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} turns across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.web.summaryUnavailable":
     "Web record sync completed. Detailed statistics are not available.",
   "conversation.sync.web.partialFailureAdvice":

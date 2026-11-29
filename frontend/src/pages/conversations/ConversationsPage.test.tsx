@@ -1624,6 +1624,212 @@ describe("MarkdownContent", () => {
     expect(html).toContain("~/work/assetiweave");
   });
 
+  it("only shows the system turn filter when the session has system turns", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={questionDetail}
+        selectedTurnId={questionDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{
+          ...sessionDetail,
+          turns: [questionDetail, questionDetailTurnTwo],
+        }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={[questionDetail, questionDetailTurnTwo]}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(screen.queryByText("隐藏系统")).toBeNull();
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
+  it("hides system turns behind the lightweight sidebar filter", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const systemTurn: ConversationTurnDetail = {
+      ...questionDetailTurnTwo,
+      turn: {
+        ...questionDetailTurnTwo.turn,
+        id: "turn-system",
+        turn_index: 2,
+        prompt:
+          "<task-notification>\n<status>completed</status>\n</task-notification>",
+        prompt_kind: "system",
+        prompt_tag: "task-notification",
+      },
+    };
+    const turns = [questionDetail, systemTurn];
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={questionDetail}
+        selectedTurnId={questionDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{ ...sessionDetail, turns }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={turns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+
+    const renderedRowIds = [
+      ...container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ].map((node) => node.getAttribute("data-conversation-turn-row-id"));
+    expect(renderedRowIds).toEqual([questionDetail.turn.id]);
+
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
+  it("switches away from a selected system turn when hiding system turns and resets on session or search target changes", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const systemTurn: ConversationTurnDetail = {
+      ...questionDetailTurnTwo,
+      turn: {
+        ...questionDetailTurnTwo.turn,
+        id: "turn-system",
+        turn_index: 2,
+        prompt:
+          "<task-notification>\n<status>completed</status>\n</task-notification>",
+        prompt_kind: "system",
+        prompt_tag: "task-notification",
+      },
+    };
+    const turns = [questionDetail, systemTurn];
+    const onTurnSelect = vi.fn();
+    const baseProps = {
+      contentCardColors: DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
+      onExport: vi.fn(),
+      onPickOutputRoot: async () => null,
+      onTurnSelect,
+      onTurnSelectionChange: vi.fn(),
+      outputRoot: "/tmp/conversation-export",
+      selectedTurnIds: new Set<string>(),
+      setOutputRoot: vi.fn(),
+      t,
+      visibility: {
+        answer: true,
+        code: true,
+        command: true,
+        result: true,
+        tool: true,
+      },
+    };
+
+    const { container, rerender } = render(
+      <SessionTurnWorkspace
+        {...baseProps}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{ ...sessionDetail, turns }}
+        turns={turns}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+    expect(onTurnSelect).toHaveBeenCalledWith(questionDetail.turn.id);
+
+    rerender(
+      <SessionTurnWorkspace
+        {...baseProps}
+        activeSearchTarget={{
+          blockId: "turn-system-prompt",
+          sessionId: sessionDetail.session.id,
+          turnId: systemTurn.turn.id,
+        }}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{ ...sessionDetail, turns }}
+        turns={turns}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(1);
+
+    rerender(
+      <SessionTurnWorkspace
+        {...baseProps}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{
+          ...sessionDetail,
+          session: { ...sessionDetail.session, id: "session-2" },
+          turns,
+        }}
+        turns={turns}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
   it("shows the subagent pill on a single turn and drills into chips", () => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -2111,6 +2317,64 @@ describe("conversation navigation compatibility", () => {
       blockFound: true,
       blockId: "part-1",
       cardType: "claude-code.answer",
+    });
+
+    expect(
+      resolveConversationNavigationTarget(namespaced, {
+        blockId: "turn-1-question",
+        nonce: "legacy-prompt-suffix",
+        turnId: "turn-1",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "turn-1-prompt",
+      cardType: "prompt",
+      turnId: "turn-1",
+    });
+
+    expect(
+      resolveConversationNavigationTarget(namespaced, {
+        blockId: "T0",
+        nonce: "turn-index-anchor",
+        turnId: "turn-1",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "turn-1-prompt",
+      cardType: "prompt",
+      turnId: "turn-1",
+    });
+
+    const legacyPrefixedSession: ConversationSessionDetail = {
+      ...namespaced,
+      turns: [
+        {
+          ...namespaced.turns[0]!,
+          turn: {
+            ...namespaced.turns[0]!.turn,
+            id: "conversation-turn-abc",
+          },
+        },
+      ],
+    };
+
+    expect(
+      resolveConversationNavigationTarget(legacyPrefixedSession, {
+        blockId: "conversation-question-abc-question",
+        nonce: "legacy-question-prefix",
+        turnId: "conversation-question-abc",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "conversation-turn-abc-prompt",
+      cardType: "prompt",
+      turnId: "conversation-turn-abc",
     });
   });
 });

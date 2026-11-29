@@ -201,11 +201,18 @@ pub(crate) fn prepare_session_snapshot(
         let title = turn.title.clone();
         let turn_kind = turn.turn_kind.clone();
         let agent_role = turn.agent_role.clone();
+        let prompt_kind = turn.prompt_kind.clone();
+        let prompt_tag = prompt_kind
+            .is_some()
+            .then(|| turn.prompt_tag.clone())
+            .flatten();
 
         if title.is_some()
             || turn_kind.is_some()
             || agent_role.is_some()
             || parent_turn_id.is_some()
+            || prompt_kind.is_some()
+            || prompt_tag.is_some()
         {
             let process = triad.process.get_or_insert_with(TurnProcess::default);
             if title.is_some() {
@@ -219,6 +226,12 @@ pub(crate) fn prepare_session_snapshot(
             }
             if parent_turn_id.is_some() {
                 process.parent_turn_id = parent_turn_id.clone();
+            }
+            if prompt_kind.is_some() {
+                process.prompt_kind = prompt_kind.clone();
+            }
+            if prompt_tag.is_some() {
+                process.prompt_tag = prompt_tag.clone();
             }
         }
 
@@ -258,6 +271,8 @@ pub(crate) fn prepare_session_snapshot(
                 usage: turn_usages[source_index]
                     .clone()
                     .filter(TurnUsage::has_tokens),
+                prompt_kind,
+                prompt_tag,
             },
             parts: fold_part_attrs_paths(triad.parts),
         });
@@ -372,6 +387,8 @@ pub(crate) async fn load_existing_session_snapshot_sqlx_tx(
                     .as_ref()
                     .and_then(|p| p.parent_turn_id.clone()),
                 usage: usage_json.as_deref().and_then(TurnUsage::decode_json),
+                prompt_kind: parsed_process.as_ref().and_then(|p| p.prompt_kind.clone()),
+                prompt_tag: parsed_process.as_ref().and_then(|p| p.prompt_tag.clone()),
             },
             parts,
         });

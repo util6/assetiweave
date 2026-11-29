@@ -201,7 +201,7 @@ export function textPart(role, text) {
 export function displayTurns(turns) {
   const lastIndex = turns.length - 1;
   const kept = turns.filter(
-    (turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || index === lastIndex,
+    (turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || turn.prompt_kind === "system" || index === lastIndex,
   );
   kept.forEach((turn, index) => {
     turn.turn_index = index;

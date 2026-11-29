@@ -1164,11 +1164,11 @@ function createDeferred<T>() {
 function searchScope(query: string, contentTypes: string[]) {
   return {
     adapter_id: null,
-    card_kinds: contentTypes.filter((kind) => kind !== "question"),
+    card_kinds: contentTypes.filter((kind) => kind !== "prompt"),
     content_types: contentTypes,
     include_cards: true,
     include_prompts:
-      contentTypes.length === 0 || contentTypes.includes("question"),
+      contentTypes.length === 0 || contentTypes.includes("prompt"),
     limit: 50,
     offset: 0,
     project_path: null,

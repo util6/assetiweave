@@ -10,6 +10,7 @@ import {
 import { attachSummaryDiff } from "../domain/summary-diff.mjs";
 import { normalizePart, valueText } from "./part-parser.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
 export function messageKey(sessionId, messageId) {
   return `${sessionId}\u0000${messageId}`;
@@ -196,18 +197,26 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
         .filter(Boolean)
         .join("\n\n");
       const effectiveUserText = resolvePrompt(userText, "User message");
+      const classification = classifyPromptText(effectiveUserText);
+      const envelope = promptEnvelopePart(classification.envelope);
       const turns = turnsForSession(turnsBySession, sessionId);
       const current = currentBySession.get(sessionId);
       if (current) turns.push(current);
       currentBySession.set(sessionId, {
         external_id: String(message.id),
         turn_index: turns.length,
-        user_text: effectiveUserText,
-        title: null,
+        user_text: classification.prompt,
+        title: classification.title,
         started_at: timestamp == null ? null : String(timestamp),
         ended_at: null,
         model: null,
-        parts: parts.filter((part) => part.role !== "user"),
+        parts: [
+          ...(envelope ? [envelope] : []),
+          ...parts.filter((part) => part.role !== "user"),
+        ],
+        ...(classification.promptKind
+          ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+          : {}),
       });
     } else if (currentBySession.has(sessionId)) {
       const current = currentBySession.get(sessionId);

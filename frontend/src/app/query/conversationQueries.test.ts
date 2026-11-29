@@ -42,7 +42,7 @@ describe("conversationQueries", () => {
 
   it("conversationSessionDetailQueryOptions 按记录类型调用对应详情服务", async () => {
     const detail = {
-      questions: [],
+      turns: [],
       session: { id: "s-1" },
     } as unknown as ConversationSessionDetail;
     const getSessionSpy = vi

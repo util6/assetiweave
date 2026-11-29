@@ -239,6 +239,9 @@ function remapChild(child, threadId, threadExternalId) {
     execution_origin: "subagent",
     execution_purpose: JSON.stringify(purpose),
     user_visible: false,
+    turns: Array.isArray(child.turns)
+      ? child.turns.map(({ prompt_kind: _kind, prompt_tag: _tag, ...rest }) => rest)
+      : child.turns,
   };
 }
 

@@ -24,6 +24,8 @@ fn turn(
         agent_role: None,
         parent_turn_id: parent_turn_id.map(str::to_string),
         usage: None,
+        prompt_kind: None,
+        prompt_tag: None,
     }
 }
 

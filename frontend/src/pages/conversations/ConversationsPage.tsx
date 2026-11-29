@@ -29,6 +29,7 @@ import {
   ToolbarTextButton,
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
+import { PillTabs } from "../../components/common/PillTabs";
 import {
   RenderActivityProvider,
   RenderSafeScrollSurface,
@@ -1740,6 +1741,26 @@ export function ConversationsPage({
   );
 }
 
+function normalizeLegacyTurnId(id: string) {
+  if (id.startsWith("conversation-question-")) {
+    return `conversation-turn-${id.slice("conversation-question-".length)}`;
+  }
+  if (id.startsWith("web-record-question-")) {
+    return `web-record-turn-${id.slice("web-record-question-".length)}`;
+  }
+  return id;
+}
+
+function normalizeLegacyBlockId(blockId: string) {
+  for (const suffix of ["-question", "-prompt"] as const) {
+    if (blockId.endsWith(suffix)) {
+      const prefix = blockId.slice(0, -suffix.length);
+      return `${normalizeLegacyTurnId(prefix)}${suffix}`;
+    }
+  }
+  return blockId;
+}
+
 export function resolveConversationNavigationTarget(
   session: ConversationSessionDetail,
   target: ConversationNavigationTarget,
@@ -1749,8 +1770,13 @@ export function resolveConversationNavigationTarget(
   cardType: ConversationSearchCardType | null;
   turnId: string;
 } | null {
-  const candidateTurns = target.turnId
-    ? session.turns.filter((turnDetail) => turnDetail.turn.id === target.turnId)
+  const normalizedTurnId = target.turnId
+    ? normalizeLegacyTurnId(target.turnId)
+    : null;
+  const candidateTurns = normalizedTurnId
+    ? session.turns.filter(
+        (turnDetail) => turnDetail.turn.id === normalizedTurnId,
+      )
     : session.turns;
   if (candidateTurns.length === 0) return null;
   if (!target.blockId) {
@@ -1762,12 +1788,13 @@ export function resolveConversationNavigationTarget(
     };
   }
 
+  const normalizedBlockId = normalizeLegacyBlockId(target.blockId);
   for (const turnDetail of candidateTurns) {
     const turn = turnDetail.turn;
-    if (matchesTurnAnchor(turn, target.blockId)) {
+    if (matchesTurnAnchor(turn, normalizedBlockId)) {
       return {
         blockFound: true,
-        blockId: target.blockId,
+        blockId: `${turn.id}-prompt`,
         cardType: "prompt",
         turnId: turn.id,
       };
@@ -2156,10 +2183,68 @@ export function SessionTurnWorkspace({
   visibility: ConversationContentVisibility;
 }) {
   const [turnListCollapsed, setTurnListCollapsed] = useState(false);
+  const [hiddenSystemSessionId, setHiddenSystemSessionId] = useState<
+    string | null
+  >(null);
+  const currentSessionId = session?.session.id ?? null;
+  const hideSystemTurns =
+    currentSessionId != null && hiddenSystemSessionId === currentSessionId;
   const turnListScrollRef = useRef<HTMLDivElement>(null);
-  const selectedTurnListKey = selectedTurnId
-    ? `${selectedTurnId}:${turns.findIndex((item) => item.turn.id === selectedTurnId)}`
+  const hasSystemTurns = useMemo(
+    () => turns.some((item) => item.turn.prompt_kind === "system"),
+    [turns],
+  );
+  const systemFilterActive = hideSystemTurns && hasSystemTurns;
+  const displayedTurns = useMemo(
+    () =>
+      systemFilterActive
+        ? turns.filter((item) => item.turn.prompt_kind !== "system")
+        : turns,
+    [systemFilterActive, turns],
+  );
+  const searchTargetKey = activeSearchTarget
+    ? `${activeSearchTarget.sessionId ?? ""}:${activeSearchTarget.turnId}:${activeSearchTarget.blockId ?? ""}`
     : null;
+  const handledSearchTargetKeyRef = useRef<string | null>(searchTargetKey);
+  useEffect(() => {
+    if (searchTargetKey !== handledSearchTargetKeyRef.current) {
+      handledSearchTargetKeyRef.current = searchTargetKey;
+      const targetsSystemTurn = Boolean(
+        activeSearchTarget?.turnId &&
+        turns.some(
+          (item) =>
+            item.turn.id === activeSearchTarget.turnId &&
+            item.turn.prompt_kind === "system",
+        ),
+      );
+      if (targetsSystemTurn) {
+        setHiddenSystemSessionId(null);
+        return;
+      }
+    }
+    if (!systemFilterActive || displayedTurns.length === 0) return;
+    const stillVisible =
+      selectedTurnId != null &&
+      displayedTurns.some((item) => item.turn.id === selectedTurnId);
+    if (!stillVisible) {
+      onTurnSelect(displayedTurns[0]!.turn.id);
+    }
+  }, [
+    activeSearchTarget?.turnId,
+    displayedTurns,
+    onTurnSelect,
+    searchTargetKey,
+    selectedTurnId,
+    systemFilterActive,
+    turns,
+  ]);
+  const selectedTurnIndex = selectedTurnId
+    ? displayedTurns.findIndex((item) => item.turn.id === selectedTurnId)
+    : -1;
+  const selectedTurnListKey =
+    selectedTurnId && selectedTurnIndex >= 0
+      ? `${selectedTurnId}:${selectedTurnIndex}`
+      : null;
   const toggleTurnList = useCallback(() => {
     setTurnListCollapsed((current) => !current);
   }, []);
@@ -2170,6 +2255,20 @@ export function SessionTurnWorkspace({
       t={t}
     />
   );
+  const systemFilterToggle = hasSystemTurns ? (
+    <PillTabs
+      activeId={systemFilterActive ? "hide" : "all"}
+      ariaLabel={t("conversation.turnSidebar.filterAria")}
+      items={[
+        { id: "all", label: t("conversation.turnSidebar.filterAll") },
+        { id: "hide", label: t("conversation.turnSidebar.hideSystem") },
+      ]}
+      onSelect={(id) =>
+        setHiddenSystemSessionId(id === "hide" ? currentSessionId : null)
+      }
+      size="sm"
+    />
+  ) : null;
   const [railExpandedTurnId, setRailExpandedTurnId] = useState<string | null>(
     null,
   );
@@ -2268,7 +2367,12 @@ export function SessionTurnWorkspace({
       storageKey="assetiweave.conversationDetailColumns.v1"
     >
       <ColumnPanel
-        actions={turnListToggle}
+        actions={
+          <>
+            {systemFilterToggle}
+            {turnListToggle}
+          </>
+        }
         badge={
           session ? (
             <SessionShortIdChip sessionId={session.session.id} t={t} />
@@ -2285,6 +2389,8 @@ export function SessionTurnWorkspace({
           <EmptyPanel>{t("conversation.turn.empty")}</EmptyPanel>
         ) : turns.length === 0 ? (
           <EmptyPanel>{t("conversation.turn.emptyForSearch")}</EmptyPanel>
+        ) : displayedTurns.length === 0 ? (
+          <EmptyPanel>{t("conversation.turn.emptyForSystemFilter")}</EmptyPanel>
         ) : (
           <RenderActivityProvider scrollElementRef={turnListScrollRef}>
             <VirtualizedCollection
@@ -2292,7 +2398,8 @@ export function SessionTurnWorkspace({
                 renderingFlags.contentVisibilityContainment
               }
               deferredRenderingEnabled={
-                renderingFlags.deferredSkeletonRendering && turns.length >= 12
+                renderingFlags.deferredSkeletonRendering &&
+                displayedTurns.length >= 12
               }
               eagerKeys={
                 selectedTurnListKey ? new Set([selectedTurnListKey]) : undefined
@@ -2302,7 +2409,7 @@ export function SessionTurnWorkspace({
               fallback={() => <TurnListItemSkeleton />}
               getItemKey={(item, index) => `${item.turn.id}:${index}`}
               gap={0}
-              items={turns}
+              items={displayedTurns}
               minItems={VIRTUALIZATION_MIN_ITEMS}
               pinnedKeys={
                 selectedTurnListKey ? new Set([selectedTurnListKey]) : undefined
@@ -2428,6 +2535,7 @@ function TurnListItem({
   turnDetail: ConversationTurnDetail;
 }) {
   const turn = turnDetail.turn;
+  const isSystemTurn = turn.prompt_kind === "system";
   const title =
     conversationTurnTitle(turnDetail) ??
     t("conversation.markdown.untitledTurn");
@@ -2442,6 +2550,7 @@ function TurnListItem({
   return (
     <article
       className={`conversation-row flex min-h-48 flex-col overflow-hidden ${selected ? "text-on-surface" : ""}`}
+      data-conversation-turn-row-id={turn.id}
       data-selected={selected}
     >
       <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)]">
@@ -2463,13 +2572,20 @@ function TurnListItem({
           <div className="flex min-w-0 items-start justify-between gap-3">
             <TruncatedText
               as="h3"
-              className="min-w-0 break-words text-body-sm font-semibold text-on-surface"
+              className={`min-w-0 break-words text-body-sm font-semibold ${
+                isSystemTurn ? "text-on-surface-variant" : "text-on-surface"
+              }`}
               lines={2}
               tooltip={title}
             >
               {typeof index === "number" ? (
                 <span className="mr-1.5 inline-flex items-center justify-center rounded-full bg-theme-control px-1.5 py-0.5 font-mono text-code-xs font-semibold text-on-surface-muted align-middle">
                   #{index}
+                </span>
+              ) : null}
+              {isSystemTurn ? (
+                <span className="mr-1.5 inline-flex items-center rounded-full border border-theme-card-border/70 bg-theme-control/55 px-1.5 py-0.5 text-code-xs font-medium text-on-surface-variant align-middle">
+                  {t("conversation.turn.systemBadge")}
                 </span>
               ) : null}
               {title}

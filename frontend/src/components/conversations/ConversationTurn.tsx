@@ -388,9 +388,23 @@ export const ConversationTurn = memo(function ConversationTurn({
     [],
   );
 
-  if (!model) return null;
+  const [promptExpanded, setPromptExpanded] = useState(false);
+  const promptSource = model?.turn.prompt ?? "";
+  const isSystemPrompt = model?.turn.prompt_kind === "system";
+  const systemPromptTag = isSystemPrompt
+    ? (model?.turn.prompt_tag ?? null)
+    : null;
+  const isLongSystemPrompt = isSystemPrompt && isLongPrompt(promptSource);
+  const promptHighlighted =
+    activeBlockId != null && model?.promptBlockId === activeBlockId;
+  const promptCollapsed =
+    isLongSystemPrompt && !promptExpanded && !promptHighlighted;
+  const promptPreview = useMemo(
+    () => (promptCollapsed ? truncatePrompt(promptSource) : promptSource),
+    [promptSource, promptCollapsed],
+  );
 
-  const promptHighlighted = activeBlockId === model.promptBlockId;
+  if (!model) return null;
 
   async function copyPrompt() {
     try {
@@ -418,7 +432,11 @@ export const ConversationTurn = memo(function ConversationTurn({
       data-conversation-turn-index={turnDetail.turn.turn_index}
     >
       <div
-        className={`conversation-prompt-block scroll-mt-32 rounded-xl border border-primary/30 bg-primary/[0.055] px-4 py-3 transition-shadow ${
+        className={`conversation-prompt-block scroll-mt-32 rounded-xl border px-4 py-3 transition-shadow ${
+          isSystemPrompt
+            ? "border-theme-card-border/70 bg-theme-control/45"
+            : "border-primary/30 bg-primary/[0.055]"
+        } ${
           promptHighlighted
             ? "ring-2 ring-primary/70 shadow-[0_0_0_4px_rgb(var(--color-primary)/0.16)]"
             : ""
@@ -428,10 +446,36 @@ export const ConversationTurn = memo(function ConversationTurn({
       >
         <div className="mb-2 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <h3 className="flex shrink-0 items-center gap-2 text-label-caps text-primary">
-              <span className="size-2 rounded-full bg-primary" />
+            <h3
+              className={`flex shrink-0 items-center gap-2 text-label-caps ${
+                isSystemPrompt ? "text-on-surface-variant" : "text-primary"
+              }`}
+            >
+              <span
+                className={`size-2 rounded-full ${
+                  isSystemPrompt ? "bg-on-surface-muted" : "bg-primary"
+                }`}
+              />
               {t("conversation.turn.prompt")}
             </h3>
+            {isSystemPrompt ? (
+              <Badge
+                className="max-w-xs rounded-full px-2.5 py-0.5 text-xs font-medium"
+                data-prompt-kind-badge="system"
+                tone="neutral"
+              >
+                {t("conversation.turn.systemBadge")}
+              </Badge>
+            ) : null}
+            {systemPromptTag ? (
+              <Badge
+                className="max-w-xs rounded-full px-2.5 py-0.5 font-mono text-xs normal-case tracking-normal"
+                data-prompt-tag={systemPromptTag}
+                tone="neutral"
+              >
+                <TruncatedText>{`<${systemPromptTag}>`}</TruncatedText>
+              </Badge>
+            ) : null}
             {model.turn.agent_role ? (
               <Badge
                 className="max-w-xs rounded-full px-2.5 py-0.5 text-xs font-medium"
@@ -463,7 +507,32 @@ export const ConversationTurn = memo(function ConversationTurn({
             />
           </div>
         </div>
-        <MarkdownContent value={model.turn.prompt} />
+        {promptCollapsed ? (
+          <TruncatedText
+            as="div"
+            className="whitespace-pre-wrap text-body-sm text-on-surface-variant"
+            lines={3}
+          >
+            {promptPreview}
+          </TruncatedText>
+        ) : (
+          <div
+            className={isSystemPrompt ? "text-on-surface-variant" : undefined}
+          >
+            <MarkdownContent value={promptPreview} />
+          </div>
+        )}
+        {isLongSystemPrompt && !promptHighlighted ? (
+          <button
+            className="mt-3 rounded-xl border border-theme-card-border/70 bg-theme-control/55 px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55"
+            onClick={() => setPromptExpanded((value) => !value)}
+            type="button"
+          >
+            {promptCollapsed
+              ? t("conversation.turn.expandPrompt")
+              : t("conversation.turn.collapsePrompt")}
+          </button>
+        ) : null}
       </div>
       <div className="mt-3 pl-3">
         <h3 className="mb-3 text-label-caps text-on-surface-muted">
@@ -531,4 +600,17 @@ function EmptyPanel({ children }: { children: ReactNode }) {
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 系统触发轮的超长 Prompt 判定：超过 6 行或 400 字符即默认折叠。 */
+export function isLongPrompt(prompt: string): boolean {
+  return prompt.split(/\r?\n/).length > 6 || prompt.length > 400;
+}
+
+function truncatePrompt(prompt: string): string {
+  const lines = prompt.split(/\r?\n/);
+  const lineCapped = lines.length > 6 ? lines.slice(0, 6).join("\n") : prompt;
+  return lineCapped.length > 400
+    ? `${lineCapped.slice(0, 400).trim()}…`
+    : lineCapped;
 }

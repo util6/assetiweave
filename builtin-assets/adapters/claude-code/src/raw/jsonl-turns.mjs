@@ -21,6 +21,7 @@ import {
 } from "./payload-fields.mjs";
 import { assistantMessageParts, toolPart, toolResultPart } from "./tool-parts.mjs";
 import { accumulateTurnUsage, FALLBACK_USAGE_MODEL } from "./turn-usage.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
 /**
  * 解析一段会话事件流为交互轮次。
@@ -85,18 +86,23 @@ export function parseJsonl(text, options = {}) {
     }
     if (value?.isSidechain === true && !ignoreSidechain) continue;
 
-    // 1. 真实人类提问 = 轮次边界
+    // 1. 真实人类提问或系统触发 = 轮次边界
     if (userText) {
-      if (current && current.parts.length > 0) turns.push(current);
+      if (current && (current.parts.length > 0 || current.prompt_kind === "system")) turns.push(current);
+      const classification = classifyPromptText(userText);
+      const envelope = promptEnvelopePart(classification.envelope);
       current = {
         external_id: stringField(payload, ["id", "uuid"]) ?? stringField(value, ["id", "uuid"]) ?? `turn-${turns.length}`,
         turn_index: turns.length,
-        user_text: userText,
-        title: null,
+        user_text: classification.prompt,
+        title: classification.title,
         started_at: timestamp,
         ended_at: null,
         model: null,
-        parts: [],
+        parts: envelope ? [envelope] : [],
+        ...(classification.promptKind
+          ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+          : {}),
       };
       pendingSubagentCallId = null;
       pendingInlineAnchor = null;

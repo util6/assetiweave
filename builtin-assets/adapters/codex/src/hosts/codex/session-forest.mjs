@@ -107,7 +107,9 @@ export function buildChildSessionFromRollout(row, parsed, turns, rollout, spawn,
     started_at: first?.started_at ?? (row.updated_at == null ? null : String(row.updated_at)),
     ended_at: last?.ended_at ?? last?.started_at ?? first?.started_at ?? (row.updated_at == null ? null : String(row.updated_at)),
     model,
-    parts: sourceTurns.flatMap((turn) => (Array.isArray(turn.parts) ? turn.parts : [])),
+    // 子代理会话只承载执行链；宿主上下文折叠卡片属于父轮次的 Prompt 语义，不混入子会话。
+    parts: sourceTurns.flatMap((turn) => (Array.isArray(turn.parts) ? turn.parts : []))
+      .filter((part) => part?.content_card?.kind !== "prompt_envelope"),
   };
   const title = rowTitleOf(row, spawn)
     ?? sanitizeSessionShortTitle(taskPrompt)

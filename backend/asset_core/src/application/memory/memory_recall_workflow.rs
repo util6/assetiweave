@@ -31,26 +31,12 @@ impl AppService {
                 crate::backend::domain::conversations::ConversationRecordKind::Web
             }
         };
-        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
-            self.db.pool(),
-            tenant_id,
-            record_kind,
-            &reference.turn_id,
-        )
-        .await?;
-        let Some(locator) = locators.into_iter().find(|locator| {
-            locator.session_id == reference.session_id
-                && locator.block_id == reference.block_id
-                && locator.turn_id == reference.turn_id
-                && reference
-                    .part_id
-                    .as_deref()
-                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
-        }) else {
-            return Err(AppError::NotFound(
-                "Recall locator is not readable in this tenant".to_string(),
-            ));
-        };
+        let locator = self
+            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound("Recall locator is not readable in this tenant".to_string())
+            })?;
         Ok(crate::backend::store::load_conversation_block_detail_sqlx(
             self.db.pool(),
             tenant_id,
@@ -58,6 +44,34 @@ impl AppService {
             &locator.block_id,
         )
         .await?)
+    }
+
+    async fn find_matching_recall_locator(
+        &self,
+        tenant_id: &str,
+        record_kind: crate::backend::domain::conversations::ConversationRecordKind,
+        reference: &MemoryRecallContentReference,
+    ) -> AppResult<Option<crate::backend::domain::conversations::ConversationBlockLocator>> {
+        let normalized_turn_id =
+            crate::backend::domain::memory::normalize_legacy_recall_turn_id(&reference.turn_id);
+        let normalized_block_id =
+            crate::backend::domain::memory::normalize_legacy_recall_block_id(&reference.block_id);
+        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
+            self.db.pool(),
+            tenant_id,
+            record_kind,
+            &normalized_turn_id,
+        )
+        .await?;
+        Ok(locators.into_iter().find(|locator| {
+            locator.session_id == reference.session_id
+                && locator.block_id == normalized_block_id
+                && locator.turn_id == normalized_turn_id
+                && reference
+                    .part_id
+                    .as_deref()
+                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
+        }))
     }
 
     pub async fn create_memory_recall_session(
@@ -343,23 +357,10 @@ impl AppService {
         if parent_exists == 0 {
             return Ok(false);
         }
-        let lookup_id = reference.turn_id.as_str();
-        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
-            self.db.pool(),
-            tenant_id,
-            record_kind,
-            lookup_id,
-        )
-        .await?;
-        Ok(locators.iter().any(|locator| {
-            locator.session_id == reference.session_id
-                && locator.block_id == reference.block_id
-                && locator.turn_id == reference.turn_id
-                && reference
-                    .part_id
-                    .as_deref()
-                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
-        }))
+        Ok(self
+            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .await?
+            .is_some())
     }
 }
 

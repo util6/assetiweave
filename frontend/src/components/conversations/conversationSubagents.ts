@@ -7,14 +7,10 @@ import type {
 import { conversationIdFragment } from "../../utils/conversationIds";
 
 /**
- * 页面视图模型与后端 `ConversationTurnDetail` 的公共读取面。
- *
- * 收口过渡期同时接受单轮 `turn` 与历史多轮 `turns`（伪轮次会在读取时折叠），
- * 供页面预览与子代理锚点提取共用；后续页面工单 会统一为单轮 DTO。
+ * 页面视图模型与后端 `ConversationTurnDetail` 的公共读取面（单轮 DTO）。
  */
 export interface ConversationTurnSource {
-  turn?: ConversationTurn;
-  turns?: ConversationTurn[];
+  turn: ConversationTurn;
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
 }
@@ -93,19 +89,11 @@ export function isLegacyPseudoTurn(
   return Boolean((turn.parent_turn_id ?? "").trim());
 }
 
-/** 只保留真实人类提问轮次，按 turn_index 稳定排序。 */
+/** 过滤历史未迁移库中可能残留的伪轮次，确保每轮详情仅对应单个人类/起始轮次。 */
 export function mainConversationTurns(
   detail: ConversationTurnSource,
 ): ConversationTurn[] {
-  const turns = detail.turn ? [detail.turn] : (detail.turns ?? []);
-  return turns
-    .filter((turn) => !isLegacyPseudoTurn(turn))
-    .slice()
-    .sort(
-      (left, right) =>
-        (left.turn_index ?? 0) - (right.turn_index ?? 0) ||
-        left.id.localeCompare(right.id),
-    );
+  return isLegacyPseudoTurn(detail.turn) ? [] : [detail.turn];
 }
 
 /** 某个父轮次派发的全部子代理锚点。 */
@@ -161,7 +149,7 @@ export function collectSubagentPortals(
         locator: nodeLocatorByPartId.get(part.id) ?? "",
         part,
         processAnchors,
-        turnId: detail.turn?.id ?? detail.turns?.[0]?.id ?? "",
+        turnId: detail.turn.id,
         turn,
       });
       seenPartIds.add(part.id);
@@ -179,10 +167,11 @@ export function collectSubagentPortals(
     for (const node of detail.projected_content_nodes ?? []) {
       if (!isSubagentAnchorNode(node)) continue;
       if (seenPartIds.has(node.part_id)) continue;
-      const turn = (detail.turn ? [detail.turn] : (detail.turns ?? [])).find(
-        (item) => item.id === node.turn_id,
-      );
-      if (!turn || isLegacyPseudoTurn(turn)) continue;
+      const turn =
+        detail.turn.id === node.turn_id && !isLegacyPseudoTurn(detail.turn)
+          ? detail.turn
+          : null;
+      if (!turn) continue;
       const payload = parseJsonObject(node.content);
       const childSessionId = stringField(payload?.child_session_id) ?? "";
       seenPartIds.add(node.part_id);

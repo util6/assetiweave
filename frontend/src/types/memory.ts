@@ -93,7 +93,7 @@ export interface MemoryRecallSessionReference {
 export interface MemoryRecallContentReference {
   recordKind: MemoryRecordKind;
   sessionId: string;
-  turnId: string | null;
+  turnId: string;
   partId: string | null;
   blockId: string;
 }

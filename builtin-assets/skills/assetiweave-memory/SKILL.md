@@ -1,6 +1,6 @@
 ---
 name: assetiweave-memory
-description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体系（三档 --layer 分层探索、问答摘要透视、读时纯粹时间段切片与单卡精准下钻）查询近期工作、历史会话、项目悬空分支并管理节点状态。
+description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体系（三档 --layer 分层探索、轮次摘要透视、读时纯粹时间段切片与单卡精准下钻）查询近期工作、历史会话、项目悬空分支并管理节点状态。
 ---
 
 # AssetIWeave Memory

@@ -4872,3 +4872,281 @@ fn fold_optional_path_handles_blank_anchor_and_unfoldable_values() {
         "不可折叠的路径必须原样保留"
     );
 }
+
+/// 普通轮次不得因新增的稀疏字段而在 `process` JSON 里留下任何 `prompt_kind` / `prompt_tag` 痕迹。
+#[tokio::test]
+async fn plain_turn_process_json_stays_sparse_without_prompt_kind() {
+    let db_path =
+        std::env::temp_dir().join(format!("assetiweave-plain-turn-{}.sqlite", Uuid::new_v4()));
+    let database = Database::open_async(&db_path).await.unwrap();
+    let adapter = test_conversation_adapter(
+        "plain-turn-adapter",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Trusted,
+    );
+    let source = test_conversation_source(&adapter.id);
+    let pool = database.pool();
+
+    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+        .await
+        .unwrap();
+
+    let session = NormalizedConversationSession {
+        external_id: "session-plain-turn".to_string(),
+        title: Some("Plain Turn".to_string()),
+        source_fingerprint: Some("fp-plain-turn".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-plain".to_string()),
+            turn_index: 0,
+            prompt: "How does sync work?".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    import_conversation_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
+        .await
+        .unwrap();
+
+    let process: Option<String> =
+        sqlx::query_scalar("SELECT process FROM conversation_turns WHERE turn_index = 0")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(
+        process.is_none(),
+        "普通轮次的 process 必须保持 NULL 零膨胀，实际 process = {process:?}"
+    );
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
+/// 系统触发轮的 `prompt_kind` / `prompt_tag` 必须稀疏落库并能完整回读。
+#[tokio::test]
+async fn system_turn_prompt_kind_roundtrips_through_process_json() {
+    let db_path =
+        std::env::temp_dir().join(format!("assetiweave-system-turn-{}.sqlite", Uuid::new_v4()));
+    let database = Database::open_async(&db_path).await.unwrap();
+    let adapter = test_conversation_adapter(
+        "system-turn-adapter",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Trusted,
+    );
+    let source = test_conversation_source(&adapter.id);
+    let pool = database.pool();
+
+    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+        .await
+        .unwrap();
+
+    let session = NormalizedConversationSession {
+        external_id: "session-system-turn".to_string(),
+        title: Some("System Turn".to_string()),
+        source_fingerprint: Some("fp-system-turn".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-system".to_string()),
+            turn_index: 0,
+            prompt: "<task-notification>\n<status>completed</status>\n</task-notification>"
+                .to_string(),
+            title: Some("任务完成".to_string()),
+            prompt_kind: Some("system".to_string()),
+            prompt_tag: Some("task-notification".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    import_conversation_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
+        .await
+        .unwrap();
+
+    let (kind, tag): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT json_extract(process, '$.prompt_kind'), json_extract(process, '$.prompt_tag') \
+         FROM conversation_turns WHERE turn_index = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(kind.as_deref(), Some("system"));
+    assert_eq!(tag.as_deref(), Some("task-notification"));
+
+    let sessions =
+        list_conversation_sessions_sqlx(pool, TEST_TENANT_ID, None, Some(&source.id), None, 10, 0)
+            .await
+            .unwrap();
+    let detail =
+        load_conversation_session_detail_sqlx(pool, TEST_TENANT_ID, &sessions[0].session.id)
+            .await
+            .unwrap();
+    let turn = &detail.turns[0].turn;
+    assert_eq!(turn.prompt_kind.as_deref(), Some("system"));
+    assert_eq!(turn.prompt_tag.as_deref(), Some("task-notification"));
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
+/// 形态 A 剥离出的宿主上下文 Part 必须投影为默认折叠的 `prompt_envelope` 卡片。
+#[tokio::test]
+async fn prompt_envelope_part_projects_to_collapsed_system_metadata_card() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-envelope-turn-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.unwrap();
+    let adapter = test_conversation_adapter(
+        "envelope-turn-adapter",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Trusted,
+    );
+    let source = test_conversation_source(&adapter.id);
+    let pool = database.pool();
+
+    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+        .await
+        .unwrap();
+
+    let session = NormalizedConversationSession {
+        external_id: "session-envelope-turn".to_string(),
+        title: Some("Envelope Turn".to_string()),
+        source_fingerprint: Some("fp-envelope-turn".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-envelope".to_string()),
+            turn_index: 0,
+            prompt: "Please refactor the sync pipeline.".to_string(),
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::System,
+                kind: ConversationPartKind::Metadata,
+                text: Some("<environment_context>workspace</environment_context>".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: Some("宿主上下文".to_string()),
+                source_execution_id: None,
+                content_card: Some(ConversationContentCardDescriptor {
+                    schema_version: 1,
+                    kind: "prompt_envelope".to_string(),
+                    semantic_role: Some("ambient".to_string()),
+                    renderer: Some("accordion".to_string()),
+                }),
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    import_conversation_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
+        .await
+        .unwrap();
+
+    let sessions =
+        list_conversation_sessions_sqlx(pool, TEST_TENANT_ID, None, Some(&source.id), None, 10, 0)
+            .await
+            .unwrap();
+    let detail =
+        load_conversation_session_detail_sqlx(pool, TEST_TENANT_ID, &sessions[0].session.id)
+            .await
+            .unwrap();
+    let envelope = detail.turns[0]
+        .parts
+        .iter()
+        .find(|part| {
+            part.content_card
+                .as_ref()
+                .is_some_and(|card| card.kind == "prompt_envelope")
+        })
+        .expect("prompt_envelope part must be projected");
+    assert_eq!(envelope.role, ConversationPartRole::System);
+    assert_eq!(envelope.kind, ConversationPartKind::Metadata);
+    assert_eq!(envelope.command_label.as_deref(), Some("宿主上下文"));
+    assert_eq!(
+        envelope
+            .content_card
+            .as_ref()
+            .and_then(|card| card.renderer.as_deref()),
+        Some("accordion")
+    );
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
+/// 缺少 `prompt_kind` 时不得将孤立 `prompt_tag` 写入 `process` JSON 或对外读模型。
+#[tokio::test]
+async fn orphan_prompt_tag_without_prompt_kind_is_not_persisted() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-orphan-prompt-tag-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.unwrap();
+    let adapter = test_conversation_adapter(
+        "orphan-tag-adapter",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Trusted,
+    );
+    let source = test_conversation_source(&adapter.id);
+    let pool = database.pool();
+
+    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+        .await
+        .unwrap();
+
+    let session = NormalizedConversationSession {
+        external_id: "session-orphan-tag".to_string(),
+        title: Some("Orphan Tag".to_string()),
+        source_fingerprint: Some("fp-orphan-tag".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("turn-orphan-tag".to_string()),
+            turn_index: 0,
+            prompt: "普通用户提问".to_string(),
+            prompt_kind: None,
+            prompt_tag: Some("task-notification".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    import_conversation_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
+        .await
+        .unwrap();
+
+    let process: Option<String> =
+        sqlx::query_scalar("SELECT process FROM conversation_turns WHERE turn_index = 0")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(
+        process.is_none(),
+        "仅含孤立 prompt_tag 时 process 必须维持 NULL 零膨胀，实际 = {process:?}"
+    );
+
+    let sessions =
+        list_conversation_sessions_sqlx(pool, TEST_TENANT_ID, None, Some(&source.id), None, 10, 0)
+            .await
+            .unwrap();
+    let detail =
+        load_conversation_session_detail_sqlx(pool, TEST_TENANT_ID, &sessions[0].session.id)
+            .await
+            .unwrap();
+    assert_eq!(detail.turns[0].turn.prompt_kind, None);
+    assert_eq!(detail.turns[0].turn.prompt_tag, None);
+
+    drop(database);
+    cleanup_database(&db_path);
+}

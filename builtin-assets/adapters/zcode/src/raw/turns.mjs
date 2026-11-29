@@ -4,9 +4,12 @@ import { removePersistedShellProjection } from "../domain/content-cards.mjs";
 import { messageTimestamp } from "./payload-fields.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
 import { loadPartsByMessage, normalizeAssistantPart, userText } from "./parts.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 
 export function displayTurns(turns) {
-  const visible = turns.filter((turn) => Array.isArray(turn.parts) && turn.parts.length > 0);
+  const visible = turns.filter(
+    (turn) => (Array.isArray(turn.parts) && turn.parts.length > 0) || turn.prompt_kind === "system",
+  );
   return visible.map((turn, index) => ({
     ...turn,
     turn_index: index,
@@ -35,15 +38,20 @@ export function loadTurns(dbPath, sessionId) {
       if (current !== null) {
         turns.push(current);
       }
+      const classification = classifyPromptText(prompt);
+      const envelope = promptEnvelopePart(classification.envelope);
       current = {
         external_id: messageId,
         turn_index: turns.length,
-        user_text: prompt,
-        title: null,
+        user_text: classification.prompt,
+        title: classification.title,
         started_at: createdAt,
         ended_at: null,
         model: null,
-        parts: [],
+        parts: envelope ? [envelope] : [],
+        ...(classification.promptKind
+          ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+          : {}),
       };
     } else if (current !== null) {
       accumulateTurnUsage(current, data);
