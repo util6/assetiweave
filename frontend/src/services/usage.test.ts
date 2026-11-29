@@ -211,4 +211,64 @@ describe("usage service in browser / mock mode", () => {
     expect(rebound.isIgnored).toBe(false);
     expect(rebound.matchSource).toBe("unmatched");
   });
+
+  it("supports model tag CRUD, reordering, base-model tagging, and cascade delete in mock mode", async () => {
+    const {
+      deleteModelTag,
+      getModelPricingCatalog,
+      listModelTags,
+      reorderModelTags,
+      setModelTags,
+      upsertModelTag,
+    } = await import("./usage");
+
+    expect(await listModelTags()).toEqual([]);
+
+    const afterCreate1 = await upsertModelTag({
+      name: "规划",
+      colorTone: "primary",
+    });
+    expect(afterCreate1).toHaveLength(1);
+    const planId = afterCreate1[0].id;
+
+    const afterCreate2 = await upsertModelTag({
+      name: "执行",
+      colorTone: "neutral",
+    });
+    expect(afterCreate2).toHaveLength(2);
+    const execId = afterCreate2[1].id;
+
+    // 重排顺序
+    const reordered = await reorderModelTags([execId, planId]);
+    expect(reordered.map((t) => t.id)).toEqual([execId, planId]);
+
+    // 给底座打标（按词典顺序 [execId, planId] 输出）
+    await setModelTags("gpt-4o", [planId, execId]);
+    let catalog = await getModelPricingCatalog();
+    expect(catalog.modelTags?.map((t) => t.id)).toEqual([execId, planId]);
+    const gptEntry = catalog.localModels.find((m) => m.rawModel === "gpt-4o");
+    expect(gptEntry?.tagIds).toEqual([execId, planId]);
+
+    // 编辑名称
+    const renamed = await upsertModelTag({
+      id: planId,
+      name: "架构规划",
+      colorTone: "create",
+    });
+    expect(renamed.find((t) => t.id === planId)?.name).toBe("架构规划");
+
+    // 级联删除清理词典和模型挂载
+    await deleteModelTag(execId);
+    catalog = await getModelPricingCatalog();
+    expect(
+      catalog.localModels.find((m) => m.rawModel === "gpt-4o")?.tagIds,
+    ).toEqual([planId]);
+
+    await deleteModelTag(planId);
+    catalog = await getModelPricingCatalog();
+    expect(catalog.modelTags).toEqual([]);
+    expect(
+      catalog.localModels.find((m) => m.rawModel === "gpt-4o")?.tagIds,
+    ).toEqual([]);
+  });
 });

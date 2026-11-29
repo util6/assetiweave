@@ -52,6 +52,7 @@ pub struct LocalPricingRow {
     pub override_cache_write_per_million: Option<f64>,
     pub override_reasoning_per_million: Option<f64>,
     pub override_output_per_million: Option<f64>,
+    pub tag_ids: Vec<String>,
 }
 
 impl LocalPricingRow {
@@ -156,6 +157,15 @@ pub struct LocalCostEstimate {
     pub price_locked: bool,
 }
 
+enum IdentityResolution {
+    Ignored,
+    Unmatched,
+    Matched {
+        base_model_id: String,
+        source: MatchSource,
+    },
+}
+
 pub struct LocalPricingResolver {
     rate: f64,
     rows_by_base: HashMap<String, LocalPricingRow>,
@@ -216,40 +226,88 @@ impl LocalPricingResolver {
             .is_some_and(|rule| matches!(rule.action, LocalBindingAction::Ignore))
     }
 
+    /// Phase 1 identity merge shared by both pricing and model tag resolution.
+    fn resolve_identity(&self, raw_model: &str) -> IdentityResolution {
+        let trimmed = raw_model.trim();
+        if trimmed.is_empty() {
+            return IdentityResolution::Unmatched;
+        }
+        let norm = normalize_raw_model(trimmed);
+
+        if let Some(rule) = self.bindings.get(&norm) {
+            match &rule.action {
+                LocalBindingAction::Ignore => IdentityResolution::Ignored,
+                LocalBindingAction::Rebind(target) => {
+                    Self::matched_target(target, MatchSource::ManualRebind)
+                }
+                LocalBindingAction::Auto(Some(target)) => {
+                    Self::matched_target(target, MatchSource::AutoMatched)
+                }
+                LocalBindingAction::Auto(None) => IdentityResolution::Unmatched,
+            }
+        } else {
+            match canonical_base_model(trimmed) {
+                Some(base) => IdentityResolution::Matched {
+                    base_model_id: base,
+                    source: MatchSource::AutoMatched,
+                },
+                None => IdentityResolution::Unmatched,
+            }
+        }
+    }
+
+    fn matched_target(target: &str, source: MatchSource) -> IdentityResolution {
+        let target = target.trim();
+        if target.is_empty() {
+            IdentityResolution::Unmatched
+        } else {
+            IdentityResolution::Matched {
+                base_model_id: target.to_string(),
+                source,
+            }
+        }
+    }
+
+    /// Resolves any raw model spelling into its merged canonical base model id.
+    ///
+    /// Returns `None` for blank input, `ignore` bindings, and unmerged dirty text
+    /// (`auto(None)` or uncanonicalisable names).
+    pub fn resolve_base_model_id(&self, raw_model: &str) -> Option<String> {
+        match self.resolve_identity(raw_model) {
+            IdentityResolution::Matched { base_model_id, .. } => Some(base_model_id),
+            IdentityResolution::Ignored | IdentityResolution::Unmatched => None,
+        }
+    }
+
+    /// Returns tag ids persisted on a canonical base row, or `&[]` if absent.
+    pub fn base_tag_ids(&self, base_model_id: &str) -> &[String] {
+        self.row(base_model_id)
+            .map(|row| row.tag_ids.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Resolves a raw model spelling to its canonical base's tag ids.
+    pub fn resolve_tag_ids(&self, raw_model: &str) -> &[String] {
+        let Some(base) = self.resolve_base_model_id(raw_model) else {
+            return &[];
+        };
+        self.base_tag_ids(&base)
+    }
+
     /// Two-phase resolution: identity merge, then price lookup on the merged base.
     ///
     /// Stage 1 never touches `local_model_pricing`; stage 2 never expands candidates
     /// from the raw display name. `None` means unmerged dirty text (or an explicit
     /// `auto` binding with no target).
     pub fn resolve(&self, provider: &str, raw_model: &str) -> Option<ResolvedLocalPrice> {
-        let trimmed = raw_model.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        let norm = normalize_raw_model(trimmed);
-
         // Phase 1 · identity merge.
-        let (base, identity_source) = if let Some(rule) = self.bindings.get(&norm) {
-            match &rule.action {
-                LocalBindingAction::Ignore => return Some(ResolvedLocalPrice::ignored()),
-                LocalBindingAction::Rebind(target) => {
-                    let target = target.trim();
-                    if target.is_empty() {
-                        return None;
-                    }
-                    (target.to_string(), MatchSource::ManualRebind)
-                }
-                LocalBindingAction::Auto(Some(target)) => {
-                    let target = target.trim();
-                    if target.is_empty() {
-                        return None;
-                    }
-                    (target.to_string(), MatchSource::AutoMatched)
-                }
-                LocalBindingAction::Auto(None) => return None,
-            }
-        } else {
-            (canonical_base_model(trimmed)?, MatchSource::AutoMatched)
+        let (base, identity_source) = match self.resolve_identity(raw_model) {
+            IdentityResolution::Ignored => return Some(ResolvedLocalPrice::ignored()),
+            IdentityResolution::Unmatched => return None,
+            IdentityResolution::Matched {
+                base_model_id,
+                source,
+            } => (base_model_id, source),
         };
 
         // Phase 2 · price the unique base (locked row → reference row → seed → unpriced).

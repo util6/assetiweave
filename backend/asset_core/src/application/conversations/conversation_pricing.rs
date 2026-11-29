@@ -12,6 +12,10 @@ mod view;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::local_pricing::{normalize_raw_model, LocalPricingRow};
+use crate::backend::domain::conversations::model_tags::{
+    normalize_model_tag_name, validate_and_dedup_tag_ids, ModelTagDefinitionDto,
+    ModelTagUpsertInputDto, MAX_MODEL_TAGS_PER_TENANT,
+};
 use crate::backend::domain::conversations::pricing::{
     canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
 };
@@ -32,12 +36,16 @@ use crate::backend::store::conversations::local_model_binding_repo::{
 };
 use crate::backend::store::conversations::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
-    set_local_model_price_locked_sqlx, upsert_local_override_price_sqlx, LocalOverridePrice,
+    set_local_model_price_locked_sqlx, upsert_local_model_tag_ids_sqlx,
+    upsert_local_override_price_sqlx, LocalOverridePrice,
+};
+use crate::backend::store::conversations::model_tag_repo::{
+    delete_model_tag_sqlx, load_model_tags_sqlx, save_model_tags_sqlx,
 };
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, load_usd_to_cny_rate_sqlx, set_pricing_metadata_sqlx,
 };
-use crate::backend::store::conversations::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
+use crate::backend::store::conversations::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
 use view::{build_local_pricing_entries, ActivePricingContext};
 
 impl AppService {
@@ -74,6 +82,7 @@ impl AppService {
         // A ledger read failure must surface: silently substituting an empty ledger
         // would report every model as auto-matched and hide manual rebinds/ignores.
         let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
+        let model_tags = load_model_tags_sqlx(pool, tenant_id).await?;
 
         Ok(ActivePricingContext {
             rate,
@@ -83,13 +92,14 @@ impl AppService {
             resolver,
             local_rows,
             bindings,
+            model_tags,
         })
     }
 
     async fn build_pricing_status(&self) -> AppResult<ModelPricingStatusDto> {
         let ctx = self.load_active_pricing_context().await?;
         let distinct_local =
-            load_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
+            load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
         let local_entries = build_local_pricing_entries(&ctx, distinct_local);
@@ -110,7 +120,7 @@ impl AppService {
     pub async fn get_model_pricing_catalog(&self) -> AppResult<ModelPricingCatalogDto> {
         let ctx = self.load_active_pricing_context().await?;
         let distinct_local =
-            load_distinct_usage_provider_models_sqlx(self.db.pool(), self.tenant_id())
+            load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
         let local_entries = build_local_pricing_entries(&ctx, distinct_local);
@@ -123,6 +133,7 @@ impl AppService {
             // The full-network reference catalog is never exposed as a payload;
             // the frontend operates on local used models only.
             local_models: local_entries,
+            model_tags: ctx.model_tags,
         })
     }
 
@@ -484,6 +495,148 @@ impl AppService {
         }
 
         self.build_pricing_status().await
+    }
+
+    pub async fn list_model_tags(&self) -> AppResult<Vec<ModelTagDefinitionDto>> {
+        Ok(load_model_tags_sqlx(self.db.pool(), self.tenant_id()).await?)
+    }
+
+    pub async fn upsert_model_tag(
+        &self,
+        input: ModelTagUpsertInputDto,
+    ) -> AppResult<Vec<ModelTagDefinitionDto>> {
+        let name = normalize_model_tag_name(&input.name).map_err(AppError::Validation)?;
+        let pool = self.db.pool();
+        let tenant_id = self.tenant_id();
+        let mut tags = load_model_tags_sqlx(pool, tenant_id).await?;
+        let edit_id = input
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+
+        let name_lower = name.to_lowercase();
+        if tags
+            .iter()
+            .any(|tag| Some(tag.id.as_str()) != edit_id && tag.name.to_lowercase() == name_lower)
+        {
+            return Err(AppError::Validation(format!("标签名称「{name}」已存在")));
+        }
+
+        if let Some(id) = edit_id {
+            let Some(existing) = tags.iter_mut().find(|tag| tag.id == id) else {
+                return Err(AppError::NotFound(format!("未找到模型标签: {id}")));
+            };
+            existing.name = name;
+            existing.color_tone = input.color_tone;
+        } else {
+            if tags.len() >= MAX_MODEL_TAGS_PER_TENANT {
+                return Err(AppError::Validation(format!(
+                    "最多只能创建 {MAX_MODEL_TAGS_PER_TENANT} 个模型标签"
+                )));
+            }
+            tags.push(ModelTagDefinitionDto {
+                id: format!("tag_{}", uuid::Uuid::new_v4().simple()),
+                name,
+                color_tone: input.color_tone,
+            });
+        }
+
+        save_model_tags_sqlx(pool, tenant_id, &tags).await?;
+        self.runtime.notify_domain_events();
+        Ok(tags)
+    }
+
+    pub async fn delete_model_tag(&self, tag_id: String) -> AppResult<Vec<ModelTagDefinitionDto>> {
+        let clean_id = tag_id.trim();
+        if clean_id.is_empty() {
+            return Err(AppError::Validation("标签 ID 不能为空".to_string()));
+        }
+        let tags = delete_model_tag_sqlx(self.db.pool(), self.tenant_id(), clean_id).await?;
+        self.runtime.notify_domain_events();
+        Ok(tags)
+    }
+
+    pub async fn reorder_model_tags(
+        &self,
+        tag_ids: Vec<String>,
+    ) -> AppResult<Vec<ModelTagDefinitionDto>> {
+        let pool = self.db.pool();
+        let tenant_id = self.tenant_id();
+        let tags = load_model_tags_sqlx(pool, tenant_id).await?;
+
+        let mut seen = std::collections::HashSet::new();
+        let mut cleaned_ids = Vec::with_capacity(tag_ids.len());
+        for raw in tag_ids {
+            let id = raw.trim();
+            if id.is_empty() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            cleaned_ids.push(id.to_string());
+        }
+        if cleaned_ids.len() != tags.len() {
+            return Err(AppError::Validation(
+                "重排标签列表与当前标签集合不一致".to_string(),
+            ));
+        }
+
+        let mut by_id: std::collections::HashMap<String, ModelTagDefinitionDto> =
+            tags.into_iter().map(|t| (t.id.clone(), t)).collect();
+        let mut reordered = Vec::with_capacity(cleaned_ids.len());
+        for id in cleaned_ids {
+            let Some(tag) = by_id.remove(&id) else {
+                return Err(AppError::Validation(format!("未知的模型标签 ID: {id}")));
+            };
+            reordered.push(tag);
+        }
+
+        save_model_tags_sqlx(pool, tenant_id, &reordered).await?;
+        self.runtime.notify_domain_events();
+        Ok(reordered)
+    }
+
+    pub async fn set_model_tags(
+        &self,
+        model_id: String,
+        tag_ids: Vec<String>,
+    ) -> AppResult<ModelPricingStatusDto> {
+        let clean_id = model_id.trim();
+        if clean_id.is_empty() {
+            return Err(AppError::Validation("模型标识不能为空".to_string()));
+        }
+
+        let ctx = self.load_active_pricing_context().await?;
+        let base_id = self.resolve_taggable_base_id(&ctx, clean_id).await?;
+        let ordered_ids =
+            validate_and_dedup_tag_ids(&tag_ids, &ctx.model_tags).map_err(AppError::Validation)?;
+
+        upsert_local_model_tag_ids_sqlx(self.db.pool(), self.tenant_id(), &base_id, &ordered_ids)
+            .await?;
+        self.runtime.notify_domain_events();
+        self.build_pricing_status().await
+    }
+
+    async fn resolve_taggable_base_id(
+        &self,
+        ctx: &ActivePricingContext,
+        clean_id: &str,
+    ) -> AppResult<String> {
+        if ctx.resolver.is_ignored(clean_id) {
+            return Err(AppError::Validation("已忽略的模型不能设置标签".to_string()));
+        }
+        if let Some(base) = ctx.resolver.resolve_base_model_id(clean_id) {
+            return Ok(base);
+        }
+        if canonical_base_model(clean_id).is_some()
+            && get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), clean_id)
+                .await?
+                .is_some()
+        {
+            return Ok(clean_id.to_string());
+        }
+        Err(AppError::Validation(
+            "该模型尚未归并到规范底座，请先手动改绑底座后再打标签".to_string(),
+        ))
     }
 }
 

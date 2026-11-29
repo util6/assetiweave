@@ -927,4 +927,114 @@ describe("ConversationPricingSettingsPanel", () => {
 
     await screen.findByText("网络同步模型价格失败：连接超时");
   });
+
+  it("supports creating, reordering, deleting model tags and tagging canonical base models", async () => {
+    const taggedCatalog = {
+      ...mockCatalog,
+      modelTags: [
+        { id: "tag_plan", name: "规划", colorTone: "primary" as const },
+        { id: "tag_exec", name: "执行", colorTone: "neutral" as const },
+      ],
+      localModels: [
+        ...mockCatalog.localModels.slice(0, 2).map((m) =>
+          m.rawModel === "gpt-4o"
+            ? { ...m, tagIds: ["tag_plan"] }
+            : m,
+        ),
+        mockCatalog.localModels[4], // ignored row
+      ],
+    };
+
+    vi.spyOn(usageService, "getModelPricingStatus").mockResolvedValue({
+      ...mockStatus,
+      localModelsCount: 3,
+    });
+    vi.spyOn(usageService, "getModelPricingCatalog").mockResolvedValue(
+      taggedCatalog,
+    );
+    const upsertTagSpy = vi
+      .spyOn(usageService, "upsertModelTag")
+      .mockResolvedValue([
+        ...taggedCatalog.modelTags,
+        { id: "tag_fast", name: "极速", colorTone: "create" },
+      ]);
+    const reorderTagSpy = vi
+      .spyOn(usageService, "reorderModelTags")
+      .mockResolvedValue([
+        taggedCatalog.modelTags[1],
+        taggedCatalog.modelTags[0],
+      ]);
+    const deleteTagSpy = vi
+      .spyOn(usageService, "deleteModelTag")
+      .mockResolvedValue([taggedCatalog.modelTags[1]]);
+    const setModelTagsSpy = vi
+      .spyOn(usageService, "setModelTags")
+      .mockResolvedValue(mockStatus);
+
+    render(<ConversationPricingSettingsPanel />);
+
+    expect(await screen.findByText("模型标签管理")).toBeDefined();
+    expect(screen.getAllByText("规划").length).toBeGreaterThanOrEqual(2);
+
+    // 未匹配/已忽略行禁止打标提示
+    expect(screen.getByText("需先改绑底座")).toBeDefined();
+
+    // 1. 搜索框可按标签名筛选模型
+    const searchInput = screen.getByPlaceholderText("搜索模型或厂商...");
+    fireEvent.change(searchInput, { target: { value: "规划" } });
+    expect(screen.getAllByText("gpt-4o").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("custom-unpriced-x")).toBeNull();
+    fireEvent.change(searchInput, { target: { value: "" } });
+
+    // 2. 新建标签弹窗
+    fireEvent.click(screen.getByRole("button", { name: /新建标签/ }));
+    const editorDialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(editorDialog.getByLabelText("标签名称"), {
+      target: { value: "极速" },
+    });
+    fireEvent.click(editorDialog.getByRole("button", { name: "新增" }));
+    fireEvent.click(editorDialog.getByRole("button", { name: /保存标签/ }));
+
+    await waitFor(() => {
+      expect(upsertTagSpy).toHaveBeenCalledWith({
+        id: null,
+        name: "极速",
+        colorTone: "create",
+      });
+    });
+
+    // 3. 重排标签优先级（后移第一枚标签）
+    fireEvent.click(screen.getByRole("button", { name: "后移标签 规划" }));
+    await waitFor(() => {
+      expect(reorderTagSpy).toHaveBeenCalledWith(["tag_exec", "tag_plan"]);
+    });
+
+    // 4. 在表格「标签」列为底座打标
+    fireEvent.click(screen.getByRole("button", { name: "设置 gpt-4o 标签" }));
+    const tagPopover = within(
+      await screen.findByRole("dialog", { name: "gpt-4o 标签选择器" }),
+    );
+    expect(tagPopover.getByText(/标签按底座模型保存（gpt-4o）/)).toBeDefined();
+    fireEvent.click(tagPopover.getByRole("checkbox", { name: "执行" }));
+
+    await waitFor(() => {
+      expect(setModelTagsSpy).toHaveBeenCalledWith("gpt-4o", [
+        "tag_plan",
+        "tag_exec",
+      ]);
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // 5. 删除标签（走 ConfirmDialog 确认）
+    fireEvent.click(screen.getByRole("button", { name: "删除标签 规划" }));
+    const confirmDialog = within(await screen.findByRole("dialog"));
+    expect(
+      confirmDialog.getByText(/移除后将同步从已关联底座模型中解绑/),
+    ).toBeDefined();
+    fireEvent.click(confirmDialog.getByRole("button", { name: "确认删除" }));
+
+    await waitFor(() => {
+      expect(deleteTagSpy).toHaveBeenCalledWith("tag_plan");
+    });
+  });
 });

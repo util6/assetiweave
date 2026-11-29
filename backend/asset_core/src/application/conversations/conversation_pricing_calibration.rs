@@ -17,8 +17,8 @@ use crate::backend::store::conversations::local_model_binding_repo::{
 };
 use crate::backend::store::conversations::local_pricing_repo::{
     delete_local_model_pricing_sqlx, load_local_model_pricing_sqlx,
-    upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx, LocalModelPricing,
-    LocalOverridePrice, LocalReferencePrice,
+    upsert_local_model_tag_ids_sqlx, upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx,
+    LocalModelPricing, LocalOverridePrice, LocalReferencePrice,
 };
 use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, set_pricing_metadata_sqlx,
@@ -212,6 +212,24 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool, tenant_id: &str) -> Store
             if canonical_row.is_none_or(|existing| !override_snapshot_matches(existing, &price)) {
                 upsert_local_override_price_sqlx(pool, tenant_id, &canon, &price).await?;
             }
+        }
+
+        // 删除历史非规范行之前，将组内全部 tag_ids 按确定顺序并集写回规范底座，防止丢标。
+        let mut seen_tags = std::collections::HashSet::new();
+        let mut merged_tag_ids: Vec<String> = Vec::new();
+        for row in &group {
+            for tag_id in &row.tag_ids {
+                let clean = tag_id.trim();
+                if !clean.is_empty() && seen_tags.insert(clean.to_string()) {
+                    merged_tag_ids.push(clean.to_string());
+                }
+            }
+        }
+        let canonical_tags = canonical_row
+            .map(|row| row.tag_ids.as_slice())
+            .unwrap_or(&[]);
+        if !merged_tag_ids.is_empty() && canonical_tags != merged_tag_ids.as_slice() {
+            upsert_local_model_tag_ids_sqlx(pool, tenant_id, &canon, &merged_tag_ids).await?;
         }
 
         for row in group {

@@ -332,6 +332,7 @@ fn test_dto_serde_backward_compatibility_and_camel_case() {
     assert!(!price_dto.price_locked);
     assert!(!price_dto.is_ignored);
     assert!(!price_dto.is_manual_rebind);
+    assert!(price_dto.tag_ids.is_empty());
 
     let serialized_price = serde_json::to_value(&price_dto).expect("serialize ModelPriceEntryDto");
     assert!(serialized_price.get("rawModel").is_some());
@@ -340,6 +341,7 @@ fn test_dto_serde_backward_compatibility_and_camel_case() {
     assert!(serialized_price.get("priceLocked").is_some());
     assert!(serialized_price.get("isIgnored").is_some());
     assert!(serialized_price.get("isManualRebind").is_some());
+    assert!(serialized_price.get("tagIds").is_some());
 
     let legacy_breakdown_json = r#"{
         "model": "gpt-4o",

@@ -161,6 +161,11 @@ save_model_price_entry
 rebind_model_pricing_alias
 set_model_pricing_lock
 set_model_pricing_ignored
+list_model_tags
+upsert_model_tag
+delete_model_tag
+reorder_model_tags
+set_model_tags
 audit_conversation_data
 repair_conversation_data
 get_conversation_data_maintenance_task

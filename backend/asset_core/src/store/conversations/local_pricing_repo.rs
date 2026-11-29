@@ -1,6 +1,7 @@
 use crate::backend::domain::conversations::local_pricing::{
     LocalBindingAction, LocalBindingRule, LocalPricingResolver, LocalPricingRow,
 };
+use crate::backend::domain::conversations::model_tags::{encode_tag_ids_json, parse_tag_ids_json};
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
@@ -25,7 +26,7 @@ const PRICING_COLUMNS: &str = r#"
     price_locked, override_currency, override_input_per_million,
     override_cache_read_per_million, override_cache_write_per_million,
     override_reasoning_per_million, override_output_per_million,
-    created_at, updated_at
+    tag_ids_json, created_at, updated_at
 "#;
 
 /// One converged local pricing row: a remote/bundled reference snapshot plus an
@@ -50,6 +51,7 @@ pub struct LocalModelPricing {
     pub override_cache_write_per_million: Option<f64>,
     pub override_reasoning_per_million: Option<f64>,
     pub override_output_per_million: Option<f64>,
+    pub tag_ids: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -111,6 +113,7 @@ fn row_to_pricing(row: &sqlx::sqlite::SqliteRow) -> LocalModelPricing {
         override_cache_write_per_million: row.get("override_cache_write_per_million"),
         override_reasoning_per_million: row.get("override_reasoning_per_million"),
         override_output_per_million: row.get("override_output_per_million"),
+        tag_ids: parse_tag_ids_json(row.get::<Option<String>, _>("tag_ids_json").as_deref()),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
     }
@@ -287,6 +290,52 @@ pub async fn delete_local_model_pricing_sqlx(
     Ok(result.rows_affected() > 0)
 }
 
+/// Updates only `tag_ids_json` on a canonical `base_model_id` row.
+///
+/// Clearing tags (`tag_ids.is_empty()`) updates existing rows to `NULL` without
+/// inserting an empty unpriced row when absent. Non-empty tags insert with
+/// `price_locked = 0` and NULL price columns so pricing fallbacks stay untouched.
+pub async fn upsert_local_model_tag_ids_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    base_model_id: &str,
+    tag_ids: &[String],
+) -> StoreResult<()> {
+    let base_model_id = validate_base_model_id(base_model_id)?;
+    let now = Utc::now().to_rfc3339();
+    let Some(tag_ids_json) = encode_tag_ids_json(tag_ids) else {
+        sqlx::query(
+            "UPDATE local_model_pricing SET tag_ids_json = NULL, updated_at = ? \
+             WHERE tenant_id = ? AND base_model_id = ?",
+        )
+        .bind(&now)
+        .bind(tenant_id)
+        .bind(base_model_id)
+        .execute(pool)
+        .await?;
+        return Ok(());
+    };
+
+    sqlx::query(
+        r#"
+        INSERT INTO local_model_pricing (
+            tenant_id, base_model_id, provider, tag_ids_json, created_at, updated_at
+        ) VALUES (?, ?, '', ?, ?, ?)
+        ON CONFLICT(tenant_id, base_model_id) DO UPDATE SET
+            tag_ids_json = excluded.tag_ids_json,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(base_model_id)
+    .bind(&tag_ids_json)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 impl From<LocalModelPricing> for LocalPricingRow {
     fn from(row: LocalModelPricing) -> Self {
         Self {
@@ -306,6 +355,7 @@ impl From<LocalModelPricing> for LocalPricingRow {
             override_cache_write_per_million: row.override_cache_write_per_million,
             override_reasoning_per_million: row.override_reasoning_per_million,
             override_output_per_million: row.override_output_per_million,
+            tag_ids: row.tag_ids,
         }
     }
 }

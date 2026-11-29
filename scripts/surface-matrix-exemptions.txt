@@ -66,6 +66,12 @@ set_model_pricing_exchange_rate
 rebind_model_pricing_alias
 set_model_pricing_lock
 set_model_pricing_ignored
+# Desktop-only model tag management and base-model tagging; aligned with pricing commands.
+list_model_tags
+upsert_model_tag
+delete_model_tag
+reorder_model_tags
+set_model_tags
 duplicate_memory_generation_skill
 reset_memory_generation_skill_to_default
 # Part-level search index controls drive the resident Tauri TaskRuntime; the

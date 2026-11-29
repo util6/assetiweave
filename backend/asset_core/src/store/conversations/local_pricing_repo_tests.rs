@@ -124,6 +124,11 @@ const DROP_CONVERSATION_USAGE_DAILY_SQL: &str =
 const TURN_USAGE_JSON_MIGRATION_SQL: &str =
     include_str!("../../../migrations/20261123000001_conversation_turn_usage_json.sql");
 
+/// #301 model tags column migration; its `ALTER TABLE` is not idempotent, so legacy-DB
+/// rehearsals apply it once so `local_pricing_repo` queries can read `tag_ids_json`.
+const LOCAL_PRICING_TAGS_MIGRATION_SQL: &str =
+    include_str!("../../../migrations/20261130000001_local_model_pricing_tags.sql");
+
 /// Schema as it existed immediately before the #233 convergence migration: the three legacy
 /// pricing / usage tables still present, while the converged tables do not exist yet.
 /// Applies every bundled migration below `20261122000001` as raw SQL.
@@ -443,6 +448,10 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .execute(&pool)
         .await
         .expect("apply local pricing migration");
+    sqlx::raw_sql(LOCAL_PRICING_TAGS_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply local pricing tags migration");
 
     // --- local_model_pricing ---
     let gpt4o = get_local_model_pricing_sqlx(&pool, tenant, "gpt-4o")
@@ -759,6 +768,10 @@ async fn migration_succeeds_on_empty_and_metadata_only_database() {
         .execute(&pool)
         .await
         .expect("apply again on empty db");
+    sqlx::raw_sql(LOCAL_PRICING_TAGS_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply tags migration on empty db");
 
     // Metadata-only database.
     set_pricing_metadata_sqlx(&pool, "t2", "usd_to_cny_rate", "7.1")
@@ -844,6 +857,10 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
         crate::backend::store::database::tests::open_pool_migrated_before(&path, 20261124000001)
             .await
             .expect("open pre-#239-drop pool");
+    sqlx::raw_sql(LOCAL_PRICING_TAGS_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply tags migration on pre-#239-drop pool");
     let tenant = "t5";
 
     sqlx::query(
@@ -1088,4 +1105,90 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
     assert!(synced.price_locked, "sync must not unlock a free price");
     assert_eq!(synced.override_input_per_million, Some(0.0));
     assert_eq!(synced.ref_raw_input_per_million, Some(3.0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
+    let pool = create_test_pool().await;
+    let tenant = "t-tags";
+    let base = "claude-opus-4-6";
+
+    // 清空不存在底座的标签不能凭空制造空白无价行
+    upsert_local_model_tag_ids_sqlx(&pool, tenant, base, &[])
+        .await
+        .expect("clear missing base is noop");
+    assert!(get_local_model_pricing_sqlx(&pool, tenant, base)
+        .await
+        .expect("load missing")
+        .is_none());
+
+    // 打标新建行：price_locked 必须保持 false，价格列全部为 None
+    upsert_local_model_tag_ids_sqlx(
+        &pool,
+        tenant,
+        base,
+        &["tag_plan".to_string(), "tag_main".to_string()],
+    )
+    .await
+    .expect("upsert tags");
+    let tagged = get_local_model_pricing_sqlx(&pool, tenant, base)
+        .await
+        .expect("load tagged")
+        .expect("row created");
+    assert!(!tagged.price_locked);
+    assert_eq!(tagged.ref_raw_input_per_million, None);
+    assert_eq!(tagged.override_input_per_million, None);
+    assert_eq!(tagged.tag_ids, vec!["tag_plan", "tag_main"]);
+
+    // 刷新参考价与保存覆盖价都不能抹除 tag_ids
+    upsert_local_ref_price_sqlx(
+        &pool,
+        tenant,
+        base,
+        &LocalReferencePrice {
+            provider: "anthropic".to_string(),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(15.0),
+            output_per_million: Some(75.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("upsert ref price");
+    upsert_local_override_price_sqlx(
+        &pool,
+        tenant,
+        base,
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 100.0,
+            cache_read_per_million: 10.0,
+            cache_write_per_million: 120.0,
+            reasoning_per_million: 500.0,
+            output_per_million: 500.0,
+        },
+    )
+    .await
+    .expect("upsert override price");
+
+    let after_prices = get_local_model_pricing_sqlx(&pool, tenant, base)
+        .await
+        .expect("load after prices")
+        .expect("row kept");
+    assert!(after_prices.price_locked);
+    assert_eq!(after_prices.ref_raw_input_per_million, Some(15.0));
+    assert_eq!(after_prices.override_input_per_million, Some(100.0));
+    assert_eq!(after_prices.tag_ids, vec!["tag_plan", "tag_main"]);
+
+    // 二次更新 tag_ids 不能篡改价格与锁定态
+    upsert_local_model_tag_ids_sqlx(&pool, tenant, base, &[])
+        .await
+        .expect("clear existing tags");
+    let after_clear = get_local_model_pricing_sqlx(&pool, tenant, base)
+        .await
+        .expect("load after clear")
+        .expect("row still kept");
+    assert!(after_clear.price_locked);
+    assert_eq!(after_clear.override_input_per_million, Some(100.0));
+    assert!(after_clear.tag_ids.is_empty());
 }

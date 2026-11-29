@@ -26,7 +26,8 @@ pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time}
 pub use event_handlers::{SearchIndexAdvanceConsumer, SessionMemoryConsumer};
 pub use usage_dto::{
     CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
-    ModelPricingSyncResultDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
+    ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto,
+    SessionModelTagSummaryDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
     UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
     UsageSourceBreakdownDto,
 };

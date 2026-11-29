@@ -2,9 +2,11 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useContext,
   useMemo,
   useRef,
 } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   Coins,
   RefreshCw,
@@ -22,22 +24,28 @@ import type {
   ModelPricingCatalog,
   ModelPricingStatus,
   ModelPricingSyncResult,
+  ModelTagUpsertInput,
 } from "@/types/usage";
 import {
+  deleteModelTag,
   getModelPricingCatalog,
   getModelPricingStatus,
   getModelPricingSyncTask,
   rebindModelPricingAlias,
+  reorderModelTags,
   saveModelPriceEntry,
   setModelPricingExchangeRate,
   setModelPricingIgnored,
   setModelPricingLock,
+  setModelTags,
   updateModelPricingCatalog,
+  upsertModelTag,
 } from "@/services/usage";
 import { isActiveTaskState, type TaskView } from "@/types/taskCenter";
 import { useOptionalTaskCenter } from "@/app/backgroundTasks/TaskCenterProvider";
 import { taskInvalidationRegistry } from "@/app/backgroundTasks/taskInvalidationRegistry";
 import { ModelPricingTable } from "./ModelPricingTable";
+import { ModelTagManagerBar } from "./ModelTagManagerBar";
 
 const PRICING_SYNC_KIND = "modelpricingsync";
 const PRICING_SYNC_CATEGORY = "conversation/pricing_sync";
@@ -124,6 +132,15 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
   // Model save state
   const [savingModel, setSavingModel] = useState<boolean>(false);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  const [savingTag, setSavingTag] = useState<boolean>(false);
+  const [tagEditorOpen, setTagEditorOpen] = useState<boolean>(false);
+  const queryClient = useContext(QueryClientContext);
+
+  const invalidateConversationQueries = useCallback(() => {
+    if (queryClient) {
+      void queryClient.invalidateQueries({ queryKey: ["tenant"] });
+    }
+  }, [queryClient]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -380,6 +397,42 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     );
   };
 
+  const runTagMutation = async (
+    mutation: () => Promise<import("@/types/usage").ModelTagDefinition[]>,
+  ) => {
+    setSavingTag(true);
+    try {
+      const nextTags = await mutation();
+      setCatalog((prev) => (prev ? { ...prev, modelTags: nextTags } : prev));
+      const [cat, st] = await Promise.all([
+        getModelPricingCatalog(),
+        getModelPricingStatus(),
+      ]);
+      setCatalog({ ...cat, modelTags: cat.modelTags ?? nextTags });
+      setStatus(st);
+      invalidateConversationQueries();
+    } finally {
+      setSavingTag(false);
+    }
+  };
+
+  const handleUpsertModelTag = (input: ModelTagUpsertInput) =>
+    runTagMutation(() => upsertModelTag(input));
+
+  const handleDeleteModelTag = (tagId: string) =>
+    runTagMutation(() => deleteModelTag(tagId));
+
+  const handleReorderModelTags = (tagIds: string[]) =>
+    runTagMutation(() => reorderModelTags(tagIds));
+
+  const handleSetModelTags = async (modelId: string, tagIds: string[]) => {
+    await runModelMutation(
+      () => setModelTags(modelId, tagIds),
+      `已更新底座模型【${modelId}】的模型标签`,
+    );
+    invalidateConversationQueries();
+  };
+
   if (loading && !catalog) {
     return (
       <div className="py-8">
@@ -490,14 +543,28 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
         {syncNotice ? <PanelNotice notice={syncNotice} /> : null}
       </Panel>
 
-      {/* 2. 本地已用模型资费管理（默认只展示本地已用模型） */}
+      {/* 2. 模型标签管理 */}
+      <ModelTagManagerBar
+        modelTags={catalog?.modelTags ?? []}
+        saving={savingTag || savingModel}
+        editorOpen={tagEditorOpen}
+        onEditorOpenChange={setTagEditorOpen}
+        onUpsertTag={handleUpsertModelTag}
+        onDeleteTag={handleDeleteModelTag}
+        onReorderTags={handleReorderModelTags}
+      />
+
+      {/* 3. 本地已用模型资费管理（默认只展示本地已用模型） */}
       <ModelPricingTable
         localModels={catalog?.localModels || []}
+        modelTags={catalog?.modelTags ?? []}
         onSaveModel={handleSaveModel}
         onRebindModel={handleRebindModel}
         onSetPriceLock={handleSetPriceLock}
         onSetModelIgnored={handleSetModelIgnored}
-        savingModel={savingModel}
+        onSetModelTags={handleSetModelTags}
+        onOpenCreateTag={() => setTagEditorOpen(true)}
+        savingModel={savingModel || savingTag}
         notice={modelNotice}
       />
     </div>
