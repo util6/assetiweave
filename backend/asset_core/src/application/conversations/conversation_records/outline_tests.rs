@@ -831,13 +831,13 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
 }
 
 #[test]
-fn test_truncate_qa_digest() {
+fn test_truncate_answer_summary() {
     // 1. Text <= 500 characters
     let short_text = "Hello world";
-    assert_eq!(truncate_qa_digest(short_text), "Hello world");
+    assert_eq!(truncate_answer_summary(short_text), "Hello world");
 
     let exact_500: String = (0..500).map(|_| 'a').collect();
-    assert_eq!(truncate_qa_digest(&exact_500), exact_500);
+    assert_eq!(truncate_answer_summary(&exact_500), exact_500);
 
     // 2. Text > 500 characters
     let chars_520: String = (0..200)
@@ -846,7 +846,7 @@ fn test_truncate_qa_digest() {
         .chain((0..300).map(|_| 'c'))
         .collect();
     assert_eq!(chars_520.chars().count(), 520);
-    let digested = truncate_qa_digest(&chars_520);
+    let digested = truncate_answer_summary(&chars_520);
     assert_eq!(
         digested,
         format!("{}... [省略 20 字] ...{}", "a".repeat(200), "c".repeat(300))
@@ -859,7 +859,7 @@ fn test_truncate_qa_digest() {
         .chain((0..300).map(|_| '后'))
         .collect();
     assert_eq!(cn_600.chars().count(), 600);
-    let cn_digested = truncate_qa_digest(&cn_600);
+    let cn_digested = truncate_answer_summary(&cn_600);
     assert_eq!(
         cn_digested,
         format!(
@@ -903,7 +903,7 @@ fn make_text_part(text: &str) -> NormalizedConversationPart {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn test_qa_digest_and_batch_outline_suite() {
+async fn test_answer_summary_and_batch_outline_suite() {
     let (service, root) = setup_fixture_service("batch-suite").await;
     let pool = service.db.pool();
     let tenant_id = "default";
@@ -1130,7 +1130,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
     .await
     .expect("load huge session 2 id");
 
-    // With --qa, total JSON size of two 40KB sessions will exceed 64KB
+    // With full answers, total JSON size of two 40KB sessions will exceed 64KB
     let huge_batch = service
         .get_conversation_outlines(
             &[h1_id.clone(), h2_id.clone()],
@@ -1150,7 +1150,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
                 let ans = s.turns.rows[0].answer().unwrap();
                 assert!(
                     ans.contains("... [省略 "),
-                    "answer should be degraded to qa_digest"
+                    "answer should be degraded to answer_summary"
                 );
             } else {
                 panic!("expected session outline");
@@ -1176,7 +1176,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
                 let ans = s.turns.rows[0].answer().unwrap();
                 assert!(
                     ans.contains("... [省略 "),
-                    "full answer should be degraded to qa_digest"
+                    "full answer should be degraded to answer_summary"
                 );
             } else {
                 panic!("expected session outline");
@@ -1365,7 +1365,7 @@ async fn test_conversation_outline_layer_exploration() {
     .await
     .expect("load session id");
 
-    // 1. Layer outline (L1): qa_mode: Digest, roles: [], default_mode: None
+    // 1. Layer outline (L1): answer_mode: Digest, roles: [], default_mode: None
     let outline_l1 = service
         .get_conversation_outline(
             ConversationOutlineParams::new(&full_session_id).with_layer("outline"),
@@ -1384,7 +1384,7 @@ async fn test_conversation_outline_layer_exploration() {
         panic!("expected session outline");
     }
 
-    // 2. Layer process (L2): qa_mode: None, roles: [FileChange, Plan, Command, Subagent]
+    // 2. Layer process (L2): answer_mode: None, roles: [FileChange, Plan, Command, Subagent]
     // Ambient & Result excluded from activities
     let outline_l2 = service
         .get_conversation_outline(

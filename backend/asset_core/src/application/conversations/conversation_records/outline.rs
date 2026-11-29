@@ -9,7 +9,7 @@ use crate::backend::domain::conversations::{
     assemble_turn_activities, available_layer_ids, extract_card_activity, find_layer,
     subagent_activity_summary, CardExtractorRegistry, CardInput, CardRole, ConversationCardDetail,
     ConversationOutline, ConversationRecordKind, ConversationSessionDetail, ConversationTurnDetail,
-    QaMode, SubagentDispatchAnchor, SubagentSessionLink,
+    AnswerMode, SubagentDispatchAnchor, SubagentSessionLink,
 };
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 use crate::backend::store::conversations::outline::ResolvedOutlineTarget;
@@ -105,7 +105,7 @@ impl AppService {
         let mut truncated = false;
         let is_qa_like = if let Some(ref l) = layer {
             find_layer(l)
-                .map(|s| s.qa_mode != QaMode::None)
+                .map(|s| s.answer_mode != AnswerMode::None)
                 .unwrap_or(false)
         } else {
             matches!(detail_level, ConversationOutlineDetailLevel::Full)
@@ -114,7 +114,7 @@ impl AppService {
             let total_bytes = serde_json::to_vec(&items).map(|v| v.len()).unwrap_or(0);
             if total_bytes > 64 * 1024 {
                 for item in &mut items {
-                    degrade_outline_to_qa_digest(item);
+                    degrade_outline_to_answer_summary(item);
                 }
                 truncated = true;
             }
@@ -366,10 +366,10 @@ fn build_session_outline(
             };
 
             let answer = if let Some(spec) = layer_spec {
-                match spec.qa_mode {
-                    QaMode::None => None,
-                    QaMode::Digest => turn.response.as_deref().map(truncate_qa_digest),
-                    QaMode::Full => turn.response.clone(),
+                match spec.answer_mode {
+                    AnswerMode::None => None,
+                    AnswerMode::Digest => turn.response.as_deref().map(truncate_answer_summary),
+                    AnswerMode::Full => turn.response.clone(),
                 }
             } else {
                 turn.response.clone()
@@ -635,7 +635,7 @@ fn build_card_outline(
 
 /// Truncates an answer for QA digest: if length > 500 characters,
 /// keep head 200 chars + `... [省略 N 字] ...` + tail 300 chars.
-pub fn truncate_qa_digest(text: &str) -> String {
+pub fn truncate_answer_summary(text: &str) -> String {
     let char_count = text.chars().count();
     if char_count <= 500 {
         return text.to_string();
@@ -647,7 +647,7 @@ pub fn truncate_qa_digest(text: &str) -> String {
 }
 
 /// Degrades session outline answers within an outline to QA digest format.
-pub fn degrade_outline_to_qa_digest(outline: &mut ConversationOutline) {
+pub fn degrade_outline_to_answer_summary(outline: &mut ConversationOutline) {
     if let ConversationOutline::Session(session_outline) = outline {
         for row in &mut session_outline.turns.rows {
             if let SessionTurnRow::Summary {
@@ -657,7 +657,7 @@ pub fn degrade_outline_to_qa_digest(outline: &mut ConversationOutline) {
                 answer: Some(ans), ..
             } = row
             {
-                *ans = truncate_qa_digest(ans);
+                *ans = truncate_answer_summary(ans);
             }
         }
     }

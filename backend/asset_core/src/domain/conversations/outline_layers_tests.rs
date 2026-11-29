@@ -167,7 +167,7 @@ fn test_extensible_layers_without_changing_extractors() {
     // 1. Moving ambient to process layer via LayerSpec configuration table
     let modified_process_layer = LayerSpec::new(
         "process",
-        QaMode::None,
+        AnswerMode::None,
         &[
             (CardRole::FileChange, CardMode::Brief),
             (CardRole::Plan, CardMode::Brief),
@@ -185,7 +185,7 @@ fn test_extensible_layers_without_changing_extractors() {
     // 2. Defining a custom 4th layer
     let layer4 = LayerSpec::new(
         "custom_inspect",
-        QaMode::Digest,
+        AnswerMode::Digest,
         &[
             (CardRole::Ambient, CardMode::Full),
             (CardRole::Result, CardMode::Full),

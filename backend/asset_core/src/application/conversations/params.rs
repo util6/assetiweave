@@ -340,7 +340,7 @@ pub struct ConversationSearchParams {
     pub card_kinds: Vec<String>,
     #[serde(default, alias = "semanticRoles")]
     pub semantic_roles: Vec<String>,
-    #[serde(default, alias = "includeQuestions")]
+    #[serde(default, alias = "includePrompts")]
     pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
@@ -371,7 +371,7 @@ pub struct ConversationIncrementalSearchParams {
     pub card_kinds: Vec<String>,
     #[serde(default, alias = "semanticRoles")]
     pub semantic_roles: Vec<String>,
-    #[serde(default, alias = "includeQuestions")]
+    #[serde(default, alias = "includePrompts")]
     pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
