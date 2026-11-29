@@ -155,12 +155,12 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         .unwrap();
 
     assert_eq!(detail.session.title, "Initial Projection");
-    assert_eq!(detail.questions.len(), 1);
-    assert_eq!(detail.questions[0].parts.len(), 3);
+    assert_eq!(detail.turns.len(), 1);
+    assert_eq!(detail.turns[0].parts.len(), 3);
 
     // 执行分组由零件表在读取时派生：同一 source_execution_id 的命令与结果按
     // part_index 排序、按卡片语义角色区分，不依赖任何关系边表。
-    let question = &detail.questions[0];
+    let question = &detail.turns[0];
     assert_eq!(
         question
             .parts
@@ -169,7 +169,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
             .collect::<Vec<_>>(),
         vec![0, 1, 2]
     );
-    let expected_exec_id = format!("exec-{}-0", question.turns[0].id);
+    let expected_exec_id = format!("exec-{}-0", question.turn.id);
     for part in &question.parts[..2] {
         assert_eq!(
             part.source_execution_id.as_deref(),
@@ -439,21 +439,19 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
     let detail = load_conversation_session_detail_sqlx(pool, tenant_id, &session_id)
         .await
         .unwrap();
+    assert_eq!(detail.turns[0].turn.prompt, "Original user prompt line");
     assert_eq!(
-        detail.questions[0].turns[0].prompt,
-        "Original user prompt line"
-    );
-    assert_eq!(
-        detail.questions[0].turns[0].response.as_deref(),
+        detail.turns[0].turn.response.as_deref(),
         Some("Original final assistant response")
     );
-    assert!(detail.questions[0].turns[0]
+    assert!(detail.turns[0]
+        .turn
         .process
         .as_deref()
         .unwrap_or("")
         .contains("原始回答翻译"));
     assert_eq!(
-        detail.questions[0].parts[0]
+        detail.turns[0].parts[0]
             .content_card
             .as_ref()
             .map(|c| c.kind.as_str()),

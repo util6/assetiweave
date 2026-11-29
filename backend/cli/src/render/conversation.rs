@@ -110,7 +110,7 @@ pub fn render_conversation_sessions(
             let prompt_header = if window_expr.is_some() {
                 "PROMPT (ENTRY -> LATEST IN WINDOW)"
             } else {
-                "LATEST USER PROMPT"
+                "LATEST PROMPT"
             };
             let turns_header = if window_expr.is_some() {
                 "WINDOW SPAN"
@@ -132,12 +132,12 @@ pub fn render_conversation_sessions(
                     match (vm.window_start_turn_index, vm.window_end_turn_index) {
                         (Some(start), Some(end)) if start != end => {
                             let start_p = vm
-                                .window_start_user_prompt
+                                .window_start_prompt
                                 .as_deref()
                                 .map(|p| format_prompt_snippet(p, 50))
                                 .unwrap_or_else(|| "—".to_string());
                             let end_p = vm
-                                .window_end_user_prompt
+                                .window_end_prompt
                                 .as_deref()
                                 .map(|p| format_prompt_snippet(p, 50))
                                 .unwrap_or_else(|| "—".to_string());
@@ -145,22 +145,22 @@ pub fn render_conversation_sessions(
                         }
                         (Some(start), _) => {
                             let p_txt = vm
-                                .window_start_user_prompt
+                                .window_start_prompt
                                 .as_deref()
-                                .or(vm.window_end_user_prompt.as_deref())
-                                .or(vm.latest_user_prompt.as_deref())
+                                .or(vm.window_end_prompt.as_deref())
+                                .or(vm.latest_prompt.as_deref())
                                 .map(|p| format_prompt_snippet(p, 55))
                                 .unwrap_or_else(|| "—".to_string());
                             format!("[T{start}] {p_txt}")
                         }
                         _ => vm
-                            .latest_user_prompt
+                            .latest_prompt
                             .as_deref()
                             .map(|p| format_prompt_snippet(p, 45))
                             .unwrap_or_else(|| "—".to_string()),
                     }
                 } else {
-                    vm.latest_user_prompt
+                    vm.latest_prompt
                         .as_deref()
                         .map(|p| format_prompt_snippet(p, 45))
                         .unwrap_or_else(|| "—".to_string())

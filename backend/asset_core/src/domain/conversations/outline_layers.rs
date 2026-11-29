@@ -411,7 +411,7 @@ impl LayerSpec {
         let mut columns = vec![
             "index".to_string(),
             "turn_id".to_string(),
-            "question".to_string(),
+            "prompt".to_string(),
         ];
         if self.carries_process() {
             columns.push("activities".to_string());

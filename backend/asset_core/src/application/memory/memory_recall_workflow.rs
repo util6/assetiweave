@@ -346,16 +346,19 @@ impl AppService {
         if parent_exists == 0 {
             return Ok(false);
         }
+        let lookup_id = reference
+            .turn_id
+            .as_deref()
+            .unwrap_or(&reference.question_id);
         let locators = crate::backend::store::list_conversation_block_locators_sqlx(
             self.db.pool(),
             tenant_id,
             record_kind,
-            &reference.question_id,
+            lookup_id,
         )
         .await?;
         Ok(locators.iter().any(|locator| {
             locator.session_id == reference.session_id
-                && locator.question_id == reference.question_id
                 && locator.block_id == reference.block_id
                 && reference
                     .turn_id

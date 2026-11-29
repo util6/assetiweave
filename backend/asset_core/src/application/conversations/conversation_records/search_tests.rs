@@ -26,7 +26,7 @@ fn build_search_params(query: &str, record_kind: Option<&str>) -> ConversationSe
         content_types: Vec::new(),
         card_kinds: Vec::new(),
         semantic_roles: Vec::new(),
-        include_questions: Some(true),
+        include_prompts: Some(true),
         include_cards: Some(true),
         since: None,
         until: None,

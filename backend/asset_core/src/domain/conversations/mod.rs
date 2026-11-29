@@ -179,14 +179,6 @@ impl ConversationPartKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ConversationGroupingOrigin {
-    Imported,
-    AutoMerged,
-    Manual,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationSyncStatus {
@@ -443,25 +435,6 @@ pub struct ConversationPart {
     pub signal: Option<String>,
     pub tool_name: Option<String>,
     pub file_path: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationQuestion {
-    pub id: String,
-    pub session_id: String,
-    pub title: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationQuestionTurn {
-    pub question_id: String,
-    pub turn_id: String,
-    pub turn_order: i64,
-    pub assignment_origin: ConversationGroupingOrigin,
-    pub assigned_at: String,
-    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

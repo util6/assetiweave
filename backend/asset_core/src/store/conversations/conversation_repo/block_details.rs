@@ -4,14 +4,14 @@ pub async fn list_conversation_block_locators_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
     record_kind: ConversationRecordKind,
-    question_id: &str,
+    turn_id: &str,
 ) -> StoreResult<Vec<ConversationBlockLocator>> {
-    let detail = load_conversation_question_detail_sqlx(pool, tenant_id, question_id).await?;
+    let detail = load_conversation_turn_detail_sqlx(pool, tenant_id, turn_id).await?;
     let (adapter_id, card_kinds) = load_conversation_card_projection_context_for_record_sqlx(
         pool,
         tenant_id,
         record_kind,
-        &detail.question.session_id,
+        &detail.turn.session_id,
     )
     .await?;
 
@@ -34,21 +34,17 @@ pub async fn list_conversation_block_locators_sqlx(
         .map(|part| (part.id.as_str(), part))
         .collect::<BTreeMap<_, _>>();
 
-    let mut locators = Vec::with_capacity(detail.turns.len() + cards.len());
-    for turn in &detail.turns {
-        locators.push(conversation_question_block_locator(
-            record_kind,
-            &detail.question.session_id,
-            &detail.question.id,
-            turn,
-        ));
-    }
+    let mut locators = Vec::with_capacity(1 + cards.len());
+    locators.push(conversation_prompt_block_locator(
+        record_kind,
+        &detail.turn.session_id,
+        &detail.turn,
+    ));
     for card in &cards {
         if let Some(part) = parts_by_id.get(card.part_id.as_str()) {
             locators.push(conversation_card_block_locator(
                 record_kind,
-                &detail.question.session_id,
-                &detail.question.id,
+                &detail.turn.session_id,
                 part,
                 card,
             ));
@@ -91,28 +87,20 @@ pub async fn load_conversation_block_detail_sqlx(
     block_id: &str,
 ) -> StoreResult<ConversationBlockDetail> {
     let tables = record_kind.tables();
-    if let Some(turn_id) = block_id.strip_suffix("-question") {
+    // 新产出块 ID 统一为 `{turn_id}-prompt`，历史引用仍可能携带 `-question` 后缀。
+    if let Some(turn_id) = block_id
+        .strip_suffix("-prompt")
+        .or_else(|| block_id.strip_suffix("-question"))
+    {
         let resolved_turn_id = resolve_conversation_turn_id_prefix_sqlx(pool, tenant_id, turn_id)
             .await
             .unwrap_or_else(|_| turn_id.to_string());
-        let detail =
-            load_conversation_question_detail_sqlx(pool, tenant_id, &resolved_turn_id).await?;
-        let turn = detail
-            .turns
-            .iter()
-            .find(|t| t.id == resolved_turn_id)
-            .ok_or_else(|| {
-                StoreError::external(format!("conversation question block not found: {block_id}"))
-            })?;
-        let locator = conversation_question_block_locator(
-            record_kind,
-            &detail.question.session_id,
-            &detail.question.id,
-            turn,
-        );
+        let detail = load_conversation_turn_detail_sqlx(pool, tenant_id, &resolved_turn_id).await?;
+        let locator =
+            conversation_prompt_block_locator(record_kind, &detail.turn.session_id, &detail.turn);
         return Ok(ConversationBlockDetail {
             locator,
-            content: turn.prompt.clone(),
+            content: detail.turn.prompt.clone(),
             translated_content: None,
         });
     }
@@ -164,9 +152,6 @@ pub async fn load_conversation_block_detail_sqlx(
             )));
         }
     };
-    let question_detail =
-        load_conversation_question_detail_sqlx(pool, tenant_id, &part.turn_id).await?;
-    let question_id = question_detail.question.id;
     let (adapter_id, card_kinds) = load_conversation_card_projection_context_for_record_sqlx(
         pool,
         tenant_id,
@@ -189,7 +174,6 @@ pub async fn load_conversation_block_detail_sqlx(
         let locator = ConversationBlockLocator {
             record_kind: conversation_record_kind_label(record_kind).to_string(),
             session_id: session_id.to_string(),
-            question_id: question_id.clone(),
             turn_id: part.turn_id.clone(),
             block_id: block_id.to_string(),
             part_id: Some(part.id.clone()),
@@ -219,8 +203,7 @@ pub async fn load_conversation_block_detail_sqlx(
                 "conversation block is not a readable content card: {block_id}"
             ))
         })?;
-    let mut locator =
-        conversation_card_block_locator(record_kind, &session_id, &question_id, &part, card);
+    let mut locator = conversation_card_block_locator(record_kind, &session_id, &part, card);
     if block_id == part.id
         || raw_part_id == resolved_part_id
         || crate::backend::domain::conversation_id_fragment(&part.id) == block_id

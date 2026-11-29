@@ -32,7 +32,6 @@ pub struct RecentConversationSession {
     pub project_path: Option<String>,
     pub last_activity_at: String,
     pub source_agent: String,
-    pub question_count: usize,
     pub turn_count: usize,
     pub recent_events: Vec<RecentMemoryEvent>,
 }
@@ -145,7 +144,6 @@ impl AppService {
                     project_path,
                     last_activity_at: last_activity_at.to_rfc3339(),
                     source_agent: record.source_agent,
-                    question_count: session_record.question_count,
                     turn_count: session_record.turn_count,
                     recent_events: record.recent_events,
                 })

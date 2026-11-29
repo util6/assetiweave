@@ -178,7 +178,7 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
     let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
         .await
         .unwrap();
-    let nodes = &detail.questions[0].projected_content_nodes;
+    let nodes = &detail.turns[0].projected_content_nodes;
     assert_eq!(nodes.len(), 2);
     assert_eq!(
         nodes[0].renderer,
@@ -251,7 +251,7 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let part_hex8 = &part_id["conversation-part-".len().."conversation-part-".len() + 8];
 
     let bogus_session_id = format!("conversation-session-{part_hex8}");
@@ -392,7 +392,7 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let hex12 = &part_id["conversation-part-".len().."conversation-part-".len() + 12];
 
     let app = AppService::open_with_db_path(dir.db_path()).await.unwrap();
@@ -451,7 +451,7 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let p = &detail.questions[0].parts[0];
+    let p = &detail.turns[0].parts[0];
     assert_eq!(
         p.text.as_deref(),
         Some("echo hello"),
@@ -674,7 +674,7 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
     let detail = load_conversation_session_detail_sqlx(&pool2, "default", &list[0].session.id)
         .await
         .unwrap();
-    let p = &detail.questions[0].parts[0];
+    let p = &detail.turns[0].parts[0];
     assert_eq!(
         p.command.as_deref(),
         Some("cargo test --workspace"),
@@ -739,9 +739,9 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let turn_id = &detail.questions[0].turns[0].id;
+    let turn_id = &detail.turns[0].turn.id;
     let turn_hex8 = &turn_id["conversation-turn-".len().."conversation-turn-".len() + 8];
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let part_hex8 = &part_id["conversation-part-".len().."conversation-part-".len() + 8];
 
     // 1. Explicit `conversation-session-<turn_hex8>` in outline MUST NOT match a turn!
@@ -808,7 +808,7 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
     let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
         .await
         .unwrap();
-    let full_part_id = &detail.questions[0].parts[0].id;
+    let full_part_id = &detail.turns[0].parts[0].id;
     assert_eq!(full_part_id.len(), 80);
 
     let prefix_40 = &full_part_id[..40]; // `web-record-part-` (16) + 24 hex = 40 chars
@@ -1267,58 +1267,42 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
         .unwrap();
 
     // Must group into exactly 3 questions
+    assert_eq!(detail.turns.len(), 3, "Must fold into exactly 3 turns");
+
+    // Turn 1: 1 主轮次 + 14 个历史伪轮次折叠进 parts
     assert_eq!(
-        detail.questions.len(),
-        3,
-        "Must produce exactly 3 questions"
+        detail.turns[0].turn.prompt,
+        "Please analyze the concurrency bottlenecks in our database layer.",
+        "Turn 1 prompt must be from root user turn"
+    );
+    assert!(!detail.turns[0].turn.is_subagent());
+    assert!(
+        !detail.turns[0].parts.is_empty(),
+        "折叠进来的历史伪轮次正文必须承载在 parts 中"
     );
 
-    // Question 1: 15 turns
-    assert_eq!(detail.questions[0].turns.len(), 15);
+    // Turn 2: 1 主轮次 + 3 个历史伪轮次
     assert_eq!(
-        detail.questions[0].question.title.as_deref(),
-        Some("Please analyze the concurrency bottlenecks in our database layer."),
-        "Question 1 title must be from root user turn"
+        detail.turns[1].turn.prompt, "Now implement the cache layer for query results.",
+        "Turn 2 prompt must be from second user turn"
     );
-    assert!(!detail.questions[0].turns[0].is_subagent());
-    for t in &detail.questions[0].turns[1..=12] {
-        assert!(t.is_subagent());
-        assert_eq!(t.turn_kind.as_deref(), Some("subagent"));
-        assert!(t.agent_role.is_some());
-    }
-    assert!(detail.questions[0].turns[13].is_continuation());
-    assert!(detail.questions[0].turns[14].is_continuation());
+    assert!(!detail.turns[1].turn.is_subagent());
+    assert!(!detail.turns[1].parts.is_empty());
 
-    // Question 2: 4 turns
-    assert_eq!(detail.questions[1].turns.len(), 4);
+    // Turn 3: 单轮次
     assert_eq!(
-        detail.questions[1].question.title.as_deref(),
-        Some("Now implement the cache layer for query results."),
-        "Question 2 title must be from second user turn"
+        detail.turns[2].turn.prompt, "Are all performance targets met?",
+        "Turn 3 prompt must be from third user turn"
     );
-    assert!(!detail.questions[1].turns[0].is_subagent());
-    for t in &detail.questions[1].turns[1..=3] {
-        assert!(t.is_subagent());
-        assert_eq!(t.turn_kind.as_deref(), Some("subagent"));
-        assert_eq!(t.agent_role.as_deref(), Some("cache-architect"));
-    }
+    assert!(!detail.turns[2].turn.is_subagent());
 
-    // Question 3: 1 turn
-    assert_eq!(detail.questions[2].turns.len(), 1);
-    assert_eq!(
-        detail.questions[2].question.title.as_deref(),
-        Some("Are all performance targets met?"),
-        "Question 3 title must be from third user turn"
-    );
-    assert!(!detail.questions[2].turns[0].is_subagent());
-
-    // 5. Verify list_conversation_question_details_sqlx matches
+    // 5. Verify list_conversation_turn_details_sqlx matches
     let q_details =
-        super::list_conversation_question_details_sqlx(&pool, "default", session_id, None, 10, 0)
+        super::list_conversation_turn_details_sqlx(&pool, "default", session_id, None, 10, 0)
             .await
             .unwrap();
     assert_eq!(q_details.len(), 3);
-    assert_eq!(q_details[0].turns.len(), 15);
-    assert_eq!(q_details[1].turns.len(), 4);
-    assert_eq!(q_details[2].turns.len(), 1);
+    assert_eq!(q_details[0].turn.id, detail.turns[0].turn.id);
+    assert_eq!(q_details[1].turn.id, detail.turns[1].turn.id);
+    assert_eq!(q_details[2].turn.id, detail.turns[2].turn.id);
 }

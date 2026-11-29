@@ -105,7 +105,7 @@ pub struct ConversationCardQuery {
     pub record_kind: String,
     pub card_kinds: Vec<String>,
     pub semantic_roles: Vec<String>,
-    pub include_questions: bool,
+    pub include_prompts: bool,
     pub include_cards: bool,
     pub limit: usize,
     pub offset: usize,
@@ -391,7 +391,7 @@ fn search_cards(
     let mut facet_request = request.clone();
     facet_request.card_kinds.clear();
     facet_request.semantic_roles.clear();
-    facet_request.include_questions = true;
+    facet_request.include_prompts = true;
     facet_request.include_cards = true;
     let facet_query = build_card_query(index, fields, query, &facet_request)?;
     let facet_docs = searcher

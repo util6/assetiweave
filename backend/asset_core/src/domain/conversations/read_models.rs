@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use super::projection::{ConversationCardRenderer, ConversationContentNode};
 use super::{
-    ConversationAdapter, ConversationPart, ConversationPartRole, ConversationQuestion,
-    ConversationQuestionTurn, ConversationSession, ConversationTurn,
+    ConversationAdapter, ConversationPart, ConversationPartRole, ConversationSession,
+    ConversationTurn,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -28,8 +28,8 @@ impl ConversationSearchCardType {
         &self.0
     }
 
-    pub fn question() -> Self {
-        Self::new("question")
+    pub fn prompt() -> Self {
+        Self::new("prompt")
     }
 
     #[cfg(test)]
@@ -87,27 +87,24 @@ pub enum ConversationExportFormat {
 pub struct ConversationSessionListItem {
     #[serde(flatten)]
     pub session: ConversationSession,
-    pub question_count: usize,
     pub turn_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_user_prompt: Option<String>,
+    pub latest_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_turn_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_start_turn_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_start_user_prompt: Option<String>,
+    pub window_start_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_end_turn_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_end_user_prompt: Option<String>,
+    pub window_end_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ConversationQuestionDetail {
-    pub question: ConversationQuestion,
-    pub question_turns: Vec<ConversationQuestionTurn>,
-    pub turns: Vec<ConversationTurn>,
+pub struct ConversationTurnDetail {
+    pub turn: ConversationTurn,
     pub parts: Vec<ConversationPart>,
     pub projected_content_nodes: Vec<ConversationContentNode>,
 }
@@ -116,7 +113,6 @@ pub struct ConversationQuestionDetail {
 pub struct ConversationBlockLocator {
     pub record_kind: String,
     pub session_id: String,
-    pub question_id: String,
     pub turn_id: String,
     pub block_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,7 +147,7 @@ pub struct ConversationBlockDetail {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSessionDetail {
     pub session: ConversationSession,
-    pub questions: Vec<ConversationQuestionDetail>,
+    pub turns: Vec<ConversationTurnDetail>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -166,7 +162,7 @@ pub struct ConversationSessionOutline {
 pub struct ConversationTurnOutline {
     pub turn_id: String,
     pub turn_index: usize,
-    pub user_question: String,
+    pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub cards: Vec<ConversationCardRunGroup>,
@@ -256,10 +252,9 @@ impl ConversationSyncMode {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSearchHit {
     pub session: ConversationSessionListItem,
-    pub question_id: String,
-    pub question_index: i64,
-    pub question_title: String,
-    pub turn_id: Option<String>,
+    pub turn_id: String,
+    pub turn_index: usize,
+    pub prompt_title: String,
     pub part_id: Option<String>,
     pub block_id: String,
     pub card_type: ConversationSearchCardType,
@@ -296,14 +291,6 @@ pub struct ConversationSearchPage {
     pub hits: Vec<ConversationSearchHit>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ConversationMutationResult {
-    pub dry_run: bool,
-    pub session_id: String,
-    pub affected_question_ids: Vec<String>,
-    pub questions: Vec<ConversationQuestionDetail>,
-}
-
 /// Immutable domain catalog published through the shared kernel snapshot.
 /// Package manifests remain domain-owned; this catalog only provides the
 /// complete adapter registration view consumed by conversation workflows.
@@ -328,7 +315,7 @@ pub struct ConversationSearchScope {
     pub content_types: Vec<ConversationSearchCardType>,
     pub card_kinds: Vec<String>,
     pub semantic_roles: Vec<String>,
-    pub include_questions: bool,
+    pub include_prompts: bool,
     pub include_cards: bool,
     pub since: Option<String>,
     pub until: Option<String>,

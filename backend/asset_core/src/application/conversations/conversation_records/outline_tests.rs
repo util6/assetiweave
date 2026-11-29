@@ -211,7 +211,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
                 vec![
                     "index",
                     "turn_id",
-                    "question",
+                    "prompt",
                     "activities",
                     "cards",
                     "started_at",
@@ -220,7 +220,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             assert_eq!(s.turns.rows.len(), 2);
             assert_eq!(s.turns.rows[0].index(), 1);
             assert_eq!(
-                s.turns.rows[0].question(),
+                s.turns.rows[0].prompt(),
                 "Please run diagnostics and show status"
             );
             assert_eq!(
@@ -229,7 +229,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             );
             assert_eq!(s.turns.rows[0].cards().unwrap(), 4);
             assert_eq!(s.turns.rows[1].index(), 2);
-            assert_eq!(s.turns.rows[1].question(), "Now clean up");
+            assert_eq!(s.turns.rows[1].prompt(), "Now clean up");
             assert_eq!(s.turns.rows[1].cards().unwrap(), 1);
         }
         _ => panic!("expected ConversationOutline::Session"),
@@ -271,7 +271,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             assert_eq!(t.turn_id, short_turn_id);
             assert_eq!(t.turn_index, 1);
             assert_eq!(t.total_turns, 2);
-            assert_eq!(t.user_question, "Please run diagnostics and show status");
+            assert_eq!(t.prompt, "Please run diagnostics and show status");
             assert_eq!(t.started_at, Some(timestamp.to_string()));
             assert_eq!(
                 t.cards.columns,
@@ -349,7 +349,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
     let json_session = serde_json::to_string(&outline_session).expect("serialize session outline");
     assert!(json_session.contains("\"level\":\"session\""));
     assert!(json_session.contains(
-        "\"columns\":[\"index\",\"turn_id\",\"question\",\"activities\",\"cards\",\"started_at\"]"
+        "\"columns\":[\"index\",\"turn_id\",\"prompt\",\"activities\",\"cards\",\"started_at\"]"
     ));
     assert!(!json_session.contains("\"stats\""));
     assert!(!json_session.contains("\"title\""));
@@ -372,24 +372,24 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         panic!("expected session outline");
     }
 
-    // 7. Test Detail Level: Questions
+    // 7. Test Detail Level: Prompts
     let outline_questions = service
         .get_conversation_outline(ConversationOutlineParams {
             id: full_session_id.clone(),
-            detail_level: ConversationOutlineDetailLevel::Questions,
+            detail_level: ConversationOutlineDetailLevel::Prompts,
             layer: None,
         })
         .await
-        .expect("get outline with questions mode");
+        .expect("get outline with prompts mode");
     if let ConversationOutline::Session(s) = &outline_questions {
         assert_eq!(
             s.turns.columns,
-            vec!["index", "turn_id", "question", "started_at"]
+            vec!["index", "turn_id", "prompt", "started_at"]
         );
         assert_eq!(s.turns.rows.len(), 2);
         assert_eq!(s.turns.rows[0].index(), 1);
         assert_eq!(
-            s.turns.rows[0].question(),
+            s.turns.rows[0].prompt(),
             "Please run diagnostics and show status"
         );
         let q_val = serde_json::to_value(&s.turns.rows[0]).unwrap();
@@ -406,19 +406,17 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         panic!("expected session outline");
     }
 
-    // 8. Test Detail Level: QA
+    // 8. Test layer outline (Prompt + 回答摘要)
     let outline_qa = service
-        .get_conversation_outline(ConversationOutlineParams {
-            id: full_session_id.clone(),
-            detail_level: ConversationOutlineDetailLevel::Qa,
-            layer: None,
-        })
+        .get_conversation_outline(
+            ConversationOutlineParams::new(full_session_id.clone()).with_layer("outline"),
+        )
         .await
-        .expect("get outline with qa mode");
+        .expect("get outline with outline layer");
     if let ConversationOutline::Session(s) = &outline_qa {
         assert_eq!(
             s.turns.columns,
-            vec!["index", "turn_id", "question", "answer", "started_at"]
+            vec!["index", "turn_id", "prompt", "answer", "started_at"]
         );
         assert_eq!(s.turns.rows.len(), 2);
         let qa_val = serde_json::to_value(&s.turns.rows[0]).unwrap();
@@ -443,7 +441,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             vec![
                 "index",
                 "turn_id",
-                "question",
+                "prompt",
                 "activities",
                 "cards",
                 "answer",
@@ -677,7 +675,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         vec![
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -810,7 +808,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
             content_types: Vec::new(),
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -1029,15 +1027,15 @@ async fn test_qa_digest_and_batch_outline_suite() {
     .await
     .expect("load session 2 id");
 
-    // 1. Test QaDigest on single session: answer should be truncated
+    // 1. outline 层：回答应被截断为摘要
     let digest_outline = service
         .get_conversation_outline(ConversationOutlineParams {
             id: s1_id.clone(),
-            detail_level: ConversationOutlineDetailLevel::QaDigest,
-            layer: None,
+            detail_level: ConversationOutlineDetailLevel::Default,
+            layer: Some("outline".to_string()),
         })
         .await
-        .expect("get qa digest outline");
+        .expect("get digest outline");
 
     match digest_outline {
         ConversationOutline::Session(s) => {
@@ -1046,7 +1044,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
             assert!(ans.contains("... [省略 100 字] ..."));
             assert!(ans.starts_with(&"A".repeat(200)));
             assert!(ans.ends_with(&"Z".repeat(300)));
-            assert_eq!(s.turns.rows[0].question(), "Explain quantum computing");
+            assert_eq!(s.turns.rows[0].prompt(), "Explain quantum computing");
         }
         _ => panic!("expected session outline"),
     }
@@ -1055,7 +1053,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
     let single_batch = service
         .get_conversation_outlines(
             std::slice::from_ref(&s1_id),
-            ConversationOutlineDetailLevel::Questions,
+            ConversationOutlineDetailLevel::Prompts,
         )
         .await
         .expect("single id outline");
@@ -1065,7 +1063,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
     let multi_batch = service
         .get_conversation_outlines(
             &[s1_id.clone(), s2_id.clone()],
-            ConversationOutlineDetailLevel::Questions,
+            ConversationOutlineDetailLevel::Prompts,
         )
         .await
         .expect("multi id outline");
@@ -1136,7 +1134,7 @@ async fn test_qa_digest_and_batch_outline_suite() {
     let huge_batch = service
         .get_conversation_outlines(
             &[h1_id.clone(), h2_id.clone()],
-            ConversationOutlineDetailLevel::Qa,
+            ConversationOutlineDetailLevel::Full,
         )
         .await
         .expect("huge qa batch outline");
@@ -1377,7 +1375,7 @@ async fn test_conversation_outline_layer_exploration() {
     if let ConversationOutline::Session(s) = &outline_l1 {
         assert_eq!(
             s.turns.columns,
-            vec!["index", "turn_id", "question", "answer", "started_at"]
+            vec!["index", "turn_id", "prompt", "answer", "started_at"]
         );
         assert_eq!(s.turns.rows.len(), 1);
         let row_val = serde_json::to_value(&s.turns.rows[0]).unwrap();
@@ -1400,7 +1398,7 @@ async fn test_conversation_outline_layer_exploration() {
             vec![
                 "index",
                 "turn_id",
-                "question",
+                "prompt",
                 "activities",
                 "cards",
                 "started_at"
@@ -1432,7 +1430,7 @@ async fn test_conversation_outline_layer_exploration() {
             vec![
                 "index",
                 "turn_id",
-                "question",
+                "prompt",
                 "activities",
                 "cards",
                 "started_at"

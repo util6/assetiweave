@@ -4,18 +4,17 @@ use crate::backend::domain::conversations::projection::{
 use crate::backend::domain::conversations::DomainEvent;
 use crate::backend::domain::conversations::{
     ConversationBlockDetail, ConversationBlockLocator, ConversationCardRenderer,
-    ConversationContentNode, ConversationQuestionDetail, ConversationRecordKind,
-    ConversationSearchCardType, ConversationSearchHit, ConversationSearchPage,
-    ConversationSessionDetail, ConversationSessionListItem,
+    ConversationContentNode, ConversationRecordKind, ConversationSearchCardType,
+    ConversationSearchHit, ConversationSearchPage, ConversationSessionDetail,
+    ConversationSessionListItem, ConversationTurnDetail,
 };
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterCatalogRelease, ConversationAdapterKind,
     ConversationAdapterPackage, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageVersion, ConversationAdapterRuntimeGateStatus,
     ConversationAdapterTrustState, ConversationCardKindDefinition, ConversationPart,
-    ConversationQuestion, ConversationQuestionTurn, ConversationSession, ConversationSource,
-    ConversationSourceKind, ConversationSyncStatus, ConversationTurn,
-    NormalizedConversationSession,
+    ConversationSession, ConversationSource, ConversationSourceKind, ConversationSyncStatus,
+    ConversationTurn, NormalizedConversationSession,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};

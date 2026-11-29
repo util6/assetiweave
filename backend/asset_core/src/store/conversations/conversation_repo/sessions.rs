@@ -51,11 +51,6 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                    SELECT COUNT(*)
                    FROM conversation_turns t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count,
                (
                    SELECT t.prompt
@@ -63,7 +58,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                    ORDER BY t.turn_index DESC
                    LIMIT 1
-               ) AS latest_user_prompt,
+               ) AS latest_prompt,
                CASE WHEN ?8 IS NOT NULL OR ?9 IS NOT NULL THEN (
                    SELECT COUNT(*)
                    FROM conversation_turns t
@@ -91,7 +86,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                      AND (?9 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?9)
                    ORDER BY t.turn_index ASC
                    LIMIT 1
-               ) ELSE NULL END AS window_start_user_prompt,
+               ) ELSE NULL END AS window_start_prompt,
                CASE WHEN ?8 IS NOT NULL OR ?9 IS NOT NULL THEN (
                    SELECT t.turn_index
                    FROM conversation_turns t
@@ -111,7 +106,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                      AND (?9 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?9)
                    ORDER BY t.turn_index DESC
                    LIMIT 1
-               ) ELSE NULL END AS window_end_user_prompt
+               ) ELSE NULL END AS window_end_prompt
         FROM conversation_sessions s
         WHERE s.tenant_id = ?1
           AND (
@@ -226,11 +221,6 @@ pub(super) const LIST_RECENT_CONVERSATION_SESSIONS_SQL: &str = r#"
                    SELECT COUNT(*)
                    FROM conversation_turns t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count,
                s.updated_at AS last_activity_at,
                s.last_cwd AS cwd,
@@ -338,7 +328,7 @@ pub async fn load_conversation_session_detail_sqlx(
     .map_err(StoreError::external)?
     .ok_or_else(|| StoreError::external(format!("conversation session not found: {session_id}")))?;
     let session = map_sqlx_conversation_session(&session_row)?;
-    let questions =
-        load_conversation_question_details_for_session_sqlx(pool, tenant_id, session_id).await?;
-    Ok(ConversationSessionDetail { session, questions })
+    let turns =
+        load_conversation_turn_details_for_session_sqlx(pool, tenant_id, session_id).await?;
+    Ok(ConversationSessionDetail { session, turns })
 }

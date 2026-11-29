@@ -147,7 +147,7 @@ impl AppService {
                 scan_content_types.push(kind);
             }
         }
-        let include_questions = params.include_questions.unwrap_or_else(|| {
+        let include_prompts = params.include_prompts.unwrap_or_else(|| {
             (content_types.is_empty() && card_kinds.is_empty() && semantic_roles.is_empty())
                 || content_types.iter().any(|kind| kind.as_str() == "question")
         });
@@ -171,7 +171,7 @@ impl AppService {
                 record_kind_label.clone(),
                 card_kinds.clone(),
                 semantic_roles.clone(),
-                include_questions,
+                include_prompts,
                 include_cards,
                 adapter_id.clone(),
                 source_id.clone(),
@@ -217,7 +217,7 @@ impl AppService {
                             &search_query,
                             &scan_content_types,
                             &semantic_roles,
-                            include_questions,
+                            include_prompts,
                             include_cards,
                             since.as_deref(),
                             until.as_deref(),
@@ -243,7 +243,7 @@ impl AppService {
                     &search_query,
                     &scan_content_types,
                     &semantic_roles,
-                    include_questions,
+                    include_prompts,
                     include_cards,
                     since.as_deref(),
                     until.as_deref(),
@@ -276,7 +276,7 @@ impl AppService {
                 content_types: params.content_types,
                 card_kinds: params.card_kinds,
                 semantic_roles: params.semantic_roles,
-                include_questions,
+                include_prompts,
                 include_cards,
                 since: params.since,
                 until: params.until,

@@ -129,9 +129,8 @@ pub async fn list_memory_recall_question_refs_sqlx(
 
 fn map_memory_recall_question_ref(row: &SqliteRow) -> StoreResult<MemoryRecallQuestionRef> {
     let kind: String = row.try_get("record_kind")?;
-    let raw_question_id: String = row.try_get("question_id")?;
-    let question_id =
-        crate::backend::domain::conversations::derive_question_id_from_turn(&raw_question_id);
+    // 召回单元主键直接就是轮次主键，不再派生任何分组壳标识。
+    let question_id: String = row.try_get("question_id")?;
     Ok(MemoryRecallQuestionRef {
         record_kind: if kind == "web" {
             MemoryRecordKind::Web
@@ -214,16 +213,12 @@ pub async fn load_recall_parts_for_questions_sqlx(
     if question_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut turn_ids = std::collections::BTreeSet::new();
-    for qid in question_ids {
-        turn_ids.insert(qid.clone());
-        if let Some(turn_id) =
-            crate::backend::domain::conversations::derive_turn_id_from_question_id(qid)
-        {
-            turn_ids.insert(turn_id);
-        }
-    }
-    let turn_ids_vec: Vec<String> = turn_ids.into_iter().collect();
+    let turn_ids_vec: Vec<String> = question_ids
+        .iter()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let turn_ids_json = serde_json::to_string(&turn_ids_vec).map_err(StoreError::external)?;
     let sql = match record_kind {
         MemoryRecordKind::Session => {
@@ -274,16 +269,12 @@ pub async fn load_recall_parts_for_questions_sqlx(
             "#
         }
     };
-    let mut rows: Vec<RecallPartFacts> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    let rows: Vec<RecallPartFacts> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(tenant_id)
         .bind(turn_ids_json)
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
-    for row in &mut rows {
-        row.question_id =
-            crate::backend::domain::conversations::derive_question_id_from_turn(&row.question_id);
-    }
     Ok(rows)
 }
 

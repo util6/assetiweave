@@ -44,66 +44,29 @@ pub async fn update_conversation_part_translation_sqlx(
     Ok(())
 }
 
-/// 由内存中的动态分组即时派生问题详情：分组顺序取组内首轮位置，成员顺序取轮次顺序。
-pub(crate) fn build_question_details_from_dynamic_groups(
-    groups: Vec<crate::backend::domain::conversations::DynamicGroupedTurn<ConversationTurn>>,
+/// 由内存中的动态分组即时派生轮次详情：主轮次在前，历史伪轮次的 parts 折叠进同一详情。
+pub(crate) fn build_turn_details_from_groups(
+    groups: Vec<crate::backend::domain::conversations::FoldedTurnGroup<ConversationTurn>>,
     mut parts_by_turn: BTreeMap<String, Vec<ConversationPart>>,
     adapter_id: &str,
     card_kinds: &[ConversationCardKindDefinition],
-) -> StoreResult<Vec<ConversationQuestionDetail>> {
+) -> StoreResult<Vec<ConversationTurnDetail>> {
     let mut details = Vec::with_capacity(groups.len());
     for group in groups {
-        let question_id = group.question_id;
-        let origin = group.origin;
-        let mut question_turns = Vec::with_capacity(group.turns.len());
-        for (turn_order, turn) in group.turns.iter().enumerate() {
-            question_turns.push(ConversationQuestionTurn {
-                question_id: question_id.clone(),
-                turn_id: turn.id.clone(),
-                turn_order: turn_order as i64,
-                assignment_origin: origin,
-                assigned_at: turn.imported_at.clone(),
-                updated_at: turn.imported_at.clone(),
-            });
-        }
-
-        let created_at = group
-            .turns
-            .first()
-            .map(turn_relation_time)
-            .unwrap_or_default();
-        let updated_at = group
-            .turns
-            .last()
-            .map(turn_relation_time)
-            .unwrap_or_else(|| created_at.clone());
-        let question = ConversationQuestion {
-            id: question_id.clone(),
-            session_id: group
-                .turns
-                .first()
-                .map(|turn| turn.session_id.clone())
-                .unwrap_or_default(),
-            title: None,
-            created_at,
-            updated_at,
-        };
-
+        let mut turn_orders = BTreeMap::new();
         let mut parts = Vec::new();
-        for turn in &group.turns {
-            parts.extend(parts_by_turn.remove(&turn.id).unwrap_or_default());
+        let member_ids = group
+            .iter_turns()
+            .map(|turn| turn.id.clone())
+            .collect::<Vec<_>>();
+        for (turn_order, turn_id) in member_ids.iter().enumerate() {
+            turn_orders.insert(turn_id.clone(), turn_order as i64);
+            parts.extend(parts_by_turn.remove(turn_id).unwrap_or_default());
         }
-        let projected_content_nodes = project_question_content_nodes(
-            &question_id,
-            &question_turns,
-            &parts,
-            adapter_id,
-            card_kinds,
-        )?;
-        details.push(ConversationQuestionDetail {
-            question: project_question_title(question, &group.turns),
-            question_turns,
-            turns: group.turns,
+        let projected_content_nodes =
+            project_turn_content_nodes(&turn_orders, &parts, adapter_id, card_kinds)?;
+        details.push(ConversationTurnDetail {
+            turn: group.turn,
             parts,
             projected_content_nodes,
         });
@@ -111,16 +74,11 @@ pub(crate) fn build_question_details_from_dynamic_groups(
     Ok(details)
 }
 
-/// 问题的时间语义取自轮次真实发生时间，而不是导入时刻。
-fn turn_relation_time(turn: &ConversationTurn) -> String {
-    turn.started_at.clone()
-}
-
-pub(super) async fn load_conversation_question_details_for_session_sqlx(
+pub(super) async fn load_conversation_turn_details_for_session_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
     session_id: &str,
-) -> StoreResult<Vec<ConversationQuestionDetail>> {
+) -> StoreResult<Vec<ConversationTurnDetail>> {
     let (adapter_id, card_kinds) =
         load_conversation_card_projection_context_sqlx(pool, tenant_id, session_id).await?;
 
@@ -205,33 +163,8 @@ pub(super) async fn load_conversation_question_details_for_session_sqlx(
         parts_by_turn.insert(turn.id.clone(), restored);
     }
 
-    let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-        "conversation-question",
-        turns,
-        |turn| &turn.prompt,
-        |turn| &turn.id,
-    );
-    build_question_details_from_dynamic_groups(groups, parts_by_turn, &adapter_id, &card_kinds)
-}
-
-pub fn project_question_title(
-    mut question: ConversationQuestion,
-    turns: &[ConversationTurn],
-) -> ConversationQuestion {
-    if question
-        .title
-        .as_deref()
-        .is_none_or(|title| title.trim().is_empty())
-    {
-        let chosen_turn = turns
-            .iter()
-            .find(|turn| !turn.is_subagent() && !turn.prompt.trim().is_empty())
-            .or_else(|| turns.iter().find(|turn| !turn.prompt.trim().is_empty()));
-        if let Some(turn) = chosen_turn {
-            question.title = Some(first_line(&turn.prompt));
-        }
-    }
-    question
+    let groups = crate::backend::domain::conversations::fold_legacy_pseudo_turns(turns);
+    build_turn_details_from_groups(groups, parts_by_turn, &adapter_id, &card_kinds)
 }
 
 pub(super) async fn load_conversation_card_projection_context_sqlx(
@@ -276,20 +209,18 @@ pub(super) async fn load_conversation_card_projection_context_for_record_sqlx(
     Ok((adapter_id, decode_json(card_kinds_json)?))
 }
 
-pub(super) fn conversation_question_block_locator(
+pub(super) fn conversation_prompt_block_locator(
     record_kind: ConversationRecordKind,
     session_id: &str,
-    question_id: &str,
     turn: &ConversationTurn,
 ) -> ConversationBlockLocator {
     ConversationBlockLocator {
         record_kind: conversation_record_kind_label(record_kind).to_string(),
         session_id: session_id.to_string(),
-        question_id: question_id.to_string(),
         turn_id: turn.id.clone(),
-        block_id: format!("{}-question", turn.id),
+        block_id: format!("{}-prompt", turn.id),
         part_id: None,
-        kind: "question".to_string(),
+        kind: "prompt".to_string(),
         label: None,
         semantic_role: None,
         renderer: ConversationCardRenderer::Plain,
@@ -305,14 +236,12 @@ pub(super) fn conversation_question_block_locator(
 pub(super) fn conversation_card_block_locator(
     record_kind: ConversationRecordKind,
     session_id: &str,
-    question_id: &str,
     part: &ConversationPart,
     card: &ConversationCard,
 ) -> ConversationBlockLocator {
     ConversationBlockLocator {
         record_kind: conversation_record_kind_label(record_kind).to_string(),
         session_id: session_id.to_string(),
-        question_id: question_id.to_string(),
         turn_id: part.turn_id.clone(),
         block_id: card.node_id.clone(),
         part_id: Some(part.id.clone()),
@@ -348,16 +277,14 @@ pub(super) fn conversation_record_kind_label(record_kind: ConversationRecordKind
     }
 }
 
-pub fn project_question_content_nodes(
-    question_id: &str,
-    question_turns: &[ConversationQuestionTurn],
+pub fn project_turn_content_nodes(
+    turn_orders: &BTreeMap<String, i64>,
     parts: &[ConversationPart],
     adapter_id: &str,
     card_kinds: &[ConversationCardKindDefinition],
 ) -> StoreResult<Vec<ConversationContentNode>> {
     Ok(project_conversation_content_nodes(
-        question_id,
-        question_turns,
+        turn_orders,
         parts,
         |part| {
             crate::backend::domain::conversations::projection::project_conversation_content_cards(

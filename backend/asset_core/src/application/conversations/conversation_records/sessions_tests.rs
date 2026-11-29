@@ -208,7 +208,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
             assert_eq!(s.total_turns, 2);
             assert_eq!(s.turns.rows[0].index(), 1);
             assert_eq!(
-                s.turns.rows[0].question(),
+                s.turns.rows[0].prompt(),
                 "Please run diagnostics and show status"
             );
             assert_eq!(
@@ -217,7 +217,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
             );
             assert_eq!(s.turns.rows[0].cards().unwrap(), 4);
             assert_eq!(s.turns.rows[1].index(), 2);
-            assert_eq!(s.turns.rows[1].question(), "Now clean up");
+            assert_eq!(s.turns.rows[1].prompt(), "Now clean up");
         }
         _ => panic!("expected session outline"),
     }
@@ -361,8 +361,8 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         .await
         .expect("get session with role filter");
 
-    let q = &filtered_session.questions[0];
-    assert_eq!(q.turns[0].prompt, "What is 2 + 2?");
+    let q = &filtered_session.turns[0];
+    assert_eq!(q.turn.prompt, "What is 2 + 2?");
     assert_eq!(q.parts.len(), 1);
     assert_eq!(q.parts[0].role, ConversationPartRole::Assistant);
     assert_eq!(q.parts[0].kind, ConversationPartKind::Text);
@@ -376,8 +376,8 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         .await
         .expect("get session with command role filter");
 
-    let q_cmd = &cmd_session.questions[0];
-    assert!(q_cmd.turns[0].prompt.is_empty());
+    let q_cmd = &cmd_session.turns[0];
+    assert!(q_cmd.turn.prompt.is_empty());
     assert_eq!(q_cmd.parts.len(), 1);
     assert_eq!(q_cmd.parts[0].kind, ConversationPartKind::Command);
 
@@ -538,15 +538,7 @@ async fn turn_question_columns(service: &AppService, session_id: &str) -> Vec<(S
     .fetch_all(service.db.pool())
     .await
     .expect("load turn question columns");
-    rows.into_iter()
-        .map(|id| {
-            let q_id = crate::domain::conversations::derive_question_id_from_turn_id(
-                "conversation-question",
-                &id,
-            );
-            (id, q_id)
-        })
-        .collect()
+    rows.into_iter().map(|id| (id.clone(), id)).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -566,60 +558,25 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
         .await
         .expect("get session detail from turn columns");
 
-    assert_eq!(detail.questions.len(), 3);
-    let first = &detail.questions[0];
-    assert_eq!(first.question.id, expected_columns[0].1);
-    assert_eq!(first.question.title.as_deref(), Some("How does sync work?"));
-    assert_eq!(first.question.created_at, "2026-09-28T10:00:00Z");
-    assert_eq!(
-        first
-            .turns
-            .iter()
-            .map(|turn| turn.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![expected_columns[0].0.as_str()]
-    );
-    assert_eq!(
-        first
-            .question_turns
-            .iter()
-            .map(|membership| membership.turn_id.as_str())
-            .collect::<Vec<_>>(),
-        first
-            .turns
-            .iter()
-            .map(|turn| turn.id.as_str())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        first
-            .question_turns
-            .iter()
-            .map(|membership| membership.turn_order)
-            .collect::<Vec<_>>(),
-        vec![0]
-    );
-    assert!(first
-        .question_turns
-        .iter()
-        .all(|membership| membership.question_id == first.question.id));
-    assert!(!first.question_turns[0].assigned_at.is_empty());
-    assert!(!first.question_turns[0].updated_at.is_empty());
+    assert_eq!(detail.turns.len(), 3);
+    let first = &detail.turns[0];
+    assert_eq!(first.turn.id, expected_columns[0].1);
+    assert_eq!(first.turn.prompt, "How does sync work?");
+    assert_eq!(first.turn.started_at, "2026-09-28T10:00:00Z");
+    assert_eq!(first.turn.id, expected_columns[0].0);
     assert_eq!(first.parts.len(), 1);
     assert!(!first.projected_content_nodes.is_empty());
 
-    let second = &detail.questions[1];
-    assert_eq!(second.question.id, expected_columns[1].1);
-    assert_eq!(second.question.title.as_deref(), Some("继续"));
-    assert_eq!(second.turns.len(), 1);
-    assert_eq!(second.turns[0].id, expected_columns[1].0);
+    let second = &detail.turns[1];
+    assert_eq!(second.turn.id, expected_columns[1].1);
+    assert_eq!(second.turn.prompt, "继续");
+    assert_eq!(second.turn.id, expected_columns[1].0);
     assert_eq!(second.parts.len(), 1);
 
-    let third = &detail.questions[2];
-    assert_eq!(third.question.id, expected_columns[2].1);
-    assert_eq!(third.question.title.as_deref(), Some("Export it"));
-    assert_eq!(third.turns.len(), 1);
-    assert_eq!(third.turns[0].id, expected_columns[2].0);
+    let third = &detail.turns[2];
+    assert_eq!(third.turn.id, expected_columns[2].1);
+    assert_eq!(third.turn.prompt, "Export it");
+    assert_eq!(third.turn.id, expected_columns[2].0);
     assert_eq!(third.parts.len(), 1);
 
     drop(service);
@@ -628,7 +585,7 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging() {
-    use crate::backend::application::ConversationQuestionListParams;
+    use crate::backend::application::ConversationTurnListParams;
 
     let (service, root) = setup_fixture_service("turn-column-question-list").await;
     let (session_id, _) = import_read_path_session(&service, "read-path-list").await;
@@ -640,7 +597,7 @@ async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging()
         let query = query.map(str::to_string);
         async move {
             service
-                .list_conversation_questions(ConversationQuestionListParams {
+                .list_conversation_turns(ConversationTurnListParams {
                     session_id,
                     query,
                     limit: Some(limit),
@@ -654,22 +611,22 @@ async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging()
     let all = list(None, 10, 0).await;
     assert_eq!(
         all.iter()
-            .map(|detail| detail.question.title.as_deref())
+            .map(|detail| detail.turn.prompt.as_str())
             .collect::<Vec<_>>(),
-        vec![Some("How does sync work?"), Some("继续"), Some("Export it")]
+        vec!["How does sync work?", "继续", "Export it"]
     );
 
     let second_page = list(None, 1, 1).await;
     assert_eq!(second_page.len(), 1);
-    assert_eq!(second_page[0].question.title.as_deref(), Some("继续"));
+    assert_eq!(second_page[0].turn.prompt, "继续");
 
     let by_title = list(Some("export"), 10, 0).await;
     assert_eq!(by_title.len(), 1);
-    assert_eq!(by_title[0].question.title.as_deref(), Some("Export it"));
+    assert_eq!(by_title[0].turn.prompt, "Export it");
 
     let by_follow_up_turn = list(Some("继续"), 10, 0).await;
     assert_eq!(by_follow_up_turn.len(), 1);
-    assert_eq!(by_follow_up_turn[0].question.title.as_deref(), Some("继续"));
+    assert_eq!(by_follow_up_turn[0].turn.prompt, "继续");
 
     drop(service);
     std::fs::remove_dir_all(root).ok();
@@ -718,16 +675,8 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
     .fetch_all(service.db.pool())
     .await
     .expect("load web turn ids");
-    let expected_columns: Vec<(String, String)> = turn_ids
-        .into_iter()
-        .map(|id| {
-            let q_id = crate::domain::conversations::derive_question_id_from_turn_id(
-                "web-record-question",
-                &id,
-            );
-            (id, q_id)
-        })
-        .collect();
+    let expected_columns: Vec<(String, String)> =
+        turn_ids.into_iter().map(|id| (id.clone(), id)).collect();
     assert_eq!(expected_columns.len(), 3);
 
     drop_legacy_web_grouping_rows(&service, "default").await;
@@ -740,46 +689,24 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
         .await
         .expect("get web record detail from turn columns");
 
-    assert_eq!(detail.questions.len(), 3);
-    let first = &detail.questions[0];
-    assert_eq!(first.question.id, expected_columns[0].1);
-    assert_eq!(first.question.title.as_deref(), Some("How does sync work?"));
-    assert_eq!(first.question.created_at, "2026-09-28T10:00:00Z");
-    assert_eq!(
-        first
-            .turns
-            .iter()
-            .map(|turn| turn.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![expected_columns[0].0.as_str()]
-    );
-    assert_eq!(
-        first
-            .question_turns
-            .iter()
-            .map(|membership| (membership.turn_id.as_str(), membership.turn_order))
-            .collect::<Vec<_>>(),
-        first
-            .turns
-            .iter()
-            .enumerate()
-            .map(|(order, turn)| (turn.id.as_str(), order as i64))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(detail.turns.len(), 3);
+    let first = &detail.turns[0];
+    assert_eq!(first.turn.id, expected_columns[0].1);
+    assert_eq!(first.turn.prompt, "How does sync work?");
+    assert_eq!(first.turn.started_at, "2026-09-28T10:00:00Z");
+    assert_eq!(first.turn.id, expected_columns[0].0);
     assert_eq!(first.parts.len(), 1);
     assert!(!first.projected_content_nodes.is_empty());
 
-    let second = &detail.questions[1];
-    assert_eq!(second.question.id, expected_columns[1].1);
-    assert_eq!(second.question.title.as_deref(), Some("继续"));
-    assert_eq!(second.turns.len(), 1);
-    assert_eq!(second.question_turns.len(), 1);
+    let second = &detail.turns[1];
+    assert_eq!(second.turn.id, expected_columns[1].1);
+    assert_eq!(second.turn.prompt, "继续");
+    assert_eq!(second.turn.id, expected_columns[1].0);
 
-    let third = &detail.questions[2];
-    assert_eq!(third.question.id, expected_columns[2].1);
-    assert_eq!(third.question.title.as_deref(), Some("Export it"));
-    assert_eq!(third.turns.len(), 1);
-    assert_eq!(third.question_turns.len(), 1);
+    let third = &detail.turns[2];
+    assert_eq!(third.turn.id, expected_columns[2].1);
+    assert_eq!(third.turn.prompt, "Export it");
+    assert_eq!(third.turn.id, expected_columns[2].0);
 
     drop(service);
     std::fs::remove_dir_all(root).ok();

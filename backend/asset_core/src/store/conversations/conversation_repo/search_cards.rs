@@ -13,7 +13,7 @@ pub async fn search_conversation_cards_sqlx(
     query: &str,
     content_types: &[ConversationSearchCardType],
     semantic_roles: &[String],
-    include_questions: bool,
+    include_prompts: bool,
     include_cards: bool,
     since: Option<&str>,
     until: Option<&str>,
@@ -83,7 +83,7 @@ pub async fn search_conversation_cards_sqlx(
                 .then_with(|| left.session.title.cmp(&right.session.title))
         });
     }
-    let (mut questions_by_session, mut turns_by_question) = load_search_question_groups_sqlx(
+    let mut turns_by_session = load_search_turns_sqlx(
         pool,
         tenant_id,
         tables,
@@ -127,81 +127,73 @@ pub async fn search_conversation_cards_sqlx(
             }
         }
 
-        for (question_index, question) in questions_by_session
-            .remove(&session.id)
-            .unwrap_or_default()
-            .into_iter()
-            .enumerate()
-        {
-            let question_turns = turns_by_question.remove(&question.id).unwrap_or_default();
-            let question_title = search_question_title_from_turns(&question, &question_turns);
-            for turn in question_turns {
-                let question_block_id = format!("{}-question", turn.id);
-                if include_questions {
+        let mut session_turns = turns_by_session.remove(&session.id).unwrap_or_default();
+        session_turns.sort_by(|left, right| {
+            left.turn_index
+                .cmp(&right.turn_index)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        for turn in session_turns {
+            let turn_id = turn.id.clone();
+            let turn_index = usize::try_from(turn.turn_index).unwrap_or(0);
+            let prompt_title = search_prompt_title(&turn.prompt);
+            let prompt_block_id = format!("{turn_id}-prompt");
+            if include_prompts {
+                push_search_hit_if_matching(
+                    &mut hits,
+                    &needle,
+                    &all_types,
+                    &session_item,
+                    turn_id.clone(),
+                    turn_index,
+                    &prompt_title,
+                    None,
+                    prompt_block_id.clone(),
+                    ConversationSearchCardType::prompt(),
+                    &turn.prompt,
+                    id_fragment.as_deref(),
+                    &[&session.id, &turn_id, &prompt_block_id],
+                );
+            }
+
+            if !include_cards {
+                continue;
+            }
+            let restored_parts = parts_by_turn.remove(&turn_id).unwrap_or_default();
+
+            for part in restored_parts {
+                for entry in search_entries_for_part(
+                    &part,
+                    &session.adapter_id,
+                    adapter_card_kinds
+                        .get(&session.adapter_id)
+                        .map(Vec::as_slice)
+                        .unwrap_or_default(),
+                ) {
+                    if !allowed_semantic_roles.is_empty()
+                        && entry
+                            .semantic_role
+                            .as_ref()
+                            .is_none_or(|role| !allowed_semantic_roles.contains(role))
+                    {
+                        continue;
+                    }
+                    let entry_block_id = entry.block_id.clone();
                     push_search_hit_if_matching(
                         &mut hits,
                         &needle,
-                        &all_types,
+                        &allowed_types,
                         &session_item,
-                        &question,
-                        question_index as i64,
-                        &question_title,
-                        Some(turn.id.clone()),
-                        None,
-                        question_block_id.clone(),
-                        ConversationSearchCardType::question(),
-                        &turn.prompt,
+                        turn_id.clone(),
+                        turn_index,
+                        &prompt_title,
+                        Some(part.id.clone()),
+                        entry.block_id,
+                        entry.card_type,
+                        &entry.text,
                         id_fragment.as_deref(),
-                        &[&session.id, &question.id, &turn.id, &question_block_id],
+                        &[&session.id, &turn_id, &part.id, &entry_block_id],
                     );
-                }
-
-                if !include_cards {
-                    continue;
-                }
-                let restored_parts = parts_by_turn.remove(&turn.id).unwrap_or_default();
-
-                for part in restored_parts {
-                    for entry in search_entries_for_part(
-                        &part,
-                        &session.adapter_id,
-                        adapter_card_kinds
-                            .get(&session.adapter_id)
-                            .map(Vec::as_slice)
-                            .unwrap_or_default(),
-                    ) {
-                        if !allowed_semantic_roles.is_empty()
-                            && entry
-                                .semantic_role
-                                .as_ref()
-                                .is_none_or(|role| !allowed_semantic_roles.contains(role))
-                        {
-                            continue;
-                        }
-                        let entry_block_id = entry.block_id.clone();
-                        push_search_hit_if_matching(
-                            &mut hits,
-                            &needle,
-                            &allowed_types,
-                            &session_item,
-                            &question,
-                            question_index as i64,
-                            &question_title,
-                            Some(turn.id.clone()),
-                            Some(part.id.clone()),
-                            entry.block_id,
-                            entry.card_type,
-                            &entry.text,
-                            id_fragment.as_deref(),
-                            &[
-                                &session.id,
-                                &question.id,
-                                &turn.id,
-                                &part.id,
-                                &entry_block_id,
-                            ],
-                        );
-                    }
                 }
             }
         }
@@ -243,7 +235,7 @@ pub async fn hydrate_conversation_search_matches_sqlx(
     .into_iter()
     .map(|item| (item.session.id.clone(), item))
     .collect::<BTreeMap<_, _>>();
-    let (question_groups, turns_by_question) = load_search_question_groups_sqlx(
+    let turns_by_session = load_search_turns_sqlx(
         pool,
         tenant_id,
         tables,
@@ -252,20 +244,9 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         Some(&session_ids_json),
     )
     .await?;
-    let question_indices = question_groups
-        .values()
-        .flat_map(|questions| questions.iter().enumerate())
-        .map(|(index, question)| (question.id.clone(), index as i64))
-        .collect::<BTreeMap<_, _>>();
-    let questions = question_groups
+    let turns = turns_by_session
         .into_values()
         .flatten()
-        .map(|item| (item.id.clone(), item))
-        .collect::<BTreeMap<_, _>>();
-    let turns = turns_by_question
-        .values()
-        .flatten()
-        .cloned()
         .map(|item| (item.id.clone(), item))
         .collect::<BTreeMap<_, _>>();
     let parts_by_turn = load_search_parts_sqlx(
@@ -290,11 +271,11 @@ pub async fn hydrate_conversation_search_matches_sqlx(
     let mut hits = Vec::with_capacity(matches.hits.len());
 
     for matched in matches.hits {
+        let turn_id = matched.turn_id.clone();
         let matched_by_id = id_fragment.as_deref().is_some_and(|fragment| {
             [
                 matched.session_id.as_str(),
-                matched.question_id.as_str(),
-                matched.turn_id.as_str(),
+                turn_id.as_str(),
                 matched.part_id.as_str(),
                 matched.document_id.as_str(),
             ]
@@ -304,44 +285,20 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         let session = sessions.get(&matched.session_id).ok_or_else(|| {
             StoreError::external("conversation search index hydration missed a session".to_string())
         })?;
-        let question = questions
-            .get(&matched.question_id)
-            .or_else(|| {
-                questions.values().find(|q| {
-                    turns_by_question
-                        .get(&q.id)
-                        .is_some_and(|turns| turns.iter().any(|t| t.id == matched.turn_id))
-                })
-            })
-            .ok_or_else(|| {
-                StoreError::external(
-                    "conversation search index hydration missed a question".to_string(),
-                )
-            })?;
-        let question_title = search_question_title_from_turns(
-            question,
-            turns_by_question
-                .get(&question.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-        );
-        let (part_id, text) = if matched.card_type == "question" {
-            let turn = turns.get(&matched.turn_id).ok_or_else(|| {
-                StoreError::external(
-                    "conversation search index hydration missed a turn".to_string(),
-                )
-            })?;
+        let turn = turns.get(&turn_id).ok_or_else(|| {
+            StoreError::external("conversation search index hydration missed a turn".to_string())
+        })?;
+        let prompt_title = search_prompt_title(&turn.prompt);
+        let turn_index = usize::try_from(turn.turn_index).unwrap_or(0);
+        // 新代索引产出 `prompt` 文档；历史代索引仍可能标记为 `question`。
+        let is_prompt_card = matched.card_type == "prompt" || matched.card_type == "question";
+        let (part_id, text) = if is_prompt_card {
             (None, turn.prompt.clone())
         } else if let Some(signal) = corpus_signal_from_document_id(&matched.document_id) {
             // 高信号语料文档：正文由策略从已提交事实重新生成，不再回读展示卡片，
             // 因此索引与展示契约解耦，也不会把过程噪音当成命中片段。
-            let turn = turns.get(&matched.turn_id).ok_or_else(|| {
-                StoreError::external(
-                    "conversation search index hydration missed a turn".to_string(),
-                )
-            })?;
             let empty = Vec::new();
-            let turn_parts = parts_by_turn.get(&matched.turn_id).unwrap_or(&empty);
+            let turn_parts = parts_by_turn.get(&turn_id).unwrap_or(&empty);
             let documents =
                 crate::backend::domain::conversations::search_corpus::current_search_corpus_policy(
                 )
@@ -407,22 +364,21 @@ pub async fn hydrate_conversation_search_matches_sqlx(
             }
             (Some(part.id.clone()), card.body.clone())
         };
-        let card_type = content_card_type_value(&matched.card_type)
-            .or_else(|| {
-                (matched.card_type == "question").then_some(ConversationSearchCardType::question())
-            })
-            .ok_or_else(|| {
+        let card_type = if is_prompt_card {
+            ConversationSearchCardType::prompt()
+        } else {
+            content_card_type_value(&matched.card_type).ok_or_else(|| {
                 StoreError::external(
                     "conversation search index returned an invalid card type".to_string(),
                 )
-            })?;
+            })?
+        };
         let link = crate::backend::domain::conversations::subagent_session_link(&session.session);
         hits.push(ConversationSearchHit {
             session: session.clone(),
-            question_id: question.id.clone(),
-            question_index: question_indices.get(&question.id).copied().unwrap_or(0),
-            question_title,
-            turn_id: Some(matched.turn_id),
+            turn_id,
+            turn_index,
+            prompt_title,
             part_id,
             block_id: matched.document_id,
             card_type,

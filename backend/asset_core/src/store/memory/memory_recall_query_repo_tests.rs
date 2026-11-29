@@ -40,7 +40,7 @@ fn turn_fixture(
     turn_id: &str,
     session_id: &str,
     turn_index: i64,
-    _question_id: &str,
+    _prompt: &str,
     started_at: Option<&str>,
     imported_at: &str,
 ) -> String {
@@ -55,7 +55,7 @@ fn web_turn_fixture(
     turn_id: &str,
     session_id: &str,
     turn_index: i64,
-    _question_id: &str,
+    _prompt: &str,
     started_at: Option<&str>,
     imported_at: &str,
 ) -> String {
@@ -373,7 +373,7 @@ async fn recall_enumerates_web_records_symmetrically_and_skips_them_for_project_
 }
 
 #[tokio::test]
-async fn load_recall_parts_derives_matching_question_id_for_both_session_and_web() {
+async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
     let pool = create_test_pool().await;
     seed(
         &pool,
@@ -405,35 +405,35 @@ async fn load_recall_parts_derives_matching_question_id_for_both_session_and_web
     )
     .await;
 
-    // 1. Session parts lookup by question id
+    // 1. Session parts lookup by turn id
     let parts = load_recall_parts_for_questions_sqlx(
         &pool,
         TENANT,
         MemoryRecordKind::Session,
-        &["conversation-question-part-001".to_string()],
+        &["conversation-turn-part-001".to_string()],
     )
     .await
     .expect("load session recall parts");
     assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].question_id, "conversation-question-part-001");
+    assert_eq!(parts[0].question_id, "conversation-turn-part-001");
     assert_eq!(parts[0].text.as_deref(), Some("hello world"));
 
-    // 2. Web parts lookup by question id
+    // 2. Web parts lookup by turn id
     let web_parts = load_recall_parts_for_questions_sqlx(
         &pool,
         TENANT,
         MemoryRecordKind::Web,
-        &["web-record-question-part-001".to_string()],
+        &["web-record-turn-part-001".to_string()],
     )
     .await
     .expect("load web recall parts");
     assert_eq!(web_parts.len(), 1);
-    assert_eq!(web_parts[0].question_id, "web-record-question-part-001");
+    assert_eq!(web_parts[0].question_id, "web-record-turn-part-001");
     assert_eq!(web_parts[0].text.as_deref(), Some("web response"));
 
-    // 3. Question ref list derives matching question id
+    // 3. Recall ref list returns the same turn id
     let (_, refs) = recall(&pool, &scope(), None, None, 10, 0).await;
-    let question_ids: Vec<_> = refs.iter().map(|r| r.question_id.as_str()).collect();
-    assert!(question_ids.contains(&"conversation-question-part-001"));
-    assert!(question_ids.contains(&"web-record-question-part-001"));
+    let turn_ids: Vec<_> = refs.iter().map(|r| r.question_id.as_str()).collect();
+    assert!(turn_ids.contains(&"conversation-turn-part-001"));
+    assert!(turn_ids.contains(&"web-record-turn-part-001"));
 }

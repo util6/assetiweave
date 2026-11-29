@@ -194,15 +194,20 @@ pub struct ConversationOutlineArgs {
 }
 
 impl ConversationOutlineArgs {
+    /// 历史 `--qa` / `--qa-digest` 仍映射到 outline 层（摘要主干），Phase 4 将整体删除。
+    pub fn effective_layer(&self) -> Option<String> {
+        if self.qa || self.qa_digest {
+            Some("outline".to_string())
+        } else {
+            self.layer.clone()
+        }
+    }
+
     pub fn detail_level(
         &self,
     ) -> asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel {
         if self.questions {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Questions
-        } else if self.qa {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Qa
-        } else if self.qa_digest {
-            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::QaDigest
+            asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Prompts
         } else if self.full {
             asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Full
         } else {

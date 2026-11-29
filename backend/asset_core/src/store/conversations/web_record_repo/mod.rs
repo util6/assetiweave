@@ -14,8 +14,8 @@ use super::snapshot::{prepare_session_snapshot, replace_session_snapshot_sqlx_tx
 use super::{
     codec::decode_json_app,
     conversation_repo::{
-        build_question_details_from_dynamic_groups, map_sqlx_conversation_session,
-        ConversationImportResult, ConversationTurnRow, CONVERSATION_IMPORT_BATCH_SIZE,
+        build_turn_details_from_groups, map_sqlx_conversation_session, ConversationImportResult,
+        ConversationTurnRow, CONVERSATION_IMPORT_BATCH_SIZE,
     },
 };
 

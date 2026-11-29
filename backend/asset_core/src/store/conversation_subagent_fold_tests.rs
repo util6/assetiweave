@@ -259,11 +259,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
     let detail = load_conversation_session_detail_sqlx(pool, TENANT, "parent-session-id")
         .await
         .expect("load parent detail");
-    let parent_turns: Vec<_> = detail
-        .questions
-        .iter()
-        .flat_map(|question| question.turns.iter())
-        .collect();
+    let parent_turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
     assert_eq!(parent_turns.len(), 2, "1 问 = 1 轮");
     assert_eq!(parent_turns[0].turn_index, 0);
     assert_eq!(parent_turns[1].turn_index, 1);
@@ -287,11 +283,11 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
 
     // 2. 父轮次内嵌 3 个委派锚点，且各自绑定有效的子会话主键。
     let first_turn_parts = detail
-        .questions
+        .turns
         .iter()
-        .find(|question| question.turns.iter().any(|turn| turn.turn_index == 0))
-        .map(|question| question.parts.as_slice())
-        .expect("first question");
+        .find(|detail| detail.turn.turn_index == 0)
+        .map(|detail| detail.parts.as_slice())
+        .expect("first turn");
     let anchors = anchor_parts(first_turn_parts);
     assert_eq!(anchors.len(), 3, "3 个子代理各留一个锚点");
     let mut child_ids = Vec::new();
@@ -380,11 +376,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
             Some("parent-session-id")
         );
 
-        let child_turns: Vec<_> = child
-            .questions
-            .iter()
-            .flat_map(|question| question.turns.iter())
-            .collect();
+        let child_turns: Vec<_> = child.turns.iter().map(|detail| &detail.turn).collect();
         assert_eq!(child_turns.len(), 1, "子会话只有 #T1");
         assert_eq!(child_turns[0].turn_index, 0);
         assert_eq!(child_turns[0].prompt, expected_prompts[index]);
@@ -397,7 +389,7 @@ async fn folds_legacy_pseudo_turns_into_anchors_and_subagent_sessions() {
             "子会话首轮不再标记为伪 subagent 轮次"
         );
         let child_parts: Vec<_> = child
-            .questions
+            .turns
             .iter()
             .flat_map(|question| question.parts.iter())
             .collect();
@@ -684,11 +676,7 @@ async fn session_starting_with_a_pseudo_turn_still_folds() {
     let detail = load_conversation_session_detail_sqlx(pool, TENANT, "parent-session-id")
         .await
         .expect("load parent detail");
-    let turns: Vec<_> = detail
-        .questions
-        .iter()
-        .flat_map(|question| question.turns.iter())
-        .collect();
+    let turns: Vec<_> = detail.turns.iter().map(|detail| &detail.turn).collect();
     assert_eq!(turns.len(), 1, "伪轮次不额外制造人类轮次");
     assert!(
         turns[0].prompt.is_empty(),
