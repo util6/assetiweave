@@ -7,9 +7,9 @@ use crate::backend::domain::conversations::outline::{
 };
 use crate::backend::domain::conversations::{
     assemble_turn_activities, available_layer_ids, extract_card_activity, find_layer,
-    subagent_activity_summary, CardExtractorRegistry, CardInput, CardRole, ConversationCardDetail,
-    ConversationOutline, ConversationRecordKind, ConversationSessionDetail, ConversationTurnDetail,
-    AnswerMode, SubagentDispatchAnchor, SubagentSessionLink,
+    subagent_activity_summary, AnswerMode, CardExtractorRegistry, CardInput, CardRole,
+    ConversationCardDetail, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
+    ConversationTurnDetail, SubagentDispatchAnchor, SubagentSessionLink,
 };
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 use crate::backend::store::conversations::outline::ResolvedOutlineTarget;
