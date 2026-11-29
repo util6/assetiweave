@@ -815,11 +815,10 @@ fn memory_recall_mcp_tools_result() -> serde_json::Value {
                 "inputSchema": object(serde_json::json!({
                     "record_kind": { "type": "string", "enum": ["session", "web"] },
                     "session_id": { "type": "string" },
-                    "question_id": { "type": "string" },
-                    "turn_id": { "type": ["string", "null"] },
+                    "turn_id": { "type": "string" },
                     "part_id": { "type": ["string", "null"] },
                     "block_id": { "type": "string" }
-                }), &["record_kind", "session_id", "question_id", "block_id"])
+                }), &["record_kind", "session_id", "turn_id", "block_id"])
             }
         ]
     })
@@ -877,11 +876,7 @@ async fn memory_recall_mcp_call(
                     string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
                 ))
                 .map_err(|error| error.to_string())?;
-            // 临时编译修复：#297 会把外部工具参数整体改名为 turn_id；这里先兼容两套入参，
-            // 避免 #296 的 domain 改名阻断 workspace 构建。
-            let turn_id = string("question_id")
-                .or_else(|| string("turn_id"))
-                .ok_or_else(|| "missing question_id".to_string())?;
+            let turn_id = string("turn_id").ok_or_else(|| "missing turn_id".to_string())?;
             let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
             let reference = backend::domain::MemoryRecallContentReference {
                 record_kind,

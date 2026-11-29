@@ -183,6 +183,24 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
 }
 
 #[test]
+fn conversation_turn_tauri_methods_expose_turn_contract() {
+    let list = find("list_conversation_turns").expect("list_conversation_turns spec");
+    assert_eq!(list.exposure, CommandExposure::App);
+    let get = find("get_conversation_turn").expect("get_conversation_turn spec");
+    assert_eq!(get.exposure, CommandExposure::App);
+
+    let contract = schema_get("get_conversation_turn");
+    let required = contract["params_schema"]["required"]
+        .as_array()
+        .expect("turn get required fields");
+    assert!(required.contains(&json!("turn_id")));
+    let properties = contract["params_schema"]["properties"]
+        .as_object()
+        .expect("turn get properties");
+    assert!(!properties.contains_key("question_id"));
+}
+
+#[test]
 fn committed_cli_contract_matches_registry() {
     let committed: Value = serde_json::from_str(include_str!(
         "../../../../../cli/internal/schema/contract.json"

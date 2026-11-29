@@ -527,9 +527,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
-        "list_conversation_questions",
+        "list_conversation_turns",
         "conversation.question.list",
-        "List question groups in a conversation session",
+        "List turns in a conversation session",
         Read,
         App,
         false,
@@ -538,15 +538,15 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
-            param!("limit", "Maximum number of questions"),
+            param!("limit", "Maximum number of turns"),
             param!("offset", "Pagination offset"),
         ],
         None
     ),
     command!(
-        "get_conversation_question",
+        "get_conversation_turn",
         "conversation.question.get",
-        "Get one conversation question group",
+        "Get one conversation turn",
         Read,
         App,
         false,

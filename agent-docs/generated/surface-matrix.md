@@ -65,8 +65,8 @@
 | `conversation.data.repair` | `conversation.data.repair`<br>`repair_conversation_data` | `aiwc conversation data repair` | `repair_conversation_data` | `high-risk-write` | `true` |
 | `conversation.data.rollback` | `conversation.data.rollback`<br>`rollback_conversation_data` | `aiwc conversation data rollback` | `rollback_conversation_data` | `high-risk-write` | `true` |
 | `conversation.part.translation.update` | `conversation.part.translation.update`<br>`update_conversation_part_translation` | `aiwc conversation part translation update <part-id> --text <text>` | `update_conversation_part_translation` | `write` | `false` |
-| `conversation.question.get` | `conversation.question.get`<br>`get_conversation_question` | `aiwc conversation question get <question-id>` | `get_conversation_question` | `read` | `false` |
-| `conversation.question.list` | `conversation.question.list`<br>`list_conversation_questions` | `aiwc conversation question list <session-id>` | `list_conversation_questions` | `read` | `false` |
+| `conversation.question.get` | `conversation.question.get`<br>`get_conversation_turn` | `aiwc conversation question get <question-id>` | `get_conversation_turn` | `read` | `false` |
+| `conversation.question.list` | `conversation.question.list`<br>`list_conversation_turns` | `aiwc conversation question list <session-id>` | `list_conversation_turns` | `read` | `false` |
 | `conversation.script.catalog` | `conversation.script.catalog`<br>`list_conversation_script_catalog` | — | `list_conversation_script_catalog` | `read` | `false` |
 | `conversation.script.install` | `conversation.script.install`<br>`install_conversation_script` | — | `install_conversation_script` | `high-risk-write` | `true` |
 | `conversation.search` | `conversation.search`<br>`search_conversation_records` | `aiwc conversation search --query <query>` | `search_conversation_records` | `read` | `false` |

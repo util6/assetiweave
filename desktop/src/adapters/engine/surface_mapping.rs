@@ -317,12 +317,12 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     },
     SurfaceMapping {
         canonical_method: "conversation.question.get",
-        tauri_command: Some("get_conversation_question"),
+        tauri_command: Some("get_conversation_turn"),
         note: None,
     },
     SurfaceMapping {
         canonical_method: "conversation.question.list",
-        tauri_command: Some("list_conversation_questions"),
+        tauri_command: Some("list_conversation_turns"),
         note: None,
     },
     SurfaceMapping {

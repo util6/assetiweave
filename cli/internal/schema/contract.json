@@ -243,8 +243,8 @@
     "list_web_record_sessions",
     "get_web_record_session",
     "export_web_record_session",
-    "list_conversation_questions",
-    "get_conversation_question",
+    "list_conversation_turns",
+    "get_conversation_turn",
     "list_conversation_blocks",
     "get_conversation_block",
     "conversation.search",
@@ -12215,9 +12215,9 @@
     },
     {
       "contract_version": 3,
-      "method": "list_conversation_questions",
+      "method": "list_conversation_turns",
       "canonical_method": "conversation.question.list",
-      "description": "List question groups in a conversation session",
+      "description": "List turns in a conversation session",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
@@ -12249,7 +12249,7 @@
             ],
             "format": "uint",
             "minimum": 0,
-            "description": "Maximum number of questions"
+            "description": "Maximum number of turns"
           },
           "offset": {
             "type": [
@@ -12269,9 +12269,9 @@
     },
     {
       "contract_version": 3,
-      "method": "get_conversation_question",
+      "method": "get_conversation_turn",
       "canonical_method": "conversation.question.get",
-      "description": "Get one conversation question group",
+      "description": "Get one conversation turn",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",

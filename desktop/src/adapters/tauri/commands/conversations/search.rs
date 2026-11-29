@@ -164,7 +164,7 @@ pub(crate) fn get_conversation_search_index_task(
 }
 
 #[tauri::command]
-pub(crate) async fn list_conversation_questions(
+pub(crate) async fn list_conversation_turns(
     state: State<'_, AppState>,
     params: ConversationTurnListParams,
 ) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationTurnDetail>> {
@@ -174,7 +174,7 @@ pub(crate) async fn list_conversation_questions(
 }
 
 #[tauri::command]
-pub(crate) async fn get_conversation_question(
+pub(crate) async fn get_conversation_turn(
     state: State<'_, AppState>,
     params: ConversationTurnGetParams,
 ) -> RuntimeAppResult<crate::backend::domain::ConversationTurnDetail> {
