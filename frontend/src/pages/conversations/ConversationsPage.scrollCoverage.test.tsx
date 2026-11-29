@@ -1,5 +1,5 @@
 /* @vitest-environment jsdom */
-import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -382,21 +382,21 @@ function sessionListItems(): ConversationSessionListItem[] {
 function sessionDetail(sessionId: string): ConversationSessionDetail {
   const session = sessionListItems().find((item) => item.id === sessionId);
   return {
-    questions: [
+    session: session ?? sessionListItems()[0]!,
+    turns: [
       {
+        turn: {
+          id: `turn-${sessionId}`,
+          imported_at: now,
+          session_id: sessionId,
+          started_at: now,
+          title: `Turn of ${sessionId}`,
+          turn_index: 0,
+          prompt: `Prompt of ${sessionId}`,
+        },
         parts: [],
         projected_content_nodes: [],
-        question: {
-          created_at: now,
-          id: `question-${sessionId}`,
-          session_id: sessionId,
-          title: `Question of ${sessionId}`,
-          updated_at: now,
-        },
-        question_turns: [],
-        turns: [],
       },
     ],
-    session: session ?? sessionListItems()[0]!,
   };
 }

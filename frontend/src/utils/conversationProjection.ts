@@ -4,7 +4,6 @@ import type { ConversationContentNode, ConversationTurn } from "../types";
 interface ConversationTurnProjectionSource {
   turn?: ConversationTurn;
   turns?: ConversationTurn[];
-  question?: { title?: string | null };
   projected_content_nodes: ConversationContentNode[];
 }
 
@@ -19,8 +18,6 @@ const CONTENT_PREVIEW_ROLES = new Set([
 export function conversationTurnTitle(
   detail: ConversationTurnProjectionSource,
 ): string | null {
-  const groupTitle = detail.question?.title?.trim();
-  if (groupTitle) return groupTitle;
   const turn = detail.turn ?? detail.turns?.[0];
   if (!turn) return null;
   const title = turn.title?.trim();

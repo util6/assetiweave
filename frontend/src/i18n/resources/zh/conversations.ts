@@ -1,14 +1,13 @@
 export const conversationsZh = {
   "conversation.navigation.sessionMissing":
     "无法定位这条 Memory 记录对应的 Session。",
-  "conversation.navigation.questionMissing":
-    "Session 已打开，但对应 Question 不存在。",
+  "conversation.navigation.turnMissing": "Session 已打开，但对应轮次不存在。",
   "conversation.navigation.blockMissing":
-    "Question 已打开，但对应 Card 已变化或不可用。",
+    "轮次已打开，但对应卡片已变化或不可用。",
   "conversation.eyebrow": "对话记录",
   "conversation.sessions.title": "对话记录浏览",
   "conversation.sessions.subtitle":
-    "先从 APP 进入 Session，再在独立工作区中浏览问题与完整回答详情。",
+    "先从 APP 进入 Session，再在独立工作区中浏览每个轮次的 Prompt 与完整回复详情。",
   "conversation.webRecords.title": "网页记录浏览",
   "conversation.webRecords.subtitle":
     "浏览由用户目录下网页采集脚本导入并独立持久化的 AI 网页对话。",
@@ -140,7 +139,7 @@ export const conversationsZh = {
   "conversation.search.contentPlaceholder": "搜索内容并定位卡片...",
   "conversation.search.dialogTitle": "搜索对话内容",
   "conversation.search.dialogDescription":
-    "全局检索会话中的问题、回答、代码、文件更改与工具记录",
+    "全局检索会话中的 Prompt、回答、代码、文件更改与工具记录",
   "conversation.search.dialogTrigger": "搜索内容并定位卡片...",
   "conversation.search.dialogClose": "关闭",
   "conversation.search.shortcut": "⌘K",
@@ -157,7 +156,7 @@ export const conversationsZh = {
   "conversation.search.openHit": "打开{{type}}搜索结果：{{title}}",
   "conversation.search.appChip": "{{app}}",
   "conversation.search.sessionChip": "{{sessionId}}",
-  "conversation.search.card.question": "用户问题",
+  "conversation.search.card.prompt": "Prompt",
   "conversation.search.previewTitle": "卡片内容预览",
   "conversation.search.openSessionAndJump": "打开会话并定位此卡片",
   "conversation.search.shortcutNav": "切换卡片",
@@ -168,7 +167,7 @@ export const conversationsZh = {
   "conversation.search.noPreview": "选择左侧卡片以查看完整内容",
   "conversation.search.quickHintsTitle": "快捷搜索建议",
   "conversation.search.quickHintsDesc":
-    "支持搜索提问、代码段、命令、文件变更及 Skill 卡片",
+    "支持搜索 Prompt、代码段、命令、文件变更及 Skill 卡片",
   "conversation.search.runningBanner": "正在后台搜索「{{query}}」…",
   "conversation.search.cancelTask": "中断任务",
   "conversation.search.conflictBanner":
@@ -192,7 +191,7 @@ export const conversationsZh = {
   "conversation.toolbar.import": "导入",
   "conversation.toolbar.apps": "APP",
   "conversation.toolbar.sessions": "Session",
-  "conversation.toolbar.turns": "Turn",
+  "conversation.toolbar.turns": "轮次",
   "conversation.toolbar.selected": "已选",
   "conversation.toolbar.batchExport": "批量导出",
   "conversation.toolbar.sessionSort": "Session 排序",
@@ -204,7 +203,7 @@ export const conversationsZh = {
   "conversation.status.importStarted":
     "已添加来源“{{source}}”，后台导入已开始。",
   "conversation.status.exported": "已导出 Session Markdown",
-  "conversation.status.exportedSelected": "已导出 {{count}} 个 Turn Markdown",
+  "conversation.status.exportedSelected": "已导出 {{count}} 个轮次 Markdown",
   "conversation.add.title.session": "添加对话来源",
   "conversation.add.title.web": "添加网页记录来源",
   "conversation.add.description.session":
@@ -230,8 +229,8 @@ export const conversationsZh = {
   "conversation.export.description": "选择要写入 Markdown 文件的内容板块。",
   "conversation.export.close": "关闭导出弹窗",
   "conversation.export.scope": "导出范围",
-  "conversation.export.scopeSession": "当前 Session，共 {{count}} 个 Turn",
-  "conversation.export.scopeQuestions": "{{count}} 个 Turn",
+  "conversation.export.scopeSession": "当前 Session，共 {{count}} 个轮次",
+  "conversation.export.scopeTurns": "{{count}} 个轮次",
   "conversation.export.pickOutputRoot": "选择导出根目录",
   "conversation.export.confirm": "确认导出",
   "conversation.export.exporting": "导出中...",
@@ -272,18 +271,18 @@ export const conversationsZh = {
   "conversation.column.apps": "APP",
   "conversation.column.projects": "项目文件夹",
   "conversation.column.sessions": "Sessions",
-  "conversation.column.turns": "Turn",
+  "conversation.column.turns": "轮次",
   "conversation.app.empty": "暂无可浏览的 APP。",
   "conversation.app.select": "选择一个 APP 查看 Session。",
   "conversation.app.selectNamed": "选择 APP {{name}}",
   "conversation.app.sessionCount": "{{count}} 个 Session",
   "conversation.app.syncing": "同步中…",
   "conversation.app.synced": "已同步",
-  "conversation.app.summary": "{{sessions}} 个 Session · {{turns}} 个 Turn",
+  "conversation.app.summary": "{{sessions}} 个 Session · {{turns}} 个轮次",
   "conversation.project.select": "选择项目文件夹查看 Session。",
   "conversation.project.selectNamed": "选择项目文件夹 {{path}}",
   "conversation.project.sessionCount": "{{count}} 个 Session",
-  "conversation.project.summary": "{{sessions}} 个 Session · {{turns}} 个 Turn",
+  "conversation.project.summary": "{{sessions}} 个 Session · {{turns}} 个轮次",
   "conversation.session.open": "打开 Session {{title}}",
   "conversation.session.back": "返回",
   "conversation.session.backToBrowser": "返回 APP / Session",
@@ -291,20 +290,18 @@ export const conversationsZh = {
   "conversation.session.noProject": "无项目路径",
   "conversation.session.outputRoot": "导出根目录",
   "conversation.session.exportMarkdown": "导出 Markdown",
-  "conversation.session.turnCountChip": "{{count}} 个 Turn",
+  "conversation.session.turnCountChip": "{{count}} 个轮次",
   "conversation.session.copyShortId":
     "复制会话短 ID {{id}}，可直接在 Agent 中使用",
   "conversation.session.emptyForApp": "当前 APP 暂无 Session。",
   "conversation.session.emptyForProject": "当前项目文件夹暂无 Session。",
-  "conversation.question.select": "预览 Turn {{title}}",
-  "conversation.question.selectForExport": "选择 Turn {{title}} 用于批量导出",
-  "conversation.question.searchPlaceholder": "搜索当前 Session 的问题...",
-  "conversation.question.searchSubmit": "搜索问题",
-  "conversation.question.empty": "当前 Session 暂无 Turn。",
-  "conversation.question.emptyForSearch": "没有匹配的 Turn。",
-  "conversation.question.noSelection": "选择一个 Turn 以查看 Markdown 预览。",
-  "conversation.question.previewLoading": "正在准备 Markdown 预览...",
-  "conversation.question.userPrompt": "用户问题",
+  "conversation.turn.select": "预览轮次 {{title}}",
+  "conversation.turn.selectForExport": "选择轮次 {{title}} 用于批量导出",
+  "conversation.turn.empty": "当前 Session 暂无轮次。",
+  "conversation.turn.emptyForSearch": "没有匹配的轮次。",
+  "conversation.turn.noSelection": "选择一个轮次以查看 Markdown 预览。",
+  "conversation.turn.previewLoading": "正在准备 Markdown 预览...",
+  "conversation.turn.prompt": "Prompt",
   "conversation.turn.childCount": "{{count}} 个子代理",
   "conversation.turn.railToggleSubagents": "展开 {{count}} 个子代理",
   "conversation.turn.status.running": "进行中",
@@ -322,10 +319,10 @@ export const conversationsZh = {
   "conversation.subagent.unresolved": "未关联子会话",
   "conversation.subagent.unresolvedHint":
     "该锚点没有记录子会话主键，只能只读查看",
-  "conversation.question.copyPrompt": "复制用户问题",
-  "conversation.question.parts": "回复与活动",
-  "conversation.questionSidebar.collapse": "收起 Turn 列表",
-  "conversation.questionSidebar.expand": "展开 Turn 列表",
+  "conversation.turn.copyPrompt": "复制 Prompt",
+  "conversation.turn.parts": "回复与活动",
+  "conversation.turnSidebar.collapse": "收起轮次列表",
+  "conversation.turnSidebar.expand": "展开轮次列表",
   "conversation.part.role.user": "用户",
   "conversation.part.role.assistant": "助手",
   "conversation.part.role.tool": "工具",
@@ -401,9 +398,9 @@ export const conversationsZh = {
   "conversation.sync.description.preparing":
     "正在整理来源与同步参数，任务即将开始。",
   "conversation.sync.description.importing":
-    "正在解析本地对话记录并写入标准化 Session、Turn 和内容板块。",
+    "正在解析本地对话记录并写入标准化 Session、轮次和内容板块。",
   "conversation.sync.description.refreshing":
-    "导入已经结束，正在重新读取 APP、Session 和 Turn 统计。",
+    "导入已经结束，正在重新读取 APP、Session 和轮次统计。",
   "conversation.sync.description.completed": "对话记录和浏览列表已更新。",
   "conversation.sync.description.failed":
     "同步未能完成，请查看错误通知后重试。",
@@ -411,13 +408,13 @@ export const conversationsZh = {
   "conversation.sync.scope": "范围：{{source}}",
   "conversation.sync.dismiss": "关闭同步进度",
   "conversation.sync.incrementalSummary":
-    "发现 {{discovered}} 个 Session，新增/更新 {{sessions}} 个、跳过 {{skipped}} 个未变化 Session；另保留 {{retained}} 个来源已不可见的历史 Session，共写入 {{turns}} 条内容，覆盖 {{sources}} 个来源。",
+    "发现 {{discovered}} 个 Session，新增/更新 {{sessions}} 个、跳过 {{skipped}} 个未变化 Session；另保留 {{retained}} 个来源已不可见的历史 Session，共写入 {{turns}} 个轮次，覆盖 {{sources}} 个来源。",
   "conversation.sync.incrementalSummaryWithErrors":
-    "发现 {{discovered}} 个 Session，新增/更新 {{sessions}} 个、跳过 {{skipped}} 个未变化 Session；另保留 {{retained}} 个来源已不可见的历史 Session，共写入 {{turns}} 条内容，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
+    "发现 {{discovered}} 个 Session，新增/更新 {{sessions}} 个、跳过 {{skipped}} 个未变化 Session；另保留 {{retained}} 个来源已不可见的历史 Session，共写入 {{turns}} 个轮次，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
   "conversation.sync.summary":
-    "本次新增/更新 {{sessions}} 个 Session、{{turns}} 条内容，跳过 {{skipped}} 个未变化 Session，覆盖 {{sources}} 个来源。",
+    "本次新增/更新 {{sessions}} 个 Session、{{turns}} 个轮次，跳过 {{skipped}} 个未变化 Session，覆盖 {{sources}} 个来源。",
   "conversation.sync.summaryWithErrors":
-    "本次新增/更新 {{sessions}} 个 Session、{{turns}} 条内容，跳过 {{skipped}} 个未变化 Session，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
+    "本次新增/更新 {{sessions}} 个 Session、{{turns}} 个轮次，跳过 {{skipped}} 个未变化 Session，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
   "conversation.sync.summaryUnavailable": "同步完成，暂无详细统计。",
   "conversation.sync.partialFailureAdvice":
     "可用来源已成功导入。请修复下方失败来源后，再单独同步该来源。",
@@ -432,27 +429,27 @@ export const conversationsZh = {
   "conversation.sync.web.description.preparing":
     "正在整理网页来源与同步参数，任务即将开始。",
   "conversation.sync.web.description.importing":
-    "正在解析网页采集记录并写入独立的网页对话、Turn 和内容板块。",
+    "正在解析网页采集记录并写入独立的网页对话、轮次和内容板块。",
   "conversation.sync.web.description.refreshing":
-    "导入已经结束，正在重新读取站点、网页对话和 Turn 统计。",
+    "导入已经结束，正在重新读取站点、网页对话和轮次统计。",
   "conversation.sync.web.description.completed": "网页记录和浏览列表已更新。",
   "conversation.sync.web.description.failed":
     "网页记录同步未能完成，请查看错误通知后重试。",
   "conversation.sync.web.scope": "网页来源：{{source}}",
   "conversation.sync.web.summary":
-    "本次新增/更新 {{sessions}} 条网页记录、{{turns}} 条内容，跳过 {{skipped}} 条未变化记录，覆盖 {{sources}} 个来源。",
+    "本次新增/更新 {{sessions}} 条网页记录、{{turns}} 个轮次，跳过 {{skipped}} 条未变化记录，覆盖 {{sources}} 个来源。",
   "conversation.sync.web.summaryWithErrors":
-    "本次新增/更新 {{sessions}} 条网页记录、{{turns}} 条内容，跳过 {{skipped}} 条未变化记录，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
+    "本次新增/更新 {{sessions}} 条网页记录、{{turns}} 个轮次，跳过 {{skipped}} 条未变化记录，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
   "conversation.sync.web.incrementalSummary":
-    "发现 {{discovered}} 条网页记录，新增/更新 {{sessions}} 条、跳过 {{skipped}} 条未变化记录；另保留 {{retained}} 条来源已不可见的历史记录，共写入 {{turns}} 条内容，覆盖 {{sources}} 个来源。",
+    "发现 {{discovered}} 条网页记录，新增/更新 {{sessions}} 条、跳过 {{skipped}} 条未变化记录；另保留 {{retained}} 条来源已不可见的历史记录，共写入 {{turns}} 个轮次，覆盖 {{sources}} 个来源。",
   "conversation.sync.web.incrementalSummaryWithErrors":
-    "发现 {{discovered}} 条网页记录，新增/更新 {{sessions}} 条、跳过 {{skipped}} 条未变化记录；另保留 {{retained}} 条来源已不可见的历史记录，共写入 {{turns}} 条内容，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
+    "发现 {{discovered}} 条网页记录，新增/更新 {{sessions}} 条、跳过 {{skipped}} 条未变化记录；另保留 {{retained}} 条来源已不可见的历史记录，共写入 {{turns}} 个轮次，覆盖 {{sources}} 个来源；{{errors}} 个来源同步失败。",
   "conversation.sync.web.summaryUnavailable":
     "网页记录同步完成，暂无详细统计。",
   "conversation.sync.web.partialFailureAdvice":
     "可用来源已成功导入。请修复下方失败网页来源后，再单独同步该来源。",
   "conversation.sync.web.failedSourcesTitle": "失败网页来源",
-  "conversation.markdown.untitledQuestion": "未命名 Turn",
+  "conversation.markdown.untitledTurn": "未命名轮次",
   "conversation.session.untitled": "未命名会话",
   "conversation.markdown.empty": "暂无可预览内容。",
 } as const;

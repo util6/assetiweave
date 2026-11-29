@@ -84,15 +84,13 @@ function conversationSearchCardKinds(
   result: ConversationSearchResult,
 ): string[] {
   const counts = result.content_type_counts ?? {};
-  const keys = Object.keys(counts).filter(
-    (key) => key !== "prompt" && key !== "question",
-  );
+  const keys = Object.keys(counts).filter((key) => key !== "prompt");
   if (keys.length > 0) return keys;
   return Array.from(
     new Set(
       result.hits
         .map((hit) => hit.card_type)
-        .filter((kind) => kind && kind !== "prompt" && kind !== "question"),
+        .filter((kind) => kind && kind !== "prompt"),
     ),
   );
 }

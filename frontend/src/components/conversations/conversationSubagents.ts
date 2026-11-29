@@ -14,7 +14,7 @@ import { conversationIdFragment } from "../../utils/conversationIds";
  */
 export interface ConversationTurnSource {
   turn?: ConversationTurn;
-  turns: ConversationTurn[];
+  turns?: ConversationTurn[];
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
 }
@@ -61,7 +61,6 @@ export const SUBAGENT_EXECUTION_ORIGIN = "subagent";
 export interface SubagentSessionTarget {
   agentRole?: string | null;
   childSessionId: string;
-  parentQuestionId: string;
   parentSessionId: string;
   parentTurnId: string;
   parentTurnIndex: number;
@@ -98,7 +97,7 @@ export function isLegacyPseudoTurn(
 export function mainConversationTurns(
   detail: ConversationTurnSource,
 ): ConversationTurn[] {
-  const turns = detail.turn ? [detail.turn] : detail.turns;
+  const turns = detail.turn ? [detail.turn] : (detail.turns ?? []);
   return turns
     .filter((turn) => !isLegacyPseudoTurn(turn))
     .slice()
@@ -162,7 +161,7 @@ export function collectSubagentPortals(
         locator: nodeLocatorByPartId.get(part.id) ?? "",
         part,
         processAnchors,
-        questionId: detail.turn?.id ?? detail.turns[0]?.id ?? "",
+        turnId: detail.turn?.id ?? detail.turns?.[0]?.id ?? "",
         turn,
       });
       seenPartIds.add(part.id);
@@ -180,7 +179,9 @@ export function collectSubagentPortals(
     for (const node of detail.projected_content_nodes ?? []) {
       if (!isSubagentAnchorNode(node)) continue;
       if (seenPartIds.has(node.part_id)) continue;
-      const turn = detail.turns.find((item) => item.id === node.turn_id);
+      const turn = (detail.turn ? [detail.turn] : (detail.turns ?? [])).find(
+        (item) => item.id === node.turn_id,
+      );
       if (!turn || isLegacyPseudoTurn(turn)) continue;
       const payload = parseJsonObject(node.content);
       const childSessionId = stringField(payload?.child_session_id) ?? "";
@@ -247,14 +248,14 @@ function buildPortalFromPart({
   locator,
   part,
   processAnchors,
-  questionId,
   turn,
+  turnId,
 }: {
   locator: string;
   part: ConversationPart;
   processAnchors: ProcessAnchorIndex;
-  questionId: string;
   turn: ConversationTurn;
+  turnId: string;
 }): SubagentDispatchPortalViewModel {
   const metadata = parseJsonObject(part.metadata_json);
   const payload = parseJsonObject(part.text);
@@ -282,7 +283,7 @@ function buildPortalFromPart({
       stringField(payload?.agent_role) ??
       stringField(payload?.type_name),
     childSessionId,
-    locator: locator || `${questionId}:${turn.id}:${part.id}:0`,
+    locator: locator || `${turnId}:${turn.id}:${part.id}:0`,
     model: stringField(metadata?.model) ?? stringField(payload?.model),
     partId: part.id,
     reportSummary:

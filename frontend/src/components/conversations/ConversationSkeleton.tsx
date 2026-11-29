@@ -18,7 +18,7 @@ export function ConversationsPageSkeleton({
         <ConversationListSkeleton />
       </SkeletonColumn>
       <SkeletonColumn>
-        <ConversationQuestionListSkeleton />
+        <ConversationTurnListSkeleton />
       </SkeletonColumn>
       <SkeletonColumn grow={2}>
         <ConversationPreviewSkeleton />
@@ -90,7 +90,7 @@ export function ConversationPreviewLoadingState({
   );
 }
 
-function ConversationQuestionListSkeleton(): React.ReactElement {
+function ConversationTurnListSkeleton(): React.ReactElement {
   return <ConversationListItemsSkeleton rows={5} />;
 }
 

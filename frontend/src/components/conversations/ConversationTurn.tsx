@@ -1,9 +1,10 @@
 import { Check, Copy } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
   ConversationRecordKind,
   ConversationTurn as ConversationTurnRecord,
+  ConversationTurnDetail,
 } from "../../types";
 import type { Translator } from "../../i18n/I18nProvider";
 import { Badge } from "../foundation/Badge";
@@ -57,41 +58,71 @@ export function buildConversationTurnPresentations(
   detail: ConversationTurnSource,
   commandProjections: readonly ConversationCommandProjection[] = [],
 ): ConversationTurnPresentation[] {
-  const projectionByPartId = new Map(
-    commandProjections.map((projection) => [projection.part_id, projection]),
+  const context = buildPresentationContext(detail, commandProjections);
+  return mainConversationTurns(detail).map((turn) =>
+    buildTurnPresentation(detail, turn, context),
   );
+}
+
+/**
+ * 单轮 DTO 直出：每个 `TurnPreview` 只承载一个 `ConversationTurnDetail`，
+ * 不再把多轮合并进一层旧的整轮壳里套娃虚拟化。
+ */
+export function buildConversationTurnPresentation(
+  detail: ConversationTurnSource,
+  commandProjections: readonly ConversationCommandProjection[] = [],
+): ConversationTurnPresentation | null {
+  const turn = mainConversationTurns(detail)[0];
+  if (!turn) return null;
+  return buildTurnPresentation(
+    detail,
+    turn,
+    buildPresentationContext(detail, commandProjections),
+  );
+}
+
+function buildPresentationContext(
+  detail: ConversationTurnSource,
+  commandProjections: readonly ConversationCommandProjection[],
+) {
   const portals = collectSubagentPortals(detail);
-  const portalByPartId = new Map(
-    portals.map((portal) => [portal.partId, portal]),
-  );
-  const partOrderById = new Map(
-    (detail.parts ?? []).map((part) => [part.id, part.part_index]),
-  );
+  return {
+    partOrderById: new Map(
+      (detail.parts ?? []).map((part) => [part.id, part.part_index]),
+    ),
+    portalByPartId: new Map(portals.map((portal) => [portal.partId, portal])),
+    portals,
+    projectionByPartId: new Map(
+      commandProjections.map((projection) => [projection.part_id, projection]),
+    ),
+  };
+}
 
-  return mainConversationTurns(detail).map((turn) => {
-    const projectedNodes = applyConversationCommandProjections(
-      buildConversationDisplayNodesFromNodes(
-        detail.projected_content_nodes.filter(
-          (node) => node.turn_id === turn.id,
-        ),
-      ),
-      projectionByPartId,
-    ).flatMap((node) => applySubagentPortal(node, portalByPartId));
-    const displayNodes = mergeAnchoredPortals({
-      nodes: projectedNodes,
-      partOrderById,
-      portals: portals.filter((portal) => portal.turnId === turn.id),
-      turnId: turn.id,
-    });
-
-    return {
-      blocks: [],
-      displayNodes,
-      hasContent: displayNodes.length > 0,
-      promptBlockId: `${turn.id}-prompt`,
-      turn,
-    } satisfies ConversationTurnPresentation;
+function buildTurnPresentation(
+  detail: ConversationTurnSource,
+  turn: ConversationTurnRecord,
+  context: ReturnType<typeof buildPresentationContext>,
+): ConversationTurnPresentation {
+  const projectedNodes = applyConversationCommandProjections(
+    buildConversationDisplayNodesFromNodes(
+      detail.projected_content_nodes.filter((node) => node.turn_id === turn.id),
+    ),
+    context.projectionByPartId,
+  ).flatMap((node) => applySubagentPortal(node, context.portalByPartId));
+  const displayNodes = mergeAnchoredPortals({
+    nodes: projectedNodes,
+    partOrderById: context.partOrderById,
+    portals: context.portals.filter((portal) => portal.turnId === turn.id),
+    turnId: turn.id,
   });
+
+  return {
+    blocks: [],
+    displayNodes,
+    hasContent: displayNodes.length > 0,
+    promptBlockId: `${turn.id}-prompt`,
+    turn,
+  } satisfies ConversationTurnPresentation;
 }
 
 /**
@@ -310,40 +341,43 @@ export const ConversationTurn = memo(function ConversationTurn({
   activeBlockId,
   colors,
   controller,
-  index,
   onCopyError,
   onCommandPartsVisible,
   onOpenSubagent,
   recordKind,
   resultPreviewLineLimit,
+  presentation,
   t,
   translationSettings,
+  turnDetail,
   visibility,
-  model,
 }: {
   activeBlockId?: string | null;
   colors?: ConversationContentCardColorSettings;
   controller: ConversationContentController;
-  index: number;
-  model: ConversationTurnPresentation;
   onCopyError?: (message: string) => void;
   onCommandPartsVisible?: (partIds: string[]) => void;
   onOpenSubagent?: (
     portal: SubagentDispatchPortalViewModel,
     turn: ConversationTurnRecord,
   ) => void;
+  presentation?: ConversationTurnPresentation | null;
   recordKind: ConversationRecordKind;
   resultPreviewLineLimit?: number;
   t: Translator;
   translationSettings?: ResolvedConversationTranslationSettings;
+  turnDetail: ConversationTurnDetail;
   visibility: ConversationContentVisibility;
 }) {
+  const model = useMemo(
+    () => presentation ?? buildConversationTurnPresentation(turnDetail),
+    [presentation, turnDetail],
+  );
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
-  const promptHighlighted = activeBlockId === model.promptBlockId;
   const openSubagent = onOpenSubagent
     ? (portal: SubagentDispatchPortalViewModel) =>
-        onOpenSubagent(portal, model.turn)
+        onOpenSubagent(portal, turnDetail.turn)
     : undefined;
 
   useEffect(
@@ -354,11 +388,15 @@ export const ConversationTurn = memo(function ConversationTurn({
     [],
   );
 
+  if (!model) return null;
+
+  const promptHighlighted = activeBlockId === model.promptBlockId;
+
   async function copyPrompt() {
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard API is unavailable");
-      await navigator.clipboard.writeText(model.turn.prompt);
+      await navigator.clipboard.writeText(turnDetail.turn.prompt);
       if (copiedTimerRef.current !== null)
         window.clearTimeout(copiedTimerRef.current);
       setCopied(true);
@@ -377,7 +415,7 @@ export const ConversationTurn = memo(function ConversationTurn({
     <section
       className="conversation-turn mb-6"
       data-conversation-turn-id={model.turn.id}
-      data-conversation-turn-index={index}
+      data-conversation-turn-index={turnDetail.turn.turn_index}
     >
       <div
         className={`conversation-prompt-block scroll-mt-32 rounded-xl border border-primary/30 bg-primary/[0.055] px-4 py-3 transition-shadow ${
@@ -392,7 +430,7 @@ export const ConversationTurn = memo(function ConversationTurn({
           <div className="flex min-w-0 items-center gap-2.5">
             <h3 className="flex shrink-0 items-center gap-2 text-label-caps text-primary">
               <span className="size-2 rounded-full bg-primary" />
-              {t("conversation.question.userPrompt")}
+              {t("conversation.turn.prompt")}
             </h3>
             {model.turn.agent_role ? (
               <Badge
@@ -429,7 +467,7 @@ export const ConversationTurn = memo(function ConversationTurn({
       </div>
       <div className="mt-3 pl-3">
         <h3 className="mb-3 text-label-caps text-on-surface-muted">
-          {t("conversation.question.parts")}
+          {t("conversation.turn.parts")}
         </h3>
         {!model.hasContent ? (
           <EmptyPanel>{t("conversation.markdown.empty")}</EmptyPanel>
@@ -465,7 +503,7 @@ function PromptCopyButton({
 }) {
   const label = copied
     ? t("conversation.content.copied")
-    : t("conversation.question.copyPrompt");
+    : t("conversation.turn.copyPrompt");
   return (
     <button
       aria-label={label}

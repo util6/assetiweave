@@ -175,7 +175,7 @@ export const ConversationSearchFilterBar = memo(
 
           <SearchCardTypeFilterButton
             active={includePrompts}
-            cardType="question"
+            cardType="prompt"
             colors={contentCardColors}
             count={promptHitCount}
             disabled={false}
