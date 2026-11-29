@@ -74,7 +74,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
             NormalizedConversationTurn {
                 external_id: Some("turn-ext-01".to_string()),
                 turn_index: 0,
-                user_text: "Please run diagnostics and show status".to_string(),
+                prompt: "Please run diagnostics and show status".to_string(),
                 title: None,
                 started_at: Some(timestamp.to_string()),
                 ended_at: Some(timestamp.to_string()),
@@ -142,7 +142,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
             NormalizedConversationTurn {
                 external_id: Some("turn-ext-02".to_string()),
                 turn_index: 1,
-                user_text: "Now clean up".to_string(),
+                prompt: "Now clean up".to_string(),
                 title: None,
                 started_at: Some(timestamp.to_string()),
                 ended_at: Some(timestamp.to_string()),
@@ -288,7 +288,7 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-ext-01".to_string()),
             turn_index: 0,
-            user_text: "What is 2 + 2?".to_string(),
+            prompt: "What is 2 + 2?".to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),
@@ -443,15 +443,11 @@ fn read_path_source(adapter_id: &str) -> ConversationSource {
     }
 }
 
-fn read_path_turn(
-    external_id: &str,
-    turn_index: i64,
-    user_text: &str,
-) -> NormalizedConversationTurn {
+fn read_path_turn(external_id: &str, turn_index: i64, prompt: &str) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         external_id: Some(external_id.to_string()),
         turn_index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         title: None,
         started_at: Some(format!("2026-09-28T10:0{turn_index}:00Z")),
         ended_at: Some(format!("2026-09-28T10:0{turn_index}:30Z")),
@@ -529,7 +525,7 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
 }
 
 /// 轮次列上的分组标识，作为「分组身份不变」的独立事实源。
-async fn turn_question_columns(service: &AppService, session_id: &str) -> Vec<(String, String)> {
+async fn turn_prompt_columns(service: &AppService, session_id: &str) -> Vec<(String, String)> {
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM conversation_turns \
          WHERE tenant_id = 'default' AND session_id = ?1 ORDER BY turn_index ASC",
@@ -537,7 +533,7 @@ async fn turn_question_columns(service: &AppService, session_id: &str) -> Vec<(S
     .bind(session_id)
     .fetch_all(service.db.pool())
     .await
-    .expect("load turn question columns");
+    .expect("load turn prompt columns");
     rows.into_iter().map(|id| (id.clone(), id)).collect()
 }
 
@@ -545,7 +541,7 @@ async fn turn_question_columns(service: &AppService, session_id: &str) -> Vec<(S
 async fn test_conversation_session_detail_derives_members_from_turn_columns() {
     let (service, root) = setup_fixture_service("turn-column-detail").await;
     let (session_id, _) = import_read_path_session(&service, "read-path-detail").await;
-    let expected_columns = turn_question_columns(&service, &session_id).await;
+    let expected_columns = turn_prompt_columns(&service, &session_id).await;
     assert_eq!(expected_columns.len(), 3);
 
     drop_legacy_grouping_rows(&service, "default").await;
@@ -584,10 +580,10 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging() {
+async fn test_conversation_turn_list_orders_by_first_turn_and_keeps_paging() {
     use crate::backend::application::ConversationTurnListParams;
 
-    let (service, root) = setup_fixture_service("turn-column-question-list").await;
+    let (service, root) = setup_fixture_service("turn-column-prompt-list").await;
     let (session_id, _) = import_read_path_session(&service, "read-path-list").await;
     drop_legacy_grouping_rows(&service, "default").await;
 
@@ -604,7 +600,7 @@ async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging()
                     offset: Some(offset),
                 })
                 .await
-                .expect("list questions from turn columns")
+                .expect("list turns from turn columns")
         }
     };
 
@@ -763,7 +759,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
     let build_turn = |index: i64, ts: &str, text: &str| NormalizedConversationTurn {
         external_id: Some(format!("turn-{index}")),
         turn_index: index,
-        user_text: text.to_string(),
+        prompt: text.to_string(),
         title: None,
         started_at: Some(ts.to_string()),
         ended_at: Some(ts.to_string()),

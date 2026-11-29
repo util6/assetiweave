@@ -400,7 +400,7 @@ fn parent_session_with_anchors(
         turns: vec![NormalizedConversationTurn {
             external_id: Some(format!("{external_id}-turn-1")),
             turn_index: 0,
-            user_text: "审计 Windows 兼容性".to_string(),
+            prompt: "审计 Windows 兼容性".to_string(),
             title: None,
             started_at: Some("2026-11-09T00:00:00Z".to_string()),
             ended_at: Some("2026-11-09T00:05:00Z".to_string()),
@@ -426,7 +426,7 @@ fn child_session(external_id: &str, source_locator: &str) -> NormalizedConversat
         turns: vec![NormalizedConversationTurn {
             external_id: Some(format!("{external_id}-turn-1")),
             turn_index: 0,
-            user_text: "全量委派 Prompt".to_string(),
+            prompt: "全量委派 Prompt".to_string(),
             title: None,
             started_at: Some("2026-11-09T00:01:00Z".to_string()),
             ended_at: Some("2026-11-09T00:04:00Z".to_string()),

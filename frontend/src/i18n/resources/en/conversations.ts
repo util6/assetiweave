@@ -180,6 +180,14 @@ export const conversationsEn = {
   "conversation.search.quickHintsTitle": "Search Tips",
   "conversation.search.quickHintsDesc":
     "Search prompts, code snippets, commands, file changes, and skills",
+  "conversation.search.quickHints.prompt.label": "Prompt",
+  "conversation.search.quickHints.prompt.desc": "Find prompt records",
+  "conversation.search.quickHints.code.label": "Code snippets",
+  "conversation.search.quickHints.code.desc": "Jump to edited code",
+  "conversation.search.quickHints.command.label": "Terminal commands",
+  "conversation.search.quickHints.command.desc": "Review executed commands",
+  "conversation.search.quickHints.answer.label": "Answers",
+  "conversation.search.quickHints.answer.desc": "Look up architecture answers",
   "conversation.search.runningBanner": "Searching “{{query}}” in background…",
   "conversation.search.cancelTask": "Cancel task",
   "conversation.search.conflictBanner":

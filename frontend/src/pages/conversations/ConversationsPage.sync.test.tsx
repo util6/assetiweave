@@ -127,7 +127,7 @@ describe("ConversationsPage sync scope", () => {
     exportConversationSessionMock.mockReset().mockResolvedValue({
       dry_run: false,
       output_path: "/tmp/export/export-target.md",
-      question_ids: [],
+      turn_ids: [],
       session_id: "session-export-target",
     });
     getConversationSessionMock
@@ -1187,7 +1187,6 @@ function searchHit(id: string, cardType: string, snippet: string) {
     block_id: id,
     card_type: cardType,
     part_id: `${id}-part`,
-    question_id: `${id}-question`,
     turn_index: 0,
     prompt_title: `${snippet} question`,
     score: 100,

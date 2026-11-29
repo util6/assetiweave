@@ -167,7 +167,7 @@ fn make_session(external_id: &str) -> NormalizedConversationSession {
         turns: vec![NormalizedConversationTurn {
             external_id: Some(format!("turn-{external_id}")),
             turn_index: 0,
-            user_text: "历史问题".to_string(),
+            prompt: "历史问题".to_string(),
             started_at: Some(timestamp.clone()),
             ended_at: Some(timestamp.clone()),
             parts: vec![NormalizedConversationPart {

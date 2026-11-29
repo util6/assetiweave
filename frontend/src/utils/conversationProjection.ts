@@ -1,9 +1,8 @@
 import type { ConversationContentNode, ConversationTurn } from "../types";
 
-/** 单轮 DTO 与页面过渡期视图模型的公共读取面。 */
+/** 单轮 DTO 的读取面：一轮对话及其投影出的内容节点。 */
 interface ConversationTurnProjectionSource {
-  turn?: ConversationTurn;
-  turns?: ConversationTurn[];
+  turn: ConversationTurn;
   projected_content_nodes: ConversationContentNode[];
 }
 
@@ -18,8 +17,7 @@ const CONTENT_PREVIEW_ROLES = new Set([
 export function conversationTurnTitle(
   detail: ConversationTurnProjectionSource,
 ): string | null {
-  const turn = detail.turn ?? detail.turns?.[0];
-  if (!turn) return null;
+  const turn = detail.turn;
   const title = turn.title?.trim();
   if (title) return title;
 
@@ -40,8 +38,7 @@ export function conversationTurnPreview(
     );
 
   if (node) return firstNonEmptyLine(node.content);
-  const turn = detail.turn ?? detail.turns?.[0];
-  return turn ? firstNonEmptyLine(turn.prompt) : null;
+  return firstNonEmptyLine(detail.turn.prompt);
 }
 
 export function conversationContentNodePresentationKind(

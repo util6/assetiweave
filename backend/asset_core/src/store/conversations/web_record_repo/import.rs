@@ -51,7 +51,7 @@ pub async fn import_web_record_sessions_sqlx(
             warning_count += normalized
                 .turns
                 .iter()
-                .filter(|turn| turn.user_text.trim().is_empty())
+                .filter(|turn| turn.prompt.trim().is_empty())
                 .count();
             let prepared = prepare_session_snapshot(
                 ConversationRecordKind::Web,

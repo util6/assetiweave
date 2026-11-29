@@ -1487,7 +1487,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-ext-main".to_string()),
                 turn_index: 0,
-                user_text: "Plan the refactor".to_string(),
+                prompt: "Plan the refactor".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Assistant,
@@ -1562,7 +1562,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-ext-reviewer".to_string()),
                 turn_index: 0,
-                user_text: "Review the diff".to_string(),
+                prompt: "Review the diff".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Tool,
@@ -2255,7 +2255,7 @@ fn test_conversation_search_command_keyword_vfox() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-vfox".to_string()),
                 turn_index: 0,
-                user_text: "请帮我检查并准备 Node.js 运行环境".to_string(),
+                prompt: "请帮我检查并准备 Node.js 运行环境".to_string(),
                 title: None,
                 started_at: None,
                 ended_at: None,
@@ -2415,7 +2415,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             |idx: i64, q: &str, a: &str| asset_core::domain::NormalizedConversationTurn {
                 external_id: Some(format!("turn-{idx}")),
                 turn_index: idx,
-                user_text: q.to_string(),
+                prompt: q.to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2657,7 +2657,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-s1-1".to_string()),
                 turn_index: 0,
-                user_text: "What is machine learning?".to_string(),
+                prompt: "What is machine learning?".to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2683,7 +2683,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-s2-1".to_string()),
                 turn_index: 0,
-                user_text: "Hello".to_string(),
+                prompt: "Hello".to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2841,7 +2841,7 @@ fn test_conversation_outline_layer_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-layer-1".to_string()),
                 turn_index: 0,
-                user_text: "Refactor database engine".to_string(),
+                prompt: "Refactor database engine".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Assistant,

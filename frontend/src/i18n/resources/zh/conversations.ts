@@ -168,6 +168,14 @@ export const conversationsZh = {
   "conversation.search.quickHintsTitle": "快捷搜索建议",
   "conversation.search.quickHintsDesc":
     "支持搜索 Prompt、代码段、命令、文件变更及 Skill 卡片",
+  "conversation.search.quickHints.prompt.label": "Prompt",
+  "conversation.search.quickHints.prompt.desc": "寻找 Prompt 记录",
+  "conversation.search.quickHints.code.label": "代码片段",
+  "conversation.search.quickHints.code.desc": "定位修改过的代码",
+  "conversation.search.quickHints.command.label": "终端命令",
+  "conversation.search.quickHints.command.desc": "查看执行过的命令",
+  "conversation.search.quickHints.answer.label": "回答内容",
+  "conversation.search.quickHints.answer.desc": "查找架构与解答",
   "conversation.search.runningBanner": "正在后台搜索「{{query}}」…",
   "conversation.search.cancelTask": "中断任务",
   "conversation.search.conflictBanner":

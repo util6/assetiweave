@@ -173,7 +173,7 @@ pub fn fingerprint_turns(turns: &[crate::backend::domain::NormalizedConversation
     for turn in turns {
         hasher.update(turn.external_id.as_deref().unwrap_or_default().as_bytes());
         hasher.update(b"\0");
-        hasher.update(turn.user_text.as_bytes());
+        hasher.update(turn.prompt.as_bytes());
         for part in &turn.parts {
             hasher.update(format!("{:?}:{:?}", part.role, part.kind).as_bytes());
             hasher.update(b"\0");

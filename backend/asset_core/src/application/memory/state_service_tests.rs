@@ -741,7 +741,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
             crate::backend::domain::NormalizedConversationTurn {
                 external_id: Some("t0".to_string()),
                 turn_index: 0,
-                user_text: "Turn 0".to_string(),
+                prompt: "Turn 0".to_string(),
                 title: None,
                 started_at: Some(now_str.clone()),
                 ended_at: Some(now_str.clone()),
@@ -752,7 +752,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
             crate::backend::domain::NormalizedConversationTurn {
                 external_id: Some("t1".to_string()),
                 turn_index: 1,
-                user_text: "Turn 1".to_string(),
+                prompt: "Turn 1".to_string(),
                 title: None,
                 started_at: Some(now_str.clone()),
                 ended_at: Some(now_str.clone()),
@@ -763,7 +763,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
             crate::backend::domain::NormalizedConversationTurn {
                 external_id: Some("t2".to_string()),
                 turn_index: 2,
-                user_text: "Turn 2".to_string(),
+                prompt: "Turn 2".to_string(),
                 title: None,
                 started_at: Some(now_str.clone()),
                 ended_at: Some(now_str.clone()),

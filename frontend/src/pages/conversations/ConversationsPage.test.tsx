@@ -267,7 +267,7 @@ describe("MarkdownContent", () => {
   });
 
   it("renders one human turn with portal cards per dispatched subagent", () => {
-    const question = subagentPortalFixture();
+    const turnDetail = subagentPortalFixture();
     const onOpenSubagent = vi.fn();
     const { container } = render(
       <TurnPreview
@@ -275,8 +275,8 @@ describe("MarkdownContent", () => {
         onOpenSubagent={onOpenSubagent}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        turnDetail={question}
-        session={{ ...sessionDetail, turns: [question] }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
@@ -315,7 +315,7 @@ describe("MarkdownContent", () => {
   });
 
   it("renders the parent breadcrumb and returns with the parent turn context", () => {
-    const question = subagentPortalFixture();
+    const turnDetail = subagentPortalFixture();
     const onReturnToParentSession = vi.fn();
     render(
       <TurnPreview
@@ -330,8 +330,8 @@ describe("MarkdownContent", () => {
           parentTurnIndex: 0,
           parentTurnNumber: 1,
         }}
-        turnDetail={question}
-        session={{ ...sessionDetail, turns: [question] }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
@@ -350,20 +350,20 @@ describe("MarkdownContent", () => {
   });
 
   it("keeps deep links to subagent anchors scrollable inside the parent turn", async () => {
-    const question = subagentPortalFixture();
+    const turnDetail = subagentPortalFixture();
     const { container } = render(
       <TurnPreview
         activeSearchTarget={{
           blockId: "part-anchor-node-1",
           cardType: "answer",
-          turnId: question.turn.id,
+          turnId: turnDetail.turn.id,
           sessionId: sessionDetail.session.id,
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        turnDetail={question}
-        session={{ ...sessionDetail, turns: [question] }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
@@ -1129,7 +1129,7 @@ describe("MarkdownContent", () => {
   it("shows the derived turn fragment on the prompt card", () => {
     const turnId =
       "conversation-turn-abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
-    const question: ConversationTurnDetail = {
+    const turnDetail: ConversationTurnDetail = {
       ...questionDetail,
       turn: { ...questionDetail.turn, id: turnId },
       parts: questionDetail.parts.map((part) => ({ ...part, turn_id: turnId })),
@@ -1146,8 +1146,8 @@ describe("MarkdownContent", () => {
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        turnDetail={question}
-        session={{ ...sessionDetail, turns: [question] }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
@@ -1633,7 +1633,7 @@ describe("MarkdownContent", () => {
         unobserve() {}
       },
     );
-    const question = subagentPortalFixture();
+    const turnDetail = subagentPortalFixture();
     const onOpenSubagentSession = vi.fn();
     const { container } = render(
       <SessionTurnWorkspace
@@ -1644,11 +1644,11 @@ describe("MarkdownContent", () => {
         onTurnSelect={vi.fn()}
         onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        turns={[question]}
-        selectedTurnDetail={question}
-        selectedTurnId={question.turn.id}
+        turns={[turnDetail]}
+        selectedTurnDetail={turnDetail}
+        selectedTurnId={turnDetail.turn.id}
         selectedTurnIds={new Set()}
-        session={{ ...sessionDetail, turns: [question] }}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
         visibility={{
@@ -1699,7 +1699,7 @@ describe("MarkdownContent", () => {
         unobserve() {}
       },
     );
-    const question = subagentPortalFixture();
+    const turnDetail = subagentPortalFixture();
     const onTurnSelect = vi.fn();
     const onFocusTurnConsumed = vi.fn();
     const { container } = render(
@@ -1712,11 +1712,11 @@ describe("MarkdownContent", () => {
         onTurnSelect={onTurnSelect}
         onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        turns={[question]}
-        selectedTurnDetail={question}
-        selectedTurnId={question.turn.id}
+        turns={[turnDetail]}
+        selectedTurnDetail={turnDetail}
+        selectedTurnId={turnDetail.turn.id}
         selectedTurnIds={new Set()}
-        session={{ ...sessionDetail, turns: [question] }}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
         visibility={{
@@ -1729,7 +1729,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(onTurnSelect).toHaveBeenCalledWith(question.turn.id);
+    expect(onTurnSelect).toHaveBeenCalledWith(turnDetail.turn.id);
     expect(onFocusTurnConsumed).toHaveBeenCalled();
     const renderedTurnIds = [
       ...container.querySelectorAll("[data-conversation-turn-id]"),

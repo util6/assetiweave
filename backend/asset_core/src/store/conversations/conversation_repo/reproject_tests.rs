@@ -122,7 +122,7 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: "check git status and review".to_string(),
+            prompt: "check git status and review".to_string(),
             title: None,
             started_at: Some(now.clone()),
             ended_at: Some(now.clone()),
@@ -304,7 +304,7 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "Original user prompt line".to_string(),
+            prompt: "Original user prompt line".to_string(),
             started_at: Some("2026-01-01T00:00:00Z".to_string()),
             ended_at: Some("2026-01-01T00:00:30Z".to_string()),
             model: Some("gemini-test".to_string()),

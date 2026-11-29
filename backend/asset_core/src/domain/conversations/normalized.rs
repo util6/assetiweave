@@ -33,7 +33,9 @@ pub struct NormalizedConversationTurn {
     #[serde(default)]
     pub external_id: Option<String>,
     pub turn_index: i64,
-    pub user_text: String,
+    /// 本轮 Prompt 原文；适配器仍以 `user_text` 发包，靠别名保持向后兼容。
+    #[serde(alias = "user_text")]
+    pub prompt: String,
     pub title: Option<String>,
     pub started_at: Option<String>,
     pub ended_at: Option<String>,
@@ -52,24 +54,20 @@ pub struct NormalizedConversationTurn {
 }
 
 impl NormalizedConversationTurn {
-    pub fn new(
-        external_id: impl Into<String>,
-        turn_index: i64,
-        user_text: impl Into<String>,
-    ) -> Self {
+    pub fn new(external_id: impl Into<String>, turn_index: i64, prompt: impl Into<String>) -> Self {
         Self {
             external_id: Some(external_id.into()),
             turn_index,
-            user_text: user_text.into(),
+            prompt: prompt.into(),
             ..Default::default()
         }
     }
 
     /// 供没有天然轮次源键的宿主构造输入。
-    pub fn positional(turn_index: i64, user_text: impl Into<String>) -> Self {
+    pub fn positional(turn_index: i64, prompt: impl Into<String>) -> Self {
         Self {
             turn_index,
-            user_text: user_text.into(),
+            prompt: prompt.into(),
             ..Default::default()
         }
     }
@@ -137,3 +135,7 @@ pub struct NormalizedConversationPart {
     #[serde(default, deserialize_with = "deserialize_optional_metadata_json")]
     pub metadata_json: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "normalized_tests.rs"]
+mod tests;

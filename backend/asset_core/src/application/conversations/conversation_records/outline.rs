@@ -357,13 +357,7 @@ fn build_session_outline(
                 (Vec::new(), 0)
             };
 
-            let prompt_text = if !turn.prompt.trim().is_empty() {
-                turn.prompt.clone()
-            } else if let Some(ref title) = turn.title {
-                title.clone()
-            } else {
-                "Prompt".to_string()
-            };
+            let prompt_text = resolved_prompt_text(turn);
 
             let answer = if let Some(spec) = layer_spec {
                 match spec.answer_mode {
@@ -513,13 +507,7 @@ fn build_turn_outline(
             .collect()
     };
 
-    let prompt_text = if !turn.prompt.trim().is_empty() {
-        turn.prompt.clone()
-    } else if let Some(ref title) = turn.title {
-        title.clone()
-    } else {
-        "Prompt".to_string()
-    };
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Turn(TurnOutline {
         session_id: session_short_id,
@@ -606,13 +594,7 @@ fn build_card_outline(
         })
         .collect();
 
-    let prompt_text = if !turn.prompt.trim().is_empty() {
-        turn.prompt.clone()
-    } else if let Some(ref title) = turn.title {
-        title.clone()
-    } else {
-        "Prompt".to_string()
-    };
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Card(CardOutline {
         session_id: session_short_id,
@@ -660,6 +642,17 @@ pub fn degrade_outline_to_answer_summary(outline: &mut ConversationOutline) {
                 *ans = truncate_answer_summary(ans);
             }
         }
+    }
+}
+
+/// 轮次标题的兜底文案：优先 Prompt 原文，其次轮次标题，最后回落到 `Prompt`。
+fn resolved_prompt_text(turn: &crate::backend::domain::ConversationTurn) -> String {
+    if !turn.prompt.trim().is_empty() {
+        turn.prompt.clone()
+    } else if let Some(ref title) = turn.title {
+        title.clone()
+    } else {
+        "Prompt".to_string()
     }
 }
 

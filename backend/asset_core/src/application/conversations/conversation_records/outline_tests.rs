@@ -77,7 +77,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             NormalizedConversationTurn {
                 external_id: Some("turn-ext-outline-01".to_string()),
                 turn_index: 0,
-                user_text: "Please run diagnostics and show status".to_string(),
+                prompt: "Please run diagnostics and show status".to_string(),
                 title: None,
                 started_at: Some(timestamp.to_string()),
                 ended_at: Some(timestamp.to_string()),
@@ -145,7 +145,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
             NormalizedConversationTurn {
                 external_id: Some("turn-ext-outline-02".to_string()),
                 turn_index: 1,
-                user_text: "Now clean up".to_string(),
+                prompt: "Now clean up".to_string(),
                 title: None,
                 started_at: Some(timestamp.to_string()),
                 ended_at: Some(timestamp.to_string()),
@@ -542,7 +542,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-parent-1".to_string()),
             turn_index: 0,
-            user_text: "查一下检索为什么漏召回".to_string(),
+            prompt: "查一下检索为什么漏召回".to_string(),
             started_at: Some(timestamp.to_string()),
             parts: vec![
                 NormalizedConversationPart {
@@ -606,7 +606,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-child-1".to_string()),
             turn_index: 0,
-            user_text: "定位列表检索漏召回的根因".to_string(),
+            prompt: "定位列表检索漏召回的根因".to_string(),
             started_at: Some(timestamp.to_string()),
             parts: vec![
                 NormalizedConversationPart {
@@ -968,7 +968,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-batch-1".to_string()),
             turn_index: 0,
-            user_text: "Explain quantum computing".to_string(),
+            prompt: "Explain quantum computing".to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),
@@ -990,7 +990,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-batch-2".to_string()),
             turn_index: 0,
-            user_text: "What is 2+2?".to_string(),
+            prompt: "What is 2+2?".to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),
@@ -1085,7 +1085,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-huge-1".to_string()),
             turn_index: 0,
-            user_text: "Q1".to_string(),
+            prompt: "Q1".to_string(),
             parts: vec![make_text_part(&huge_answer)],
             ..Default::default()
         }],
@@ -1098,7 +1098,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-huge-2".to_string()),
             turn_index: 0,
-            user_text: "Q2".to_string(),
+            prompt: "Q2".to_string(),
             parts: vec![make_text_part(&huge_answer)],
             ..Default::default()
         }],
@@ -1244,7 +1244,7 @@ async fn test_conversation_outline_layer_exploration() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-ext-layer-01".to_string()),
             turn_index: 0,
-            user_text: "Please inspect project and implement feature".to_string(),
+            prompt: "Please inspect project and implement feature".to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),

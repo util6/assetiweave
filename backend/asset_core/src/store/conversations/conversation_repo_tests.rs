@@ -806,17 +806,15 @@ async fn sqlx_import_leaves_turn_question_id_unwritten_and_zero_write_dependency
         .await
         .expect("import session");
 
-    // Ticket 03: conversation_turns table no longer has question_id column
-    let query_err = sqlx::query("SELECT question_id FROM conversation_turns WHERE tenant_id = ?1")
+    // Ticket 03: conversation_turns table no longer has turn_id column
+    let query_err = sqlx::query("SELECT turn_id FROM conversation_turns WHERE tenant_id = ?1")
         .bind(TEST_TENANT_ID)
         .fetch_all(pool)
         .await
-        .expect_err("question_id column must no longer exist");
+        .expect_err("turn_id column must no longer exist");
     assert!(
-        query_err
-            .to_string()
-            .contains("no such column: question_id"),
-        "expected 'no such column: question_id', got: {query_err}"
+        query_err.to_string().contains("no such column: turn_id"),
+        "expected 'no such column: turn_id', got: {query_err}"
     );
 
     // Verify turns were imported
@@ -855,7 +853,7 @@ async fn sqlx_full_repeat_and_equivalent_incremental_imports_converge() {
     );
     let source = test_conversation_source(&adapter.id);
     let mut full_session = fixture_session("v1");
-    full_session.turns[1].user_text = "继续上一个问题".to_string();
+    full_session.turns[1].prompt = "继续上一个问题".to_string();
     let mut partial_session = full_session.clone();
     partial_session.turns.remove(1);
 
@@ -1661,8 +1659,8 @@ async fn sqlx_dynamic_projection_groups_follow_ups_and_counts_turns_consistently
         .expect("upsert source");
 
     let mut session = fixture_session("v1");
-    session.turns[1].user_text = "继续".to_string();
-    session.turns[2].user_text = "请问 Rust 的生命周期怎么理解？".to_string();
+    session.turns[1].prompt = "继续".to_string();
+    session.turns[2].prompt = "请问 Rust 的生命周期怎么理解？".to_string();
 
     import_conversation_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session.clone()], false)
         .await
@@ -3200,11 +3198,11 @@ fn fixture_session(version: &str) -> NormalizedConversationSession {
     }
 }
 
-fn fixture_turn(id: &str, index: i64, user_text: &str) -> NormalizedConversationTurn {
+fn fixture_turn(id: &str, index: i64, prompt: &str) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         external_id: Some(id.to_string()),
         turn_index: index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         title: None,
         started_at: None,
         ended_at: None,
@@ -3701,8 +3699,7 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (_, first_question_id, third_question_id) =
-        import_read_path_fixture(pool, &adapter, &source).await;
+    let (_, first_turn_id, third_turn_id) = import_read_path_fixture(pool, &adapter, &source).await;
 
     drop_legacy_grouping_rows(pool).await;
 
@@ -3730,10 +3727,10 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
 
     assert_eq!(page.total_count, 1);
     let hit = &page.hits[0];
-    assert_eq!(hit.turn_id, third_question_id);
+    assert_eq!(hit.turn_id, third_turn_id);
     assert_eq!(hit.turn_index, 2);
     assert_eq!(hit.prompt_title, "Export it");
-    assert_ne!(hit.turn_id, first_question_id);
+    assert_ne!(hit.turn_id, first_turn_id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -3782,16 +3779,16 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (session_id, question_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
+    let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
     let first_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 0);
 
     drop_legacy_grouping_rows(pool).await;
 
-    let detail = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, &question_id)
+    let detail = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, &turn_id)
         .await
         .expect("load question detail from turn columns");
 
-    assert_eq!(detail.turn.id, question_id);
+    assert_eq!(detail.turn.id, turn_id);
     assert_eq!(detail.turn.session_id, session_id);
     assert_eq!(detail.turn.prompt, "How does sync work?");
     assert_eq!(detail.turn.id, first_turn_id);
@@ -3799,7 +3796,7 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
     assert!(detail
         .projected_content_nodes
         .iter()
-        .all(|node| node.turn_id == question_id));
+        .all(|node| node.turn_id == turn_id));
 
     drop(database);
     cleanup_database(&db_path);
@@ -3819,7 +3816,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (session_id, question_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
+    let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
     let first_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 0);
 
     drop_legacy_grouping_rows(pool).await;
@@ -3828,14 +3825,14 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
         pool,
         TEST_TENANT_ID,
         ConversationRecordKind::Session,
-        &question_id,
+        &turn_id,
     )
     .await
     .expect("list block locators from turn columns");
     assert_eq!(locators.len(), 2);
     assert!(locators
         .iter()
-        .all(|locator| locator.turn_id == question_id && locator.session_id == session_id));
+        .all(|locator| locator.turn_id == turn_id && locator.session_id == session_id));
 
     let question_locator = locators
         .iter()
@@ -3862,7 +3859,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     .await
     .expect("load question block from turn columns");
     assert_eq!(question_block.content, "How does sync work?");
-    assert_eq!(question_block.locator.turn_id, question_id);
+    assert_eq!(question_block.locator.turn_id, turn_id);
     assert_eq!(question_block.locator.turn_id, first_turn_id);
 
     let answer_block = load_conversation_block_detail_sqlx(
@@ -3874,14 +3871,14 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     .await
     .expect("load answer block from turn columns");
     assert_eq!(answer_block.content, "answer for t1");
-    assert_eq!(answer_block.locator.turn_id, question_id);
+    assert_eq!(answer_block.locator.turn_id, turn_id);
     assert_eq!(answer_block.locator.part_id, answer_locator.part_id);
 
     drop(database);
     cleanup_database(&db_path);
 }
 
-async fn resolve_question_prefix(pool: &SqlitePool, input: &str) -> StoreResult<String> {
+async fn resolve_turn_prefix(pool: &SqlitePool, input: &str) -> StoreResult<String> {
     resolve_conversation_turn_id_prefix_sqlx(pool, TEST_TENANT_ID, input).await
 }
 
@@ -3899,36 +3896,35 @@ async fn sqlx_question_short_id_prefix_resolves_prefixed_and_bare_forms_from_tur
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (_, question_id, second_question_id) =
-        import_read_path_fixture(pool, &adapter, &source).await;
-    let fragment = crate::backend::domain::conversation_id_fragment(&question_id);
-    let second_fragment = crate::backend::domain::conversation_id_fragment(&second_question_id);
+    let (_, turn_id, second_turn_id) = import_read_path_fixture(pool, &adapter, &source).await;
+    let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
+    let second_fragment = crate::backend::domain::conversation_id_fragment(&second_turn_id);
 
     drop_legacy_grouping_rows(pool).await;
 
     assert_eq!(
-        resolve_question_prefix(pool, &fragment)
+        resolve_turn_prefix(pool, &fragment)
             .await
             .expect("resolve bare fragment"),
-        question_id
+        turn_id
     );
     assert_eq!(
-        resolve_question_prefix(pool, &format!("conversation-turn-{fragment}"))
+        resolve_turn_prefix(pool, &format!("conversation-turn-{fragment}"))
             .await
             .expect("resolve prefixed fragment"),
-        question_id
+        turn_id
     );
     assert_eq!(
-        resolve_question_prefix(pool, &question_id)
+        resolve_turn_prefix(pool, &turn_id)
             .await
             .expect("resolve full identifier"),
-        question_id
+        turn_id
     );
     assert_eq!(
-        resolve_question_prefix(pool, &second_fragment)
+        resolve_turn_prefix(pool, &second_fragment)
             .await
             .expect("resolve the second group"),
-        second_question_id
+        second_turn_id
     );
 
     drop(database);
@@ -3949,9 +3945,9 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (session_id, question_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
+    let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
     let third_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 2);
-    let fragment = crate::backend::domain::conversation_id_fragment(&question_id);
+    let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
     let colliding_turn_id = format!("conversation-turn-{fragment}{}", "0".repeat(56));
 
     let mut conn = pool.acquire().await.expect("acquire connection");
@@ -3973,7 +3969,7 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     drop(conn);
     drop_legacy_grouping_rows(pool).await;
 
-    let error = resolve_question_prefix(pool, &fragment)
+    let error = resolve_turn_prefix(pool, &fragment)
         .await
         .expect_err("ambiguous prefix must not resolve to one group");
     assert!(
@@ -4002,12 +3998,12 @@ async fn sqlx_question_fragment_and_any_id_resolve_through_turn_columns() {
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (session_id, question_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
-    let fragment = crate::backend::domain::conversation_id_fragment(&question_id);
+    let (session_id, turn_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
+    let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
 
     drop_legacy_grouping_rows(pool).await;
 
-    for identifier in [fragment.as_str(), question_id.as_str()] {
+    for identifier in [fragment.as_str(), turn_id.as_str()] {
         let (kind, resolved_session_id) =
             resolve_any_id_to_session_id_sqlx(pool, TEST_TENANT_ID, identifier)
                 .await
@@ -4273,7 +4269,7 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
     let parent_turn = NormalizedConversationTurn {
         external_id: Some("turn-user-parent".to_string()),
         turn_index: 0,
-        user_text: "Can you analyze the concurrency model of AssetIWeave?".to_string(),
+        prompt: "Can you analyze the concurrency model of AssetIWeave?".to_string(),
         title: Some("Concurrency Analysis".to_string()),
         turn_kind: Some("user".to_string()),
         agent_role: None,
@@ -4301,7 +4297,7 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
     let subagent_turn = NormalizedConversationTurn {
         external_id: Some("turn-subagent-worker".to_string()),
         turn_index: 1,
-        user_text: "Subagent prompt: Audit mutex lock acquisitions in TaskRuntime and pipeline coordinator.".to_string(),
+        prompt: "Subagent prompt: Audit mutex lock acquisitions in TaskRuntime and pipeline coordinator.".to_string(),
         title: None,
         turn_kind: Some("subagent".to_string()),
         agent_role: Some("concurrency-auditor".to_string()),
@@ -4489,7 +4485,7 @@ async fn test_subagent_turn_response_survives_trailing_command() {
             NormalizedConversationTurn {
                 external_id: Some("turn-main".to_string()),
                 turn_index: 0,
-                user_text: "审计 TaskRuntime 锁顺序".to_string(),
+                prompt: "审计 TaskRuntime 锁顺序".to_string(),
                 turn_kind: Some("user".to_string()),
                 parts: vec![assistant_text("已派发子代理。")],
                 ..Default::default()
@@ -4497,7 +4493,7 @@ async fn test_subagent_turn_response_survives_trailing_command() {
             NormalizedConversationTurn {
                 external_id: Some("turn-subagent-trailing".to_string()),
                 turn_index: 1,
-                user_text: "审计 TaskRuntime 锁顺序".to_string(),
+                prompt: "审计 TaskRuntime 锁顺序".to_string(),
                 turn_kind: Some("subagent".to_string()),
                 agent_role: Some("concurrency_audit".to_string()),
                 parent_external_id: Some("turn-main".to_string()),

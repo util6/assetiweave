@@ -54,7 +54,6 @@ export const recentMemoryEventTargetSchema: z.ZodType<RecentMemoryEventTarget> =
   z.object({
     record_kind: z.enum(["session", "web"]),
     session_id: z.string().min(1),
-    question_id: z.string().nullable(),
     turn_id: z.string().nullable(),
     block_id: z.string().nullable(),
   });

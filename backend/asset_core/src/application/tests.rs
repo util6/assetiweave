@@ -359,7 +359,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
             turns: vec![NormalizedConversationTurn {
                 external_id: Some(format!("turn-{external_id}")),
                 turn_index: 0,
-                user_text: title.to_string(),
+                prompt: title.to_string(),
                 title: None,
                 started_at: Some(updated_at.to_rfc3339()),
                 ended_at: Some(updated_at.to_rfc3339()),
@@ -1590,7 +1590,7 @@ async fn upsert_conversation_export_fixture(
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: "Export this".to_string(),
+            prompt: "Export this".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -1734,12 +1734,10 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
             })
             .await
             .expect("locate fixture question");
-        let question_id = search.hits[0].turn_id.clone();
+        let turn_id = search.hits[0].turn_id.clone();
 
         let blocks = service
-            .list_conversation_blocks(ConversationBlockListParams {
-                turn_id: question_id,
-            })
+            .list_conversation_blocks(ConversationBlockListParams { turn_id })
             .await
             .expect("list block locators");
         assert_eq!(blocks.len(), 2);
@@ -1808,7 +1806,6 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         .fetch_one(service.db.pool())
         .await
         .expect("load turn id from turn columns");
-        let question_id = turn_id;
 
         let export_output_root = root.join("exports").to_string_lossy().to_string();
         let export_before = if web_record {
@@ -1816,7 +1813,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    turn_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1829,7 +1826,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    turn_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1842,24 +1839,24 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         if !web_record {
             let detail = service
                 .get_conversation_turn(ConversationTurnGetParams {
-                    turn_id: question_id.clone(),
+                    turn_id: turn_id.clone(),
                 })
                 .await
                 .expect("load question detail from turn columns");
-            assert_eq!(detail.turn.id, question_id);
+            assert_eq!(detail.turn.id, turn_id);
             assert_eq!(detail.turn.prompt, "Export this");
         }
 
         let blocks = service
             .list_conversation_blocks(ConversationBlockListParams {
-                turn_id: question_id.clone(),
+                turn_id: turn_id.clone(),
             })
             .await
             .expect("list block locators from turn columns");
         assert_eq!(blocks.len(), 2);
         assert!(blocks
             .iter()
-            .all(|block| block.turn_id == question_id && block.session_id == session_id));
+            .all(|block| block.turn_id == turn_id && block.session_id == session_id));
         assert!(blocks.iter().all(|block| block.record_kind == record_kind));
 
         let question_block = blocks
@@ -1873,7 +1870,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load question block from turn columns");
         assert_eq!(question.content, "Export this");
-        assert_eq!(question.locator.turn_id, question_id);
+        assert_eq!(question.locator.turn_id, turn_id);
 
         let answer_block = blocks
             .iter()
@@ -1886,14 +1883,14 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load answer block from turn columns");
         assert_eq!(answer.content, "Rust fallback should not appear");
-        assert_eq!(answer.locator.turn_id, question_id);
+        assert_eq!(answer.locator.turn_id, turn_id);
 
         let export_after = if web_record {
             service
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    turn_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1906,7 +1903,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    turn_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -5533,7 +5530,6 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     assert_eq!(first_node.node_order, 0);
     assert_eq!(first_node.locator.part_id, initial[0].parts[0].id);
 
-    let question_id = initial[0].turn.id.clone();
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
@@ -5578,9 +5574,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     .expect("insert empty part");
 
     let expanded = service
-        .get_conversation_turn(ConversationTurnGetParams {
-            turn_id: question_id,
-        })
+        .get_conversation_turn(ConversationTurnGetParams { turn_id })
         .await
         .expect("reload canonical content nodes through AppService");
     assert_eq!(expanded.parts.len(), 3);
@@ -5626,7 +5620,6 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         })
         .await
         .expect("load Codex shell projection question");
-    let question_id = initial[0].turn.id.clone();
     let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
@@ -5677,9 +5670,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     .expect("insert codex shell result part");
 
     let detail = service
-        .get_conversation_turn(ConversationTurnGetParams {
-            turn_id: question_id,
-        })
+        .get_conversation_turn(ConversationTurnGetParams { turn_id })
         .await
         .expect("reload Codex shell projection through AppService");
     assert_eq!(detail.parts.len(), 3);
@@ -5948,7 +5939,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             turns: vec![NormalizedConversationTurn {
                 external_id: Some(format!("{external_id}-turn")),
                 turn_index: 0,
-                user_text: "How should we handle recall?".to_string(),
+                prompt: "How should we handle recall?".to_string(),
                 title: None,
                 started_at: None,
                 ended_at: None,

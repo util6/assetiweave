@@ -82,10 +82,10 @@ fn answer_part(text: &str) -> NormalizedConversationPart {
     }
 }
 
-fn turn(index: i64, user_text: &str, answer: &str) -> NormalizedConversationTurn {
+fn turn(index: i64, prompt: &str, answer: &str) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         turn_index: index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         parts: vec![answer_part(answer)],
         ..Default::default()
     }

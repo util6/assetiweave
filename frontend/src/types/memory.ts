@@ -39,7 +39,6 @@ export interface RecentMemorySession {
 export interface RecentMemoryEventTarget {
   record_kind: MemoryRecordKind;
   session_id: string;
-  question_id: string | null;
   turn_id: string | null;
   block_id: string | null;
 }

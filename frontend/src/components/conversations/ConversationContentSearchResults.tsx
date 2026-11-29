@@ -15,6 +15,7 @@ import type { ConversationSearchHit } from "../../types";
 import type { ConversationSearchResultState } from "../../hooks/conversations/useConversationsController";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
+import { Button } from "../ui/button";
 import {
   type ConversationSearchAppChipMeta,
   countHitsByKind,
@@ -262,46 +263,51 @@ export const ConversationContentSearchResults = memo(
               <div className="mt-6 grid w-full max-w-xl grid-cols-2 gap-3 text-left">
                 {[
                   {
-                    desc: "寻找 Prompt 记录",
+                    desc: t("conversation.search.quickHints.prompt.desc"),
                     icon: MessageSquare,
-                    label: "Prompt",
+                    key: "prompt",
+                    label: t("conversation.search.quickHints.prompt.label"),
                     onClick: onPromptToggle,
                   },
                   {
-                    desc: "定位修改过的代码",
+                    desc: t("conversation.search.quickHints.code.desc"),
                     icon: Code2,
-                    label: "代码片段",
+                    key: "code",
+                    label: t("conversation.search.quickHints.code.label"),
                     onClick: () => onCardKindToggle("code"),
                   },
                   {
-                    desc: "查看执行过的命令",
+                    desc: t("conversation.search.quickHints.command.desc"),
                     icon: Terminal,
-                    label: "终端命令",
+                    key: "command",
+                    label: t("conversation.search.quickHints.command.label"),
                     onClick: () => onCardKindToggle("command"),
                   },
                   {
-                    desc: "查找架构与解答",
+                    desc: t("conversation.search.quickHints.answer.desc"),
                     icon: FileCode,
-                    label: "回答内容",
+                    key: "answer",
+                    label: t("conversation.search.quickHints.answer.label"),
                     onClick: () => onCardKindToggle("answer"),
                   },
                 ].map((cat) => {
                   const Icon = cat.icon;
                   return (
-                    <button
-                      className="flex flex-col gap-1 rounded-2xl border border-theme-card-border/60 bg-theme-card/40 p-3.5 transition-[transform,background-color,border-color] duration-150 hover:-translate-y-px hover:border-primary/40 hover:bg-theme-control-hover hover:text-on-surface"
-                      key={cat.label}
+                    <Button
+                      className="flex h-auto flex-col items-stretch justify-center gap-1 rounded-2xl border border-theme-card-border/60 bg-theme-card/40 p-3.5 text-left font-normal whitespace-normal transition-[transform,background-color,border-color] duration-150 hover:-translate-y-px hover:border-primary/40 hover:bg-theme-control-hover hover:text-on-surface"
+                      key={cat.key}
                       onClick={cat.onClick}
                       type="button"
+                      variant="ghost"
                     >
                       <div className="flex items-center gap-2 text-body-sm font-semibold text-on-surface">
                         <Icon className="size-4 text-primary" />
                         <span>{cat.label}</span>
                       </div>
-                      <span className="text-code-xs text-on-surface-muted">
+                      <span className="text-code-xs font-normal text-on-surface-muted">
                         {cat.desc}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -321,14 +327,15 @@ export const ConversationContentSearchResults = memo(
                 </p>
               </div>
               {!allCardTypesSelected ? (
-                <button
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-theme-control-border bg-theme-control px-4 py-2 text-code-sm font-medium text-primary shadow-sm transition-colors hover:bg-theme-control-hover"
+                <Button
+                  className="mt-2 inline-flex h-auto items-center gap-1.5 rounded-xl border border-theme-control-border bg-theme-control px-4 py-2 text-code-sm font-medium text-primary shadow-sm transition-colors hover:bg-theme-control-hover hover:text-primary"
                   onClick={onShowAllCardTypes}
                   type="button"
+                  variant="ghost"
                 >
                   <RotateCcw className="size-3.5" />
                   <span>{t("conversation.search.resetFilters")}</span>
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : (
@@ -374,11 +381,12 @@ export const ConversationContentSearchResults = memo(
 
                 {hasMore ? (
                   <div className="flex flex-col items-center gap-2">
-                    <button
-                      className="inline-flex h-9 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-5 text-caption font-semibold text-primary transition-[transform,background-color] hover:-translate-y-px hover:bg-primary/20 active:translate-y-0 disabled:opacity-50"
+                    <Button
+                      className="inline-flex h-9 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-5 text-caption font-semibold text-primary transition-[transform,background-color] hover:-translate-y-px hover:bg-primary/20 hover:text-primary active:translate-y-0 disabled:opacity-50"
                       disabled={loadingMore}
                       onClick={() => onLoadMore?.()}
                       type="button"
+                      variant="ghost"
                     >
                       {loadingMore ? (
                         <>
@@ -388,7 +396,7 @@ export const ConversationContentSearchResults = memo(
                       ) : (
                         <span>加载更多搜索结果</span>
                       )}
-                    </button>
+                    </Button>
                     <div className="h-1" ref={loadMoreSentinelRef} />
                   </div>
                 ) : (

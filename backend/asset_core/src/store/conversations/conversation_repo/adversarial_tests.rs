@@ -122,7 +122,7 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "Show rust code".to_string(),
+            prompt: "Show rust code".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -211,7 +211,7 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hello".to_string(),
+            prompt: "hello".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -352,7 +352,7 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "question".to_string(),
+            prompt: "question".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -417,7 +417,7 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "run".to_string(),
+            prompt: "run".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -472,7 +472,7 @@ async fn bug6_attrs_json_signal_tool_name_file_path_wiped_on_import() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "edit file".to_string(),
+            prompt: "edit file".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -638,7 +638,7 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "run test".to_string(),
+            prompt: "run test".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -701,7 +701,7 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hello".to_string(),
+            prompt: "hello".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -776,7 +776,7 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hi".to_string(),
+            prompt: "hi".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -834,7 +834,7 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "pwd".to_string(),
+            prompt: "pwd".to_string(),
             title: None,
             started_at: Some("2026-10-24T10:00:00Z".to_string()),
             ended_at: Some("2026-10-24T10:00:05Z".to_string()),
@@ -940,7 +940,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     turns.push(NormalizedConversationTurn {
         external_id: Some("ext-t00".to_string()),
         turn_index: 0,
-        user_text: "Please analyze the concurrency bottlenecks in our database layer.".to_string(),
+        prompt: "Please analyze the concurrency bottlenecks in our database layer.".to_string(),
         title: Some("Concurrency Audit".to_string()),
         turn_kind: Some("user".to_string()),
         agent_role: None,
@@ -988,7 +988,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
         turns.push(NormalizedConversationTurn {
             external_id: Some(format!("ext-t{turn_num:02}")),
             turn_index: turn_num as i64,
-            user_text: prompt.to_string(),
+            prompt: prompt.to_string(),
             title: None,
             turn_kind: Some("subagent".to_string()),
             agent_role: Some(format!("specialist-{turn_num}")),
@@ -1046,8 +1046,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     turns.push(NormalizedConversationTurn {
         external_id: Some("ext-t13".to_string()),
         turn_index: 13,
-        user_text: "Synthesizing specialist findings: Concurrency benchmarks look solid."
-            .to_string(),
+        prompt: "Synthesizing specialist findings: Concurrency benchmarks look solid.".to_string(),
         title: None,
         turn_kind: Some("continuation".to_string()),
         agent_role: None,
@@ -1073,7 +1072,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     turns.push(NormalizedConversationTurn {
         external_id: Some("ext-t14".to_string()),
         turn_index: 14,
-        user_text: "Final wrap-up for question 1: Ready for caching implementation.".to_string(),
+        prompt: "Final wrap-up for question 1: Ready for caching implementation.".to_string(),
         title: None,
         turn_kind: Some("main_continuation".to_string()),
         agent_role: None,
@@ -1100,7 +1099,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     turns.push(NormalizedConversationTurn {
         external_id: Some("ext-t15".to_string()),
         turn_index: 15,
-        user_text: "Now implement the cache layer for query results.".to_string(),
+        prompt: "Now implement the cache layer for query results.".to_string(),
         title: Some("Cache Layer Implementation".to_string()),
         turn_kind: Some("user".to_string()),
         agent_role: None,
@@ -1128,7 +1127,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
         turns.push(NormalizedConversationTurn {
             external_id: Some(format!("ext-t{idx:02}")),
             turn_index: idx as i64,
-            user_text: format!("Cache subagent {idx}: Build cache layer partition {idx}."),
+            prompt: format!("Cache subagent {idx}: Build cache layer partition {idx}."),
             title: None,
             turn_kind: Some("subagent".to_string()),
             agent_role: Some("cache-architect".to_string()),
@@ -1156,7 +1155,7 @@ async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indic
     turns.push(NormalizedConversationTurn {
         external_id: Some("ext-t19".to_string()),
         turn_index: 19,
-        user_text: "Are all performance targets met?".to_string(),
+        prompt: "Are all performance targets met?".to_string(),
         title: None,
         turn_kind: None,
         agent_role: None,

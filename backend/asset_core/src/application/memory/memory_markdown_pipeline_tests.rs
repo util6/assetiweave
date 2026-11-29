@@ -14,13 +14,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn make_text_turn(ext_id: &str, user_text: &str, bot_text: &str) -> NormalizedConversationTurn {
+fn make_text_turn(ext_id: &str, prompt: &str, bot_text: &str) -> NormalizedConversationTurn {
     let now = chrono::Utc::now();
     let ts = (now - chrono::Duration::hours(2)).to_rfc3339();
     NormalizedConversationTurn {
         external_id: Some(ext_id.to_string()),
         turn_index: 0,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         title: None,
         started_at: Some(ts.clone()),
         ended_at: Some(ts),

@@ -76,7 +76,7 @@ async fn insert_test_source_and_session(
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: user_query.to_string(),
+            prompt: user_query.to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),

@@ -362,7 +362,7 @@ pub(super) fn derive_session_last_cwd(
 ) -> Option<String> {
     let mut candidates = Vec::new();
     for turn in turns {
-        if turn.user_text.trim().is_empty() {
+        if turn.prompt.trim().is_empty() {
             continue;
         }
         let ts = turn.ended_at.as_deref().or(turn.started_at.as_deref());

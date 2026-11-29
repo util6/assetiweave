@@ -35,6 +35,18 @@ const dummyTranslator = (key: string, params?: Record<string, unknown>) => {
   if (key === "conversation.search.empty") return "没有内容命中。";
   if (key === "conversation.search.type.all") return "全部";
   if (key === "conversation.search.card.prompt") return "Prompt";
+  if (key === "conversation.search.quickHints.prompt.label") return "Prompt";
+  if (key === "conversation.search.quickHints.prompt.desc")
+    return "寻找 Prompt 记录";
+  if (key === "conversation.search.quickHints.code.label") return "代码片段";
+  if (key === "conversation.search.quickHints.code.desc")
+    return "定位修改过的代码";
+  if (key === "conversation.search.quickHints.command.label") return "终端命令";
+  if (key === "conversation.search.quickHints.command.desc")
+    return "查看执行过的命令";
+  if (key === "conversation.search.quickHints.answer.label") return "回答内容";
+  if (key === "conversation.search.quickHints.answer.desc")
+    return "查找架构与解答";
   if (key.includes("answer")) return "回答";
   if (key === "conversation.search.groupCount") return `${params?.count} 个`;
   if (key === "conversation.search.openHit")

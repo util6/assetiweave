@@ -578,7 +578,7 @@ async fn sqlx_web_record_reads_filter_detail() {
     second.title = Some("SQLx migration notes".to_string());
     second.project_path = Some("/tmp/sqlx-project".to_string());
     second.turns[0].external_id = Some("turn-2".to_string());
-    second.turns[0].user_text = "How is the read path migrated?".to_string();
+    second.turns[0].prompt = "How is the read path migrated?".to_string();
     second.turns[0].parts[0].text = Some("Loaded through SQLx answer".to_string());
 
     let (sessions, detail) = async {
@@ -715,7 +715,7 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
     session.turns.push(NormalizedConversationTurn {
         external_id: Some("turn-2".to_string()),
         turn_index: 1,
-        user_text: "Second web question".to_string(),
+        prompt: "Second web question".to_string(),
         title: None,
         started_at: None,
         ended_at: None,
@@ -1069,12 +1069,12 @@ fn web_turn(
     template: &NormalizedConversationTurn,
     external_id: &str,
     turn_index: i64,
-    user_text: &str,
+    prompt: &str,
 ) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         external_id: Some(external_id.to_string()),
         turn_index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         ..template.clone()
     }
 }
@@ -1120,7 +1120,7 @@ fn fixture_session() -> NormalizedConversationSession {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: "Hello from the web".to_string(),
+            prompt: "Hello from the web".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
