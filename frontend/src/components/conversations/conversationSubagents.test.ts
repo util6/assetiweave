@@ -4,6 +4,7 @@ import type {
   ConversationPart,
   ConversationSession,
   ConversationTurn,
+  ConversationTurnDetail,
 } from "../../types";
 import {
   collectSubagentPortals,
@@ -12,36 +13,15 @@ import {
   mainConversationTurns,
   parentSessionBreadcrumb,
   subagentPortalsForTurn,
+  type SubagentDispatchPortal,
 } from "./conversationSubagents";
-
-import type { ConversationTurnSource } from "./conversationSubagents";
-
-type ConversationQuestionDetail = ConversationTurnSource & {
-  turns: ConversationTurn[];
-  question: {
-    created_at: string;
-    id: string;
-    session_id: string;
-    title?: string | null;
-    updated_at: string;
-  };
-  question_turns: Array<{
-    assigned_at: string;
-    assignment_origin: "imported" | "auto_merged" | "manual";
-    turn_id: string;
-    turn_order: number;
-    updated_at: string;
-  }>;
-};
 
 const now = "2026-11-09T00:00:00Z";
 const parentSessionId = `conversation-session-${"a".repeat(64)}`;
 
 describe("subagent dispatch portals", () => {
   it("merges anchor metadata, process chain and node locator without touching child sessions", () => {
-    const question = questionWithAnchors();
-
-    const portals = collectSubagentPortals(question);
+    const portals = collectPortals(anchorTurnDetails());
 
     expect(portals).toHaveLength(2);
     expect(portals[0]).toMatchObject({
@@ -68,8 +48,8 @@ describe("subagent dispatch portals", () => {
   });
 
   it("falls back to the JSON payload carried by legacy anchor parts", () => {
-    const question = questionWithAnchors();
-    question.parts = [
+    const detail = anchorTurnDetails()[0]!;
+    detail.parts = [
       anchorPart({
         id: "part-anchor-legacy",
         metadata_json: JSON.stringify({ type: "subagent" }),
@@ -83,9 +63,9 @@ describe("subagent dispatch portals", () => {
         turn_id: "turn-1",
       }),
     ];
-    question.projected_content_nodes = [];
+    detail.projected_content_nodes = [];
 
-    const [portal] = collectSubagentPortals(question);
+    const [portal] = collectSubagentPortals(detail);
 
     expect(portal).toMatchObject({
       agentRole: "Reviewer",
@@ -97,14 +77,16 @@ describe("subagent dispatch portals", () => {
   });
 
   it("keeps anchors without a child session as unresolved cards instead of dropping them", () => {
-    const question = questionWithAnchors();
-    question.parts = question.parts.map((part) => ({
-      ...part,
-      metadata_json: JSON.stringify({ agent_role: "Explore" }),
+    const details = anchorTurnDetails().map((detail) => ({
+      ...detail,
+      parts: detail.parts.map((part) => ({
+        ...part,
+        metadata_json: JSON.stringify({ agent_role: "Explore" }),
+      })),
+      turn: { ...detail.turn, process: null },
     }));
-    question.turns = question.turns.map((turn) => ({ ...turn, process: null }));
 
-    const portals = collectSubagentPortals(question);
+    const portals = collectPortals(details);
 
     expect(portals).toHaveLength(2);
     expect(portals[0]).toMatchObject({
@@ -118,8 +100,7 @@ describe("subagent dispatch portals", () => {
   it("aligns folded anchors by child session id instead of seq", () => {
     // 折算产物：Part 与 ProcessItem 各占一个序号（part@21 / item@22），
     // 且 attrs 只保留子会话溯源，标题与状态要回落到过程链。
-    const question = questionWithAnchors();
-    question.turns = [
+    const detail = turnDetail(
       turn("turn-fold", {
         process: JSON.stringify({
           items: [
@@ -135,22 +116,21 @@ describe("subagent dispatch portals", () => {
         }),
         turn_index: 0,
       }),
-    ];
-    question.parts = [
-      anchorPart({
-        id: "part-fold",
-        metadata_json: JSON.stringify({
-          child_external_id: "codex:subagent:1",
-          child_session_id: "child-fold",
+      [
+        anchorPart({
+          id: "part-fold",
+          metadata_json: JSON.stringify({
+            child_external_id: "codex:subagent:1",
+            child_session_id: "child-fold",
+          }),
+          part_index: 21,
+          text: "[委派任务] folded",
+          turn_id: "turn-fold",
         }),
-        part_index: 21,
-        text: "[委派任务] folded",
-        turn_id: "turn-fold",
-      }),
-    ];
-    question.projected_content_nodes = [];
+      ],
+    );
 
-    const [portal] = collectSubagentPortals(question);
+    const [portal] = collectSubagentPortals(detail);
 
     expect(portal).toMatchObject({
       childSessionId: "child-fold",
@@ -163,9 +143,9 @@ describe("subagent dispatch portals", () => {
   });
 
   it("groups portals by parent turn for the left rail", () => {
-    const question = questionWithAnchors();
+    const details = anchorTurnDetails();
 
-    const grouped = groupSubagentPortalsByTurn(question);
+    const grouped = groupPortals(details);
 
     expect(grouped.get("turn-1")?.map((portal) => portal.partId)).toEqual([
       "part-anchor-1",
@@ -173,25 +153,42 @@ describe("subagent dispatch portals", () => {
     expect(grouped.get("turn-2")?.map((portal) => portal.partId)).toEqual([
       "part-anchor-2",
     ]);
-    expect(subagentPortalsForTurn(question, "turn-3")).toEqual([]);
+    expect(subagentPortalsForTurn(details[0]!, "turn-3")).toEqual([]);
   });
 
-  it("keeps one human turn per question and drops pseudo turns", () => {
-    const question = questionWithAnchors();
-    question.turns = [
-      ...question.turns,
-      turn("turn-subagent", {
-        parent_turn_id: "turn-1",
-        turn_index: 3,
-        turn_kind: "subagent",
-      }),
-      turn("turn-continuation", { turn_index: 4, turn_kind: "continuation" }),
-    ];
+  it("keeps one human turn per turn detail and drops pseudo turns", () => {
+    const [firstDetail, secondDetail] = anchorTurnDetails();
 
-    expect(mainConversationTurns(question).map((item) => item.id)).toEqual([
+    expect(mainConversationTurns(firstDetail!).map((item) => item.id)).toEqual([
       "turn-1",
-      "turn-2",
     ]);
+    expect(mainConversationTurns(secondDetail!).map((item) => item.id)).toEqual(
+      ["turn-2"],
+    );
+    // 单轮 DTO：伪轮次独占一格时整格都不产出人类轮次。
+    expect(
+      mainConversationTurns(
+        turnDetail(
+          turn("turn-subagent", {
+            parent_turn_id: "turn-1",
+            turn_index: 3,
+            turn_kind: "subagent",
+          }),
+          [],
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      mainConversationTurns(
+        turnDetail(
+          turn("turn-continuation", {
+            turn_index: 4,
+            turn_kind: "continuation",
+          }),
+          [],
+        ),
+      ),
+    ).toEqual([]);
     expect(isLegacyPseudoTurn({ turn_kind: "subagent" })).toBe(true);
     expect(
       isLegacyPseudoTurn({ parent_turn_id: "turn-1", turn_kind: null }),
@@ -239,87 +236,104 @@ describe("parent session breadcrumb", () => {
   });
 });
 
-function questionWithAnchors(): ConversationQuestionDetail {
-  const turns = [
-    turn("turn-1", {
-      process: JSON.stringify({
-        items: [
-          {
-            content: "child-1",
-            kind: "subagent",
-            label: "梳理同步入口",
-            seq: 1,
-            status: "completed",
-            summary: "定位到三处同步入口",
-          },
-        ],
-      }),
-      turn_index: 0,
-    }),
-    turn("turn-2", {
-      process: JSON.stringify({
-        items: [
-          {
-            content: "child-2",
-            kind: "subagent",
-            label: "补齐索引",
-            seq: 0,
-            status: "running",
-            summary: "补充了缺失索引",
-          },
-        ],
-      }),
-      turn_index: 1,
-    }),
-  ];
-
+function turnDetail(
+  turn: ConversationTurn,
+  parts: ConversationPart[],
+  projectedContentNodes: ConversationContentNode[] = [],
+): ConversationTurnDetail {
   return {
-    question: {
-      created_at: now,
-      id: "question-1",
-      session_id: parentSessionId,
-      title: "同步链路",
-      updated_at: now,
-    },
-    parts: [
-      anchorPart({
-        id: "part-anchor-1",
-        metadata_json: JSON.stringify({
-          agent_role: "Explore",
-          child_session_id: "child-1",
-          model: "gemini-2.0-flash",
-          status: "completed",
-          step_count: 12,
-          title: "梳理同步入口",
-        }),
-        part_index: 1,
-        text: "请梳理同步入口，不要只列文件……".repeat(50),
-        turn_id: "turn-1",
-      }),
-      anchorPart({
-        id: "part-anchor-2",
-        metadata_json: JSON.stringify({
-          agent_role: "Coder",
-          child_session_id: "child-2",
-        }),
-        part_index: 0,
-        text: null,
-        turn_id: "turn-2",
-      }),
-    ],
-    projected_content_nodes: [
-      contentNode("part-anchor-1", "turn-1"),
-      contentNode("part-anchor-2", "turn-2"),
-    ],
-    question_turns: turns.map((record, turn_order) => ({
-      assigned_at: now,
-      assignment_origin: "imported" as const,
-      turn_id: record.id,
-      turn_order,
-      updated_at: now,
-    })),
-    turns,
+    turn,
+    parts,
+    projected_content_nodes: projectedContentNodes,
   };
+}
+
+function collectPortals(
+  details: readonly ConversationTurnDetail[],
+): SubagentDispatchPortal[] {
+  return details.flatMap((detail) => collectSubagentPortals(detail));
+}
+
+function groupPortals(
+  details: readonly ConversationTurnDetail[],
+): Map<string, SubagentDispatchPortal[]> {
+  const grouped = new Map<string, SubagentDispatchPortal[]>();
+  for (const detail of details) {
+    for (const [turnId, portals] of groupSubagentPortalsByTurn(detail)) {
+      grouped.set(turnId, [...(grouped.get(turnId) ?? []), ...portals]);
+    }
+  }
+  return grouped;
+}
+
+/** 1 轮 = 1 `ConversationTurnDetail`：两轮各取一份详情，不再合并进旧 Question 壳。 */
+function anchorTurnDetails(): ConversationTurnDetail[] {
+  return [
+    turnDetail(
+      turn("turn-1", {
+        process: JSON.stringify({
+          items: [
+            {
+              content: "child-1",
+              kind: "subagent",
+              label: "梳理同步入口",
+              seq: 1,
+              status: "completed",
+              summary: "定位到三处同步入口",
+            },
+          ],
+        }),
+        turn_index: 0,
+      }),
+      [
+        anchorPart({
+          id: "part-anchor-1",
+          metadata_json: JSON.stringify({
+            agent_role: "Explore",
+            child_session_id: "child-1",
+            model: "gemini-2.0-flash",
+            status: "completed",
+            step_count: 12,
+            title: "梳理同步入口",
+          }),
+          part_index: 1,
+          text: "请梳理同步入口，不要只列文件……".repeat(50),
+          turn_id: "turn-1",
+        }),
+      ],
+      [contentNode("part-anchor-1", "turn-1")],
+    ),
+    turnDetail(
+      turn("turn-2", {
+        process: JSON.stringify({
+          items: [
+            {
+              content: "child-2",
+              kind: "subagent",
+              label: "补齐索引",
+              seq: 0,
+              status: "running",
+              summary: "补充了缺失索引",
+            },
+          ],
+        }),
+        turn_index: 1,
+      }),
+      [
+        anchorPart({
+          id: "part-anchor-2",
+          metadata_json: JSON.stringify({
+            agent_role: "Coder",
+            child_session_id: "child-2",
+          }),
+          part_index: 0,
+          text: null,
+          turn_id: "turn-2",
+        }),
+      ],
+      [contentNode("part-anchor-2", "turn-2")],
+    ),
+  ];
 }
 
 function turn(

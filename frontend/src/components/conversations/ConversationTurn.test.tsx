@@ -20,26 +20,6 @@ import type {
   ConversationTurnDetail,
 } from "../../types";
 
-import type { ConversationTurnSource } from "./conversationSubagents";
-
-type ConversationQuestionDetail = ConversationTurnSource & {
-  turns: ConversationTurnRecord[];
-  question: {
-    created_at: string;
-    id: string;
-    session_id: string;
-    title?: string | null;
-    updated_at: string;
-  };
-  question_turns: Array<{
-    assigned_at: string;
-    assignment_origin: "imported" | "auto_merged" | "manual";
-    turn_id: string;
-    turn_order: number;
-    updated_at: string;
-  }>;
-};
-
 const now = "2026-08-16T00:00:00Z";
 const t: Translator = (key, params?: TranslationParams) =>
   interpolate(messages.zh[key] ?? key, params);
@@ -51,98 +31,74 @@ function interpolate(template: string, params?: TranslationParams) {
   );
 }
 
-const question: ConversationQuestionDetail = {
-  question: {
-    id: "question-1",
-    session_id: "session-1",
-    title: "Turn preview",
-    created_at: now,
-    updated_at: now,
+const firstTurn: ConversationTurnRecord = {
+  id: "turn-1",
+  session_id: "session-1",
+  turn_index: 0,
+  prompt: "First question",
+  started_at: now,
+  imported_at: now,
+};
+
+const secondTurn: ConversationTurnRecord = {
+  id: "turn-2",
+  session_id: "session-1",
+  turn_index: 1,
+  prompt: "Second question",
+  started_at: now,
+  imported_at: now,
+};
+
+const firstPart: ConversationPart = {
+  id: "part-1",
+  turn_id: "turn-1",
+  part_index: 0,
+  role: "assistant",
+  kind: "text",
+  text: "First answer",
+  content_card: {
+    schema_version: 1,
+    kind: "answer",
+    renderer: "markdown",
   },
-  turns: [
-    {
-      id: "turn-1",
-      session_id: "session-1",
-      turn_index: 0,
-      prompt: "First question",
-      started_at: now,
-      imported_at: now,
-    },
-    {
-      id: "turn-2",
-      session_id: "session-1",
-      turn_index: 1,
-      prompt: "Second question",
-      started_at: now,
-      imported_at: now,
-    },
-  ],
-  parts: [
-    {
-      id: "part-1",
-      turn_id: "turn-1",
-      part_index: 0,
-      role: "assistant",
-      kind: "text",
-      text: "First answer",
-      content_card: {
-        schema_version: 1,
-        kind: "answer",
-        renderer: "markdown",
-      },
-    },
-    {
-      id: "part-2",
-      turn_id: "turn-2",
-      part_index: 0,
-      role: "tool",
-      kind: "tool",
-      text: "legacy tool output",
-      content_card: {
-        schema_version: 1,
-        kind: "tool",
-        renderer: "plain",
-      },
-    },
-  ],
-  question_turns: [
-    {
-      turn_id: "turn-1",
-      turn_order: 0,
-      assignment_origin: "auto_merged",
-      assigned_at: now,
-      updated_at: now,
-    },
-    {
-      turn_id: "turn-2",
-      turn_order: 1,
-      assignment_origin: "auto_merged",
-      assigned_at: now,
-      updated_at: now,
-    },
-  ],
+};
+
+const secondPart: ConversationPart = {
+  id: "part-2",
+  turn_id: "turn-2",
+  part_index: 0,
+  role: "tool",
+  kind: "tool",
+  text: "legacy tool output",
+  content_card: {
+    schema_version: 1,
+    kind: "tool",
+    renderer: "plain",
+  },
+};
+
+// 1 轮 = 1 `ConversationTurnDetail`：页面按轮取详情，不再把多轮塞进旧 Question 壳。
+const firstTurnDetail: ConversationTurnDetail = {
+  turn: firstTurn,
+  parts: [firstPart],
   projected_content_nodes: [
     projectedNode("part-1", "turn-1", "answer", "First answer"),
+  ],
+};
+
+const secondTurnDetail: ConversationTurnDetail = {
+  turn: secondTurn,
+  parts: [secondPart],
+  projected_content_nodes: [
     projectedNode("part-2", "turn-2", "tool", "legacy tool output"),
   ],
 };
 
-function turnDetailFrom(
-  source: ConversationQuestionDetail,
-  turnId: string,
-): ConversationTurnDetail {
-  return {
-    turn: source.turns.find((turn) => turn.id === turnId)!,
-    parts: source.parts.filter((part) => part.turn_id === turnId),
-    projected_content_nodes: source.projected_content_nodes.filter(
-      (node) => node.turn_id === turnId,
-    ),
-  };
-}
-
 describe("ConversationTurn", () => {
   it("builds stable per-turn presentations and deep-link indexes", () => {
-    const models = buildConversationTurnPresentations(question);
+    const models = [firstTurnDetail, secondTurnDetail].flatMap((detail) =>
+      buildConversationTurnPresentations(detail),
+    );
     expect(models).toHaveLength(2);
     expect(models[0]?.promptBlockId).toBe("turn-1-prompt");
     expect(models[0]?.displayNodes?.[0]).toMatchObject({
@@ -163,15 +119,16 @@ describe("ConversationTurn", () => {
   });
 
   it("keeps prompt, split, empty, and content card presentation inside one memoized turn", () => {
-    const model: ConversationTurnPresentation =
-      buildConversationTurnPresentations(question)[0]!;
+    const models: ConversationTurnPresentation[] =
+      buildConversationTurnPresentations(firstTurnDetail);
+    expect(models).toHaveLength(1);
 
     const html = renderToStaticMarkup(
       <ConversationTurn
         controller={contentController()}
         recordKind="session"
         t={t}
-        turnDetail={turnDetailFrom(question, model.turn.id)}
+        turnDetail={firstTurnDetail}
         visibility={allVisible}
       />,
     );
@@ -183,15 +140,12 @@ describe("ConversationTurn", () => {
   });
 
   it("renders the model badge when model is present on the turn", () => {
-    const questionWithModel: ConversationQuestionDetail = {
-      ...question,
-      turns: [
-        {
-          ...question.turns[0]!,
-          model: "claude-3-7-sonnet",
-        },
-      ],
-      question_turns: [question.question_turns[0]!],
+    const detailWithModel: ConversationTurnDetail = {
+      ...firstTurnDetail,
+      turn: {
+        ...firstTurn,
+        model: "claude-3-7-sonnet",
+      },
     };
 
     const html = renderToStaticMarkup(
@@ -199,7 +153,7 @@ describe("ConversationTurn", () => {
         controller={contentController()}
         recordKind="session"
         t={t}
-        turnDetail={turnDetailFrom(questionWithModel, "turn-1")}
+        turnDetail={detailWithModel}
         visibility={allVisible}
       />,
     );
@@ -207,10 +161,8 @@ describe("ConversationTurn", () => {
   });
 
   it("projects one raw command Part into ephemeral display nodes with one shared Part ID", () => {
-    const executionQuestion: ConversationQuestionDetail = {
-      ...question,
-      turns: [question.turns[0]!],
-      question_turns: [question.question_turns[0]!],
+    const executionDetail: ConversationTurnDetail = {
+      ...firstTurnDetail,
       projected_content_nodes: [
         executionNode(
           "part-shell",
@@ -223,7 +175,7 @@ describe("ConversationTurn", () => {
       ],
     };
 
-    const [model] = buildConversationTurnPresentations(executionQuestion, [
+    const [model] = buildConversationTurnPresentations(executionDetail, [
       {
         part_id: "part-shell",
         schema_version: 1,
@@ -259,30 +211,39 @@ describe("ConversationTurn", () => {
 });
 
 describe("ConversationTurn subagent dispatch anchors", () => {
-  it("keeps exactly one human turn per question and drops legacy pseudo turns", () => {
-    const portalQuestion = questionWithAnchors();
-    portalQuestion.turns = [
-      ...portalQuestion.turns,
-      {
-        ...portalQuestion.turns[0]!,
+  it("keeps exactly one human turn per turn detail and drops legacy pseudo turns", () => {
+    expect(
+      buildConversationTurnPresentations(firstTurnDetail).map(
+        (model) => model.turn.id,
+      ),
+    ).toEqual(["turn-1"]);
+
+    const subagentTurnDetail: ConversationTurnDetail = {
+      ...firstTurnDetail,
+      turn: {
+        ...firstTurn,
         id: "turn-subagent",
         parent_turn_id: "turn-1",
         prompt: "Continue following subagent...",
         turn_index: 2,
         turn_kind: "subagent",
       },
-      {
-        ...portalQuestion.turns[0]!,
+    };
+    const continuationTurnDetail: ConversationTurnDetail = {
+      ...firstTurnDetail,
+      turn: {
+        ...firstTurn,
         id: "turn-continuation",
         prompt: "Continue following subagent execution",
         turn_index: 3,
         turn_kind: "continuation",
       },
-    ];
+    };
 
-    const models = buildConversationTurnPresentations(portalQuestion);
-
-    expect(models.map((model) => model.turn.id)).toEqual(["turn-1"]);
+    expect(buildConversationTurnPresentations(subagentTurnDetail)).toEqual([]);
+    expect(buildConversationTurnPresentations(continuationTurnDetail)).toEqual(
+      [],
+    );
   });
 
   it("synthesizes a portal card for anchors that carry no projected node", () => {
@@ -309,8 +270,8 @@ describe("ConversationTurn subagent dispatch anchors", () => {
   });
 
   it("rewrites an existing anchor node in place without duplicating the card", () => {
-    const questionWithNode = questionWithAnchors();
-    questionWithNode.projected_content_nodes = [
+    const detailWithAnchorNode = questionWithAnchors();
+    detailWithAnchorNode.projected_content_nodes = [
       projectedNode("part-1", "turn-1", "answer", "First answer"),
       {
         ...projectedNode("part-anchor", "turn-1", "tool", ""),
@@ -321,7 +282,7 @@ describe("ConversationTurn subagent dispatch anchors", () => {
       },
     ];
 
-    const [model] = buildConversationTurnPresentations(questionWithNode);
+    const [model] = buildConversationTurnPresentations(detailWithAnchorNode);
 
     expect(
       model?.displayNodes?.filter(
@@ -335,18 +296,15 @@ describe("ConversationTurn subagent dispatch anchors", () => {
   });
 
   it("keeps anchors with no child session as read-only portal cards", () => {
-    const legacyQuestion = questionWithAnchors();
-    legacyQuestion.parts = legacyQuestion.parts.map((part) =>
+    const legacyDetail = questionWithAnchors();
+    legacyDetail.parts = legacyDetail.parts.map((part) =>
       part.id === "part-anchor"
         ? { ...part, metadata_json: null, text: "long delegation prompt" }
         : part,
     );
-    legacyQuestion.turns = legacyQuestion.turns.map((turn) => ({
-      ...turn,
-      process: null,
-    }));
+    legacyDetail.turn = { ...legacyDetail.turn, process: null };
 
-    const [model] = buildConversationTurnPresentations(legacyQuestion);
+    const [model] = buildConversationTurnPresentations(legacyDetail);
     const node = model?.displayNodes?.find(
       (item) => item.type === "card" && item.block.partId === "part-anchor",
     );
@@ -365,8 +323,7 @@ describe("ConversationTurn subagent dispatch anchors", () => {
   });
 
   it("opens the child session from the portal card without extra fetches", () => {
-    const questionWithPortal = questionWithAnchors();
-    const [model] = buildConversationTurnPresentations(questionWithPortal);
+    const detailWithPortal = questionWithAnchors();
     const onOpenSubagent = vi.fn();
 
     render(
@@ -375,7 +332,7 @@ describe("ConversationTurn subagent dispatch anchors", () => {
         onOpenSubagent={onOpenSubagent}
         recordKind="session"
         t={t}
-        turnDetail={turnDetailFrom(questionWithPortal, "turn-1")}
+        turnDetail={detailWithPortal}
         visibility={allVisible}
       />,
     );
@@ -414,24 +371,22 @@ function contentController(): ConversationContentController {
   };
 }
 
-function questionWithAnchors(): ConversationQuestionDetail {
-  const turns = [
-    {
-      ...question.turns[0]!,
-      process: JSON.stringify({
-        items: [
-          {
-            content: "child-1",
-            kind: "subagent",
-            label: "梳理同步入口",
-            seq: 1,
-            status: "completed",
-            summary: "定位到三处同步入口",
-          },
-        ],
-      }),
-    },
-  ];
+function questionWithAnchors(): ConversationTurnDetail {
+  const anchorTurn: ConversationTurnRecord = {
+    ...firstTurn,
+    process: JSON.stringify({
+      items: [
+        {
+          content: "child-1",
+          kind: "subagent",
+          label: "梳理同步入口",
+          seq: 1,
+          status: "completed",
+          summary: "定位到三处同步入口",
+        },
+      ],
+    }),
+  };
   const anchorPart: ConversationPart = {
     id: "part-anchor",
     turn_id: "turn-1",
@@ -450,10 +405,8 @@ function questionWithAnchors(): ConversationQuestionDetail {
   };
 
   return {
-    ...question,
-    turns,
-    question_turns: [question.question_turns[0]!],
-    parts: [question.parts[0]!, anchorPart],
+    turn: anchorTurn,
+    parts: [firstPart, anchorPart],
     projected_content_nodes: [
       projectedNode("part-1", "turn-1", "answer", "First answer"),
     ],
