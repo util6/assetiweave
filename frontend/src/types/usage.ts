@@ -88,6 +88,26 @@ export type ModelMatchSource =
   | "reference"
   | "unmatched";
 
+export type ModelTagTone =
+  | "primary"
+  | "update"
+  | "create"
+  | "remove"
+  | "conflict"
+  | "neutral";
+
+export interface ModelTagDefinition {
+  id: string;
+  name: string;
+  colorTone: ModelTagTone;
+}
+
+export interface ModelTagUpsertInput {
+  id?: string | null;
+  name: string;
+  colorTone: ModelTagTone;
+}
+
 export interface ModelPriceEntry {
   provider: string;
   modelPatterns: string[];
@@ -106,6 +126,7 @@ export interface ModelPriceEntry {
   priceLocked?: boolean;
   isIgnored?: boolean;
   isManualRebind?: boolean;
+  tagIds?: string[];
 }
 
 export interface ModelPricingCatalog {
@@ -115,6 +136,7 @@ export interface ModelPricingCatalog {
   activeChannel: string;
   /** 仅本地已用/已配置过的底座模型，不再携带全网参考库列表。 */
   localModels: ModelPriceEntry[];
+  modelTags?: ModelTagDefinition[];
 }
 
 export interface ModelPricingStatus {

@@ -51,6 +51,7 @@ fn override_entry(base_model_id: &str, input_per_million: f64) -> ModelPriceEntr
         price_locked: true,
         is_ignored: false,
         is_manual_rebind: false,
+        tag_ids: Vec::new(),
     }
 }
 

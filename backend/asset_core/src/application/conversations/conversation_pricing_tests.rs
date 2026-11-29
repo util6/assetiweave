@@ -992,3 +992,188 @@ async fn locking_a_display_name_locks_the_canonical_base_only() {
         "a display-name row must never carry the lock"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_tags_lifecycle_base_sharing_and_guardrails() {
+    use crate::backend::domain::conversations::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    // 1. 标签 CRUD + 重排 + 重名校验
+    let created = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: None,
+            name: " 规划 ".to_string(),
+            color_tone: ModelTagTone::Primary,
+        })
+        .await
+        .expect("create plan tag");
+    assert_eq!(created.len(), 1);
+    let plan_id = created[0].id.clone();
+
+    let created = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: None,
+            name: "执行".to_string(),
+            color_tone: ModelTagTone::Neutral,
+        })
+        .await
+        .expect("create exec tag");
+    assert_eq!(created.len(), 2);
+    let exec_id = created[1].id.clone();
+
+    // 忽略大小写重名拒绝
+    let dup_err = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: None,
+            name: "规划".to_string(),
+            color_tone: ModelTagTone::Create,
+        })
+        .await
+        .expect_err("duplicate tag name rejected");
+    assert!(matches!(dup_err, AppError::Validation(_)));
+
+    // 编辑标签
+    let edited = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: Some(exec_id.clone()),
+            name: "主力执行".to_string(),
+            color_tone: ModelTagTone::Update,
+        })
+        .await
+        .expect("edit tag");
+    assert_eq!(edited[1].name, "主力执行");
+    assert_eq!(edited[1].color_tone, ModelTagTone::Update);
+
+    // 重排：exec 在前，plan 在后
+    let reordered = service
+        .reorder_model_tags(vec![exec_id.clone(), plan_id.clone()])
+        .await
+        .expect("reorder tags");
+    assert_eq!(reordered[0].id, exec_id);
+    assert_eq!(reordered[1].id, plan_id);
+
+    // 校验缺失 ID 拒绝重排
+    let bad_reorder = service
+        .reorder_model_tags(vec![exec_id.clone()])
+        .await
+        .expect_err("partial reorder rejected");
+    assert!(matches!(bad_reorder, AppError::Validation(_)));
+
+    // 2. 无 usage_json 轮次 + 网页轮次均进入本地模型目录；多拼写共享同一规范底座标签
+    sqlx::query(
+        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model, usage_json) \
+         VALUES (?1, 't-no-usage', 's-obs', 0, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', 'Gemini 4 Neon (High)', NULL), \
+                (?1, 't-variant', 's-obs', 1, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', 'gemini-4-neon-xhigh', NULL), \
+                (?1, 't-dirty', 's-obs', 2, 'q', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', 'bad \"dirty\" {model}', NULL)",
+    )
+    .bind(tenant)
+    .execute(pool)
+    .await
+    .expect("seed turns without usage");
+
+    sqlx::query(
+        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model) \
+         VALUES (?1, 'wt-obs', 'w-obs', 0, 'wq', '2026-11-15T00:00:00Z', \
+            '2026-11-15T00:00:00Z', 'claude-3-5-sonnet')",
+    )
+    .bind(tenant)
+    .execute(pool)
+    .await
+    .expect("seed web turn");
+
+    // 对变体打标，写入规范底座 gemini-4-neon，且严格按词典顺序排序
+    service
+        .set_model_tags(
+            "Gemini 4 Neon (High)".to_string(),
+            vec![plan_id.clone(), exec_id.clone()],
+        )
+        .await
+        .expect("set tags via display variant");
+
+    // 脏文本与已忽略模型不能打标
+    let dirty_err = service
+        .set_model_tags("bad \"dirty\" {model}".to_string(), vec![plan_id.clone()])
+        .await
+        .expect_err("dirty model rejected");
+    assert!(matches!(dirty_err, AppError::Validation(_)));
+
+    service
+        .set_model_pricing_ignored("claude-3-5-sonnet".to_string(), None, true)
+        .await
+        .expect("ignore claude");
+    let ignored_err = service
+        .set_model_tags("claude-3-5-sonnet".to_string(), vec![plan_id.clone()])
+        .await
+        .expect_err("ignored model rejected");
+    assert!(matches!(ignored_err, AppError::Validation(_)));
+
+    // 给有标签的孤儿底座打标（无任何 raw 模型指向），仍保持可见且 price_locked = false
+    service
+        .set_model_tags("orphan-tagged-base".to_string(), vec![plan_id.clone()])
+        .await
+        .expect("tag orphan base");
+
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("load catalog");
+    assert_eq!(catalog.model_tags.len(), 2);
+
+    let neon_high = entry_for(&catalog, "Gemini 4 Neon (High)");
+    let neon_xhigh = entry_for(&catalog, "gemini-4-neon-xhigh");
+    // 严格按词典重排后的顺序 [exec_id, plan_id]
+    assert_eq!(neon_high.tag_ids, vec![exec_id.clone(), plan_id.clone()]);
+    assert_eq!(neon_xhigh.tag_ids, vec![exec_id.clone(), plan_id.clone()]);
+
+    let claude_entry = entry_for(&catalog, "claude-3-5-sonnet");
+    assert!(claude_entry.is_ignored);
+    assert!(claude_entry.tag_ids.is_empty());
+
+    let orphan_entry = entry_for(&catalog, "orphan-tagged-base");
+    assert!(!orphan_entry.price_locked);
+    assert_eq!(orphan_entry.tag_ids, vec![plan_id.clone()]);
+
+    // 删除 exec_id 后，词典与挂载底座都自动清理，且孤儿行仍在（还剩 plan_id）；再删 plan_id 后孤儿无价行从目录消失
+    let remaining = service
+        .delete_model_tag(exec_id.clone())
+        .await
+        .expect("delete exec tag");
+    assert_eq!(remaining.len(), 1);
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after first delete");
+    assert_eq!(
+        entry_for(&catalog, "Gemini 4 Neon (High)").tag_ids,
+        vec![plan_id.clone()]
+    );
+    assert_eq!(
+        entry_for(&catalog, "orphan-tagged-base").tag_ids,
+        vec![plan_id.clone()]
+    );
+
+    let remaining = service
+        .delete_model_tag(plan_id.clone())
+        .await
+        .expect("delete plan tag");
+    assert!(remaining.is_empty());
+    let catalog = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after second delete");
+    assert!(
+        catalog
+            .local_models
+            .iter()
+            .all(|e| e.raw_model != "orphan-tagged-base"),
+        "orphan row with no price and no tags must disappear from catalog"
+    );
+}

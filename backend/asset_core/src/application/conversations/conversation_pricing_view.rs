@@ -1,6 +1,9 @@
 use crate::backend::domain::conversations::local_pricing::{
     normalize_raw_model, LocalPricingResolver, LocalPricingRow,
 };
+use crate::backend::domain::conversations::model_tags::{
+    resolve_ordered_tags, ModelTagDefinitionDto,
+};
 use crate::backend::domain::conversations::pricing::{strip_date_suffix, MatchSource};
 use crate::backend::domain::conversations::usage::ModelPriceEntryDto;
 use crate::backend::store::conversations::local_model_binding_repo::LocalModelBinding;
@@ -15,13 +18,22 @@ pub(super) struct ActivePricingContext {
     pub(super) resolver: LocalPricingResolver,
     pub(super) local_rows: Vec<LocalPricingRow>,
     pub(super) bindings: Vec<LocalModelBinding>,
+    pub(super) model_tags: Vec<ModelTagDefinitionDto>,
 }
 
 pub(super) fn round_cny(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
+fn ordered_tag_ids(ctx: &ActivePricingContext, raw_tag_ids: &[String]) -> Vec<String> {
+    resolve_ordered_tags(raw_tag_ids, &ctx.model_tags)
+        .into_iter()
+        .map(|tag| tag.id)
+        .collect()
+}
+
 fn dto_from_resolved(
+    ctx: &ActivePricingContext,
     provider: String,
     raw_model: String,
     resolved: Option<&crate::backend::domain::conversations::local_pricing::ResolvedLocalPrice>,
@@ -29,6 +41,15 @@ fn dto_from_resolved(
     match resolved {
         Some(resolved) => {
             let ignored = resolved.match_source == MatchSource::Ignored;
+            let tag_ids = if ignored {
+                Vec::new()
+            } else {
+                resolved
+                    .base_model_id
+                    .as_deref()
+                    .map(|base| ordered_tag_ids(ctx, ctx.resolver.base_tag_ids(base)))
+                    .unwrap_or_default()
+            };
             ModelPriceEntryDto {
                 provider,
                 model_patterns: vec![raw_model.clone()],
@@ -47,6 +68,7 @@ fn dto_from_resolved(
                 price_locked: resolved.price_locked,
                 is_ignored: ignored,
                 is_manual_rebind: resolved.match_source == MatchSource::ManualRebind,
+                tag_ids,
             }
         }
         None => ModelPriceEntryDto {
@@ -67,17 +89,30 @@ fn dto_from_resolved(
             price_locked: false,
             is_ignored: false,
             is_manual_rebind: false,
+            tag_ids: Vec::new(),
         },
     }
 }
 
 fn local_row_dto(ctx: &ActivePricingContext, row: &LocalPricingRow) -> ModelPriceEntryDto {
-    let resolved = ctx.resolver.resolve_base(&row.base_model_id);
-    dto_from_resolved(
+    let resolved = ctx
+        .resolver
+        .resolve_base(&row.base_model_id)
+        .or_else(|| ctx.resolver.resolve(&row.provider, &row.base_model_id));
+    let mut dto = dto_from_resolved(
+        ctx,
         row.provider.clone(),
         row.base_model_id.clone(),
         resolved.as_ref(),
-    )
+    );
+    if dto.matched_model_id.is_none() && !dto.is_ignored {
+        dto.matched_model_id = Some(row.base_model_id.clone());
+        dto.match_source = "auto_matched".to_string();
+    }
+    if dto.tag_ids.is_empty() && !dto.is_ignored {
+        dto.tag_ids = ordered_tag_ids(ctx, &row.tag_ids);
+    }
+    dto
 }
 
 /// One raw model spelling to render, merged from the binding ledger and the usage
@@ -158,14 +193,19 @@ pub(super) fn build_local_pricing_entries(
             let resolved = ctx
                 .resolver
                 .resolve(&candidate.provider, &candidate.raw_model);
-            dto_from_resolved(candidate.provider, candidate.raw_model, resolved.as_ref())
+            dto_from_resolved(
+                ctx,
+                candidate.provider,
+                candidate.raw_model,
+                resolved.as_ref(),
+            )
         })
         .collect();
 
-    // Orphan bases: effective (locked or reference-priced) rows nobody points at — a
-    // locked manual price whose raw model is gone, a rebind target with no raw left —
-    // would otherwise disappear entirely. Empty rows materialised by the rebind task
-    // carry no price and stay hidden.
+    // Orphan bases: effective (locked or reference-priced) or tagged rows nobody points at —
+    // a locked manual price or tagged canonical base whose raw model is gone, or a rebind target
+    // with no raw left — would otherwise disappear entirely. Empty rows carry no price or tags
+    // and stay hidden.
     let pointed_at: Vec<String> = entries
         .iter()
         .filter_map(|entry| entry.matched_model_id.as_deref())
@@ -173,7 +213,8 @@ pub(super) fn build_local_pricing_entries(
         .collect();
     let mut seen_orphan = HashSet::new();
     for row in &ctx.local_rows {
-        if !row.is_effective() {
+        let has_valid_tags = !ordered_tag_ids(ctx, &row.tag_ids).is_empty();
+        if !row.is_effective() && !has_valid_tags {
             continue;
         }
         let base = normalize_raw_model(&row.base_model_id);

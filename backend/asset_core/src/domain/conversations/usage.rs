@@ -1,3 +1,4 @@
+use super::model_tags::ModelTagDefinitionDto;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -279,6 +280,8 @@ pub struct ModelPriceEntryDto {
     pub is_ignored: bool,
     #[serde(default)]
     pub is_manual_rebind: bool,
+    #[serde(default)]
+    pub tag_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -291,6 +294,8 @@ pub struct ModelPricingCatalogDto {
     /// 仅包含本地已用/已配置过的底座模型，绝不携带全网参考库列表。
     #[serde(default)]
     pub local_models: Vec<ModelPriceEntryDto>,
+    #[serde(default)]
+    pub model_tags: Vec<ModelTagDefinitionDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

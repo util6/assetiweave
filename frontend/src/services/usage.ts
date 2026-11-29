@@ -5,6 +5,8 @@ import type {
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
+  ModelTagDefinition,
+  ModelTagUpsertInput,
   UsageDashboardDto,
   UsageDashboardFilter,
 } from "../types/usage";
@@ -476,6 +478,8 @@ const mockPricingState: {
   manualAliases: Record<string, string>;
   lockedOverrides: Record<string, ModelPriceEntry>;
   ignoredRawModels: Record<string, boolean>;
+  modelTags: ModelTagDefinition[];
+  modelTagAssignments: Record<string, string[]>;
 } = {
   exchangeRate: 7.25,
   activeChannel: "litellm",
@@ -503,7 +507,19 @@ const mockPricingState: {
   ignoredRawModels: {
     'ERROR: {"model":"broken"} line\nbreak': true,
   },
+  modelTags: [],
+  modelTagAssignments: {},
 };
+
+function getOrderedMockTagIds(baseModelId: string | null | undefined): string[] {
+  if (!baseModelId) return [];
+  const raw = mockPricingState.modelTagAssignments[baseModelId] ?? [];
+  if (raw.length === 0 || mockPricingState.modelTags.length === 0) return [];
+  const selected = new Set(raw);
+  return mockPricingState.modelTags
+    .filter((tag) => selected.has(tag.id))
+    .map((tag) => tag.id);
+}
 
 function findMockReferenceById(modelId: string): ModelPriceEntry | undefined {
   return MOCK_REFERENCE_MODELS.find(
@@ -558,6 +574,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
         priceLocked: true,
         isIgnored: true,
         isManualRebind: false,
+        tagIds: [],
         currency: "CNY",
         inputPerMillion: 0,
         cacheReadPerMillion: 0,
@@ -581,6 +598,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
         priceLocked: Boolean(locked?.priceLocked),
         isIgnored: false,
         isManualRebind: true,
+        tagIds: getOrderedMockTagIds(manualTargetId),
         currency: "CNY",
         inputPerMillion: source?.inputPerMillion ?? 0,
         cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
@@ -592,15 +610,17 @@ function buildMockLocalModels(): ModelPriceEntry[] {
 
     const directLocked = mockPricingState.lockedOverrides[seed.rawModel];
     if (directLocked) {
+      const baseId = directLocked.matchedModelId ?? seed.rawModel;
       return {
         ...directLocked,
         rawModel: seed.rawModel,
         modelPatterns: [seed.rawModel],
-        matchedModelId: directLocked.matchedModelId ?? seed.rawModel,
+        matchedModelId: baseId,
         matchSource: "user_override",
         priceLocked: true,
         isIgnored: false,
         isManualRebind: false,
+        tagIds: getOrderedMockTagIds(baseId),
       };
     }
 
@@ -618,6 +638,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
         priceLocked: Boolean(baseLocked?.priceLocked),
         isIgnored: false,
         isManualRebind: false,
+        tagIds: getOrderedMockTagIds(baseId),
         currency: "CNY",
         inputPerMillion: effective.inputPerMillion,
         cacheReadPerMillion: effective.cacheReadPerMillion,
@@ -636,6 +657,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
       priceLocked: false,
       isIgnored: false,
       isManualRebind: false,
+      tagIds: [],
       currency: "CNY",
       inputPerMillion: 0,
       cacheReadPerMillion: 0,
@@ -700,6 +722,7 @@ export async function getModelPricingCatalog(): Promise<ModelPricingCatalog> {
       usdToCnyRate: mockPricingState.exchangeRate,
       activeChannel: mockPricingState.activeChannel,
       localModels: buildMockLocalModels(),
+      modelTags: [...mockPricingState.modelTags],
     };
   }
   return invoke<ModelPricingCatalog>("get_model_pricing_catalog");
@@ -812,5 +835,161 @@ export async function setModelPricingIgnored(
     rawModel,
     provider,
     ignored,
+  });
+}
+
+export async function listModelTags(): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("list_model_tags");
+}
+
+export async function upsertModelTag(
+  input: ModelTagUpsertInput,
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("标签名称不能为空");
+    }
+    if (Array.from(name).length > 32) {
+      throw new Error("标签名称不能超过 32 个字符");
+    }
+    const editId = input.id?.trim() || null;
+    const duplicate = mockPricingState.modelTags.some(
+      (tag) =>
+        tag.id !== editId && tag.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (duplicate) {
+      throw new Error(`标签名称「${name}」已存在`);
+    }
+    if (editId) {
+      const idx = mockPricingState.modelTags.findIndex(
+        (tag) => tag.id === editId,
+      );
+      if (idx === -1) {
+        throw new Error(`未找到模型标签: ${editId}`);
+      }
+      mockPricingState.modelTags[idx] = {
+        ...mockPricingState.modelTags[idx],
+        name,
+        colorTone: input.colorTone,
+      };
+    } else {
+      if (mockPricingState.modelTags.length >= 50) {
+        throw new Error("最多只能创建 50 个模型标签");
+      }
+      const generatedId = `tag_${Math.random().toString(36).slice(2, 10)}`;
+      mockPricingState.modelTags.push({
+        id: generatedId,
+        name,
+        colorTone: input.colorTone,
+      });
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("upsert_model_tag", { input });
+}
+
+export async function deleteModelTag(
+  tagId: string,
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const cleanId = tagId.trim();
+    const idx = mockPricingState.modelTags.findIndex(
+      (tag) => tag.id === cleanId,
+    );
+    if (idx === -1) {
+      throw new Error(`未找到模型标签: ${cleanId}`);
+    }
+    mockPricingState.modelTags.splice(idx, 1);
+    for (const [baseId, ids] of Object.entries(
+      mockPricingState.modelTagAssignments,
+    )) {
+      const next = ids.filter((id) => id !== cleanId);
+      if (next.length === 0) {
+        delete mockPricingState.modelTagAssignments[baseId];
+      } else {
+        mockPricingState.modelTagAssignments[baseId] = next;
+      }
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("delete_model_tag", { tagId });
+}
+
+export async function reorderModelTags(
+  tagIds: string[],
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const cleaned = Array.from(
+      new Set(tagIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    if (cleaned.length !== mockPricingState.modelTags.length) {
+      throw new Error("重排标签列表与当前标签集合不一致");
+    }
+    const byId = new Map(mockPricingState.modelTags.map((t) => [t.id, t]));
+    const reordered: ModelTagDefinition[] = [];
+    for (const id of cleaned) {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`未知的模型标签 ID: ${id}`);
+      }
+      reordered.push(found);
+    }
+    mockPricingState.modelTags = reordered;
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("reorder_model_tags", { tagIds });
+}
+
+export async function setModelTags(
+  modelId: string,
+  tagIds: string[],
+): Promise<ModelPricingStatus> {
+  if (!isTauriRuntime()) {
+    const cleanModelId = modelId.trim();
+    if (!cleanModelId) {
+      throw new Error("模型标识不能为空");
+    }
+    if (mockPricingState.ignoredRawModels[cleanModelId]) {
+      throw new Error("已忽略的模型不能设置标签");
+    }
+    const baseId =
+      mockPricingState.manualAliases[cleanModelId] ||
+      findMockReferenceById(cleanModelId)?.matchedModelId ||
+      autoMatchMockReference(cleanModelId)?.matchedModelId ||
+      (/["{}\n\r]/.test(cleanModelId) ? null : cleanModelId);
+    if (!baseId) {
+      throw new Error("该模型尚未归并到规范底座，请先手动改绑底座后再打标签");
+    }
+    const validSet = new Set(mockPricingState.modelTags.map((t) => t.id));
+    const requested = new Set<string>();
+    for (const rawId of tagIds) {
+      const id = rawId.trim();
+      if (!id) continue;
+      if (!validSet.has(id)) {
+        throw new Error(`未知的模型标签 ID: ${id}`);
+      }
+      requested.add(id);
+    }
+    const ordered = mockPricingState.modelTags
+      .filter((t) => requested.has(t.id))
+      .map((t) => t.id);
+    if (ordered.length === 0) {
+      delete mockPricingState.modelTagAssignments[baseId];
+    } else {
+      mockPricingState.modelTagAssignments[baseId] = ordered;
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
+  }
+  return invoke<ModelPricingStatus>("set_model_tags", {
+    modelId,
+    tagIds,
   });
 }

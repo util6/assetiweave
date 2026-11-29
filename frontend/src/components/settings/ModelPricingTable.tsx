@@ -24,18 +24,20 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { ModelPriceEntry } from "@/types/usage";
+import type { ModelPriceEntry, ModelTagDefinition } from "@/types/usage";
 import {
   getRawModelName,
   getReferenceModelId,
   matchesModelPricingQuery,
   ModelRebindPickerDialog,
 } from "./ModelRebindPickerDialog";
+import { ModelTagCell } from "./ModelTagCell";
 
 const PAGE_SIZE = 15;
 
 interface ModelPricingTableProps {
   localModels: ModelPriceEntry[];
+  modelTags?: ModelTagDefinition[];
   onSaveModel: (entry: ModelPriceEntry) => Promise<void>;
   onRebindModel?: (
     rawModel: string,
@@ -47,6 +49,8 @@ interface ModelPricingTableProps {
     provider: string | null,
     ignored: boolean,
   ) => Promise<void>;
+  onSetModelTags?: (modelId: string, tagIds: string[]) => Promise<void>;
+  onOpenCreateTag?: () => void;
   savingModel: boolean;
   notice: string | null;
 }
@@ -98,10 +102,13 @@ function getLocalPricingStatusMeta(entry: ModelPriceEntry): {
 
 export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
   localModels,
+  modelTags = [],
   onSaveModel,
   onRebindModel,
   onSetPriceLock,
   onSetModelIgnored,
+  onSetModelTags,
+  onOpenCreateTag,
   savingModel,
   notice,
 }) => {
@@ -199,8 +206,10 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
   const filteredModels = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return localModels;
-    return localModels.filter((m) => matchesModelPricingQuery(m, query));
-  }, [localModels, searchQuery]);
+    return localModels.filter((m) =>
+      matchesModelPricingQuery(m, query, modelTags),
+    );
+  }, [localModels, searchQuery, modelTags]);
 
   const totalPages = Math.max(1, Math.ceil(filteredModels.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -274,6 +283,9 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
               <th scope="col" className="py-2.5 px-3">
                 匹配模型
               </th>
+              <th scope="col" className="py-2.5 px-3">
+                标签
+              </th>
               <th scope="col" className="py-2.5 px-3 text-right">
                 输入单价 (¥/1M)
               </th>
@@ -295,7 +307,7 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
             {pagedModels.length === 0 ? (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="py-10 text-center text-on-surface-variant text-caption"
                 >
                   <div className="flex flex-col items-center justify-center gap-2">
@@ -387,6 +399,17 @@ export const ModelPricingTable: React.FC<ModelPricingTableProps> = ({
                             </Button>
                           )}
                       </div>
+                    </td>
+
+                    {/* 标签 */}
+                    <td className="py-2.5 px-3 align-middle">
+                      <ModelTagCell
+                        entry={entry}
+                        modelTags={modelTags}
+                        saving={savingModel}
+                        onSetModelTags={onSetModelTags}
+                        onOpenCreateTag={onOpenCreateTag}
+                      />
                     </td>
 
                     <td className="py-2.5 px-3 align-middle text-right font-mono">

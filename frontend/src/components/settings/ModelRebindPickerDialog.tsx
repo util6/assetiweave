@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
 import { DialogFrame } from "@/components/foundation/DialogFrame";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
-import type { ModelPriceEntry } from "@/types/usage";
+import type { ModelPriceEntry, ModelTagDefinition } from "@/types/usage";
 
 export function getRawModelName(entry: ModelPriceEntry): string {
   return entry.rawModel || entry.modelPatterns[0] || "";
@@ -25,14 +25,22 @@ export function getReferenceModelId(entry: ModelPriceEntry): string {
 export function matchesModelPricingQuery(
   entry: ModelPriceEntry,
   normalizedQuery: string,
+  modelTags?: ModelTagDefinition[],
 ): boolean {
   if (!normalizedQuery) return true;
-  return (
+  if (
     entry.provider.toLowerCase().includes(normalizedQuery) ||
     (entry.rawModel ?? "").toLowerCase().includes(normalizedQuery) ||
     (entry.matchedModelId ?? "").toLowerCase().includes(normalizedQuery) ||
     entry.modelPatterns.some((p) => p.toLowerCase().includes(normalizedQuery))
-  );
+  ) {
+    return true;
+  }
+  if (modelTags && modelTags.length > 0 && entry.tagIds && entry.tagIds.length > 0) {
+    const tagMap = new Map(modelTags.map((t) => [t.id, t.name.toLowerCase()]));
+    return entry.tagIds.some((id) => tagMap.get(id)?.includes(normalizedQuery));
+  }
+  return false;
 }
 
 function isSelectableLocalTarget(

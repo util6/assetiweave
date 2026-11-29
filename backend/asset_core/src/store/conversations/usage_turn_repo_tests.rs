@@ -169,3 +169,122 @@ async fn returns_distinct_provider_models_for_requested_sessions_only() {
         .expect("empty session list");
     assert!(none.is_empty());
 }
+
+async fn seed_web_session(pool: &SqlitePool, session_id: &str) {
+    sqlx::query(
+        "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, \
+            title, started_at, updated_at, missing, created_at, imported_at) \
+         VALUES (?1, ?2, 'src-web', 'web-adapter', ?2, 'W', '2026-11-01T00:00:00Z', \
+            '2026-11-01T00:00:00Z', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    )
+    .bind(TENANT)
+    .bind(session_id)
+    .execute(pool)
+    .await
+    .expect("seed web session");
+}
+
+async fn seed_web_turn(pool: &SqlitePool, session_id: &str, turn_index: i64, model: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, \
+            started_at, imported_at, model) \
+         VALUES (?1, ?2, ?3, ?4, 'wq', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+    )
+    .bind(TENANT)
+    .bind(format!("wturn-{session_id}-{turn_index}"))
+    .bind(session_id)
+    .bind(turn_index)
+    .bind(model)
+    .execute(pool)
+    .await
+    .expect("seed web turn");
+}
+
+#[tokio::test]
+async fn observed_models_include_turns_without_usage_and_web_records_preserving_provider() {
+    let pool = create_test_pool().await;
+    seed_session(&pool, "session-obs").await;
+    seed_web_session(&pool, "web-obs").await;
+
+    // 既有无 usage 的本地轮次，又有带 usage_json.p 的同模型本地轮次 + 网页轮次
+    seed_turn(&pool, "session-obs", 0, Some("claude-opus-4-6"), None).await;
+    seed_turn(
+        &pool,
+        "session-obs",
+        1,
+        Some(" claude-opus-4-6 "),
+        Some(r#"{"in":10,"out":5,"p":"anthropic"}"#),
+    )
+    .await;
+    seed_turn(&pool, "session-obs", 2, Some("legacy-no-usage"), None).await;
+    seed_web_turn(&pool, "web-obs", 0, Some("chatgpt-web-o3")).await;
+    seed_web_turn(&pool, "web-obs", 1, Some("claude-opus-4-6")).await;
+    seed_web_turn(&pool, "web-obs", 2, Some("  ")).await;
+
+    // 原有计费接口仍只看带 usage_json 的记录
+    let usage_only = load_distinct_usage_provider_models_sqlx(&pool, TENANT)
+        .await
+        .expect("usage only");
+    assert_eq!(
+        usage_only,
+        vec![DistinctUsageModelInfo {
+            provider: "anthropic".to_string(),
+            model: " claude-opus-4-6 ".to_string(),
+        }]
+    );
+
+    // 全量观测接口包含无用量轮次与网页记录，且对同一模型保留非空 provider
+    let observed = load_distinct_observed_provider_models_sqlx(&pool, TENANT)
+        .await
+        .expect("observed models");
+    assert_eq!(
+        observed,
+        vec![
+            DistinctUsageModelInfo {
+                provider: "".to_string(),
+                model: "chatgpt-web-o3".to_string(),
+            },
+            DistinctUsageModelInfo {
+                provider: "".to_string(),
+                model: "legacy-no-usage".to_string(),
+            },
+            DistinctUsageModelInfo {
+                provider: "anthropic".to_string(),
+                model: "claude-opus-4-6".to_string(),
+            },
+        ]
+    );
+
+    let session_observed = load_observed_provider_models_for_sessions_sqlx(
+        &pool,
+        TENANT,
+        &["session-obs".to_string()],
+        ConversationRecordKind::Session,
+    )
+    .await
+    .expect("session observed");
+    assert_eq!(
+        session_observed,
+        vec![
+            ("".to_string(), "claude-opus-4-6".to_string()),
+            ("".to_string(), "legacy-no-usage".to_string()),
+            ("anthropic".to_string(), "claude-opus-4-6".to_string()),
+        ]
+    );
+
+    let web_observed = load_observed_provider_models_for_sessions_sqlx(
+        &pool,
+        TENANT,
+        &["web-obs".to_string()],
+        ConversationRecordKind::Web,
+    )
+    .await
+    .expect("web observed");
+    assert_eq!(
+        web_observed,
+        vec![
+            ("".to_string(), "chatgpt-web-o3".to_string()),
+            ("".to_string(), "claude-opus-4-6".to_string()),
+        ]
+    );
+}

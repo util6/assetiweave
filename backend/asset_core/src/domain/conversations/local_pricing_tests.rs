@@ -377,3 +377,79 @@ fn stage_two_only_prices_the_canonical_base_not_the_raw_name() {
     assert_eq!(resolved.base_model_id.as_deref(), Some("gpt-4o"));
     assert!((resolved.prices.input_per_million - 17.5).abs() < 1e-9);
 }
+
+#[test]
+fn resolve_base_model_id_and_tags_preserve_bundled_pricing_and_ignore_dirty_or_ignored() {
+    let mut tagged_bundled = row("claude-3-5-sonnet", "anthropic");
+    tagged_bundled.tag_ids = vec!["tag_plan".to_string()];
+
+    let mut tagged_unpriced = row("brand-new-model", "acme");
+    tagged_unpriced.tag_ids = vec!["tag_exec".to_string()];
+
+    assert!(!tagged_bundled.is_effective());
+    assert!(!tagged_unpriced.is_effective());
+
+    let resolver = LocalPricingResolver::new(
+        7.0,
+        vec![tagged_bundled, tagged_unpriced],
+        vec![
+            ignore("ignored-sonnet"),
+            rebind("custom-alias", "claude-3-5-sonnet"),
+            auto("dirty-raw", None),
+            auto("mapped-raw", Some("brand-new-model")),
+        ],
+    );
+
+    assert_eq!(resolver.resolve_base_model_id("   "), None);
+    assert_eq!(resolver.resolve_base_model_id("ignored-sonnet"), None);
+    assert_eq!(resolver.resolve_base_model_id("dirty-raw"), None);
+    assert_eq!(resolver.resolve_base_model_id(r#"bad "raw" {x}"#), None);
+    assert_eq!(
+        resolver.resolve_base_model_id("custom-alias").as_deref(),
+        Some("claude-3-5-sonnet")
+    );
+    assert_eq!(
+        resolver.resolve_base_model_id("mapped-raw").as_deref(),
+        Some("brand-new-model")
+    );
+    assert_eq!(
+        resolver
+            .resolve_base_model_id("claude-3-5-sonnet-20250219")
+            .as_deref(),
+        Some("claude-3-5-sonnet")
+    );
+    assert_eq!(
+        resolver
+            .resolve_base_model_id("Claude 3.5 Sonnet (High)")
+            .as_deref(),
+        Some("claude-3.5-sonnet")
+    );
+
+    assert_eq!(
+        resolver.resolve_tag_ids("claude-3-5-sonnet-20250219"),
+        &["tag_plan".to_string()]
+    );
+    assert_eq!(
+        resolver.resolve_tag_ids("custom-alias"),
+        &["tag_plan".to_string()]
+    );
+    assert_eq!(
+        resolver.resolve_tag_ids("mapped-raw"),
+        &["tag_exec".to_string()]
+    );
+    assert!(resolver.resolve_tag_ids("ignored-sonnet").is_empty());
+    assert!(resolver.resolve_tag_ids("dirty-raw").is_empty());
+
+    // 打标的无价行绝不能阻断内置 bundled 价回落，也不会被误判为锁定免费
+    let bundled_resolved = resolver
+        .resolve("anthropic", "claude-3-5-sonnet")
+        .expect("bundled fallback still works");
+    assert!(!bundled_resolved.price_locked);
+    assert!((bundled_resolved.prices.input_per_million - 21.0).abs() < 1e-6);
+
+    let unpriced_resolved = resolver
+        .resolve("acme", "brand-new-model")
+        .expect("unpriced base still resolves as auto");
+    assert!(!unpriced_resolved.price_locked);
+    assert_eq!(unpriced_resolved.prices, EffectivePrices::default());
+}

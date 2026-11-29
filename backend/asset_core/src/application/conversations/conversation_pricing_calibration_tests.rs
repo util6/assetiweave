@@ -404,3 +404,43 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
         "a second pass must be a no-op"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn merges_tag_ids_across_duplicate_rows_into_canonical_base() {
+    use crate::backend::store::conversations::local_pricing_repo::upsert_local_model_tag_ids_sqlx;
+
+    let pool = create_test_pool().await;
+    let tenant = "cal-tags-merge";
+
+    upsert_local_model_tag_ids_sqlx(&pool, tenant, "gemini-4-neon", &["tag_plan".to_string()])
+        .await
+        .expect("seed canon tag");
+    upsert_local_model_tag_ids_sqlx(
+        &pool,
+        tenant,
+        "Gemini 4 Neon (High)",
+        &["tag_plan".to_string(), "tag_main".to_string()],
+    )
+    .await
+    .expect("seed display tag");
+    upsert_local_model_tag_ids_sqlx(&pool, tenant, "Gemini-4-Neon", &["tag_extra".to_string()])
+        .await
+        .expect("seed case tag");
+
+    let report = calibrate_pricing_ledger_sqlx(&pool, tenant)
+        .await
+        .expect("calibrate");
+    assert_eq!(report.pricing_rows_merged, 2);
+
+    let rows = load_local_model_pricing_sqlx(&pool, tenant)
+        .await
+        .expect("load rows");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].base_model_id, "gemini-4-neon");
+    assert_eq!(rows[0].tag_ids, vec!["tag_plan", "tag_main", "tag_extra"]);
+
+    let second = calibrate_pricing_ledger_sqlx(&pool, tenant)
+        .await
+        .expect("second calibrate");
+    assert_eq!(second, LedgerCalibrationReport::default());
+}

@@ -4,7 +4,8 @@
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::conversations::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto,
+    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingStatusDto, ModelTagDefinitionDto,
+    ModelTagUpsertInputDto,
 };
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{AppError, AppService};
@@ -133,5 +134,55 @@ pub(crate) async fn set_model_pricing_ignored(
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
         .set_model_pricing_ignored(raw_model, provider, ignored)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_model_tags(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
+    AppService::from_runtime(&state.runtime)
+        .list_model_tags()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn upsert_model_tag(
+    state: State<'_, AppState>,
+    input: ModelTagUpsertInputDto,
+) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
+    AppService::from_runtime(&state.runtime)
+        .upsert_model_tag(input)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_model_tag(
+    state: State<'_, AppState>,
+    tag_id: String,
+) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
+    AppService::from_runtime(&state.runtime)
+        .delete_model_tag(tag_id)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn reorder_model_tags(
+    state: State<'_, AppState>,
+    tag_ids: Vec<String>,
+) -> RuntimeAppResult<Vec<ModelTagDefinitionDto>> {
+    AppService::from_runtime(&state.runtime)
+        .reorder_model_tags(tag_ids)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn set_model_tags(
+    state: State<'_, AppState>,
+    model_id: String,
+    tag_ids: Vec<String>,
+) -> RuntimeAppResult<ModelPricingStatusDto> {
+    AppService::from_runtime(&state.runtime)
+        .set_model_tags(model_id, tag_ids)
         .await
 }
