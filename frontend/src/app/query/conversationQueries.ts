@@ -7,19 +7,36 @@ import {
   listWebRecordSessions,
   type ConversationSessionListParams,
 } from "../../services/conversations";
+import { listModelTags } from "../../services/usage";
 import type {
   ConversationAdapter,
   ConversationRecordKind,
   ConversationSessionDetail,
   ConversationSessionListItem,
+  ModelTagDefinition,
 } from "../../types";
 import type { QueryScope } from "./catalogQueries";
+
+/**
+ * 模型标签筛选进入缓存键与请求参数前统一去空白、去空、去重并排序，
+ * 避免同一组选中标签因顺序或重复产生分裂缓存。
+ */
+function normalizeModelTagIds(modelTagIds: readonly string[] = []): string[] {
+  const uniqueIds = new Set<string>();
+  for (const id of modelTagIds) {
+    const trimmed = id.trim();
+    if (trimmed) uniqueIds.add(trimmed);
+  }
+  return [...uniqueIds].sort();
+}
 
 export const conversationKeys = {
   root: (scope: QueryScope) =>
     ["tenant", scope.tenantId, scope.epoch, "conversations"] as const,
   adapters: (scope: QueryScope, recordKind: ConversationRecordKind) =>
     [...conversationKeys.root(scope), "adapters", recordKind] as const,
+  modelTags: (scope: QueryScope) =>
+    [...conversationKeys.root(scope), "model-tags"] as const,
   sessions: (
     scope: QueryScope,
     recordKind: ConversationRecordKind,
@@ -27,6 +44,7 @@ export const conversationKeys = {
     page = 1,
     pageSize = 100,
     sourceId: string | null = null,
+    modelTagIds: readonly string[] = [],
   ) =>
     [
       ...conversationKeys.root(scope),
@@ -36,6 +54,7 @@ export const conversationKeys = {
       page,
       pageSize,
       sourceId ?? null,
+      normalizeModelTagIds(modelTagIds),
     ] as const,
   detail: (
     scope: QueryScope,
@@ -57,12 +76,17 @@ export async function loadAllConversationSessionPages(
   query: string | null,
   pageSize = SESSION_PAGE_SIZE,
   sourceId: string | null = null,
+  modelTagIds: readonly string[] = [],
 ): Promise<ConversationSessionListItem[]> {
+  const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
   const sessions: ConversationSessionListItem[] = [];
   for (let offset = 0; ; offset += pageSize) {
     const page = await listSessions({
       query,
       ...(sourceId ? { source_id: sourceId } : {}),
+      ...(normalizedModelTagIds.length > 0
+        ? { model_tag_ids: normalizedModelTagIds }
+        : {}),
       limit: pageSize,
       offset,
     });
@@ -100,13 +124,32 @@ export function conversationAdaptersQueryOptions(
   });
 }
 
+export function modelTagsQueryOptions(scope: QueryScope) {
+  return queryOptions({
+    queryKey: conversationKeys.modelTags(scope),
+    queryFn: async (): Promise<ModelTagDefinition[]> => {
+      try {
+        return await listModelTags();
+      } catch {
+        // 标签查询失败不得阻断会话浏览主流程（例如未注册命令的旧运行时）。
+        return [];
+      }
+    },
+    networkMode: "always",
+    retry: false,
+    staleTime: DEFAULT_CONVERSATION_STALE_TIME,
+  });
+}
+
 export function conversationSessionsQueryOptions(
   scope: QueryScope,
   recordKind: ConversationRecordKind,
   search: string,
   sourceId: string | null = null,
+  modelTagIds: readonly string[] = [],
 ) {
   const normalizedSourceId = sourceId?.trim() || null;
+  const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
   return queryOptions({
     queryKey: conversationKeys.sessions(
       scope,
@@ -115,6 +158,7 @@ export function conversationSessionsQueryOptions(
       1,
       SESSION_PAGE_SIZE,
       normalizedSourceId,
+      normalizedModelTagIds,
     ),
     queryFn: async (): Promise<ConversationSessionListItem[]> => {
       const listSessions =
@@ -124,6 +168,7 @@ export function conversationSessionsQueryOptions(
         search.trim() || null,
         SESSION_PAGE_SIZE,
         normalizedSourceId,
+        normalizedModelTagIds,
       );
     },
     networkMode: "always",
