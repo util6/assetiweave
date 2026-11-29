@@ -418,7 +418,7 @@ async function openReference(
     const hit = result?.hits.find(
       (item) =>
         item.block_id === reference.blockId &&
-        item.question_id === reference.questionId,
+        item.turn_id === reference.turnId,
     );
     if (!hit) {
       setError(t("memory.recall.referenceUnavailable"));
@@ -428,7 +428,6 @@ async function openReference(
       record_kind: hit.record_kind,
       source_id: hit.source_id,
       session_id: hit.session_id,
-      question_id: hit.question_id,
       turn_id: hit.turn_id,
       part_id: hit.part_id,
       block_id: hit.block_id,

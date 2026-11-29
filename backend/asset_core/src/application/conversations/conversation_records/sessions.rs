@@ -117,15 +117,15 @@ impl AppService {
                 .collect();
 
             if !role_set.is_empty() {
-                let keep_questions = role_set.contains("question") || role_set.contains("user");
-                for q in &mut detail.questions {
-                    if !keep_questions {
-                        for turn in &mut q.turns {
-                            turn.prompt.clear();
-                        }
+                let keep_prompts = role_set.contains("prompt")
+                    || role_set.contains("question")
+                    || role_set.contains("user");
+                for turn_detail in &mut detail.turns {
+                    if !keep_prompts {
+                        turn_detail.turn.prompt.clear();
                     }
 
-                    q.projected_content_nodes.retain(|node| {
+                    turn_detail.projected_content_nodes.retain(|node| {
                         let kind = node.node_type.to_lowercase();
                         let semantic = node
                             .semantic_role
@@ -138,7 +138,7 @@ impl AppService {
                             || (kind == "text" && role_set.contains("answer"))
                     });
 
-                    q.parts.retain(|part| {
+                    turn_detail.parts.retain(|part| {
                         let kind = part.kind.as_str().to_lowercase();
                         let role = format!("{:?}", part.role).to_lowercase();
 
@@ -148,7 +148,7 @@ impl AppService {
                                 && part.kind == ConversationPartKind::Text
                                 && role_set.contains("answer"))
                             || (part.role == ConversationPartRole::User
-                                && (role_set.contains("question") || role_set.contains("user")))
+                                && role_set.contains("user"))
                     });
                 }
             }

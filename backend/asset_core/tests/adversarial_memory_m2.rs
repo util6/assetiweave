@@ -486,7 +486,7 @@ fn make_turn(idx: u32, q: &str, a: &str, ts: &str) -> NormalizedConversationTurn
     NormalizedConversationTurn {
         external_id: Some(format!("turn-{idx}")),
         turn_index: idx as i64,
-        user_text: q.to_string(),
+        prompt: q.to_string(),
         title: None,
         started_at: Some(ts.to_string()),
         ended_at: Some(ts.to_string()),

@@ -67,8 +67,8 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = get_conversation_search_index_status;
     let _ = start_conversation_search_index_rebuild;
     let _ = get_conversation_search_index_task;
-    let _ = list_conversation_questions;
-    let _ = get_conversation_question;
+    let _ = list_conversation_turns;
+    let _ = get_conversation_turn;
     let _ = list_conversation_blocks;
     let _ = get_conversation_block;
 }

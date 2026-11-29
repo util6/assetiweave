@@ -76,11 +76,10 @@ async fn sqlx_web_records_use_independent_tables_and_remove_legacy_session_rows(
     assert_eq!(legacy_count_before_import, 1);
     assert_eq!(legacy_count_after_import, 0);
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].question_count, 1);
     assert_eq!(sessions[0].turn_count, 1);
-    assert_eq!(detail.questions.len(), 1);
-    assert_eq!(detail.questions[0].turns[0].prompt, "Hello from the web");
-    assert!(detail.questions[0]
+    assert_eq!(detail.turns.len(), 1);
+    assert_eq!(detail.turns[0].turn.prompt, "Hello from the web");
+    assert!(detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content == "Web answer"));
@@ -176,7 +175,7 @@ async fn sqlx_web_record_details_derive_execution_pairs_from_parts() {
     .await
     .expect("derive web execution pairs from parts");
 
-    let execution_nodes = detail.questions[0]
+    let execution_nodes = detail.turns[0]
         .projected_content_nodes
         .iter()
         .filter(|node| {
@@ -310,10 +309,7 @@ async fn sqlx_web_record_legacy_cleanup_is_tenant_scoped() {
         )
         .await
         .map_err(StoreError::external)?;
-        let beta_before = (
-            beta_detail.questions[0].turns.len(),
-            beta_detail.questions[0].parts.len(),
-        );
+        let beta_before = (beta_detail.turns.len(), beta_detail.turns[0].parts.len());
 
         import_web_record_sessions_sqlx(
             database.pool(),
@@ -331,10 +327,7 @@ async fn sqlx_web_record_legacy_cleanup_is_tenant_scoped() {
         )
         .await
         .map_err(StoreError::external)?;
-        let beta_after = (
-            beta_detail.questions[0].turns.len(),
-            beta_detail.questions[0].parts.len(),
-        );
+        let beta_after = (beta_detail.turns.len(), beta_detail.turns[0].parts.len());
         let alpha_legacy_count = super::super::conversation_repo::list_conversation_sessions_sqlx(
             database.pool(),
             tenant_alpha,
@@ -484,7 +477,7 @@ async fn conversation_incremental_web_import_retains_sessions_omitted_by_source(
         .iter()
         .any(|item| item.session.external_id == "archived-web-session"));
     assert_eq!(retained_detail.session.external_id, "archived-web-session");
-    assert_eq!(retained_detail.questions.len(), 1);
+    assert_eq!(retained_detail.turns.len(), 1);
 
     drop(database);
     cleanup_database(&db_path);
@@ -585,7 +578,7 @@ async fn sqlx_web_record_reads_filter_detail() {
     second.title = Some("SQLx migration notes".to_string());
     second.project_path = Some("/tmp/sqlx-project".to_string());
     second.turns[0].external_id = Some("turn-2".to_string());
-    second.turns[0].user_text = "How is the read path migrated?".to_string();
+    second.turns[0].prompt = "How is the read path migrated?".to_string();
     second.turns[0].parts[0].text = Some("Loaded through SQLx answer".to_string());
 
     let (sessions, detail) = async {
@@ -625,16 +618,13 @@ async fn sqlx_web_record_reads_filter_detail() {
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].session.title, "SQLx migration notes");
-    assert_eq!(sessions[0].question_count, 1);
     assert_eq!(sessions[0].turn_count, 1);
-    assert_eq!(detail.questions.len(), 1);
-    assert_eq!(detail.questions[0].turns.len(), 1);
-    assert_eq!(detail.questions[0].parts.len(), 1);
-    assert_eq!(detail.questions[0].question_turns.len(), 1);
-    assert_eq!(
-        detail.questions[0].question_turns[0].turn_id,
-        detail.questions[0].turns[0].id
-    );
+    assert_eq!(detail.turns.len(), 1);
+    assert_eq!(detail.turns[0].parts.len(), 1);
+    assert!(detail.turns[0]
+        .projected_content_nodes
+        .iter()
+        .all(|node| node.turn_id == detail.turns[0].turn.id));
 
     drop(database);
     cleanup_database(&db_path);
@@ -725,7 +715,7 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
     session.turns.push(NormalizedConversationTurn {
         external_id: Some("turn-2".to_string()),
         turn_index: 1,
-        user_text: "Second web question".to_string(),
+        prompt: "Second web question".to_string(),
         title: None,
         started_at: None,
         ended_at: None,
@@ -784,12 +774,12 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
     .await
     .expect("aggregate declared web content cards through SQLx");
 
-    assert!(!detail.questions[0]
+    assert!(!detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.semantic_role.as_deref() == Some("answer")));
     assert_eq!(
-        detail.questions[1]
+        detail.turns[1]
             .projected_content_nodes
             .iter()
             .find(|node| node.semantic_role.as_deref() == Some("answer"))
@@ -913,11 +903,11 @@ async fn sqlx_web_records_are_isolated_by_tenant() {
 
     assert_eq!(alpha_detail.session.id, session_id);
     assert_eq!(beta_detail.session.id, session_id);
-    assert!(alpha_detail.questions[0]
+    assert!(alpha_detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content == "alpha web answer"));
-    assert!(beta_detail.questions[0]
+    assert!(beta_detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content == "beta web answer"));
@@ -961,7 +951,7 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
         let initial =
             load_web_record_session_detail_sqlx(database.pool(), TEST_TENANT_ID, &session_id)
                 .await?;
-        let part_id = initial.questions[0].parts[0].id.clone();
+        let part_id = initial.turns[0].parts[0].id.clone();
         update_web_record_part_translation_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -979,7 +969,7 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
     .await
     .expect("round trip web record card");
 
-    let part = &detail.questions[0].parts[0];
+    let part = &detail.turns[0].parts[0];
     assert_eq!(part.id, part_id);
     // 整包替换不清洗历史局部翻译，旧译文随旧快照一起物理消失。
     assert_eq!(part.translated_text, None);
@@ -987,13 +977,10 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
         part.content_card.as_ref().map(|card| card.kind.as_str()),
         Some("qwen-web.answer")
     );
-    assert_eq!(detail.questions[0].projected_content_nodes.len(), 1);
+    assert_eq!(detail.turns[0].projected_content_nodes.len(), 1);
+    assert_eq!(detail.turns[0].projected_content_nodes[0].part_id, part_id);
     assert_eq!(
-        detail.questions[0].projected_content_nodes[0].part_id,
-        part_id
-    );
-    assert_eq!(
-        detail.questions[0].projected_content_nodes[0].renderer,
+        detail.turns[0].projected_content_nodes[0].renderer,
         crate::backend::domain::conversations::projection::ConversationCardRenderer::Markdown
     );
 
@@ -1033,12 +1020,7 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
     .fetch_one(pool)
     .await
     .expect("load web turn id");
-    let question_id = crate::backend::domain::conversations::derive_question_id_from_turn_id(
-        "web-record-question",
-        &turn_id,
-    );
-
-    let fragment = crate::backend::domain::conversation_id_fragment(&question_id);
+    let fragment = crate::backend::domain::conversation_id_fragment(&turn_id);
     let (kind, resolved_session_id) =
         super::super::conversation_repo::resolve_any_id_to_session_id_sqlx(
             pool,
@@ -1054,19 +1036,19 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
         pool,
         TEST_TENANT_ID,
         ConversationRecordKind::Web,
-        &question_id,
+        &turn_id,
     )
     .await
     .expect("list web block locators from turn columns");
     assert_eq!(locators.len(), 2);
     assert!(locators
         .iter()
-        .all(|locator| locator.record_kind == "web" && locator.question_id == question_id));
+        .all(|locator| locator.record_kind == "web" && locator.turn_id == turn_id));
 
     let question_locator = locators
         .iter()
-        .find(|locator| locator.kind == "question")
-        .expect("web question block locator");
+        .find(|locator| locator.kind == "prompt")
+        .expect("web prompt block locator");
     let block = super::super::conversation_repo::load_conversation_block_detail_sqlx(
         pool,
         TEST_TENANT_ID,
@@ -1076,7 +1058,7 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
     .await
     .expect("load web question block from turn columns");
     assert_eq!(block.content, "How does sync work?");
-    assert_eq!(block.locator.question_id, question_id);
+    assert_eq!(block.locator.turn_id, turn_id);
     assert_eq!(block.locator.record_kind, "web");
 
     drop(database);
@@ -1087,12 +1069,12 @@ fn web_turn(
     template: &NormalizedConversationTurn,
     external_id: &str,
     turn_index: i64,
-    user_text: &str,
+    prompt: &str,
 ) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         external_id: Some(external_id.to_string()),
         turn_index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         ..template.clone()
     }
 }
@@ -1138,7 +1120,7 @@ fn fixture_session() -> NormalizedConversationSession {
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: "Hello from the web".to_string(),
+            prompt: "Hello from the web".to_string(),
             title: None,
             started_at: None,
             ended_at: None,

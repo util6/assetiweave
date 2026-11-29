@@ -6,9 +6,9 @@ use crate::backend::application::prelude::*;
 use crate::backend::application::system::TaskView;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
-    ConversationBlockGetParams, ConversationBlockListParams, ConversationQuestionGetParams,
-    ConversationQuestionListParams, ConversationSearchParams, ConversationSearchResult,
-    ConversationSearchTaskResultGetParams,
+    ConversationBlockGetParams, ConversationBlockListParams, ConversationSearchParams,
+    ConversationSearchResult, ConversationSearchTaskResultGetParams, ConversationTurnGetParams,
+    ConversationTurnListParams,
 };
 use crate::backend::domain::{AppErrorView, ConversationSearchIndexStatus};
 
@@ -164,22 +164,22 @@ pub(crate) fn get_conversation_search_index_task(
 }
 
 #[tauri::command]
-pub(crate) async fn list_conversation_questions(
+pub(crate) async fn list_conversation_turns(
     state: State<'_, AppState>,
-    params: ConversationQuestionListParams,
-) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationQuestionDetail>> {
+    params: ConversationTurnListParams,
+) -> RuntimeAppResult<Vec<crate::backend::domain::ConversationTurnDetail>> {
     AppService::from_runtime(&state.runtime)
-        .list_conversation_questions(params)
+        .list_conversation_turns(params)
         .await
 }
 
 #[tauri::command]
-pub(crate) async fn get_conversation_question(
+pub(crate) async fn get_conversation_turn(
     state: State<'_, AppState>,
-    params: ConversationQuestionGetParams,
-) -> RuntimeAppResult<crate::backend::domain::ConversationQuestionDetail> {
+    params: ConversationTurnGetParams,
+) -> RuntimeAppResult<crate::backend::domain::ConversationTurnDetail> {
     AppService::from_runtime(&state.runtime)
-        .get_conversation_question(params)
+        .get_conversation_turn(params)
         .await
 }
 

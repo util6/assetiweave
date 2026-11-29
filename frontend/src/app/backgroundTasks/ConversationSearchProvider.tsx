@@ -31,7 +31,7 @@ export interface ConversationSearchSubmission {
   adapterId: string | null;
   cardKinds: string[];
   semanticRoles: string[];
-  includeQuestions: boolean;
+  includePrompts: boolean;
 }
 
 export interface ActiveConversationSearchTask {
@@ -56,7 +56,7 @@ export interface ConversationSearchContextValue {
   committedAdapterId: string | null;
   committedCardKinds: string[];
   committedSemanticRoles: string[];
-  committedIncludesQuestions: boolean;
+  committedIncludesPrompts: boolean;
   result: ConversationSearchResultState | null;
   loading: boolean;
   loadingMore: boolean;
@@ -84,25 +84,25 @@ function conversationSearchCardKinds(
   result: ConversationSearchResult,
 ): string[] {
   const counts = result.content_type_counts ?? {};
-  const keys = Object.keys(counts).filter((key) => key !== "question");
+  const keys = Object.keys(counts).filter((key) => key !== "prompt");
   if (keys.length > 0) return keys;
   return Array.from(
     new Set(
       result.hits
         .map((hit) => hit.card_type)
-        .filter((kind) => kind && kind !== "question"),
+        .filter((kind) => kind && kind !== "prompt"),
     ),
   );
 }
 
 function toResultState(
   raw: ConversationSearchResult,
-  fallbackIncludeQuestions: boolean,
+  fallbackIncludePrompts: boolean,
 ): ConversationSearchResultState {
   return {
     cardKinds: conversationSearchCardKinds(raw),
     semanticRoles: Object.keys(raw.semantic_role_counts ?? {}),
-    includeQuestions: raw.scope?.include_questions ?? fallbackIncludeQuestions,
+    includePrompts: raw.scope?.include_prompts ?? fallbackIncludePrompts,
     hits: raw.hits,
     recordKind: raw.record_kind,
     query: raw.query,
@@ -133,7 +133,7 @@ export function ConversationSearchProvider({
   const [committedSemanticRoles, setCommittedSemanticRoles] = useState<
     string[]
   >([]);
-  const [committedIncludesQuestions, setCommittedIncludesQuestions] =
+  const [committedIncludesPrompts, setCommittedIncludesPrompts] =
     useState(true);
   const [result, setResult] = useState<ConversationSearchResultState | null>(
     null,
@@ -197,7 +197,7 @@ export function ConversationSearchProvider({
     ) => {
       const state = toResultState(
         raw,
-        submission?.includeQuestions ?? committedIncludesQuestions,
+        submission?.includePrompts ?? committedIncludesPrompts,
       );
       cachedResultsByTaskIdRef.current.set(taskId, state);
       setResult(state);
@@ -207,10 +207,10 @@ export function ConversationSearchProvider({
         setCommittedAdapterId(submission.adapterId);
         setCommittedCardKinds(submission.cardKinds);
         setCommittedSemanticRoles(submission.semanticRoles);
-        setCommittedIncludesQuestions(submission.includeQuestions);
+        setCommittedIncludesPrompts(submission.includePrompts);
       }
     },
-    [committedIncludesQuestions],
+    [committedIncludesPrompts],
   );
 
   // Watch active task terminal transitions
@@ -254,7 +254,7 @@ export function ConversationSearchProvider({
       setCommittedAdapterId(submission.adapterId);
       setCommittedCardKinds(submission.cardKinds);
       setCommittedSemanticRoles(submission.semanticRoles);
-      setCommittedIncludesQuestions(submission.includeQuestions);
+      setCommittedIncludesPrompts(submission.includePrompts);
 
       if (!trimmedQuery) {
         setResult(null);
@@ -266,7 +266,7 @@ export function ConversationSearchProvider({
         content_types: [] as string[],
         card_kinds: submission.cardKinds,
         semantic_roles: submission.semanticRoles,
-        include_questions: submission.includeQuestions,
+        include_prompts: submission.includePrompts,
         include_cards: true,
         limit: 50,
         query: trimmedQuery,
@@ -291,7 +291,7 @@ export function ConversationSearchProvider({
           setLoadingFallback(true);
           try {
             const raw = await searchConversationRecords(params);
-            setResult(toResultState(raw, submission.includeQuestions));
+            setResult(toResultState(raw, submission.includePrompts));
           } catch (fallbackError) {
             setLastError(
               fallbackError instanceof Error
@@ -383,7 +383,7 @@ export function ConversationSearchProvider({
         content_types: [],
         card_kinds: committedCardKinds,
         semantic_roles: committedSemanticRoles,
-        include_questions: committedIncludesQuestions,
+        include_prompts: committedIncludesPrompts,
         include_cards: true,
         limit: 50,
         offset: result.hits.length,
@@ -391,8 +391,7 @@ export function ConversationSearchProvider({
         record_kind: result.recordKind,
       });
       setResult((current) => {
-        if (!current)
-          return toResultState(nextPage, committedIncludesQuestions);
+        if (!current) return toResultState(nextPage, committedIncludesPrompts);
         const seen = new Set(current.hits.map(getHitKey));
         const appended: ConversationSearchHit[] = [];
         for (const hit of nextPage.hits) {
@@ -418,7 +417,7 @@ export function ConversationSearchProvider({
   }, [
     committedAdapterId,
     committedCardKinds,
-    committedIncludesQuestions,
+    committedIncludesPrompts,
     committedSemanticRoles,
     loading,
     loadingMore,
@@ -472,7 +471,7 @@ export function ConversationSearchProvider({
       committedAdapterId,
       committedCardKinds,
       committedSemanticRoles,
-      committedIncludesQuestions,
+      committedIncludesPrompts,
       result,
       loading,
       loadingMore,
@@ -496,7 +495,7 @@ export function ConversationSearchProvider({
       committedAdapterId,
       committedCardKinds,
       committedSemanticRoles,
-      committedIncludesQuestions,
+      committedIncludesPrompts,
       result,
       loading,
       loadingMore,

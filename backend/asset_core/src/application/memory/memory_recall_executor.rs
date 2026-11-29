@@ -430,7 +430,7 @@ impl AppService {
                 crate::backend::domain::NormalizedConversationTurn {
                     external_id: Some(turn.id.clone()),
                     turn_index: turn.sequence,
-                    user_text: turn.user_text.clone(),
+                    prompt: turn.user_text.clone(),
                     title: None,
                     started_at: Some(turn.created_at.clone()),
                     ended_at: Some(turn.updated_at.clone()),

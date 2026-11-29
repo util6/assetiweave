@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -17,7 +18,6 @@ import type { AccountView } from "../../types/accounts";
 import type { TaskView } from "../../types/taskCenter";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -219,7 +219,6 @@ const webSessionsFixture: ConversationSessionListItem[] = [
     missing: false,
     created_at: "2026-11-25T09:00:00Z",
     imported_at: "2026-11-25T10:00:00Z",
-    question_count: 1,
     turn_count: 1,
   },
   {
@@ -234,24 +233,23 @@ const webSessionsFixture: ConversationSessionListItem[] = [
     missing: false,
     created_at: "2026-11-25T08:00:00Z",
     imported_at: "2026-11-25T08:30:00Z",
-    question_count: 1,
     turn_count: 1,
   },
 ];
 
 const webSessionDetailFixture: ConversationSessionDetail = {
-  session: webSessionsFixture[0],
-  questions: [
+  session: webSessionsFixture[0]!,
+  turns: [
     {
-      question: {
-        id: "q-1",
+      turn: {
+        id: "turn-1",
+        imported_at: "2026-11-25T09:00:00Z",
         session_id: "sess-chatgpt",
-        title: "First question",
-        created_at: "2026-11-25T09:00:00Z",
-        updated_at: "2026-11-25T09:00:00Z",
+        started_at: "2026-11-25T09:00:00Z",
+        title: "First turn",
+        turn_index: 0,
+        prompt: "First prompt",
       },
-      question_turns: [],
-      turns: [],
       parts: [],
       projected_content_nodes: [],
     },

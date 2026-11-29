@@ -3,19 +3,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 export interface ConversationSearchFilterValues {
   adapterId: string | null;
   cardKinds: string[];
-  includeQuestions: boolean;
+  includePrompts: boolean;
   semanticRoles: string[];
 }
 
 export interface UseConversationSearchDraftFiltersOptions {
   committedAdapterId?: string | null;
   committedCardKinds: string[];
-  committedIncludeQuestions: boolean;
+  committedIncludesPrompts: boolean;
   committedSemanticRoles: string[];
   onAdapterChange?: (adapterId: string | null) => void;
   onApplyFilters?: (filters: ConversationSearchFilterValues) => void;
   onCardKindToggle?: (kind: string) => void;
-  onQuestionToggle?: () => void;
+  onPromptToggle?: () => void;
   onResetFilters?: () => void;
   onSemanticRoleToggle?: (role: string) => void;
   open?: boolean;
@@ -30,12 +30,12 @@ function areSetsEqual(a: readonly string[], b: readonly string[]): boolean {
 export function useConversationSearchDraftFilters({
   committedAdapterId = null,
   committedCardKinds,
-  committedIncludeQuestions,
+  committedIncludesPrompts,
   committedSemanticRoles,
   onAdapterChange,
   onApplyFilters,
   onCardKindToggle,
-  onQuestionToggle,
+  onPromptToggle,
   onResetFilters,
   onSemanticRoleToggle,
   open = true,
@@ -48,8 +48,8 @@ export function useConversationSearchDraftFilters({
   const [draftSemanticRoles, setDraftSemanticRoles] = useState<string[]>(
     committedSemanticRoles,
   );
-  const [draftIncludeQuestions, setDraftIncludeQuestions] = useState<boolean>(
-    committedIncludeQuestions,
+  const [draftIncludesPrompts, setDraftIncludesPrompts] = useState<boolean>(
+    committedIncludesPrompts,
   );
 
   // Synchronize draft state when committed props change or dialog opens
@@ -58,14 +58,14 @@ export function useConversationSearchDraftFilters({
       setDraftAdapterId(committedAdapterId ?? null);
       setDraftCardKinds(committedCardKinds);
       setDraftSemanticRoles(committedSemanticRoles);
-      setDraftIncludeQuestions(committedIncludeQuestions);
+      setDraftIncludesPrompts(committedIncludesPrompts);
     }
   }, [
     open,
     committedAdapterId,
     committedCardKinds,
     committedSemanticRoles,
-    committedIncludeQuestions,
+    committedIncludesPrompts,
   ]);
 
   const handleDraftAdapterChange = useCallback((id: string | null) => {
@@ -84,41 +84,41 @@ export function useConversationSearchDraftFilters({
     );
   }, []);
 
-  const handleDraftQuestionToggle = useCallback(() => {
-    setDraftIncludeQuestions((prev) => !prev);
+  const handleDraftPromptToggle = useCallback(() => {
+    setDraftIncludesPrompts((prev) => !prev);
   }, []);
 
   const handleDraftReset = useCallback(() => {
     setDraftAdapterId(null);
     setDraftCardKinds([]);
     setDraftSemanticRoles([]);
-    setDraftIncludeQuestions(true);
+    setDraftIncludesPrompts(true);
   }, []);
 
   const handleDiscardDraft = useCallback(() => {
     setDraftAdapterId(committedAdapterId ?? null);
     setDraftCardKinds(committedCardKinds);
     setDraftSemanticRoles(committedSemanticRoles);
-    setDraftIncludeQuestions(committedIncludeQuestions);
+    setDraftIncludesPrompts(committedIncludesPrompts);
   }, [
     committedAdapterId,
     committedCardKinds,
     committedSemanticRoles,
-    committedIncludeQuestions,
+    committedIncludesPrompts,
   ]);
 
   // Compute pending differences between draft and committed state
   const hasPendingFilterChanges = useMemo(() => {
     if (draftAdapterId !== (committedAdapterId ?? null)) return true;
-    if (draftIncludeQuestions !== committedIncludeQuestions) return true;
+    if (draftIncludesPrompts !== committedIncludesPrompts) return true;
     if (!areSetsEqual(draftCardKinds, committedCardKinds)) return true;
     if (!areSetsEqual(draftSemanticRoles, committedSemanticRoles)) return true;
     return false;
   }, [
     draftAdapterId,
     committedAdapterId,
-    draftIncludeQuestions,
-    committedIncludeQuestions,
+    draftIncludesPrompts,
+    committedIncludesPrompts,
     draftCardKinds,
     committedCardKinds,
     draftSemanticRoles,
@@ -128,7 +128,7 @@ export function useConversationSearchDraftFilters({
   const pendingChangeCount = useMemo(() => {
     let count = 0;
     if (draftAdapterId !== (committedAdapterId ?? null)) count += 1;
-    if (draftIncludeQuestions !== committedIncludeQuestions) count += 1;
+    if (draftIncludesPrompts !== committedIncludesPrompts) count += 1;
     const addedKinds = draftCardKinds.filter(
       (k) => !committedCardKinds.includes(k),
     );
@@ -147,8 +147,8 @@ export function useConversationSearchDraftFilters({
   }, [
     draftAdapterId,
     committedAdapterId,
-    draftIncludeQuestions,
-    committedIncludeQuestions,
+    draftIncludesPrompts,
+    committedIncludesPrompts,
     draftCardKinds,
     committedCardKinds,
     draftSemanticRoles,
@@ -159,7 +159,7 @@ export function useConversationSearchDraftFilters({
     const nextFilters: ConversationSearchFilterValues = {
       adapterId: draftAdapterId,
       cardKinds: draftCardKinds,
-      includeQuestions: draftIncludeQuestions,
+      includePrompts: draftIncludesPrompts,
       semanticRoles: draftSemanticRoles,
     };
 
@@ -170,8 +170,8 @@ export function useConversationSearchDraftFilters({
       if (draftAdapterId !== (committedAdapterId ?? null)) {
         onAdapterChange?.(draftAdapterId);
       }
-      if (draftIncludeQuestions !== committedIncludeQuestions) {
-        onQuestionToggle?.();
+      if (draftIncludesPrompts !== committedIncludesPrompts) {
+        onPromptToggle?.();
       }
       for (const kind of draftCardKinds) {
         if (!committedCardKinds.includes(kind)) {
@@ -197,15 +197,15 @@ export function useConversationSearchDraftFilters({
   }, [
     draftAdapterId,
     draftCardKinds,
-    draftIncludeQuestions,
+    draftIncludesPrompts,
     draftSemanticRoles,
     onApplyFilters,
     committedAdapterId,
-    committedIncludeQuestions,
+    committedIncludesPrompts,
     committedCardKinds,
     committedSemanticRoles,
     onAdapterChange,
-    onQuestionToggle,
+    onPromptToggle,
     onCardKindToggle,
     onSemanticRoleToggle,
   ]);
@@ -214,10 +214,10 @@ export function useConversationSearchDraftFilters({
     Boolean(draftAdapterId) ||
     draftCardKinds.length > 0 ||
     draftSemanticRoles.length > 0 ||
-    !draftIncludeQuestions;
+    !draftIncludesPrompts;
 
   const isDraftAllSelected =
-    draftIncludeQuestions &&
+    draftIncludesPrompts &&
     draftCardKinds.length === 0 &&
     draftSemanticRoles.length === 0 &&
     !draftAdapterId;
@@ -226,12 +226,12 @@ export function useConversationSearchDraftFilters({
     applyDraftFilters,
     draftAdapterId,
     draftCardKinds,
-    draftIncludeQuestions,
+    draftIncludesPrompts,
     draftSemanticRoles,
     handleDiscardDraft,
     handleDraftAdapterChange,
     handleDraftCardKindToggle,
-    handleDraftQuestionToggle,
+    handleDraftPromptToggle,
     handleDraftReset,
     handleDraftSemanticRoleToggle,
     hasPendingFilterChanges,

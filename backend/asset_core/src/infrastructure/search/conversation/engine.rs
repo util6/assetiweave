@@ -22,10 +22,9 @@ pub struct ConversationSearchDocument {
     document_id: String,
     record_kind: String,
     session_id: String,
-    question_id: String,
     card_kind: String,
     semantic_role: String,
-    question_title: String,
+    prompt_title: String,
     /// Session 文档承载的会话标题；Question/Card 文档为空。
     session_title: String,
     /// 子代理会话的可见父会话 ID；根会话为空。
@@ -45,11 +44,10 @@ impl ConversationSearchDocument {
         document_kind: &str,
         record_kind: &str,
         session_id: &str,
-        question_id: &str,
         document_id: &str,
         card_kind: &str,
         semantic_role: &str,
-        question_title: &str,
+        prompt_title: &str,
         content: &str,
         adapter_id: &str,
         source_id: &str,
@@ -57,7 +55,7 @@ impl ConversationSearchDocument {
         turn_id: &str,
         part_id: &str,
     ) -> Self {
-        let id_fragments = [session_id, question_id, turn_id, part_id, document_id]
+        let id_fragments = [session_id, turn_id, part_id, document_id]
             .into_iter()
             .map(conversation_id_fragment)
             .filter(|fragment| conversation_id_search_term(fragment).is_some())
@@ -67,10 +65,9 @@ impl ConversationSearchDocument {
             document_id: document_id.to_string(),
             record_kind: record_kind.to_string(),
             session_id: session_id.to_string(),
-            question_id: question_id.to_string(),
             card_kind: card_kind.to_string(),
             semantic_role: semantic_role.to_string(),
-            question_title: question_title.to_string(),
+            prompt_title: prompt_title.to_string(),
             session_title: String::new(),
             parent_session_id: String::new(),
             content: content.to_string(),
@@ -83,7 +80,7 @@ impl ConversationSearchDocument {
         }
     }
 
-    /// 补上会话级作用域。Session 文档必须携带，Question/Card 也携带以便按父会话归集。
+    /// 补上会话级作用域。Session 文档必须携带，Prompt/Card 也携带以便按父会话归集。
     pub fn with_session_scope(
         mut self,
         session_title: &str,
@@ -105,7 +102,7 @@ pub struct ConversationCardQuery {
     pub record_kind: String,
     pub card_kinds: Vec<String>,
     pub semantic_roles: Vec<String>,
-    pub include_questions: bool,
+    pub include_prompts: bool,
     pub include_cards: bool,
     pub limit: usize,
     pub offset: usize,
@@ -260,7 +257,6 @@ fn build_document(
             fields.record_kind => item.record_kind.as_str(),
             fields.session_id => item.session_id.as_str(),
             fields.parent_session_id => item.parent_session_id.as_str(),
-            fields.question_id => item.question_id.as_str(),
             fields.turn_id => item.turn_id.as_str(),
             fields.part_id => item.part_id.as_str(),
             fields.block_id => item.document_id.as_str(),
@@ -272,9 +268,9 @@ fn build_document(
             fields.session_title_zh => item.session_title.as_str(),
             fields.session_title_en => item.session_title.as_str(),
             fields.session_title_ngram => item.session_title.as_str(),
-            fields.question_title_zh => item.question_title.as_str(),
-            fields.question_title_en => item.question_title.as_str(),
-            fields.question_title_ngram => item.question_title.as_str(),
+            fields.prompt_title_zh => item.prompt_title.as_str(),
+            fields.prompt_title_en => item.prompt_title.as_str(),
+            fields.prompt_title_ngram => item.prompt_title.as_str(),
             fields.content_zh => item.content.as_str(),
             fields.content_en => item.content.as_str(),
     );
@@ -391,7 +387,7 @@ fn search_cards(
     let mut facet_request = request.clone();
     facet_request.card_kinds.clear();
     facet_request.semantic_roles.clear();
-    facet_request.include_questions = true;
+    facet_request.include_prompts = true;
     facet_request.include_cards = true;
     let facet_query = build_card_query(index, fields, query, &facet_request)?;
     let facet_docs = searcher
@@ -404,13 +400,6 @@ fn search_cards(
         let document = searcher
             .doc::<TantivyDocument>(address)
             .map_err(InfraError::external)?;
-        let document_kind = stored_text(&document, fields.document_kind)?;
-        if document_kind == "question" {
-            *content_type_counts
-                .entry("question".to_string())
-                .or_default() += 1;
-            continue;
-        }
         let card_kind = stored_text(&document, fields.card_kind)?;
         *content_type_counts.entry(card_kind).or_default() += 1;
         let semantic_role = stored_text(&document, fields.semantic_role)?;
@@ -437,12 +426,7 @@ fn search_cards(
         hits.push(ConversationSearchMatch {
             document_id: stored_text(&document, fields.document_id)?,
             session_id: stored_text(&document, fields.session_id)?,
-            question_id: stored_text(&document, fields.question_id)?,
-            card_type: if stored_text(&document, fields.document_kind)? == "question" {
-                "question".to_string()
-            } else {
-                stored_text(&document, fields.card_kind)?
-            },
+            card_type: stored_text(&document, fields.card_kind)?,
             score: score_to_integer(score),
             turn_id: stored_text(&document, fields.turn_id)?,
             part_id: stored_text(&document, fields.part_id)?,

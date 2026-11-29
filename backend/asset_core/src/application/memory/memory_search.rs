@@ -54,7 +54,7 @@ impl AppService {
                     content_types: Vec::new(),
                     card_kinds: Vec::new(),
                     semantic_roles: Vec::new(),
-                    include_questions: None,
+                    include_prompts: None,
                     include_cards: None,
                     since: params.since.clone(),
                     until: params.until.clone(),
@@ -101,34 +101,34 @@ impl AppService {
             // Batch filter by hints (file, command, error) if present
             let has_hints =
                 params.file.is_some() || params.command.is_some() || params.error.is_some();
-            let matching_question_ids = if has_hints {
-                let candidate_question_ids = candidate_hits
+            let matching_turn_ids = if has_hints {
+                let candidate_turn_ids = candidate_hits
                     .iter()
-                    .map(|h| h.question_id.clone())
+                    .map(|h| h.turn_id.clone())
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect::<Vec<_>>();
-                let parts = crate::backend::store::load_recall_parts_for_questions_sqlx(
+                let parts = crate::backend::store::load_recall_parts_for_turns_sqlx(
                     self.db.pool(),
                     self.tenant_id(),
                     record_kind,
-                    &candidate_question_ids,
+                    &candidate_turn_ids,
                 )
                 .await
                 .map_err(AppError::Store)?;
 
-                let mut parts_by_question =
+                let mut parts_by_turn =
                     BTreeMap::<String, Vec<crate::backend::store::RecallPartFacts>>::new();
                 for part in parts {
-                    parts_by_question
-                        .entry(part.question_id.clone())
+                    parts_by_turn
+                        .entry(part.turn_id.clone())
                         .or_default()
                         .push(part);
                 }
                 let mut matched = BTreeSet::new();
-                for (q_id, q_parts) in parts_by_question {
-                    if part_facts_match_search_hints(&q_parts, &params) {
-                        matched.insert(q_id);
+                for (turn_id, turn_parts) in parts_by_turn {
+                    if part_facts_match_search_hints(&turn_parts, &params) {
+                        matched.insert(turn_id);
                     }
                 }
                 Some(matched)
@@ -137,8 +137,8 @@ impl AppService {
             };
 
             for hit in candidate_hits {
-                if let Some(ref matched_ids) = matching_question_ids {
-                    if !matched_ids.contains(&hit.question_id) {
+                if let Some(ref matched_ids) = matching_turn_ids {
+                    if !matched_ids.contains(&hit.turn_id) {
                         continue;
                     }
                 }
@@ -146,8 +146,7 @@ impl AppService {
                 let key = recall_locator_key(
                     record_kind,
                     &hit.session.session.id,
-                    &hit.question_id,
-                    hit.turn_id.as_deref(),
+                    &hit.turn_id,
                     hit.part_id.as_deref(),
                     &hit.block_id,
                 );
@@ -161,9 +160,8 @@ impl AppService {
                         session_id: hit.session.session.id,
                         session_title: hit.session.session.title,
                         project_path: hit.session.session.project_path,
-                        question_id: hit.question_id,
-                        question_index: hit.question_index,
                         turn_id: hit.turn_id,
+                        turn_index: i64::try_from(hit.turn_index).unwrap_or(0),
                         part_id: hit.part_id,
                         block_id: hit.block_id,
                         card_type: hit.card_type.as_str().to_string(),
@@ -184,7 +182,7 @@ impl AppService {
                 .cmp(&left.score)
                 .then_with(|| left.record_kind.as_str().cmp(right.record_kind.as_str()))
                 .then_with(|| left.session_id.cmp(&right.session_id))
-                .then_with(|| left.question_id.cmp(&right.question_id))
+                .then_with(|| left.turn_id.cmp(&right.turn_id))
                 .then_with(|| left.block_id.cmp(&right.block_id))
         });
         let total_count = hits.len();

@@ -32,7 +32,6 @@ export interface RecentMemorySession {
   project_path: string | null;
   last_activity_at: string;
   source_agent: string;
-  question_count: number;
   turn_count: number;
   recent_events: RecentMemoryEvent[];
 }
@@ -40,7 +39,6 @@ export interface RecentMemorySession {
 export interface RecentMemoryEventTarget {
   record_kind: MemoryRecordKind;
   session_id: string;
-  question_id: string | null;
   turn_id: string | null;
   block_id: string | null;
 }
@@ -56,7 +54,6 @@ export interface MemoryNavigationTarget {
   record_kind: MemoryRecordKind;
   source_id: string | null;
   session_id: string;
-  question_id: string | null;
   turn_id: string | null;
   part_id: string | null;
   block_id: string | null;
@@ -68,9 +65,8 @@ export interface MemoryRecallSearchHit {
   session_id: string;
   session_title: string;
   project_path: string | null;
-  question_id: string;
-  question_index: number;
-  turn_id: string | null;
+  turn_id: string;
+  turn_index: number;
   part_id: string | null;
   block_id: string;
   card_type: string;
@@ -91,13 +87,12 @@ export interface MemoryRecallSearchResult {
 export interface MemoryRecallSessionReference {
   recordKind: MemoryRecordKind;
   sessionId: string;
-  questionId: string | null;
+  turnId: string | null;
 }
 
 export interface MemoryRecallContentReference {
   recordKind: MemoryRecordKind;
   sessionId: string;
-  questionId: string;
   turnId: string | null;
   partId: string | null;
   blockId: string;

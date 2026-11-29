@@ -1,5 +1,5 @@
 use super::*;
-use crate::backend::domain::{ConversationGroupingOrigin, ConversationPartKind};
+use crate::backend::domain::ConversationPartKind;
 
 fn test_part(id: &str, turn_id: &str, part_index: i64) -> ConversationPart {
     ConversationPart {
@@ -50,7 +50,6 @@ fn candidate(node_type: &str, content: &str) -> ConversationContentNodeCandidate
 fn projects_zero_one_or_many_nodes_without_array_indexes() {
     let part = test_part("part-1", "turn-1", 4);
     let nodes = project_content_nodes_for_part(
-        "question-1",
         3,
         &part,
         &[
@@ -62,7 +61,6 @@ fn projects_zero_one_or_many_nodes_without_array_indexes() {
     assert_eq!(nodes.len(), 2);
     assert_eq!(nodes[0].node_id, "part-1-node-0");
     assert_eq!(nodes[1].node_id, "part-1-node-1");
-    assert_eq!(nodes[0].question_id, "question-1");
     assert_eq!(nodes[0].turn_id, "turn-1");
     assert_eq!(nodes[0].part_id, "part-1");
     assert_eq!(nodes[0].turn_order, 3);
@@ -73,7 +71,7 @@ fn projects_zero_one_or_many_nodes_without_array_indexes() {
     assert_eq!(nodes[1].content, "detail");
     assert_eq!(nodes[1].legacy_anchor_ids, vec!["part-1-detail"]);
 
-    assert!(project_content_nodes_for_part("question-1", 3, &part, &[]).is_empty());
+    assert!(project_content_nodes_for_part(3, &part, &[]).is_empty());
 }
 
 #[test]
@@ -81,7 +79,7 @@ fn projects_a_single_node_with_the_source_part_identity() {
     let part = test_part("part-single", "turn-1", 0);
     let mut single_candidate = candidate("answer", "answer");
     single_candidate.legacy_anchor_ids = vec!["part-single-answer".to_string()];
-    let nodes = project_content_nodes_for_part("question-1", 0, &part, &[single_candidate]);
+    let nodes = project_content_nodes_for_part(0, &part, &[single_candidate]);
 
     assert_eq!(nodes[0].node_id, "part-single");
     assert_eq!(nodes[0].locator.node_order, 0);
@@ -92,48 +90,29 @@ fn projects_a_single_node_with_the_source_part_identity() {
 }
 
 #[test]
-fn orders_nodes_by_question_membership_part_and_node_order() {
+fn orders_nodes_by_turn_then_part_then_node_order() {
     let parts = vec![
         test_part("part-t1-1", "turn-1", 1),
         test_part("part-empty", "turn-2", 1),
         test_part("part-t2-0", "turn-2", 0),
         test_part("part-t1-0", "turn-1", 0),
     ];
-    let question_turns = vec![
-        ConversationQuestionTurn {
-            question_id: "question-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            turn_order: 10,
-            assignment_origin: ConversationGroupingOrigin::Manual,
-            assigned_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-        },
-        ConversationQuestionTurn {
-            question_id: "question-1".to_string(),
-            turn_id: "turn-2".to_string(),
-            turn_order: 20,
-            assignment_origin: ConversationGroupingOrigin::Manual,
-            assigned_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-        },
-    ];
+    let turn_orders = BTreeMap::from([
+        ("turn-1".to_string(), 10_i64),
+        ("turn-2".to_string(), 20_i64),
+    ]);
 
     let nodes =
-        project_conversation_content_nodes(
-            "question-1",
-            &question_turns,
-            &parts,
-            |part| match part.id.as_str() {
-                "part-t1-0" => Ok(vec![candidate("prompt", "t1-0")]),
-                "part-t1-1" => Ok(vec![
-                    candidate("thought", "t1-1-a"),
-                    candidate("answer", "t1-1-b"),
-                ]),
-                "part-t2-0" => Ok(vec![candidate("answer", "t2-0")]),
-                "part-empty" => Ok(vec![]),
-                _ => Ok(vec![]),
-            },
-        )
+        project_conversation_content_nodes(&turn_orders, &parts, |part| match part.id.as_str() {
+            "part-t1-0" => Ok(vec![candidate("prompt", "t1-0")]),
+            "part-t1-1" => Ok(vec![
+                candidate("thought", "t1-1-a"),
+                candidate("answer", "t1-1-b"),
+            ]),
+            "part-t2-0" => Ok(vec![candidate("answer", "t2-0")]),
+            "part-empty" => Ok(vec![]),
+            _ => Ok(vec![]),
+        })
         .expect("projection succeeds");
 
     let actual = nodes

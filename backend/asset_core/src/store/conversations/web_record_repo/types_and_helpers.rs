@@ -15,7 +15,6 @@ pub struct WebRecordSessionListItemRow {
     pub missing: i64,
     pub created_at: String,
     pub imported_at: String,
-    pub question_count: i64,
     pub turn_count: i64,
 }
 

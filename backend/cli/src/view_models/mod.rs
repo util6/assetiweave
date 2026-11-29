@@ -24,18 +24,18 @@ pub struct ConversationSessionViewModel {
     pub session_id: String,
     pub updated_at: Option<String>,
     pub updated_at_human: String,
-    pub latest_user_prompt: Option<String>,
+    pub latest_prompt: Option<String>,
     pub turn_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_turn_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_start_turn_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub window_start_user_prompt: Option<String>,
+    pub window_start_prompt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_end_turn_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub window_end_user_prompt: Option<String>,
+    pub window_end_prompt: Option<String>,
     pub project_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_path: Option<String>,
@@ -84,13 +84,13 @@ impl ConversationSessionViewModel {
             session_id: item.session.id.clone(),
             updated_at: item.session.updated_at.clone(),
             updated_at_human,
-            latest_user_prompt: item.latest_user_prompt.clone(),
+            latest_prompt: item.latest_prompt.clone(),
             turn_count: item.turn_count,
             window_turn_count: item.window_turn_count,
             window_start_turn_index: item.window_start_turn_index,
-            window_start_user_prompt: item.window_start_user_prompt.clone(),
+            window_start_prompt: item.window_start_prompt.clone(),
             window_end_turn_index: item.window_end_turn_index,
-            window_end_user_prompt: item.window_end_user_prompt.clone(),
+            window_end_prompt: item.window_end_prompt.clone(),
             project_name,
             project_path: item
                 .session

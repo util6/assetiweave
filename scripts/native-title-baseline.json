@@ -17,7 +17,6 @@
     "frontend/src/components/conversations/ConversationSearchFilterBar.tsx": 1,
     "frontend/src/components/conversations/ConversationSearchHitPreview.tsx": 2,
     "frontend/src/components/conversations/ConversationTurn.tsx": 2,
-    "frontend/src/components/conversations/ConversationTurnRail.tsx": 1,
     "frontend/src/components/conversations/SubagentPortalCard.tsx": 3,
     "frontend/src/components/conversations/usage/DateRangePicker.tsx": 3,
     "frontend/src/components/conversations/usage/UsageBreakdownTables.tsx": 1,

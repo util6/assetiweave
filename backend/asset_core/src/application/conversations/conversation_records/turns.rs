@@ -2,10 +2,10 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 impl AppService {
-    pub async fn list_conversation_questions(
+    pub async fn list_conversation_turns(
         &self,
-        params: ConversationQuestionListParams,
-    ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationQuestionDetail>> {
+        params: ConversationTurnListParams,
+    ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationTurnDetail>> {
         let pool = self.pool();
         let tenant_id = self.tenant_id();
         let session_id = crate::backend::store::resolve_conversation_session_id_prefix_sqlx(
@@ -14,7 +14,7 @@ impl AppService {
             &params.session_id,
         )
         .await?;
-        crate::backend::store::list_conversation_question_details_sqlx(
+        crate::backend::store::list_conversation_turn_details_sqlx(
             pool,
             tenant_id,
             &session_id,
@@ -26,19 +26,19 @@ impl AppService {
         .map_err(AppError::external)
     }
 
-    pub async fn get_conversation_question(
+    pub async fn get_conversation_turn(
         &self,
-        params: ConversationQuestionGetParams,
-    ) -> AppResult<crate::backend::domain::conversations::ConversationQuestionDetail> {
+        params: ConversationTurnGetParams,
+    ) -> AppResult<crate::backend::domain::conversations::ConversationTurnDetail> {
         let pool = self.pool();
         let tenant_id = self.tenant_id();
-        let question_id = crate::backend::store::resolve_conversation_question_id_prefix_sqlx(
+        let turn_id = crate::backend::store::resolve_conversation_turn_id_prefix_sqlx(
             pool,
             tenant_id,
-            &params.question_id,
+            &params.turn_id,
         )
         .await?;
-        crate::backend::store::load_conversation_question_detail_sqlx(pool, tenant_id, &question_id)
+        crate::backend::store::load_conversation_turn_detail_sqlx(pool, tenant_id, &turn_id)
             .await
             .map_err(AppError::external)
     }
@@ -47,12 +47,12 @@ impl AppService {
         &self,
         params: ConversationBlockListParams,
     ) -> AppResult<Vec<crate::backend::domain::conversations::ConversationBlockLocator>> {
-        let record_kind = conversation_record_kind_from_locator(&params.question_id)?;
+        let record_kind = conversation_record_kind_from_locator(&params.turn_id)?;
         crate::backend::store::list_conversation_block_locators_sqlx(
             self.pool(),
             self.tenant_id(),
             record_kind,
-            &params.question_id,
+            &params.turn_id,
         )
         .await
         .map_err(AppError::external)

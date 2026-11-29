@@ -442,7 +442,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         turns: vec![crate::backend::domain::NormalizedConversationTurn {
             external_id: Some("t1".to_string()),
             turn_index: 0,
-            user_text: "old work".to_string(),
+            prompt: "old work".to_string(),
             title: None,
             started_at: Some(ts_expired.clone()),
             ended_at: Some(ts_expired.clone()),
@@ -471,7 +471,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         turns: vec![crate::backend::domain::NormalizedConversationTurn {
             external_id: Some("t2".to_string()),
             turn_index: 0,
-            user_text: "internal run".to_string(),
+            prompt: "internal run".to_string(),
             title: None,
             started_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
             ended_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
@@ -548,7 +548,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         turns: vec![crate::backend::domain::NormalizedConversationTurn {
             external_id: Some("t3".to_string()),
             turn_index: 0,
-            user_text: "active recent work".to_string(),
+            prompt: "active recent work".to_string(),
             title: None,
             started_at: Some(ts_active.clone()),
             ended_at: Some(ts_active.clone()),
@@ -642,7 +642,7 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
         |index: i64, ts: &str, text: &str| crate::backend::domain::NormalizedConversationTurn {
             external_id: Some(format!("t{index}")),
             turn_index: index,
-            user_text: text.to_string(),
+            prompt: text.to_string(),
             title: None,
             started_at: Some(ts.to_string()),
             ended_at: Some(ts.to_string()),
@@ -838,7 +838,7 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
             turns: vec![crate::backend::domain::NormalizedConversationTurn {
                 external_id: Some("t0".to_string()),
                 turn_index: 0,
-                user_text: "已提炼完成的会话".to_string(),
+                prompt: "已提炼完成的会话".to_string(),
                 title: None,
                 started_at: Some(ts.clone()),
                 ended_at: Some(ts),
@@ -863,7 +863,7 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
         turns: vec![crate::backend::domain::NormalizedConversationTurn {
             external_id: Some("t0".to_string()),
             turn_index: 0,
-            user_text: "从未提炼的积压会话".to_string(),
+            prompt: "从未提炼的积压会话".to_string(),
             title: None,
             started_at: Some(backlog_ts.clone()),
             ended_at: Some(backlog_ts),

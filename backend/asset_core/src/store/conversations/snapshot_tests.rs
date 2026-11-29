@@ -82,10 +82,10 @@ fn answer_part(text: &str) -> NormalizedConversationPart {
     }
 }
 
-fn turn(index: i64, user_text: &str, answer: &str) -> NormalizedConversationTurn {
+fn turn(index: i64, prompt: &str, answer: &str) -> NormalizedConversationTurn {
     NormalizedConversationTurn {
         turn_index: index,
-        user_text: user_text.to_string(),
+        prompt: prompt.to_string(),
         parts: vec![answer_part(answer)],
         ..Default::default()
     }
@@ -211,17 +211,21 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
         .await
         .expect("load detail");
     let turns = detail
-        .questions
+        .turns
         .iter()
-        .flat_map(|question| question.turns.iter())
+        .map(|detail| &detail.turn)
         .collect::<Vec<_>>();
 
-    assert_eq!(turns.len(), 3, "空白 prompt 的轮次必须在导入时被过滤");
+    assert_eq!(
+        turns.len(),
+        2,
+        "空白 prompt 被过滤后，子代理伪轮次折叠进所属主轮次"
+    );
 
     assert_eq!(
         turns.iter().map(|turn| turn.turn_index).collect::<Vec<_>>(),
-        vec![0, 1, 2],
-        "turn_index 必须由核心按快照顺序重排为 0..N"
+        vec![0, 1],
+        "顶层轮次保持 0..N 连续顺序"
     );
     for turn in &turns {
         assert_eq!(
@@ -238,10 +242,12 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
         turns[1].started_at, "2026-11-06T02:00:00Z",
         "缺失时间回退到会话更新时间"
     );
-    assert_eq!(
-        turns[2].parent_turn_id.as_deref(),
-        Some(turns[1].id.as_str()),
-        "子代理父引用必须解析成父轮次内部主键"
+    assert!(
+        detail.turns[1]
+            .parts
+            .iter()
+            .any(|part| part.text.as_deref() == Some("subagent answer")),
+        "子代理伪轮次正文必须折叠进父轮次的 parts"
     );
 
     drop(database);
@@ -288,12 +294,12 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
         .await
         .expect("load detail");
     let before_turns = before
-        .questions
+        .turns
         .iter()
-        .flat_map(|question| question.turns.iter())
+        .map(|detail| &detail.turn)
         .collect::<Vec<_>>();
     assert_eq!(before_turns.len(), 5);
-    let first_part_id = before.questions[0].parts[0].id.clone();
+    let first_part_id = before.turns[0].parts[0].id.clone();
     let first_turn_id = before_turns[0].id.clone();
 
     // 给第一轮打上局部翻译，验证整包替换会把它物理清空。
@@ -325,14 +331,14 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
         .await
         .expect("load rewound detail");
     let after_turns = after
-        .questions
+        .turns
         .iter()
-        .flat_map(|question| question.turns.iter())
+        .map(|detail| &detail.turn)
         .collect::<Vec<_>>();
     let after_parts = after
-        .questions
+        .turns
         .iter()
-        .flat_map(|question| question.parts.iter())
+        .flat_map(|detail| detail.parts.iter())
         .collect::<Vec<_>>();
     assert_eq!(after_turns.len(), 2, "回滚后的轮次必须整包替换");
     assert_eq!(after_parts.len(), 2, "旧轮次内容事实必须一并清除");

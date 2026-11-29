@@ -86,12 +86,12 @@ fn merge_orphan_turn_usages(turns: &[NormalizedConversationTurn]) -> Vec<Option<
     let valid_indices = turns
         .iter()
         .enumerate()
-        .filter(|(_, turn)| !turn.user_text.trim().is_empty())
+        .filter(|(_, turn)| !turn.prompt.trim().is_empty())
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
 
     for (index, turn) in turns.iter().enumerate() {
-        if !turn.user_text.trim().is_empty() {
+        if !turn.prompt.trim().is_empty() {
             continue;
         }
         let Some(usage) = usages[index].take().filter(TurnUsage::has_tokens) else {
@@ -153,7 +153,7 @@ pub(crate) fn prepare_session_snapshot(
     let valid_turns = turns
         .iter()
         .enumerate()
-        .filter(|(_, turn)| !turn.user_text.trim().is_empty())
+        .filter(|(_, turn)| !turn.prompt.trim().is_empty())
         .collect::<Vec<_>>();
 
     let mut source_key_to_turn_id = HashMap::<String, String>::new();
@@ -182,7 +182,7 @@ pub(crate) fn prepare_session_snapshot(
     for (index, (source_index, turn)) in valid_turns.into_iter().enumerate() {
         let turn_id = turn_ids[index].clone();
         let turn_index = index as i64;
-        let mut triad = split_normalized_turn(split_adapter_id, &turn.user_text, &turn.parts);
+        let mut triad = split_normalized_turn(split_adapter_id, &turn.prompt, &turn.parts);
         if detect_anchors {
             annotate_subagent_anchors(source_id, &turn.parts, &mut triad);
         }

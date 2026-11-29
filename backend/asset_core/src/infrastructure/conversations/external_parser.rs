@@ -297,7 +297,7 @@ pub fn validate_normalized_session(
     }
     let mut legacy_cards_upgraded = 0usize;
     for turn in &mut session.turns {
-        if turn.user_text.trim().is_empty() {
+        if turn.prompt.trim().is_empty() {
             return Err(InfraError::external(
                 "normalized turn user_text is required".to_string(),
             ));

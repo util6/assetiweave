@@ -15,7 +15,10 @@ use super::{ConversationPart, ConversationPartKind};
 pub const SEARCH_CORPUS_POLICY_FAMILY: &str = "high-signal";
 
 /// 当前生效的语料策略版本。
-pub const SEARCH_CORPUS_POLICY_VERSION: u32 = 1;
+///
+/// v2：检索语料从「问题壳」切到中性 Prompt 口径（`card_kind = "prompt"`、
+/// `prompt_title_*`），旧代索引按身份不一致触发受控重建。
+pub const SEARCH_CORPUS_POLICY_VERSION: u32 = 2;
 
 /// 明确表达"目标文件被改写"的命令语义标签。
 ///

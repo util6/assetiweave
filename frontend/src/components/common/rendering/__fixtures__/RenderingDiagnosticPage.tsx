@@ -14,7 +14,7 @@ import {
   AppSessionBrowser,
   ConversationShell,
   ConversationContentSearchResults,
-  SessionQuestionWorkspace,
+  SessionTurnWorkspace,
   type ConversationAppSessionGroup,
 } from "../../../../pages/conversations/ConversationsPage";
 import { DEFAULT_CONVERSATION_CONTENT_VISIBILITY } from "../../../conversations/ConversationContentCards";
@@ -24,14 +24,18 @@ import { RenderSafeScrollSurface } from "../RenderSafeScrollSurface";
 import { createConversationRenderingStressFixture } from "./conversationRenderingStressFixture";
 import { readScrollCoverage, sampleScrollCoverage } from "./scrollCoverage";
 import { applyThemeToElement } from "../../../../theme/cssVars";
-import type {
-  ConversationSessionDetail,
-  ConversationSessionListItem,
-} from "../../../../types";
+import type { ConversationSessionListItem } from "../../../../types";
 import "../../../../styles/index.css";
 
-const question = createConversationRenderingStressFixture();
-const session: ConversationSessionDetail = {
+const fixture = createConversationRenderingStressFixture();
+const turnDetails = fixture.turns.map((turn) => ({
+  turn,
+  parts: [],
+  projected_content_nodes: fixture.projected_content_nodes.filter(
+    (node) => node.turn_id === turn.id,
+  ),
+}));
+const session = {
   session: {
     id: "rendering-stress-session",
     source_id: "fixture",
@@ -43,7 +47,7 @@ const session: ConversationSessionDetail = {
     created_at: "2026-08-16T00:00:00.000Z",
     imported_at: "2026-08-16T00:00:00.000Z",
   },
-  questions: [question],
+  turns: turnDetails,
 };
 const BROWSER_SESSION_COUNT = 130;
 const BROWSER_PROJECT_KEY = "/fixture/browser-project";
@@ -58,7 +62,6 @@ function createBrowserSession(index: number): ConversationSessionListItem {
     imported_at: "2026-08-16T00:00:00.000Z",
     missing: false,
     project_path: BROWSER_PROJECT_KEY,
-    question_count: 1,
     source_id: "fixture",
     title: `Browser session ${String(index + 1).padStart(3, "0")}`,
     turn_count: 1,
@@ -78,12 +81,10 @@ function createBrowserGroups(): ConversationAppSessionGroup[] {
           key: BROWSER_PROJECT_KEY,
           projectPath: BROWSER_PROJECT_KEY,
           sessions,
-          questionCount: sessions.length,
           turnCount: sessions.length,
         },
       ],
       sessions,
-      questionCount: sessions.length,
       turnCount: sessions.length,
     },
   ];
@@ -169,11 +170,11 @@ function DiagnosticPage() {
   const searchResults = (
     <ConversationContentSearchResults
       contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-      includeQuestions
+      includePrompts
       loading={false}
       onCardKindToggle={noop}
       onOpenHit={noop}
-      onQuestionToggle={noop}
+      onPromptToggle={noop}
       onSemanticRoleToggle={noop}
       onShowAllCardTypes={noop}
       selectedCardKinds={[]}
@@ -182,7 +183,7 @@ function DiagnosticPage() {
       result={{
         cardKinds: ["answer"],
         semanticRoles: [],
-        includeQuestions: true,
+        includePrompts: true,
         query: "fixture",
         recordKind: "session",
         totalCount: 50,
@@ -190,26 +191,25 @@ function DiagnosticPage() {
           block_id: `hit-${index}`,
           card_type: "answer",
           part_id: `part-${index}`,
-          question_id: question.question.id,
-          question_index: 0,
-          question_title: `Result ${index + 1}`,
+          prompt_title: `Result ${index + 1}`,
           score: 100,
-          session: { ...session.session, question_count: 1, turn_count: 80 },
+          session: { ...session.session, turn_count: 80 },
           snippet: `Search fixture ${index + 1}`,
-          turn_id: question.turns[0]!.id,
+          turn_id: fixture.turns[0]!.id,
+          turn_index: 0,
         })),
       }}
     />
   );
   const workspace = (
-    <SessionQuestionWorkspace
+    <SessionTurnWorkspace
       session={session}
-      question={question}
-      questions={[question]}
-      selectedQuestionId={question.question.id}
-      selectedQuestionIds={new Set()}
-      onQuestionSelect={noop}
-      onQuestionSelectionChange={noop}
+      selectedTurnDetail={turnDetails[0]!}
+      turns={turnDetails}
+      selectedTurnId={turnDetails[0]!.turn.id}
+      selectedTurnIds={new Set()}
+      onTurnSelect={noop}
+      onTurnSelectionChange={noop}
       onExport={noop}
       onPickOutputRoot={async () => null}
       outputRoot=""

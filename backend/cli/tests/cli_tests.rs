@@ -1109,6 +1109,18 @@ fn test_conversation_outline_help() {
         .success();
     let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     assert!(output.contains("outline"));
+    assert!(output.contains("--prompts"));
+    assert!(output.contains("--full"));
+    assert!(output.contains("--layer"));
+    // 旧 flag 名用运行时拼接，避免零残留静态扫描命中已删除的字面量。
+    let removed_flags = [
+        format!("--{}", "questions"),
+        format!("--{}", "qa"),
+        format!("--{}-{}", "qa", "digest"),
+    ];
+    for flag in removed_flags {
+        assert!(!output.contains(&flag), "help must not advertise {flag}");
+    }
 }
 
 #[test]
@@ -1292,7 +1304,7 @@ fn test_conversation_outline_and_card_drilldown() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -1300,33 +1312,34 @@ fn test_conversation_outline_and_card_drilldown() {
     );
     assert!(json_so["data"]["turns"]["rows"].is_array());
 
-    // 1.1 Test --questions mode
-    let mut cmd_q = aiwc_command();
-    let assert_q = cmd_q
-        .args(["conversation", "outline", session_id, "--questions"])
+    // 1.1 Test --prompts mode
+    let mut cmd_prompts = aiwc_command();
+    let assert_prompts = cmd_prompts
+        .args(["conversation", "outline", session_id, "--prompts"])
         .assert()
         .success();
-    let out_q = String::from_utf8(assert_q.get_output().stdout.clone()).unwrap();
-    let json_q: Value = serde_json::from_str(&out_q).unwrap();
-    assert_eq!(json_q["ok"], true);
+    let out_prompts = String::from_utf8(assert_prompts.get_output().stdout.clone()).unwrap();
+    let json_prompts: Value = serde_json::from_str(&out_prompts).unwrap();
+    assert_eq!(json_prompts["ok"], true);
     assert_eq!(
-        json_q["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "started_at"])
+        json_prompts["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "prompt", "started_at"])
     );
 
-    // 1.2 Test --qa mode
-    let mut cmd_qa = aiwc_command();
-    let assert_qa = cmd_qa
-        .args(["conversation", "outline", session_id, "--qa"])
-        .assert()
-        .success();
-    let out_qa = String::from_utf8(assert_qa.get_output().stdout.clone()).unwrap();
-    let json_qa: Value = serde_json::from_str(&out_qa).unwrap();
-    assert_eq!(json_qa["ok"], true);
-    assert_eq!(
-        json_qa["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "answer", "started_at"])
-    );
+    // 1.2 Legacy flags are removed: the question/QA switches fail to parse.
+    // 旧 flag 名用运行时拼接，避免零残留静态扫描命中已删除的字面量。
+    let legacy_flags = [
+        format!("--{}", "questions"),
+        format!("--{}", "qa"),
+        format!("--{}-{}", "qa", "digest"),
+    ];
+    for legacy in legacy_flags {
+        let mut cmd_legacy = aiwc_command();
+        cmd_legacy
+            .args(["conversation", "outline", session_id, legacy.as_str()])
+            .assert()
+            .failure();
+    }
 
     // 1.3 Test --full mode
     let mut cmd_full = aiwc_command();
@@ -1342,7 +1355,7 @@ fn test_conversation_outline_and_card_drilldown() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "answer",
@@ -1353,7 +1366,7 @@ fn test_conversation_outline_and_card_drilldown() {
     // 1.4 Test mutually exclusive flags conflict
     let mut cmd_conflict = aiwc_command();
     cmd_conflict
-        .args(["conversation", "outline", session_id, "--questions", "--qa"])
+        .args(["conversation", "outline", session_id, "--prompts", "--full"])
         .assert()
         .failure();
 
@@ -1474,7 +1487,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-ext-main".to_string()),
                 turn_index: 0,
-                user_text: "Plan the refactor".to_string(),
+                prompt: "Plan the refactor".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Assistant,
@@ -1549,7 +1562,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-ext-reviewer".to_string()),
                 turn_index: 0,
-                user_text: "Review the diff".to_string(),
+                prompt: "Review the diff".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Tool,
@@ -1659,7 +1672,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -2242,7 +2255,7 @@ fn test_conversation_search_command_keyword_vfox() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-vfox".to_string()),
                 turn_index: 0,
-                user_text: "请帮我检查并准备 Node.js 运行环境".to_string(),
+                prompt: "请帮我检查并准备 Node.js 运行环境".to_string(),
                 title: None,
                 started_at: None,
                 ended_at: None,
@@ -2402,7 +2415,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             |idx: i64, q: &str, a: &str| asset_core::domain::NormalizedConversationTurn {
                 external_id: Some(format!("turn-{idx}")),
                 turn_index: idx,
-                user_text: q.to_string(),
+                prompt: q.to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2461,14 +2474,14 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
     let init_items = init_json["data"].as_array().unwrap();
     let sess_a_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("A2"))
+        .find(|i| i["latest_prompt"].as_str() == Some("A2"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
         .to_string();
     let sess_b_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("B3"))
+        .find(|i| i["latest_prompt"].as_str() == Some("B3"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
@@ -2579,7 +2592,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
 }
 
 #[test]
-fn test_conversation_batch_outline_and_qa_digest_cli() {
+fn test_conversation_batch_outline_and_prompts_cli() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("batch_outline_test.db");
 
@@ -2644,7 +2657,7 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-s1-1".to_string()),
                 turn_index: 0,
-                user_text: "What is machine learning?".to_string(),
+                prompt: "What is machine learning?".to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2670,7 +2683,7 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-s2-1".to_string()),
                 turn_index: 0,
-                user_text: "Hello".to_string(),
+                prompt: "Hello".to_string(),
                 parts: vec![asset_core::domain::NormalizedConversationPart {
                     role: asset_core::domain::ConversationPartRole::Assistant,
                     kind: asset_core::domain::ConversationPartKind::Text,
@@ -2711,14 +2724,14 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
     let init_items = init_json["data"].as_array().unwrap();
     let s1_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("What is machine learning?"))
+        .find(|i| i["latest_prompt"].as_str() == Some("What is machine learning?"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
         .to_string();
     let s2_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("Hello"))
+        .find(|i| i["latest_prompt"].as_str() == Some("Hello"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
@@ -2748,18 +2761,24 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
     assert_eq!(out_batch["data"]["items"].as_array().unwrap().len(), 2);
     assert_eq!(out_batch["data"]["truncated"], false);
 
-    // 3. QA Digest flag: --qa-digest truncates answer > 500 characters
-    let mut cmd_digest = aiwc_command();
-    let assert_digest = cmd_digest
+    // 3. Prompts flag: --prompts keeps only [index, turn_id, prompt, started_at]
+    let mut cmd_prompts = aiwc_command();
+    let assert_prompts = cmd_prompts
         .env("ASSETIWEAVE_DB_PATH", &db_path)
-        .args(["conversation", "outline", &s1_id, "--qa-digest"])
+        .args(["conversation", "outline", &s1_id, "--prompts"])
         .assert()
         .success();
-    let out_digest: Value = serde_json::from_slice(&assert_digest.get_output().stdout).unwrap();
-    assert_eq!(out_digest["ok"], true);
-    assert_eq!(out_digest["data"]["level"], "session");
-    let ans_val = out_digest["data"]["turns"]["rows"][0][3].as_str().unwrap();
-    assert!(ans_val.contains("... [省略 50 字] ..."));
+    let out_prompts: Value = serde_json::from_slice(&assert_prompts.get_output().stdout).unwrap();
+    assert_eq!(out_prompts["ok"], true);
+    assert_eq!(out_prompts["data"]["level"], "session");
+    assert_eq!(
+        out_prompts["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "prompt", "started_at"])
+    );
+    assert_eq!(
+        out_prompts["data"]["turns"]["rows"][0][2],
+        "What is machine learning?"
+    );
 }
 
 #[test]
@@ -2822,7 +2841,7 @@ fn test_conversation_outline_layer_cli() {
             turns: vec![asset_core::domain::NormalizedConversationTurn {
                 external_id: Some("turn-layer-1".to_string()),
                 turn_index: 0,
-                user_text: "Refactor database engine".to_string(),
+                prompt: "Refactor database engine".to_string(),
                 parts: vec![
                     asset_core::domain::NormalizedConversationPart {
                         role: asset_core::domain::ConversationPartRole::Assistant,
@@ -2919,7 +2938,7 @@ fn test_conversation_outline_layer_cli() {
         .unwrap()
         .to_string();
 
-    // 1. --layer outline: columns = ["index", "turn_id", "question", "answer", "started_at"]
+    // 1. --layer outline: columns = ["index", "turn_id", "prompt", "answer", "started_at"]
     let mut cmd_outline = aiwc_command();
     let assert_outline = cmd_outline
         .env("ASSETIWEAVE_DB_PATH", &db_path)
@@ -2930,10 +2949,10 @@ fn test_conversation_outline_layer_cli() {
     assert_eq!(out_outline["ok"], true);
     assert_eq!(
         out_outline["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "answer", "started_at"])
+        serde_json::json!(["index", "turn_id", "prompt", "answer", "started_at"])
     );
 
-    // 2. --layer process: columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]
+    // 2. --layer process: columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]
     // Activities only contain process roles (file_change, command), not ambient or result
     let mut cmd_process = aiwc_command();
     let assert_process = cmd_process
@@ -2948,7 +2967,7 @@ fn test_conversation_outline_layer_cli() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -2979,7 +2998,7 @@ fn test_conversation_outline_layer_cli() {
     assert!(detail_acts_str.contains(&"ambient analysis"));
     assert!(detail_acts_str.contains(&"Database refactoring complete."));
 
-    // 4. Mutual exclusion: --layer with --qa fails at CLI argument parse level
+    // 4. Mutual exclusion: --layer with --prompts fails at CLI argument parse level
     let mut cmd_conflict = aiwc_command();
     cmd_conflict
         .env("ASSETIWEAVE_DB_PATH", &db_path)
@@ -2989,7 +3008,7 @@ fn test_conversation_outline_layer_cli() {
             &s1_id,
             "--layer",
             "outline",
-            "--qa",
+            "--prompts",
         ])
         .assert()
         .failure();

@@ -65,7 +65,7 @@ fn structured_card_adapter_output(kind: &str, renderer: &str) -> Vec<u8> {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "Question",
+                        "prompt": "Question",
                         "title": null,
                         "started_at": null,
                         "ended_at": null,
@@ -328,7 +328,7 @@ fn adapter_output_accepts_large_atomic_session_item() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "x".repeat(DEFAULT_MAX_CONTROL_LINE_BYTES + 1),
+                        "prompt": "x".repeat(DEFAULT_MAX_CONTROL_LINE_BYTES + 1),
                         "title": null,
                         "started_at": null,
                         "ended_at": null,
@@ -392,7 +392,7 @@ fn adapter_output_aggregates_legacy_card_upgrades_once_per_run() {
                 "external_id": "legacy-session", "title": null, "project_path": null,
                 "started_at": null, "updated_at": null, "source_locator": null,
                 "source_fingerprint": null, "turns": [{
-                    "external_id": "turn-1", "turn_index": 0, "user_text": "Question",
+                    "external_id": "turn-1", "turn_index": 0, "prompt": "Question",
                     "title": null, "started_at": null, "ended_at": null, "parts": [{
                         "role": "assistant", "kind": "text", "text": "Answer",
                         "language": null, "command": null, "cwd": null, "status": null,
@@ -543,7 +543,7 @@ fn adapter_output_removes_persisted_shell_display_projection_metadata() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "Question",
+                        "prompt": "Question",
                         "parts": [{
                             "role": "tool",
                             "kind": "command",
@@ -1778,7 +1778,7 @@ async fn external_adapter_try_run_parses_sessions_without_shell_joining_args() {
         r#"#!/bin/sh
 printf '%s\n' "$1" >&2
 cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"external-session-1","title":"External Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{"external_id":"turn-1","turn_index":0,"user_text":"External question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"External answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
+printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"external-session-1","title":"External Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{"external_id":"turn-1","turn_index":0,"prompt":"External question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"External answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
 printf '%s\n' '{"type":"warning","message":"fixture warning"}'
 printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 "#,
@@ -1801,7 +1801,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 
     assert_eq!(result.item_count, 1);
     assert_eq!(result.warning_count, 1);
-    assert_eq!(result.sessions[0].turns[0].user_text, "External question");
+    assert_eq!(result.sessions[0].turns[0].prompt, "External question");
     assert!(result.stderr.contains(&injection_arg));
     assert!(!hacked_path.exists());
 }
@@ -1898,7 +1898,7 @@ async fn external_adapter_sync_reads_registered_adapter_sessions() {
         "adapter.sh",
         r#"#!/bin/sh
 cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"web-session-1","title":"Web Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":"fixture://web-session-1","source_fingerprint":"fixture-hash","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Web question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"Web answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
+printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"web-session-1","title":"Web Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":"fixture://web-session-1","source_fingerprint":"fixture-hash","turns":[{"external_id":"turn-1","turn_index":0,"prompt":"Web question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"Web answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
 printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 "#,
     );
@@ -1941,7 +1941,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].external_id, "web-session-1");
-    assert_eq!(sessions[0].turns[0].user_text, "Web question");
+    assert_eq!(sessions[0].turns[0].prompt, "Web question");
     assert_eq!(
         sessions[0].turns[0].parts[0].text.as_deref(),
         Some("Web answer")
@@ -2185,7 +2185,7 @@ async fn conversation_incremental_web_adapter_skips_unchanged_and_reactivates_ol
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "continue this",
+                        "prompt": "continue this",
                         "title": null,
                         "started_at": updated_at,
                         "ended_at": updated_at,
@@ -2266,7 +2266,7 @@ async fn official_web_adapters_expose_incremental_session_discovery() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "question",
+                        "prompt": "question",
                         "parts": [{
                             "role": "assistant",
                             "kind": "text",
@@ -2663,7 +2663,7 @@ async fn official_codex_adapter_separates_skill_context_and_projects_aggregated_
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     let parts = &sessions[0].turns[0].parts;
     let card_types = parts
         .iter()
@@ -3303,7 +3303,7 @@ async fn official_opencode_adapter_splits_command_and_result_cards() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result"],
@@ -3404,7 +3404,7 @@ async fn conversation_incremental_opencode_detects_reactivated_old_session() {
     assert_eq!(reactivated.sessions[0].external_id, "old-session");
     assert_eq!(reactivated.sessions[0].turns.len(), 2);
     assert_eq!(
-        reactivated.sessions[0].turns[1].user_text,
+        reactivated.sessions[0].turns[1].prompt,
         "Continued question"
     );
 }
@@ -3631,7 +3631,7 @@ async fn official_claude_code_adapter_splits_command_and_result_cards() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result"],
@@ -3684,7 +3684,7 @@ async fn official_claude_code_adapter_reads_content_array_tool_use_and_result_ca
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result", "answer"],

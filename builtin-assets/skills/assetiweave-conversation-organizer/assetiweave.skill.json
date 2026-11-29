@@ -8,10 +8,8 @@
     "conversation.sync",
     "conversation.session.list",
     "conversation.session.get",
-    "conversation.question.list",
-    "conversation.question.get",
-    "conversation.question.merge",
-    "conversation.question.split",
+    "conversation.turn.list",
+    "conversation.turn.get",
     "conversation.session.export"
   ]
 }

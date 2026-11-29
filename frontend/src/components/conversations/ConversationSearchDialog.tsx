@@ -46,7 +46,7 @@ export interface ConversationSearchDialogProps {
   commitDelayMs?: number;
   commitImmediatelyWhen?: (value: string) => boolean;
   contentCardColors: ConversationContentCardColorSettings;
-  includeQuestions: boolean;
+  includePrompts: boolean;
   loading: boolean;
   loadingMore?: boolean;
   onAdapterChange?: (adapterId: string | null) => void;
@@ -59,7 +59,7 @@ export interface ConversationSearchDialogProps {
   onLoadMore?: () => void;
   onOpenHit: (hit: ConversationSearchHit) => void;
   onQueryChange: (query: string) => void;
-  onQuestionToggle?: () => void;
+  onPromptToggle?: () => void;
   onSemanticRoleToggle?: (role: string) => void;
   onShowAllCardTypes?: () => void;
   onSubmitSearch?: (
@@ -84,7 +84,7 @@ export function ConversationSearchDialog({
   commitDelayMs: _commitDelayMs,
   commitImmediatelyWhen,
   contentCardColors,
-  includeQuestions,
+  includePrompts,
   loading,
   loadingMore = false,
   onAdapterChange,
@@ -97,7 +97,7 @@ export function ConversationSearchDialog({
   onLoadMore,
   onOpenHit,
   onQueryChange,
-  onQuestionToggle,
+  onPromptToggle,
   onSemanticRoleToggle,
   onShowAllCardTypes,
   onSubmitSearch,
@@ -128,12 +128,12 @@ export function ConversationSearchDialog({
     applyDraftFilters,
     draftAdapterId,
     draftCardKinds,
-    draftIncludeQuestions,
+    draftIncludesPrompts,
     draftSemanticRoles,
     handleDiscardDraft,
     handleDraftAdapterChange,
     handleDraftCardKindToggle,
-    handleDraftQuestionToggle,
+    handleDraftPromptToggle,
     handleDraftReset,
     handleDraftSemanticRoleToggle,
     hasPendingFilterChanges,
@@ -141,12 +141,12 @@ export function ConversationSearchDialog({
   } = useConversationSearchDraftFilters({
     committedAdapterId: adapterId,
     committedCardKinds: selectedCardKinds,
-    committedIncludeQuestions: includeQuestions,
+    committedIncludesPrompts: includePrompts,
     committedSemanticRoles: selectedSemanticRoles,
     onAdapterChange,
     onApplyFilters,
     onCardKindToggle,
-    onQuestionToggle,
+    onPromptToggle,
     onResetFilters: onShowAllCardTypes,
     onSemanticRoleToggle,
     open,
@@ -209,14 +209,14 @@ export function ConversationSearchDialog({
     () =>
       filterVisibleConversationSearchHits(hits, {
         adapterId: draftAdapterId,
-        includeQuestions: draftIncludeQuestions,
+        includePrompts: draftIncludesPrompts,
         selectedCardKinds: draftCardKinds,
         selectedSemanticRoles: draftSemanticRoles,
       }),
     [
       hits,
       draftAdapterId,
-      draftIncludeQuestions,
+      draftIncludesPrompts,
       draftCardKinds,
       draftSemanticRoles,
     ],
@@ -250,7 +250,7 @@ export function ConversationSearchDialog({
         onSubmitSearch(nextValue, {
           adapterId: draftAdapterId,
           cardKinds: draftCardKinds,
-          includeQuestions: draftIncludeQuestions,
+          includePrompts: draftIncludesPrompts,
           semanticRoles: draftSemanticRoles,
         });
       });
@@ -274,7 +274,7 @@ export function ConversationSearchDialog({
           onSubmitSearch(draftRef.current, {
             adapterId: draftAdapterId,
             cardKinds: draftCardKinds,
-            includeQuestions: draftIncludeQuestions,
+            includePrompts: draftIncludesPrompts,
             semanticRoles: draftSemanticRoles,
           });
         });
@@ -657,7 +657,7 @@ export function ConversationSearchDialog({
             appMetaById={appMetaById}
             contentCardColors={contentCardColors}
             hasPendingFilterChanges={hasPendingFilterChanges}
-            includeQuestions={draftIncludeQuestions}
+            includePrompts={draftIncludesPrompts}
             itemRefs={itemRefs}
             loading={loading}
             loadingMore={loadingMore}
@@ -666,7 +666,7 @@ export function ConversationSearchDialog({
             onCardKindToggle={handleDraftCardKindToggle}
             onLoadMore={onLoadMore}
             onOpenHit={handleHitSelect}
-            onQuestionToggle={handleDraftQuestionToggle}
+            onPromptToggle={handleDraftPromptToggle}
             onSelectHit={handleSelectHit}
             onSemanticRoleToggle={handleDraftSemanticRoleToggle}
             onShowAllCardTypes={handleDraftReset}

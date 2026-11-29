@@ -192,7 +192,6 @@ describe("MemoryPage", () => {
       source_id: null,
       session_id:
         "conversation-session-578cd34e000011112222333344445555666677778888999900001111",
-      question_id: null,
       part_id: null,
       turn_id: "18",
       block_id: "18",

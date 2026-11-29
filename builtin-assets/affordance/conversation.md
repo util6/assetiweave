@@ -99,7 +99,7 @@ Inspect conversation structure with compact columnar outline.
 - `aiwc conversation outline <CARD_ID>`
 
 ### Output notes
-- Session rows carry only real turns: `[index, turn_id, question, activities, cards, answer?, started_at]` (`answer` only with `--qa`/`--qa-digest`/`--full`). Pseudo-turn columns `turn_kind` / `agent_role` / `parent_turn_id` no longer exist.
+- Session rows carry only real turns: `[index, turn_id, prompt, activities, cards, answer?, started_at]`. `--prompts` narrows to `[index, turn_id, prompt, started_at]`, `--full` keeps `answer`, and `--layer outline|process|detail` selects the progressive evidence tiers. Pseudo-turn columns `turn_kind` / `agent_role` / `parent_turn_id` no longer exist.
 - Turn-level card rows end with `child_session_id`, filled only for `kind = "subagent"` dispatch anchors.
 - Inspecting a subagent session itself surfaces `parent_session_id` and `agent_role` at the top level for a breadcrumb back to the parent.
 

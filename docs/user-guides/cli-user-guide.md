@@ -102,7 +102,7 @@ aiwc [全局参数: --format table|json]
 ├── conversation (c, conv)        # 归一化 AI 对话记录与转译器系统 (核心)
 │   ├── list                      # 多维度过滤列出会话记录 (--window, --since, --range, --project, ...)
 │   ├── search                    # Tantivy 全文/语义卡片检索 (--query, --kinds, --since, --timeline)
-│   ├── outline                   # 会话结构列状骨架还原与降维 (<ID>, --questions, --qa, --full)
+│   ├── outline                   # 会话结构列状骨架还原与降维 (<ID>, --prompts, --full, --layer)
 │   ├── card                      # 会话卡片精细读取
 │   │   └── get                   # 精确获取单张卡片正文 (<CARD_ID>, --raw)
 │   ├── sync                      # 触发本地 Adapter 增量/全量同步 (--adapter, --full, --incremental)
@@ -347,14 +347,14 @@ aiwc c list --adapter codex
 # 1. 紧凑列状结构 (默认显示 Turns、卡片类型、参与角色与行动)
 aiwc c outline <SESSION_ID>
 
-# 2. 纯提问主线模式 (--questions): 提炼每轮的核心问题，极省 Token
-aiwc c outline <SESSION_ID> --questions
+# 2. 仅起始 Prompt 模式 (--prompts): 每轮只保留 [index, turn_id, prompt, started_at]，极省 Token
+aiwc c outline <SESSION_ID> --prompts
 
-# 3. 问答对概要模式 (--qa): 显示提问与回答总结
-aiwc c outline <SESSION_ID> --qa
-
-# 4. 全量结构大纲 (--full): 包含 activities 与卡片引用
+# 3. 全量结构大纲 (--full): 包含 activities 与卡片引用
 aiwc c outline <SESSION_ID> --full
+
+# 4. 三档探索 (--layer outline|process|detail): 逐级加细节的过程与证据
+aiwc c outline <SESSION_ID> --layer outline
 ```
 > [!TIP]
 > `outline` 命令的 `<ID>` 参数支持模糊输入！你可以直接传入完整的 Session ID、Turn ID、Card ID，甚至仅传入 **8 位十六进制前缀**，系统将自动定位。
@@ -582,7 +582,7 @@ aiwc api call list_asset_mounts --json '{"assetId":null}'
 1. **第一步：定位会话**  
    使用 `aiwc --format json c list --current-project --limit 5` 获取候选 Session ID。
 2. **第二步：骨架筛选**  
-   使用 `aiwc --format json c outline <SESSION_ID> --questions` 仅拉取问题列表，评估相关度。
+   使用 `aiwc --format json c outline <SESSION_ID> --prompts` 仅拉取轮次起始 Prompt 列表，评估相关度。
 3. **第三步：按需下钻**  
    仅对真正包含目标代码或方案的卡片，使用 `aiwc c card get <CARD_ID> --raw` 读取具体内容。
 

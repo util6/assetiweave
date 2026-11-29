@@ -76,7 +76,7 @@ async fn insert_test_source_and_session(
         turns: vec![NormalizedConversationTurn {
             external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: user_query.to_string(),
+            prompt: user_query.to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),
@@ -238,7 +238,8 @@ async fn search_memory_recall_locators_and_ranking() {
     let hit = &result.hits[0];
     assert_eq!(hit.record_kind, MemoryRecordKind::Session);
     assert_eq!(hit.session_id, session_id);
-    assert!(!hit.question_id.is_empty());
+    assert!(!hit.turn_id.is_empty());
+    assert!(hit.turn_index >= 0);
     assert!(!hit.block_id.is_empty());
     assert!(
         hit.snippet.to_lowercase().contains("migration")

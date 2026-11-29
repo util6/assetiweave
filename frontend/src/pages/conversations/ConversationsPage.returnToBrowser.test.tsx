@@ -1,4 +1,8 @@
 /* @vitest-environment jsdom */
+import type {
+  ConversationSessionDetail,
+  ConversationTurnDetail,
+} from "../../types";
 
 import {
   act,
@@ -16,8 +20,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationQuestionDetail,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -455,7 +457,6 @@ function sessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: "/repo/beta",
-    question_count: 1,
     source_id: "codex-live",
     title: `Beta 0${index}`,
     turn_count: 1,
@@ -471,7 +472,6 @@ function sessionListItems(): ConversationSessionListItem[] {
       imported_at: now,
       missing: false,
       project_path: "/repo/alpha",
-      question_count: 1,
       source_id: "codex-live",
       title: `Alpha ${String(index + 1).padStart(2, "0")}`,
       turn_count: 1,
@@ -500,7 +500,6 @@ function webSessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: null,
-    question_count: 1,
     source_id: "chatgpt-web-live",
     title: `Web ${String(index + 1).padStart(2, "0")}`,
     turn_count: 1,
@@ -511,8 +510,8 @@ function webSessionListItems(): ConversationSessionListItem[] {
 function webSessionDetail(sessionId: string): ConversationSessionDetail {
   const session = webSessionListItems().find((item) => item.id === sessionId);
   return {
-    questions: [plainQuestion(sessionId)],
     session: session ?? webSessionListItems()[0]!,
+    turns: [plainTurnDetail(sessionId)],
   };
 }
 
@@ -520,31 +519,31 @@ function sessionDetail(sessionId: string): ConversationSessionDetail {
   if (sessionId === CHILD_SESSION_ID) return childSessionDetail();
   const session = sessionListItems().find((item) => item.id === sessionId);
   return {
-    questions:
-      sessionId === PARENT_SESSION_ID
-        ? [parentQuestionWithSubagent()]
-        : [plainQuestion(sessionId)],
     session: session ?? sessionListItems()[0]!,
+    turns:
+      sessionId === PARENT_SESSION_ID
+        ? [parentTurnWithSubagent()]
+        : [plainTurnDetail(sessionId)],
   };
 }
 
-function plainQuestion(sessionId: string): ConversationQuestionDetail {
+function plainTurnDetail(sessionId: string): ConversationTurnDetail {
   return {
     parts: [],
-    question: {
-      created_at: now,
-      id: `question-${sessionId}`,
-      session_id: sessionId,
-      title: `Question of ${sessionId}`,
-      updated_at: now,
-    },
     projected_content_nodes: [],
-    question_turns: [],
-    turns: [],
+    turn: {
+      id: `turn-${sessionId}`,
+      imported_at: now,
+      prompt: `Prompt of ${sessionId}`,
+      session_id: sessionId,
+      started_at: now,
+      title: `Turn of ${sessionId}`,
+      turn_index: 0,
+    },
   };
 }
 
-function parentQuestionWithSubagent(): ConversationQuestionDetail {
+function parentTurnWithSubagent(): ConversationTurnDetail {
   const turn = {
     id: "parent-turn-1",
     imported_at: now,
@@ -563,6 +562,7 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
     prompt: "Parent prompt",
     session_id: PARENT_SESSION_ID,
     started_at: now,
+    title: "Parent turn",
     turn_index: 0,
   };
   return {
@@ -603,23 +603,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         turn_id: "parent-turn-1",
       },
     ],
-    question: {
-      created_at: now,
-      id: "question-parent",
-      session_id: PARENT_SESSION_ID,
-      title: "Parent question",
-      updated_at: now,
-    },
-    question_turns: [
-      {
-        assigned_at: now,
-        assignment_origin: "imported" as const,
-        question_id: "question-parent",
-        turn_id: "parent-turn-1",
-        turn_order: 0,
-        updated_at: now,
-      },
-    ],
     projected_content_nodes: [
       {
         command_label: null,
@@ -631,7 +614,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         locator: {
           node_order: 0,
           part_id: "parent-answer",
-          question_id: "question-parent",
           turn_id: "parent-turn-1",
         },
         node_id: "parent-answer-node",
@@ -639,7 +621,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         node_type: "answer",
         part_id: "parent-answer",
         part_order: 0,
-        question_id: "question-parent",
         renderer: "markdown",
         role: "assistant",
         semantic_role: "answer",
@@ -650,13 +631,12 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         turn_order: 0,
       },
     ],
-    turns: [turn],
+    turn,
   };
 }
 
 function childSessionDetail(): ConversationSessionDetail {
   return {
-    questions: [plainQuestion(CHILD_SESSION_ID)],
     session: {
       adapter_id: "codex",
       created_at: now,
@@ -676,5 +656,6 @@ function childSessionDetail(): ConversationSessionDetail {
       updated_at: now,
       user_visible: false,
     },
+    turns: [plainTurnDetail(CHILD_SESSION_ID)],
   };
 }

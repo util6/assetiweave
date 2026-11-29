@@ -16,17 +16,15 @@ pub(super) struct RecallPart {
 pub(super) fn recall_locator_key(
     record_kind: MemoryRecordKind,
     session_id: &str,
-    question_id: &str,
-    turn_id: Option<&str>,
+    turn_id: &str,
     part_id: Option<&str>,
     block_id: &str,
 ) -> String {
     format!(
-        "{}\0{}\0{}\0{}\0{}\0{}",
+        "{}\0{}\0{}\0{}\0{}",
         record_kind.as_str(),
         session_id,
-        question_id,
-        turn_id.unwrap_or_default(),
+        turn_id,
         part_id.unwrap_or_default(),
         block_id
     )
@@ -127,17 +125,15 @@ pub(super) fn part_facts_match_search_hints(
 
 #[cfg(test)]
 pub(super) fn recall_evidence_parts(
-    detail: &crate::backend::domain::conversations::ConversationQuestionDetail,
+    detail: &crate::backend::domain::conversations::ConversationTurnDetail,
 ) -> Vec<RecallPart> {
     let mut result = Vec::new();
-    for turn in &detail.turns {
-        if !turn.prompt.trim().is_empty() {
-            result.push(RecallPart {
-                part_id: None,
-                card_type: "question".to_string(),
-                content: turn.prompt.clone(),
-            });
-        }
+    if !detail.turn.prompt.trim().is_empty() {
+        result.push(RecallPart {
+            part_id: None,
+            card_type: "prompt".to_string(),
+            content: detail.turn.prompt.clone(),
+        });
     }
     for node in &detail.projected_content_nodes {
         result.push(RecallPart {
@@ -151,7 +147,7 @@ pub(super) fn recall_evidence_parts(
 
 #[cfg(test)]
 pub fn recall_card_projection_for_test(
-    detail: &crate::backend::domain::conversations::ConversationQuestionDetail,
+    detail: &crate::backend::domain::conversations::ConversationTurnDetail,
 ) -> Vec<(String, String, String)> {
     recall_evidence_parts(detail)
         .into_iter()

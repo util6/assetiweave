@@ -31,7 +31,6 @@ export const recentMemorySessionSchema: z.ZodType<RecentMemorySession> =
     project_path: z.string().nullable(),
     last_activity_at: z.string().min(1),
     source_agent: z.string(),
-    question_count: z.number().int().nonnegative(),
     turn_count: z.number().int().nonnegative(),
     recent_events: z.array(
       z.object({
@@ -55,7 +54,6 @@ export const recentMemoryEventTargetSchema: z.ZodType<RecentMemoryEventTarget> =
   z.object({
     record_kind: z.enum(["session", "web"]),
     session_id: z.string().min(1),
-    question_id: z.string().nullable(),
     turn_id: z.string().nullable(),
     block_id: z.string().nullable(),
   });
@@ -102,9 +100,8 @@ const memoryRecallSearchHitSchema = z.object({
   session_id: z.string().min(1),
   session_title: z.string(),
   project_path: z.string().nullable(),
-  question_id: z.string().min(1),
-  question_index: z.number().int(),
-  turn_id: z.string().nullable(),
+  turn_id: z.string().min(1),
+  turn_index: z.number().int(),
   part_id: z.string().nullable(),
   block_id: z.string().min(1),
   card_type: z.string().min(1),
@@ -126,12 +123,11 @@ export const memoryRecallSearchResultSchema: z.ZodType<MemoryRecallSearchResult>
 const memoryRecallSessionReferenceSchema = z.object({
   recordKind: z.enum(["session", "web"]),
   sessionId: z.string().min(1),
-  questionId: z.string().nullable(),
+  turnId: z.string().nullable(),
 });
 const memoryRecallContentReferenceSchema = z.object({
   recordKind: z.enum(["session", "web"]),
   sessionId: z.string().min(1),
-  questionId: z.string().min(1),
   turnId: z.string().nullable(),
   partId: z.string().nullable(),
   blockId: z.string().min(1),

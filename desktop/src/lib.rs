@@ -815,11 +815,10 @@ fn memory_recall_mcp_tools_result() -> serde_json::Value {
                 "inputSchema": object(serde_json::json!({
                     "record_kind": { "type": "string", "enum": ["session", "web"] },
                     "session_id": { "type": "string" },
-                    "question_id": { "type": "string" },
-                    "turn_id": { "type": ["string", "null"] },
+                    "turn_id": { "type": "string" },
                     "part_id": { "type": ["string", "null"] },
                     "block_id": { "type": "string" }
-                }), &["record_kind", "session_id", "question_id", "block_id"])
+                }), &["record_kind", "session_id", "turn_id", "block_id"])
             }
         ]
     })
@@ -877,14 +876,12 @@ async fn memory_recall_mcp_call(
                     string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
                 ))
                 .map_err(|error| error.to_string())?;
-            let question_id =
-                string("question_id").ok_or_else(|| "missing question_id".to_string())?;
+            let turn_id = string("turn_id").ok_or_else(|| "missing turn_id".to_string())?;
             let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
             let reference = backend::domain::MemoryRecallContentReference {
                 record_kind,
                 session_id: string("session_id").unwrap_or_default(),
-                question_id,
-                turn_id: string("turn_id"),
+                turn_id,
                 part_id: string("part_id"),
                 block_id,
             };

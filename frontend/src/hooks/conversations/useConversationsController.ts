@@ -13,19 +13,19 @@ import {
 
 export type ConversationSessionView = "browser" | "detail";
 export type ConversationSessionSortBy =
-  "updated" | "started" | "title" | "question-count" | "turn-count";
-export type ConversationQuestionSortBy = "index" | "updated" | "title";
-export type ConversationExportMode = "session" | "questions";
+  "updated" | "started" | "title" | "turn-count";
+export type ConversationTurnSortBy = "index" | "updated" | "title";
+export type ConversationExportMode = "session" | "turns";
 
 export interface ConversationExportDialogState {
   mode: ConversationExportMode;
-  questionIds: string[];
+  turnIds: string[];
 }
 
 export interface ConversationSearchResultState {
   cardKinds: string[];
   semanticRoles: string[];
-  includeQuestions: boolean;
+  includePrompts: boolean;
   recordKind: ConversationRecordKind;
   query: string;
   totalCount: number;
@@ -35,7 +35,7 @@ export interface ConversationSearchResultState {
 export interface ConversationSearchTarget {
   blockId: string;
   cardType?: ConversationSearchCardType;
-  questionId: string;
+  turnId: string;
   sessionId: string;
 }
 
@@ -44,7 +44,7 @@ export interface ConversationOpenTarget {
   projectKey: string | null;
   searchTarget?: ConversationSearchTarget | null;
   sessionId: string;
-  questionId: string | null;
+  turnId: string | null;
 }
 
 export function useConversationsController({
@@ -72,16 +72,14 @@ export function useConversationsController({
     null,
   );
   const detachedSessionIdRef = useRef<string | null>(null);
-  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(
-    null,
-  );
+  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [sessionView, setSessionView] =
     useState<ConversationSessionView>("browser");
   const [contentVisibility, setContentVisibility] =
     useState<ConversationContentVisibility>({
       ...DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
     });
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(
+  const [selectedTurnIds, setSelectedTurnIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [exportDialog, setExportDialog] =
@@ -105,7 +103,7 @@ export function useConversationsController({
   const [contentSearchSemanticRoles, setContentSearchSemanticRoles] = useState<
     string[]
   >([]);
-  const [contentSearchIncludesQuestions, setContentSearchIncludesQuestions] =
+  const [contentSearchIncludesPrompts, setContentSearchIncludesPrompts] =
     useState(true);
   const [contentSearchAdapterId, setContentSearchAdapterId] = useState<
     string | null
@@ -124,8 +122,8 @@ export function useConversationsController({
     useState<ConversationSearchTarget | null>(null);
 
   const clearSessionDetail = useCallback(() => {
-    setSelectedQuestionId(null);
-    setSelectedQuestionIds(new Set());
+    setSelectedTurnId(null);
+    setSelectedTurnIds(new Set());
   }, []);
 
   const markDetached = useCallback((sessionId: string | null) => {
@@ -175,8 +173,8 @@ export function useConversationsController({
     setSelectedProjectKey(projectKey);
   }, []);
 
-  const selectQuestion = useCallback((questionId: string | null) => {
-    setSelectedQuestionId(questionId);
+  const selectTurn = useCallback((turnId: string | null) => {
+    setSelectedTurnId(turnId);
   }, []);
 
   const showSessionBrowser = useCallback(() => {
@@ -213,18 +211,18 @@ export function useConversationsController({
     [],
   );
 
-  const reconcileQuestionSelection = useCallback(
-    (questionIds: readonly string[], preferredQuestionId?: string | null) => {
-      const availableIds = new Set(questionIds);
-      setSelectedQuestionId((current) => {
-        const preferred = preferredQuestionId ?? current;
+  const reconcileTurnSelection = useCallback(
+    (turnIds: readonly string[], preferredTurnId?: string | null) => {
+      const availableIds = new Set(turnIds);
+      setSelectedTurnId((current) => {
+        const preferred = preferredTurnId ?? current;
         return preferred && availableIds.has(preferred)
           ? preferred
-          : (questionIds[0] ?? null);
+          : (turnIds[0] ?? null);
       });
-      setSelectedQuestionIds((current) => {
+      setSelectedTurnIds((current) => {
         const next = new Set(
-          [...current].filter((questionId) => availableIds.has(questionId)),
+          [...current].filter((turnId) => availableIds.has(turnId)),
         );
         return next.size === current.size ? current : next;
       });
@@ -239,7 +237,7 @@ export function useConversationsController({
       setActiveSearchTarget(target.searchTarget ?? null);
       setSelectedAppId(target.appId);
       setSelectedProjectKey(target.projectKey);
-      setSelectedQuestionId(target.questionId);
+      setSelectedTurnId(target.turnId);
       setSelectedSessionId(target.sessionId);
       setSessionView("detail");
     },
@@ -249,7 +247,7 @@ export function useConversationsController({
   const focusSearchTarget = useCallback(
     (target: ConversationSearchTarget, visibleType?: string) => {
       setActiveSearchTarget(target);
-      setSelectedQuestionId(target.questionId);
+      setSelectedTurnId(target.turnId);
       if (visibleType) {
         setContentVisibility((current) => ({
           ...current,
@@ -277,12 +275,12 @@ export function useConversationsController({
     [],
   );
 
-  const toggleQuestionSelection = useCallback(
-    (questionId: string, checked: boolean) => {
-      setSelectedQuestionIds((current) => {
+  const toggleTurnSelection = useCallback(
+    (turnId: string, checked: boolean) => {
+      setSelectedTurnIds((current) => {
         const next = new Set(current);
-        if (checked) next.add(questionId);
-        else next.delete(questionId);
+        if (checked) next.add(turnId);
+        else next.delete(turnId);
         return next;
       });
     },
@@ -292,7 +290,7 @@ export function useConversationsController({
   const showAllContentSearchCardTypes = useCallback(() => {
     setContentSearchCardKinds([]);
     setContentSearchSemanticRoles([]);
-    setContentSearchIncludesQuestions(true);
+    setContentSearchIncludesPrompts(true);
   }, []);
 
   const toggleContentSearchCardKind = useCallback((kind: string) => {
@@ -324,7 +322,7 @@ export function useConversationsController({
     setContentSearchAdapterId(null);
     setContentSearchCardKinds([]);
     setContentSearchSemanticRoles([]);
-    setContentSearchIncludesQuestions(true);
+    setContentSearchIncludesPrompts(true);
     setContentSearchResult(null);
     setContentSearchLoading(false);
     setContentSearchLoadingMore(false);
@@ -346,7 +344,7 @@ export function useConversationsController({
     contentQuery,
     contentSearchAdapterId,
     contentSearchCardKinds,
-    contentSearchIncludesQuestions,
+    contentSearchIncludesPrompts,
     contentSearchLoading,
     contentSearchLoadingMore,
     contentSearchResult,
@@ -368,11 +366,11 @@ export function useConversationsController({
     searchIndex,
     selectApp,
     selectProject,
-    selectQuestion,
+    selectTurn,
     selectedAppId,
     selectedProjectKey,
-    selectedQuestionId,
-    selectedQuestionIds,
+    selectedTurnId,
+    selectedTurnIds,
     selectedSessionId,
     sessionSortBy,
     sessionSortDirection,
@@ -380,7 +378,7 @@ export function useConversationsController({
     setContentQuery,
     setContentSearchAdapterId,
     setContentSearchCardKinds,
-    setContentSearchIncludesQuestions,
+    setContentSearchIncludesPrompts,
     setContentSearchLoading,
     setContentSearchLoadingMore,
     setContentSearchResult,
@@ -397,10 +395,10 @@ export function useConversationsController({
     showSessionBrowser,
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
-    toggleQuestionSelection,
+    toggleTurnSelection,
     reconcileAppSelection,
     reconcileProjectSelection,
-    reconcileQuestionSelection,
+    reconcileTurnSelection,
     reconcileSessionSelection,
     updateContentVisibility,
   };

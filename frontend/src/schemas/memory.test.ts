@@ -33,14 +33,13 @@ const session = {
           {
             recordKind: "session",
             sessionId: "source-session",
-            questionId: "question-1",
+            turnId: "turn-1",
           },
         ],
         contentReferences: [
           {
             recordKind: "session",
             sessionId: "source-session",
-            questionId: "question-1",
             turnId: "turn-1",
             partId: null,
             blockId: "block-1",

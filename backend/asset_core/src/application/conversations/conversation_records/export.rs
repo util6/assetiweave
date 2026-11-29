@@ -118,11 +118,11 @@ pub async fn export_loaded_conversation_markdown(
     fallback_project_segment: &str,
     settings: &Value,
 ) -> AppResult<Value> {
-    validate_export_question_ids(&detail, &params.question_ids)?;
+    validate_export_turn_ids(&detail, &params.turn_ids)?;
     let output_root = crate::backend::infrastructure::path_utils::expand_path(&params.output_root)?;
     let default_relative_path = default_export_relative_path(
         &detail,
-        &params.question_ids,
+        &params.turn_ids,
         fallback_project_segment,
         params.format,
     );
@@ -135,7 +135,7 @@ pub async fn export_loaded_conversation_markdown(
             .any(|capability| capability == "export_markdown");
     let (content, relative_path_text) = match params.format {
         ConversationExportFormat::Raw => (
-            export_conversation_raw_json(&detail, &source, &params.question_ids, record_kind)?,
+            export_conversation_raw_json(&detail, &source, &params.turn_ids, record_kind)?,
             default_relative_path_text,
         ),
         ConversationExportFormat::Rendered if use_legacy_adapter_exporter => {
@@ -144,7 +144,7 @@ pub async fn export_loaded_conversation_markdown(
                     &adapter,
                     &source,
                     &detail,
-                    &params.question_ids,
+                    &params.turn_ids,
                     &params.content_filter,
                     record_kind,
                     &default_relative_path_text,
@@ -157,7 +157,7 @@ pub async fn export_loaded_conversation_markdown(
         ConversationExportFormat::Rendered => (
             export_conversation_rendered_markdown(
                 &detail,
-                &params.question_ids,
+                &params.turn_ids,
                 &params.content_filter,
             ),
             default_relative_path_text,
@@ -165,7 +165,7 @@ pub async fn export_loaded_conversation_markdown(
     };
     let relative_path = validate_export_relative_path(&relative_path_text)?;
     let target_path = output_root.join(&relative_path);
-    let question_count = params.question_ids.len();
+    let turn_count = params.turn_ids.len();
     if params.dry_run {
         record_conversation_export_observation(
             &adapter.id,
@@ -179,8 +179,8 @@ pub async fn export_loaded_conversation_markdown(
             "written": false,
             "path": target_path,
             "bytes": content.len(),
-            "question_ids": params.question_ids,
-            "question_count": question_count,
+            "turn_ids": params.turn_ids,
+            "turn_count": turn_count,
             "format": export_format_label(params.format),
             "legacy_adapter_exporter_used": use_legacy_adapter_exporter
         }));
@@ -198,8 +198,8 @@ pub async fn export_loaded_conversation_markdown(
         "written": true,
         "path": target_path,
         "bytes": content.len(),
-        "question_ids": params.question_ids,
-        "question_count": question_count,
+        "turn_ids": params.turn_ids,
+        "turn_count": turn_count,
         "format": export_format_label(params.format),
         "legacy_adapter_exporter_used": use_legacy_adapter_exporter
     }))
@@ -225,31 +225,25 @@ pub fn record_conversation_export_observation(
 
 pub fn export_conversation_rendered_markdown(
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-    question_ids: &[String],
+    turn_ids: &[String],
     content_filter: &crate::backend::domain::conversations::ConversationExportContentFilter,
 ) -> String {
-    let selected = question_ids.iter().collect::<BTreeSet<_>>();
+    let selected = turn_ids.iter().collect::<BTreeSet<_>>();
     let mut output = format!("# {}\n", detail.session.title.trim());
-    for (question_index, question) in detail.questions.iter().enumerate() {
-        if !crate::backend::application::conversations::conversation_records::export_raw::question_detail_matches_export_selection(
-            question, &selected,
+    for (turn_position, turn_detail) in detail.turns.iter().enumerate() {
+        if !crate::backend::application::conversations::conversation_records::export_raw::turn_detail_matches_export_selection(
+            turn_detail, &selected,
         ) {
             continue;
         }
-        let prompt = question
-            .turns
-            .iter()
-            .map(|turn| turn.prompt.trim())
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let prompt = turn_detail.turn.prompt.trim();
         output.push_str(&format!(
             "\n## {}. {}\n\n{}\n",
-            question_index + 1,
-            export_question_title(question),
+            turn_position + 1,
+            export_turn_title(turn_detail),
             prompt,
         ));
-        for node in &question.projected_content_nodes {
+        for node in &turn_detail.projected_content_nodes {
             if !content_filter.is_visible_node(&node.node_type, node.semantic_role.as_deref()) {
                 continue;
             }

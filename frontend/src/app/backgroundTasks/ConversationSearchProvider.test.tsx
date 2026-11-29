@@ -75,7 +75,7 @@ function makeResult(
       content_types: [],
       card_kinds: [],
       semantic_roles: [],
-      include_questions: true,
+      include_prompts: true,
       include_cards: true,
       timeline: false,
       limit: 50,
@@ -149,7 +149,7 @@ describe("ConversationSearchProvider", () => {
         adapterId: null,
         cardKinds: [],
         semanticRoles: [],
-        includeQuestions: true,
+        includePrompts: true,
       });
     });
 
@@ -163,7 +163,7 @@ describe("ConversationSearchProvider", () => {
         adapterId: null,
         cardKinds: [],
         semanticRoles: [],
-        includeQuestions: true,
+        includePrompts: true,
       });
     });
 
@@ -233,7 +233,7 @@ describe("ConversationSearchProvider", () => {
         adapterId: null,
         cardKinds: [],
         semanticRoles: [],
-        includeQuestions: true,
+        includePrompts: true,
       });
     });
 

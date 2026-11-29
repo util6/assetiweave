@@ -223,7 +223,6 @@ describe("ConversationMarkdown", () => {
       record_kind: "session",
       source_id: null,
       session_id: "38623279",
-      question_id: null,
       turn_id: "2",
       part_id: null,
       block_id: null,

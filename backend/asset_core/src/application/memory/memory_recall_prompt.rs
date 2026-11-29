@@ -61,7 +61,7 @@ pub async fn parse_and_validate_recall_output(
             "{}:{}:{}",
             reference.record_kind.as_str(),
             reference.session_id,
-            reference.question_id.as_deref().unwrap_or_default()
+            reference.turn_id.as_deref().unwrap_or_default()
         );
         if !session_keys.insert(key) {
             continue;
@@ -82,8 +82,8 @@ pub async fn parse_and_validate_recall_output(
         let key = format!(
             "{}:{}:{}:{}",
             reference.record_kind.as_str(),
-            reference.question_id,
-            reference.turn_id.as_deref().unwrap_or_default(),
+            reference.turn_id,
+            reference.part_id.as_deref().unwrap_or_default(),
             reference.block_id
         );
         if !content_keys.insert(key) {
@@ -110,12 +110,11 @@ pub async fn parse_and_validate_recall_output(
     let referenced_ids = valid_sessions
         .iter()
         .flat_map(|reference| {
-            std::iter::once(reference.session_id.as_str()).chain(reference.question_id.as_deref())
+            std::iter::once(reference.session_id.as_str()).chain(reference.turn_id.as_deref())
         })
         .chain(valid_content.iter().flat_map(|reference| {
             std::iter::once(reference.session_id.as_str())
-                .chain(std::iter::once(reference.question_id.as_str()))
-                .chain(reference.turn_id.as_deref())
+                .chain(std::iter::once(reference.turn_id.as_str()))
                 .chain(std::iter::once(reference.block_id.as_str()))
         }));
     for id in referenced_ids {
@@ -174,7 +173,7 @@ pub fn fingerprint_turns(turns: &[crate::backend::domain::NormalizedConversation
     for turn in turns {
         hasher.update(turn.external_id.as_deref().unwrap_or_default().as_bytes());
         hasher.update(b"\0");
-        hasher.update(turn.user_text.as_bytes());
+        hasher.update(turn.prompt.as_bytes());
         for part in &turn.parts {
             hasher.update(format!("{:?}:{:?}", part.role, part.kind).as_bytes());
             hasher.update(b"\0");

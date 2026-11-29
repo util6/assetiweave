@@ -4,7 +4,7 @@ use serde_json::json;
 fn facts(started_at: Option<&str>) -> SessionTurnFacts {
     SessionTurnFacts {
         turn_id: "turn-f".to_string(),
-        question: "Question F".to_string(),
+        prompt: "Prompt F".to_string(),
         activities: Vec::new(),
         cards: 0,
         answer: None,
@@ -14,28 +14,26 @@ fn facts(started_at: Option<&str>) -> SessionTurnFacts {
 
 #[test]
 fn serializes_rows_with_started_at_at_the_tail() {
-    let questions = SessionTurnRow::from_facts(
-        ConversationOutlineDetailLevel::Questions,
+    let prompts = SessionTurnRow::from_facts(
+        ConversationOutlineDetailLevel::Prompts,
         1,
         facts(Some("2026-10-21T10:00:00Z")),
     );
     assert_eq!(
-        serde_json::to_value(&questions).unwrap(),
-        json!([1, "turn-f", "Question F", "2026-10-21T10:00:00Z"])
+        serde_json::to_value(&prompts).unwrap(),
+        json!([1, "turn-f", "Prompt F", "2026-10-21T10:00:00Z"])
     );
 
-    let mut qa_facts = facts(Some("2026-10-21T10:00:00Z"));
-    qa_facts.answer = Some("Answer F".to_string());
-    let qa = SessionTurnRow::from_facts(ConversationOutlineDetailLevel::Qa, 2, qa_facts);
+    let mut summary_facts = facts(Some("2026-10-21T10:00:00Z"));
+    summary_facts.answer = Some("Answer F".to_string());
+    let summary = SessionTurnRow::from_facts_and_layer(
+        &crate::backend::domain::conversations::outline_layers::LAYER_OUTLINE,
+        2,
+        summary_facts,
+    );
     assert_eq!(
-        serde_json::to_value(&qa).unwrap(),
-        json!([
-            2,
-            "turn-f",
-            "Question F",
-            "Answer F",
-            "2026-10-21T10:00:00Z"
-        ])
+        serde_json::to_value(&summary).unwrap(),
+        json!([2, "turn-f", "Prompt F", "Answer F", "2026-10-21T10:00:00Z"])
     );
 
     let mut default_facts = facts(Some("2026-10-21T10:00:00Z"));
@@ -51,7 +49,7 @@ fn serializes_rows_with_started_at_at_the_tail() {
         json!([
             3,
             "turn-f",
-            "Question F",
+            "Prompt F",
             ["check", "Subagent(Explore -> 8f3a1c2b)"],
             2,
             "2026-10-21T10:00:00Z"
@@ -68,7 +66,7 @@ fn serializes_rows_with_started_at_at_the_tail() {
         json!([
             4,
             "turn-f",
-            "Question F",
+            "Prompt F",
             ["check"],
             1,
             "Answer G",
@@ -80,19 +78,19 @@ fn serializes_rows_with_started_at_at_the_tail() {
 #[test]
 fn column_sets_match_row_arity() {
     assert_eq!(
-        SessionTurnRow::columns(ConversationOutlineDetailLevel::Questions),
-        vec!["index", "turn_id", "question", "started_at"]
+        SessionTurnRow::columns(ConversationOutlineDetailLevel::Prompts),
+        vec!["index", "turn_id", "prompt", "started_at"]
     );
     assert_eq!(
-        SessionTurnRow::columns(ConversationOutlineDetailLevel::Qa),
-        vec!["index", "turn_id", "question", "answer", "started_at"]
+        crate::backend::domain::conversations::outline_layers::LAYER_OUTLINE.columns(),
+        vec!["index", "turn_id", "prompt", "answer", "started_at"]
     );
     assert_eq!(
         SessionTurnRow::columns(ConversationOutlineDetailLevel::Default),
         vec![
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -103,7 +101,7 @@ fn column_sets_match_row_arity() {
         vec![
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "answer",
@@ -113,9 +111,7 @@ fn column_sets_match_row_arity() {
     // 伪轮次语义列被物理删除后，不得再出现在列名单里。
     for level in [
         ConversationOutlineDetailLevel::Default,
-        ConversationOutlineDetailLevel::Questions,
-        ConversationOutlineDetailLevel::Qa,
-        ConversationOutlineDetailLevel::QaDigest,
+        ConversationOutlineDetailLevel::Prompts,
         ConversationOutlineDetailLevel::Full,
     ] {
         let columns = SessionTurnRow::columns(level);
@@ -126,27 +122,30 @@ fn column_sets_match_row_arity() {
 }
 
 #[test]
-fn deserializes_legacy_three_element_question_row() {
-    let questions: SessionTurnRow =
-        serde_json::from_value(json!([1, "turn-a", "Question A"])).unwrap();
-    assert_eq!(questions.index(), 1);
-    assert_eq!(questions.turn_id(), "turn-a");
-    assert_eq!(questions.question(), "Question A");
-    assert_eq!(questions.started_at(), None);
+fn deserializes_legacy_three_element_prompt_row() {
+    let prompts: SessionTurnRow = serde_json::from_value(json!([1, "turn-a", "Prompt A"])).unwrap();
+    assert_eq!(prompts.index(), 1);
+    assert_eq!(prompts.turn_id(), "turn-a");
+    assert_eq!(prompts.prompt(), "Prompt A");
+    assert_eq!(prompts.started_at(), None);
 }
 
 #[test]
 fn round_trips_every_detail_level() {
     let rows = [
         SessionTurnRow::from_facts(
-            ConversationOutlineDetailLevel::Questions,
+            ConversationOutlineDetailLevel::Prompts,
             1,
             facts(Some("2026-10-21T10:00:00Z")),
         ),
         {
             let mut f = facts(None);
             f.answer = Some("Answer".to_string());
-            SessionTurnRow::from_facts(ConversationOutlineDetailLevel::Qa, 2, f)
+            SessionTurnRow::from_facts_and_layer(
+                &crate::backend::domain::conversations::outline_layers::LAYER_OUTLINE,
+                2,
+                f,
+            )
         },
         {
             let mut f = facts(Some("2026-10-21T10:01:00Z"));
@@ -189,7 +188,7 @@ fn test_from_facts_and_layer() {
     f.answer = Some("Done".to_string());
 
     let outline_row = SessionTurnRow::from_facts_and_layer(&LAYER_OUTLINE, 1, f.clone());
-    assert!(matches!(outline_row, SessionTurnRow::Qa { .. }));
+    assert!(matches!(outline_row, SessionTurnRow::Summary { .. }));
     assert_eq!(outline_row.answer(), Some("Done"));
     assert_eq!(outline_row.activities(), None);
 

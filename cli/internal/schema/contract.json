@@ -226,8 +226,8 @@
     "conversation.web-record.list",
     "conversation.web-record.get",
     "conversation.web-record.export",
-    "conversation.question.list",
-    "conversation.question.get",
+    "conversation.turn.list",
+    "conversation.turn.get",
     "conversation.block.list",
     "conversation.block.get",
     "translate_conversation_card",
@@ -243,8 +243,8 @@
     "list_web_record_sessions",
     "get_web_record_session",
     "export_web_record_session",
-    "list_conversation_questions",
-    "get_conversation_question",
+    "list_conversation_turns",
+    "get_conversation_turn",
     "list_conversation_blocks",
     "get_conversation_block",
     "conversation.search",
@@ -10824,9 +10824,7 @@
             "type": "string",
             "enum": [
               "default",
-              "questions",
-              "qa",
-              "qa_digest",
+              "prompts",
               "full"
             ],
             "default": "default",
@@ -10869,14 +10867,15 @@
               "outputRoot"
             ]
           },
-          "question_ids": {
+          "turn_ids": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
-            "description": "Optional question identifiers to export instead of the full session",
+            "description": "Optional turn identifiers to export instead of the full session",
             "aliases": [
+              "turnIds",
               "questionIds"
             ]
           },
@@ -11152,14 +11151,15 @@
               "outputRoot"
             ]
           },
-          "question_ids": {
+          "turn_ids": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
-            "description": "Optional question identifiers to export instead of the full record",
+            "description": "Optional turn identifiers to export instead of the full record",
             "aliases": [
+              "turnIds",
               "questionIds"
             ]
           },
@@ -11209,9 +11209,9 @@
     },
     {
       "contract_version": 3,
-      "method": "conversation.question.list",
-      "canonical_method": "conversation.question.list",
-      "description": "List question groups in a conversation session",
+      "method": "conversation.turn.list",
+      "canonical_method": "conversation.turn.list",
+      "description": "List turns in a conversation session",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "friendly",
@@ -11243,7 +11243,7 @@
             ],
             "format": "uint",
             "minimum": 0,
-            "description": "Maximum number of questions"
+            "description": "Maximum number of turns"
           },
           "offset": {
             "type": [
@@ -11257,36 +11257,37 @@
         },
         "additionalProperties": false
       },
-      "cli": "aiwc conversation question list <session-id>",
+      "cli": "aiwc conversation outline <session-id>",
       "since": "0.1.0",
       "deprecated": false
     },
     {
       "contract_version": 3,
-      "method": "conversation.question.get",
-      "canonical_method": "conversation.question.get",
-      "description": "Get one conversation question group",
+      "method": "conversation.turn.get",
+      "canonical_method": "conversation.turn.get",
+      "description": "Get one conversation turn",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "friendly",
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "question_id"
+          "turn_id"
         ],
         "type": "object",
         "properties": {
-          "question_id": {
+          "turn_id": {
             "type": "string",
-            "description": "Question identifier",
+            "description": "Turn identifier",
             "aliases": [
+              "turnId",
               "questionId"
             ]
           }
         },
         "additionalProperties": false
       },
-      "cli": "aiwc conversation question get <question-id>",
+      "cli": "aiwc conversation outline <turn-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -11301,14 +11302,15 @@
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "question_id"
+          "turn_id"
         ],
         "type": "object",
         "properties": {
-          "question_id": {
+          "turn_id": {
             "type": "string",
-            "description": "Question identifier",
+            "description": "Turn identifier",
             "aliases": [
+              "turnId",
               "questionId"
             ]
           }
@@ -11868,9 +11870,7 @@
             "type": "string",
             "enum": [
               "default",
-              "questions",
-              "qa",
-              "qa_digest",
+              "prompts",
               "full"
             ],
             "default": "default",
@@ -11913,14 +11913,15 @@
               "outputRoot"
             ]
           },
-          "question_ids": {
+          "turn_ids": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
-            "description": "Optional question identifiers to export instead of the full session",
+            "description": "Optional turn identifiers to export instead of the full session",
             "aliases": [
+              "turnIds",
               "questionIds"
             ]
           },
@@ -12156,14 +12157,15 @@
               "outputRoot"
             ]
           },
-          "question_ids": {
+          "turn_ids": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "default": [],
-            "description": "Optional question identifiers to export instead of the full record",
+            "description": "Optional turn identifiers to export instead of the full record",
             "aliases": [
+              "turnIds",
               "questionIds"
             ]
           },
@@ -12213,9 +12215,9 @@
     },
     {
       "contract_version": 3,
-      "method": "list_conversation_questions",
-      "canonical_method": "conversation.question.list",
-      "description": "List question groups in a conversation session",
+      "method": "list_conversation_turns",
+      "canonical_method": "conversation.turn.list",
+      "description": "List turns in a conversation session",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
@@ -12247,7 +12249,7 @@
             ],
             "format": "uint",
             "minimum": 0,
-            "description": "Maximum number of questions"
+            "description": "Maximum number of turns"
           },
           "offset": {
             "type": [
@@ -12267,23 +12269,24 @@
     },
     {
       "contract_version": 3,
-      "method": "get_conversation_question",
-      "canonical_method": "conversation.question.get",
-      "description": "Get one conversation question group",
+      "method": "get_conversation_turn",
+      "canonical_method": "conversation.turn.get",
+      "description": "Get one conversation turn",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "question_id"
+          "turn_id"
         ],
         "type": "object",
         "properties": {
-          "question_id": {
+          "turn_id": {
             "type": "string",
-            "description": "Question identifier",
+            "description": "Turn identifier",
             "aliases": [
+              "turnId",
               "questionId"
             ]
           }
@@ -12305,14 +12308,15 @@
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "question_id"
+          "turn_id"
         ],
         "type": "object",
         "properties": {
-          "question_id": {
+          "turn_id": {
             "type": "string",
-            "description": "Question identifier",
+            "description": "Turn identifier",
             "aliases": [
+              "turnId",
               "questionId"
             ]
           }
@@ -12439,13 +12443,13 @@
             "default": [],
             "description": "semantic roles"
           },
-          "include_questions": {
+          "include_prompts": {
             "type": [
               "boolean",
               "null"
             ],
             "default": null,
-            "description": "include questions"
+            "description": "include prompts"
           },
           "include_cards": {
             "type": [
@@ -12611,13 +12615,13 @@
             "default": [],
             "description": "semantic roles"
           },
-          "include_questions": {
+          "include_prompts": {
             "type": [
               "boolean",
               "null"
             ],
             "default": null,
-            "description": "include questions"
+            "description": "include prompts"
           },
           "include_cards": {
             "type": [
@@ -13062,13 +13066,13 @@
             "default": [],
             "description": "semantic roles"
           },
-          "include_questions": {
+          "include_prompts": {
             "type": [
               "boolean",
               "null"
             ],
             "default": null,
-            "description": "include questions"
+            "description": "include prompts"
           },
           "include_cards": {
             "type": [
@@ -13234,13 +13238,13 @@
             "default": [],
             "description": "semantic roles"
           },
-          "include_questions": {
+          "include_prompts": {
             "type": [
               "boolean",
               "null"
             ],
             "default": null,
-            "description": "include questions"
+            "description": "include prompts"
           },
           "include_cards": {
             "type": [

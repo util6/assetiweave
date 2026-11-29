@@ -48,7 +48,6 @@ export interface ConversationAppSessionGroup {
   app: ConversationAppSummary;
   projectGroups: ConversationProjectSessionGroup[];
   sessions: ConversationSessionListItem[];
-  questionCount: number;
   turnCount: number;
 }
 
@@ -56,7 +55,6 @@ export interface ConversationProjectSessionGroup {
   key: string;
   projectPath: string | null;
   sessions: ConversationSessionListItem[];
-  questionCount: number;
   turnCount: number;
 }
 
@@ -115,7 +113,6 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
           key: selectedGroup.app.id,
           projectPath: null,
           sessions: selectedGroup.sessions,
-          questionCount: selectedGroup.questionCount,
           turnCount: selectedGroup.turnCount,
         }
       : null;
@@ -225,7 +222,6 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
           {selectedProjectGroup ? (
             <span className="shrink-0 rounded-full bg-theme-control px-3 py-1 text-code-sm text-on-surface-variant">
               {t("conversation.project.summary", {
-                questions: selectedProjectGroup.questionCount,
                 sessions: selectedProjectGroup.sessions.length,
                 turns: selectedProjectGroup.turnCount,
               })}
@@ -487,7 +483,6 @@ function SessionCard({
         <SessionMetaChips
           executionOrigin={session.execution_origin}
           executionPurpose={session.execution_purpose}
-          questions={session.question_count}
           sessionId={session.id}
           sourceLocator={session.source_locator}
           t={t}
@@ -512,7 +507,6 @@ function SessionCard({
 function SessionMetaChips({
   executionOrigin,
   executionPurpose,
-  questions,
   sessionId,
   sourceLocator,
   t,
@@ -520,7 +514,6 @@ function SessionMetaChips({
 }: {
   executionOrigin?: string;
   executionPurpose?: string | null;
-  questions: number;
   sessionId: string;
   sourceLocator?: string | null;
   t: Translator;
@@ -553,7 +546,7 @@ function SessionMetaChips({
 
   return (
     <span
-      aria-label={t("conversation.session.counts", { questions, turns })}
+      aria-label={t("conversation.session.turnCountChip", { count: turns })}
       className="mt-3 flex min-w-0 flex-wrap items-center gap-1.5"
     >
       {originBadge ? (
@@ -564,11 +557,6 @@ function SessionMetaChips({
         </span>
       ) : null}
       <ShortIdChip id={sessionId} idKind="session" t={t} />
-      <SessionMetaChip
-        label={t("conversation.session.questionCountChip", {
-          count: questions,
-        })}
-      />
       <SessionMetaChip
         label={t("conversation.session.turnCountChip", { count: turns })}
       />

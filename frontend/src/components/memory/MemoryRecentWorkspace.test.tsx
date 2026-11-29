@@ -299,7 +299,6 @@ describe("MemoryRecentWorkspace", () => {
       record_kind: "session",
       source_id: null,
       session_id: "session-uuid-1234",
-      question_id: null,
       part_id: null,
       turn_id: "4",
       block_id: "4",

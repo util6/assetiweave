@@ -81,10 +81,10 @@ pub enum CardMode {
     Full,
 }
 
-/// 当前层级的问答摘要输出模式。
+/// 当前层级的答案输出模式（摘要或完整）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "snake_case")]
-pub enum QaMode {
+pub enum AnswerMode {
     #[default]
     None,
     Digest,
@@ -370,7 +370,7 @@ impl CardExtractorRegistry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LayerSpec {
     pub id: &'static str,
-    pub qa_mode: QaMode,
+    pub answer_mode: AnswerMode,
     pub roles: &'static [(CardRole, CardMode)],
     pub default_mode: Option<CardMode>,
 }
@@ -378,13 +378,13 @@ pub struct LayerSpec {
 impl LayerSpec {
     pub const fn new(
         id: &'static str,
-        qa_mode: QaMode,
+        answer_mode: AnswerMode,
         roles: &'static [(CardRole, CardMode)],
         default_mode: Option<CardMode>,
     ) -> Self {
         Self {
             id,
-            qa_mode,
+            answer_mode,
             roles,
             default_mode,
         }
@@ -404,14 +404,14 @@ impl LayerSpec {
     }
 
     pub fn carries_answer(&self) -> bool {
-        matches!(self.qa_mode, QaMode::Digest | QaMode::Full)
+        matches!(self.answer_mode, AnswerMode::Digest | AnswerMode::Full)
     }
 
     pub fn columns(&self) -> Vec<String> {
         let mut columns = vec![
             "index".to_string(),
             "turn_id".to_string(),
-            "question".to_string(),
+            "prompt".to_string(),
         ];
         if self.carries_process() {
             columns.push("activities".to_string());
@@ -431,12 +431,12 @@ impl LayerSpec {
 
 /// 默认内置三档配置：
 /// • outline (L1): 仅 QA 骨架（短 ID、时间、问题与回答摘要），不输出过程卡片
-pub const LAYER_OUTLINE: LayerSpec = LayerSpec::new("outline", QaMode::Digest, &[], None);
+pub const LAYER_OUTLINE: LayerSpec = LayerSpec::new("outline", AnswerMode::Digest, &[], None);
 
 /// • process (L2): 仅输出 file_change、plan、command、subagent 的 Brief 精炼字段，不包含 ambient 与 result
 pub const LAYER_PROCESS: LayerSpec = LayerSpec::new(
     "process",
-    QaMode::None,
+    AnswerMode::None,
     &[
         (CardRole::FileChange, CardMode::Brief),
         (CardRole::Plan, CardMode::Brief),
@@ -448,7 +448,7 @@ pub const LAYER_PROCESS: LayerSpec = LayerSpec::new(
 
 /// • detail (L3): default_mode = Full，按需展开包含 result、subagent 详情、完整 diff 与 ambient 在内的完整卡片
 pub const LAYER_DETAIL: LayerSpec =
-    LayerSpec::new("detail", QaMode::None, &[], Some(CardMode::Full));
+    LayerSpec::new("detail", AnswerMode::None, &[], Some(CardMode::Full));
 
 pub const LAYERS: &[LayerSpec] = &[LAYER_OUTLINE, LAYER_PROCESS, LAYER_DETAIL];
 

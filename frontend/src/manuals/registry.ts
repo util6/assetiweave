@@ -556,20 +556,20 @@ export const manualDocuments = [
       title: "Session Browser Manual",
       subtitle: "Sync, browse, and export conversation history",
       overview:
-        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing question content, and documenting source, adapter, and aICLI/aiwc usage.",
+        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing turn content, and documenting source, adapter, and aICLI/aiwc usage.",
       sections: [
         {
           heading: "Sync and browse",
-          body: "Sync sources first, then browse by app, session, and question to locate a conversation context.",
+          body: "Sync sources first, then browse by app, session, and turn to locate a conversation context.",
           outcomes: [
-            "Normalize conversation records from different tools into sessions and questions.",
+            "Normalize conversation records from different tools into sessions and turns.",
             "Move from app list to session list, then open the detail workspace.",
-            "Use global and detail search to narrow sessions and questions separately.",
+            "Use global and detail search to narrow sessions and turns separately.",
           ],
           items: [
-            "Sync reads enabled sources and refreshes app, session, and question statistics.",
-            "Select an app, then a session, then inspect questions and content.",
-            "Search filters either sessions or questions inside the active session.",
+            "Sync reads enabled sources and refreshes app, session, and turn statistics.",
+            "Select an app, then a session, then inspect turns and content.",
+            "Search filters either sessions or turns inside the active session.",
           ],
           cautions: [
             "Sync depends on enabled sources and adapter bindings; disabled sources import nothing new.",
@@ -579,7 +579,7 @@ export const manualDocuments = [
             "Session",
             "sync",
             "app list",
-            "question search",
+            "turn search",
             "detail workspace",
           ],
         },
@@ -588,25 +588,16 @@ export const manualDocuments = [
           body: "Use the detail workspace to review answer blocks, commands, code, results, and export what should be kept.",
           outcomes: [
             "Show only the content block types you need in long conversations.",
-            "Export selected questions in bulk or export the full session.",
-            "Correct normalized question boundaries with merge and split actions.",
+            "Export selected turns in bulk or export the full session.",
           ],
           items: [
             "Toggle answer, command, code, and result content blocks in detail view.",
-            "Export selected questions or the full session.",
-            "Merge and split mutate normalized records, so confirm the active selection first.",
+            "Export selected turns or the full session.",
           ],
           cautions: [
-            "Merge and split change normalized records; verify selected and adjacent questions first.",
             "The export directory defaults under Desktop, so check sensitive commands or paths before sharing.",
           ],
-          keywords: [
-            "export",
-            "content blocks",
-            "bulk selection",
-            "merge",
-            "split",
-          ],
+          keywords: ["export", "content blocks", "bulk selection"],
         },
         {
           heading: "Sources and adapters",
@@ -729,9 +720,9 @@ export const manualDocuments = [
         {
           heading: "Browse and export",
           items: [
-            "Browse by site, web conversation, and question using the same structure as the session browser.",
+            "Browse by site, web conversation, and turn using the same structure as the session browser.",
             "Web records use independent tables and never appear in the Session browser.",
-            "Search content and export a full record or selected questions as Markdown.",
+            "Search content and export a full record or selected turns as Markdown.",
           ],
         },
         {

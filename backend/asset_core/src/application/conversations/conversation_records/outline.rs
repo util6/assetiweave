@@ -7,9 +7,9 @@ use crate::backend::domain::conversations::outline::{
 };
 use crate::backend::domain::conversations::{
     assemble_turn_activities, available_layer_ids, extract_card_activity, find_layer,
-    subagent_activity_summary, CardExtractorRegistry, CardInput, CardRole, ConversationCardDetail,
-    ConversationOutline, ConversationQuestionDetail, ConversationRecordKind,
-    ConversationSessionDetail, QaMode, SubagentDispatchAnchor, SubagentSessionLink,
+    subagent_activity_summary, AnswerMode, CardExtractorRegistry, CardInput, CardRole,
+    ConversationCardDetail, ConversationOutline, ConversationRecordKind, ConversationSessionDetail,
+    ConversationTurnDetail, SubagentDispatchAnchor, SubagentSessionLink,
 };
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
 use crate::backend::store::conversations::outline::ResolvedOutlineTarget;
@@ -105,19 +105,16 @@ impl AppService {
         let mut truncated = false;
         let is_qa_like = if let Some(ref l) = layer {
             find_layer(l)
-                .map(|s| s.qa_mode != QaMode::None)
+                .map(|s| s.answer_mode != AnswerMode::None)
                 .unwrap_or(false)
         } else {
-            matches!(
-                detail_level,
-                ConversationOutlineDetailLevel::Qa | ConversationOutlineDetailLevel::Full
-            )
+            matches!(detail_level, ConversationOutlineDetailLevel::Full)
         };
         if is_qa_like {
             let total_bytes = serde_json::to_vec(&items).map(|v| v.len()).unwrap_or(0);
             if total_bytes > 64 * 1024 {
                 for item in &mut items {
-                    degrade_outline_to_qa_digest(item);
+                    degrade_outline_to_answer_summary(item);
                 }
                 truncated = true;
             }
@@ -210,10 +207,10 @@ impl SimpleCardNode {
 
 /// 一轮内所有委派锚点的结构化属性，按 Part 主键索引。
 fn subagent_anchors_by_part(
-    question: &ConversationQuestionDetail,
+    detail: &ConversationTurnDetail,
     turn_id: &str,
 ) -> BTreeMap<String, SubagentDispatchAnchor> {
-    question
+    detail
         .parts
         .iter()
         .filter(|part| part.turn_id == turn_id && part.kind == ConversationPartKind::Subagent)
@@ -224,9 +221,9 @@ fn subagent_anchors_by_part(
         .collect()
 }
 
-fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> Vec<SimpleCardNode> {
-    let anchors = subagent_anchors_by_part(question, turn_id);
-    let mut turn_nodes: Vec<_> = question
+fn collect_turn_cards(detail: &ConversationTurnDetail, turn_id: &str) -> Vec<SimpleCardNode> {
+    let anchors = subagent_anchors_by_part(detail, turn_id);
+    let mut turn_nodes: Vec<_> = detail
         .projected_content_nodes
         .iter()
         .filter(|node| node.turn_id == turn_id)
@@ -249,7 +246,7 @@ fn collect_turn_cards(question: &ConversationQuestionDetail, turn_id: &str) -> V
         })
         .collect();
 
-    let mut unprojected_parts: Vec<_> = question
+    let mut unprojected_parts: Vec<_> = detail
         .parts
         .iter()
         .filter(|p| p.turn_id == turn_id && p.role != ConversationPartRole::User)
@@ -341,10 +338,11 @@ fn build_session_outline(
         )
     };
 
-    for question in &detail.questions {
-        for turn in &question.turns {
+    for turn_detail in &detail.turns {
+        let turn = &turn_detail.turn;
+        {
             let (activities, cards_count) = if need_cards_and_activities {
-                let cards = collect_turn_cards(question, &turn.id);
+                let cards = collect_turn_cards(turn_detail, &turn.id);
                 let acts = if let Some(spec) = layer_spec {
                     assemble_turn_activities(
                         cards.iter().map(SimpleCardNode::as_card_input),
@@ -359,22 +357,14 @@ fn build_session_outline(
                 (Vec::new(), 0)
             };
 
-            let question_text = if !turn.prompt.trim().is_empty() {
-                turn.prompt.clone()
-            } else if let Some(ref title) = question.question.title {
-                title.clone()
-            } else {
-                "Question".to_string()
-            };
+            let prompt_text = resolved_prompt_text(turn);
 
             let answer = if let Some(spec) = layer_spec {
-                match spec.qa_mode {
-                    QaMode::None => None,
-                    QaMode::Digest => turn.response.as_deref().map(truncate_qa_digest),
-                    QaMode::Full => turn.response.clone(),
+                match spec.answer_mode {
+                    AnswerMode::None => None,
+                    AnswerMode::Digest => turn.response.as_deref().map(truncate_answer_summary),
+                    AnswerMode::Full => turn.response.clone(),
                 }
-            } else if detail_level == ConversationOutlineDetailLevel::QaDigest {
-                turn.response.as_deref().map(truncate_qa_digest)
             } else {
                 turn.response.clone()
             };
@@ -383,7 +373,7 @@ fn build_session_outline(
                 turn.turn_index,
                 SessionTurnFacts {
                     turn_id: crate::backend::domain::conversation_id_fragment(&turn.id),
-                    question: question_text,
+                    prompt: prompt_text,
                     activities,
                     cards: cards_count,
                     answer,
@@ -446,28 +436,24 @@ fn build_turn_outline(
         None
     };
 
-    let mut turns_with_questions = Vec::new();
-    for question in &detail.questions {
-        for turn in &question.turns {
-            turns_with_questions.push((turn.clone(), question));
-        }
-    }
-    turns_with_questions.sort_by_key(|(turn, _)| turn.turn_index);
-    let total_turns = turns_with_questions.len();
+    let mut turns_with_details = detail.turns.iter().collect::<Vec<_>>();
+    turns_with_details.sort_by_key(|detail| detail.turn.turn_index);
+    let total_turns = turns_with_details.len();
 
     let clean_target = target_turn_id.trim();
-    let target_idx = turns_with_questions.iter().position(|(t, _)| {
-        t.id == clean_target
-            || crate::backend::domain::conversation_id_fragment(&t.id) == clean_target
+    let target_idx = turns_with_details.iter().position(|detail| {
+        detail.turn.id == clean_target
+            || crate::backend::domain::conversation_id_fragment(&detail.turn.id) == clean_target
     });
 
     let target_pos = target_idx.ok_or_else(|| {
         AppError::NotFound(format!("turn not found in session: {target_turn_id}"))
     })?;
 
-    let (turn, question) = &turns_with_questions[target_pos];
+    let turn_detail = turns_with_details[target_pos];
+    let turn = &turn_detail.turn;
     let turn_short_id = crate::backend::domain::conversation_id_fragment(&turn.id);
-    let cards = collect_turn_cards(question, &turn.id);
+    let cards = collect_turn_cards(turn_detail, &turn.id);
     let registry = CardExtractorRegistry::default();
 
     let rows: Vec<TurnCardRow> = if let Some(spec) = layer_spec {
@@ -521,20 +507,14 @@ fn build_turn_outline(
             .collect()
     };
 
-    let user_question = if !turn.prompt.trim().is_empty() {
-        turn.prompt.clone()
-    } else if let Some(ref title) = question.question.title {
-        title.clone()
-    } else {
-        "Question".to_string()
-    };
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Turn(TurnOutline {
         session_id: session_short_id,
         turn_id: turn_short_id,
         turn_index: target_pos + 1,
         total_turns,
-        user_question,
+        prompt: prompt_text,
         started_at: Some(turn.started_at.clone()),
         cards: MatrixView {
             columns: vec![
@@ -559,38 +539,31 @@ fn build_card_outline(
     let session_short_id = crate::backend::domain::conversation_id_fragment(&detail.session.id);
     let clean_card_id = target_card_id.trim();
 
-    let mut turns_with_cards = Vec::new();
-    for question in &detail.questions {
-        for turn in &question.turns {
-            let cards = collect_turn_cards(question, &turn.id);
-            turns_with_cards.push((turn.clone(), question.clone(), cards));
-        }
-    }
-    turns_with_cards.sort_by_key(|(t, _, _)| t.turn_index);
+    let mut turns_with_cards = detail
+        .turns
+        .iter()
+        .map(|detail| (detail, collect_turn_cards(detail, &detail.turn.id)))
+        .collect::<Vec<_>>();
+    turns_with_cards.sort_by_key(|(detail, _)| detail.turn.turn_index);
 
     let mut found_location = None;
-    'outer: for (turn_idx, (turn, question, cards)) in turns_with_cards.iter().enumerate() {
+    'outer: for (turn_idx, (detail, cards)) in turns_with_cards.iter().enumerate() {
         for (card_idx, card) in cards.iter().enumerate() {
             let matches = card.node_id == clean_card_id
                 || card.part_id == clean_card_id
                 || crate::backend::domain::conversation_id_fragment(&card.node_id) == clean_card_id
                 || crate::backend::domain::conversation_id_fragment(&card.part_id) == clean_card_id;
             if matches {
-                found_location = Some((
-                    turn_idx,
-                    card_idx,
-                    turn.clone(),
-                    question.clone(),
-                    cards.clone(),
-                ));
+                found_location = Some((turn_idx, card_idx, (*detail).clone(), cards.clone()));
                 break 'outer;
             }
         }
     }
 
-    let (turn_pos, card_pos, turn, question, cards) = found_location.ok_or_else(|| {
+    let (turn_pos, card_pos, turn_detail, cards) = found_location.ok_or_else(|| {
         AppError::NotFound(format!("card not found in session: {target_card_id}"))
     })?;
+    let turn = &turn_detail.turn;
 
     let target_node = &cards[card_pos];
     let target_meta = CardTargetMeta {
@@ -621,19 +594,13 @@ fn build_card_outline(
         })
         .collect();
 
-    let user_question = if !turn.prompt.trim().is_empty() {
-        turn.prompt.clone()
-    } else if let Some(ref title) = question.question.title {
-        title.clone()
-    } else {
-        "Question".to_string()
-    };
+    let prompt_text = resolved_prompt_text(turn);
 
     Ok(ConversationOutline::Card(CardOutline {
         session_id: session_short_id,
         turn_id: crate::backend::domain::conversation_id_fragment(&turn.id),
         turn_index: turn_pos + 1,
-        turn_user_question: user_question,
+        turn_prompt: prompt_text,
         target: target_meta,
         neighborhood: MatrixView {
             columns: vec![
@@ -650,7 +617,7 @@ fn build_card_outline(
 
 /// Truncates an answer for QA digest: if length > 500 characters,
 /// keep head 200 chars + `... [省略 N 字] ...` + tail 300 chars.
-pub fn truncate_qa_digest(text: &str) -> String {
+pub fn truncate_answer_summary(text: &str) -> String {
     let char_count = text.chars().count();
     if char_count <= 500 {
         return text.to_string();
@@ -662,19 +629,30 @@ pub fn truncate_qa_digest(text: &str) -> String {
 }
 
 /// Degrades session outline answers within an outline to QA digest format.
-pub fn degrade_outline_to_qa_digest(outline: &mut ConversationOutline) {
+pub fn degrade_outline_to_answer_summary(outline: &mut ConversationOutline) {
     if let ConversationOutline::Session(session_outline) = outline {
         for row in &mut session_outline.turns.rows {
-            if let SessionTurnRow::Qa {
+            if let SessionTurnRow::Summary {
                 answer: Some(ans), ..
             }
             | SessionTurnRow::Full {
                 answer: Some(ans), ..
             } = row
             {
-                *ans = truncate_qa_digest(ans);
+                *ans = truncate_answer_summary(ans);
             }
         }
+    }
+}
+
+/// 轮次标题的兜底文案：优先 Prompt 原文，其次轮次标题，最后回落到 `Prompt`。
+fn resolved_prompt_text(turn: &crate::backend::domain::ConversationTurn) -> String {
+    if !turn.prompt.trim().is_empty() {
+        turn.prompt.clone()
+    } else if let Some(ref title) = turn.title {
+        title.clone()
+    } else {
+        "Prompt".to_string()
     }
 }
 

@@ -35,16 +35,13 @@ impl AppService {
             self.db.pool(),
             tenant_id,
             record_kind,
-            &reference.question_id,
+            &reference.turn_id,
         )
         .await?;
         let Some(locator) = locators.into_iter().find(|locator| {
             locator.session_id == reference.session_id
                 && locator.block_id == reference.block_id
-                && reference
-                    .turn_id
-                    .as_deref()
-                    .is_none_or(|id| locator.turn_id == id)
+                && locator.turn_id == reference.turn_id
                 && reference
                     .part_id
                     .as_deref()
@@ -283,7 +280,7 @@ impl AppService {
         if session_exists == 0 {
             return Ok(false);
         }
-        let Some(ref question_id) = reference.question_id else {
+        let Some(ref turn_id) = reference.turn_id else {
             return Ok(true);
         };
         let exists = match record_kind {
@@ -299,7 +296,7 @@ impl AppService {
             }
         }
         .bind(tenant_id)
-        .bind(question_id)
+        .bind(turn_id)
         .bind(&reference.session_id)
         .fetch_one(self.db.pool())
         .await
@@ -334,7 +331,7 @@ impl AppService {
             }
         }
         .bind(tenant_id)
-        .bind(&reference.question_id)
+        .bind(&reference.turn_id)
         .bind(&reference.session_id)
         .bind(&scope.app_id)
         .bind(&scope.source_id)
@@ -346,21 +343,18 @@ impl AppService {
         if parent_exists == 0 {
             return Ok(false);
         }
+        let lookup_id = reference.turn_id.as_str();
         let locators = crate::backend::store::list_conversation_block_locators_sqlx(
             self.db.pool(),
             tenant_id,
             record_kind,
-            &reference.question_id,
+            lookup_id,
         )
         .await?;
         Ok(locators.iter().any(|locator| {
             locator.session_id == reference.session_id
-                && locator.question_id == reference.question_id
                 && locator.block_id == reference.block_id
-                && reference
-                    .turn_id
-                    .as_deref()
-                    .is_none_or(|id| locator.turn_id == id)
+                && locator.turn_id == reference.turn_id
                 && reference
                     .part_id
                     .as_deref()
