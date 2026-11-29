@@ -2087,12 +2087,10 @@ function projectedNodeFromSeed(
   return {
     node_id: seed.node_id,
     locator: {
-      question_id: "question-1",
       turn_id: "turn-1",
       part_id: seed.part_id,
       node_order: nodeOrder,
     },
-    question_id: "question-1",
     turn_id: "turn-1",
     part_id: seed.part_id,
     turn_order: 0,

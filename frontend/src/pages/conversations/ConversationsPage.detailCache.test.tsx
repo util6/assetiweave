@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
 
 import {
   act,
@@ -14,7 +15,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -316,7 +316,6 @@ function sessionListItem(
     imported_at: "2026-06-15T00:00:00Z",
     missing: false,
     project_path: "/Users/util6/code-space/assetiweave",
-    question_count: 1,
     source_id: "codex-live",
     title,
     turn_count: 1,
@@ -407,5 +406,5 @@ function detailFor(sessionId: string): ConversationSessionDetail {
       },
     ],
     session,
-  } as ConversationSessionDetail;
+  } as unknown as ConversationSessionDetail;
 }

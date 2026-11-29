@@ -20,17 +20,17 @@ export interface ConversationSearchFilterBarProps {
   countByKind: Map<string, number>;
   displayedTotalCount: number;
   hasPendingFilterChanges?: boolean;
-  includeQuestions: boolean;
+  includePrompts: boolean;
   loading: boolean;
   onAdapterChange?: (adapterId: string | null) => void;
   onApplyFilters?: () => void;
   onCardKindToggle: (kind: string) => void;
-  onQuestionToggle: () => void;
+  onPromptToggle: () => void;
   onResetFilters: () => void;
   onSemanticRoleToggle: (role: string) => void;
   pendingChangeCount?: number;
   query: string;
-  questionCount: number;
+  promptHitCount: number;
   resultHitsCount: number;
   selectedCardKinds: string[];
   selectedSemanticRoles: string[];
@@ -49,17 +49,17 @@ export const ConversationSearchFilterBar = memo(
     countByKind,
     displayedTotalCount,
     hasPendingFilterChanges = false,
-    includeQuestions,
+    includePrompts,
     loading,
     onAdapterChange,
     onApplyFilters,
     onCardKindToggle,
-    onQuestionToggle,
+    onPromptToggle,
     onResetFilters,
     onSemanticRoleToggle,
     pendingChangeCount = 0,
     query,
-    questionCount,
+    promptHitCount,
     resultHitsCount,
     selectedCardKinds,
     selectedSemanticRoles,
@@ -70,7 +70,7 @@ export const ConversationSearchFilterBar = memo(
       !allCardTypesSelected ||
       selectedCardKinds.length > 0 ||
       selectedSemanticRoles.length > 0 ||
-      !includeQuestions;
+      !includePrompts;
 
     return (
       <header className="conversation-section-header flex shrink-0 flex-col gap-2.5 border-b border-theme-card-border/40 bg-theme-toolbar/30 px-5 py-3 backdrop-blur-md">
@@ -174,12 +174,12 @@ export const ConversationSearchFilterBar = memo(
           </button>
 
           <SearchCardTypeFilterButton
-            active={includeQuestions}
+            active={includePrompts}
             cardType="question"
             colors={contentCardColors}
-            count={questionCount}
+            count={promptHitCount}
             disabled={false}
-            onClick={onQuestionToggle}
+            onClick={onPromptToggle}
             t={t}
           />
 

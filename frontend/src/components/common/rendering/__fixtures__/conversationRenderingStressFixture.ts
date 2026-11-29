@@ -1,13 +1,13 @@
 import type {
   ConversationContentNode,
-  ConversationQuestionDetail,
   ConversationTurn,
 } from "../../../../types";
 
 const FIXTURE_TIMESTAMP = "2026-08-16T00:00:00.000Z";
 const TURN_COUNT = 80;
 
-export interface RenderingStressFixture extends ConversationQuestionDetail {
+export interface RenderingStressFixture {
+  turns: ConversationTurn[];
   projected_content_nodes: ConversationContentNode[];
 }
 
@@ -23,7 +23,6 @@ export function createConversationRenderingStressFixture(): RenderingStressFixtu
       ConversationContentNode,
       | "node_id"
       | "locator"
-      | "question_id"
       | "turn_id"
       | "part_id"
       | "turn_order"
@@ -39,12 +38,10 @@ export function createConversationRenderingStressFixture(): RenderingStressFixtu
       ...node,
       node_id: nodeId,
       locator: {
-        question_id: "rendering-stress-question",
         turn_id: turnId,
         part_id: partId,
         node_order: 0,
       },
-      question_id: "rendering-stress-question",
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
@@ -127,22 +124,6 @@ export function createConversationRenderingStressFixture(): RenderingStressFixtu
   });
 
   return {
-    parts: [],
-    question: {
-      created_at: FIXTURE_TIMESTAMP,
-      id: "rendering-stress-question",
-      session_id: "rendering-stress-session",
-      title: "Rendering stress fixture",
-      updated_at: FIXTURE_TIMESTAMP,
-    },
-    question_turns: turns.map((turn, turnOrder) => ({
-      question_id: "rendering-stress-question",
-      turn_id: turn.id,
-      turn_order: turnOrder,
-      assignment_origin: "imported",
-      assigned_at: FIXTURE_TIMESTAMP,
-      updated_at: FIXTURE_TIMESTAMP,
-    })),
     turns,
     projected_content_nodes: projectedContentNodes,
   };

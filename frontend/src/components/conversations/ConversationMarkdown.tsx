@@ -319,7 +319,6 @@ export function MarkdownContent({
                   record_kind: "session",
                   source_id: null,
                   session_id: aiwcMatch.sessionId,
-                  question_id: null,
                   turn_id:
                     aiwcMatch.turnIndex !== undefined
                       ? String(aiwcMatch.turnIndex)

@@ -1,4 +1,8 @@
 /* @vitest-environment jsdom */
+import type {
+  PageConversationSessionDetail as ConversationSessionDetail,
+  SessionTurnGroup as ConversationQuestionDetail,
+} from "./ConversationsPage";
 
 import {
   cleanup,
@@ -13,8 +17,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationPart,
-  ConversationQuestionDetail,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -334,7 +336,6 @@ function parentSessionListItem(): ConversationSessionListItem {
     imported_at: now,
     missing: false,
     project_path: "/repo",
-    question_count: 2,
     source_id: "source-1",
     title: "父子会话导航",
     turn_count: 2,
@@ -448,7 +449,6 @@ function questionWithDispatches(): ConversationQuestionDetail {
       {
         assigned_at: now,
         assignment_origin: "imported",
-        question_id: "question-1",
         turn_id: "turn-1",
         turn_order: 0,
         updated_at: now,
@@ -464,8 +464,8 @@ function questionWithDispatches(): ConversationQuestionDetail {
 }
 
 function simpleQuestion(
-  questionId: string,
   turnId: string,
+  questionId: string,
   title: string,
 ): ConversationQuestionDetail {
   return {
@@ -545,7 +545,6 @@ function contentNode(
     locator: {
       node_order: 0,
       part_id: partId,
-      question_id: "question-1",
       turn_id: turnId,
     },
     node_id: nodeId,
@@ -553,7 +552,6 @@ function contentNode(
     node_type: semanticRole === "answer" ? "answer" : "claude-code.subagent",
     part_id: partId,
     part_order: 0,
-    question_id: "question-1",
     renderer: semanticRole === "answer" ? "markdown" : "subagent_tree",
     role: semanticRole === "answer" ? "assistant" : "tool",
     semantic_role: semanticRole,

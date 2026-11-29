@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
 
 import {
   act,
@@ -14,7 +15,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import {
@@ -372,7 +372,6 @@ function sessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: "/repo/alpha",
-    question_count: 1,
     source_id: "codex-live",
     title: `Alpha ${String(index + 1).padStart(2, "0")}`,
     turn_count: 1,

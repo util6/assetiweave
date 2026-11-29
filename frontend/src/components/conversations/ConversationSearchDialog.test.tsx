@@ -61,9 +61,8 @@ const dummyHit: ConversationSearchHit = {
   block_id: "block-1",
   card_type: "answer",
   part_id: "part-1",
-  question_id: "q-1",
-  question_index: 0,
-  question_title: "如何配置资产",
+  turn_index: 0,
+  prompt_title: "如何配置资产",
   score: 10,
   session: {
     adapter_id: "codex",
@@ -73,7 +72,6 @@ const dummyHit: ConversationSearchHit = {
     imported_at: "2026-09-20T10:00:00Z",
     missing: false,
     project_path: "/Users/test/project",
-    question_count: 1,
     source_id: "src-1",
     started_at: "2026-09-20T10:00:00Z",
     title: "测试会话",
@@ -88,9 +86,8 @@ const dummyHit2: ConversationSearchHit = {
   block_id: "block-2",
   card_type: "code",
   part_id: "part-2",
-  question_id: "q-2",
-  question_index: 1,
-  question_title: "第二条问题",
+  turn_index: 1,
+  prompt_title: "第二条问题",
   score: 8,
   session: {
     adapter_id: "opencode",
@@ -100,7 +97,6 @@ const dummyHit2: ConversationSearchHit = {
     imported_at: "2026-09-20T11:00:00Z",
     missing: false,
     project_path: "/Users/test/other",
-    question_count: 2,
     source_id: "src-2",
     started_at: "2026-09-20T11:00:00Z",
     title: "第二条会话",
@@ -164,13 +160,13 @@ describe("ConversationSearchDialog", () => {
     const { container } = render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={vi.fn()}
         onOpenHit={vi.fn()}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={false}
@@ -192,13 +188,13 @@ describe("ConversationSearchDialog", () => {
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={vi.fn()}
         onQueryChange={handleQueryChange}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -233,13 +229,13 @@ describe("ConversationSearchDialog", () => {
         <ConversationSearchDialog
           commitDelayMs={700}
           contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-          includeQuestions={true}
+          includePrompts={true}
           loading={false}
           onCardKindToggle={vi.fn()}
           onClose={vi.fn()}
           onOpenHit={vi.fn()}
           onQueryChange={handleQueryChange}
-          onQuestionToggle={vi.fn()}
+          onPromptToggle={vi.fn()}
           onSemanticRoleToggle={vi.fn()}
           onShowAllCardTypes={vi.fn()}
           open={true}
@@ -287,13 +283,13 @@ describe("ConversationSearchDialog", () => {
         <ConversationSearchDialog
           commitDelayMs={700}
           contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-          includeQuestions={true}
+          includePrompts={true}
           loading={false}
           onCardKindToggle={vi.fn()}
           onClose={vi.fn()}
           onOpenHit={vi.fn()}
           onQueryChange={handleQueryChange}
-          onQuestionToggle={vi.fn()}
+          onPromptToggle={vi.fn()}
           onSemanticRoleToggle={vi.fn()}
           onShowAllCardTypes={vi.fn()}
           open={true}
@@ -358,13 +354,13 @@ describe("ConversationSearchDialog", () => {
         <ConversationSearchDialog
           commitDelayMs={700}
           contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-          includeQuestions={true}
+          includePrompts={true}
           loading={false}
           onCardKindToggle={vi.fn()}
           onClose={vi.fn()}
           onOpenHit={vi.fn()}
           onQueryChange={handleQueryChange}
-          onQuestionToggle={vi.fn()}
+          onPromptToggle={vi.fn()}
           onSemanticRoleToggle={vi.fn()}
           onShowAllCardTypes={vi.fn()}
           open={true}
@@ -402,13 +398,13 @@ describe("ConversationSearchDialog", () => {
           commitDelayMs={700}
           commitImmediatelyWhen={isShortId}
           contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-          includeQuestions={true}
+          includePrompts={true}
           loading={false}
           onCardKindToggle={vi.fn()}
           onClose={vi.fn()}
           onOpenHit={vi.fn()}
           onQueryChange={handleQueryChange}
-          onQuestionToggle={vi.fn()}
+          onPromptToggle={vi.fn()}
           onSemanticRoleToggle={vi.fn()}
           onShowAllCardTypes={vi.fn()}
           open={true}
@@ -454,13 +450,13 @@ describe("ConversationSearchDialog", () => {
         commitDelayMs={700}
         commitImmediatelyWhen={isShortId}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={vi.fn()}
         onOpenHit={vi.fn()}
         onQueryChange={handleQueryChange}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -490,7 +486,7 @@ describe("ConversationSearchDialog", () => {
     const searchResult: ConversationSearchResultState = {
       cardKinds: ["answer"],
       hits: [dummyHit],
-      includeQuestions: true,
+      includePrompts: true,
       query: "assetiweave",
       recordKind: "session",
       semanticRoles: [],
@@ -503,13 +499,13 @@ describe("ConversationSearchDialog", () => {
           new Map([["codex", { accentColor: "#10b981", name: "Codex" }]])
         }
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={handleOpenHit}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -542,7 +538,7 @@ describe("ConversationSearchDialog", () => {
     const searchResult: ConversationSearchResultState = {
       cardKinds: ["answer", "code"],
       hits: [dummyHit, dummyHit2],
-      includeQuestions: true,
+      includePrompts: true,
       query: "config",
       recordKind: "session",
       semanticRoles: [],
@@ -552,13 +548,13 @@ describe("ConversationSearchDialog", () => {
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={handleOpenHit}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -589,7 +585,7 @@ describe("ConversationSearchDialog", () => {
     const searchResult: ConversationSearchResultState = {
       cardKinds: ["answer"],
       hits: [dummyHit],
-      includeQuestions: true,
+      includePrompts: true,
       query: "assetiweave",
       recordKind: "session",
       semanticRoles: [],
@@ -599,13 +595,13 @@ describe("ConversationSearchDialog", () => {
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={handleOpenHit}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -636,7 +632,7 @@ describe("ConversationSearchDialog", () => {
     const searchResult: ConversationSearchResultState = {
       cardKinds: ["answer"],
       hits: [dummyHit],
-      includeQuestions: true,
+      includePrompts: true,
       query: "assetiweave",
       recordKind: "session",
       semanticRoles: [],
@@ -646,13 +642,13 @@ describe("ConversationSearchDialog", () => {
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={handleOpenHit}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -680,13 +676,13 @@ describe("ConversationSearchDialog", () => {
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onClose={handleClose}
         onOpenHit={vi.fn()}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -714,7 +710,7 @@ describe("ConversationSearchDialog", () => {
     const searchResult: ConversationSearchResultState = {
       cardKinds: ["answer", "code"],
       hits: [dummyHit, dummyHit2],
-      includeQuestions: true,
+      includePrompts: true,
       query: "config",
       recordKind: "session",
       semanticRoles: [],
@@ -730,7 +726,7 @@ describe("ConversationSearchDialog", () => {
           ])
         }
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onAdapterChange={handleAdapterChange}
         onCardKindToggle={vi.fn()}
@@ -738,7 +734,7 @@ describe("ConversationSearchDialog", () => {
         onLoadMore={handleLoadMore}
         onOpenHit={vi.fn()}
         onQueryChange={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -771,18 +767,18 @@ describe("ConversationSearchDialog", () => {
 
   it("renders quick category cards in initial welcome state and triggers filter toggles on confirmation", () => {
     const handleCardKindToggle = vi.fn();
-    const handleQuestionToggle = vi.fn();
+    const handlePromptToggle = vi.fn();
 
     render(
       <ConversationSearchDialog
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={handleCardKindToggle}
         onClose={vi.fn()}
         onOpenHit={vi.fn()}
         onQueryChange={vi.fn()}
-        onQuestionToggle={handleQuestionToggle}
+        onPromptToggle={handlePromptToggle}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         open={true}
@@ -817,7 +813,7 @@ describe("ConversationSearchDialog", () => {
       <ConversationSearchDialog
         appMetaById={new Map([["codex", { name: "Codex" }]])}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onApplyFilters={handleApplyFilters}
         onClose={vi.fn()}
@@ -842,7 +838,7 @@ describe("ConversationSearchDialog", () => {
     expect(handleApplyFilters).toHaveBeenCalledWith({
       adapterId: "codex",
       cardKinds: [],
-      includeQuestions: true,
+      includePrompts: true,
       semanticRoles: [],
     });
   });
@@ -854,7 +850,7 @@ describe("ConversationSearchDialog", () => {
       <ConversationSearchDialog
         appMetaById={new Map([["codex", { name: "Codex" }]])}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onApplyFilters={handleApplyFilters}
         onClose={vi.fn()}
@@ -899,7 +895,7 @@ describe("ConversationSearchDialog", () => {
             <ConversationSearchDialog
               commitDelayMs={700}
               contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-              includeQuestions={true}
+              includePrompts={true}
               loading={false}
               onClose={vi.fn()}
               onOpenHit={vi.fn()}
@@ -991,7 +987,7 @@ describe("ConversationSearchDialog", () => {
           task: null,
         }}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={true}
         onCancelActiveTask={handleCancelActiveTask}
         onClose={vi.fn()}
@@ -1030,7 +1026,7 @@ describe("ConversationSearchDialog", () => {
           task: null,
         }}
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={true}
         onCancelActiveTask={handleCancelActiveTask}
         onClose={vi.fn()}
@@ -1050,7 +1046,7 @@ describe("ConversationSearchDialog", () => {
             adapterId: null,
             cardKinds: [],
             semanticRoles: [],
-            includeQuestions: true,
+            includePrompts: true,
           },
         }}
         query="旧词"

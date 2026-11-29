@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
 
 import {
   act,
@@ -16,7 +17,6 @@ import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { ConversationNavigationTarget } from "../../router/navigationTargets";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -148,7 +148,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         offset: 0,
@@ -396,7 +396,7 @@ describe("ConversationsPage sync scope", () => {
       const navigationTarget: ConversationNavigationTarget = {
         blockId: "part-export-target-answer-node-0",
         nonce: `target-${recordKind}`,
-        questionId: "question-export-target",
+        turnId: "question-export-target",
         recordKind,
         sessionId: targetSession.id,
       };
@@ -591,7 +591,7 @@ describe("ConversationsPage sync scope", () => {
           card_kinds: [],
           content_types: [],
           include_cards: true,
-          include_questions: true,
+          include_prompts: true,
           semantic_roles: [],
           limit: 50,
           query: "deploy",
@@ -618,7 +618,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -641,7 +641,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "rollback",
@@ -681,7 +681,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         offset: 0,
@@ -733,9 +733,8 @@ describe("ConversationsPage sync scope", () => {
           block_id: "part-export-target-answer",
           card_type: "answer",
           part_id: "part-export-target-answer",
-          question_id: "question-export-target",
-          question_index: 0,
-          question_title: "Export question",
+          turn_index: 0,
+          prompt_title: "Export question",
           score: 100,
           session: conversationSession,
           snippet: "Export-ready answer.",
@@ -843,7 +842,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: ["command"],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -870,7 +869,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: ["command", "answer"],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -936,7 +935,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: ["reasoning"],
         limit: 50,
         query: "reasoning",
@@ -951,7 +950,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: false,
+        include_prompts: false,
         semantic_roles: ["reasoning"],
         limit: 50,
         query: "reasoning",
@@ -1028,7 +1027,7 @@ describe("ConversationsPage sync scope", () => {
           card_kinds: [],
           content_types: [],
           include_cards: true,
-          include_questions: true,
+          include_prompts: true,
           semantic_roles: [],
           limit: 50,
           query: "中文",
@@ -1168,7 +1167,7 @@ function searchScope(query: string, contentTypes: string[]) {
     card_kinds: contentTypes.filter((kind) => kind !== "question"),
     content_types: contentTypes,
     include_cards: true,
-    include_questions:
+    include_prompts:
       contentTypes.length === 0 || contentTypes.includes("question"),
     limit: 50,
     offset: 0,
@@ -1189,8 +1188,8 @@ function searchHit(id: string, cardType: string, snippet: string) {
     card_type: cardType,
     part_id: `${id}-part`,
     question_id: `${id}-question`,
-    question_index: 0,
-    question_title: `${snippet} question`,
+    turn_index: 0,
+    prompt_title: `${snippet} question`,
     score: 100,
     session: conversationSession,
     snippet,
@@ -1224,7 +1223,6 @@ const conversationSession: ConversationSessionListItem = {
   imported_at: "2026-06-15T00:00:00Z",
   missing: false,
   project_path: "/Users/util6/code-space/assetiweave",
-  question_count: 1,
   source_id: "codex-live",
   title: "Export target",
   turn_count: 1,
@@ -1283,7 +1281,6 @@ const conversationSessionDetail: ConversationSessionDetail = {
       ],
       question_turns: [
         {
-          question_id: "question-export-target",
           turn_id: "turn-export-target",
           turn_order: 0,
           assignment_origin: "imported",
@@ -1295,12 +1292,10 @@ const conversationSessionDetail: ConversationSessionDetail = {
         {
           node_id: "part-export-target-answer-node-0",
           locator: {
-            question_id: "question-export-target",
             turn_id: "turn-export-target",
             part_id: "part-export-target-answer",
             node_order: 0,
           },
-          question_id: "question-export-target",
           turn_id: "turn-export-target",
           part_id: "part-export-target-answer",
           turn_order: 0,

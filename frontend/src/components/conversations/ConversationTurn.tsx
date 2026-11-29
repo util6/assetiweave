@@ -2,7 +2,6 @@ import { Check, Copy } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
-  ConversationQuestionDetail,
   ConversationRecordKind,
   ConversationTurn as ConversationTurnRecord,
 } from "../../types";
@@ -32,6 +31,7 @@ import {
   collectSubagentPortals,
   mainConversationTurns,
   SUBAGENT_PORTAL_RENDERER,
+  type ConversationTurnSource,
   type SubagentDispatchPortal,
   type SubagentDispatchPortalViewModel,
 } from "./conversationSubagents";
@@ -54,24 +54,24 @@ export interface ConversationTurnPresentation {
  * 否则真实数据下正文里根本不会出现传送门。
  */
 export function buildConversationTurnPresentations(
-  question: ConversationQuestionDetail,
+  detail: ConversationTurnSource,
   commandProjections: readonly ConversationCommandProjection[] = [],
 ): ConversationTurnPresentation[] {
   const projectionByPartId = new Map(
     commandProjections.map((projection) => [projection.part_id, projection]),
   );
-  const portals = collectSubagentPortals(question);
+  const portals = collectSubagentPortals(detail);
   const portalByPartId = new Map(
     portals.map((portal) => [portal.partId, portal]),
   );
   const partOrderById = new Map(
-    (question.parts ?? []).map((part) => [part.id, part.part_index]),
+    (detail.parts ?? []).map((part) => [part.id, part.part_index]),
   );
 
-  return mainConversationTurns(question).map((turn) => {
+  return mainConversationTurns(detail).map((turn) => {
     const projectedNodes = applyConversationCommandProjections(
       buildConversationDisplayNodesFromNodes(
-        question.projected_content_nodes.filter(
+        detail.projected_content_nodes.filter(
           (node) => node.turn_id === turn.id,
         ),
       ),
@@ -88,7 +88,7 @@ export function buildConversationTurnPresentations(
       blocks: [],
       displayNodes,
       hasContent: displayNodes.length > 0,
-      promptBlockId: `${turn.id}-question`,
+      promptBlockId: `${turn.id}-prompt`,
       turn,
     } satisfies ConversationTurnPresentation;
   });

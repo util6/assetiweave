@@ -22,7 +22,7 @@ export function ConversationExportDialog({
   onPickOutputRoot,
   onVisibilityChange,
   outputRoot,
-  questionCount,
+  turnCount,
   t,
   visibility,
 }: {
@@ -39,15 +39,15 @@ export function ConversationExportDialog({
     checked: boolean,
   ) => void;
   outputRoot: string;
-  questionCount: number;
+  turnCount: number;
   t: Translator;
   visibility: ConversationContentVisibility;
 }) {
   const [pickingOutputRoot, setPickingOutputRoot] = useState(false);
   const scopeLabel =
-    mode === "questions"
-      ? t("conversation.export.scopeQuestions", { count: questionCount })
-      : t("conversation.export.scopeSession", { count: questionCount });
+    mode === "turns"
+      ? t("conversation.export.scopeQuestions", { count: turnCount })
+      : t("conversation.export.scopeSession", { count: turnCount });
 
   async function handlePickOutputRoot() {
     setPickingOutputRoot(true);
