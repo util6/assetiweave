@@ -1137,6 +1137,33 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
     assert!(claude_entry.is_ignored);
     assert!(claude_entry.tag_ids.is_empty());
 
+    // 先给 claude-3-5-sonnet 打标再将其忽略，目录中仍只有 1 条已忽略行且不会生成重复孤儿行
+    service
+        .set_model_pricing_ignored("claude-3-5-sonnet".to_string(), None, false)
+        .await
+        .expect("unignore claude");
+    service
+        .set_model_tags("claude-3-5-sonnet".to_string(), vec![plan_id.clone()])
+        .await
+        .expect("tag claude before ignore");
+    service
+        .set_model_pricing_ignored("claude-3-5-sonnet".to_string(), None, true)
+        .await
+        .expect("re-ignore claude");
+    let catalog_reignored = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after re-ignore");
+    assert_eq!(
+        catalog_reignored
+            .local_models
+            .iter()
+            .filter(|e| e.raw_model == "claude-3-5-sonnet")
+            .count(),
+        1,
+        "ignoring a previously tagged base must not produce a duplicate orphan row"
+    );
+
     let orphan_entry = entry_for(&catalog, "orphan-tagged-base");
     assert!(!orphan_entry.price_locked);
     assert_eq!(orphan_entry.tag_ids, vec![plan_id.clone()]);

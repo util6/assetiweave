@@ -803,6 +803,9 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
 #[tokio::test]
 async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_pricing() {
     use crate::backend::domain::conversations::ConversationRecordKind;
+    use crate::backend::infrastructure::conversations::pricing_cache::{
+        RemoteReferenceCatalog, PRICING_CACHE_SCHEMA_VERSION,
+    };
 
     let dir = std::env::temp_dir().join(format!(
         "assetiweave-pricing-sync-observed-ledger-{}",
@@ -814,18 +817,33 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
     let pool = service.db.pool();
     let tenant = service.tenant_id();
 
+    let cache = PricingCache::for_db_path(&service.db_path);
+    cache
+        .save_atomic(&RemoteReferenceCatalog {
+            schema_version: PRICING_CACHE_SCHEMA_VERSION,
+            channel: "litellm".to_string(),
+            catalog_version: "test-cache".to_string(),
+            fetched_at: chrono::Utc::now().to_rfc3339(),
+            entries: vec![
+                reference_entry("usage-cached-model", 3.0, 12.0),
+                reference_entry("unpriced-no-usage-model", 4.0, 16.0),
+                reference_entry("web-only-o3-pro", 5.0, 20.0),
+            ],
+        })
+        .expect("seed pricing cache");
+
     let source_id = "obs-source";
     let session_ext = "obs-session";
     let session_id =
         crate::backend::domain::stable_id("conversation-session", &[source_id, session_ext]);
 
-    // 1. 带 usage_json 的本地轮次（走内置 bundled 价）+ 不带 usage_json 的本地轮次（入账不查价）
+    // 1. 带 usage_json 的本地轮次（发起定价）+ 不带 usage_json 的本地轮次（入账不查价）
     seed_usage_turn(
         pool,
         tenant,
         &session_id,
         "t-with-usage",
-        "gpt-4o",
+        "usage-cached-model",
         "openai",
     )
     .await;
@@ -862,9 +880,13 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         "source_id": source_id,
         "succeeded_external_ids": [session_ext],
     })];
-    let _ = service
+    let session_priced = service
         .price_newly_synced_usage_models(&session_results, Some(ConversationRecordKind::Session))
         .await;
+    assert_eq!(
+        session_priced, 1,
+        "only the usage-bearing model may be priced"
+    );
 
     let web_results = vec![serde_json::json!({
         "source_id": web_source_id,
@@ -879,18 +901,13 @@ async fn sync_records_turns_without_usage_and_web_models_in_ledger_without_prici
         .await
         .expect("load bindings");
     let norms: Vec<&str> = bindings.iter().map(|b| b.raw_model_norm.as_str()).collect();
-    assert!(norms.contains(&"gpt-4o"));
+    assert!(norms.contains(&"usage-cached-model"));
     assert!(norms.contains(&"unpriced-no-usage-model"));
     assert!(norms.contains(&"web-only-o3-pro"));
 
     let pricing_rows = load_local_model_pricing_sqlx(pool, tenant)
         .await
         .expect("load pricing rows");
-    assert!(
-        !pricing_rows
-            .iter()
-            .any(|row| row.base_model_id == "web-only-o3-pro"
-                || row.base_model_id == "unpriced-no-usage-model"),
-        "web and no-usage models must not be written to local_model_pricing automatically"
-    );
+    assert_eq!(pricing_rows.len(), 1);
+    assert_eq!(pricing_rows[0].base_model_id, "usage-cached-model");
 }

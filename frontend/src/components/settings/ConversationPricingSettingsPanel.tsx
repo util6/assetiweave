@@ -397,10 +397,12 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     );
   };
 
-  const handleUpsertModelTag = async (input: ModelTagUpsertInput) => {
+  const runTagMutation = async (
+    mutation: () => Promise<import("@/types/usage").ModelTagDefinition[]>,
+  ) => {
     setSavingTag(true);
     try {
-      const nextTags = await upsertModelTag(input);
+      const nextTags = await mutation();
       setCatalog((prev) => (prev ? { ...prev, modelTags: nextTags } : prev));
       const [cat, st] = await Promise.all([
         getModelPricingCatalog(),
@@ -414,39 +416,14 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
     }
   };
 
-  const handleDeleteModelTag = async (tagId: string) => {
-    setSavingTag(true);
-    try {
-      const nextTags = await deleteModelTag(tagId);
-      setCatalog((prev) => (prev ? { ...prev, modelTags: nextTags } : prev));
-      const [cat, st] = await Promise.all([
-        getModelPricingCatalog(),
-        getModelPricingStatus(),
-      ]);
-      setCatalog({ ...cat, modelTags: cat.modelTags ?? nextTags });
-      setStatus(st);
-      invalidateConversationQueries();
-    } finally {
-      setSavingTag(false);
-    }
-  };
+  const handleUpsertModelTag = (input: ModelTagUpsertInput) =>
+    runTagMutation(() => upsertModelTag(input));
 
-  const handleReorderModelTags = async (tagIds: string[]) => {
-    setSavingTag(true);
-    try {
-      const nextTags = await reorderModelTags(tagIds);
-      setCatalog((prev) => (prev ? { ...prev, modelTags: nextTags } : prev));
-      const [cat, st] = await Promise.all([
-        getModelPricingCatalog(),
-        getModelPricingStatus(),
-      ]);
-      setCatalog({ ...cat, modelTags: cat.modelTags ?? nextTags });
-      setStatus(st);
-      invalidateConversationQueries();
-    } finally {
-      setSavingTag(false);
-    }
-  };
+  const handleDeleteModelTag = (tagId: string) =>
+    runTagMutation(() => deleteModelTag(tagId));
+
+  const handleReorderModelTags = (tagIds: string[]) =>
+    runTagMutation(() => reorderModelTags(tagIds));
 
   const handleSetModelTags = async (modelId: string, tagIds: string[]) => {
     await runModelMutation(
@@ -587,7 +564,7 @@ export const ConversationPricingSettingsPanel: React.FC = () => {
         onSetModelIgnored={handleSetModelIgnored}
         onSetModelTags={handleSetModelTags}
         onOpenCreateTag={() => setTagEditorOpen(true)}
-        savingModel={savingModel}
+        savingModel={savingModel || savingTag}
         notice={modelNotice}
       />
     </div>

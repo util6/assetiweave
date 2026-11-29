@@ -82,9 +82,7 @@ impl AppService {
         // A ledger read failure must surface: silently substituting an empty ledger
         // would report every model as auto-matched and hide manual rebinds/ignores.
         let bindings = load_local_model_bindings_sqlx(pool, tenant_id).await?;
-        let model_tags = load_model_tags_sqlx(pool, tenant_id)
-            .await
-            .unwrap_or_default();
+        let model_tags = load_model_tags_sqlx(pool, tenant_id).await?;
 
         Ok(ActivePricingContext {
             rate,

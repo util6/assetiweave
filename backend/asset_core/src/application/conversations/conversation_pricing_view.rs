@@ -224,6 +224,9 @@ pub(super) fn build_local_pricing_entries(
         if pointed_at
             .iter()
             .any(|pointed| same_pricing_base(pointed, &base))
+            || entries
+                .iter()
+                .any(|entry| entry.is_ignored && normalize_raw_model(&entry.raw_model) == base)
         {
             continue;
         }

@@ -49,9 +49,10 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
     const updatePosition = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const maxLeft = Math.max(12, window.innerWidth - 280);
+      const maxLeft = Math.max(12, window.innerWidth - 300);
+      const maxTop = Math.max(12, window.innerHeight - 280);
       setPosition({
-        top: rect.bottom + 6,
+        top: Math.min(rect.bottom + 6, maxTop),
         left: Math.min(rect.left, maxLeft),
       });
     };
@@ -79,10 +80,12 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
     document.addEventListener("mousedown", handleMouseDown);
     document.addEventListener("keydown", handleKeyDown);
     window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     return () => {
       document.removeEventListener("mousedown", handleMouseDown);
       document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
   }, [open]);
 
@@ -119,9 +122,11 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
 
   return (
     <>
-      <button
+      <Button
         ref={triggerRef}
         type="button"
+        variant="ghost"
+        size="sm"
         disabled={saving || !onSetModelTags}
         aria-label={`设置 ${rawName} 标签`}
         aria-expanded={open}
@@ -129,7 +134,7 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
           setCellError(null);
           setOpen((prev) => !prev);
         }}
-        className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-transparent px-1.5 py-1 text-left transition-colors hover:border-theme-control-border hover:bg-theme-control/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55 disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
+        className="h-auto min-h-8 flex-wrap justify-start gap-1 rounded-xl border border-transparent px-1.5 py-1 text-left font-normal hover:border-theme-control-border hover:bg-theme-control/60"
       >
         {orderedAssignedTags.length > 0 ? (
           orderedAssignedTags.map((tag) => (
@@ -147,7 +152,7 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
             添加标签
           </span>
         )}
-      </button>
+      </Button>
 
       {open &&
         typeof document !== "undefined" &&
@@ -157,7 +162,7 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
             role="dialog"
             aria-label={`${rawName} 标签选择器`}
             style={{ top: position.top, left: position.left }}
-            className="fixed z-[80] w-68 rounded-2xl border border-theme-card-border/85 bg-theme-card-header/95 p-3 shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
+            className="fixed z-[80] w-72 rounded-2xl border border-theme-card-border/85 bg-theme-card-header/95 p-3 shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
           >
             <div className="mb-2 flex items-start gap-1.5 text-[11px] leading-4 text-on-surface-variant">
               <Tag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
@@ -179,12 +184,11 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     onClick={() => {
                       setOpen(false);
                       onOpenCreateTag();
                     }}
-                    className="h-8 rounded-xl self-start"
+                    className="h-10 rounded-xl self-start"
                   >
                     <Plus className="mr-1 h-3.5 w-3.5" />
                     管理标签…
@@ -196,15 +200,16 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
                 {modelTags.map((tag) => {
                   const selected = assignedTagIds.has(tag.id);
                   return (
-                    <button
+                    <Button
                       key={tag.id}
                       type="button"
+                      variant="ghost"
                       role="checkbox"
                       aria-checked={selected}
                       aria-label={tag.name}
                       disabled={saving}
                       onClick={() => void handleToggleTag(tag.id)}
-                      className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                      className={`h-9 w-full justify-between rounded-xl px-2.5 py-1.5 text-left font-normal ${
                         selected
                           ? "bg-primary/10 text-on-surface"
                           : "hover:bg-theme-control-hover text-on-surface-variant"
@@ -225,7 +230,7 @@ export const ModelTagCell: React.FC<ModelTagCellProps> = ({
                       >
                         {selected && <Check className="h-3 w-3" />}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

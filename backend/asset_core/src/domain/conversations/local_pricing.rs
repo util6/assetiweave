@@ -238,26 +238,10 @@ impl LocalPricingResolver {
             match &rule.action {
                 LocalBindingAction::Ignore => IdentityResolution::Ignored,
                 LocalBindingAction::Rebind(target) => {
-                    let target = target.trim();
-                    if target.is_empty() {
-                        IdentityResolution::Unmatched
-                    } else {
-                        IdentityResolution::Matched {
-                            base_model_id: target.to_string(),
-                            source: MatchSource::ManualRebind,
-                        }
-                    }
+                    Self::matched_target(target, MatchSource::ManualRebind)
                 }
                 LocalBindingAction::Auto(Some(target)) => {
-                    let target = target.trim();
-                    if target.is_empty() {
-                        IdentityResolution::Unmatched
-                    } else {
-                        IdentityResolution::Matched {
-                            base_model_id: target.to_string(),
-                            source: MatchSource::AutoMatched,
-                        }
-                    }
+                    Self::matched_target(target, MatchSource::AutoMatched)
                 }
                 LocalBindingAction::Auto(None) => IdentityResolution::Unmatched,
             }
@@ -268,6 +252,18 @@ impl LocalPricingResolver {
                     source: MatchSource::AutoMatched,
                 },
                 None => IdentityResolution::Unmatched,
+            }
+        }
+    }
+
+    fn matched_target(target: &str, source: MatchSource) -> IdentityResolution {
+        let target = target.trim();
+        if target.is_empty() {
+            IdentityResolution::Unmatched
+        } else {
+            IdentityResolution::Matched {
+                base_model_id: target.to_string(),
+                source,
             }
         }
     }

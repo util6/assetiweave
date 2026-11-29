@@ -743,49 +743,25 @@ impl AppService {
 
         if record_kind != Some(ConversationRecordKind::Web) {
             session_ids = collect_synced_session_ids_with_prefix(results, "conversation-session");
-            if !session_ids.is_empty() {
-                match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
-                    self.db.pool(),
-                    self.tenant_id(),
+            observed.extend(
+                self.collect_observed_models_for_kind(
                     &session_ids,
                     ConversationRecordKind::Session,
                 )
-                .await
-                {
-                    Ok(mut rows) => observed.append(&mut rows),
-                    Err(error) => {
-                        tracing::warn!(
-                            action = "conversation.pricing_lookup",
-                            error = %error,
-                            "failed to collect synced session observed models"
-                        );
-                    }
-                }
-            }
+                .await,
+            );
         }
 
         if record_kind != Some(ConversationRecordKind::Session) {
             let web_session_ids =
                 collect_synced_session_ids_with_prefix(results, "web-record-session");
-            if !web_session_ids.is_empty() {
-                match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
-                    self.db.pool(),
-                    self.tenant_id(),
+            observed.extend(
+                self.collect_observed_models_for_kind(
                     &web_session_ids,
                     ConversationRecordKind::Web,
                 )
-                .await
-                {
-                    Ok(mut rows) => observed.append(&mut rows),
-                    Err(error) => {
-                        tracing::warn!(
-                            action = "conversation.pricing_lookup",
-                            error = %error,
-                            "failed to collect synced web observed models"
-                        );
-                    }
-                }
-            }
+                .await,
+            );
         }
 
         if !observed.is_empty() {
@@ -854,6 +830,35 @@ impl AppService {
                     "on-demand pricing failed after conversation sync"
                 );
                 0
+            }
+        }
+    }
+
+    async fn collect_observed_models_for_kind(
+        &self,
+        session_ids: &[String],
+        record_kind: crate::backend::domain::conversations::ConversationRecordKind,
+    ) -> Vec<(String, String)> {
+        if session_ids.is_empty() {
+            return Vec::new();
+        }
+        match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            session_ids,
+            record_kind,
+        )
+        .await
+        {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    ?record_kind,
+                    error = %error,
+                    "failed to collect synced observed models"
+                );
+                Vec::new()
             }
         }
     }

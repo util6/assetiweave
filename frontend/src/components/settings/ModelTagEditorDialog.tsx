@@ -155,13 +155,14 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
             {TONE_OPTIONS.map((option) => {
               const selected = colorTone === option.tone;
               return (
-                <button
+                <Button
                   key={option.tone}
                   type="button"
+                  variant="ghost"
                   disabled={saving}
                   aria-pressed={selected}
                   onClick={() => setColorTone(option.tone)}
-                  className={`flex items-center justify-center rounded-xl border px-2.5 py-2 transition-colors cursor-pointer ${
+                  className={`h-auto rounded-xl border px-2.5 py-2 ${
                     selected
                       ? "border-primary/60 bg-primary/10 ring-1 ring-primary/40"
                       : "border-theme-control-border/70 bg-theme-control/50 hover:bg-theme-control-hover"
@@ -173,7 +174,7 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
                   >
                     {option.label}
                   </Badge>
-                </button>
+                </Button>
               );
             })}
           </div>
