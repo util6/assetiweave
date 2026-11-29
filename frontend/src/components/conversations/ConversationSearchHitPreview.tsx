@@ -216,7 +216,7 @@ export function ConversationSearchHitPreview({
           {activeHit.turn_id ? (
             <span className="flex items-center gap-1 font-mono text-on-surface-muted">
               <Layers className="size-3 shrink-0 text-outline" />
-              <span>Turn #{activeHit.question_index + 1}</span>
+              <span>Turn #{activeHit.turn_index + 1}</span>
             </span>
           ) : null}
         </div>
@@ -229,7 +229,7 @@ export function ConversationSearchHitPreview({
         tabIndex={0}
       >
         {/* Context: Related Question Banner (if hit is not the question itself) */}
-        {activeHit.card_type !== "question" && activeHit.question_title ? (
+        {activeHit.card_type !== "prompt" && activeHit.prompt_title ? (
           <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-body-sm shadow-[var(--theme-shadow-control-inset)]">
             <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
@@ -241,7 +241,7 @@ export function ConversationSearchHitPreview({
                 className="mt-0.5 text-body-sm font-medium text-on-surface"
                 lines={2}
               >
-                {activeHit.question_title}
+                {activeHit.prompt_title}
               </TruncatedText>
             </div>
           </div>

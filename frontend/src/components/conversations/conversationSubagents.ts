@@ -1,11 +1,23 @@
 import type {
   ConversationContentNode,
   ConversationPart,
-  ConversationQuestionDetail,
   ConversationSession,
   ConversationTurn,
 } from "../../types";
 import { conversationIdFragment } from "../../utils/conversationIds";
+
+/**
+ * 页面视图模型与后端 `ConversationTurnDetail` 的公共读取面。
+ *
+ * 收口过渡期同时接受单轮 `turn` 与历史多轮 `turns`（伪轮次会在读取时折叠），
+ * 供页面预览与子代理锚点提取共用；后续页面工单 会统一为单轮 DTO。
+ */
+export interface ConversationTurnSource {
+  turn?: ConversationTurn;
+  turns: ConversationTurn[];
+  parts: ConversationPart[];
+  projected_content_nodes: ConversationContentNode[];
+}
 
 /**
  * ADR-0022 的父轮次委派锚点在前端的统一视图模型。
@@ -84,9 +96,10 @@ export function isLegacyPseudoTurn(
 
 /** 只保留真实人类提问轮次，按 turn_index 稳定排序。 */
 export function mainConversationTurns(
-  question: ConversationQuestionDetail,
+  detail: ConversationTurnSource,
 ): ConversationTurn[] {
-  return question.turns
+  const turns = detail.turn ? [detail.turn] : detail.turns;
+  return turns
     .filter((turn) => !isLegacyPseudoTurn(turn))
     .slice()
     .sort(
@@ -98,20 +111,20 @@ export function mainConversationTurns(
 
 /** 某个父轮次派发的全部子代理锚点。 */
 export function subagentPortalsForTurn(
-  question: ConversationQuestionDetail,
+  detail: ConversationTurnSource,
   turnId: string,
 ): SubagentDispatchPortal[] {
-  return collectSubagentPortals(question).filter(
+  return collectSubagentPortals(detail).filter(
     (portal) => portal.turnId === turnId,
   );
 }
 
 /** 便捷视图：`turnId -> 该轮派发的锚点列表`。 */
 export function groupSubagentPortalsByTurn(
-  question: ConversationQuestionDetail,
+  detail: ConversationTurnSource,
 ): Map<string, SubagentDispatchPortal[]> {
   const grouped = new Map<string, SubagentDispatchPortal[]>();
-  for (const portal of collectSubagentPortals(question)) {
+  for (const portal of collectSubagentPortals(detail)) {
     const entries = grouped.get(portal.turnId) ?? [];
     entries.push(portal);
     grouped.set(portal.turnId, entries);
@@ -128,20 +141,20 @@ interface AnchoredPortal extends SubagentDispatchPortal {
  * 从父会话详情提取全部可跳转的子代理锚点，按轮次与零件顺序稳定排列。
  */
 export function collectSubagentPortals(
-  question: ConversationQuestionDetail,
+  detail: ConversationTurnSource,
 ): SubagentDispatchPortal[] {
   const portals: AnchoredPortal[] = [];
   const seenPartIds = new Set<string>();
   const nodeLocatorByPartId = new Map<string, string>();
 
-  for (const node of question.projected_content_nodes ?? []) {
+  for (const node of detail.projected_content_nodes ?? []) {
     if (!isSubagentAnchorNode(node)) continue;
     nodeLocatorByPartId.set(node.part_id, contentNodeLocator(node));
   }
 
-  for (const turn of mainConversationTurns(question)) {
+  for (const turn of mainConversationTurns(detail)) {
     const processAnchors = subagentProcessAnchors(turn);
-    for (const part of question.parts ?? []) {
+    for (const part of detail.parts ?? []) {
       if (part.turn_id !== turn.id) continue;
       if (!isSubagentAnchorPart(part)) continue;
       if (seenPartIds.has(part.id)) continue;
@@ -149,7 +162,7 @@ export function collectSubagentPortals(
         locator: nodeLocatorByPartId.get(part.id) ?? "",
         part,
         processAnchors,
-        questionId: question.question.id,
+        questionId: detail.turn?.id ?? detail.turns[0]?.id ?? "",
         turn,
       });
       seenPartIds.add(part.id);
@@ -164,10 +177,10 @@ export function collectSubagentPortals(
 
   // 零件表缺失（历史投影数据）时退回投影节点正文里的 JSON 载荷。
   if (portals.length === 0) {
-    for (const node of question.projected_content_nodes ?? []) {
+    for (const node of detail.projected_content_nodes ?? []) {
       if (!isSubagentAnchorNode(node)) continue;
       if (seenPartIds.has(node.part_id)) continue;
-      const turn = question.turns.find((item) => item.id === node.turn_id);
+      const turn = detail.turns.find((item) => item.id === node.turn_id);
       if (!turn || isLegacyPseudoTurn(turn)) continue;
       const payload = parseJsonObject(node.content);
       const childSessionId = stringField(payload?.child_session_id) ?? "";
@@ -344,7 +357,7 @@ function normalizePortalStatus(status: string | null | undefined): string {
 function contentNodeLocator(node: ConversationContentNode): string {
   const locator = node.locator;
   if (!locator) return node.node_id;
-  return `${locator.question_id}:${locator.turn_id}:${locator.part_id}:${locator.node_order}`;
+  return `${locator.turn_id}:${locator.part_id}:${locator.node_order}`;
 }
 
 /**

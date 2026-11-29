@@ -135,11 +135,11 @@ export const ConversationSearchCardItem = memo(
         </TruncatedText>
 
         {/* Line 3: Question or Contextual Path if available */}
-        {hit.question_title ? (
+        {hit.prompt_title ? (
           <div className="pointer-events-none relative z-10 flex items-center gap-1.5 rounded-lg bg-theme-control/40 px-2 py-1 text-code-xs text-on-surface-variant">
             <MessageSquare className="size-3.5 shrink-0 text-primary/70" />
-            <TruncatedText lines={1} tooltip={hit.question_title}>
-              {highlightMatch(hit.question_title, query)}
+            <TruncatedText lines={1} tooltip={hit.prompt_title}>
+              {highlightMatch(hit.prompt_title, query)}
             </TruncatedText>
           </div>
         ) : null}

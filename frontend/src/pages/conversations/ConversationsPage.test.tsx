@@ -1,4 +1,8 @@
 /* @vitest-environment jsdom */
+import type {
+  PageConversationSessionDetail as ConversationSessionDetail,
+  SessionTurnGroup as ConversationQuestionDetail,
+} from "./ConversationsPage";
 
 import {
   cleanup,
@@ -29,9 +33,7 @@ import type {
   AppShortcut,
   ConversationAdapter,
   ConversationContentNode,
-  ConversationQuestionDetail,
   ConversationSearchHit,
-  ConversationSessionDetail,
 } from "../../types";
 import {
   AppSessionBrowser,
@@ -355,7 +357,7 @@ describe("MarkdownContent", () => {
         activeSearchTarget={{
           blockId: "part-anchor-node-1",
           cardType: "answer",
-          questionId: question.question.id,
+          turnId: question.question.id,
           sessionId: sessionDetail.session.id,
         }}
         onExport={async () => undefined}
@@ -453,14 +455,12 @@ describe("MarkdownContent", () => {
     const groups = groupConversationSessionsByApp(adapters, [
       {
         ...sessionDetail.session,
-        question_count: 1,
         turn_count: 2,
       },
       {
         ...sessionDetail.session,
         id: "session-2",
         adapter_id: "opencode",
-        question_count: 4,
         turn_count: 7,
       },
     ]);
@@ -512,7 +512,6 @@ describe("MarkdownContent", () => {
         id: "cb-cli-1",
         adapter_id: "codebuddy",
         execution_origin: "codebuddy-cli",
-        question_count: 1,
         turn_count: 2,
       },
       {
@@ -520,7 +519,6 @@ describe("MarkdownContent", () => {
         id: "wb-gui-1",
         adapter_id: "workbuddy",
         execution_origin: "workbuddy",
-        question_count: 3,
         turn_count: 4,
       },
     ]);
@@ -546,14 +544,12 @@ describe("MarkdownContent", () => {
           ...sessionDetail.session,
           id: "session-app",
           adapter_id: "custom-app",
-          question_count: 1,
           turn_count: 1,
         },
         {
           ...sessionDetail.session,
           id: "session-web",
           adapter_id: "custom-web",
-          question_count: 1,
           turn_count: 1,
         },
       ],
@@ -568,14 +564,12 @@ describe("MarkdownContent", () => {
           ...sessionDetail.session,
           id: "session-app",
           adapter_id: "custom-app",
-          question_count: 1,
           turn_count: 1,
         },
         {
           ...sessionDetail.session,
           id: "session-web",
           adapter_id: "custom-web",
-          question_count: 1,
           turn_count: 1,
         },
       ],
@@ -590,21 +584,18 @@ describe("MarkdownContent", () => {
         ...sessionDetail.session,
         id: "codex-1",
         project_path: "/Users/util6/code-space/assetiweave",
-        question_count: 2,
         turn_count: 5,
       },
       {
         ...sessionDetail.session,
         id: "codex-2",
         project_path: "/Users/util6/code-space/assetiweave",
-        question_count: 3,
         turn_count: 8,
       },
       {
         ...sessionDetail.session,
         id: "codex-no-project",
         project_path: null,
-        question_count: 1,
         turn_count: 1,
       },
     ]);
@@ -625,7 +616,6 @@ describe("MarkdownContent", () => {
     const allSessions = Array.from({ length: 153 }, (_, index) => ({
       ...sessionDetail.session,
       id: `session-${index + 1}`,
-      question_count: 1,
       turn_count: 1,
     }));
     const listSessions = vi.fn(async ({ limit = 100, offset = 0 }) =>
@@ -650,7 +640,6 @@ describe("MarkdownContent", () => {
         groups={groupConversationSessionsByApp(adapters, [
           {
             ...sessionDetail.session,
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -690,7 +679,6 @@ describe("MarkdownContent", () => {
           {
             ...sessionDetail.session,
             id: "conversation-session-abcdef1234567890abcdef1234567890",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -711,7 +699,9 @@ describe("MarkdownContent", () => {
     );
     expect(screen.queryByText("1 个问题")).toBeNull();
     expect(turnChip.className).toContain("rounded-xl");
-    expect(turnChip.parentElement?.getAttribute("aria-label")).toBe("2 个 Turn");
+    expect(turnChip.parentElement?.getAttribute("aria-label")).toBe(
+      "2 个 Turn",
+    );
     expect(screen.queryByText(/Hash ID/)).toBeNull();
     expect(screen.queryByText(/abcdef123/)).toBeNull();
   });
@@ -721,14 +711,12 @@ describe("MarkdownContent", () => {
       block_id: "part-1-answer",
       card_type: "answer",
       part_id: "part-1",
-      question_id: "question-1",
-      question_index: 0,
-      question_title: "同步流程",
+      turn_index: 0,
+      prompt_title: "同步流程",
       score: 100,
       session: {
         ...sessionDetail.session,
         id: "conversation-session-abcdef1234567890abcdef1234567890",
-        question_count: 1,
         turn_count: 2,
       },
       snippet: "导入后按问题预览。",
@@ -741,17 +729,17 @@ describe("MarkdownContent", () => {
           new Map([["codex", { accentColor: "#10b981", name: "Codex" }]])
         }
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={false}
+        includePrompts={false}
         loading={false}
         onCardKindToggle={vi.fn()}
         onOpenHit={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         result={{
           cardKinds: ["answer"],
           semanticRoles: [],
-          includeQuestions: false,
+          includePrompts: false,
           hits: [hit],
           query: "导入",
           recordKind: "session",
@@ -783,11 +771,10 @@ describe("MarkdownContent", () => {
       block_id: "part-reasoning",
       card_type: "claude-code.reasoning",
       part_id: "part-reasoning",
-      question_id: "question-1",
-      question_index: 0,
-      question_title: "选择执行路径",
+      turn_index: 0,
+      prompt_title: "选择执行路径",
       score: 100,
-      session: { ...sessionDetail.session, question_count: 1, turn_count: 1 },
+      session: { ...sessionDetail.session, turn_count: 1 },
       snippet: "比较两个执行路径。",
       turn_id: "turn-1",
     };
@@ -795,17 +782,17 @@ describe("MarkdownContent", () => {
     render(
       <ConversationContentSearchResults
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onOpenHit={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         result={{
           cardKinds: ["claude-code.reasoning"],
           semanticRoles: ["reasoning"],
-          includeQuestions: true,
+          includePrompts: true,
           hits: [hit],
           query: "路径",
           recordKind: "session",
@@ -835,7 +822,6 @@ describe("MarkdownContent", () => {
             ...sessionDetail.session,
             id: "web-session-1",
             project_path: "/Users/util6/code-space/assetiweave",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -873,7 +859,6 @@ describe("MarkdownContent", () => {
           {
             ...sessionDetail.session,
             id: "conversation-session-abcdef1234567890abcdef1234567890",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -914,7 +899,6 @@ describe("MarkdownContent", () => {
     const groups = groupConversationSessionsByApp(adapters, [
       {
         ...sessionDetail.session,
-        question_count: 1,
         turn_count: 2,
       },
     ]);
@@ -1127,7 +1111,7 @@ describe("MarkdownContent", () => {
         activeSearchTarget={{
           blockId: "part-1-node-0",
           cardType: "answer",
-          questionId: "question-1",
+          turnId: "question-1",
           sessionId: "session-1",
         }}
         onExport={async () => undefined}
@@ -1140,7 +1124,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(html).toContain('id="conversation-card-turn-1-question"');
+    expect(html).toContain('id="conversation-card-turn-1-prompt"');
     expect(html).toContain('id="conversation-card-part-1-node-0"');
     expect(html).toContain('data-conversation-card-id="part-1-node-0"');
     expect(html).toContain("ring-2 ring-primary/70");
@@ -1167,11 +1151,11 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain(">abcdef12<");
-    expect(html).toContain(`data-conversation-card-id="${turnId}-question"`);
+    expect(html).toContain(`data-conversation-card-id="${turnId}-prompt"`);
   });
 
   it.each([
-    ["question", "turn-1-question"],
+    ["prompt", "turn-1-prompt"],
     ["answer", "part-1-node-0"],
     ["tool", "part-4-node-0"],
     ["command", "part-2-node-0"],
@@ -1185,7 +1169,7 @@ describe("MarkdownContent", () => {
           activeSearchTarget={{
             blockId,
             cardType: _cardType,
-            questionId: richQuestionDetail.question.id,
+            turnId: richQuestionDetail.question.id,
             sessionId: sessionDetail.session.id,
           }}
           onExport={async () => undefined}
@@ -1560,8 +1544,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={richQuestionDetail}
         questions={[questionDetail, richQuestionDetail]}
-        selectedQuestionId={richQuestionDetail.question.id}
-        selectedQuestionIds={new Set([richQuestionDetail.question.id])}
+        selectedTurnId={richQuestionDetail.question.id}
+        selectedTurnIds={new Set([richQuestionDetail.question.id])}
         session={{
           ...sessionDetail,
           questions: [questionDetail, richQuestionDetail],
@@ -1609,8 +1593,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={richQuestionDetail}
         questions={[questionDetail, richQuestionDetail]}
-        selectedQuestionId={richQuestionDetail.question.id}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={richQuestionDetail.question.id}
+        selectedTurnIds={new Set()}
         session={{
           ...sessionDetail,
           session: {
@@ -1659,8 +1643,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={question}
         questions={[question]}
-        selectedQuestionId={question.question.id}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={question.question.id}
+        selectedTurnIds={new Set()}
         session={{ ...sessionDetail, questions: [question] }}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1728,8 +1712,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={question}
         questions={[question]}
-        selectedQuestionId={question.question.id}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={question.question.id}
+        selectedTurnIds={new Set()}
         session={{ ...sessionDetail, questions: [question] }}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1762,8 +1746,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={null}
         questions={[]}
-        selectedQuestionId={null}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={null}
+        selectedTurnIds={new Set()}
         session={null}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1795,8 +1779,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={null}
         questions={[]}
-        selectedQuestionId={null}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={null}
+        selectedTurnIds={new Set()}
         session={{ ...sessionDetail, questions: [] }}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1841,8 +1825,8 @@ describe("MarkdownContent", () => {
         outputRoot="/tmp/conversation-export"
         question={questionDetail}
         questions={[questionDetail]}
-        selectedQuestionId={questionDetail.question.id}
-        selectedQuestionIds={new Set()}
+        selectedTurnId={questionDetail.question.id}
+        selectedTurnIds={new Set()}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1899,14 +1883,14 @@ describe("MarkdownContent", () => {
           tool: "#22c55e",
         }}
         exporting={false}
-        mode="questions"
+        mode="turns"
         onClose={vi.fn()}
         onConfirm={async () => undefined}
         onOutputRootChange={vi.fn()}
         onPickOutputRoot={async () => "/tmp/selected-export-root"}
         onVisibilityChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        questionCount={2}
+        turnCount={2}
         t={t}
         visibility={{
           answer: true,
@@ -1954,7 +1938,7 @@ describe("MarkdownContent", () => {
         onPickOutputRoot={onPickOutputRoot}
         onVisibilityChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        questionCount={3}
+        turnCount={3}
         t={t}
         visibility={{
           answer: true,
@@ -2038,12 +2022,10 @@ function createProjectedNode({
   return {
     node_id: resolvedNodeId,
     locator: {
-      question_id: "question-1",
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
     },
-    question_id: "question-1",
     turn_id: turnId,
     part_id: partId,
     turn_order: turnId === "turn-1" ? 0 : 1,
@@ -2119,7 +2101,7 @@ describe("conversation navigation compatibility", () => {
       resolveConversationNavigationTarget(namespaced, {
         blockId: "part-1-answer",
         nonce: "legacy-anchor",
-        questionId: "question-1",
+        turnId: "question-1",
         recordKind: "session",
         sessionId: "session-1",
       }),
@@ -2241,7 +2223,6 @@ function subagentPortalFixture(): ConversationQuestionDetail {
     ],
     question_turns: [
       {
-        question_id: "question-tree",
         turn_id: "turn-root",
         turn_order: 0,
         assignment_origin: "imported",
@@ -2345,7 +2326,6 @@ const questionDetail: ConversationQuestionDetail = {
   ],
   question_turns: [
     {
-      question_id: "question-1",
       turn_id: "turn-1",
       turn_order: 0,
       assignment_origin: "auto_merged",
@@ -2353,7 +2333,6 @@ const questionDetail: ConversationQuestionDetail = {
       updated_at: now,
     },
     {
-      question_id: "question-1",
       turn_id: "turn-2",
       turn_order: 1,
       assignment_origin: "auto_merged",

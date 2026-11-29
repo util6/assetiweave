@@ -1,4 +1,8 @@
 /* @vitest-environment jsdom */
+import type {
+  PageConversationSessionDetail as ConversationSessionDetail,
+  SessionTurnGroup as ConversationQuestionDetail,
+} from "./ConversationsPage";
 
 import {
   act,
@@ -16,8 +20,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationQuestionDetail,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -455,7 +457,6 @@ function sessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: "/repo/beta",
-    question_count: 1,
     source_id: "codex-live",
     title: `Beta 0${index}`,
     turn_count: 1,
@@ -471,7 +472,6 @@ function sessionListItems(): ConversationSessionListItem[] {
       imported_at: now,
       missing: false,
       project_path: "/repo/alpha",
-      question_count: 1,
       source_id: "codex-live",
       title: `Alpha ${String(index + 1).padStart(2, "0")}`,
       turn_count: 1,
@@ -500,7 +500,6 @@ function webSessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: null,
-    question_count: 1,
     source_id: "chatgpt-web-live",
     title: `Web ${String(index + 1).padStart(2, "0")}`,
     turn_count: 1,
@@ -614,7 +613,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
       {
         assigned_at: now,
         assignment_origin: "imported" as const,
-        question_id: "question-parent",
         turn_id: "parent-turn-1",
         turn_order: 0,
         updated_at: now,
@@ -631,7 +629,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         locator: {
           node_order: 0,
           part_id: "parent-answer",
-          question_id: "question-parent",
           turn_id: "parent-turn-1",
         },
         node_id: "parent-answer-node",
@@ -639,7 +636,6 @@ function parentQuestionWithSubagent(): ConversationQuestionDetail {
         node_type: "answer",
         part_id: "parent-answer",
         part_order: 0,
-        question_id: "question-parent",
         renderer: "markdown",
         role: "assistant",
         semantic_role: "answer",

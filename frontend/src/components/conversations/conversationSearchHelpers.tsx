@@ -26,7 +26,7 @@ export interface ConversationSearchAppChipMeta {
 }
 
 export function getHitKey(hit: ConversationSearchHit): string {
-  return `${hit.session.id}-${hit.block_id}-${hit.question_id}-${hit.part_id ?? ""}`;
+  return `${hit.session.id}-${hit.block_id}-${hit.turn_id}-${hit.part_id ?? ""}`;
 }
 
 /**
@@ -334,7 +334,7 @@ export function filterVisibleConversationSearchHits(
   options: {
     adapterId?: string | null;
     definitions?: ReadonlyMap<string, { semantic_role?: string | null }>;
-    includeQuestions: boolean;
+    includePrompts: boolean;
     selectedCardKinds: string[];
     selectedSemanticRoles: string[];
   },
@@ -342,7 +342,7 @@ export function filterVisibleConversationSearchHits(
   const {
     adapterId,
     definitions,
-    includeQuestions,
+    includePrompts,
     selectedCardKinds,
     selectedSemanticRoles,
   } = options;
@@ -350,7 +350,7 @@ export function filterVisibleConversationSearchHits(
     if (adapterId && hit.session.adapter_id !== adapterId) {
       return false;
     }
-    if (hit.card_type === "question") return includeQuestions;
+    if (hit.card_type === "prompt") return includePrompts;
 
     const hitRole =
       (hit as unknown as { semantic_role?: string }).semantic_role ??
@@ -375,19 +375,19 @@ export function filterVisibleConversationSearchHits(
 }
 
 export function countHitsByKind(hits: ConversationSearchHit[]): {
-  questionCount: number;
+  promptHitCount: number;
   countByKind: Map<string, number>;
 } {
   const countByKind = new Map<string, number>();
-  let questionCount = 0;
+  let promptHitCount = 0;
   for (const h of hits) {
-    if (h.card_type === "question") {
-      questionCount++;
+    if (h.card_type === "prompt") {
+      promptHitCount++;
     } else {
       countByKind.set(h.card_type, (countByKind.get(h.card_type) ?? 0) + 1);
     }
   }
-  return { questionCount, countByKind };
+  return { promptHitCount, countByKind };
 }
 
 /**

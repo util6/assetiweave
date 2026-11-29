@@ -35,7 +35,7 @@ export interface ConversationContentSearchResultsProps {
   appMetaById?: ReadonlyMap<string, ConversationSearchAppChipMeta>;
   contentCardColors: ConversationContentCardColorSettings;
   hasPendingFilterChanges?: boolean;
-  includeQuestions: boolean;
+  includePrompts: boolean;
   itemRefs?: RefObject<Map<string, HTMLElement>>;
   loading: boolean;
   loadingMore?: boolean;
@@ -44,7 +44,7 @@ export interface ConversationContentSearchResultsProps {
   onCardKindToggle: (kind: string) => void;
   onLoadMore?: () => void;
   onOpenHit: (hit: ConversationSearchHit) => void;
-  onQuestionToggle: () => void;
+  onPromptToggle: () => void;
   onSelectHit?: (hit: ConversationSearchHit) => void;
   onSemanticRoleToggle: (role: string) => void;
   onShowAllCardTypes: () => void;
@@ -62,7 +62,7 @@ export const ConversationContentSearchResults = memo(
     appMetaById,
     contentCardColors,
     hasPendingFilterChanges = false,
-    includeQuestions,
+    includePrompts,
     itemRefs,
     loading,
     loadingMore = false,
@@ -71,7 +71,7 @@ export const ConversationContentSearchResults = memo(
     onCardKindToggle,
     onLoadMore,
     onOpenHit,
-    onQuestionToggle,
+    onPromptToggle,
     onSelectHit,
     onSemanticRoleToggle,
     onShowAllCardTypes,
@@ -118,7 +118,7 @@ export const ConversationContentSearchResults = memo(
 
     const showProjectPath = result?.recordKind !== "web";
     const allCardTypesSelected =
-      includeQuestions &&
+      includePrompts &&
       selectedCardKinds.length === 0 &&
       selectedSemanticRoles.length === 0 &&
       !adapterId;
@@ -126,14 +126,14 @@ export const ConversationContentSearchResults = memo(
     const visibleHits = filterVisibleConversationSearchHits(hits, {
       adapterId,
       definitions,
-      includeQuestions,
+      includePrompts,
       selectedCardKinds,
       selectedSemanticRoles,
     });
 
     const query = result?.query ?? "";
     const displayedTotalCount = result?.totalCount ?? visibleHits.length;
-    const { questionCount, countByKind } = countHitsByKind(hits);
+    const { promptHitCount, countByKind } = countHitsByKind(hits);
     const hasMore = (result?.totalCount ?? 0) > hits.length;
 
     // Auto load more when scrolling to bottom sentinel
@@ -164,7 +164,7 @@ export const ConversationContentSearchResults = memo(
     const groupedCardTypes: string[] = [
       ...new Set(
         visibleHits
-          .filter((hit) => hit.card_type !== "question")
+          .filter((hit) => hit.card_type !== "prompt")
           .map((hit) =>
             conversationCardPresentationKind(
               hit.card_type,
@@ -175,11 +175,11 @@ export const ConversationContentSearchResults = memo(
     ].sort((left, right) => left.localeCompare(right));
 
     const groupedHits = [
-      ...(includeQuestions
+      ...(includePrompts
         ? [
             {
-              cardType: "question",
-              hits: visibleHits.filter((hit) => hit.card_type === "question"),
+              cardType: "prompt",
+              hits: visibleHits.filter((hit) => hit.card_type === "prompt"),
             },
           ]
         : []),
@@ -212,17 +212,17 @@ export const ConversationContentSearchResults = memo(
           countByKind={countByKind}
           displayedTotalCount={displayedTotalCount}
           hasPendingFilterChanges={hasPendingFilterChanges}
-          includeQuestions={includeQuestions}
+          includePrompts={includePrompts}
           loading={loading}
           onAdapterChange={onAdapterChange}
           onApplyFilters={onApplyFilters}
           onCardKindToggle={onCardKindToggle}
-          onQuestionToggle={onQuestionToggle}
+          onPromptToggle={onPromptToggle}
           onResetFilters={onShowAllCardTypes}
           onSemanticRoleToggle={onSemanticRoleToggle}
           pendingChangeCount={pendingChangeCount}
           query={query}
-          questionCount={questionCount}
+          promptHitCount={promptHitCount}
           resultHitsCount={hits.length}
           selectedCardKinds={selectedCardKinds}
           selectedSemanticRoles={selectedSemanticRoles}
@@ -265,7 +265,7 @@ export const ConversationContentSearchResults = memo(
                     desc: "寻找提问记录",
                     icon: MessageSquare,
                     label: "用户提问",
-                    onClick: onQuestionToggle,
+                    onClick: onPromptToggle,
                   },
                   {
                     desc: "定位修改过的代码",
