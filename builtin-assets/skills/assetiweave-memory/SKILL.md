@@ -75,21 +75,21 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 #### 1. 三档探索协议（`--layer` 参数体系）
 通过 `--layer <LAYER>` 获得最精确、体积可控的信息阶梯：
 - **`--layer outline`（L1 骨架档，主力首选，5 列）**：
-  `turns.columns = ["index", "turn_id", "question", "answer", "started_at"]`
+  `turns.columns = ["index", "turn_id", "prompt", "answer", "started_at"]`
   返回问答摘要与真实轮次时间戳，不带任何过程卡片噪音，防爆上下文。
 - **`--layer process`（L2 精炼过程档，6 列）**：
-  `turns.columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+  `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
   `activities` 精炼收录关键开发行为：`file_change`（改动文件路径）、`plan`（执行计划）、`command`（运行命令及退出状态）、`subagent`（子代理委派）。**已全面过滤掉只读读文件/搜索等 `ambient` 噪音及 `result` 大文本**。
 - **`--layer detail`（L3 细节探查档，6 列）**：
-  `turns.columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+  `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
   完整包含 `ambient`（只读环境探查/搜索）与 `result` 卡片及详细内容。用于深入排查特定文件上下文。
 
-> **兼容开关说明**：传统详细度开关（`--questions`、`--qa-digest`、`--qa`、`--full`）与 `--layer` 互斥，在新代码与日常取证中**推荐统一使用 `--layer` 体系**。
+> **兼容开关说明**：传统详细度开关（`--prompts`、`--full`）与 `--layer` 互斥，在新代码与日常取证中**推荐统一使用 `--layer` 体系**。
 
 列语义说明：
 - `index`：**1-based** 轮次序号。
 - `turn_id`：8 位轮次短 ID。
-- `question`：用户输入提问。
+- `prompt`：轮次起始触发输入（中性概念，不绑定 User）。
 - `activities`：该轮关键活动的精炼摘要（如 `["src/db.rs", "cargo check", "Subagent(auth -> 4a7c2b)"]`）。
 - `cards`：该轮卡片总数量（整数）。
 - `started_at`：该交互轮次真实的开始时间戳（RFC3339）。
@@ -116,7 +116,7 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 1. **Tier 1 · 会话全景骨架**：
    `aiwc conversation outline <session-id> --layer outline --format json`
-   扫描 `question` 与 `answer` 摘要及 `started_at` 时间戳。多数事实追溯与方案回顾在此即可定论。
+   扫描 `prompt` 与 `answer` 摘要及 `started_at` 时间戳。多数事实追溯与方案回顾在此即可定论。
 2. **Tier 2 · 精炼过程核实**：
    若仅凭问答无法确认改了哪些文件或运行了哪些命令，升级调用：
    `aiwc conversation outline <session-id> --layer process --format json`

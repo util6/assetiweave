@@ -89,7 +89,7 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
             }
             let outline = match service
                 .conversation()
-                .get_outlines(o.ids.clone(), o.detail_level(), o.effective_layer())
+                .get_outlines(o.ids.clone(), o.detail_level(), o.layer.clone())
                 .await
             {
                 Ok(outline) => outline,

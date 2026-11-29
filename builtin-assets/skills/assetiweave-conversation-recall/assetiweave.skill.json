@@ -9,6 +9,6 @@
     "conversation.search",
     "conversation.session.get",
     "conversation.web-record.get",
-    "conversation.question.get"
+    "conversation.turn.get"
   ]
 }

@@ -159,54 +159,31 @@ pub struct ConversationOutlineArgs {
 
     #[arg(
         long,
-        conflicts_with_all = ["qa", "qa_digest", "full", "layer"],
-        help = "Show questions only: [index, turn_id, question, started_at]"
+        conflicts_with_all = ["full", "layer"],
+        help = "Show prompts only: [index, turn_id, prompt, started_at]"
     )]
-    pub questions: bool,
+    pub prompts: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["questions", "qa_digest", "full", "layer"],
-        help = "Show QA pairs with answers: [index, turn_id, question, answer, started_at]"
-    )]
-    pub qa: bool,
-
-    #[arg(
-        long,
-        conflicts_with_all = ["questions", "qa", "full", "layer"],
-        help = "Show QA pairs with digested answers: [index, turn_id, question, answer, started_at]"
-    )]
-    pub qa_digest: bool,
-
-    #[arg(
-        long,
-        conflicts_with_all = ["questions", "qa", "qa_digest", "layer"],
-        help = "Show full outline including answers: [index, turn_id, question, activities, cards, answer, started_at]"
+        conflicts_with_all = ["prompts", "layer"],
+        help = "Show full outline including answers: [index, turn_id, prompt, activities, cards, answer, started_at]"
     )]
     pub full: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["questions", "qa", "qa_digest", "full"],
+        conflicts_with_all = ["prompts", "full"],
         help = "Explore conversation by layer: outline (L1), process (L2), detail (L3)"
     )]
     pub layer: Option<String>,
 }
 
 impl ConversationOutlineArgs {
-    /// 历史 `--qa` / `--qa-digest` 仍映射到 outline 层（摘要主干），Phase 4 将整体删除。
-    pub fn effective_layer(&self) -> Option<String> {
-        if self.qa || self.qa_digest {
-            Some("outline".to_string())
-        } else {
-            self.layer.clone()
-        }
-    }
-
     pub fn detail_level(
         &self,
     ) -> asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel {
-        if self.questions {
+        if self.prompts {
             asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Prompts
         } else if self.full {
             asset_core::backend::domain::conversations::outline::ConversationOutlineDetailLevel::Full

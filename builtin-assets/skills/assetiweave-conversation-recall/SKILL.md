@@ -5,7 +5,7 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 
 # Conversation Recall
 
-把 AssetIWeave CLI 当作唯一检索入口。先读取少量搜索命中，再按需展开 Question 或 Session；不要一开始加载完整对话历史，也不要直接查询 SQLite 或第三方 Session 数据库。
+把 AssetIWeave CLI 当作唯一检索入口。先读取少量搜索命中，再按需展开 Turn 或 Session；不要一开始加载完整对话历史，也不要直接查询 SQLite 或第三方 Session 数据库。
 
 ## 检索流程
 
@@ -28,7 +28,7 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 
    - `--record-kind session|web`
    - `--since <YYYY-MM-DD>` 与 `--until <YYYY-MM-DD>`
-   - `--kind question|answer|reasoning|tool|command|code|result`
+   - `--kind prompt|answer|reasoning|tool|command|code|result`
    - `--kind <adapter.namespaced-card-kind>` 用于适配器专属 Card
    - `--timeline`
 
@@ -40,7 +40,7 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
    aiwc conversation outline <id>
    ```
 
-   `outline` 支持 Session ID、Turn ID 或 Card ID（支持 8 字符短 ID），返回列式 Matrix JSON 紧凑骨架。先读 `question` 意图与 `activities` 连续去重摘要。
+   `outline` 支持 Session ID、Turn ID 或 Card ID（支持 8 字符短 ID），返回列式 Matrix JSON 紧凑骨架。先读 `prompt` 意图与 `activities` 连续去重摘要。
 
 6. 仅在确实需要代码 diff、错误堆栈、配置参数或模型精确回复细节时，依据卡片 ID 单点下钻：
 
@@ -63,7 +63,7 @@ aiwc conversation sync
 
 ## 证据与回答
 
-- 为采用的证据保留 `session_id`、`question_id`、`block_id`、Card 类型和事件时间。
+- 为采用的证据保留 `session_id`、`turn_id`、`block_id`、Card 类型和事件时间。
 - 区分原始记录、基于多条记录的推断和仍不确定的内容。
 - 优先回答方法、原因、结果和可复用步骤；命令或代码必须来自相应 Card，不能凭印象补全。
 - 多个 Session 结论冲突时，展示时间顺序并说明后续记录是否替代早期方案。

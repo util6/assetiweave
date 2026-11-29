@@ -226,8 +226,8 @@
     "conversation.web-record.list",
     "conversation.web-record.get",
     "conversation.web-record.export",
-    "conversation.question.list",
-    "conversation.question.get",
+    "conversation.turn.list",
+    "conversation.turn.get",
     "conversation.block.list",
     "conversation.block.get",
     "translate_conversation_card",
@@ -11209,9 +11209,9 @@
     },
     {
       "contract_version": 3,
-      "method": "conversation.question.list",
-      "canonical_method": "conversation.question.list",
-      "description": "List question groups in a conversation session",
+      "method": "conversation.turn.list",
+      "canonical_method": "conversation.turn.list",
+      "description": "List turns in a conversation session",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "friendly",
@@ -11243,7 +11243,7 @@
             ],
             "format": "uint",
             "minimum": 0,
-            "description": "Maximum number of questions"
+            "description": "Maximum number of turns"
           },
           "offset": {
             "type": [
@@ -11257,15 +11257,15 @@
         },
         "additionalProperties": false
       },
-      "cli": "aiwc conversation question list <session-id>",
+      "cli": "aiwc conversation outline <session-id>",
       "since": "0.1.0",
       "deprecated": false
     },
     {
       "contract_version": 3,
-      "method": "conversation.question.get",
-      "canonical_method": "conversation.question.get",
-      "description": "Get one conversation question group",
+      "method": "conversation.turn.get",
+      "canonical_method": "conversation.turn.get",
+      "description": "Get one conversation turn",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "friendly",
@@ -11287,7 +11287,7 @@
         },
         "additionalProperties": false
       },
-      "cli": "aiwc conversation question get <question-id>",
+      "cli": "aiwc conversation outline <turn-id>",
       "since": "0.1.0",
       "deprecated": false
     },
@@ -12216,7 +12216,7 @@
     {
       "contract_version": 3,
       "method": "list_conversation_turns",
-      "canonical_method": "conversation.question.list",
+      "canonical_method": "conversation.turn.list",
       "description": "List turns in a conversation session",
       "risk": "read",
       "confirmation_required": false,
@@ -12270,7 +12270,7 @@
     {
       "contract_version": 3,
       "method": "get_conversation_turn",
-      "canonical_method": "conversation.question.get",
+      "canonical_method": "conversation.turn.get",
       "description": "Get one conversation turn",
       "risk": "read",
       "confirmation_required": false,

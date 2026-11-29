@@ -65,8 +65,6 @@
 | `conversation.data.repair` | `conversation.data.repair`<br>`repair_conversation_data` | `aiwc conversation data repair` | `repair_conversation_data` | `high-risk-write` | `true` |
 | `conversation.data.rollback` | `conversation.data.rollback`<br>`rollback_conversation_data` | `aiwc conversation data rollback` | `rollback_conversation_data` | `high-risk-write` | `true` |
 | `conversation.part.translation.update` | `conversation.part.translation.update`<br>`update_conversation_part_translation` | `aiwc conversation part translation update <part-id> --text <text>` | `update_conversation_part_translation` | `write` | `false` |
-| `conversation.question.get` | `conversation.question.get`<br>`get_conversation_turn` | `aiwc conversation question get <question-id>` | `get_conversation_turn` | `read` | `false` |
-| `conversation.question.list` | `conversation.question.list`<br>`list_conversation_turns` | `aiwc conversation question list <session-id>` | `list_conversation_turns` | `read` | `false` |
 | `conversation.script.catalog` | `conversation.script.catalog`<br>`list_conversation_script_catalog` | — | `list_conversation_script_catalog` | `read` | `false` |
 | `conversation.script.install` | `conversation.script.install`<br>`install_conversation_script` | — | `install_conversation_script` | `high-risk-write` | `true` |
 | `conversation.search` | `conversation.search`<br>`search_conversation_records` | `aiwc conversation search --query <query>` | `search_conversation_records` | `read` | `false` |
@@ -83,6 +81,8 @@
 | `conversation.source.list` | `conversation.source.list`<br>`list_conversation_sources` | `aiwc conversation source list` | `list_conversation_sources` | `read` | `false` |
 | `conversation.source.update` | `conversation.source.update` | `aiwc conversation source update --source-json <json>` | — | `write` | `false` |
 | `conversation.sync` | `conversation.sync`<br>`sync_conversations` | `aiwc conversation sync` | `sync_conversations` | `write` | `false` |
+| `conversation.turn.get` | `conversation.turn.get`<br>`get_conversation_turn` | `aiwc conversation outline <turn-id>` | `get_conversation_turn` | `read` | `false` |
+| `conversation.turn.list` | `conversation.turn.list`<br>`list_conversation_turns` | `aiwc conversation outline <session-id>` | `list_conversation_turns` | `read` | `false` |
 | `conversation.web-record.export` | `conversation.web-record.export`<br>`export_web_record_session` | `aiwc conversation web-record export <record-id> --output-root <dir>` | `export_web_record_session` | `write` | `false` |
 | `conversation.web-record.get` | `conversation.web-record.get`<br>`get_web_record_session` | `aiwc conversation web-record get <record-id>` | `get_web_record_session` | `read` | `false` |
 | `conversation.web-record.list` | `conversation.web-record.list`<br>`list_web_record_sessions` | `aiwc conversation web-record list` | `list_web_record_sessions` | `read` | `false` |

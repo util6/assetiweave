@@ -167,17 +167,17 @@ aiwc conversation outline <id1> --layer detail --format json
 ```
 - **三档列序契约**：
   - **`--layer outline`（5 列）**：
-    `columns = ["index", "turn_id", "question", "answer", "started_at"]`
+    `columns = ["index", "turn_id", "prompt", "answer", "started_at"]`
     - `index`（列 0）：**1-based** 轮次序号（提交 `commit` 时的 `turn_index` 必须严格使用此序号）。
     - `turn_id`（列 1）：轮次 8 位短 ID。
-    - `question`（列 2）：用户提问原文。
+    - `prompt`（列 2）：轮次起始触发输入原文（中性，不绑定 User）。
     - `answer`（列 3）：AI 最终回复摘要（超过 500 字时保留首尾高信号内容）。
     - `started_at`（列 4）：该交互轮次真实的开始时间戳（RFC3339）。
   - **`--layer process`（6 列）**：
-    `columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+    `columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
     `activities` 为去重精炼动作列表，仅收录文件修改、命令、计划、子代理委派，**过滤掉只读读文件、搜索等 ambient 噪音**。
   - **`--layer detail`（6 列）**：
-    `columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]`
+    `columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
     包含全部动作与 `ambient` 环境探查内容。
 - **单 ID 与多 ID 返回结构**：
   - 传入 1 个 ID 时：`data` 为 `{"level": "session", "session_id": "...", "total_turns": 3, "turns": {"columns": [...], "rows": [...]}}`。
