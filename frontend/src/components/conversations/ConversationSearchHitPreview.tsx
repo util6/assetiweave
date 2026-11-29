@@ -83,7 +83,7 @@ export function ConversationSearchHitPreview({
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           {[
-            "用户问题",
+            "Prompt",
             "回答文字",
             "代码变更",
             "终端命令",
@@ -216,7 +216,7 @@ export function ConversationSearchHitPreview({
           {activeHit.turn_id ? (
             <span className="flex items-center gap-1 font-mono text-on-surface-muted">
               <Layers className="size-3 shrink-0 text-outline" />
-              <span>Turn #{activeHit.question_index + 1}</span>
+              <span>Turn #{activeHit.turn_index + 1}</span>
             </span>
           ) : null}
         </div>
@@ -228,20 +228,20 @@ export function ConversationSearchHitPreview({
         className="min-h-0 flex-1 space-y-4 p-5"
         tabIndex={0}
       >
-        {/* Context: Related Question Banner (if hit is not the question itself) */}
-        {activeHit.card_type !== "question" && activeHit.question_title ? (
+        {/* Context: related Prompt banner (when the hit is not the prompt itself) */}
+        {activeHit.card_type !== "prompt" && activeHit.prompt_title ? (
           <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-body-sm shadow-[var(--theme-shadow-control-inset)]">
             <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <span className="text-caption font-semibold uppercase tracking-wider text-primary/80">
-                关联提问
+                {t("conversation.search.card.prompt")}
               </span>
               <TruncatedText
                 as="p"
                 className="mt-0.5 text-body-sm font-medium text-on-surface"
                 lines={2}
               >
-                {activeHit.question_title}
+                {activeHit.prompt_title}
               </TruncatedText>
             </div>
           </div>

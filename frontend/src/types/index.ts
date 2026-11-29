@@ -314,8 +314,6 @@ export type ConversationPartKind =
   | "file_change"
   | "subagent"
   | "metadata";
-export type ConversationGroupingOrigin = "imported" | "auto_merged" | "manual";
-
 export interface ConversationAdapter {
   id: string;
   name: string;
@@ -408,7 +406,6 @@ export interface ConversationSession {
 }
 
 export interface ConversationSessionListItem extends ConversationSession {
-  question_count: number;
   turn_count: number;
 }
 
@@ -480,7 +477,6 @@ export type ConversationCardRenderer =
   | "accordion";
 
 export interface ConversationContentNodeLocator {
-  question_id: string;
   turn_id: string;
   part_id: string;
   node_order: number;
@@ -489,7 +485,6 @@ export interface ConversationContentNodeLocator {
 export interface ConversationContentNode {
   node_id: string;
   locator: ConversationContentNodeLocator;
-  question_id: string;
   turn_id: string;
   part_id: string;
   turn_order: number;
@@ -513,34 +508,15 @@ export interface ConversationContentNode {
   file_path?: string | null;
 }
 
-export interface ConversationQuestion {
-  id: string;
-  session_id: string;
-  title?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ConversationQuestionTurn {
-  question_id: string;
-  turn_id: string;
-  turn_order: number;
-  assignment_origin: ConversationGroupingOrigin;
-  assigned_at: string;
-  updated_at: string;
-}
-
-export interface ConversationQuestionDetail {
-  question: ConversationQuestion;
-  question_turns: ConversationQuestionTurn[];
-  turns: ConversationTurn[];
+export interface ConversationTurnDetail {
+  turn: ConversationTurn;
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
 }
 
 export interface ConversationSessionDetail {
   session: ConversationSession;
-  questions: ConversationQuestionDetail[];
+  turns: ConversationTurnDetail[];
 }
 
 export type ConversationRecordKind = "session" | "web";
@@ -590,7 +566,7 @@ export interface ConversationSearchScope {
   content_types: ConversationSearchCardType[];
   card_kinds: string[];
   semantic_roles: string[];
-  include_questions: boolean;
+  include_prompts: boolean;
   include_cards: boolean;
   since?: string | null;
   until?: string | null;
@@ -601,10 +577,9 @@ export interface ConversationSearchScope {
 
 export interface ConversationSearchHit {
   session: ConversationSessionListItem;
-  question_id: string;
-  question_index: number;
-  question_title: string;
-  turn_id?: string | null;
+  turn_id: string;
+  turn_index: number;
+  prompt_title: string;
   part_id?: string | null;
   block_id: string;
   card_type: ConversationSearchCardType;
@@ -622,13 +597,6 @@ export interface ConversationSearchResult {
   backend?: "id_lookup" | "tantivy" | "legacy_scan";
   content_type_counts?: Partial<Record<ConversationSearchCardType, number>>;
   semantic_role_counts?: Partial<Record<string, number>>;
-}
-
-export interface ConversationMutationResult {
-  dry_run: boolean;
-  session_id: string;
-  affected_question_ids: string[];
-  questions: ConversationQuestionDetail[];
 }
 
 export type DeploymentStrategy =

@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -14,7 +15,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import {
@@ -372,7 +372,6 @@ function sessionListItems(): ConversationSessionListItem[] {
     imported_at: now,
     missing: false,
     project_path: "/repo/alpha",
-    question_count: 1,
     source_id: "codex-live",
     title: `Alpha ${String(index + 1).padStart(2, "0")}`,
     turn_count: 1,
@@ -383,21 +382,21 @@ function sessionListItems(): ConversationSessionListItem[] {
 function sessionDetail(sessionId: string): ConversationSessionDetail {
   const session = sessionListItems().find((item) => item.id === sessionId);
   return {
-    questions: [
+    session: session ?? sessionListItems()[0]!,
+    turns: [
       {
+        turn: {
+          id: `turn-${sessionId}`,
+          imported_at: now,
+          session_id: sessionId,
+          started_at: now,
+          title: `Turn of ${sessionId}`,
+          turn_index: 0,
+          prompt: `Prompt of ${sessionId}`,
+        },
         parts: [],
         projected_content_nodes: [],
-        question: {
-          created_at: now,
-          id: `question-${sessionId}`,
-          session_id: sessionId,
-          title: `Question of ${sessionId}`,
-          updated_at: now,
-        },
-        question_turns: [],
-        turns: [],
       },
     ],
-    session: session ?? sessionListItems()[0]!,
   };
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type {
   ConversationContentNode,
   ConversationPart,
-  ConversationQuestionDetail,
   ConversationSession,
   ConversationTurn,
 } from "../../types";
@@ -14,6 +13,26 @@ import {
   parentSessionBreadcrumb,
   subagentPortalsForTurn,
 } from "./conversationSubagents";
+
+import type { ConversationTurnSource } from "./conversationSubagents";
+
+type ConversationQuestionDetail = ConversationTurnSource & {
+  turns: ConversationTurn[];
+  question: {
+    created_at: string;
+    id: string;
+    session_id: string;
+    title?: string | null;
+    updated_at: string;
+  };
+  question_turns: Array<{
+    assigned_at: string;
+    assignment_origin: "imported" | "auto_merged" | "manual";
+    turn_id: string;
+    turn_order: number;
+    updated_at: string;
+  }>;
+};
 
 const now = "2026-11-09T00:00:00Z";
 const parentSessionId = `conversation-session-${"a".repeat(64)}`;
@@ -28,7 +47,7 @@ describe("subagent dispatch portals", () => {
     expect(portals[0]).toMatchObject({
       agentRole: "Explore",
       childSessionId: "child-1",
-      locator: `question-1:turn-1:part-anchor-1:0`,
+      locator: `turn-1:part-anchor-1:0`,
       model: "gemini-2.0-flash",
       partId: "part-anchor-1",
       reportSummary: "定位到三处同步入口",
@@ -295,7 +314,6 @@ function questionWithAnchors(): ConversationQuestionDetail {
     question_turns: turns.map((record, turn_order) => ({
       assigned_at: now,
       assignment_origin: "imported" as const,
-      question_id: "question-1",
       turn_id: record.id,
       turn_order,
       updated_at: now,
@@ -347,7 +365,6 @@ function contentNode(partId: string, turnId: string): ConversationContentNode {
     locator: {
       node_order: 0,
       part_id: partId,
-      question_id: "question-1",
       turn_id: turnId,
     },
     node_id: partId,
@@ -355,7 +372,6 @@ function contentNode(partId: string, turnId: string): ConversationContentNode {
     node_type: "claude-code.subagent",
     part_id: partId,
     part_order: 0,
-    question_id: "question-1",
     renderer: "subagent_tree",
     role: "assistant",
     semantic_role: "subagent",

@@ -1,7 +1,7 @@
 export interface ConversationNavigationTarget {
   blockId?: string;
   nonce: string;
-  questionId?: string;
+  turnId?: string;
   recordKind: "session" | "web";
   sessionId: string;
 }

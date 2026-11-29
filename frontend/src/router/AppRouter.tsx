@@ -186,7 +186,7 @@ export function AppRouter() {
         memoryTarget.block_id ??
         memoryTarget.turn_id ??
         memoryTarget.session_id,
-      questionId: memoryTarget.question_id ?? undefined,
+      turnId: memoryTarget.turn_id ?? undefined,
       recordKind: memoryTarget.record_kind,
       sessionId: memoryTarget.session_id,
     });

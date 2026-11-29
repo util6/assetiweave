@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -14,7 +15,6 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -145,9 +145,9 @@ describe("ConversationsPage detail query cache", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Open session First target" }),
     );
-    expect(
-      (await screen.findAllByText("Question first")).length,
-    ).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Turn first")).length).toBeGreaterThan(
+      0,
+    );
     expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
@@ -158,7 +158,7 @@ describe("ConversationsPage detail query cache", () => {
       await screen.findByRole("button", { name: "Open session First target" }),
     );
 
-    expect(screen.getAllByText("Question first").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Turn first").length).toBeGreaterThan(0);
     expect(screen.queryByText("Loading session...")).toBeNull();
     expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
     view.unmount();
@@ -186,15 +186,15 @@ describe("ConversationsPage detail query cache", () => {
     await act(async () => {
       firstLoad.resolve(detailFor(sessionA.id));
     });
-    expect(screen.queryByText("Question first")).toBeNull();
+    expect(screen.queryByText("Turn first")).toBeNull();
 
     await act(async () => {
       secondLoad.resolve(detailFor(sessionB.id));
     });
-    expect(
-      (await screen.findAllByText("Question second")).length,
-    ).toBeGreaterThan(0);
-    expect(screen.queryByText("Question first")).toBeNull();
+    expect((await screen.findAllByText("Turn second")).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByText("Turn first")).toBeNull();
   });
 
   it("refetches the open session detail after a background sync completes", async () => {
@@ -203,9 +203,9 @@ describe("ConversationsPage detail query cache", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Open session First target" }),
     );
-    expect(
-      (await screen.findAllByText("Question first")).length,
-    ).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Turn first")).length).toBeGreaterThan(
+      0,
+    );
     expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -228,7 +228,7 @@ describe("ConversationsPage detail query cache", () => {
       expect(getConversationSessionMock).toHaveBeenCalledTimes(2),
     );
     // 后台刷新期间详情继续展示缓存内容，不退化成骨架屏。
-    expect(screen.getAllByText("Question first").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Turn first").length).toBeGreaterThan(0);
   });
 
   it("reports a detail load failure only once across re-renders", async () => {
@@ -316,7 +316,6 @@ function sessionListItem(
     imported_at: "2026-06-15T00:00:00Z",
     missing: false,
     project_path: "/Users/util6/code-space/assetiweave",
-    question_count: 1,
     source_id: "codex-live",
     title,
     turn_count: 1,
@@ -330,8 +329,18 @@ function detailFor(sessionId: string): ConversationSessionDetail {
   const session = sessionId === sessionB.id ? sessionB : sessionA;
   const suffix = session === sessionB ? "second" : "first";
   return {
-    questions: [
+    session,
+    turns: [
       {
+        turn: {
+          id: `turn-${suffix}`,
+          imported_at: "2026-06-15T00:00:00Z",
+          session_id: session.id,
+          started_at: "2026-06-15T00:00:00Z",
+          title: `Turn ${suffix}`,
+          turn_index: 0,
+          prompt: `Prompt ${suffix}`,
+        },
         parts: [
           {
             content_card: {
@@ -352,7 +361,6 @@ function detailFor(sessionId: string): ConversationSessionDetail {
             locator: {
               node_order: 0,
               part_id: `part-${suffix}`,
-              question_id: `question-${suffix}`,
               turn_id: `turn-${suffix}`,
             },
             node_id: `part-${suffix}-node-0`,
@@ -360,7 +368,6 @@ function detailFor(sessionId: string): ConversationSessionDetail {
             node_type: "answer",
             part_id: `part-${suffix}`,
             part_order: 0,
-            question_id: `question-${suffix}`,
             turn_id: `turn-${suffix}`,
             turn_order: 0,
             semantic_role: "answer",
@@ -377,35 +384,7 @@ function detailFor(sessionId: string): ConversationSessionDetail {
             legacy_anchor_ids: [],
           },
         ],
-        question: {
-          created_at: "2026-06-15T00:00:00Z",
-          id: `question-${suffix}`,
-          session_id: session.id,
-          title: `Question ${suffix}`,
-          updated_at: "2026-06-15T00:00:00Z",
-        },
-        question_turns: [
-          {
-            assigned_at: "2026-06-15T00:00:00Z",
-            assignment_origin: "imported",
-            question_id: `question-${suffix}`,
-            turn_id: `turn-${suffix}`,
-            turn_order: 0,
-            updated_at: "2026-06-15T00:00:00Z",
-          },
-        ],
-        turns: [
-          {
-            id: `turn-${suffix}`,
-            imported_at: "2026-06-15T00:00:00Z",
-            session_id: session.id,
-            started_at: "2026-06-15T00:00:00Z",
-            turn_index: 0,
-            prompt: `Prompt ${suffix}`,
-          },
-        ],
       },
     ],
-    session,
-  } as ConversationSessionDetail;
+  };
 }

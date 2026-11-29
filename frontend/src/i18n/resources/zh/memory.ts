@@ -11,7 +11,6 @@ export const memoryZh = {
   "memory.recent.reslice": "重新切片",
   "memory.recent.resliceTitle": "按当前时间范围重新切片项目状态",
   "memory.recent.noProject": "未归属项目",
-  "memory.recent.questions": "个问题",
   "memory.recent.noEvents": "暂无可见事件。",
   "memory.recent.emptyTitle": "当前时间段暂无记忆节点",
   "memory.recent.emptyDescription":

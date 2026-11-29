@@ -114,7 +114,7 @@ vi.mock("../pages/memory/MemoryPage", async () => {
             onClick={() =>
               onNavigate?.({
                 block_id: "web-block-1",
-                question_id: "web-question-1",
+                turn_id: "web-turn-1",
                 record_kind: "web",
                 session_id: "web-session-1",
               })
@@ -155,7 +155,7 @@ vi.mock("../pages/conversations/ConversationsPage", () => ({
     <div>
       <output data-testid="conversation-target">
         {navigationTarget
-          ? `${recordKind}:${navigationTarget.sessionId}:${navigationTarget.questionId}:${navigationTarget.blockId}`
+          ? `${recordKind}:${navigationTarget.sessionId}:${navigationTarget.turnId}:${navigationTarget.blockId}`
           : "none"}
       </output>
       {navigationTarget ? (
@@ -196,7 +196,7 @@ describe("AppRouter Memory evidence navigation", () => {
       );
     });
     expect((await screen.findByTestId("conversation-target")).textContent).toBe(
-      "web:web-session-1:web-question-1:web-block-1",
+      "web:web-session-1:web-turn-1:web-block-1",
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Consume target" }));

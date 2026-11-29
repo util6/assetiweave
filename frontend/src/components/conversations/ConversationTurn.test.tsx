@@ -16,8 +16,29 @@ import type { ConversationContentController } from "./useConversationContentCont
 import type {
   ConversationContentNode,
   ConversationPart,
-  ConversationQuestionDetail,
+  ConversationTurn as ConversationTurnRecord,
+  ConversationTurnDetail,
 } from "../../types";
+
+import type { ConversationTurnSource } from "./conversationSubagents";
+
+type ConversationQuestionDetail = ConversationTurnSource & {
+  turns: ConversationTurnRecord[];
+  question: {
+    created_at: string;
+    id: string;
+    session_id: string;
+    title?: string | null;
+    updated_at: string;
+  };
+  question_turns: Array<{
+    assigned_at: string;
+    assignment_origin: "imported" | "auto_merged" | "manual";
+    turn_id: string;
+    turn_order: number;
+    updated_at: string;
+  }>;
+};
 
 const now = "2026-08-16T00:00:00Z";
 const t: Translator = (key, params?: TranslationParams) =>
@@ -86,7 +107,6 @@ const question: ConversationQuestionDetail = {
   ],
   question_turns: [
     {
-      question_id: "question-1",
       turn_id: "turn-1",
       turn_order: 0,
       assignment_origin: "auto_merged",
@@ -94,7 +114,6 @@ const question: ConversationQuestionDetail = {
       updated_at: now,
     },
     {
-      question_id: "question-1",
       turn_id: "turn-2",
       turn_order: 1,
       assignment_origin: "auto_merged",
@@ -108,11 +127,24 @@ const question: ConversationQuestionDetail = {
   ],
 };
 
+function turnDetailFrom(
+  source: ConversationQuestionDetail,
+  turnId: string,
+): ConversationTurnDetail {
+  return {
+    turn: source.turns.find((turn) => turn.id === turnId)!,
+    parts: source.parts.filter((part) => part.turn_id === turnId),
+    projected_content_nodes: source.projected_content_nodes.filter(
+      (node) => node.turn_id === turnId,
+    ),
+  };
+}
+
 describe("ConversationTurn", () => {
   it("builds stable per-turn presentations and deep-link indexes", () => {
     const models = buildConversationTurnPresentations(question);
     expect(models).toHaveLength(2);
-    expect(models[0]?.promptBlockId).toBe("turn-1-question");
+    expect(models[0]?.promptBlockId).toBe("turn-1-prompt");
     expect(models[0]?.displayNodes?.[0]).toMatchObject({
       type: "card",
       block: { id: "part-1" },
@@ -126,7 +158,7 @@ describe("ConversationTurn", () => {
     ).toEqual(["part-1", "part-2"]);
 
     const index = buildConversationBlockTurnIndex(models);
-    expect(index.get("turn-1-question")).toBe("turn-1");
+    expect(index.get("turn-1-prompt")).toBe("turn-1");
     expect(index.get("part-2")).toBe("turn-2");
   });
 
@@ -137,10 +169,9 @@ describe("ConversationTurn", () => {
     const html = renderToStaticMarkup(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(question, model.turn.id)}
         visibility={allVisible}
       />,
     );
@@ -148,7 +179,7 @@ describe("ConversationTurn", () => {
     expect(html).toContain("First question");
     expect(html).toContain("First answer");
     expect(html).toContain('data-conversation-card-id="part-1"');
-    expect(html).toContain('aria-label="复制内容短 ID turn-1-q"');
+    expect(html).toContain('aria-label="复制内容短 ID turn-1-p"');
   });
 
   it("renders the model badge when model is present on the turn", () => {
@@ -162,15 +193,13 @@ describe("ConversationTurn", () => {
       ],
       question_turns: [question.question_turns[0]!],
     };
-    const [model] = buildConversationTurnPresentations(questionWithModel);
 
     const html = renderToStaticMarkup(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model!}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(questionWithModel, "turn-1")}
         visibility={allVisible}
       />,
     );
@@ -343,11 +372,10 @@ describe("ConversationTurn subagent dispatch anchors", () => {
     render(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model!}
         onOpenSubagent={onOpenSubagent}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(questionWithPortal, "turn-1")}
         visibility={allVisible}
       />,
     );
@@ -441,12 +469,10 @@ function projectedNode(
   return {
     node_id: partId,
     locator: {
-      question_id: "question-1",
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
     },
-    question_id: "question-1",
     turn_id: turnId,
     part_id: partId,
     turn_order: turnId === "turn-1" ? 0 : 1,
@@ -478,12 +504,10 @@ function executionNode(
   return {
     node_id: `${partId}-node-${nodeOrder}`,
     locator: {
-      question_id: "question-1",
       turn_id: "turn-1",
       part_id: partId,
       node_order: nodeOrder,
     },
-    question_id: "question-1",
     turn_id: "turn-1",
     part_id: partId,
     turn_order: 0,

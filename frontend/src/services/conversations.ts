@@ -10,8 +10,6 @@ import type {
   ConversationAdapterRuntimeGateStatus,
   ConversationPackageUpdatePolicy,
   ConversationSourceKind,
-  ConversationMutationResult,
-  ConversationQuestionDetail,
   ConversationRecordKind,
   ConversationSearchCardType,
   ConversationSearchHit,
@@ -20,11 +18,12 @@ import type {
   ConversationSessionDetail,
   ConversationSessionListItem,
   ConversationSource,
+  ConversationTurnDetail,
   AppErrorView,
 } from "../types";
 import {
   conversationContentNodePresentationKind,
-  conversationQuestionTitle,
+  conversationTurnTitle,
 } from "../utils/conversationProjection";
 
 export interface ConversationSessionListParams {
@@ -35,7 +34,7 @@ export interface ConversationSessionListParams {
   offset?: number;
 }
 
-export interface ConversationQuestionListParams {
+export interface ConversationTurnListParams {
   session_id: string;
   query?: string | null;
   limit?: number;
@@ -51,7 +50,7 @@ export interface ConversationSearchParams {
   content_types?: ConversationSearchCardType[];
   card_kinds?: string[];
   semantic_roles?: string[];
-  include_questions?: boolean;
+  include_prompts?: boolean;
   include_cards?: boolean;
   since?: string | null;
   until?: string | null;
@@ -1565,7 +1564,7 @@ function buildConversationSearchPayload(params: ConversationSearchParams) {
     content_types: params.content_types ?? [],
     card_kinds: params.card_kinds ?? [],
     semantic_roles: params.semantic_roles ?? [],
-    include_questions: params.include_questions,
+    include_prompts: params.include_prompts,
     include_cards: params.include_cards,
     since: params.since ?? null,
     until: params.until ?? null,
@@ -1593,7 +1592,7 @@ export async function searchConversationRecords(
         content_types: params.content_types ?? [],
         card_kinds: params.card_kinds ?? [],
         semantic_roles: params.semantic_roles ?? [],
-        include_questions: params.include_questions,
+        include_prompts: params.include_prompts,
         include_cards: params.include_cards,
         limit,
         offset,
@@ -1639,40 +1638,38 @@ export async function getConversationContentSearchTaskResult(
   );
 }
 
-export async function listConversationQuestions(
-  params: ConversationQuestionListParams,
-): Promise<ConversationQuestionDetail[]> {
+export async function listConversationTurns(
+  params: ConversationTurnListParams,
+): Promise<ConversationTurnDetail[]> {
   try {
-    return await invoke<ConversationQuestionDetail[]>(
-      "list_conversation_questions",
-      { params },
-    );
+    return await invoke<ConversationTurnDetail[]>("list_conversation_turns", {
+      params,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
     }
 
-    return fallbackSessionDetail.questions;
+    return fallbackSessionDetail.turns;
   }
 }
 
-export async function getConversationQuestion(
-  questionId: string,
-): Promise<ConversationQuestionDetail> {
+export async function getConversationTurn(
+  turnId: string,
+): Promise<ConversationTurnDetail> {
   try {
-    return await invoke<ConversationQuestionDetail>(
-      "get_conversation_question",
-      { params: { question_id: questionId } },
-    );
+    return await invoke<ConversationTurnDetail>("get_conversation_turn", {
+      params: { turn_id: turnId },
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
     }
 
     return (
-      fallbackSessionDetail.questions.find(
-        (question) => question.question.id === questionId,
-      ) ?? fallbackSessionDetail.questions[0]
+      fallbackSessionDetail.turns.find(
+        (turnDetail) => turnDetail.turn.id === turnId,
+      ) ?? fallbackSessionDetail.turns[0]
     );
   }
 }
@@ -1681,7 +1678,7 @@ export async function exportConversationSession(
   sessionId: string,
   outputRoot: string,
   dryRun = false,
-  questionIds: string[] = [],
+  turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
   const resolvedContentFilter = contentFilter ?? {
@@ -1696,7 +1693,7 @@ export async function exportConversationSession(
       params: {
         session_id: sessionId,
         output_root: outputRoot,
-        question_ids: questionIds,
+        turn_ids: turnIds,
         content_filter: resolvedContentFilter,
         dry_run: dryRun,
       },
@@ -1709,7 +1706,7 @@ export async function exportConversationSession(
     return {
       dry_run: dryRun,
       session_id: sessionId,
-      question_ids: questionIds,
+      turn_ids: turnIds,
       output_path: `${outputRoot}/codex/preview-project/preview-conversation-session-preview.md`,
     };
   }
@@ -1719,7 +1716,7 @@ export async function exportWebRecordSession(
   sessionId: string,
   outputRoot: string,
   dryRun = false,
-  questionIds: string[] = [],
+  turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
   const resolvedContentFilter = contentFilter ?? {
@@ -1734,7 +1731,7 @@ export async function exportWebRecordSession(
       params: {
         session_id: sessionId,
         output_root: outputRoot,
-        question_ids: questionIds,
+        turn_ids: turnIds,
         content_filter: resolvedContentFilter,
         dry_run: dryRun,
       },
@@ -1747,7 +1744,7 @@ export async function exportWebRecordSession(
     return {
       dry_run: dryRun,
       session_id: sessionId,
-      question_ids: questionIds,
+      turn_ids: turnIds,
       output_path: `${outputRoot}/qwen-web/web/preview-web-record.md`,
     };
   }
@@ -1805,8 +1802,8 @@ function fallbackConversationSearch(
     allowedTypes.size > 0 ||
     allowedCardKinds.size > 0 ||
     allowedSemanticRoles.size > 0;
-  const includeQuestions =
-    params.include_questions ?? (!filtersCards || allowedTypes.has("question"));
+  const includePrompts =
+    params.include_prompts ?? (!filtersCards || allowedTypes.has("prompt"));
   const includeCards =
     params.include_cards ??
     (allowedTypes.size === 0 ||
@@ -1814,50 +1811,46 @@ function fallbackConversationSearch(
       allowedSemanticRoles.size > 0);
   const hits: ConversationSearchHit[] = [];
 
-  for (const [questionIndex, questionDetail] of detail.questions.entries()) {
-    const questionTitle =
-      conversationQuestionTitle(questionDetail) ?? "Untitled question";
-    for (const turn of questionDetail.turns) {
-      if (includeQuestions)
-        pushFallbackHit(hits, {
-          blockId: `${turn.id}-question`,
-          cardType: "question",
-          needle,
-          partId: null,
-          questionDetail,
-          questionIndex,
-          questionTitle,
-          session,
-          text: turn.prompt,
-          turnId: turn.id,
-        });
+  for (const turnDetail of detail.turns) {
+    const turn = turnDetail.turn;
+    const promptTitle = conversationTurnTitle(turnDetail) ?? "Untitled prompt";
+    if (includePrompts)
+      pushFallbackHit(hits, {
+        blockId: `${turn.id}-prompt`,
+        cardType: "prompt",
+        needle,
+        partId: null,
+        promptTitle,
+        session,
+        text: turn.prompt,
+        turnId: turn.id,
+        turnIndex: turn.turn_index,
+      });
 
-      if (!includeCards) continue;
-      for (const node of questionDetail.projected_content_nodes.filter(
-        (candidate) => candidate.turn_id === turn.id,
-      )) {
-        const presentationKind = conversationContentNodePresentationKind(node);
-        const selected =
-          !filtersCards ||
-          allowedTypes.has(node.node_type) ||
-          allowedTypes.has(presentationKind) ||
-          (node.semantic_role ? allowedTypes.has(node.semantic_role) : false) ||
-          allowedCardKinds.has(node.node_type) ||
-          allowedSemanticRoles.has(node.semantic_role ?? "");
-        if (!selected) continue;
-        pushFallbackHit(hits, {
-          blockId: node.node_id,
-          cardType: node.node_type,
-          needle,
-          partId: node.part_id,
-          questionDetail,
-          questionIndex,
-          questionTitle,
-          session,
-          text: node.content,
-          turnId: turn.id,
-        });
-      }
+    if (!includeCards) continue;
+    for (const node of turnDetail.projected_content_nodes.filter(
+      (candidate) => candidate.turn_id === turn.id,
+    )) {
+      const presentationKind = conversationContentNodePresentationKind(node);
+      const selected =
+        !filtersCards ||
+        allowedTypes.has(node.node_type) ||
+        allowedTypes.has(presentationKind) ||
+        (node.semantic_role ? allowedTypes.has(node.semantic_role) : false) ||
+        allowedCardKinds.has(node.node_type) ||
+        allowedSemanticRoles.has(node.semantic_role ?? "");
+      if (!selected) continue;
+      pushFallbackHit(hits, {
+        blockId: node.node_id,
+        cardType: node.node_type,
+        needle,
+        partId: node.part_id,
+        promptTitle,
+        session,
+        text: node.content,
+        turnId: turn.id,
+        turnIndex: turn.turn_index,
+      });
     }
   }
 
@@ -1899,12 +1892,12 @@ function conversationSearchScope(
     content_types: params.content_types,
     card_kinds: params.card_kinds ?? [],
     semantic_roles: params.semantic_roles ?? [],
-    include_questions:
-      params.include_questions ??
+    include_prompts:
+      params.include_prompts ??
       ((params.content_types.length === 0 &&
         (params.card_kinds?.length ?? 0) === 0 &&
         (params.semantic_roles?.length ?? 0) === 0) ||
-        params.content_types.includes("question")),
+        params.content_types.includes("prompt")),
     include_cards:
       params.include_cards ??
       (params.content_types.length === 0 ||
@@ -1950,12 +1943,11 @@ function pushFallbackHit(
     cardType: ConversationSearchCardType;
     needle: string;
     partId: string | null;
-    questionDetail: ConversationQuestionDetail;
-    questionIndex: number;
-    questionTitle: string;
+    promptTitle: string;
     session: ConversationSessionListItem;
     text?: string | null;
     turnId: string;
+    turnIndex: number;
   },
 ) {
   const text = params.text?.trim();
@@ -1966,14 +1958,13 @@ function pushFallbackHit(
     block_id: params.blockId,
     card_type: params.cardType,
     part_id: params.partId,
-    question_id: params.questionDetail.question.id,
-    question_index: params.questionIndex,
-    question_title: params.questionTitle,
+    prompt_title: params.promptTitle,
     score:
       Math.max(1, text.toLowerCase().split(params.needle).length - 1) * 100,
     session: params.session,
     snippet: fallbackSnippet(text, params.needle),
     turn_id: params.turnId,
+    turn_index: params.turnIndex,
   });
 }
 
@@ -2496,42 +2487,23 @@ const fallbackSessions: ConversationSessionListItem[] = [
     missing: false,
     created_at: now,
     imported_at: now,
-    question_count: 2,
     turn_count: 2,
   },
 ];
 
 const fallbackSessionDetail: ConversationSessionDetail = {
   session: fallbackSessions[0],
-  questions: [
+  turns: [
     {
-      question: {
-        id: "preview-question-1",
+      turn: {
+        id: "preview-turn-1",
         session_id: "preview-session",
+        turn_index: 0,
+        prompt: "How does conversation sync work?",
         title: "How does conversation sync work?",
-        created_at: now,
-        updated_at: now,
+        started_at: now,
+        imported_at: now,
       },
-      turns: [
-        {
-          id: "preview-turn-1",
-          session_id: "preview-session",
-          turn_index: 0,
-          prompt: "How does conversation sync work?",
-          started_at: now,
-          imported_at: now,
-        },
-      ],
-      question_turns: [
-        {
-          question_id: "preview-question-1",
-          turn_id: "preview-turn-1",
-          turn_order: 0,
-          assignment_origin: "imported",
-          assigned_at: now,
-          updated_at: now,
-        },
-      ],
       parts: [
         {
           id: "preview-part-1",
@@ -2563,7 +2535,6 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       projected_content_nodes: [
         fallbackContentNode({
           nodeId: "preview-part-1",
-          questionId: "preview-question-1",
           turnId: "preview-turn-1",
           partId: "preview-part-1",
           nodeType: "answer",
@@ -2574,7 +2545,6 @@ const fallbackSessionDetail: ConversationSessionDetail = {
         }),
         fallbackContentNode({
           nodeId: "preview-part-2",
-          questionId: "preview-question-1",
           turnId: "preview-turn-1",
           partId: "preview-part-2",
           nodeType: "command",
@@ -2586,33 +2556,15 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       ],
     },
     {
-      question: {
-        id: "preview-question-2",
+      turn: {
+        id: "preview-turn-2",
         session_id: "preview-session",
+        turn_index: 1,
+        prompt: "Export this session",
         title: "Export this session",
-        created_at: now,
-        updated_at: now,
+        started_at: now,
+        imported_at: now,
       },
-      turns: [
-        {
-          id: "preview-turn-2",
-          session_id: "preview-session",
-          turn_index: 1,
-          prompt: "Export this session",
-          started_at: now,
-          imported_at: now,
-        },
-      ],
-      question_turns: [
-        {
-          question_id: "preview-question-2",
-          turn_id: "preview-turn-2",
-          turn_order: 0,
-          assignment_origin: "imported",
-          assigned_at: now,
-          updated_at: now,
-        },
-      ],
       parts: [
         {
           id: "preview-part-3",
@@ -2631,7 +2583,6 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       projected_content_nodes: [
         fallbackContentNode({
           nodeId: "preview-part-3",
-          questionId: "preview-question-2",
           turnId: "preview-turn-2",
           partId: "preview-part-3",
           nodeType: "answer",
@@ -2659,57 +2610,44 @@ const fallbackWebSessions: ConversationSessionListItem[] = [
 
 const fallbackWebSessionDetail: ConversationSessionDetail = {
   session: fallbackWebSessions[0],
-  questions: fallbackSessionDetail.questions.map((detail, questionIndex) => ({
-    ...detail,
-    question: {
-      ...detail.question,
-      id: `preview-web-question-${questionIndex + 1}`,
-      session_id: fallbackWebSessions[0].id,
-    },
-    turns: detail.turns.map((turn, turnIndex) => ({
-      ...turn,
-      id: `preview-web-turn-${questionIndex + 1}-${turnIndex + 1}`,
-      session_id: fallbackWebSessions[0].id,
-    })),
-    parts: detail.parts.map((part, partIndex) => ({
-      ...part,
-      id: `preview-web-part-${questionIndex + 1}-${partIndex + 1}`,
-      turn_id: `preview-web-turn-${questionIndex + 1}-${Math.min(partIndex + 1, detail.turns.length)}`,
-    })),
-    question_turns: detail.question_turns.map((membership, turnIndex) => ({
-      ...membership,
-      question_id: `preview-web-question-${questionIndex + 1}`,
-      turn_id: `preview-web-turn-${questionIndex + 1}-${turnIndex + 1}`,
-    })),
-    projected_content_nodes: detail.projected_content_nodes.map(
-      (node, nodeIndex) => {
-        const turnId = `preview-web-turn-${questionIndex + 1}-${Math.min(node.turn_order + 1, detail.turns.length)}`;
-        const partId = `preview-web-part-${questionIndex + 1}-${nodeIndex + 1}`;
-        const questionId = `preview-web-question-${questionIndex + 1}`;
-        return {
-          ...node,
-          node_id:
-            node.node_order === 0
-              ? partId
-              : `${partId}-node-${node.node_order}`,
-          question_id: questionId,
-          turn_id: turnId,
-          part_id: partId,
-          locator: {
-            ...node.locator,
-            question_id: questionId,
+  turns: fallbackSessionDetail.turns.map((detail, turnIndex) => {
+    const turnId = `preview-web-turn-${turnIndex + 1}`;
+    return {
+      turn: {
+        ...detail.turn,
+        id: turnId,
+        session_id: fallbackWebSessions[0].id,
+      },
+      parts: detail.parts.map((part, partIndex) => ({
+        ...part,
+        id: `preview-web-part-${turnIndex + 1}-${partIndex + 1}`,
+        turn_id: turnId,
+      })),
+      projected_content_nodes: detail.projected_content_nodes.map(
+        (node, nodeIndex) => {
+          const partId = `preview-web-part-${turnIndex + 1}-${nodeIndex + 1}`;
+          return {
+            ...node,
+            node_id:
+              node.node_order === 0
+                ? partId
+                : `${partId}-node-${node.node_order}`,
             turn_id: turnId,
             part_id: partId,
-          },
-        };
-      },
-    ),
-  })),
+            locator: {
+              ...node.locator,
+              turn_id: turnId,
+              part_id: partId,
+            },
+          };
+        },
+      ),
+    };
+  }),
 };
 
 function fallbackContentNode({
   nodeId,
-  questionId,
   turnId,
   partId,
   nodeType,
@@ -2719,7 +2657,6 @@ function fallbackContentNode({
   content,
 }: {
   nodeId: string;
-  questionId: string;
   turnId: string;
   partId: string;
   nodeType: string;
@@ -2739,12 +2676,10 @@ function fallbackContentNode({
   return {
     node_id: nodeId,
     locator: {
-      question_id: questionId,
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
     },
-    question_id: questionId,
     turn_id: turnId,
     part_id: partId,
     turn_order: 0,

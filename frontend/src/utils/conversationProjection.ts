@@ -1,7 +1,11 @@
-import type {
-  ConversationContentNode,
-  ConversationQuestionDetail,
-} from "../types";
+import type { ConversationContentNode, ConversationTurn } from "../types";
+
+/** 单轮 DTO 与页面过渡期视图模型的公共读取面。 */
+interface ConversationTurnProjectionSource {
+  turn?: ConversationTurn;
+  turns?: ConversationTurn[];
+  projected_content_nodes: ConversationContentNode[];
+}
 
 const CONTENT_PREVIEW_ROLES = new Set([
   "answer",
@@ -11,22 +15,19 @@ const CONTENT_PREVIEW_ROLES = new Set([
   "code",
 ]);
 
-export function conversationQuestionTitle(
-  detail: ConversationQuestionDetail,
+export function conversationTurnTitle(
+  detail: ConversationTurnProjectionSource,
 ): string | null {
-  const title = detail.question.title?.trim();
+  const turn = detail.turn ?? detail.turns?.[0];
+  if (!turn) return null;
+  const title = turn.title?.trim();
   if (title) return title;
 
-  for (const turn of detail.turns) {
-    const firstLine = firstNonEmptyLine(turn.prompt);
-    if (firstLine) return firstLine;
-  }
-
-  return null;
+  return firstNonEmptyLine(turn.prompt);
 }
 
-export function conversationQuestionPreview(
-  detail: ConversationQuestionDetail,
+export function conversationTurnPreview(
+  detail: ConversationTurnProjectionSource,
 ): string | null {
   const node =
     detail.projected_content_nodes.find((candidate) => {
@@ -39,11 +40,8 @@ export function conversationQuestionPreview(
     );
 
   if (node) return firstNonEmptyLine(node.content);
-  for (const turn of detail.turns) {
-    const firstLine = firstNonEmptyLine(turn.prompt);
-    if (firstLine) return firstLine;
-  }
-  return null;
+  const turn = detail.turn ?? detail.turns?.[0];
+  return turn ? firstNonEmptyLine(turn.prompt) : null;
 }
 
 export function conversationContentNodePresentationKind(
