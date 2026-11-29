@@ -237,9 +237,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Some("aiwc conversation web-record export <record-id> --output-root <dir>")
     ),
     command!(
-        "conversation.question.list",
-        "conversation.question.list",
-        "List question groups in a conversation session",
+        "conversation.turn.list",
+        "conversation.turn.list",
+        "List turns in a conversation session",
         Read,
         Friendly,
         false,
@@ -248,22 +248,22 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
-            param!("limit", "Maximum number of questions"),
+            param!("limit", "Maximum number of turns"),
             param!("offset", "Pagination offset"),
         ],
-        Some("aiwc conversation question list <session-id>")
+        Some("aiwc conversation outline <session-id>")
     ),
     command!(
-        "conversation.question.get",
-        "conversation.question.get",
-        "Get one conversation question group",
+        "conversation.turn.get",
+        "conversation.turn.get",
+        "Get one conversation turn",
         Read,
         Friendly,
         false,
         crate::backend::application::ConversationTurnGetParams,
         ServiceAsync => |service, params| service.get_conversation_turn(params).await,
         &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
-        Some("aiwc conversation question get <question-id>")
+        Some("aiwc conversation outline <turn-id>")
     ),
     command!(
         "conversation.block.list",
@@ -528,7 +528,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     ),
     command!(
         "list_conversation_turns",
-        "conversation.question.list",
+        "conversation.turn.list",
         "List turns in a conversation session",
         Read,
         App,
@@ -545,7 +545,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     ),
     command!(
         "get_conversation_turn",
-        "conversation.question.get",
+        "conversation.turn.get",
         "Get one conversation turn",
         Read,
         App,

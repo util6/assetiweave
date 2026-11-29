@@ -1,6 +1,6 @@
 ---
 name: assetiweave-conversation-organizer
-description: 通过 AssetIWeave CLI 整理或接入 AI App 对话记录时使用此 skill。适用于同步 session、检查 question group、执行 merge/split、导出 Markdown，以及通过外部 adapter 脚本接入新的 App。Codex、Claude Code、OpenCode 或外部适配器 session 都适用。
+description: 通过 AssetIWeave CLI 整理或接入 AI App 对话记录时使用此 skill。适用于同步 session、检查 turn 与 prompt、导出 Markdown，以及通过外部 adapter 脚本接入新的 App。Codex、Claude Code、OpenCode 或外部适配器 session 都适用。
 ---
 
 # AssetIWeave 对话记录整理
@@ -15,13 +15,13 @@ description: 通过 AssetIWeave CLI 整理或接入 AI App 对话记录时使用
 
 ## 核心规则
 
-- 按 session-first 工作：先同步或列出 session，选中 session 后再检查其中的 question group。
+- 按 session-first 工作：先同步或列出 session，选中 session 后再检查其中的 turn。
 - 把已导入的 turn 和 part 视为源对齐的不可变内容。
-- 只用 merge/split 修改问题分组。
-- 命令支持 dry-run 时，应用分组变更前先 dry-run。
+- 不提供也不执行 turn 分组的人工合并或拆分：`turn_id` 由同步管线稳定分配。
+- 只用只读命令（`outline` / `card get`）检查内容。
 - 不删除 session、turn、part 或第三方来源数据。
-- 不让 AssetIWeave 调用外部 AI API。推理由当前 agent 完成，再通过 CLI 应用。
-- 有用的 tool、command、code、subagent 上下文应保留在对应 question 下。
+- 不让 AssetIWeave 调用外部 AI API。推理由当前 agent 完成。
+- 有用的 tool、command、code、subagent 上下文应与所属 turn 一起检查。
 - 把本 Skill 和随软件发布的 adapter 视为 AssetIWeave 产品资产。只有用户明确要求产品开发时，才修改 Rust、Go、前端、内置枚举、默认 source/profile 或生成的 CLI contract。
 - 普通用户扩展的新 App adapter 应进入 AssetIWeave 管理的 adapter library；需要随软件发布的官方 adapter 应通过明确的产品开发任务进入 `builtin-assets`。
 - 如果现有 CLI、Engine adapter 协议或标准化模型无法表达来源数据，停止并报告具体能力缺口。只有用户另行明确授权产品开发任务后，才能修改 AssetIWeave 源码。
@@ -61,52 +61,22 @@ aiwc conversation session get <session-id>
 
 优先选择项目、标题、时间或用户描述主题匹配的 session。
 
-### 4. 检查 question group
+### 4. 检查 turn 与 prompt
 
 ```bash
-aiwc conversation question list <session-id> --limit 200
-aiwc conversation question get <question-id>
+aiwc conversation outline <session-id> --layer outline
+aiwc conversation outline <turn-id>
 ```
+
+`outline` 返回列式 Matrix：默认列为 `[index, turn_id, prompt, activities, cards, started_at]`，`--prompts` 只看 `[index, turn_id, prompt, started_at]`，`--full` 额外带上 `answer`。
 
 重点检查：
 
-- 应归入上一问题的短确认 turn
-- `continue`、`继续`、`go ahead` 等续写提示
+- 短确认轮次（例如 `continue`、`继续`、`go ahead`）在步进流水账里是否完整
 - 被误切开的命令、代码、工具输出
-- 被过度合并的独立真实问题
+- 起始 `prompt` 是否与来源事实一致
 
-### 5. 提出分组变更
-
-执行前先明确说明计划操作：
-
-- merge：按 session 顺序排列的相邻 question ID
-- split：question ID，以及应成为新 question 起点的 turn ID
-
-不要合并非相邻 question。不要在 question 的第一个 turn 之前 split。
-
-### 6. Dry-run 并执行
-
-合并：
-
-```bash
-aiwc conversation question merge <question-id-1> <question-id-2> --dry-run
-aiwc conversation question merge <question-id-1> <question-id-2>
-```
-
-拆分：
-
-```bash
-aiwc conversation question split <question-id> --before-turn <turn-id> --dry-run
-aiwc conversation question split <question-id> --before-turn <turn-id>
-```
-
-执行后重新读取 session：
-
-```bash
-aiwc conversation session get <session-id>
-```
-
-### 7. 导出 Markdown
+### 5. 导出 Markdown
 
 每个 session 导出一个 Markdown 文件：
 
@@ -187,8 +157,7 @@ aiwc conversation session list --adapter zcode --limit 20
 
 - 相关来源已经同步，或已明确跳过。
 - 已用具体 ID 识别 session。
-- 合适时已预览 merge/split 操作。
-- 已重新读取并检查最终 session 分组。
+- 已用 `outline` 复核 turn 与起始 `prompt`。
 - 如果用户要求导出，已执行 session Markdown 导出命令并报告输出路径。
 - 新 App 接入使用了外部 adapter 和 CLI source，没有修改 AssetIWeave 产品源码。
 - 已确认来源数据库在 adapter 执行前后未被修改。

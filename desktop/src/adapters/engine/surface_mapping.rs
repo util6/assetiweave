@@ -316,16 +316,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "conversation.question.get",
-        tauri_command: Some("get_conversation_turn"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.question.list",
-        tauri_command: Some("list_conversation_turns"),
-        note: None,
-    },
-    SurfaceMapping {
         canonical_method: "conversation.script.catalog",
         tauri_command: Some("list_conversation_script_catalog"),
         note: None,
@@ -403,6 +393,16 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "conversation.sync",
         tauri_command: Some("sync_conversations"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.turn.get",
+        tauri_command: Some("get_conversation_turn"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.turn.list",
+        tauri_command: Some("list_conversation_turns"),
         note: None,
     },
     SurfaceMapping {
