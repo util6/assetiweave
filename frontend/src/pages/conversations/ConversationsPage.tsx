@@ -35,7 +35,6 @@ import {
   VirtualizedCollection,
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
-  type VirtualizedCollectionHandle,
 } from "../../components/common/rendering";
 import type { NotificationMessage } from "../../components/notifications/NotificationBanner";
 import {
@@ -47,8 +46,7 @@ import {
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
 import {
-  buildConversationBlockTurnIndex,
-  buildConversationTurnPresentations,
+  buildConversationTurnPresentation,
   collectConversationTurnBlocks,
   ConversationTurn,
 } from "../../components/conversations/ConversationTurn";
@@ -61,7 +59,6 @@ import {
   type ParentSessionBreadcrumb,
   type SubagentDispatchPortal,
   type SubagentDispatchPortalViewModel,
-  type ConversationTurnSource,
   type SubagentSessionTarget,
 } from "../../components/conversations/conversationSubagents";
 import {
@@ -83,7 +80,6 @@ import { WebAccountSwitcherBar } from "../../components/conversations/WebAccount
 import {
   ConversationLoadingState,
   ConversationPreviewLoadingState,
-  ConversationTurnSkeleton,
 } from "../../components/conversations/ConversationSkeleton";
 import { Badge } from "../../components/foundation/Badge";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
@@ -181,49 +177,6 @@ export type {
   ConversationAppSessionGroup,
   ConversationProjectSessionGroup,
 } from "../../components/conversations/AppSessionBrowser";
-
-/**
- * 页面内部仍以「一轮一个可定位工作区」的视图模型组织渲染：后续页面工单 会把这里
- * 彻底改写为 `ConversationTurnDetail` 直出，本工单先做 DTO -> 视图的最小折算。
- */
-export type SessionTurnGroup = ConversationTurnSource & {
-  question: {
-    created_at: string;
-    id: string;
-    session_id: string;
-    title?: string | null;
-    updated_at: string;
-  };
-  /** 过渡期测试夹具仍携带的历史成员表，运行时不读取；后续页面工单 一并删除。 */
-  question_turns?: unknown[];
-};
-
-export type PageConversationSessionDetail = {
-  session: ConversationSession;
-  questions: SessionTurnGroup[];
-};
-
-function toSessionTurnGroups(
-  detail: ConversationSessionDetail,
-): SessionTurnGroup[] {
-  // 过渡期兼容：旧夹具直接用 `questions` 分组返回，真实后端 DTO 只带 `turns`。
-  const legacyQuestions = (detail as { questions?: SessionTurnGroup[] })
-    .questions;
-  if (legacyQuestions) return legacyQuestions;
-  return detail.turns.map((turnDetail) => ({
-    question: {
-      created_at: turnDetail.turn.started_at,
-      id: turnDetail.turn.id,
-      session_id: turnDetail.turn.session_id,
-      title: turnDetail.turn.title ?? null,
-      updated_at: turnDetail.turn.imported_at,
-    },
-    turn: turnDetail.turn,
-    turns: [turnDetail.turn],
-    parts: turnDetail.parts,
-    projected_content_nodes: turnDetail.projected_content_nodes,
-  }));
-}
 
 const SESSION_PAGE_SIZE = 100;
 const SESSION_SEARCH_COMMIT_DELAY_MS = 700;
@@ -418,17 +371,8 @@ export function ConversationsPage({
     () => sessionsQuery.data ?? [],
     [sessionsQuery.data],
   );
-  const sessionDetailRaw = sessionDetailQuery.data ?? null;
-  const sessionDetail = useMemo<PageConversationSessionDetail | null>(
-    () =>
-      sessionDetailRaw
-        ? {
-            questions: toSessionTurnGroups(sessionDetailRaw),
-            session: sessionDetailRaw.session,
-          }
-        : null,
-    [sessionDetailRaw],
-  );
+  const sessionDetail: ConversationSessionDetail | null =
+    sessionDetailQuery.data ?? null;
   /** 从父轮次锚点下钻时保留的溯源上下文；搜索命中打开子会话时依赖会话元数据兜底。 */
   const [subagentNavigation, setSubagentNavigation] =
     useState<SubagentSessionTarget | null>(null);
@@ -566,38 +510,37 @@ export function ConversationsPage({
     () => appGroups.find((group) => group.app.id === selectedAppId) ?? null,
     [appGroups, selectedAppId],
   );
-  const selectedQuestion = useMemo(
+  const selectedTurnDetail = useMemo(
     () =>
-      sessionDetail?.questions.find(
-        (question) => question.question.id === selectedTurnId,
+      sessionDetail?.turns.find(
+        (turnDetail) => turnDetail.turn.id === selectedTurnId,
       ) ?? null,
     [selectedTurnId, sessionDetail],
   );
   const availableContentTypes = useMemo(
     () =>
-      conversationContentTypesForQuestions(
-        selectedQuestion
-          ? [selectedQuestion]
-          : (sessionDetail?.questions ?? []),
+      conversationContentTypesForTurns(
+        selectedTurnDetail
+          ? [selectedTurnDetail]
+          : (sessionDetail?.turns ?? []),
       ),
-    [selectedQuestion, sessionDetail],
+    [selectedTurnDetail, sessionDetail],
   );
-  const visibleSessionQuestions = useMemo(
-    () =>
-      sortConversationQuestions(sessionDetail?.questions ?? [], "index", "asc"),
+  const visibleSessionTurns = useMemo(
+    () => sortConversationTurns(sessionDetail?.turns ?? [], "index", "asc"),
     [sessionDetail],
   );
-  const selectedQuestionCount = selectedTurnIds.size;
+  const selectedTurnCount = selectedTurnIds.size;
   const exportAvailableContentTypes = useMemo(() => {
     if (!exportDialog || !sessionDetail) return [];
     const selectedIds = new Set(exportDialog.turnIds);
-    const questions =
+    const turnDetails =
       exportDialog.mode === "turns"
-        ? sessionDetail.questions.filter((question) =>
-            selectedIds.has(question.question.id),
+        ? sessionDetail.turns.filter((turnDetail) =>
+            selectedIds.has(turnDetail.turn.id),
           )
-        : sessionDetail.questions;
-    return conversationContentTypesForQuestions(questions);
+        : sessionDetail.turns;
+    return conversationContentTypesForTurns(turnDetails);
   }, [exportDialog, sessionDetail]);
   const conversationStyle = useMemo(
     () =>
@@ -631,8 +574,8 @@ export function ConversationsPage({
 
   useEffect(() => {
     const kinds =
-      sessionDetail?.questions.flatMap((question) =>
-        question.projected_content_nodes.map((node) =>
+      sessionDetail?.turns.flatMap((turnDetail) =>
+        turnDetail.projected_content_nodes.map((node) =>
           conversationCardPresentationKind(node.node_type, node.semantic_role),
         ),
       ) ?? [];
@@ -853,8 +796,8 @@ export function ConversationsPage({
       return;
     }
     reconcileTurnSelection(
-      sessionDetail.questions.map((question) => question.question.id),
-      preferredConversationQuestionId(sessionDetail.questions, selectedTurnId),
+      sessionDetail.turns.map((turnDetail) => turnDetail.turn.id),
+      preferredConversationTurnId(sessionDetail.turns, selectedTurnId),
     );
   }, [
     clearConversationSelection,
@@ -871,8 +814,8 @@ export function ConversationsPage({
       return;
     }
     if (
-      sessionDetail.questions.some(
-        (question) => question.question.id === activeSearchTarget.turnId,
+      sessionDetail.turns.some(
+        (turnDetail) => turnDetail.turn.id === activeSearchTarget.turnId,
       )
     ) {
       selectTurn(activeSearchTarget.turnId);
@@ -963,7 +906,7 @@ export function ConversationsPage({
       navigationTarget,
     );
     if (!resolved) {
-      onNotifyError(t("conversation.navigation.questionMissing"));
+      onNotifyError(t("conversation.navigation.turnMissing"));
       consumeNavigationTarget(navigationTarget.nonce);
       return;
     }
@@ -1366,13 +1309,13 @@ export function ConversationsPage({
     ],
   );
 
-  const handleQuestionSelectionChange = toggleTurnSelection;
+  const handleTurnSelectionChange = toggleTurnSelection;
 
   function handleBulkExport() {
     if (!sessionDetail || selectedTurnIds.size === 0) return;
-    const turnIds = sessionDetail.questions
-      .filter((question) => selectedTurnIds.has(question.question.id))
-      .map((question) => question.question.id);
+    const turnIds = sessionDetail.turns
+      .map((turnDetail) => turnDetail.turn.id)
+      .filter((turnId) => selectedTurnIds.has(turnId));
     openExportDialog("turns", turnIds);
   }
 
@@ -1424,11 +1367,11 @@ export function ConversationsPage({
             metrics={[
               {
                 label: t("conversation.toolbar.turns"),
-                value: visibleSessionQuestions.length,
+                value: visibleSessionTurns.length,
               },
               {
                 label: t("conversation.toolbar.selected"),
-                value: selectedQuestionCount,
+                value: selectedTurnCount,
               },
             ]}
           />
@@ -1688,7 +1631,7 @@ export function ConversationsPage({
           turnCount={
             exportDialog.mode === "turns"
               ? exportDialog.turnIds.length
-              : (sessionDetail?.questions.length ?? 0)
+              : (sessionDetail?.turns.length ?? 0)
           }
           t={t}
           visibility={exportVisibility}
@@ -1747,7 +1690,7 @@ export function ConversationsPage({
         </div>
         {sessionView === "detail" ? (
           <div className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
-            <SessionQuestionWorkspace
+            <SessionTurnWorkspace
               adapterVersion={
                 adapters.find(
                   (adapter) =>
@@ -1767,17 +1710,16 @@ export function ConversationsPage({
               onPickOutputRoot={() =>
                 selectTargetDirectory(t("conversation.export.pickOutputRoot"))
               }
-              onQuestionSelect={selectTurn}
-              onQuestionSelectionChange={handleQuestionSelectionChange}
               onReturnToParentSession={handleReturnToParentSession}
+              onTurnSelect={selectTurn}
+              onTurnSelectionChange={handleTurnSelectionChange}
               parentBreadcrumb={activeParentBreadcrumb}
               columnMinWidth={appSettings.columnMinWidth}
               outputRoot={outputRoot}
-              question={selectedQuestion}
-              questions={visibleSessionQuestions}
               resultPreviewLineLimit={
                 appSettings.conversations.resultPreviewLineLimit
               }
+              selectedTurnDetail={selectedTurnDetail}
               selectedTurnId={selectedTurnId}
               selectedTurnIds={selectedTurnIds}
               session={sessionDetail}
@@ -1788,6 +1730,7 @@ export function ConversationsPage({
                 ...appSettings.conversationTranslation,
                 ...resolveAgentCapability(appSettings, "cardTranslation"),
               }}
+              turns={visibleSessionTurns}
               visibility={contentVisibility}
             />
           </div>
@@ -1798,7 +1741,7 @@ export function ConversationsPage({
 }
 
 export function resolveConversationNavigationTarget(
-  session: PageConversationSessionDetail,
+  session: ConversationSessionDetail,
   target: ConversationNavigationTarget,
 ): {
   blockFound: boolean;
@@ -1806,54 +1749,30 @@ export function resolveConversationNavigationTarget(
   cardType: ConversationSearchCardType | null;
   turnId: string;
 } | null {
-  const candidateQuestions = target.turnId
-    ? session.questions.filter(
-        (question) => question.question.id === target.turnId,
-      )
-    : session.questions;
-  if (candidateQuestions.length === 0) return null;
+  const candidateTurns = target.turnId
+    ? session.turns.filter((turnDetail) => turnDetail.turn.id === target.turnId)
+    : session.turns;
+  if (candidateTurns.length === 0) return null;
   if (!target.blockId) {
     return {
       blockFound: true,
       blockId: null,
       cardType: null,
-      turnId: candidateQuestions[0].question.id,
+      turnId: candidateTurns[0]!.turn.id,
     };
   }
 
-  for (const question of candidateQuestions) {
-    const turnBlockMatch = question.turns.some((turn) => {
-      if (
-        `${turn.id}-prompt` === target.blockId ||
-        `${turn.id}-question` === target.blockId ||
-        turn.id === target.blockId
-      ) {
-        return true;
-      }
-      if (target.blockId != null) {
-        const numeric = Number(target.blockId);
-        if (!Number.isNaN(numeric) && turn.turn_index === numeric) {
-          return true;
-        }
-        if (target.blockId.startsWith("T")) {
-          const tNum = Number(target.blockId.slice(1));
-          if (!Number.isNaN(tNum) && turn.turn_index === tNum) {
-            return true;
-          }
-        }
-      }
-      return false;
-    });
-
-    if (turnBlockMatch) {
+  for (const turnDetail of candidateTurns) {
+    const turn = turnDetail.turn;
+    if (matchesTurnAnchor(turn, target.blockId)) {
       return {
         blockFound: true,
         blockId: target.blockId,
         cardType: "prompt",
-        turnId: question.question.id,
+        turnId: turn.id,
       };
     }
-    const block = question.projected_content_nodes.find(
+    const block = turnDetail.projected_content_nodes.find(
       (candidate) =>
         candidate.node_id === target.blockId ||
         candidate.legacy_anchor_ids.includes(target.blockId ?? ""),
@@ -1863,7 +1782,7 @@ export function resolveConversationNavigationTarget(
         blockFound: true,
         blockId: block.node_id,
         cardType: block.node_type,
-        turnId: question.question.id,
+        turnId: turn.id,
       };
     }
   }
@@ -1872,8 +1791,26 @@ export function resolveConversationNavigationTarget(
     blockFound: false,
     blockId: null,
     cardType: null,
-    turnId: candidateQuestions[0].question.id,
+    turnId: candidateTurns[0]!.turn.id,
   };
+}
+
+/** 轮次锚点：新 `-prompt`、历史 `-question`、裸 ID、序号与 `T{n}` 全部指向该轮起始输入。 */
+function matchesTurnAnchor(turn: ConversationTurnRecord, blockId: string) {
+  if (
+    `${turn.id}-prompt` === blockId ||
+    `${turn.id}-question` === blockId ||
+    turn.id === blockId
+  ) {
+    return true;
+  }
+  const numeric = Number(blockId);
+  if (!Number.isNaN(numeric) && turn.turn_index === numeric) return true;
+  if (blockId.startsWith("T")) {
+    const tNum = Number(blockId.slice(1));
+    if (!Number.isNaN(tNum) && turn.turn_index === tNum) return true;
+  }
+  return false;
 }
 
 function ConversationShellContent({
@@ -1928,13 +1865,13 @@ export function ConversationShell(props: {
   );
 }
 
-export function conversationContentTypesForQuestions(
-  questions: readonly SessionTurnGroup[],
+export function conversationContentTypesForTurns(
+  turns: readonly ConversationTurnDetail[],
 ): ConversationContentType[] {
   return Array.from(
     new Set(
-      questions.flatMap((question) =>
-        question.projected_content_nodes.map((node) =>
+      turns.flatMap((turnDetail) =>
+        turnDetail.projected_content_nodes.map((node) =>
           conversationCardPresentationKind(node.node_type, node.semantic_role),
         ),
       ),
@@ -2092,12 +2029,12 @@ function sortConversationSessions(
   });
 }
 
-function sortConversationQuestions(
-  questions: SessionTurnGroup[],
+function sortConversationTurns(
+  turns: ConversationTurnDetail[],
   sortBy: ConversationTurnSortBy,
   sortDirection: "asc" | "desc",
 ) {
-  return [...questions].sort((left, right) => {
+  return [...turns].sort((left, right) => {
     const direction = sortDirection === "asc" ? 1 : -1;
     let primary = 0;
 
@@ -2107,22 +2044,18 @@ function sortConversationQuestions(
       );
     } else if (sortBy === "updated") {
       primary = compareOptionalDate(
-        left.question.updated_at,
-        right.question.updated_at,
+        left.turn.started_at,
+        right.turn.started_at,
       );
     } else {
-      primary =
-        conversationQuestionOrder(left) - conversationQuestionOrder(right);
+      primary = left.turn.turn_index - right.turn.turn_index;
     }
 
     if (primary !== 0) {
       return primary * direction;
     }
 
-    return (
-      conversationQuestionOrder(left) - conversationQuestionOrder(right) ||
-      left.question.id.localeCompare(right.question.id)
-    );
+    return left.turn.id.localeCompare(right.turn.id);
   });
 }
 
@@ -2139,7 +2072,7 @@ function conversationSearchCardKinds(result: ConversationSearchResult) {
   const dynamicKinds = [
     ...Object.keys(result.content_type_counts ?? {}),
     ...result.hits.map((hit) => hit.card_type),
-  ].filter((kind) => kind !== "prompt" && kind !== "question");
+  ].filter((kind) => kind !== "prompt");
   return [...new Set(dynamicKinds)].sort((left, right) =>
     left.localeCompare(right),
   );
@@ -2163,7 +2096,7 @@ function inferAppKindFromAdapterId(adapterId: string): AppKind {
   return "custom";
 }
 
-export function SessionQuestionWorkspace({
+export function SessionTurnWorkspace({
   activeSearchTarget,
   adapterVersion = "unknown",
   columnMinWidth = DEFAULT_COLUMN_MIN_WIDTH,
@@ -2172,23 +2105,23 @@ export function SessionQuestionWorkspace({
   onCopyError,
   onOpenSubagentSession,
   onPickOutputRoot,
-  onQuestionSelect,
-  onQuestionSelectionChange,
   onReturnToParentSession,
+  onTurnSelect,
+  onTurnSelectionChange,
   focusTurn,
   onFocusTurnConsumed,
   outputRoot,
   parentBreadcrumb,
-  question,
-  questions,
   recordKind = "session",
   resultPreviewLineLimit = DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
+  selectedTurnDetail,
   selectedTurnId,
   selectedTurnIds,
   session,
   setOutputRoot,
   t,
   translationSettings,
+  turns,
   visibility,
 }: {
   activeSearchTarget?: ConversationSearchTarget | null;
@@ -2205,70 +2138,66 @@ export function SessionQuestionWorkspace({
   onFocusTurnConsumed?: () => void;
   onOpenSubagentSession?: (target: SubagentSessionTarget) => void;
   onPickOutputRoot: () => Promise<string | null>;
-  onQuestionSelect: (turnId: string) => void;
-  onQuestionSelectionChange: (turnId: string, checked: boolean) => void;
   onReturnToParentSession?: (breadcrumb: ParentSessionBreadcrumb) => void;
+  onTurnSelect: (turnId: string) => void;
+  onTurnSelectionChange: (turnId: string, checked: boolean) => void;
   outputRoot: string;
   parentBreadcrumb?: ParentSessionBreadcrumb | null;
-  question: SessionTurnGroup | null;
-  questions: SessionTurnGroup[];
   recordKind?: ConversationRecordKind;
   resultPreviewLineLimit?: number;
+  selectedTurnDetail: ConversationTurnDetail | null;
   selectedTurnId: string | null;
   selectedTurnIds: Set<string>;
-  session: PageConversationSessionDetail | null;
+  session: ConversationSessionDetail | null;
   setOutputRoot: (value: string) => void;
   t: Translator;
   translationSettings?: ResolvedConversationTranslationSettings;
+  turns: ConversationTurnDetail[];
   visibility: ConversationContentVisibility;
 }) {
-  const [questionListCollapsed, setQuestionListCollapsed] = useState(false);
-  const questionListScrollRef = useRef<HTMLDivElement>(null);
-  const selectedQuestionListKey = selectedTurnId
-    ? `${selectedTurnId}:${questions.findIndex((item) => item.question.id === selectedTurnId)}`
+  const [turnListCollapsed, setTurnListCollapsed] = useState(false);
+  const turnListScrollRef = useRef<HTMLDivElement>(null);
+  const selectedTurnListKey = selectedTurnId
+    ? `${selectedTurnId}:${turns.findIndex((item) => item.turn.id === selectedTurnId)}`
     : null;
-  const toggleQuestionList = useCallback(() => {
-    setQuestionListCollapsed((current) => !current);
+  const toggleTurnList = useCallback(() => {
+    setTurnListCollapsed((current) => !current);
   }, []);
-  const questionListToggle = (
-    <QuestionListToggleButton
-      collapsed={questionListCollapsed}
-      onClick={toggleQuestionList}
+  const turnListToggle = (
+    <TurnListToggleButton
+      collapsed={turnListCollapsed}
+      onClick={toggleTurnList}
       t={t}
     />
   );
-  const [railExpandedQuestionId, setRailExpandedQuestionId] = useState<
-    string | null
-  >(null);
+  const [railExpandedTurnId, setRailExpandedTurnId] = useState<string | null>(
+    null,
+  );
 
   // 从子会话返回父会话时，一次性定位到派发该子代理的父轮次。
   useEffect(() => {
     if (!focusTurn) return;
-    const matcher = (turn: ConversationTurnRecord) =>
+    const allTurns = session?.turns ?? turns;
+    const targetTurn = allTurns.find((item) =>
       focusTurn.turnId
-        ? turn.id === focusTurn.turnId
+        ? item.turn.id === focusTurn.turnId
         : focusTurn.turnIndex != null &&
-          turn.turn_index === focusTurn.turnIndex;
-    const targetQuestion = questions.find((item) => item.turns.some(matcher));
-    if (targetQuestion) {
-      onQuestionSelect(targetQuestion.question.id);
-      setRailExpandedQuestionId(targetQuestion.question.id);
+          item.turn.turn_index === focusTurn.turnIndex,
+    );
+    if (targetTurn) {
+      onTurnSelect(targetTurn.turn.id);
+      setRailExpandedTurnId(targetTurn.turn.id);
     }
     onFocusTurnConsumed?.();
-  }, [focusTurn, onFocusTurnConsumed, onQuestionSelect, questions]);
+  }, [focusTurn, onFocusTurnConsumed, onTurnSelect, session, turns]);
 
   const handleRailSubagentOpen = useCallback(
-    (
-      portal: SubagentDispatchPortalViewModel,
-      turn: ConversationTurnRecord,
-      turnId: string,
-    ) => {
+    (portal: SubagentDispatchPortalViewModel, turn: ConversationTurnRecord) => {
       // 历史锚点可能只有 external_id，没有可用子会话主键：保持可见但不可跳转。
       if (portal.unresolved || !portal.childSessionId) return;
       onOpenSubagentSession?.({
         agentRole: portal.agentRole ?? null,
         childSessionId: portal.childSessionId,
-        parentQuestionId: turnId,
         parentSessionId: session?.session.id ?? "",
         parentTurnId: turn.id,
         parentTurnIndex: turn.turn_index ?? 0,
@@ -2279,46 +2208,42 @@ export function SessionQuestionWorkspace({
 
   const previewPanel = (
     <section className="h-full min-h-0 min-w-0">
-      {session && question ? (
-        <QuestionPreview
-          key={`${session.session.id}:${question.question.id}`}
+      {session && selectedTurnDetail ? (
+        <TurnPreview
+          key={`${session.session.id}:${selectedTurnDetail.turn.id}`}
           activeSearchTarget={activeSearchTarget}
           adapterVersion={adapterVersion}
           contentCardColors={contentCardColors}
           onExport={onExport}
           onCopyError={onCopyError}
-          onOpenSubagent={(portal, turn) =>
-            handleRailSubagentOpen(portal, turn, question.question.id)
-          }
+          onOpenSubagent={handleRailSubagentOpen}
           onPickOutputRoot={onPickOutputRoot}
           onReturnToParentSession={onReturnToParentSession}
           outputRoot={outputRoot}
           parentBreadcrumb={parentBreadcrumb}
-          question={question}
-          questionListToggle={
-            questionListCollapsed ? questionListToggle : undefined
-          }
-          resultPreviewLineLimit={resultPreviewLineLimit}
           recordKind={recordKind}
+          resultPreviewLineLimit={resultPreviewLineLimit}
           session={session}
           setOutputRoot={setOutputRoot}
           t={t}
           translationSettings={translationSettings}
+          turnDetail={selectedTurnDetail}
+          turnListToggle={turnListCollapsed ? turnListToggle : undefined}
           visibility={visibility}
         />
       ) : session ? (
         <ConversationSelectionState
-          label={t("conversation.question.noSelection")}
+          label={t("conversation.turn.noSelection")}
         />
       ) : (
         <ConversationPreviewLoadingState
-          label={t("conversation.question.previewLoading")}
+          label={t("conversation.turn.previewLoading")}
         />
       )}
     </section>
   );
 
-  if (questionListCollapsed) {
+  if (turnListCollapsed) {
     return (
       <section className="conversation-readable conversation-surface mt-5 min-h-0 flex-1 overflow-hidden rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]">
         {previewPanel}
@@ -2343,7 +2268,7 @@ export function SessionQuestionWorkspace({
       storageKey="assetiweave.conversationDetailColumns.v1"
     >
       <ColumnPanel
-        actions={questionListToggle}
+        actions={turnListToggle}
         badge={
           session ? (
             <SessionShortIdChip sessionId={session.session.id} t={t} />
@@ -2352,67 +2277,60 @@ export function SessionQuestionWorkspace({
         className="max-[920px]:border-r-0 max-[920px]:border-b"
         title={t("conversation.column.turns")}
         icon={<Layers3 size={16} />}
-        scrollRef={questionListScrollRef}
+        scrollRef={turnListScrollRef}
       >
         {!session ? (
           <ConversationLoadingState label={t("conversation.session.loading")} />
-        ) : session.questions.length === 0 ? (
-          <EmptyPanel>{t("conversation.question.empty")}</EmptyPanel>
-        ) : questions.length === 0 ? (
-          <EmptyPanel>{t("conversation.question.emptyForSearch")}</EmptyPanel>
+        ) : session.turns.length === 0 ? (
+          <EmptyPanel>{t("conversation.turn.empty")}</EmptyPanel>
+        ) : turns.length === 0 ? (
+          <EmptyPanel>{t("conversation.turn.emptyForSearch")}</EmptyPanel>
         ) : (
-          <RenderActivityProvider scrollElementRef={questionListScrollRef}>
+          <RenderActivityProvider scrollElementRef={turnListScrollRef}>
             <VirtualizedCollection
               contentVisibilityContainmentEnabled={
                 renderingFlags.contentVisibilityContainment
               }
               deferredRenderingEnabled={
-                renderingFlags.deferredSkeletonRendering &&
-                questions.length >= 12
+                renderingFlags.deferredSkeletonRendering && turns.length >= 12
               }
               eagerKeys={
-                selectedQuestionListKey
-                  ? new Set([selectedQuestionListKey])
-                  : undefined
+                selectedTurnListKey ? new Set([selectedTurnListKey]) : undefined
               }
               enabled={renderingFlags.conversationListVirtualization}
               estimateSize={192}
-              fallback={() => <QuestionListItemSkeleton />}
-              getItemKey={(item, index) => `${item.question.id}:${index}`}
+              fallback={() => <TurnListItemSkeleton />}
+              getItemKey={(item, index) => `${item.turn.id}:${index}`}
               gap={0}
-              items={questions}
+              items={turns}
               minItems={VIRTUALIZATION_MIN_ITEMS}
               pinnedKeys={
-                selectedQuestionListKey
-                  ? new Set([selectedQuestionListKey])
-                  : undefined
+                selectedTurnListKey ? new Set([selectedTurnListKey]) : undefined
               }
-              renderItem={(item, index) => (
-                <QuestionListItem
-                  index={index + 1}
-                  onOpenSubagent={(portal, turn) =>
-                    handleRailSubagentOpen(portal, turn, item.question.id)
-                  }
+              renderItem={(item) => (
+                <TurnListItem
+                  index={item.turn.turn_index + 1}
+                  onOpenSubagent={handleRailSubagentOpen}
                   onSelect={() => {
-                    onQuestionSelect(item.question.id);
-                    setRailExpandedQuestionId(item.question.id);
+                    onTurnSelect(item.turn.id);
+                    setRailExpandedTurnId(item.turn.id);
                   }}
                   onSelectionChange={(checked) =>
-                    onQuestionSelectionChange(item.question.id, checked)
+                    onTurnSelectionChange(item.turn.id, checked)
                   }
                   onToggleRail={() =>
-                    setRailExpandedQuestionId((current) =>
-                      current === item.question.id ? null : item.question.id,
+                    setRailExpandedTurnId((current) =>
+                      current === item.turn.id ? null : item.turn.id,
                     )
                   }
-                  question={item}
-                  railExpanded={railExpandedQuestionId === item.question.id}
-                  selected={item.question.id === selectedTurnId}
-                  selectedForExport={selectedTurnIds.has(item.question.id)}
+                  railExpanded={railExpandedTurnId === item.turn.id}
+                  selected={item.turn.id === selectedTurnId}
+                  selectedForExport={selectedTurnIds.has(item.turn.id)}
                   t={t}
+                  turnDetail={item}
                 />
               )}
-              scrollElementRef={questionListScrollRef}
+              scrollElementRef={turnListScrollRef}
               size="compact"
             />
           </RenderActivityProvider>
@@ -2423,7 +2341,7 @@ export function SessionQuestionWorkspace({
   );
 }
 
-function QuestionListItemSkeleton() {
+function TurnListItemSkeleton() {
   return (
     <div
       aria-hidden="true"
@@ -2451,7 +2369,7 @@ export function ConversationSelectionState({ label }: { label: string }) {
   );
 }
 
-function QuestionListToggleButton({
+function TurnListToggleButton({
   collapsed,
   onClick,
   t,
@@ -2462,8 +2380,8 @@ function QuestionListToggleButton({
 }) {
   const label = t(
     collapsed
-      ? "conversation.questionSidebar.expand"
-      : "conversation.questionSidebar.collapse",
+      ? "conversation.turnSidebar.expand"
+      : "conversation.turnSidebar.collapse",
   );
 
   return (
@@ -2483,17 +2401,17 @@ function QuestionListToggleButton({
   );
 }
 
-function QuestionListItem({
+function TurnListItem({
   index,
   onOpenSubagent,
   onSelect,
   onSelectionChange,
   onToggleRail,
-  question,
   railExpanded,
   selected,
   selectedForExport,
   t,
+  turnDetail,
 }: {
   index?: number;
   onOpenSubagent: (
@@ -2503,21 +2421,23 @@ function QuestionListItem({
   onSelect: () => void;
   onSelectionChange: (checked: boolean) => void;
   onToggleRail: () => void;
-  question: SessionTurnGroup;
   railExpanded: boolean;
   selected: boolean;
   selectedForExport: boolean;
   t: Translator;
+  turnDetail: ConversationTurnDetail;
 }) {
+  const turn = turnDetail.turn;
   const title =
-    conversationTurnTitle(question) ??
-    t("conversation.markdown.untitledQuestion");
+    conversationTurnTitle(turnDetail) ??
+    t("conversation.markdown.untitledTurn");
   const answerPreview =
-    conversationTurnPreview(question) ?? t("conversation.markdown.empty");
-  const mainTurns = useMemo(() => mainConversationTurns(question), [question]);
-  const primaryTurn = mainTurns[0] ?? question.turns[0] ?? null;
-  const subagents = useMemo(() => collectSubagentPortals(question), [question]);
-  const hasSubagents = subagents.length > 0 && primaryTurn !== null;
+    conversationTurnPreview(turnDetail) ?? t("conversation.markdown.empty");
+  const subagents = useMemo(
+    () => collectSubagentPortals(turnDetail),
+    [turnDetail],
+  );
+  const hasSubagents = subagents.length > 0;
 
   return (
     <article
@@ -2527,7 +2447,7 @@ function QuestionListItem({
       <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)]">
         <label className="flex px-4 py-3 pr-3">
           <input
-            aria-label={t("conversation.question.selectForExport", { title })}
+            aria-label={t("conversation.turn.selectForExport", { title })}
             checked={selectedForExport}
             className="mt-1 size-4 rounded border-theme-control-border bg-theme-control [accent-color:rgb(var(--color-primary-strong))]"
             onChange={(event) => onSelectionChange(event.target.checked)}
@@ -2535,7 +2455,7 @@ function QuestionListItem({
           />
         </label>
         <button
-          aria-label={t("conversation.question.select", { title })}
+          aria-label={t("conversation.turn.select", { title })}
           className="flex min-h-0 min-w-0 flex-col overflow-hidden py-3 pr-4 text-left"
           onClick={onSelect}
           type="button"
@@ -2588,11 +2508,11 @@ function QuestionListItem({
           </TruncatedText>
         </button>
       </div>
-      {railExpanded && hasSubagents && primaryTurn ? (
+      {railExpanded && hasSubagents ? (
         <div className="px-4 pb-3 pl-11">
           <SubagentChipList
             className=""
-            onOpen={(portal) => onOpenSubagent(portal, primaryTurn)}
+            onOpen={(portal) => onOpenSubagent(portal, turn)}
             portals={subagents}
             t={t}
           />
@@ -2602,7 +2522,7 @@ function QuestionListItem({
   );
 }
 
-export function QuestionPreview({
+export function TurnPreview({
   activeSearchTarget,
   adapterVersion = "unknown",
   contentCardColors,
@@ -2613,14 +2533,14 @@ export function QuestionPreview({
   onReturnToParentSession,
   outputRoot,
   parentBreadcrumb,
-  question,
-  questionListToggle,
   recordKind = "session",
   resultPreviewLineLimit,
   session,
   setOutputRoot,
   t,
   translationSettings,
+  turnDetail,
+  turnListToggle,
   visibility = DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
 }: {
   activeSearchTarget?: ConversationSearchTarget | null;
@@ -2636,19 +2556,19 @@ export function QuestionPreview({
   onReturnToParentSession?: (breadcrumb: ParentSessionBreadcrumb) => void;
   outputRoot?: string;
   parentBreadcrumb?: ParentSessionBreadcrumb | null;
-  question: SessionTurnGroup;
-  questionListToggle?: ReactNode;
   recordKind?: ConversationRecordKind;
   resultPreviewLineLimit?: number;
-  session: PageConversationSessionDetail;
+  session: ConversationSessionDetail;
   setOutputRoot?: (value: string) => void;
   t: Translator;
   translationSettings?: ResolvedConversationTranslationSettings;
+  turnDetail: ConversationTurnDetail;
+  turnListToggle?: ReactNode;
   visibility?: ConversationContentVisibility;
 }) {
   const title =
-    conversationTurnTitle(question) ??
-    t("conversation.markdown.untitledQuestion");
+    conversationTurnTitle(turnDetail) ??
+    t("conversation.markdown.untitledTurn");
   const [commandProjections, setCommandProjections] = useState<
     ConversationCommandProjection[]
   >([]);
@@ -2656,54 +2576,30 @@ export function QuestionPreview({
   const commandPartById = useMemo(
     () =>
       new Map(
-        question.parts.flatMap((part) =>
+        turnDetail.parts.flatMap((part) =>
           part.command?.trim() ? [[part.id, part] as const] : [],
         ),
       ),
-    [question.parts],
+    [turnDetail.parts],
   );
   const activeBlockId =
-    activeSearchTarget?.turnId === question.question.id
+    activeSearchTarget?.turnId === turnDetail.turn.id
       ? activeSearchTarget.blockId
       : null;
   const previewScrollRef = useRef<HTMLDivElement>(null);
-  const virtualizedCollectionRef = useRef<VirtualizedCollectionHandle>(null);
-  const turnModels = useMemo(
-    () => buildConversationTurnPresentations(question, commandProjections),
-    [commandProjections, question],
+  const presentation = useMemo(
+    () => buildConversationTurnPresentation(turnDetail, commandProjections),
+    [commandProjections, turnDetail],
   );
   const contentController = useConversationContentController({
-    blocks: collectConversationTurnBlocks(turnModels),
+    blocks: presentation ? collectConversationTurnBlocks([presentation]) : [],
     onCopyError,
     onTranslationError: onCopyError,
     recordKind,
-    scopeKey: question.question.id,
+    scopeKey: turnDetail.turn.id,
     t,
     translationSettings: translationSettings ?? DEFAULT_TRANSLATION_SETTINGS,
   });
-  const blockTurnIndex = useMemo(
-    () => buildConversationBlockTurnIndex(turnModels),
-    [turnModels],
-  );
-  const activeTurnId = activeBlockId
-    ? (blockTurnIndex.get(activeBlockId) ??
-      blockTurnIndex.get(conversationProjectionPartId(activeBlockId)) ??
-      null)
-    : null;
-  const [focusedTurnId, setFocusedTurnId] = useState<string | null>(null);
-  const eagerKeys = useMemo(
-    () => (activeTurnId ? new Set([activeTurnId]) : new Set<string>()),
-    [activeTurnId],
-  );
-  const pinnedKeys = useMemo(
-    () =>
-      new Set(
-        [activeTurnId, focusedTurnId].filter((value): value is string =>
-          Boolean(value),
-        ),
-      ),
-    [activeTurnId, focusedTurnId],
-  );
 
   const handleCommandPartsVisible = useCallback(
     (partIds: string[]) => {
@@ -2750,48 +2646,31 @@ export function QuestionPreview({
     ],
   );
 
-  const scrolledTurnIdRef = useRef<string | null>(null);
+  // 搜索命中直达卡片：单轮正文不再套外层虚拟化，直接滚动并聚焦目标卡片。
+  const scrolledBlockIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeTurnId) {
-      scrolledTurnIdRef.current = null;
+    if (!activeBlockId) {
+      scrolledBlockIdRef.current = null;
       return;
     }
-    if (scrolledTurnIdRef.current === activeTurnId) return;
-    if (!turnModels.some((model) => model.turn.id === activeTurnId)) return;
-    scrolledTurnIdRef.current = activeTurnId;
-    virtualizedCollectionRef.current?.scrollToKey(activeTurnId, {
-      align: "center",
-      behavior: "auto",
-    });
-  }, [activeTurnId, turnModels]);
-
-  const handleTurnReady = useCallback(
-    (turnId: string) => {
-      if (turnId !== activeTurnId || !activeBlockId) return;
-      window.requestAnimationFrame(() => {
-        document
-          .getElementById(conversationCardDomId(activeBlockId))
-          ?.scrollIntoView?.({ behavior: "auto", block: "center" });
-      });
-    },
-    [activeBlockId, activeTurnId],
-  );
-
-  const handlePreviewFocus = useCallback(
-    (event: React.FocusEvent<HTMLDivElement>) => {
-      const turn = (event.target as HTMLElement).closest<HTMLElement>(
-        "[data-conversation-turn-id]",
+    if (scrolledBlockIdRef.current === activeBlockId) return;
+    if (!presentation) return;
+    scrolledBlockIdRef.current = activeBlockId;
+    const frame = window.requestAnimationFrame(() => {
+      const element = document.getElementById(
+        conversationCardDomId(activeBlockId),
       );
-      setFocusedTurnId(turn?.dataset.conversationTurnId ?? null);
-    },
-    [],
-  );
+      element?.scrollIntoView?.({ behavior: "auto", block: "center" });
+      (element as HTMLElement | null)?.focus?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeBlockId, presentation]);
 
   return (
     <div className="conversation-readable flex h-full min-h-0 flex-col">
       <header className="conversation-section-header flex shrink-0 items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          {questionListToggle}
+          {turnListToggle}
           {parentBreadcrumb && onReturnToParentSession ? (
             <Button
               aria-label={
@@ -2858,53 +2737,30 @@ export function QuestionPreview({
         </div>
       </header>
       <RenderSafeScrollSurface
+        aria-label={title}
         className="min-h-0 flex-1"
-        onFocusCapture={handlePreviewFocus}
         ref={previewScrollRef}
         tabIndex={0}
-        aria-label={title}
       >
         <RenderActivityProvider scrollElementRef={previewScrollRef}>
           <div className="render-safe-scroll-content px-5 py-5">
-            <VirtualizedCollection
-              contentVisibilityContainmentEnabled={
-                renderingFlags.contentVisibilityContainment
-              }
-              deferredRenderingEnabled={
-                renderingFlags.deferredSkeletonRendering &&
-                turnModels.length >= 12
-              }
-              eagerKeys={eagerKeys}
-              enabled={renderingFlags.conversationTurnVirtualization}
-              estimateSize={420}
-              fallback={() => <ConversationTurnSkeleton />}
-              getItemKey={(model) => model.turn.id}
-              gap={0}
-              items={turnModels}
-              minItems={VIRTUALIZATION_MIN_ITEMS}
-              onItemReady={handleTurnReady}
-              pinnedKeys={pinnedKeys}
-              ref={virtualizedCollectionRef}
-              renderItem={(model, index) => (
-                <ConversationTurn
-                  activeBlockId={activeBlockId}
-                  colors={contentCardColors}
-                  controller={contentController}
-                  index={index}
-                  model={model}
-                  onCopyError={onCopyError}
-                  onCommandPartsVisible={handleCommandPartsVisible}
-                  onOpenSubagent={onOpenSubagent}
-                  recordKind={recordKind}
-                  resultPreviewLineLimit={resultPreviewLineLimit}
-                  t={t}
-                  translationSettings={translationSettings}
-                  visibility={visibility}
-                />
-              )}
-              scrollElementRef={previewScrollRef}
-              size="tall"
-            />
+            {presentation ? (
+              <ConversationTurn
+                activeBlockId={activeBlockId}
+                colors={contentCardColors}
+                controller={contentController}
+                onCommandPartsVisible={handleCommandPartsVisible}
+                onCopyError={onCopyError}
+                onOpenSubagent={onOpenSubagent}
+                presentation={presentation}
+                recordKind={recordKind}
+                resultPreviewLineLimit={resultPreviewLineLimit}
+                t={t}
+                translationSettings={translationSettings}
+                turnDetail={turnDetail}
+                visibility={visibility}
+              />
+            ) : null}
           </div>
         </RenderActivityProvider>
       </RenderSafeScrollSurface>
@@ -2912,31 +2768,19 @@ export function QuestionPreview({
   );
 }
 
-function conversationProjectionPartId(blockId: string) {
-  return blockId.replace(/::display:\d+$/, "");
-}
-
-function conversationQuestionOrder(question: SessionTurnGroup) {
-  return Math.min(
-    ...question.turns.map((turn) => turn.turn_index),
-    Number.MAX_SAFE_INTEGER,
-  );
-}
-
-export function preferredConversationQuestionId(
-  questions: SessionTurnGroup[],
-  currentQuestionId: string | null,
+export function preferredConversationTurnId(
+  turns: ConversationTurnDetail[],
+  currentTurnId: string | null,
 ) {
-  const currentQuestion = currentQuestionId
-    ? questions.find((question) => question.question.id === currentQuestionId)
+  const current = currentTurnId
+    ? turns.find((turnDetail) => turnDetail.turn.id === currentTurnId)
     : null;
-  if (currentQuestion && currentQuestion.parts.length > 0)
-    return currentQuestion.question.id;
-  const firstWithContent = questions.find(
-    (question) => question.parts.length > 0,
+  if (current && current.parts.length > 0) return current.turn.id;
+  const firstWithContent = turns.find(
+    (turnDetail) => turnDetail.parts.length > 0,
   );
-  if (firstWithContent) return firstWithContent.question.id;
-  return currentQuestion?.question.id ?? questions[0]?.question.id ?? null;
+  if (firstWithContent) return firstWithContent.turn.id;
+  return current?.turn.id ?? turns[0]?.turn.id ?? null;
 }
 
 function errorMessage(error: unknown) {

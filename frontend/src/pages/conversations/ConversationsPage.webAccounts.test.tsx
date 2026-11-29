@@ -1,5 +1,5 @@
 /* @vitest-environment jsdom */
-import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -238,18 +238,18 @@ const webSessionsFixture: ConversationSessionListItem[] = [
 ];
 
 const webSessionDetailFixture: ConversationSessionDetail = {
-  session: webSessionsFixture[0],
-  questions: [
+  session: webSessionsFixture[0]!,
+  turns: [
     {
-      question: {
-        id: "q-1",
+      turn: {
+        id: "turn-1",
+        imported_at: "2026-11-25T09:00:00Z",
         session_id: "sess-chatgpt",
-        title: "First question",
-        created_at: "2026-11-25T09:00:00Z",
-        updated_at: "2026-11-25T09:00:00Z",
+        started_at: "2026-11-25T09:00:00Z",
+        title: "First turn",
+        turn_index: 0,
+        prompt: "First prompt",
       },
-      question_turns: [],
-      turns: [],
       parts: [],
       projected_content_nodes: [],
     },

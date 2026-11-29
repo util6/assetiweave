@@ -46,7 +46,7 @@ export function ConversationExportDialog({
   const [pickingOutputRoot, setPickingOutputRoot] = useState(false);
   const scopeLabel =
     mode === "turns"
-      ? t("conversation.export.scopeQuestions", { count: turnCount })
+      ? t("conversation.export.scopeTurns", { count: turnCount })
       : t("conversation.export.scopeSession", { count: turnCount });
 
   async function handlePickOutputRoot() {

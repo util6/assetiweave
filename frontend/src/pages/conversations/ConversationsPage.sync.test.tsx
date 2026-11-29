@@ -1,5 +1,5 @@
 /* @vitest-environment jsdom */
-import type { PageConversationSessionDetail as ConversationSessionDetail } from "./ConversationsPage";
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -327,9 +327,9 @@ describe("ConversationsPage sync scope", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Open session Export target" }),
     );
-    expect(
-      (await screen.findAllByText("Export question")).length,
-    ).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Export turn")).length).toBeGreaterThan(
+      0,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Back to apps / sessions" }),
@@ -338,13 +338,13 @@ describe("ConversationsPage sync scope", () => {
       await screen.findByRole("button", { name: "Open session Second target" }),
     );
 
-    expect(screen.queryByText("Export question")).toBeNull();
+    expect(screen.queryByText("Export turn")).toBeNull();
     expect(screen.getByText("Loading session...")).toBeTruthy();
     expect(document.querySelector(".app-skeleton-root")).toBeTruthy();
 
     resolveSecondSession(secondConversationSessionDetail);
     await waitFor(() =>
-      expect(screen.getAllByText("Second question").length).toBeGreaterThan(0),
+      expect(screen.getAllByText("Second turn").length).toBeGreaterThan(0),
     );
   });
 
@@ -376,11 +376,11 @@ describe("ConversationsPage sync scope", () => {
 
     firstSessionLoad.resolve(conversationSessionDetail);
     await act(async () => undefined);
-    expect(screen.queryByText("Export question")).toBeNull();
+    expect(screen.queryByText("Export turn")).toBeNull();
 
     secondSessionLoad.resolve(secondConversationSessionDetail);
     await waitFor(() =>
-      expect(screen.getAllByText("Second question").length).toBeGreaterThan(0),
+      expect(screen.getAllByText("Second turn").length).toBeGreaterThan(0),
     );
   });
 
@@ -396,7 +396,7 @@ describe("ConversationsPage sync scope", () => {
       const navigationTarget: ConversationNavigationTarget = {
         blockId: "part-export-target-answer-node-0",
         nonce: `target-${recordKind}`,
-        turnId: "question-export-target",
+        turnId: "turn-export-target",
         recordKind,
         sessionId: targetSession.id,
       };
@@ -734,7 +734,7 @@ describe("ConversationsPage sync scope", () => {
           card_type: "answer",
           part_id: "part-export-target-answer",
           turn_index: 0,
-          prompt_title: "Export question",
+          prompt_title: "Export turn",
           score: 100,
           session: conversationSession,
           snippet: "Export-ready answer.",
@@ -744,7 +744,7 @@ describe("ConversationsPage sync scope", () => {
       query: "export",
       record_kind: "session",
       scope: searchScope("export", [
-        "question",
+        "prompt",
         "answer",
         "tool",
         "command",
@@ -776,7 +776,7 @@ describe("ConversationsPage sync scope", () => {
         "session-export-target",
       ),
     );
-    expect(await screen.findAllByText("Export question")).toHaveLength(1);
+    expect(await screen.findAllByText("Export turn")).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Export target" })).toBeTruthy();
     expect(screen.getAllByText("Export-ready answer.")).toHaveLength(2);
   });
@@ -791,7 +791,7 @@ describe("ConversationsPage sync scope", () => {
       query: "deploy",
       record_kind: "session",
       scope: searchScope("deploy", [
-        "question",
+        "prompt",
         "answer",
         "tool",
         "command",
@@ -903,12 +903,12 @@ describe("ConversationsPage sync scope", () => {
     expect(screen.getAllByText("command match")[0]).toBeTruthy();
   });
 
-  it("sends semantic roles and question visibility independently from card kinds", async () => {
+  it("sends semantic roles and prompt visibility independently from card kinds", async () => {
     searchConversationRecordsMock.mockResolvedValueOnce({
-      content_type_counts: { "claude-code.reasoning": 1, question: 1 },
+      content_type_counts: { "claude-code.reasoning": 1, prompt: 1 },
       semantic_role_counts: { reasoning: 1 },
       hits: [
-        searchHit("question-hit", "question", "question match"),
+        searchHit("prompt-hit", "prompt", "prompt match"),
         searchHit("reasoning-hit", "claude-code.reasoning", "reasoning match"),
       ],
       query: "reasoning",
@@ -943,7 +943,7 @@ describe("ConversationsPage sync scope", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "User question" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prompt" }));
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
     await waitFor(() =>
       expect(searchConversationRecordsMock).toHaveBeenLastCalledWith({
@@ -957,7 +957,7 @@ describe("ConversationsPage sync scope", () => {
         record_kind: "session",
       }),
     );
-    expect(screen.queryByText("question match")).toBeNull();
+    expect(screen.queryByText("prompt match")).toBeNull();
     expect(
       screen.getAllByText(
         (_, el) => el?.textContent?.includes("reasoning match") ?? false,
@@ -1245,7 +1245,8 @@ const webConversationSession: ConversationSessionListItem = {
 };
 
 const conversationSessionDetail: ConversationSessionDetail = {
-  questions: [
+  session: conversationSession,
+  turns: [
     {
       parts: [
         {
@@ -1262,32 +1263,15 @@ const conversationSessionDetail: ConversationSessionDetail = {
           turn_id: "turn-export-target",
         },
       ],
-      question: {
-        created_at: "2026-06-15T00:00:00Z",
-        id: "question-export-target",
+      turn: {
+        id: "turn-export-target",
+        imported_at: "2026-06-15T00:00:00Z",
         session_id: "session-export-target",
-        title: "Export question",
-        updated_at: "2026-06-15T00:00:00Z",
+        started_at: "2026-06-15T00:00:00Z",
+        title: "Export turn",
+        turn_index: 0,
+        prompt: "Can this be exported?",
       },
-      turns: [
-        {
-          id: "turn-export-target",
-          imported_at: "2026-06-15T00:00:00Z",
-          session_id: "session-export-target",
-          started_at: "2026-06-15T00:00:00Z",
-          turn_index: 0,
-          prompt: "Can this be exported?",
-        },
-      ],
-      question_turns: [
-        {
-          turn_id: "turn-export-target",
-          turn_order: 0,
-          assignment_origin: "imported",
-          assigned_at: "2026-06-15T00:00:00Z",
-          updated_at: "2026-06-15T00:00:00Z",
-        },
-      ],
       projected_content_nodes: [
         {
           node_id: "part-export-target-answer-node-0",
@@ -1318,7 +1302,6 @@ const conversationSessionDetail: ConversationSessionDetail = {
       ],
     },
   ],
-  session: conversationSession,
 };
 
 const secondConversationSession: ConversationSessionListItem = {
@@ -1328,27 +1311,21 @@ const secondConversationSession: ConversationSessionListItem = {
 };
 
 const secondConversationSessionDetail: ConversationSessionDetail = {
-  ...conversationSessionDetail,
-  questions: conversationSessionDetail.questions.map((question) => ({
-    ...question,
-    parts: question.parts.map((part) => ({
+  session: secondConversationSession,
+  turns: conversationSessionDetail.turns.map((turnDetail) => ({
+    ...turnDetail,
+    parts: turnDetail.parts.map((part) => ({
       ...part,
       id: "part-second-target-answer",
       text: "Second answer.",
       turn_id: "turn-second-target",
     })),
-    question: {
-      ...question.question,
-      id: "question-second-target",
-      session_id: "session-second-target",
-      title: "Second question",
-    },
-    turns: question.turns.map((turn) => ({
-      ...turn,
+    turn: {
+      ...turnDetail.turn,
       id: "turn-second-target",
       session_id: "session-second-target",
+      title: "Second turn",
       prompt: "What is the second session?",
-    })),
+    },
   })),
-  session: secondConversationSession,
 };

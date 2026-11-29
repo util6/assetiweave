@@ -34,7 +34,7 @@ const dummyTranslator = (key: string, params?: Record<string, unknown>) => {
     return `“${params?.query}” 命中 ${params?.count} 个卡片`;
   if (key === "conversation.search.empty") return "没有内容命中。";
   if (key === "conversation.search.type.all") return "全部";
-  if (key === "conversation.search.card.question") return "用户问题";
+  if (key === "conversation.search.card.prompt") return "Prompt";
   if (key.includes("answer")) return "回答";
   if (key === "conversation.search.groupCount") return `${params?.count} 个`;
   if (key === "conversation.search.openHit")

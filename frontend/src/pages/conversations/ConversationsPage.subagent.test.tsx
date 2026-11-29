@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
 import type {
-  PageConversationSessionDetail as ConversationSessionDetail,
-  SessionTurnGroup as ConversationQuestionDetail,
-} from "./ConversationsPage";
+  ConversationSessionDetail,
+  ConversationTurnDetail,
+} from "../../types";
 
 import {
   cleanup,
@@ -253,8 +253,8 @@ describe("ConversationsPage subagent drill-down", () => {
 
   it("keeps an anchor without a child session visible but not clickable", async () => {
     const detail = parentSessionDetail();
-    const question = detail.questions[0]!;
-    question.parts = question.parts.map((part) =>
+    const turnDetail = detail.turns[0]!;
+    turnDetail.parts = turnDetail.parts.map((part) =>
       part.id === "part-anchor-1"
         ? {
             ...part,
@@ -265,18 +265,16 @@ describe("ConversationsPage subagent drill-down", () => {
           }
         : part,
     );
-    question.turns = question.turns.map((turn) => {
-      const process = JSON.parse(turn.process ?? "{}");
-      return {
-        ...turn,
-        process: JSON.stringify({
-          ...process,
-          items: (process.items ?? []).filter(
-            (item: { content?: string }) => item.content !== "child-1",
-          ),
-        }),
-      };
-    });
+    const process = JSON.parse(turnDetail.turn.process ?? "{}");
+    turnDetail.turn = {
+      ...turnDetail.turn,
+      process: JSON.stringify({
+        ...process,
+        items: (process.items ?? []).filter(
+          (item: { content?: string }) => item.content !== "child-1",
+        ),
+      }),
+    };
     getConversationSessionMock.mockImplementation(async (sessionId: string) =>
       sessionId === parentSessionId ? detail : childSessionDetail(sessionId),
     );
@@ -358,9 +356,9 @@ function parentSessionDetail(): ConversationSessionDetail {
       title: "父子会话导航",
       updated_at: now,
     },
-    questions: [
-      questionWithDispatches(),
-      simpleQuestion("question-2", "turn-2", "第二条问题"),
+    turns: [
+      turnDetailWithDispatches(),
+      simpleTurnDetail("turn-2", "第二条问题", 1),
     ],
   };
 }
@@ -385,13 +383,11 @@ function childSessionDetail(sessionId = "child-1"): ConversationSessionDetail {
       updated_at: now,
       user_visible: false,
     },
-    questions: [
-      simpleQuestion("child-question-1", "child-turn-1", "子代理任务"),
-    ],
+    turns: [simpleTurnDetail("child-turn-1", "子代理任务", 0)],
   };
 }
 
-function questionWithDispatches(): ConversationQuestionDetail {
+function turnDetailWithDispatches(): ConversationTurnDetail {
   const anchors = ["梳理入口 A", "梳理入口 B", "梳理入口 C"];
   const rootTurn = {
     id: "turn-1",
@@ -409,6 +405,7 @@ function questionWithDispatches(): ConversationQuestionDetail {
     prompt: "帮我梳理同步链路",
     session_id: parentSessionId,
     started_at: now,
+    title: "梳理同步链路",
     turn_index: 0,
   };
   const parts: ConversationPart[] = [
@@ -438,55 +435,22 @@ function questionWithDispatches(): ConversationQuestionDetail {
 
   return {
     parts,
-    question: {
-      created_at: now,
-      id: "question-1",
-      session_id: parentSessionId,
-      title: "梳理同步链路",
-      updated_at: now,
-    },
-    question_turns: [
-      {
-        assigned_at: now,
-        assignment_origin: "imported",
-        turn_id: "turn-1",
-        turn_order: 0,
-        updated_at: now,
-      },
-    ],
     projected_content_nodes: [
       contentNode("part-answer-node-1", "part-answer-1", "turn-1", "answer"),
       // 真实锚点不挂 content_card，后端不会产出锚点节点：
       // 正文的 3 张传送门卡片必须由前端从 Part 合成。
     ],
-    turns: [rootTurn],
+    turn: rootTurn,
   };
 }
 
-function simpleQuestion(
+function simpleTurnDetail(
   turnId: string,
-  questionId: string,
   title: string,
-): ConversationQuestionDetail {
+  turnIndex: number,
+): ConversationTurnDetail {
   return {
     parts: [answerPart(`${turnId}-answer`, turnId, `${title}的回答`)],
-    question: {
-      created_at: now,
-      id: questionId,
-      session_id: parentSessionId,
-      title,
-      updated_at: now,
-    },
-    question_turns: [
-      {
-        assigned_at: now,
-        assignment_origin: "imported",
-        question_id: questionId,
-        turn_id: turnId,
-        turn_order: 0,
-        updated_at: now,
-      },
-    ],
     projected_content_nodes: [
       contentNode(
         `${turnId}-answer-node`,
@@ -495,16 +459,15 @@ function simpleQuestion(
         "answer",
       ),
     ],
-    turns: [
-      {
-        id: turnId,
-        imported_at: now,
-        prompt: title,
-        session_id: parentSessionId,
-        started_at: now,
-        turn_index: 1,
-      },
-    ],
+    turn: {
+      id: turnId,
+      imported_at: now,
+      prompt: title,
+      session_id: parentSessionId,
+      started_at: now,
+      title,
+      turn_index: turnIndex,
+    },
   };
 }
 
@@ -534,7 +497,7 @@ function contentNode(
   partId: string,
   turnId: string,
   semanticRole: "answer" | "subagent",
-): ConversationSessionDetail["questions"][number]["projected_content_nodes"][number] {
+): ConversationSessionDetail["turns"][number]["projected_content_nodes"][number] {
   return {
     command_label: null,
     content: semanticRole === "answer" ? "同步链路已经梳理完毕。" : "",

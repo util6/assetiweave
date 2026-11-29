@@ -12,7 +12,6 @@ export const memoryEn = {
   "memory.recent.resliceTitle":
     "Re-slice project state for the selected time range",
   "memory.recent.noProject": "No project",
-  "memory.recent.questions": "questions",
   "memory.recent.noEvents": "No visible events.",
   "memory.recent.emptyTitle": "No memory nodes in this range",
   "memory.recent.emptyDescription":

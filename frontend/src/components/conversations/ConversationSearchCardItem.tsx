@@ -134,7 +134,7 @@ export const ConversationSearchCardItem = memo(
           {highlightMatch(hit.session.title, query)}
         </TruncatedText>
 
-        {/* Line 3: Question or Contextual Path if available */}
+        {/* Line 3: Prompt title or contextual path if available */}
         {hit.prompt_title ? (
           <div className="pointer-events-none relative z-10 flex items-center gap-1.5 rounded-lg bg-theme-control/40 px-2 py-1 text-code-xs text-on-surface-variant">
             <MessageSquare className="size-3.5 shrink-0 text-primary/70" />

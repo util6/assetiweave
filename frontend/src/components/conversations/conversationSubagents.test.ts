@@ -17,6 +17,7 @@ import {
 import type { ConversationTurnSource } from "./conversationSubagents";
 
 type ConversationQuestionDetail = ConversationTurnSource & {
+  turns: ConversationTurn[];
   question: {
     created_at: string;
     id: string;

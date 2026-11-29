@@ -262,9 +262,9 @@ export const ConversationContentSearchResults = memo(
               <div className="mt-6 grid w-full max-w-xl grid-cols-2 gap-3 text-left">
                 {[
                   {
-                    desc: "寻找提问记录",
+                    desc: "寻找 Prompt 记录",
                     icon: MessageSquare,
-                    label: "用户提问",
+                    label: "Prompt",
                     onClick: onPromptToggle,
                   },
                   {

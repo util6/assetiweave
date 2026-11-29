@@ -14,7 +14,7 @@ import {
   AppSessionBrowser,
   ConversationShell,
   ConversationContentSearchResults,
-  SessionQuestionWorkspace,
+  SessionTurnWorkspace,
   type ConversationAppSessionGroup,
 } from "../../../../pages/conversations/ConversationsPage";
 import { DEFAULT_CONVERSATION_CONTENT_VISIBILITY } from "../../../conversations/ConversationContentCards";
@@ -28,16 +28,8 @@ import type { ConversationSessionListItem } from "../../../../types";
 import "../../../../styles/index.css";
 
 const fixture = createConversationRenderingStressFixture();
-const turnGroups = fixture.turns.map((turn) => ({
-  question: {
-    created_at: turn.started_at,
-    id: turn.id,
-    session_id: turn.session_id,
-    title: turn.title ?? null,
-    updated_at: turn.imported_at,
-  },
+const turnDetails = fixture.turns.map((turn) => ({
   turn,
-  turns: [turn],
   parts: [],
   projected_content_nodes: fixture.projected_content_nodes.filter(
     (node) => node.turn_id === turn.id,
@@ -55,7 +47,7 @@ const session = {
     created_at: "2026-08-16T00:00:00.000Z",
     imported_at: "2026-08-16T00:00:00.000Z",
   },
-  questions: turnGroups,
+  turns: turnDetails,
 };
 const BROWSER_SESSION_COUNT = 130;
 const BROWSER_PROJECT_KEY = "/fixture/browser-project";
@@ -210,14 +202,14 @@ function DiagnosticPage() {
     />
   );
   const workspace = (
-    <SessionQuestionWorkspace
+    <SessionTurnWorkspace
       session={session}
-      question={turnGroups[0]!}
-      questions={turnGroups}
-      selectedTurnId={turnGroups[0]!.question.id}
+      selectedTurnDetail={turnDetails[0]!}
+      turns={turnDetails}
+      selectedTurnId={turnDetails[0]!.turn.id}
       selectedTurnIds={new Set()}
-      onQuestionSelect={noop}
-      onQuestionSelectionChange={noop}
+      onTurnSelect={noop}
+      onTurnSelectionChange={noop}
       onExport={noop}
       onPickOutputRoot={async () => null}
       outputRoot=""

@@ -13,11 +13,17 @@ import {
 import type { Translator } from "../../i18n/I18nProvider";
 import { messages, type TranslationParams } from "../../i18n/messages";
 import type { ConversationContentController } from "./useConversationContentController";
-import type { ConversationContentNode, ConversationPart } from "../../types";
+import type {
+  ConversationContentNode,
+  ConversationPart,
+  ConversationTurn as ConversationTurnRecord,
+  ConversationTurnDetail,
+} from "../../types";
 
 import type { ConversationTurnSource } from "./conversationSubagents";
 
 type ConversationQuestionDetail = ConversationTurnSource & {
+  turns: ConversationTurnRecord[];
   question: {
     created_at: string;
     id: string;
@@ -121,6 +127,19 @@ const question: ConversationQuestionDetail = {
   ],
 };
 
+function turnDetailFrom(
+  source: ConversationQuestionDetail,
+  turnId: string,
+): ConversationTurnDetail {
+  return {
+    turn: source.turns.find((turn) => turn.id === turnId)!,
+    parts: source.parts.filter((part) => part.turn_id === turnId),
+    projected_content_nodes: source.projected_content_nodes.filter(
+      (node) => node.turn_id === turnId,
+    ),
+  };
+}
+
 describe("ConversationTurn", () => {
   it("builds stable per-turn presentations and deep-link indexes", () => {
     const models = buildConversationTurnPresentations(question);
@@ -150,10 +169,9 @@ describe("ConversationTurn", () => {
     const html = renderToStaticMarkup(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(question, model.turn.id)}
         visibility={allVisible}
       />,
     );
@@ -175,15 +193,13 @@ describe("ConversationTurn", () => {
       ],
       question_turns: [question.question_turns[0]!],
     };
-    const [model] = buildConversationTurnPresentations(questionWithModel);
 
     const html = renderToStaticMarkup(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model!}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(questionWithModel, "turn-1")}
         visibility={allVisible}
       />,
     );
@@ -356,11 +372,10 @@ describe("ConversationTurn subagent dispatch anchors", () => {
     render(
       <ConversationTurn
         controller={contentController()}
-        index={0}
-        model={model!}
         onOpenSubagent={onOpenSubagent}
         recordKind="session"
         t={t}
+        turnDetail={turnDetailFrom(questionWithPortal, "turn-1")}
         visibility={allVisible}
       />,
     );
