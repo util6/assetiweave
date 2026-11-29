@@ -162,7 +162,6 @@ pub struct SessionMemorySourceReference {
     pub memory_id: String,
     pub source_id: String,
     pub session_id: String,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub part_id: Option<String>,
     pub node_id: Option<String>,

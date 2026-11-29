@@ -9,14 +9,13 @@ pub struct ConversationSearchIndexDocumentRow {
     pub document_kind: String,
     pub record_kind: String,
     pub session_id: String,
-    pub question_id: String,
     pub turn_id: String,
     pub part_id: String,
     pub block_id: String,
     pub card_kind: String,
     pub semantic_role: String,
-    pub question_title: String,
-    /// 会话标题；Question/Card 文档留空，由 Session 文档承载。
+    pub prompt_title: String,
+    /// 会话标题；Prompt/Card 文档留空，由 Session 文档承载。
     pub session_title: String,
     pub content: String,
     pub adapter_id: String,
@@ -109,7 +108,7 @@ async fn load_conversation_search_index_documents_inner(
                 if first_prompt.is_empty() {
                     first_prompt = turn.prompt.clone();
                 }
-                let prompt_title = search_question_title(None, &turn.prompt);
+                let prompt_title = search_prompt_title(None, &turn.prompt);
                 let turn_parts = parts_by_turn.remove(&turn.turn_id).unwrap_or_default();
                 let restored_parts =
                     crate::backend::store::conversations::snapshot::restore_turn_parts(
@@ -135,17 +134,17 @@ async fn load_conversation_search_index_documents_inner(
                 for document in corpus_documents {
                     let (document_kind, card_kind, semantic_role) =
                         corpus_signal_scoping(document.signal);
+                    let block_id = prompt_block_id(&turn.turn_id, document.signal, &document);
                     session_documents.push(ConversationSearchIndexDocumentRow {
                         document_kind,
                         record_kind: tables.record_kind.to_string(),
                         session_id: turn.session_id.clone(),
-                        question_id: String::new(),
                         turn_id: turn.turn_id.clone(),
                         part_id: String::new(),
-                        block_id: document.anchor_id(),
+                        block_id,
                         card_kind,
                         semantic_role,
-                        question_title: prompt_title.clone(),
+                        prompt_title: prompt_title.clone(),
                         session_title: String::new(),
                         content: document.text,
                         adapter_id: turn.adapter_id.clone(),
@@ -157,7 +156,7 @@ async fn load_conversation_search_index_documents_inner(
             }
 
             let title = if session.title.trim().is_empty() {
-                search_question_title(None, &first_prompt)
+                search_prompt_title(None, &first_prompt)
             } else {
                 session.title.clone()
             };
@@ -201,13 +200,12 @@ fn session_document_row(
         document_kind: "session".to_string(),
         record_kind: record_kind.to_string(),
         session_id: session.session_id.clone(),
-        question_id: String::new(),
         turn_id: String::new(),
         part_id: String::new(),
         block_id: format!("{}:session", session.session_id),
         card_kind: String::new(),
         semantic_role: "session".to_string(),
-        question_title: String::new(),
+        prompt_title: String::new(),
         session_title: title.to_string(),
         content: aggregate,
         adapter_id: session.adapter_id.clone(),
@@ -460,7 +458,7 @@ fn session_ids_json(session_ids: &[String]) -> String {
 /// 把语料信号映射成独立索引的文档筛选维度。
 ///
 /// 既有的 `include_prompts` / `card_kinds` / `semantic_roles` 过滤语义保持可用：
-/// 提问仍归入 `question`，其余三类归入 `card` 并沿用适配器作用域下的卡片种类。
+/// 起始 Prompt 归入 `prompt`，其余三类归入 `card` 并沿用适配器作用域下的卡片种类。
 fn corpus_signal_scoping(
     signal: crate::backend::domain::conversations::search_corpus::SearchCorpusSignal,
 ) -> (String, String, String) {
@@ -468,7 +466,11 @@ fn corpus_signal_scoping(
 
     // 卡片种类统一用信号名，不带适配器前缀：两个检索后端必须给出同一套分类与筛选维度。
     match signal {
-        SearchCorpusSignal::Prompt => ("question".to_string(), String::new(), String::new()),
+        SearchCorpusSignal::Prompt => (
+            SearchCorpusSignal::Prompt.as_str().to_string(),
+            SearchCorpusSignal::Prompt.as_str().to_string(),
+            String::new(),
+        ),
         SearchCorpusSignal::Answer => (
             "card".to_string(),
             SearchCorpusSignal::Answer.as_str().to_string(),
@@ -529,14 +531,30 @@ impl SearchDocumentTables {
     }
 }
 
-fn search_question_title(title: Option<String>, question_text: &str) -> String {
+/// Prompt 文档的内容锚点与展示块保持一致：`{turn_id}-prompt`。
+///
+/// 其余信号沿用 `<turn_id>:<signal>` 的语料行键，历史卡片水合依赖这个后缀。
+fn prompt_block_id(
+    turn_id: &str,
+    signal: crate::backend::domain::conversations::search_corpus::SearchCorpusSignal,
+    document: &crate::backend::domain::conversations::search_corpus::SearchCorpusDocument,
+) -> String {
+    use crate::backend::domain::conversations::search_corpus::SearchCorpusSignal;
+
+    match signal {
+        SearchCorpusSignal::Prompt => format!("{turn_id}-prompt"),
+        _ => document.anchor_id(),
+    }
+}
+
+fn search_prompt_title(title: Option<String>, prompt_text: &str) -> String {
     title
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| {
-            question_text
+            prompt_text
                 .lines()
                 .find(|line| !line.trim().is_empty())
-                .unwrap_or("Untitled question")
+                .unwrap_or("Untitled prompt")
                 .trim()
                 .to_string()
         })

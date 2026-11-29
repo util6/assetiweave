@@ -199,7 +199,6 @@ pub struct ResolvedEvidenceRef {
     pub last_activity_at: String,
     pub reference_key: String,
     pub source_revision: i64,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub node_id: Option<String>,
 }

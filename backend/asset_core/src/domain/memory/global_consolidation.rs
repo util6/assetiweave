@@ -30,8 +30,6 @@ pub struct L3CandidateReferenceView {
     pub reference_key: String,
     pub role: Option<String>,
     #[serde(default)]
-    pub question_id: Option<String>,
-    #[serde(default)]
     pub turn_id: Option<String>,
     #[serde(default)]
     pub part_id: Option<String>,
@@ -133,8 +131,6 @@ pub struct L3SourceReferenceView {
     pub session_id: String,
     pub reference_key: String,
     pub project_key: Option<String>,
-    #[serde(default)]
-    pub question_id: Option<String>,
     #[serde(default)]
     pub turn_id: Option<String>,
     #[serde(default)]

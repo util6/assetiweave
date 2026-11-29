@@ -9,7 +9,6 @@ impl ConversationSearchDocument {
     pub(super) fn scoped_card(
         record_kind: &str,
         session_id: &str,
-        question_id: &str,
         document_id: &str,
         card_kind: &str,
         prompt_title: &str,
@@ -24,7 +23,6 @@ impl ConversationSearchDocument {
             "card",
             record_kind,
             session_id,
-            question_id,
             document_id,
             card_kind,
             "",
@@ -45,12 +43,11 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
     index
         .replace_documents(&[
             ConversationSearchDocument::scoped_document(
-                "question",
+                "prompt",
                 "session",
                 "session-1",
-                "question-1",
-                "card-1",
-                "",
+                "turn-1-prompt",
+                "prompt",
                 "",
                 "Tantivy 本地搜索",
                 "如何实现中文全文搜索",
@@ -64,8 +61,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
                 "card",
                 "web",
                 "session-2",
-                "question-2",
-                "card-2",
+                "turn-2:answer",
                 "answer",
                 "answer",
                 "Deploy pipeline",
@@ -123,9 +119,11 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
         })
         .expect("search Chinese card");
     assert_eq!(chinese.total_count, 1);
-    assert_eq!(chinese.hits[0].document_id, "card-1");
+    assert_eq!(chinese.hits[0].document_id, "turn-1-prompt");
     assert_eq!(chinese.hits[0].session_id, "session-1");
-    assert_eq!(chinese.content_type_counts.get("question"), Some(&1));
+    assert_eq!(chinese.hits[0].card_type, "prompt");
+    assert_eq!(chinese.content_type_counts.get("prompt"), Some(&1));
+    assert_eq!(chinese.content_type_counts.get("question"), None);
     assert_eq!(chinese.content_type_counts.get("answer"), None);
 
     let partial_title = index
@@ -167,7 +165,6 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
 fn in_memory_index_searches_cards_by_related_id_fragments() {
     let index = InMemoryConversationIndex::new().expect("create conversation index");
     let session_id = format!("conversation-session-{}", "1".repeat(64));
-    let question_id = format!("conversation-question-{}", "2".repeat(64));
     let turn_id = format!("conversation-turn-{}", "3".repeat(64));
     let part_id = format!("conversation-part-{}", "4".repeat(64));
     let block_id = format!("{part_id}-answer");
@@ -175,7 +172,6 @@ fn in_memory_index_searches_cards_by_related_id_fragments() {
         .replace_documents(&[ConversationSearchDocument::scoped_card(
             "session",
             &session_id,
-            &question_id,
             &block_id,
             "answer",
             "Unrelated title",
@@ -188,7 +184,7 @@ fn in_memory_index_searches_cards_by_related_id_fragments() {
         )])
         .expect("index conversation card");
 
-    for fragment in ["11111111", "22222222", "33333333", "44444444"] {
+    for fragment in ["11111111", "33333333", "44444444"] {
         let matches = index
             .search_cards(&ConversationCardQuery {
                 query: fragment.to_string(),
@@ -218,8 +214,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
                 "card",
                 "session",
                 "session-1",
-                "question-1",
-                "part-1",
+                "turn-1:reasoning",
                 "claude-code.reasoning",
                 "reasoning",
                 "Claude",
@@ -234,8 +229,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
                 "card",
                 "session",
                 "session-2",
-                "question-2",
-                "part-2",
+                "turn-2:reasoning",
                 "codex.analysis",
                 "reasoning",
                 "Codex",
@@ -300,8 +294,7 @@ fn empty_and_non_empty_indexes_consistently_reject_unsearchable_queries() {
             "card",
             "session",
             "session-1",
-            "question-1",
-            "part-1",
+            "turn-1:answer",
             "card",
             "answer",
             "title",
@@ -351,7 +344,6 @@ fn session_search_aggregates_child_hits_to_the_visible_parent() {
     let child = ConversationSearchDocument::scoped_card(
         "session",
         "child-session",
-        "",
         "child-session:answer",
         "answer",
         "",
@@ -366,7 +358,6 @@ fn session_search_aggregates_child_hits_to_the_visible_parent() {
     let parent = ConversationSearchDocument::scoped_card(
         "session",
         "parent-session",
-        "",
         "parent-session:answer",
         "answer",
         "",

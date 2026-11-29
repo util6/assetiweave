@@ -5309,8 +5309,54 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         .rebuild_conversation_search_index()
         .await
         .expect("rebuild conversation search index");
-    // 两份 Turn 级文档（提问 + 回答）+ 一份 Session 聚合文档。
+    // 两份 Turn 级文档（Prompt + 回答）+ 一份 Session 聚合文档。
     assert_eq!(report.document_count, 3);
+
+    let prompt_hits = service
+        .search_conversation_records(ConversationSearchParams {
+            record_kind: Some("session".to_string()),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            query: "Export".to_string(),
+            content_types: vec![crate::backend::domain::ConversationSearchCardType::prompt()],
+            card_kinds: Vec::new(),
+            semantic_roles: Vec::new(),
+            include_prompts: Some(true),
+            include_cards: Some(false),
+            since: None,
+            until: None,
+            timeline: false,
+            limit: Some(20),
+            offset: Some(0),
+            search_options: None,
+        })
+        .await
+        .expect("search rebuilt conversation index for the prompt document");
+    assert_eq!(prompt_hits.backend, "tantivy");
+    assert_eq!(prompt_hits.total_count, 1);
+    assert_eq!(
+        prompt_hits.hits[0].card_type,
+        crate::backend::domain::ConversationSearchCardType::prompt()
+    );
+    assert_eq!(
+        prompt_hits.hits[0].block_id,
+        format!("{}-prompt", prompt_hits.hits[0].turn_id)
+    );
+    assert_eq!(
+        prompt_hits
+            .content_type_counts
+            .as_ref()
+            .and_then(|counts| counts.get("prompt")),
+        Some(&1)
+    );
+    assert_eq!(
+        prompt_hits
+            .content_type_counts
+            .as_ref()
+            .and_then(|counts| counts.get("question")),
+        None
+    );
 
     let result = service
         .search_conversation_records(ConversationSearchParams {

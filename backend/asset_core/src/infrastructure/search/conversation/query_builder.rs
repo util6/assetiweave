@@ -20,7 +20,7 @@ pub(super) fn build_card_query(
 ) -> InfraResult<BooleanQuery> {
     let mut clauses: Vec<(Occur, Box<dyn Query>)> =
         vec![exact_clause(fields.record_kind, &request.record_kind)];
-    // Session 文档与 Question/Card 文档共用一代索引，卡片检索必须显式排除它，
+    // Session 文档与 Prompt/Card 文档共用一代索引，卡片检索必须显式排除它，
     // 否则 `include_prompts && include_cards` 时会把会话文档当成命中返回。
     clauses.push((
         Occur::MustNot,
@@ -31,7 +31,7 @@ pub(super) fn build_card_query(
     ));
     let has_card_filters = !request.card_kinds.is_empty() || !request.semantic_roles.is_empty();
     if !request.include_cards {
-        clauses.push(exact_clause(fields.document_kind, "question"));
+        clauses.push(exact_clause(fields.document_kind, "prompt"));
     } else if has_card_filters {
         let mut card_clauses = vec![exact_clause(fields.document_kind, "card")];
         if !request.card_kinds.is_empty() {
@@ -63,7 +63,7 @@ pub(super) fn build_card_query(
             clauses.push((
                 Occur::Must,
                 Box::new(BooleanQuery::new(vec![
-                    exact_should_clause(fields.document_kind, "question"),
+                    exact_should_clause(fields.document_kind, "prompt"),
                     (Occur::Should, card_query),
                 ])),
             ));
@@ -105,7 +105,7 @@ pub(super) fn build_card_query(
             Box::new(text_branch(
                 &jieba_tokens,
                 fields.content_zh,
-                fields.question_title_zh,
+                fields.prompt_title_zh,
             )) as Box<dyn Query>,
         ));
     }
@@ -115,7 +115,7 @@ pub(super) fn build_card_query(
             Box::new(text_branch(
                 &default_tokens,
                 fields.content_en,
-                fields.question_title_en,
+                fields.prompt_title_en,
             )) as Box<dyn Query>,
         ));
     }
@@ -127,7 +127,7 @@ pub(super) fn build_card_query(
     let normalized = query.trim().to_lowercase();
     if (2..=15).contains(&normalized.chars().count()) {
         lexical_branches.push(text_should_clause(
-            fields.question_title_ngram,
+            fields.prompt_title_ngram,
             &normalized,
             0.6,
         ));

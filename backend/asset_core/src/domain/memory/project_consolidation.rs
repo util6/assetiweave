@@ -32,7 +32,6 @@ pub struct L2CandidateReferenceView {
     pub session_id: String,
     pub reference_key: String,
     pub role: Option<String>,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub part_id: Option<String>,
     pub node_id: Option<String>,

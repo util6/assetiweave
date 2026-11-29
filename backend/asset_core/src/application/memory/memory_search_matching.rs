@@ -16,17 +16,15 @@ pub(super) struct RecallPart {
 pub(super) fn recall_locator_key(
     record_kind: MemoryRecordKind,
     session_id: &str,
-    question_id: &str,
-    turn_id: Option<&str>,
+    turn_id: &str,
     part_id: Option<&str>,
     block_id: &str,
 ) -> String {
     format!(
-        "{}\0{}\0{}\0{}\0{}\0{}",
+        "{}\0{}\0{}\0{}\0{}",
         record_kind.as_str(),
         session_id,
-        question_id,
-        turn_id.unwrap_or_default(),
+        turn_id,
         part_id.unwrap_or_default(),
         block_id
     )

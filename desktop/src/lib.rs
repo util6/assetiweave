@@ -877,14 +877,16 @@ async fn memory_recall_mcp_call(
                     string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
                 ))
                 .map_err(|error| error.to_string())?;
-            let question_id =
-                string("question_id").ok_or_else(|| "missing question_id".to_string())?;
+            // 临时编译修复：#297 会把外部工具参数整体改名为 turn_id；这里先兼容两套入参，
+            // 避免 #296 的 domain 改名阻断 workspace 构建。
+            let turn_id = string("question_id")
+                .or_else(|| string("turn_id"))
+                .ok_or_else(|| "missing question_id".to_string())?;
             let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
             let reference = backend::domain::MemoryRecallContentReference {
                 record_kind,
                 session_id: string("session_id").unwrap_or_default(),
-                question_id,
-                turn_id: string("turn_id"),
+                turn_id,
                 part_id: string("part_id"),
                 block_id,
             };
