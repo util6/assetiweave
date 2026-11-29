@@ -1,3 +1,7 @@
+import type { ModelTagDefinition, ModelTagTone } from "./usage";
+
+export type { ModelTagDefinition, ModelTagTone };
+
 export type AssetKind =
   | "prompt"
   | "rule"
@@ -405,8 +409,19 @@ export interface ConversationSession {
   last_cwd?: string | null;
 }
 
+/** 会话列表中聚合出的模型标签摘要（按词典优先级排序）。 */
+export interface SessionModelTagSummary {
+  id: string;
+  name: string;
+  colorTone: ModelTagTone;
+  turnCount: number;
+  matchedModels?: string[];
+}
+
 export interface ConversationSessionListItem extends ConversationSession {
   turn_count: number;
+  /** 命中该会话的模型标签；未打标模型的租户不返回该字段。 */
+  model_tags?: SessionModelTagSummary[];
 }
 
 export interface ConversationTurn {
@@ -521,6 +536,8 @@ export interface ConversationTurnDetail {
 export interface ConversationSessionDetail {
   session: ConversationSession;
   turns: ConversationTurnDetail[];
+  /** 按轮次模型名去重后的标签字典，键为去除首尾空白的原始模型名。 */
+  resolved_model_tags?: Record<string, ModelTagDefinition[]>;
 }
 
 export type ConversationRecordKind = "session" | "web";
