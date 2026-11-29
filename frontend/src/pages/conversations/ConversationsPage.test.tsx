@@ -472,7 +472,7 @@ describe("MarkdownContent", () => {
       ["opencode", 1],
       ["claude-code", 0],
     ]);
-    expect(groups[0].questionCount).toBe(1);
+    expect(groups[0].turnCount).toBe(2);
     expect(groups[1].turnCount).toBe(7);
   });
 
@@ -535,7 +535,6 @@ describe("MarkdownContent", () => {
       "cb-cli-1",
       "wb-gui-1",
     ]);
-    expect(groups[0].questionCount).toBe(4);
     expect(groups[0].turnCount).toBe(6);
   });
 
@@ -619,7 +618,6 @@ describe("MarkdownContent", () => {
       ["/Users/util6/code-space/assetiweave", 2],
       [null, 1],
     ]);
-    expect(groups[0].projectGroups[0].questionCount).toBe(5);
     expect(groups[0].projectGroups[0].turnCount).toBe(13);
   });
 
@@ -705,17 +703,15 @@ describe("MarkdownContent", () => {
       />,
     );
     const hashId = screen.getByText("abcdef12");
-    const questionChip = screen.getByText("1 个问题");
+    const turnChip = screen.getByText("2 个 Turn");
 
     expect(hashId.className).toContain("font-mono");
     expect(hashId.closest("button")?.getAttribute("aria-label")).toBe(
       "复制会话短 ID abcdef12，可直接在 Agent 中使用",
     );
-    expect(questionChip.className).toContain("rounded-xl");
-    expect(screen.getByText("2 个 Turn").className).toContain("rounded-xl");
-    expect(questionChip.parentElement?.getAttribute("aria-label")).toBe(
-      "1 个问题 · 2 个 Turn",
-    );
+    expect(screen.queryByText("1 个问题")).toBeNull();
+    expect(turnChip.className).toContain("rounded-xl");
+    expect(turnChip.parentElement?.getAttribute("aria-label")).toBe("2 个 Turn");
     expect(screen.queryByText(/Hash ID/)).toBeNull();
     expect(screen.queryByText(/abcdef123/)).toBeNull();
   });
@@ -892,7 +888,7 @@ describe("MarkdownContent", () => {
 
     fireEvent.click(screen.getByText("Conversation fixture"));
     fireEvent.click(screen.getByText("abcdef12"));
-    fireEvent.click(screen.getByText("1 个问题"));
+    fireEvent.click(screen.getByText("2 个 Turn"));
 
     expect(onSessionOpen).not.toHaveBeenCalled();
 
@@ -1583,7 +1579,9 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain('type="checkbox"');
-    expect(html).toContain("选择问题");
+    expect(html).toContain("选择 Turn");
+    expect(html).not.toContain("自动合并");
+    expect(html).not.toContain("1 个 Turn");
     expect(html).toContain('checked=""');
     expect(html).toContain("水平浏览分栏");
     expect(html).toContain('role="scrollbar"');
@@ -1813,7 +1811,7 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain("conversation-selection-state");
-    expect(html).toContain("选择一个问题以查看 Markdown 预览。");
+    expect(html).toContain("选择一个 Turn 以查看 Markdown 预览。");
     expect(html).not.toContain("app-skeleton-root");
   });
 
@@ -1858,35 +1856,35 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "问题" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Turn" })).toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "复制会话短 ID session-，可直接在 Agent 中使用",
       }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "预览问题 同步流程" }),
+      screen.getByRole("button", { name: "预览 Turn 同步流程" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("scrollbar", { name: "水平浏览分栏" }),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "收起问题列表" }));
+    fireEvent.click(screen.getByRole("button", { name: "收起 Turn 列表" }));
 
-    expect(screen.queryByRole("heading", { name: "问题" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Turn" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^复制会话短 ID/ })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "预览问题 同步流程" }),
+      screen.queryByRole("button", { name: "预览 Turn 同步流程" }),
     ).toBeNull();
     expect(
       screen.queryByRole("scrollbar", { name: "水平浏览分栏" }),
     ).toBeNull();
-    expect(screen.getByRole("button", { name: "展开问题列表" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "展开 Turn 列表" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "展开问题列表" }));
+    fireEvent.click(screen.getByRole("button", { name: "展开 Turn 列表" }));
 
-    expect(screen.getByRole("heading", { name: "问题" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "收起问题列表" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Turn" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "收起 Turn 列表" })).toBeTruthy();
   });
 
   it("renders an export dialog that reuses content visibility controls", () => {
@@ -1922,7 +1920,7 @@ describe("MarkdownContent", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain("导出 Markdown");
-    expect(html).toContain("2 个问题");
+    expect(html).toContain("2 个 Turn");
     expect(html).toContain("/tmp/conversation-export");
     expect(html).toContain('aria-label="选择导出根目录"');
     for (const label of ["回答文字", "代码"]) {

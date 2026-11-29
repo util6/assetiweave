@@ -100,113 +100,10 @@ fn find_hex_run_at_least(value: &str, minimum_length: usize) -> Option<&str> {
     None
 }
 
-pub fn should_auto_merge_acknowledgement(user_text: &str) -> bool {
-    let normalized = user_text.trim().to_ascii_lowercase();
-    if normalized.is_empty()
-        || normalized.contains('\n')
-        || normalized.contains("```")
-        || normalized.contains('?')
-        || normalized.contains('？')
-    {
-        return false;
-    }
-
-    matches!(
-        normalized.as_str(),
-        "ok" | "okay"
-            | "yes"
-            | "y"
-            | "no"
-            | "n"
-            | "continue"
-            | "go ahead"
-            | "proceed"
-            | "确认"
-            | "可以"
-            | "好的"
-            | "好"
-            | "继续"
-            | "继续吧"
-            | "是"
-            | "否"
-            | "不用"
-            | "不需要"
-    )
-}
-
-fn should_auto_merge_interruption_recovery(user_text: &str) -> bool {
-    let normalized = user_text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase();
-    if normalized.is_empty()
-        || normalized.contains('?')
-        || normalized.contains('？')
-        || normalized.contains("```")
-    {
-        return false;
-    }
-
-    [
-        "continue where we left off",
-        "pick up where we left off",
-        "resume where we left off",
-        "continue the previous question",
-        "继续上一个问题",
-        "接着刚才",
-        "从刚才继续",
-        "恢复刚才",
-        "回到刚才",
-    ]
-    .iter()
-    .any(|prefix| normalized == *prefix || normalized.starts_with(&format!("{prefix} ")))
-}
-
-fn should_auto_merge_micro_follow_up(user_text: &str) -> bool {
-    let normalized = user_text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase();
-    if normalized.is_empty()
-        || normalized.chars().count() > 48
-        || normalized.contains('?')
-        || normalized.contains('？')
-        || normalized.contains("```")
-    {
-        return false;
-    }
-
-    [
-        "change it to ",
-        "change that to ",
-        "make it ",
-        "switch it to ",
-        "rename it to ",
-        "改成",
-        "改为",
-        "换成",
-        "加上",
-        "删掉",
-        "去掉",
-        "把它",
-        "调整",
-    ]
-    .iter()
-    .any(|prefix| normalized.starts_with(prefix))
-}
-
-/// 自动归并规则：确认语、打断恢复与微型追问都并入上一组。
-pub fn should_merge_into_previous_question(user_text: &str) -> bool {
-    should_auto_merge_acknowledgement(user_text)
-        || should_auto_merge_interruption_recovery(user_text)
-        || should_auto_merge_micro_follow_up(user_text)
-}
-
-/// 复合归并判定：子代理轮次、接续轮次或父级链接命中上一组轮次时直接并入上一组，不受文本长度或标点限制。
+/// 复合归并判定：仅保留遗留子代理轮次、接续轮次或父级链接对上一组轮次的归附。
+/// 文本启发式自动合并（“继续 / OK / 改成…”等）已废弃，真实人类交互严格保持 1 问 = 1 轮。
 pub fn should_merge_turn_with_active_question(
-    prompt: &str,
+    _prompt: &str,
     turn_kind: Option<&str>,
     parent_turn_id: Option<&str>,
     active_turn_ids: &[&str],
@@ -227,7 +124,7 @@ pub fn should_merge_turn_with_active_question(
             return true;
         }
     }
-    should_merge_into_previous_question(prompt)
+    false
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

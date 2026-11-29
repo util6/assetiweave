@@ -566,7 +566,7 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
         .await
         .expect("get session detail from turn columns");
 
-    assert_eq!(detail.questions.len(), 2);
+    assert_eq!(detail.questions.len(), 3);
     let first = &detail.questions[0];
     assert_eq!(first.question.id, expected_columns[0].1);
     assert_eq!(first.question.title.as_deref(), Some("How does sync work?"));
@@ -577,10 +577,7 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
             .iter()
             .map(|turn| turn.id.as_str())
             .collect::<Vec<_>>(),
-        vec![
-            expected_columns[0].0.as_str(),
-            expected_columns[1].0.as_str()
-        ]
+        vec![expected_columns[0].0.as_str()]
     );
     assert_eq!(
         first
@@ -600,7 +597,7 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
             .iter()
             .map(|membership| membership.turn_order)
             .collect::<Vec<_>>(),
-        vec![0, 1]
+        vec![0]
     );
     assert!(first
         .question_turns
@@ -608,15 +605,22 @@ async fn test_conversation_session_detail_derives_members_from_turn_columns() {
         .all(|membership| membership.question_id == first.question.id));
     assert!(!first.question_turns[0].assigned_at.is_empty());
     assert!(!first.question_turns[0].updated_at.is_empty());
-    assert_eq!(first.parts.len(), 2);
+    assert_eq!(first.parts.len(), 1);
     assert!(!first.projected_content_nodes.is_empty());
 
     let second = &detail.questions[1];
-    assert_eq!(second.question.id, expected_columns[2].1);
-    assert_eq!(second.question.title.as_deref(), Some("Export it"));
+    assert_eq!(second.question.id, expected_columns[1].1);
+    assert_eq!(second.question.title.as_deref(), Some("继续"));
     assert_eq!(second.turns.len(), 1);
-    assert_eq!(second.turns[0].id, expected_columns[2].0);
+    assert_eq!(second.turns[0].id, expected_columns[1].0);
     assert_eq!(second.parts.len(), 1);
+
+    let third = &detail.questions[2];
+    assert_eq!(third.question.id, expected_columns[2].1);
+    assert_eq!(third.question.title.as_deref(), Some("Export it"));
+    assert_eq!(third.turns.len(), 1);
+    assert_eq!(third.turns[0].id, expected_columns[2].0);
+    assert_eq!(third.parts.len(), 1);
 
     drop(service);
     std::fs::remove_dir_all(root).ok();
@@ -652,12 +656,12 @@ async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging()
         all.iter()
             .map(|detail| detail.question.title.as_deref())
             .collect::<Vec<_>>(),
-        vec![Some("How does sync work?"), Some("Export it")]
+        vec![Some("How does sync work?"), Some("继续"), Some("Export it")]
     );
 
     let second_page = list(None, 1, 1).await;
     assert_eq!(second_page.len(), 1);
-    assert_eq!(second_page[0].question.title.as_deref(), Some("Export it"));
+    assert_eq!(second_page[0].question.title.as_deref(), Some("继续"));
 
     let by_title = list(Some("export"), 10, 0).await;
     assert_eq!(by_title.len(), 1);
@@ -665,10 +669,7 @@ async fn test_conversation_question_list_orders_by_first_turn_and_keeps_paging()
 
     let by_follow_up_turn = list(Some("继续"), 10, 0).await;
     assert_eq!(by_follow_up_turn.len(), 1);
-    assert_eq!(
-        by_follow_up_turn[0].question.title.as_deref(),
-        Some("How does sync work?")
-    );
+    assert_eq!(by_follow_up_turn[0].question.title.as_deref(), Some("继续"));
 
     drop(service);
     std::fs::remove_dir_all(root).ok();
@@ -739,7 +740,7 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
         .await
         .expect("get web record detail from turn columns");
 
-    assert_eq!(detail.questions.len(), 2);
+    assert_eq!(detail.questions.len(), 3);
     let first = &detail.questions[0];
     assert_eq!(first.question.id, expected_columns[0].1);
     assert_eq!(first.question.title.as_deref(), Some("How does sync work?"));
@@ -750,10 +751,7 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
             .iter()
             .map(|turn| turn.id.as_str())
             .collect::<Vec<_>>(),
-        vec![
-            expected_columns[0].0.as_str(),
-            expected_columns[1].0.as_str()
-        ]
+        vec![expected_columns[0].0.as_str()]
     );
     assert_eq!(
         first
@@ -768,14 +766,20 @@ async fn test_web_record_session_detail_derives_members_from_turn_columns() {
             .map(|(order, turn)| (turn.id.as_str(), order as i64))
             .collect::<Vec<_>>()
     );
-    assert_eq!(first.parts.len(), 2);
+    assert_eq!(first.parts.len(), 1);
     assert!(!first.projected_content_nodes.is_empty());
 
     let second = &detail.questions[1];
-    assert_eq!(second.question.id, expected_columns[2].1);
-    assert_eq!(second.question.title.as_deref(), Some("Export it"));
+    assert_eq!(second.question.id, expected_columns[1].1);
+    assert_eq!(second.question.title.as_deref(), Some("继续"));
     assert_eq!(second.turns.len(), 1);
     assert_eq!(second.question_turns.len(), 1);
+
+    let third = &detail.questions[2];
+    assert_eq!(third.question.id, expected_columns[2].1);
+    assert_eq!(third.question.title.as_deref(), Some("Export it"));
+    assert_eq!(third.turns.len(), 1);
+    assert_eq!(third.question_turns.len(), 1);
 
     drop(service);
     std::fs::remove_dir_all(root).ok();

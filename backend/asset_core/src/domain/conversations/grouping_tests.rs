@@ -2,30 +2,27 @@ use super::*;
 use crate::backend::domain::conversations::ConversationGroupingOrigin;
 
 #[test]
-fn only_merges_exact_simple_acknowledgements() {
-    assert!(should_auto_merge_acknowledgement("继续"));
-    assert!(should_auto_merge_acknowledgement("OK"));
-    assert!(!should_auto_merge_acknowledgement("继续解释一下原因"));
-    assert!(!should_auto_merge_acknowledgement("ok?"));
-    assert!(!should_auto_merge_acknowledgement("ok\nnow add tests"));
-}
-
-#[test]
-fn groups_acknowledgement_turns_with_previous_question() {
+fn keeps_short_acknowledgements_as_independent_turns() {
     let groups = group_turn_ids_by_question(vec![
         ("t1".to_string(), "How does sync work?".to_string()),
         ("t2".to_string(), "继续".to_string()),
-        ("t3".to_string(), "Now export it".to_string()),
+        ("t3".to_string(), "OK".to_string()),
+        ("t4".to_string(), "Now export it".to_string()),
     ]);
 
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].turn_ids, vec!["t1", "t2"]);
-    assert_eq!(groups[0].origin, ConversationGroupingOrigin::AutoMerged);
-    assert_eq!(groups[1].turn_ids, vec!["t3"]);
+    assert_eq!(groups.len(), 4);
+    assert_eq!(groups[0].turn_ids, vec!["t1"]);
+    assert_eq!(groups[0].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[1].turn_ids, vec!["t2"]);
+    assert_eq!(groups[1].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[2].turn_ids, vec!["t3"]);
+    assert_eq!(groups[2].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[3].turn_ids, vec!["t4"]);
+    assert_eq!(groups[3].origin, ConversationGroupingOrigin::Imported);
 }
 
 #[test]
-fn groups_interruption_recovery_and_micro_follow_up_with_previous_question() {
+fn keeps_interruption_recovery_and_micro_follow_up_as_independent_turns() {
     let groups = group_turn_ids_by_question(vec![
         ("t1".to_string(), "Design the sync boundary".to_string()),
         ("t2".to_string(), "继续上一个问题".to_string()),
@@ -33,15 +30,19 @@ fn groups_interruption_recovery_and_micro_follow_up_with_previous_question() {
         ("t4".to_string(), "Now export it".to_string()),
     ]);
 
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].turn_ids, vec!["t1", "t2", "t3"]);
-    assert_eq!(groups[0].origin, ConversationGroupingOrigin::AutoMerged);
-    assert_eq!(groups[1].turn_ids, vec!["t4"]);
+    assert_eq!(groups.len(), 4);
+    assert_eq!(groups[0].turn_ids, vec!["t1"]);
+    assert_eq!(groups[0].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[1].turn_ids, vec!["t2"]);
     assert_eq!(groups[1].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[2].turn_ids, vec!["t3"]);
+    assert_eq!(groups[2].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[3].turn_ids, vec!["t4"]);
+    assert_eq!(groups[3].origin, ConversationGroupingOrigin::Imported);
 }
 
 #[test]
-fn dynamic_projection_groups_and_derives_deterministic_question_ids() {
+fn dynamic_projection_keeps_human_turns_one_to_one_and_derives_deterministic_ids() {
     struct TestTurn {
         id: String,
         prompt: String,
@@ -64,17 +65,21 @@ fn dynamic_projection_groups_and_derives_deterministic_question_ids() {
     let groups =
         group_turns_by_dynamic_projection("conversation-question", turns, |t| &t.prompt, |t| &t.id);
 
-    assert_eq!(groups.len(), 2);
+    assert_eq!(groups.len(), 3);
     assert_eq!(groups[0].question_id, "conversation-question-0001");
-    assert_eq!(groups[0].origin, ConversationGroupingOrigin::AutoMerged);
-    assert_eq!(groups[0].turns.len(), 2);
+    assert_eq!(groups[0].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[0].turns.len(), 1);
     assert_eq!(groups[0].turns[0].id, "conversation-turn-0001");
-    assert_eq!(groups[0].turns[1].id, "conversation-turn-0002");
 
-    assert_eq!(groups[1].question_id, "conversation-question-0003");
+    assert_eq!(groups[1].question_id, "conversation-question-0002");
     assert_eq!(groups[1].origin, ConversationGroupingOrigin::Imported);
     assert_eq!(groups[1].turns.len(), 1);
-    assert_eq!(groups[1].turns[0].id, "conversation-turn-0003");
+    assert_eq!(groups[1].turns[0].id, "conversation-turn-0002");
+
+    assert_eq!(groups[2].question_id, "conversation-question-0003");
+    assert_eq!(groups[2].origin, ConversationGroupingOrigin::Imported);
+    assert_eq!(groups[2].turns.len(), 1);
+    assert_eq!(groups[2].turns[0].id, "conversation-turn-0003");
 
     assert_eq!(
         derive_turn_id_from_question_id("conversation-question-0001"),

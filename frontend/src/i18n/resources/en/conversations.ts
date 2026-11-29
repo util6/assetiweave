@@ -203,26 +203,19 @@ export const conversationsEn = {
   "conversation.toolbar.import": "Import",
   "conversation.toolbar.apps": "Apps",
   "conversation.toolbar.sessions": "Sessions",
-  "conversation.toolbar.questions": "Questions",
+  "conversation.toolbar.turns": "Turns",
   "conversation.toolbar.selected": "Selected",
   "conversation.toolbar.batchExport": "Batch export",
-  "conversation.toolbar.batchExportSelected":
-    "Batch export {{count}} questions",
   "conversation.toolbar.sessionSort": "Session sort",
-  "conversation.toolbar.questionSort": "Question sort",
   "conversation.toolbar.sort.updated": "By update time",
   "conversation.toolbar.sort.started": "By start time",
   "conversation.toolbar.sort.original": "By original order",
-  "conversation.toolbar.sort.questionCount": "By questions",
   "conversation.toolbar.sort.turnCount": "By turns",
   "conversation.status.syncedAll": "Synced conversation sources",
   "conversation.status.importStarted":
     'Added source "{{source}}". Background import has started.',
-  "conversation.status.merged": "Merged adjacent questions",
-  "conversation.status.split": "Split question",
   "conversation.status.exported": "Exported session Markdown",
-  "conversation.status.exportedSelected":
-    "Exported {{count}} question Markdown",
+  "conversation.status.exportedSelected": "Exported {{count}} turn Markdown",
   "conversation.add.title.session": "Add Conversation Source",
   "conversation.add.title.web": "Add Web Record Source",
   "conversation.add.description.session":
@@ -250,8 +243,8 @@ export const conversationsEn = {
     "Choose which content blocks should be written to the Markdown file.",
   "conversation.export.close": "Close export dialog",
   "conversation.export.scope": "Export scope",
-  "conversation.export.scopeSession": "Current session, {{count}} questions",
-  "conversation.export.scopeQuestions": "{{count}} questions",
+  "conversation.export.scopeSession": "Current session, {{count}} turns",
+  "conversation.export.scopeQuestions": "{{count}} turns",
   "conversation.export.pickOutputRoot": "Choose export root directory",
   "conversation.export.confirm": "Confirm export",
   "conversation.export.exporting": "Exporting...",
@@ -293,20 +286,18 @@ export const conversationsEn = {
   "conversation.column.apps": "Apps",
   "conversation.column.projects": "Project Folders",
   "conversation.column.sessions": "Sessions",
-  "conversation.column.questions": "Questions",
+  "conversation.column.turns": "Turns",
   "conversation.app.empty": "No conversation apps are available.",
   "conversation.app.select": "Select an app to view its sessions.",
   "conversation.app.selectNamed": "Select app {{name}}",
   "conversation.app.sessionCount": "{{count}} sessions",
   "conversation.app.syncing": "Syncing…",
   "conversation.app.synced": "Synced",
-  "conversation.app.summary":
-    "{{sessions}} sessions · {{questions}} questions · {{turns}} turns",
+  "conversation.app.summary": "{{sessions}} sessions · {{turns}} turns",
   "conversation.project.select": "Select a project folder to view sessions.",
   "conversation.project.selectNamed": "Select project folder {{path}}",
   "conversation.project.sessionCount": "{{count}} sessions",
-  "conversation.project.summary":
-    "{{sessions}} sessions · {{questions}} questions · {{turns}} turns",
+  "conversation.project.summary": "{{sessions}} sessions · {{turns}} turns",
   "conversation.session.open": "Open session {{title}}",
   "conversation.session.back": "Back",
   "conversation.session.backToBrowser": "Back to apps / sessions",
@@ -314,26 +305,22 @@ export const conversationsEn = {
   "conversation.session.noProject": "No project path",
   "conversation.session.outputRoot": "Export root",
   "conversation.session.exportMarkdown": "Export Markdown",
-  "conversation.session.counts": "{{questions}} questions · {{turns}} turns",
-  "conversation.session.questionCountChip": "{{count}} questions",
   "conversation.session.turnCountChip": "{{count}} turns",
   "conversation.session.copyShortId":
     "Copy session short ID {{id}} for use in an agent",
   "conversation.session.emptyForApp": "This app has no sessions yet.",
   "conversation.session.emptyForProject":
     "This project folder has no sessions yet.",
-  "conversation.question.select": "Preview question {{title}}",
+  "conversation.question.select": "Preview turn {{title}}",
   "conversation.question.selectForExport":
-    "Select question {{title}} for batch export",
+    "Select turn {{title}} for batch export",
   "conversation.question.searchPlaceholder":
     "Search questions in this session...",
   "conversation.question.searchSubmit": "Search questions",
-  "conversation.question.empty": "This session has no questions.",
-  "conversation.question.emptyForSearch": "No matching questions.",
-  "conversation.question.noSelection": "Select a question to preview Markdown.",
+  "conversation.question.empty": "This session has no turns.",
+  "conversation.question.emptyForSearch": "No matching turns.",
+  "conversation.question.noSelection": "Select a turn to preview Markdown.",
   "conversation.question.previewLoading": "Preparing Markdown preview...",
-  "conversation.question.mergePrevious": "Merge previous",
-  "conversation.question.splitHere": "Split here",
   "conversation.question.userPrompt": "User question",
   "conversation.turn.childCount": "{{count}} subagents",
   "conversation.turn.railToggleSubagents": "Show {{count}} subagents",
@@ -354,12 +341,8 @@ export const conversationsEn = {
     "This anchor has no child session id, so it is read-only",
   "conversation.question.copyPrompt": "Copy user question",
   "conversation.question.parts": "Responses and activity",
-  "conversation.question.turnCount": "{{count}} turns",
-  "conversation.questionSidebar.collapse": "Collapse question list",
-  "conversation.questionSidebar.expand": "Expand question list",
-  "conversation.question.origin.imported": "Imported",
-  "conversation.question.origin.auto_merged": "Auto merged",
-  "conversation.question.origin.manual": "Manual",
+  "conversation.questionSidebar.collapse": "Collapse turn list",
+  "conversation.questionSidebar.expand": "Expand turn list",
   "conversation.part.role.user": "User",
   "conversation.part.role.assistant": "Assistant",
   "conversation.part.role.tool": "Tool",
@@ -441,9 +424,9 @@ export const conversationsEn = {
   "conversation.sync.description.preparing":
     "Collecting sources and sync parameters before the task starts.",
   "conversation.sync.description.importing":
-    "Parsing local records and writing normalized sessions, questions, and content blocks.",
+    "Parsing local records and writing normalized sessions, turns, and content blocks.",
   "conversation.sync.description.refreshing":
-    "Import is complete. Reloading app, session, and question statistics.",
+    "Import is complete. Reloading app, session, and turn statistics.",
   "conversation.sync.description.completed":
     "Conversation records and browser lists are up to date.",
   "conversation.sync.description.failed":
@@ -475,9 +458,9 @@ export const conversationsEn = {
   "conversation.sync.web.description.preparing":
     "Collecting web sources and sync parameters before the task starts.",
   "conversation.sync.web.description.importing":
-    "Parsing harvested web records and writing independent web conversations, questions, and content blocks.",
+    "Parsing harvested web records and writing independent web conversations, turns, and content blocks.",
   "conversation.sync.web.description.refreshing":
-    "Import is complete. Reloading site, web conversation, and question statistics.",
+    "Import is complete. Reloading site, web conversation, and turn statistics.",
   "conversation.sync.web.description.completed":
     "Web records and browser lists are up to date.",
   "conversation.sync.web.description.failed":
@@ -496,7 +479,7 @@ export const conversationsEn = {
   "conversation.sync.web.partialFailureAdvice":
     "Successful sources were imported. Fix the failed web source below, then sync that source again.",
   "conversation.sync.web.failedSourcesTitle": "Failed web sources",
-  "conversation.markdown.untitledQuestion": "Untitled question",
+  "conversation.markdown.untitledQuestion": "Untitled turn",
   "conversation.session.untitled": "Untitled session",
   "conversation.markdown.empty": "Nothing to preview yet.",
 } as const;

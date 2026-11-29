@@ -2497,7 +2497,7 @@ const fallbackSessions: ConversationSessionListItem[] = [
     created_at: now,
     imported_at: now,
     question_count: 2,
-    turn_count: 3,
+    turn_count: 2,
   },
 ];
 
@@ -2521,29 +2521,13 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           started_at: now,
           imported_at: now,
         },
-        {
-          id: "preview-turn-2",
-          session_id: "preview-session",
-          turn_index: 1,
-          prompt: "继续",
-          started_at: now,
-          imported_at: now,
-        },
       ],
       question_turns: [
         {
           question_id: "preview-question-1",
           turn_id: "preview-turn-1",
           turn_order: 0,
-          assignment_origin: "auto_merged",
-          assigned_at: now,
-          updated_at: now,
-        },
-        {
-          question_id: "preview-question-1",
-          turn_id: "preview-turn-2",
-          turn_order: 1,
-          assignment_origin: "auto_merged",
+          assignment_origin: "imported",
           assigned_at: now,
           updated_at: now,
         },
@@ -2555,7 +2539,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           part_index: 0,
           role: "assistant",
           kind: "text",
-          text: "AssetIWeave imports source sessions into normalized turns, then groups adjacent turns into question records.",
+          text: "AssetIWeave imports source sessions into normalized turns.",
           content_card: {
             schema_version: 1,
             kind: "answer",
@@ -2564,8 +2548,8 @@ const fallbackSessionDetail: ConversationSessionDetail = {
         },
         {
           id: "preview-part-2",
-          turn_id: "preview-turn-2",
-          part_index: 0,
+          turn_id: "preview-turn-1",
+          part_index: 1,
           role: "tool",
           kind: "command",
           command: "aiwc conversation sync --source codex-live",
@@ -2586,13 +2570,12 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           semanticRole: "answer",
           renderer: "markdown",
           role: "assistant",
-          content:
-            "AssetIWeave imports source sessions into normalized turns, then groups adjacent turns into question records.",
+          content: "AssetIWeave imports source sessions into normalized turns.",
         }),
         fallbackContentNode({
           nodeId: "preview-part-2",
           questionId: "preview-question-1",
-          turnId: "preview-turn-2",
+          turnId: "preview-turn-1",
           partId: "preview-part-2",
           nodeType: "command",
           semanticRole: "command",
@@ -2612,9 +2595,9 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       },
       turns: [
         {
-          id: "preview-turn-3",
+          id: "preview-turn-2",
           session_id: "preview-session",
-          turn_index: 2,
+          turn_index: 1,
           prompt: "Export this session",
           started_at: now,
           imported_at: now,
@@ -2623,7 +2606,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       question_turns: [
         {
           question_id: "preview-question-2",
-          turn_id: "preview-turn-3",
+          turn_id: "preview-turn-2",
           turn_order: 0,
           assignment_origin: "imported",
           assigned_at: now,
@@ -2633,7 +2616,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       parts: [
         {
           id: "preview-part-3",
-          turn_id: "preview-turn-3",
+          turn_id: "preview-turn-2",
           part_index: 0,
           role: "assistant",
           kind: "text",
@@ -2649,7 +2632,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
         fallbackContentNode({
           nodeId: "preview-part-3",
           questionId: "preview-question-2",
-          turnId: "preview-turn-3",
+          turnId: "preview-turn-2",
           partId: "preview-part-3",
           nodeType: "answer",
           semanticRole: "answer",

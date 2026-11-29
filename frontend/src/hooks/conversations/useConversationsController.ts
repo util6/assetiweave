@@ -13,7 +13,7 @@ import {
 
 export type ConversationSessionView = "browser" | "detail";
 export type ConversationSessionSortBy =
-  "updated" | "started" | "title" | "question-count" | "turn-count";
+  "updated" | "started" | "title" | "turn-count";
 export type ConversationQuestionSortBy = "index" | "updated" | "title";
 export type ConversationExportMode = "session" | "questions";
 

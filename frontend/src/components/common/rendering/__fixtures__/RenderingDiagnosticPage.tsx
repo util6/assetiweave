@@ -78,12 +78,10 @@ function createBrowserGroups(): ConversationAppSessionGroup[] {
           key: BROWSER_PROJECT_KEY,
           projectPath: BROWSER_PROJECT_KEY,
           sessions,
-          questionCount: sessions.length,
           turnCount: sessions.length,
         },
       ],
       sessions,
-      questionCount: sessions.length,
       turnCount: sessions.length,
     },
   ];

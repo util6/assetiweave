@@ -52,12 +52,10 @@ import {
   collectConversationTurnBlocks,
   ConversationTurn,
 } from "../../components/conversations/ConversationTurn";
+import { SubagentChipList } from "../../components/conversations/ConversationTurnRail";
 import {
-  buildQuestionTurnRail,
-  QuestionTurnRail,
-  SubagentChipList,
-} from "../../components/conversations/ConversationTurnRail";
-import {
+  collectSubagentPortals,
+  mainConversationTurns,
   parentSessionBreadcrumb,
   SUBAGENT_EXECUTION_ORIGIN,
   type ParentSessionBreadcrumb,
@@ -120,7 +118,6 @@ import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
 import { useWebAccounts } from "../../hooks/conversations/useWebAccounts";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
-import type { TranslationKey } from "../../i18n/messages";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { formatErrorMessage } from "../../utils/error";
 import { DEFAULT_COLUMN_MIN_WIDTH } from "../../store/settings/settingsSchema";
@@ -476,9 +473,8 @@ export function ConversationsPage({
     clearConversationSelection();
   }, [clearConversationSelection]);
 
-  const sessionQuestionCount = useMemo(
-    () =>
-      sessions.reduce((total, session) => total + session.question_count, 0),
+  const sessionTurnCount = useMemo(
+    () => sessions.reduce((total, session) => total + session.turn_count, 0),
     [sessions],
   );
   const sortedSessions = useMemo(
@@ -1361,8 +1357,8 @@ export function ConversationsPage({
                 value: sessions.length,
               },
               {
-                label: t("conversation.toolbar.questions"),
-                value: sessionQuestionCount,
+                label: t("conversation.toolbar.turns"),
+                value: sessionTurnCount,
               },
               ...buildSearchIndexHeaderMetrics(
                 searchIndexStatus,
@@ -1375,8 +1371,8 @@ export function ConversationsPage({
           <PageMetrics
             metrics={[
               {
-                label: t("conversation.toolbar.questions"),
-                value: sessionDetail?.questions.length ?? 0,
+                label: t("conversation.toolbar.turns"),
+                value: visibleSessionQuestions.length,
               },
               {
                 label: t("conversation.toolbar.selected"),
@@ -1499,10 +1495,6 @@ export function ConversationsPage({
                     value: "started",
                   },
                   { label: t("toolbar.sort.name"), value: "title" },
-                  {
-                    label: t("conversation.toolbar.sort.questionCount"),
-                    value: "question-count",
-                  },
                   {
                     label: t("conversation.toolbar.sort.turnCount"),
                     value: "turn-count",
@@ -1978,10 +1970,6 @@ function createAppSessionGroup(
     app,
     projectGroups: groupConversationSessionsByProject(sessions),
     sessions,
-    questionCount: sessions.reduce(
-      (total, session) => total + session.question_count,
-      0,
-    ),
     turnCount: sessions.reduce(
       (total, session) => total + session.turn_count,
       0,
@@ -2006,7 +1994,6 @@ export function groupConversationSessionsByProject(
         key,
         projectPath,
         sessions: [],
-        questionCount: 0,
         turnCount: 0,
       };
       groupByKey.set(key, group);
@@ -2014,7 +2001,6 @@ export function groupConversationSessionsByProject(
     }
 
     group.sessions.push(session);
-    group.questionCount += session.question_count;
     group.turnCount += session.turn_count;
   }
 
@@ -2039,8 +2025,6 @@ function sortConversationSessions(
       primary = compareOptionalDate(left.started_at, right.started_at);
     } else if (sortBy === "title") {
       primary = left.title.localeCompare(right.title);
-    } else if (sortBy === "question-count") {
-      primary = left.question_count - right.question_count;
     } else if (sortBy === "turn-count") {
       primary = left.turn_count - right.turn_count;
     } else {
@@ -2202,24 +2186,9 @@ export function SessionQuestionWorkspace({
       t={t}
     />
   );
-  // 左栏选中某个 Turn 时，右侧只渲染这一个 Turn；为空则回到整个问题视图。
-  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [railExpandedQuestionId, setRailExpandedQuestionId] = useState<
     string | null
   >(null);
-  const focusedQuestion = useMemo(() => {
-    if (!question) return question;
-    if (!selectedTurnId) return question;
-    const turn = question.turns.find((item) => item.id === selectedTurnId);
-    if (!turn) return question;
-    return {
-      ...question,
-      turns: [turn],
-      projected_content_nodes: question.projected_content_nodes.filter(
-        (node) => node.turn_id === turn.id,
-      ),
-    };
-  }, [question, selectedTurnId]);
 
   // 从子会话返回父会话时，一次性定位到派发该子代理的父轮次。
   useEffect(() => {
@@ -2231,10 +2200,8 @@ export function SessionQuestionWorkspace({
           turn.turn_index === focusTurn.turnIndex;
     const targetQuestion = questions.find((item) => item.turns.some(matcher));
     if (targetQuestion) {
-      const targetTurn = targetQuestion.turns.find(matcher);
       onQuestionSelect(targetQuestion.question.id);
       setRailExpandedQuestionId(targetQuestion.question.id);
-      setSelectedTurnId(targetTurn?.id ?? null);
     }
     onFocusTurnConsumed?.();
   }, [focusTurn, onFocusTurnConsumed, onQuestionSelect, questions]);
@@ -2263,7 +2230,7 @@ export function SessionQuestionWorkspace({
     <section className="h-full min-h-0 min-w-0">
       {session && question ? (
         <QuestionPreview
-          key={`${session.session.id}:${question.question.id}:${selectedTurnId ?? "all"}`}
+          key={`${session.session.id}:${question.question.id}`}
           activeSearchTarget={activeSearchTarget}
           adapterVersion={adapterVersion}
           contentCardColors={contentCardColors}
@@ -2276,7 +2243,7 @@ export function SessionQuestionWorkspace({
           onReturnToParentSession={onReturnToParentSession}
           outputRoot={outputRoot}
           parentBreadcrumb={parentBreadcrumb}
-          question={focusedQuestion ?? question}
+          question={question}
           questionListToggle={
             questionListCollapsed ? questionListToggle : undefined
           }
@@ -2332,7 +2299,7 @@ export function SessionQuestionWorkspace({
           ) : null
         }
         className="max-[920px]:border-r-0 max-[920px]:border-b"
-        title={t("conversation.column.questions")}
+        title={t("conversation.column.turns")}
         icon={<Layers3 size={16} />}
         scrollRef={questionListScrollRef}
       >
@@ -2378,12 +2345,6 @@ export function SessionQuestionWorkspace({
                   onSelect={() => {
                     onQuestionSelect(item.question.id);
                     setRailExpandedQuestionId(item.question.id);
-                    setSelectedTurnId(null);
-                  }}
-                  onSelectTurn={(turnId) => {
-                    onQuestionSelect(item.question.id);
-                    setRailExpandedQuestionId(item.question.id);
-                    setSelectedTurnId(turnId);
                   }}
                   onSelectionChange={(checked) =>
                     onQuestionSelectionChange(item.question.id, checked)
@@ -2397,7 +2358,6 @@ export function SessionQuestionWorkspace({
                   railExpanded={railExpandedQuestionId === item.question.id}
                   selected={item.question.id === selectedQuestionId}
                   selectedForExport={selectedQuestionIds.has(item.question.id)}
-                  selectedTurnId={selectedTurnId}
                   t={t}
                 />
               )}
@@ -2476,14 +2436,12 @@ function QuestionListItem({
   index,
   onOpenSubagent,
   onSelect,
-  onSelectTurn,
   onSelectionChange,
   onToggleRail,
   question,
   railExpanded,
   selected,
   selectedForExport,
-  selectedTurnId,
   t,
 }: {
   index?: number;
@@ -2492,14 +2450,12 @@ function QuestionListItem({
     turn: ConversationTurnRecord,
   ) => void;
   onSelect: () => void;
-  onSelectTurn: (turnId: string) => void;
   onSelectionChange: (checked: boolean) => void;
   onToggleRail: () => void;
   question: ConversationQuestionDetail;
   railExpanded: boolean;
   selected: boolean;
   selectedForExport: boolean;
-  selectedTurnId: string | null;
   t: Translator;
 }) {
   const title =
@@ -2507,33 +2463,16 @@ function QuestionListItem({
     t("conversation.markdown.untitledQuestion");
   const answerPreview =
     conversationQuestionPreview(question) ?? t("conversation.markdown.empty");
-  const railEntries = useMemo(
-    () => buildQuestionTurnRail(question),
+  const mainTurns = useMemo(
+    () => mainConversationTurns(question),
     [question],
   );
-  // 1 问 1 轮时直接把子代理胶囊挂在问题卡片上，不再多一层 Turn 列表。
-  const directRailEntry = railEntries.length === 1 ? railEntries[0]! : null;
-  const directSubagents = directRailEntry?.subagents ?? [];
-  const showDirectSubagents = directSubagents.length > 0;
-  const railToggleLabel = showDirectSubagents
-    ? t("conversation.turn.childCount", { count: directSubagents.length })
-    : t("conversation.question.turnCount", { count: railEntries.length });
-  const railToggleAriaLabel = showDirectSubagents
-    ? t("conversation.turn.railToggleSubagents", {
-        count: directSubagents.length,
-      })
-    : t("conversation.question.turnCount", { count: railEntries.length });
-  const [expandedRailRootIds, setExpandedRailRootIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set<string>());
-  const toggleRailRoot = useCallback((turnId: string) => {
-    setExpandedRailRootIds((current) => {
-      const next = new Set(current);
-      if (next.has(turnId)) next.delete(turnId);
-      else next.add(turnId);
-      return next;
-    });
-  }, []);
+  const primaryTurn = mainTurns[0] ?? question.turns[0] ?? null;
+  const subagents = useMemo(
+    () => collectSubagentPortals(question),
+    [question],
+  );
+  const hasSubagents = subagents.length > 0 && primaryTurn !== null;
 
   return (
     <article
@@ -2570,24 +2509,30 @@ function QuestionListItem({
               ) : null}
               {title}
             </TruncatedText>
-            <span
-              aria-expanded={railExpanded}
-              aria-label={railToggleAriaLabel}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-theme-control px-2 py-1 text-code-sm text-on-surface-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleRail();
-              }}
-              role="button"
-              tabIndex={0}
-            >
-              {railToggleLabel}
-              <ChevronRight
-                className={`size-3 transition-transform ${
-                  railExpanded ? "rotate-90" : ""
-                }`}
-              />
-            </span>
+            {hasSubagents ? (
+              <span
+                aria-expanded={railExpanded}
+                aria-label={t("conversation.turn.railToggleSubagents", {
+                  count: subagents.length,
+                })}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-theme-control px-2 py-1 text-code-sm text-on-surface-muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleRail();
+                }}
+                role="button"
+                tabIndex={0}
+              >
+                {t("conversation.turn.childCount", {
+                  count: subagents.length,
+                })}
+                <ChevronRight
+                  className={`size-3 transition-transform ${
+                    railExpanded ? "rotate-90" : ""
+                  }`}
+                />
+              </span>
+            ) : null}
           </div>
           <TruncatedText
             as="p"
@@ -2596,31 +2541,16 @@ function QuestionListItem({
           >
             {answerPreview}
           </TruncatedText>
-          <p className="mt-auto pt-2 text-label-caps text-on-surface-muted">
-            {questionOriginLabel(question, t)}
-          </p>
         </button>
       </div>
-      {railExpanded ? (
+      {railExpanded && hasSubagents && primaryTurn ? (
         <div className="px-4 pb-3 pl-11">
-          {showDirectSubagents ? (
-            <SubagentChipList
-              className=""
-              onOpen={(portal) => onOpenSubagent(portal, directRailEntry!.turn)}
-              portals={directSubagents}
-              t={t}
-            />
-          ) : (
-            <QuestionTurnRail
-              entries={railEntries}
-              expandedRootIds={expandedRailRootIds}
-              onOpenSubagent={onOpenSubagent}
-              onSelectTurn={onSelectTurn}
-              onToggleRoot={toggleRailRoot}
-              selectedTurnId={selectedTurnId}
-              t={t}
-            />
-          )}
+          <SubagentChipList
+            className=""
+            onOpen={(portal) => onOpenSubagent(portal, primaryTurn)}
+            portals={subagents}
+            t={t}
+          />
         </div>
       ) : null}
     </article>
@@ -2937,22 +2867,6 @@ export function QuestionPreview({
   );
 }
 
-function questionOriginLabel(
-  question: ConversationQuestionDetail,
-  t: Translator,
-) {
-  const origins = new Set(
-    question.question_turns.map((membership) => membership.assignment_origin),
-  );
-  const origin = origins.has("manual")
-    ? "manual"
-    : origins.has("auto_merged")
-      ? "auto_merged"
-      : "imported";
-  const key = `conversation.question.origin.${origin}` as TranslationKey;
-  return t(key);
-}
-
 function conversationProjectionPartId(blockId: string) {
   return blockId.replace(/::display:\d+$/, "");
 }
@@ -2961,15 +2875,6 @@ function conversationQuestionOrder(question: ConversationQuestionDetail) {
   return Math.min(
     ...question.turns.map((turn) => turn.turn_index),
     Number.MAX_SAFE_INTEGER,
-  );
-}
-
-function firstLine(value: string, t: Translator) {
-  return (
-    value
-      .split(/\r?\n/)
-      .find((line) => line.trim())
-      ?.trim() ?? t("conversation.markdown.untitledQuestion")
   );
 }
 

@@ -988,6 +988,7 @@ async fn sqlx_question_detail_projects_from_question_turn_membership_and_turn_fa
     .await
     .expect("load projected question detail");
 
+    assert_eq!(detail.questions.len(), 3);
     let first_question = &detail.questions[0];
     assert_eq!(
         first_question.question.title.as_deref(),
@@ -999,27 +1000,26 @@ async fn sqlx_question_detail_projects_from_question_turn_membership_and_turn_fa
             .iter()
             .map(|turn| turn.prompt.as_str())
             .collect::<Vec<_>>(),
-        vec!["How does sync work?", "继续"]
+        vec!["How does sync work?"]
     );
+    assert_eq!(detail.questions[1].turns[0].prompt, "继续");
+    assert_eq!(detail.questions[2].turns[0].prompt, "Export it");
     assert!(first_question
         .projected_content_nodes
         .iter()
         .any(|node| node.content.contains("answer for t1")));
-    assert_eq!(first_question.question_turns.len(), 2);
+    assert_eq!(first_question.question_turns.len(), 1);
     assert_eq!(
         first_question
             .question_turns
             .iter()
             .map(|membership| membership.turn_id.as_str())
             .collect::<Vec<_>>(),
-        vec![
-            first_question.turns[0].id.as_str(),
-            first_question.turns[1].id.as_str()
-        ]
+        vec![first_question.turns[0].id.as_str()]
     );
     assert_eq!(
         first_question.question_turns[0].assignment_origin,
-        ConversationGroupingOrigin::AutoMerged
+        ConversationGroupingOrigin::Imported
     );
     assert_eq!(first_question.question_turns[0].turn_order, 0);
     assert!(!first_question.question_turns[0].assigned_at.is_empty());
@@ -1550,7 +1550,7 @@ async fn sqlx_conversation_reads_and_filters_questions() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].question_count, 3);
     assert_eq!(sessions[0].turn_count, 3);
-    assert_eq!(detail.questions.len(), 2);
+    assert_eq!(detail.questions.len(), 3);
     assert_eq!(filtered_questions.len(), 1);
     assert_eq!(
         filtered_questions[0].question.title.as_deref(),
@@ -1719,16 +1719,17 @@ async fn sqlx_dynamic_projection_groups_follow_ups_and_counts_turns_consistently
     assert_eq!(sessions[0].turn_count, 3);
     assert_eq!(sessions[0].question_count, 3);
 
-    // 2. Session detail groups dynamically in-memory
+    // 2. Session detail keeps each human turn independent in-memory (1:1)
     let detail =
         load_conversation_session_detail_sqlx(pool, TEST_TENANT_ID, &sessions[0].session.id)
             .await
             .expect("load detail");
-    assert_eq!(detail.questions.len(), 2);
-    assert_eq!(detail.questions[0].turns.len(), 2);
+    assert_eq!(detail.questions.len(), 3);
+    assert_eq!(detail.questions[0].turns.len(), 1);
     assert_eq!(detail.questions[1].turns.len(), 1);
+    assert_eq!(detail.questions[2].turns.len(), 1);
 
-    // 3. Question IDs are derived deterministically from first turn id
+    // 3. Question IDs are derived deterministically from each turn id
     let q0_id = &detail.questions[0].question.id;
     let t0_id = &detail.questions[0].turns[0].id;
     assert_eq!(
@@ -1744,18 +1745,18 @@ async fn sqlx_dynamic_projection_groups_follow_ups_and_counts_turns_consistently
         .await
         .expect("load by question_id");
     assert_eq!(q0_detail_by_qid.question.id, *q0_id);
-    assert_eq!(q0_detail_by_qid.turns.len(), 2);
+    assert_eq!(q0_detail_by_qid.turns.len(), 1);
 
     let q0_detail_by_t0 = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, t0_id)
         .await
         .expect("load by turn_id");
     assert_eq!(q0_detail_by_t0.question.id, *q0_id);
 
-    let t1_id = &detail.questions[0].turns[1].id;
-    let q0_detail_by_t1 = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, t1_id)
+    let t1_id = &detail.questions[1].turns[0].id;
+    let q1_detail_by_t1 = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, t1_id)
         .await
         .expect("load by turn 1 id");
-    assert_eq!(q0_detail_by_t1.question.id, *q0_id);
+    assert_eq!(q1_detail_by_t1.question.id, detail.questions[1].question.id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -3752,7 +3753,7 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
     );
     let source = test_conversation_source(&adapter.id);
     let pool = database.pool();
-    let (_, first_question_id, second_question_id) =
+    let (_, first_question_id, third_question_id) =
         import_read_path_fixture(pool, &adapter, &source).await;
 
     drop_legacy_grouping_rows(pool).await;
@@ -3781,8 +3782,8 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
 
     assert_eq!(page.total_count, 1);
     let hit = &page.hits[0];
-    assert_eq!(hit.question_id, second_question_id);
-    assert_eq!(hit.question_index, 1);
+    assert_eq!(hit.question_id, third_question_id);
+    assert_eq!(hit.question_index, 2);
     assert_eq!(hit.question_title, "Export it");
     assert_ne!(hit.question_id, first_question_id);
 
@@ -3792,7 +3793,7 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
 
 async fn drop_legacy_grouping_rows(_pool: &SqlitePool) {}
 
-/// 导入 v1 夹具（t1/t2 合并为一组，t3 独立一组），返回会话与两个分组标识。
+/// 导入 v1 夹具（t1/t2/t3 各自独立成组），返回会话与首尾分组标识。
 async fn import_read_path_fixture(
     pool: &SqlitePool,
     adapter: &crate::backend::domain::ConversationAdapter,
@@ -3845,7 +3846,6 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
     let pool = database.pool();
     let (session_id, question_id, _) = import_read_path_fixture(pool, &adapter, &source).await;
     let first_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 0);
-    let second_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 1);
 
     drop_legacy_grouping_rows(pool).await;
 
@@ -3865,7 +3865,7 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
             .iter()
             .map(|turn| turn.id.as_str())
             .collect::<Vec<_>>(),
-        vec![first_turn_id.as_str(), second_turn_id.as_str()]
+        vec![first_turn_id.as_str()]
     );
     assert_eq!(
         detail
@@ -3873,13 +3873,13 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
             .iter()
             .map(|membership| (membership.turn_id.as_str(), membership.turn_order))
             .collect::<Vec<_>>(),
-        vec![(first_turn_id.as_str(), 0), (second_turn_id.as_str(), 1)]
+        vec![(first_turn_id.as_str(), 0)]
     );
     assert!(detail
         .question_turns
         .iter()
         .all(|membership| membership.question_id == question_id));
-    assert_eq!(detail.parts.len(), 2);
+    assert_eq!(detail.parts.len(), 1);
     assert!(detail
         .projected_content_nodes
         .iter()
@@ -3916,7 +3916,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     )
     .await
     .expect("list block locators from turn columns");
-    assert_eq!(locators.len(), 4);
+    assert_eq!(locators.len(), 2);
     assert!(locators
         .iter()
         .all(|locator| locator.question_id == question_id && locator.session_id == session_id));
