@@ -6,7 +6,7 @@ use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
-const CONVERSATION_SEARCH_SCHEMA_VERSION: i64 = 5;
+const CONVERSATION_SEARCH_SCHEMA_VERSION: i64 = 6;
 const CONVERSATION_SEARCH_TOKENIZER_VERSION: &str = "tantivy-jieba-0.20.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

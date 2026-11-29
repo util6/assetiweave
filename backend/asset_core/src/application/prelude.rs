@@ -26,9 +26,9 @@ pub use crate::backend::{
     domain::{
         Asset, AssetGroup, AssetGroupDetail, AssetKind, AssetMount, ConversationAdapter,
         ConversationAdapterPackage, ConversationSource, DeploymentStrategy,
-        MemoryRecallContentReference, MemoryRecallQuestionRef, MemoryRecallSearchHit,
-        MemoryRecallSearchResult, MemoryRecallSession, MemoryRecallSessionReference,
-        MemoryRecallSessionStatus, MemoryRecallStructuredOutput, MemoryRecallTurn,
+        MemoryRecallContentReference, MemoryRecallSearchHit, MemoryRecallSearchResult,
+        MemoryRecallSession, MemoryRecallSessionReference, MemoryRecallSessionStatus,
+        MemoryRecallStructuredOutput, MemoryRecallTurn, MemoryRecallTurnRef,
         MemoryRecallTurnStatus, MemoryRecordKind, MemoryScope, RequestContext, Source,
         SourceOrigin, SourceScannerKind, TargetProfile, Tenant,
     },

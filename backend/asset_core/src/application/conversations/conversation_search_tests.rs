@@ -390,3 +390,82 @@ async fn rebuild_reclaims_stale_temporary_generations_and_records_ownership() {
     drop(database);
     let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
 }
+
+/// 上一代 schema 的磁盘代际即使物理存在，也不得被继续服务；下一次推进必须整代重建。
+#[tokio::test]
+async fn legacy_schema_generation_is_not_served_and_is_rebuilt() {
+    let db_path = temporary_database_path();
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open search state database");
+
+    let report = rebuild_conversation_search_index(database.pool(), &db_path, TENANT_ID)
+        .await
+        .expect("rebuild index");
+    let tenant_root = conversation_search_index_root(&db_path, TENANT_ID);
+    assert!(tenant_root.join(&report.generation).is_dir());
+
+    let current_schema_version: i64 = sqlx::query_scalar(
+        "SELECT schema_version FROM conversation_search_index_state WHERE tenant_id = ?1",
+    )
+    .bind(TENANT_ID)
+    .fetch_one(database.pool())
+    .await
+    .expect("read current schema version");
+    // 模拟存量库：磁盘上是旧字段名的代际，状态记录的是上一代 schema 版本。
+    sqlx::query(
+        "UPDATE conversation_search_index_state SET schema_version = ?1 WHERE tenant_id = ?2",
+    )
+    .bind(current_schema_version - 1)
+    .bind(TENANT_ID)
+    .execute(database.pool())
+    .await
+    .expect("pin previous schema version");
+
+    let served = search_ready_conversation_index(
+        database.pool(),
+        &db_path,
+        TENANT_ID,
+        "test".to_string(),
+        "session".to_string(),
+        vec![],
+        vec![],
+        false,
+        false,
+        None,
+        None,
+        None,
+        10,
+        0,
+    )
+    .await
+    .expect("query legacy generation");
+    assert!(served.is_none(), "旧代际索引不得被服务");
+
+    advance_conversation_search_index(
+        database.pool(),
+        &db_path,
+        TENANT_ID,
+        &["session-missing".to_string()],
+        None,
+    )
+    .await
+    .expect("advance rebuilds the incompatible generation");
+
+    let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+        TENANT_ID,
+    )
+    .await
+    .expect("load rebuilt state");
+    assert!(state.is_compatible());
+    assert_eq!(state.health.as_str(), "ready");
+    assert_ne!(
+        state.active_generation.as_deref(),
+        Some(report.generation.as_str()),
+        "旧代际必须被整代重建替换，而不是原地继续使用"
+    );
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}

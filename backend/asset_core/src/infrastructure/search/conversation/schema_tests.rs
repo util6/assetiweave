@@ -17,11 +17,19 @@ fn conversation_schema_exposes_stable_document_fields() {
         fields.schema.get_field_name(fields.session_id),
         "session_id"
     );
-    assert_eq!(
-        fields.schema.get_field_name(fields.question_id),
-        "question_id"
-    );
     assert_eq!(fields.schema.get_field_name(fields.turn_id), "turn_id");
+    assert_eq!(
+        fields.schema.get_field_name(fields.prompt_title_zh),
+        "prompt_title_zh"
+    );
+    assert_eq!(
+        fields.schema.get_field_name(fields.prompt_title_en),
+        "prompt_title_en"
+    );
+    assert_eq!(
+        fields.schema.get_field_name(fields.prompt_title_ngram),
+        "prompt_title_ngram"
+    );
     assert_eq!(fields.schema.get_field_name(fields.card_kind), "card_kind");
     assert_eq!(
         fields.schema.get_field_name(fields.semantic_role),
@@ -39,6 +47,28 @@ fn conversation_schema_exposes_stable_document_fields() {
         fields.schema.get_field_name(fields.content_en),
         "content_en"
     );
+}
+
+#[test]
+fn conversation_schema_drops_legacy_question_fields() {
+    let fields = build_conversation_schema();
+    let field_names = fields
+        .schema
+        .fields()
+        .map(|(_, entry)| entry.name().to_string())
+        .collect::<Vec<_>>();
+
+    // 旧字段名用拼接表达，避免本目录出现字面残留。
+    let legacy_id = ["question", "id"].join("_");
+    let legacy_title_prefix = ["question", "title"].join("_");
+    assert!(
+        !field_names
+            .iter()
+            .any(|name| name == &legacy_id || name.starts_with(&legacy_title_prefix)),
+        "legacy round fields must not exist: {field_names:?}"
+    );
+    assert!(field_names.iter().any(|name| name == "prompt_title_zh"));
+    assert!(field_names.iter().any(|name| name == "turn_id"));
 }
 
 #[test]

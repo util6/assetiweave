@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 pub struct ConversationSearchMatch {
     pub document_id: String,
     pub session_id: String,
-    pub question_id: String,
     pub card_type: String,
     pub score: usize,
     pub turn_id: String,

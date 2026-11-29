@@ -55,14 +55,16 @@ impl MemoryRecordKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MemoryRecallQuestionRef {
+pub struct MemoryRecallTurnRef {
     pub record_kind: MemoryRecordKind,
     pub source_id: String,
     pub session_id: String,
     pub session_title: String,
     pub project_path: Option<String>,
-    pub question_id: String,
-    pub question_index: i64,
+    /// 召回单元直接由轮次主键定位。
+    pub turn_id: String,
+    /// 轮次在会话内的序号（从 0 开始）。
+    pub turn_index: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -72,9 +74,10 @@ pub struct MemoryRecallSearchHit {
     pub session_id: String,
     pub session_title: String,
     pub project_path: Option<String>,
-    pub question_id: String,
-    pub question_index: i64,
-    pub turn_id: Option<String>,
+    #[serde(alias = "questionId", alias = "question_id")]
+    pub turn_id: String,
+    #[serde(alias = "questionIndex", alias = "question_index")]
+    pub turn_index: i64,
     pub part_id: Option<String>,
     pub block_id: String,
     pub card_type: String,
@@ -147,22 +150,75 @@ impl MemoryRecallTurnStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "MemoryRecallSessionReferenceWire")]
 pub struct MemoryRecallSessionReference {
     pub record_kind: MemoryRecordKind,
     pub session_id: String,
-    pub question_id: Option<String>,
+    pub turn_id: Option<String>,
+}
+
+/// 历史 Recall 输出把轮次引用写成 `questionId` / `question_id`，
+/// 且可能同时保留 `turnId: null`；这里显式合并两个来源，避免重复字段直接反序列化失败。
+#[derive(Deserialize, JsonSchema)]
+struct MemoryRecallSessionReferenceWire {
+    #[serde(rename = "recordKind", alias = "record_kind")]
+    record_kind: MemoryRecordKind,
+    #[serde(rename = "sessionId", alias = "session_id")]
+    session_id: String,
+    #[serde(default, rename = "turnId", alias = "turn_id")]
+    turn_id: Option<String>,
+    #[serde(default, rename = "questionId", alias = "question_id")]
+    #[schemars(skip)]
+    legacy_turn_id: Option<String>,
+}
+
+impl From<MemoryRecallSessionReferenceWire> for MemoryRecallSessionReference {
+    fn from(wire: MemoryRecallSessionReferenceWire) -> Self {
+        Self {
+            record_kind: wire.record_kind,
+            session_id: wire.session_id,
+            turn_id: wire.turn_id.or(wire.legacy_turn_id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "MemoryRecallContentReferenceWire")]
 pub struct MemoryRecallContentReference {
     pub record_kind: MemoryRecordKind,
     pub session_id: String,
-    pub question_id: String,
-    pub turn_id: Option<String>,
+    pub turn_id: String,
     pub part_id: Option<String>,
     pub block_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MemoryRecallContentReferenceWire {
+    #[serde(rename = "recordKind", alias = "record_kind")]
+    record_kind: MemoryRecordKind,
+    #[serde(rename = "sessionId", alias = "session_id")]
+    session_id: String,
+    #[serde(default, rename = "turnId", alias = "turn_id")]
+    turn_id: Option<String>,
+    #[serde(default, rename = "questionId", alias = "question_id")]
+    #[schemars(skip)]
+    legacy_turn_id: Option<String>,
+    #[serde(default, rename = "partId", alias = "part_id")]
+    part_id: Option<String>,
+    #[serde(rename = "blockId", alias = "block_id")]
+    block_id: String,
+}
+
+impl From<MemoryRecallContentReferenceWire> for MemoryRecallContentReference {
+    fn from(wire: MemoryRecallContentReferenceWire) -> Self {
+        Self {
+            record_kind: wire.record_kind,
+            session_id: wire.session_id,
+            turn_id: wire.turn_id.or(wire.legacy_turn_id).unwrap_or_default(),
+            part_id: wire.part_id,
+            block_id: wire.block_id,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

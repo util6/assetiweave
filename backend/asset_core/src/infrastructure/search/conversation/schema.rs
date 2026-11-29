@@ -20,7 +20,6 @@ pub(super) struct ConversationSearchSchema {
     /// 索引显式承载父子身份，列表检索才能在索引侧完成"子命中归集到父"，
     /// 而不是每次查询回表展开。
     pub(super) parent_session_id: Field,
-    pub(super) question_id: Field,
     pub(super) turn_id: Field,
     pub(super) part_id: Field,
     pub(super) block_id: Field,
@@ -33,9 +32,9 @@ pub(super) struct ConversationSearchSchema {
     pub(super) session_title_zh: Field,
     pub(super) session_title_en: Field,
     pub(super) session_title_ngram: Field,
-    pub(super) question_title_zh: Field,
-    pub(super) question_title_en: Field,
-    pub(super) question_title_ngram: Field,
+    pub(super) prompt_title_zh: Field,
+    pub(super) prompt_title_en: Field,
+    pub(super) prompt_title_ngram: Field,
     pub(super) content_zh: Field,
     pub(super) content_en: Field,
     #[allow(dead_code)]
@@ -49,7 +48,6 @@ pub(super) fn build_conversation_schema() -> ConversationSearchSchema {
     let record_kind = builder.add_text_field("record_kind", STRING | STORED);
     let session_id = builder.add_text_field("session_id", STRING | STORED);
     let parent_session_id = builder.add_text_field("parent_session_id", STRING | STORED);
-    let question_id = builder.add_text_field("question_id", STRING | STORED);
     let turn_id = builder.add_text_field("turn_id", STRING | STORED);
     let part_id = builder.add_text_field("part_id", STRING | STORED);
     let block_id = builder.add_text_field("block_id", STRING | STORED);
@@ -64,11 +62,10 @@ pub(super) fn build_conversation_schema() -> ConversationSearchSchema {
     let session_title_en = builder.add_text_field("session_title_en", indexed_text("default"));
     let session_title_ngram =
         builder.add_text_field("session_title_ngram", indexed_text(NGRAM_TOKENIZER));
-    let question_title_zh =
-        builder.add_text_field("question_title_zh", indexed_text(JIEBA_TOKENIZER));
-    let question_title_en = builder.add_text_field("question_title_en", indexed_text("default"));
-    let question_title_ngram =
-        builder.add_text_field("question_title_ngram", indexed_text(NGRAM_TOKENIZER));
+    let prompt_title_zh = builder.add_text_field("prompt_title_zh", indexed_text(JIEBA_TOKENIZER));
+    let prompt_title_en = builder.add_text_field("prompt_title_en", indexed_text("default"));
+    let prompt_title_ngram =
+        builder.add_text_field("prompt_title_ngram", indexed_text(NGRAM_TOKENIZER));
     let content_zh = builder.add_text_field("content_zh", indexed_text(JIEBA_TOKENIZER));
     let content_en = builder.add_text_field("content_en", indexed_text("default"));
     let code_command = builder.add_text_field("code_command", indexed_text("default"));
@@ -80,7 +77,6 @@ pub(super) fn build_conversation_schema() -> ConversationSearchSchema {
         record_kind,
         session_id,
         parent_session_id,
-        question_id,
         turn_id,
         part_id,
         block_id,
@@ -93,9 +89,9 @@ pub(super) fn build_conversation_schema() -> ConversationSearchSchema {
         session_title_zh,
         session_title_en,
         session_title_ngram,
-        question_title_zh,
-        question_title_en,
-        question_title_ngram,
+        prompt_title_zh,
+        prompt_title_en,
+        prompt_title_ngram,
         content_zh,
         content_en,
         code_command,

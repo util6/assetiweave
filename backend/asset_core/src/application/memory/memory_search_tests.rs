@@ -238,7 +238,8 @@ async fn search_memory_recall_locators_and_ranking() {
     let hit = &result.hits[0];
     assert_eq!(hit.record_kind, MemoryRecordKind::Session);
     assert_eq!(hit.session_id, session_id);
-    assert!(!hit.question_id.is_empty());
+    assert!(!hit.turn_id.is_empty());
+    assert!(hit.turn_index >= 0);
     assert!(!hit.block_id.is_empty());
     assert!(
         hit.snippet.to_lowercase().contains("migration")

@@ -207,7 +207,6 @@ pub struct RecentSessionReferenceView {
 pub struct RecentMemoryEventTarget {
     pub record_kind: String,
     pub session_id: String,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub block_id: Option<String>,
 }
