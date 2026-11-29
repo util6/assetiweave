@@ -103,71 +103,56 @@ async fn load_conversation_search_index_documents_inner(
                     .cmp(&b.turn_index)
                     .then_with(|| a.turn_id.cmp(&b.turn_id))
             });
-            let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-                tables.question_prefix,
-                session_turns,
-                |turn: &SearchIndexTurnRow| &turn.prompt,
-                |turn: &SearchIndexTurnRow| &turn.turn_id,
-            );
-
             let mut session_documents = Vec::new();
             let mut first_prompt = String::new();
-            for group in groups {
-                let question_id = group.question_id;
-                let question_title = group
-                    .turns
-                    .first()
-                    .map(|turn| search_question_title(None, &turn.prompt))
-                    .unwrap_or_else(|| "Untitled question".to_string());
-
-                for turn in group.turns {
-                    if first_prompt.is_empty() {
-                        first_prompt = turn.prompt.clone();
-                    }
-                    let turn_parts = parts_by_turn.remove(&turn.turn_id).unwrap_or_default();
-                    let restored_parts =
-                        crate::backend::store::conversations::snapshot::restore_turn_parts(
-                            &turn.adapter_id,
-                            tables.prefix,
-                            &turn.turn_id,
-                            &turn.prompt,
-                            turn.process.as_deref(),
-                            turn.response.as_deref(),
-                            &turn_parts,
-                        );
-                    // Question/Card 与 Session 文档共用同一份语料：只放行提问、最终回答、
-                    // 变更文件路径与命令语义标签（ADR-0023）。
-                    let corpus_documents = current_search_corpus_policy().extract(
-                        &crate::backend::domain::conversations::search_corpus::CorpusTurnFacts {
-                            turn_id: &turn.turn_id,
-                            prompt: &turn.prompt,
-                            response: turn.response.as_deref(),
-                            parts: &restored_parts,
-                        },
+            for turn in session_turns {
+                if first_prompt.is_empty() {
+                    first_prompt = turn.prompt.clone();
+                }
+                let prompt_title = search_question_title(None, &turn.prompt);
+                let turn_parts = parts_by_turn.remove(&turn.turn_id).unwrap_or_default();
+                let restored_parts =
+                    crate::backend::store::conversations::snapshot::restore_turn_parts(
+                        &turn.adapter_id,
+                        tables.prefix,
+                        &turn.turn_id,
+                        &turn.prompt,
+                        turn.process.as_deref(),
+                        turn.response.as_deref(),
+                        &turn_parts,
                     );
+                // Prompt/Card 与 Session 文档共用同一份语料：只放行起始输入、最终回答、
+                // 变更文件路径与命令语义标签（ADR-0023）。
+                let corpus_documents = current_search_corpus_policy().extract(
+                    &crate::backend::domain::conversations::search_corpus::CorpusTurnFacts {
+                        turn_id: &turn.turn_id,
+                        prompt: &turn.prompt,
+                        response: turn.response.as_deref(),
+                        parts: &restored_parts,
+                    },
+                );
 
-                    for document in corpus_documents {
-                        let (document_kind, card_kind, semantic_role) =
-                            corpus_signal_scoping(document.signal);
-                        session_documents.push(ConversationSearchIndexDocumentRow {
-                            document_kind,
-                            record_kind: tables.record_kind.to_string(),
-                            session_id: turn.session_id.clone(),
-                            question_id: question_id.clone(),
-                            turn_id: turn.turn_id.clone(),
-                            part_id: String::new(),
-                            block_id: document.anchor_id(),
-                            card_kind,
-                            semantic_role,
-                            question_title: question_title.clone(),
-                            session_title: String::new(),
-                            content: document.text,
-                            adapter_id: turn.adapter_id.clone(),
-                            source_id: turn.source_id.clone(),
-                            project_path: turn.project_path.clone().unwrap_or_default(),
-                            parent_session_id: session.parent_session_id.clone(),
-                        });
-                    }
+                for document in corpus_documents {
+                    let (document_kind, card_kind, semantic_role) =
+                        corpus_signal_scoping(document.signal);
+                    session_documents.push(ConversationSearchIndexDocumentRow {
+                        document_kind,
+                        record_kind: tables.record_kind.to_string(),
+                        session_id: turn.session_id.clone(),
+                        question_id: String::new(),
+                        turn_id: turn.turn_id.clone(),
+                        part_id: String::new(),
+                        block_id: document.anchor_id(),
+                        card_kind,
+                        semantic_role,
+                        question_title: prompt_title.clone(),
+                        session_title: String::new(),
+                        content: document.text,
+                        adapter_id: turn.adapter_id.clone(),
+                        source_id: turn.source_id.clone(),
+                        project_path: turn.project_path.clone().unwrap_or_default(),
+                        parent_session_id: session.parent_session_id.clone(),
+                    });
                 }
             }
 
@@ -474,7 +459,7 @@ fn session_ids_json(session_ids: &[String]) -> String {
 
 /// 把语料信号映射成独立索引的文档筛选维度。
 ///
-/// 既有的 `include_questions` / `card_kinds` / `semantic_roles` 过滤语义保持可用：
+/// 既有的 `include_prompts` / `card_kinds` / `semantic_roles` 过滤语义保持可用：
 /// 提问仍归入 `question`，其余三类归入 `card` 并沿用适配器作用域下的卡片种类。
 fn corpus_signal_scoping(
     signal: crate::backend::domain::conversations::search_corpus::SearchCorpusSignal,
@@ -506,7 +491,6 @@ fn corpus_signal_scoping(
 struct SearchDocumentTables {
     record_kind: &'static str,
     prefix: &'static str,
-    question_prefix: &'static str,
     sessions: &'static str,
     turns: &'static str,
     parts: &'static str,
@@ -520,7 +504,6 @@ impl SearchDocumentTables {
         Self {
             record_kind: "session",
             prefix: "conversation-part",
-            question_prefix: "conversation-question",
             sessions: "conversation_sessions",
             turns: "conversation_turns",
             parts: "conversation_parts",
@@ -536,7 +519,6 @@ impl SearchDocumentTables {
         Self {
             record_kind: "web",
             prefix: "web-record-part",
-            question_prefix: "web-record-question",
             sessions: "web_record_sessions",
             turns: "web_record_turns",
             parts: "web_record_parts",

@@ -197,10 +197,6 @@ pub async fn load_triad_block_detail(
                     derive_conversation_part_id(&turn_id, item.seq)
                 };
                 if part_id == resolved_part_id {
-                    let question_detail =
-                        super::load_conversation_question_detail_sqlx(pool, tenant_id, &turn_id)
-                            .await?;
-                    let question_id = question_detail.question.id;
                     let (adapter_id, card_kinds) =
                         load_conversation_card_projection_context_for_record_sqlx(
                             pool,
@@ -251,13 +247,8 @@ pub async fn load_triad_block_detail(
                         .or_else(|| cards.first());
 
                     if let Some(card) = card {
-                        let mut locator = conversation_card_block_locator(
-                            record_kind,
-                            &session_id,
-                            &question_id,
-                            &part,
-                            card,
-                        );
+                        let mut locator =
+                            conversation_card_block_locator(record_kind, &session_id, &part, card);
                         if block_id == part.id
                             || resolved_part_id == part.id
                             || crate::backend::domain::conversation_id_fragment(&part.id)
@@ -279,7 +270,6 @@ pub async fn load_triad_block_detail(
                         let locator = fallback_locator(
                             record_kind,
                             &session_id,
-                            &question_id,
                             &part,
                             block_id,
                             item.kind.clone(),
@@ -315,10 +305,6 @@ pub async fn load_triad_block_detail(
                 };
 
                 if part_id == resolved_part_id {
-                    let question_detail =
-                        super::load_conversation_question_detail_sqlx(pool, tenant_id, &turn_id)
-                            .await?;
-                    let question_id = question_detail.question.id;
                     let (adapter_id, card_kinds) =
                         load_conversation_card_projection_context_for_record_sqlx(
                             pool,
@@ -378,13 +364,8 @@ pub async fn load_triad_block_detail(
                         .or_else(|| cards.first());
 
                     if let Some(card) = card {
-                        let mut locator = conversation_card_block_locator(
-                            record_kind,
-                            &session_id,
-                            &question_id,
-                            &part,
-                            card,
-                        );
+                        let mut locator =
+                            conversation_card_block_locator(record_kind, &session_id, &part, card);
                         if block_id == part.id
                             || resolved_part_id == part.id
                             || crate::backend::domain::conversation_id_fragment(&part.id)
@@ -401,7 +382,6 @@ pub async fn load_triad_block_detail(
                         let locator = fallback_locator(
                             record_kind,
                             &session_id,
-                            &question_id,
                             &part,
                             block_id,
                             resp_card_kind,
@@ -431,7 +411,6 @@ pub use super::triad_update::*;
 fn fallback_locator(
     record_kind: ConversationRecordKind,
     session_id: &str,
-    question_id: &str,
     part: &ConversationPart,
     block_id: &str,
     kind: String,
@@ -442,7 +421,6 @@ fn fallback_locator(
     ConversationBlockLocator {
         record_kind: conversation_record_kind_label(record_kind).to_string(),
         session_id: session_id.to_string(),
-        question_id: question_id.to_string(),
         turn_id: part.turn_id.clone(),
         block_id: block_id.to_string(),
         part_id: Some(part.id.clone()),

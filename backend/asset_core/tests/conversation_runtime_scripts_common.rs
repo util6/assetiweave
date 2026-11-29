@@ -316,9 +316,9 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
         .await
         .expect("load session detail");
     let commands: Vec<String> = detail
-        .questions
+        .turns
         .iter()
-        .flat_map(|question| question.parts.iter())
+        .flat_map(|turn| turn.parts.iter())
         .filter_map(|part| part.command.clone())
         .collect();
     assert!(

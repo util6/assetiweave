@@ -371,7 +371,7 @@ impl CliService {
             content_types: vec![],
             card_kinds: request.kinds,
             semantic_roles: vec![],
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: request.since,
             until: request.until,

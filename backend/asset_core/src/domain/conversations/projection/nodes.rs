@@ -6,11 +6,10 @@ use serde::{Deserialize, Serialize};
 use super::cards::ConversationCard;
 use super::error::ProjectionError;
 use super::renderer::ConversationCardRenderer;
-use crate::backend::domain::{ConversationPart, ConversationPartRole, ConversationQuestionTurn};
+use crate::backend::domain::{ConversationPart, ConversationPartRole};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationContentNodeLocator {
-    pub question_id: String,
     pub turn_id: String,
     pub part_id: String,
     pub node_order: usize,
@@ -20,7 +19,6 @@ pub struct ConversationContentNodeLocator {
 pub struct ConversationContentNode {
     pub node_id: String,
     pub locator: ConversationContentNodeLocator,
-    pub question_id: String,
     pub turn_id: String,
     pub part_id: String,
     pub turn_order: i64,
@@ -89,7 +87,6 @@ impl From<ConversationCard> for ConversationContentNodeCandidate {
 }
 
 pub fn project_content_nodes_for_part(
-    question_id: &str,
     turn_order: i64,
     part: &ConversationPart,
     candidates: &[ConversationContentNodeCandidate],
@@ -114,12 +111,10 @@ pub fn project_content_nodes_for_part(
             ConversationContentNode {
                 node_id,
                 locator: ConversationContentNodeLocator {
-                    question_id: question_id.to_string(),
                     turn_id: part.turn_id.clone(),
                     part_id: part.id.clone(),
                     node_order,
                 },
-                question_id: question_id.to_string(),
                 turn_id: part.turn_id.clone(),
                 part_id: part.id.clone(),
                 turn_order,
@@ -153,18 +148,13 @@ pub fn project_content_nodes_for_part(
 }
 
 pub fn project_conversation_content_nodes<F>(
-    question_id: &str,
-    question_turns: &[ConversationQuestionTurn],
+    turn_orders: &BTreeMap<String, i64>,
     parts: &[ConversationPart],
     mut candidates_for_part: F,
 ) -> Result<Vec<ConversationContentNode>, ProjectionError>
 where
     F: FnMut(&ConversationPart) -> Result<Vec<ConversationContentNodeCandidate>, ProjectionError>,
 {
-    let turn_orders = question_turns
-        .iter()
-        .map(|membership| (membership.turn_id.as_str(), membership.turn_order))
-        .collect::<BTreeMap<_, _>>();
     let mut nodes = Vec::new();
     for part in parts {
         let Some(turn_order) = turn_orders.get(part.turn_id.as_str()).copied() else {
@@ -172,7 +162,6 @@ where
         };
         let candidates = candidates_for_part(part)?;
         nodes.extend(project_content_nodes_for_part(
-            question_id,
             turn_order,
             part,
             &candidates,

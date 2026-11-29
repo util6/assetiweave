@@ -1292,7 +1292,7 @@ fn test_conversation_outline_and_card_drilldown() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -1311,7 +1311,7 @@ fn test_conversation_outline_and_card_drilldown() {
     assert_eq!(json_q["ok"], true);
     assert_eq!(
         json_q["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "started_at"])
+        serde_json::json!(["index", "turn_id", "prompt", "started_at"])
     );
 
     // 1.2 Test --qa mode
@@ -1325,7 +1325,7 @@ fn test_conversation_outline_and_card_drilldown() {
     assert_eq!(json_qa["ok"], true);
     assert_eq!(
         json_qa["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "answer", "started_at"])
+        serde_json::json!(["index", "turn_id", "prompt", "answer", "started_at"])
     );
 
     // 1.3 Test --full mode
@@ -1342,7 +1342,7 @@ fn test_conversation_outline_and_card_drilldown() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "answer",
@@ -1659,7 +1659,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"
@@ -2461,14 +2461,14 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
     let init_items = init_json["data"].as_array().unwrap();
     let sess_a_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("A2"))
+        .find(|i| i["latest_prompt"].as_str() == Some("A2"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
         .to_string();
     let sess_b_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("B3"))
+        .find(|i| i["latest_prompt"].as_str() == Some("B3"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
@@ -2711,14 +2711,14 @@ fn test_conversation_batch_outline_and_qa_digest_cli() {
     let init_items = init_json["data"].as_array().unwrap();
     let s1_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("What is machine learning?"))
+        .find(|i| i["latest_prompt"].as_str() == Some("What is machine learning?"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
         .to_string();
     let s2_id = init_items
         .iter()
-        .find(|i| i["latest_user_prompt"].as_str() == Some("Hello"))
+        .find(|i| i["latest_prompt"].as_str() == Some("Hello"))
         .unwrap()["session_id"]
         .as_str()
         .unwrap()
@@ -2919,7 +2919,7 @@ fn test_conversation_outline_layer_cli() {
         .unwrap()
         .to_string();
 
-    // 1. --layer outline: columns = ["index", "turn_id", "question", "answer", "started_at"]
+    // 1. --layer outline: columns = ["index", "turn_id", "prompt", "answer", "started_at"]
     let mut cmd_outline = aiwc_command();
     let assert_outline = cmd_outline
         .env("ASSETIWEAVE_DB_PATH", &db_path)
@@ -2930,10 +2930,10 @@ fn test_conversation_outline_layer_cli() {
     assert_eq!(out_outline["ok"], true);
     assert_eq!(
         out_outline["data"]["turns"]["columns"],
-        serde_json::json!(["index", "turn_id", "question", "answer", "started_at"])
+        serde_json::json!(["index", "turn_id", "prompt", "answer", "started_at"])
     );
 
-    // 2. --layer process: columns = ["index", "turn_id", "question", "activities", "cards", "started_at"]
+    // 2. --layer process: columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]
     // Activities only contain process roles (file_change, command), not ambient or result
     let mut cmd_process = aiwc_command();
     let assert_process = cmd_process
@@ -2948,7 +2948,7 @@ fn test_conversation_outline_layer_cli() {
         serde_json::json!([
             "index",
             "turn_id",
-            "question",
+            "prompt",
             "activities",
             "cards",
             "started_at"

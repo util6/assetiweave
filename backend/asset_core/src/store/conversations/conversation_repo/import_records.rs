@@ -15,20 +15,19 @@ pub(super) struct ConversationSessionListItemRow {
     missing: i64,
     created_at: String,
     imported_at: String,
-    question_count: i64,
     turn_count: i64,
     #[sqlx(default)]
-    latest_user_prompt: Option<String>,
+    latest_prompt: Option<String>,
     #[sqlx(default)]
     window_turn_count: Option<i64>,
     #[sqlx(default)]
     window_start_turn_index: Option<i64>,
     #[sqlx(default)]
-    window_start_user_prompt: Option<String>,
+    window_start_prompt: Option<String>,
     #[sqlx(default)]
     window_end_turn_index: Option<i64>,
     #[sqlx(default)]
-    window_end_user_prompt: Option<String>,
+    window_end_prompt: Option<String>,
     #[sqlx(default)]
     execution_origin: Option<String>,
     #[sqlx(default)]
@@ -41,8 +40,6 @@ pub(super) struct ConversationSessionListItemRow {
 
 impl ConversationSessionListItemRow {
     pub(super) fn into_item(self) -> StoreResult<ConversationSessionListItem> {
-        let question_count = usize::try_from(self.question_count)
-            .map_err(|_| StoreError::external("invalid conversation question count"))?;
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid conversation turn count"))?;
         let session = ConversationSession {
@@ -73,14 +70,13 @@ impl ConversationSessionListItemRow {
             .and_then(|c| usize::try_from(c).ok());
         Ok(ConversationSessionListItem {
             session,
-            question_count,
             turn_count,
-            latest_user_prompt: self.latest_user_prompt,
+            latest_prompt: self.latest_prompt,
             window_turn_count,
             window_start_turn_index,
-            window_start_user_prompt: self.window_start_user_prompt,
+            window_start_prompt: self.window_start_prompt,
             window_end_turn_index,
-            window_end_user_prompt: self.window_end_user_prompt,
+            window_end_prompt: self.window_end_prompt,
         })
     }
 }
@@ -100,7 +96,6 @@ pub(super) struct RecentConversationSessionRecordRow {
     missing: i64,
     created_at: String,
     imported_at: String,
-    question_count: i64,
     turn_count: i64,
     last_activity_at: String,
     cwd: Option<String>,
@@ -115,8 +110,6 @@ pub(super) struct RecentConversationSessionRecordRow {
 
 impl RecentConversationSessionRecordRow {
     pub(super) fn into_record(self) -> StoreResult<RecentConversationSessionRecord> {
-        let question_count = usize::try_from(self.question_count)
-            .map_err(|_| StoreError::external("invalid recent question count"))?;
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid recent turn count"))?;
         let session = ConversationSession {
@@ -141,14 +134,13 @@ impl RecentConversationSessionRecordRow {
         Ok(RecentConversationSessionRecord {
             session: ConversationSessionListItem {
                 session,
-                question_count,
                 turn_count,
-                latest_user_prompt: None,
+                latest_prompt: None,
                 window_turn_count: None,
                 window_start_turn_index: None,
-                window_start_user_prompt: None,
+                window_start_prompt: None,
                 window_end_turn_index: None,
-                window_end_user_prompt: None,
+                window_end_prompt: None,
             },
             last_activity_at: self.last_activity_at,
             cwd: self.cwd,

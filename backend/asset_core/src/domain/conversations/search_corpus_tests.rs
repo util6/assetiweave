@@ -191,9 +191,9 @@ fn policy_identity_is_versioned() {
     let policy = HighSignalCorpusPolicy;
 
     assert_eq!(policy.version(), SEARCH_CORPUS_POLICY_VERSION);
-    assert_eq!(policy.identity(), "high-signal@1");
-    assert_eq!(search_corpus_policy_identity(), "high-signal@1");
-    assert_eq!(current_search_corpus_policy().identity(), "high-signal@1");
+    assert_eq!(policy.identity(), "high-signal@2");
+    assert_eq!(search_corpus_policy_identity(), "high-signal@2");
+    assert_eq!(current_search_corpus_policy().identity(), "high-signal@2");
 }
 
 #[test]

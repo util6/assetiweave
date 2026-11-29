@@ -1720,10 +1720,10 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
                 source_id: None,
                 project_path: None,
                 query: session_id,
-                content_types: vec![crate::backend::domain::ConversationSearchCardType::question()],
+                content_types: vec![crate::backend::domain::ConversationSearchCardType::prompt()],
                 card_kinds: Vec::new(),
                 semantic_roles: Vec::new(),
-                include_questions: Some(true),
+                include_prompts: Some(true),
                 include_cards: Some(false),
                 since: None,
                 until: None,
@@ -1734,10 +1734,12 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
             })
             .await
             .expect("locate fixture question");
-        let question_id = search.hits[0].question_id.clone();
+        let question_id = search.hits[0].turn_id.clone();
 
         let blocks = service
-            .list_conversation_blocks(ConversationBlockListParams { question_id })
+            .list_conversation_blocks(ConversationBlockListParams {
+                turn_id: question_id,
+            })
             .await
             .expect("list block locators");
         assert_eq!(blocks.len(), 2);
@@ -1748,8 +1750,8 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
 
         let question_block = blocks
             .iter()
-            .find(|block| block.kind == "question")
-            .expect("question block");
+            .find(|block| block.kind == "prompt")
+            .expect("prompt block");
         let answer_block = blocks
             .iter()
             .find(|block| block.semantic_role.as_deref() == Some("answer"))
@@ -1806,14 +1808,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         .fetch_one(service.db.pool())
         .await
         .expect("load turn id from turn columns");
-        let question_id = crate::backend::domain::conversations::derive_question_id_from_turn_id(
-            if web_record {
-                "web-record-question"
-            } else {
-                "conversation-question"
-            },
-            &turn_id,
-        );
+        let question_id = turn_id;
 
         let export_output_root = root.join("exports").to_string_lossy().to_string();
         let export_before = if web_record {
@@ -1821,7 +1816,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![question_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1834,7 +1829,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![question_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1846,32 +1841,31 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
 
         if !web_record {
             let detail = service
-                .get_conversation_question(ConversationQuestionGetParams {
-                    question_id: question_id.clone(),
+                .get_conversation_turn(ConversationTurnGetParams {
+                    turn_id: question_id.clone(),
                 })
                 .await
                 .expect("load question detail from turn columns");
-            assert_eq!(detail.question.id, question_id);
-            assert_eq!(detail.question.title.as_deref(), Some("Export this"));
-            assert_eq!(detail.turns.len(), 1);
+            assert_eq!(detail.turn.id, question_id);
+            assert_eq!(detail.turn.prompt, "Export this");
         }
 
         let blocks = service
             .list_conversation_blocks(ConversationBlockListParams {
-                question_id: question_id.clone(),
+                turn_id: question_id.clone(),
             })
             .await
             .expect("list block locators from turn columns");
         assert_eq!(blocks.len(), 2);
         assert!(blocks
             .iter()
-            .all(|block| block.question_id == question_id && block.session_id == session_id));
+            .all(|block| block.turn_id == question_id && block.session_id == session_id));
         assert!(blocks.iter().all(|block| block.record_kind == record_kind));
 
         let question_block = blocks
             .iter()
-            .find(|block| block.kind == "question")
-            .expect("question block locator");
+            .find(|block| block.kind == "prompt")
+            .expect("prompt block locator");
         let question = service
             .get_conversation_block(ConversationBlockGetParams {
                 block_id: question_block.block_id.clone(),
@@ -1879,7 +1873,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load question block from turn columns");
         assert_eq!(question.content, "Export this");
-        assert_eq!(question.locator.question_id, question_id);
+        assert_eq!(question.locator.turn_id, question_id);
 
         let answer_block = blocks
             .iter()
@@ -1892,14 +1886,14 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load answer block from turn columns");
         assert_eq!(answer.content, "Rust fallback should not appear");
-        assert_eq!(answer.locator.question_id, question_id);
+        assert_eq!(answer.locator.turn_id, question_id);
 
         let export_after = if web_record {
             service
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![question_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1912,7 +1906,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![question_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1923,7 +1917,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         };
         assert_eq!(export_after["bytes"], export_before["bytes"]);
         assert_eq!(export_after["path"], export_before["path"]);
-        assert_eq!(export_after["question_count"], 1);
+        assert_eq!(export_after["turn_count"], 1);
         assert!(
             export_after["bytes"].as_u64().unwrap_or(0) > 0,
             "export must keep producing content"
@@ -1968,7 +1962,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2812,7 +2806,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -2864,7 +2858,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_web_record_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2906,7 +2900,7 @@ async fn conversation_session_export_falls_back_to_core_without_adapter_markdown
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -2943,7 +2937,7 @@ async fn conversation_raw_export_preserves_source_facts_and_excludes_question_sn
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("session-export").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Raw,
             dry_run: false,
@@ -2980,7 +2974,7 @@ async fn conversation_raw_export_preserves_source_facts_and_excludes_question_sn
         .export_web_record_session(ConversationSessionExportParams {
             session_id: web_session_id,
             output_root: root.join("web-export").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Raw,
             dry_run: true,
@@ -3074,7 +3068,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -3159,7 +3153,7 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
         .export_web_record_session(ConversationSessionExportParams {
             session_id: session_id.clone(),
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3173,7 +3167,7 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
         .export_web_record_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -3220,7 +3214,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3284,7 +3278,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3339,7 +3333,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3420,7 +3414,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3570,7 +3564,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -5263,7 +5257,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5297,7 +5291,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5310,7 +5304,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         .expect("search SQLite projection before the derived index exists");
     assert_eq!(legacy.backend, "legacy_scan");
     assert_eq!(legacy.total_count, 1);
-    assert_eq!(legacy.hits[0].question_title, "Export this");
+    assert_eq!(legacy.hits[0].prompt_title, "Export this");
     let report = service
         .rebuild_conversation_search_index()
         .await
@@ -5328,7 +5322,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5344,7 +5338,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
     assert_eq!(result.total_count, 1);
     assert_eq!(result.hits[0].part_id, legacy.hits[0].part_id);
     assert_eq!(result.hits[0].card_type, legacy.hits[0].card_type);
-    assert_eq!(result.hits[0].question_title, "Export this");
+    assert_eq!(result.hits[0].prompt_title, "Export this");
     assert_eq!(result.hits[0].snippet, legacy.hits[0].snippet);
     assert_eq!(
         result.hits[0].card_type,
@@ -5364,14 +5358,11 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         .is_some_and(|segments| segments.iter().any(|segment| segment.matched)));
 
     let detail = service
-        .get_conversation_question(ConversationQuestionGetParams {
-            question_id: result.hits[0].question_id.clone(),
+        .get_conversation_turn(ConversationTurnGetParams {
+            turn_id: result.hits[0].turn_id.clone(),
         })
         .await
         .expect("load the same persisted Part through the detail DTO");
-    assert_eq!(detail.question_turns.len(), 1);
-    assert_eq!(detail.question_turns[0].turn_id, detail.turns[0].id);
-    assert_eq!(detail.question_turns[0].turn_order, 0);
     let part_id = result.hits[0].part_id.as_deref().expect("answer Part id");
     let node = detail
         .projected_content_nodes
@@ -5407,7 +5398,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5441,7 +5432,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5478,7 +5469,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     let session_id =
         upsert_conversation_export_fixture(&service, &root, Vec::new(), None, false).await;
     let initial = service
-        .list_conversation_questions(ConversationQuestionListParams {
+        .list_conversation_turns(ConversationTurnListParams {
             session_id,
             query: None,
             limit: Some(10),
@@ -5491,14 +5482,13 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     assert_eq!(initial[0].projected_content_nodes.len(), 1);
     let first_part_id = initial[0].parts[0].id.clone();
     let first_node = &initial[0].projected_content_nodes[0];
-    assert_eq!(first_node.question_id, initial[0].question.id);
-    assert_eq!(first_node.turn_id, initial[0].turns[0].id);
+    assert_eq!(first_node.turn_id, initial[0].turn.id);
     assert_eq!(first_node.part_id, initial[0].parts[0].id);
     assert_eq!(first_node.node_order, 0);
     assert_eq!(first_node.locator.part_id, initial[0].parts[0].id);
 
-    let question_id = initial[0].question.id.clone();
-    let turn_id = initial[0].turns[0].id.clone();
+    let question_id = initial[0].turn.id.clone();
+    let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
     let second_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
@@ -5542,7 +5532,9 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     .expect("insert empty part");
 
     let expanded = service
-        .get_conversation_question(ConversationQuestionGetParams { question_id })
+        .get_conversation_turn(ConversationTurnGetParams {
+            turn_id: question_id,
+        })
         .await
         .expect("reload canonical content nodes through AppService");
     assert_eq!(expanded.parts.len(), 3);
@@ -5558,7 +5550,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     assert!(expanded
         .projected_content_nodes
         .iter()
-        .all(|node| node.locator.question_id == expanded.question.id));
+        .all(|node| node.locator.turn_id == expanded.turn.id));
     assert!(!expanded
         .projected_content_nodes
         .iter()
@@ -5580,7 +5572,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     let session_id =
         upsert_conversation_export_fixture(&service, &root, Vec::new(), None, false).await;
     let initial = service
-        .list_conversation_questions(ConversationQuestionListParams {
+        .list_conversation_turns(ConversationTurnListParams {
             session_id,
             query: None,
             limit: Some(10),
@@ -5588,8 +5580,8 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         })
         .await
         .expect("load Codex shell projection question");
-    let question_id = initial[0].question.id.clone();
-    let turn_id = initial[0].turns[0].id.clone();
+    let question_id = initial[0].turn.id.clone();
+    let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
     let raw_command = "printf '%s\\n' '--- inspect ---'; rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
@@ -5639,7 +5631,9 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     .expect("insert codex shell result part");
 
     let detail = service
-        .get_conversation_question(ConversationQuestionGetParams { question_id })
+        .get_conversation_turn(ConversationTurnGetParams {
+            turn_id: question_id,
+        })
         .await
         .expect("reload Codex shell projection through AppService");
     assert_eq!(detail.parts.len(), 3);
@@ -5691,11 +5685,11 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         1
     );
 
-    let part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turns[0].id, 3);
+    let part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 3);
     let part_3_key = crate::backend::domain::derive_part_id_key(&part_3_id).unwrap_or([0u8; 8]);
-    let part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turns[0].id, 4);
+    let part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 4);
     let part_4_key = crate::backend::domain::derive_part_id_key(&part_4_id).unwrap_or([0u8; 8]);
-    let turn_0_id = &detail.turns[0].id;
+    let turn_0_id = &detail.turn.id;
 
     sqlx::query(
         r#"
@@ -5736,7 +5730,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5767,7 +5761,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5790,7 +5784,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
 
     let blocks = service
         .list_conversation_blocks(ConversationBlockListParams {
-            question_id: detail.question.id.clone(),
+            turn_id: detail.turn.id.clone(),
         })
         .await
         .expect("list raw shell command locators");
@@ -5834,7 +5828,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5988,7 +5982,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             recent_runs: Some(1),
             limit: Some(20),

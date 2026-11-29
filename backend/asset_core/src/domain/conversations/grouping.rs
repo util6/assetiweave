@@ -1,10 +1,4 @@
-use super::ConversationGroupingOrigin;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConversationGroupSeed {
-    pub turn_ids: Vec<String>,
-    pub origin: ConversationGroupingOrigin,
-}
+use super::ConversationTurn;
 
 pub fn conversation_id_fragment(value: &str) -> String {
     let normalized = value.trim().to_ascii_lowercase();
@@ -34,6 +28,7 @@ pub fn conversation_id_search_term(value: &str) -> Option<String> {
 fn is_conversation_domain_id(value: &str) -> bool {
     [
         "conversation-session-",
+        // 历史短 ID 引用可能仍带旧 `question` 前缀，识别后仅用于定位所属会话。
         "conversation-question-",
         "conversation-turn-",
         "conversation-part-",
@@ -100,282 +95,69 @@ fn find_hex_run_at_least(value: &str, minimum_length: usize) -> Option<&str> {
     None
 }
 
-/// 复合归并判定：仅保留遗留子代理轮次、接续轮次或父级链接对上一组轮次的归附。
-/// 文本启发式自动合并（“继续 / OK / 改成…”等）已废弃，真实人类交互严格保持 1 问 = 1 轮。
-pub fn should_merge_turn_with_active_question(
-    _prompt: &str,
-    turn_kind: Option<&str>,
-    parent_turn_id: Option<&str>,
-    active_turn_ids: &[&str],
-) -> bool {
-    if let Some(kind) = turn_kind {
-        if matches!(
-            kind,
-            "subagent" | "agent" | "continuation" | "main_continuation"
-        ) {
-            if let Some(parent_id) = parent_turn_id {
-                return active_turn_ids.contains(&parent_id);
-            }
-            return true;
-        }
-    }
-    if let Some(parent_id) = parent_turn_id {
-        if active_turn_ids.contains(&parent_id) {
-            return true;
-        }
-    }
-    false
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConversationTurnSeed {
-    pub id: String,
-    pub prompt: String,
-    pub turn_kind: Option<String>,
-    pub parent_turn_id: Option<String>,
-}
-
-impl From<(String, String)> for ConversationTurnSeed {
-    fn from((id, prompt): (String, String)) -> Self {
-        Self {
-            id,
-            prompt,
-            turn_kind: None,
-            parent_turn_id: None,
-        }
-    }
-}
-
-impl From<(&str, &str)> for ConversationTurnSeed {
-    fn from((id, prompt): (&str, &str)) -> Self {
-        Self {
-            id: id.to_string(),
-            prompt: prompt.to_string(),
-            turn_kind: None,
-            parent_turn_id: None,
-        }
-    }
-}
-
-impl From<(String, String, Option<String>, Option<String>)> for ConversationTurnSeed {
-    fn from(
-        (id, prompt, turn_kind, parent_turn_id): (String, String, Option<String>, Option<String>),
-    ) -> Self {
-        Self {
-            id,
-            prompt,
-            turn_kind,
-            parent_turn_id,
-        }
-    }
-}
-
-impl From<(&str, &str, Option<&str>, Option<&str>)> for ConversationTurnSeed {
-    fn from(
-        (id, prompt, turn_kind, parent_turn_id): (&str, &str, Option<&str>, Option<&str>),
-    ) -> Self {
-        Self {
-            id: id.to_string(),
-            prompt: prompt.to_string(),
-            turn_kind: turn_kind.map(str::to_string),
-            parent_turn_id: parent_turn_id.map(str::to_string),
-        }
-    }
-}
-
-impl From<&super::ConversationTurn> for ConversationTurnSeed {
-    fn from(turn: &super::ConversationTurn) -> Self {
-        Self {
-            id: turn.id.clone(),
-            prompt: turn.prompt.clone(),
-            turn_kind: turn.turn_kind.clone(),
-            parent_turn_id: turn.parent_turn_id.clone(),
-        }
-    }
-}
-
-impl From<super::ConversationTurn> for ConversationTurnSeed {
-    fn from(turn: super::ConversationTurn) -> Self {
-        Self {
-            id: turn.id,
-            prompt: turn.prompt,
-            turn_kind: turn.turn_kind,
-            parent_turn_id: turn.parent_turn_id,
-        }
-    }
-}
-
-pub fn group_turn_ids_by_question<I, T>(turns: I) -> Vec<ConversationGroupSeed>
-where
-    I: IntoIterator<Item = T>,
-    T: Into<ConversationTurnSeed>,
-{
-    let mut groups: Vec<ConversationGroupSeed> = Vec::new();
-    for turn in turns {
-        let seed = turn.into();
-        let should_merge = if let Some(previous) = groups.last() {
-            let active_ids = previous
-                .turn_ids
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>();
-            should_merge_turn_with_active_question(
-                &seed.prompt,
-                seed.turn_kind.as_deref(),
-                seed.parent_turn_id.as_deref(),
-                &active_ids,
-            )
-        } else {
-            false
-        };
-
-        if should_merge {
-            if let Some(previous) = groups.last_mut() {
-                previous.turn_ids.push(seed.id);
-                if previous.origin == ConversationGroupingOrigin::Imported {
-                    previous.origin = ConversationGroupingOrigin::AutoMerged;
-                }
-                continue;
-            }
-        }
-        groups.push(ConversationGroupSeed {
-            turn_ids: vec![seed.id],
-            origin: ConversationGroupingOrigin::Imported,
-        });
-    }
-    groups
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DynamicGroupedTurn<T> {
-    pub question_id: String,
-    pub origin: ConversationGroupingOrigin,
-    pub turns: Vec<T>,
-}
-
-pub fn derive_question_id_from_turn_id(prefix: &str, turn_id: &str) -> String {
-    let clean = if let Some(suffix) = turn_id.strip_prefix("conversation-turn-") {
-        suffix
-    } else if let Some(suffix) = turn_id.strip_prefix("web-record-turn-") {
-        suffix
-    } else {
-        turn_id
-    };
-    format!("{prefix}-{clean}")
-}
-
-pub fn derive_turn_id_from_question_id(question_id: &str) -> Option<String> {
-    if let Some(suffix) = question_id.strip_prefix("conversation-question-") {
-        Some(format!("conversation-turn-{suffix}"))
-    } else {
-        question_id
-            .strip_prefix("web-record-question-")
-            .map(|suffix| format!("web-record-turn-{suffix}"))
-    }
-}
-
-/// 从轮次标识直接推导分组（问题）标识。
-/// 若以 `web-record-turn-` 开头则派生为 `web-record-question-`；
-/// 若以 `conversation-turn-` 开头则派生为 `conversation-question-`；
-/// 其它自定义/测试标识原样返回。
-pub fn derive_question_id_from_turn(turn_id: &str) -> String {
-    if turn_id.starts_with("web-record-turn-") {
-        derive_question_id_from_turn_id("web-record-question", turn_id)
-    } else if turn_id.starts_with("conversation-turn-") {
-        derive_question_id_from_turn_id("conversation-question", turn_id)
-    } else {
-        turn_id.to_string()
-    }
-}
-
-fn extract_turn_kind<T: 'static>(turn: &T) -> Option<&str> {
-    let any = turn as &dyn std::any::Any;
-    if let Some(t) = any.downcast_ref::<super::ConversationTurn>() {
-        return t.turn_kind.as_deref();
-    }
-    if let Some(t) = any.downcast_ref::<super::NormalizedConversationTurn>() {
-        return t.turn_kind.as_deref();
-    }
-    if let Some(t) = any.downcast_ref::<ConversationTurnSeed>() {
-        return t.turn_kind.as_deref();
-    }
-    None
-}
-
-fn extract_parent_turn_id<T: 'static>(turn: &T) -> Option<&str> {
-    let any = turn as &dyn std::any::Any;
-    if let Some(t) = any.downcast_ref::<super::ConversationTurn>() {
-        return t.parent_turn_id.as_deref();
-    }
-    if let Some(t) = any.downcast_ref::<super::NormalizedConversationTurn>() {
-        return t.parent_external_id.as_deref();
-    }
-    if let Some(t) = any.downcast_ref::<ConversationTurnSeed>() {
-        return t.parent_turn_id.as_deref();
-    }
-    None
-}
-
-pub fn group_turns_by_dynamic_projection<T: 'static, F, I>(
-    prefix: &str,
-    turns: Vec<T>,
-    prompt_extractor: F,
-    id_extractor: I,
-) -> Vec<DynamicGroupedTurn<T>>
-where
-    F: Fn(&T) -> &str,
-    I: Fn(&T) -> &str,
-{
-    group_turns_by_dynamic_projection_with_meta(
-        prefix,
-        turns,
-        prompt_extractor,
-        id_extractor,
-        |turn| extract_turn_kind(turn),
-        |turn| extract_parent_turn_id(turn),
+/// 历史未迁移库里可能残留下的伪轮次种类（子代理派发 / 接续 / 显式父级链接）。
+fn is_legacy_pseudo_turn_kind(turn_kind: Option<&str>) -> bool {
+    matches!(
+        turn_kind,
+        Some("subagent") | Some("agent") | Some("continuation") | Some("main_continuation")
     )
 }
 
-pub fn group_turns_by_dynamic_projection_with_meta<T, F, I, K, P>(
-    prefix: &str,
+/// 一个主轮次及其被折叠进来的历史伪轮次。
+///
+/// ADR-0022 起子代理不再以伪轮次形式进入父会话，但历史库仍需读时兜底：
+/// 伪轮次的 parts 归并进所属主轮次，伪轮次自身不暴露为顶层轮次。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldedTurnGroup<T> {
+    pub turn: T,
+    pub folded_turns: Vec<T>,
+}
+
+impl<T> FoldedTurnGroup<T> {
+    /// 主轮次在前，随后是按原始顺序折叠进来的历史伪轮次。
+    pub fn iter_turns(&self) -> impl Iterator<Item = &T> {
+        std::iter::once(&self.turn).chain(self.folded_turns.iter())
+    }
+
+    pub fn into_turns(self) -> impl Iterator<Item = T> {
+        std::iter::once(self.turn).chain(self.folded_turns)
+    }
+}
+
+/// 按「主轮次 + 历史伪轮次」折叠轮次序列。第一个轮次永远是主轮次。
+pub fn fold_legacy_pseudo_turns(
+    turns: Vec<ConversationTurn>,
+) -> Vec<FoldedTurnGroup<ConversationTurn>> {
+    fold_legacy_pseudo_turns_with_meta(
+        turns,
+        |turn| turn.turn_kind.as_deref(),
+        |turn| turn.parent_turn_id.as_deref(),
+    )
+}
+
+/// 泛化的折叠入口：让存储层在不构造领域 `ConversationTurn` 时也能复用同一规则。
+pub fn fold_legacy_pseudo_turns_with_meta<T, K, P>(
     turns: Vec<T>,
-    prompt_extractor: F,
-    id_extractor: I,
     kind_extractor: K,
     parent_id_extractor: P,
-) -> Vec<DynamicGroupedTurn<T>>
+) -> Vec<FoldedTurnGroup<T>>
 where
-    F: Fn(&T) -> &str,
-    I: Fn(&T) -> &str,
     K: Fn(&T) -> Option<&str>,
     P: Fn(&T) -> Option<&str>,
 {
-    let mut groups: Vec<DynamicGroupedTurn<T>> = Vec::new();
+    let mut groups: Vec<FoldedTurnGroup<T>> = Vec::new();
     for turn in turns {
-        let prompt = prompt_extractor(&turn);
-        let turn_kind = kind_extractor(&turn);
-        let parent_id = parent_id_extractor(&turn);
-
-        let should_merge = if let Some(prev) = groups.last() {
-            let active_ids = prev.turns.iter().map(&id_extractor).collect::<Vec<_>>();
-            should_merge_turn_with_active_question(prompt, turn_kind, parent_id, &active_ids)
-        } else {
-            false
-        };
-
-        if should_merge {
-            if let Some(prev) = groups.last_mut() {
-                prev.origin = ConversationGroupingOrigin::AutoMerged;
-                prev.turns.push(turn);
+        let is_pseudo = is_legacy_pseudo_turn_kind(kind_extractor(&turn))
+            || parent_id_extractor(&turn).is_some();
+        if is_pseudo {
+            if let Some(previous) = groups.last_mut() {
+                previous.folded_turns.push(turn);
                 continue;
             }
         }
-        let turn_id = id_extractor(&turn);
-        let question_id = derive_question_id_from_turn_id(prefix, turn_id);
-        groups.push(DynamicGroupedTurn {
-            question_id,
-            origin: ConversationGroupingOrigin::Imported,
-            turns: vec![turn],
+        groups.push(FoldedTurnGroup {
+            turn,
+            folded_turns: Vec::new(),
         });
     }
     groups

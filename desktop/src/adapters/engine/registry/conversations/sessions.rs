@@ -145,9 +145,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
             param!(
-                "question_ids",
-                "Optional question identifiers to export instead of the full session",
-                ["questionIds"]
+                "turn_ids",
+                "Optional turn identifiers to export instead of the full session",
+                ["turnIds", "questionIds"]
             ),
             param!(
                 "content_filter",
@@ -218,9 +218,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Web record identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
             param!(
-                "question_ids",
-                "Optional question identifiers to export instead of the full record",
-                ["questionIds"]
+                "turn_ids",
+                "Optional turn identifiers to export instead of the full record",
+                ["turnIds", "questionIds"]
             ),
             param!(
                 "content_filter",
@@ -243,8 +243,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationQuestionListParams,
-        ServiceAsync => |service, params| service.list_conversation_questions(params).await,
+        crate::backend::application::ConversationTurnListParams,
+        ServiceAsync => |service, params| service.list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
@@ -260,9 +260,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         Friendly,
         false,
-        crate::backend::application::ConversationQuestionGetParams,
-        ServiceAsync => |service, params| service.get_conversation_question(params).await,
-        &[param!("question_id", "Question identifier", ["questionId"])],
+        crate::backend::application::ConversationTurnGetParams,
+        ServiceAsync => |service, params| service.get_conversation_turn(params).await,
+        &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation question get <question-id>")
     ),
     command!(
@@ -274,7 +274,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         crate::backend::application::ConversationBlockListParams,
         ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
-        &[param!("question_id", "Question identifier", ["questionId"])],
+        &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         Some("aiwc conversation block list <question-id>")
     ),
     command!(
@@ -447,9 +447,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
             param!(
-                "question_ids",
-                "Optional question identifiers to export instead of the full session",
-                ["questionIds"]
+                "turn_ids",
+                "Optional turn identifiers to export instead of the full session",
+                ["turnIds", "questionIds"]
             ),
             param!(
                 "content_filter",
@@ -508,9 +508,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Web record identifier", ["sessionId"]),
             param!("output_root", "Output root directory", ["outputRoot"]),
             param!(
-                "question_ids",
-                "Optional question identifiers to export instead of the full record",
-                ["questionIds"]
+                "turn_ids",
+                "Optional turn identifiers to export instead of the full record",
+                ["turnIds", "questionIds"]
             ),
             param!(
                 "content_filter",
@@ -533,8 +533,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationQuestionListParams,
-        ServiceAsync => |service, params| service.list_conversation_questions(params).await,
+        crate::backend::application::ConversationTurnListParams,
+        ServiceAsync => |service, params| service.list_conversation_turns(params).await,
         &[
             param!("session_id", "Session identifier", ["sessionId"]),
             param!("query", "Search query"),
@@ -550,9 +550,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Read,
         App,
         false,
-        crate::backend::application::ConversationQuestionGetParams,
-        ServiceAsync => |service, params| service.get_conversation_question(params).await,
-        &[param!("question_id", "Question identifier", ["questionId"])],
+        crate::backend::application::ConversationTurnGetParams,
+        ServiceAsync => |service, params| service.get_conversation_turn(params).await,
+        &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
     ),
     command!(
@@ -564,7 +564,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         crate::backend::application::ConversationBlockListParams,
         ServiceAsync => |service, params| service.list_conversation_blocks(params).await,
-        &[param!("question_id", "Question identifier", ["questionId"])],
+        &[param!("turn_id", "Turn identifier", ["turnId", "questionId"])],
         None
     ),
     command!(

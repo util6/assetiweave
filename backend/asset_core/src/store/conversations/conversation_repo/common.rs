@@ -303,7 +303,7 @@ pub(super) fn first_line(text: &str) -> String {
     let line = text
         .lines()
         .find(|line| !line.trim().is_empty())
-        .unwrap_or("Untitled question");
+        .unwrap_or("Untitled prompt");
     let trimmed = line.trim();
     if trimmed.chars().count() > 96 {
         trimmed.chars().take(96).collect()
@@ -312,22 +312,12 @@ pub(super) fn first_line(text: &str) -> String {
     }
 }
 
-pub(super) fn search_question_title_from_turns(
-    question: &ConversationQuestion,
-    turns: &[ConversationTurn],
-) -> String {
-    question
-        .title
-        .clone()
-        .filter(|title| !title.trim().is_empty())
-        .or_else(|| {
-            turns
-                .iter()
-                .map(|turn| turn.prompt.as_str())
-                .find(|text| !text.trim().is_empty())
-                .map(first_line)
-        })
-        .unwrap_or_else(|| "Untitled question".to_string())
+pub(super) fn search_prompt_title(prompt: &str) -> String {
+    if prompt.trim().is_empty() {
+        "Untitled prompt".to_string()
+    } else {
+        first_line(prompt)
+    }
 }
 
 pub(super) fn stable_id(prefix: &str, parts: &[&str]) -> String {

@@ -21,7 +21,7 @@ pub(super) fn build_card_query(
     let mut clauses: Vec<(Occur, Box<dyn Query>)> =
         vec![exact_clause(fields.record_kind, &request.record_kind)];
     // Session 文档与 Question/Card 文档共用一代索引，卡片检索必须显式排除它，
-    // 否则 `include_questions && include_cards` 时会把会话文档当成命中返回。
+    // 否则 `include_prompts && include_cards` 时会把会话文档当成命中返回。
     clauses.push((
         Occur::MustNot,
         Box::new(TermQuery::new(
@@ -59,7 +59,7 @@ pub(super) fn build_card_query(
             ));
         }
         let card_query = Box::new(BooleanQuery::new(card_clauses)) as Box<dyn Query>;
-        if request.include_questions {
+        if request.include_prompts {
             clauses.push((
                 Occur::Must,
                 Box::new(BooleanQuery::new(vec![
@@ -70,7 +70,7 @@ pub(super) fn build_card_query(
         } else {
             clauses.push((Occur::Must, card_query));
         }
-    } else if !request.include_questions {
+    } else if !request.include_prompts {
         clauses.push(exact_clause(fields.document_kind, "card"));
     }
     if let Some(adapter_id) = request.adapter_id.as_deref() {

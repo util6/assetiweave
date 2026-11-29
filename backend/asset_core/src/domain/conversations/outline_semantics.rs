@@ -13,35 +13,35 @@ pub const TURN_ROW_TRAILING_COLUMNS: &[&str] = &["started_at"];
 
 /// 会话级大纲中的单行，按 `detail_level` 决定携带的列。
 ///
-/// 序列化为位置数组（CLI 表格契约依赖列序）：Questions 4 列、Qa 5 列、
+/// 序列化为位置数组（CLI 表格契约依赖列序）：Prompts 4 列、Summary 5 列、
 /// Default 6 列、Full 7 列，列名与 [`SessionTurnRow::columns`] 一一对应。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionTurnRow {
     Default {
         index: usize,
         turn_id: String,
-        question: String,
+        prompt: String,
         activities: Vec<String>,
         cards: usize,
         started_at: Option<String>,
     },
-    Questions {
+    Prompts {
         index: usize,
         turn_id: String,
-        question: String,
+        prompt: String,
         started_at: Option<String>,
     },
-    Qa {
+    Summary {
         index: usize,
         turn_id: String,
-        question: String,
+        prompt: String,
         answer: Option<String>,
         started_at: Option<String>,
     },
     Full {
         index: usize,
         turn_id: String,
-        question: String,
+        prompt: String,
         activities: Vec<String>,
         cards: usize,
         answer: Option<String>,
@@ -53,8 +53,8 @@ impl SessionTurnRow {
     pub fn index(&self) -> usize {
         match self {
             Self::Default { index, .. }
-            | Self::Questions { index, .. }
-            | Self::Qa { index, .. }
+            | Self::Prompts { index, .. }
+            | Self::Summary { index, .. }
             | Self::Full { index, .. } => *index,
         }
     }
@@ -62,18 +62,18 @@ impl SessionTurnRow {
     pub fn turn_id(&self) -> &str {
         match self {
             Self::Default { turn_id, .. }
-            | Self::Questions { turn_id, .. }
-            | Self::Qa { turn_id, .. }
+            | Self::Prompts { turn_id, .. }
+            | Self::Summary { turn_id, .. }
             | Self::Full { turn_id, .. } => turn_id,
         }
     }
 
-    pub fn question(&self) -> &str {
+    pub fn prompt(&self) -> &str {
         match self {
-            Self::Default { question, .. }
-            | Self::Questions { question, .. }
-            | Self::Qa { question, .. }
-            | Self::Full { question, .. } => question,
+            Self::Default { prompt, .. }
+            | Self::Prompts { prompt, .. }
+            | Self::Summary { prompt, .. }
+            | Self::Full { prompt, .. } => prompt,
         }
     }
 
@@ -93,7 +93,7 @@ impl SessionTurnRow {
 
     pub fn answer(&self) -> Option<&str> {
         match self {
-            Self::Qa { answer, .. } | Self::Full { answer, .. } => answer.as_deref(),
+            Self::Summary { answer, .. } | Self::Full { answer, .. } => answer.as_deref(),
             _ => None,
         }
     }
@@ -102,8 +102,8 @@ impl SessionTurnRow {
     pub fn started_at(&self) -> Option<&str> {
         match self {
             Self::Default { started_at, .. }
-            | Self::Questions { started_at, .. }
-            | Self::Qa { started_at, .. }
+            | Self::Prompts { started_at, .. }
+            | Self::Summary { started_at, .. }
             | Self::Full { started_at, .. } => started_at.as_deref(),
         }
     }
@@ -113,7 +113,7 @@ impl SessionTurnRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTurnFacts {
     pub turn_id: String,
-    pub question: String,
+    pub prompt: String,
     pub activities: Vec<String>,
     pub cards: usize,
     pub answer: Option<String>,
@@ -127,13 +127,8 @@ impl SessionTurnRow {
             detail_level,
             ConversationOutlineDetailLevel::Default | ConversationOutlineDetailLevel::Full
         );
-        let carries_answer = matches!(
-            detail_level,
-            ConversationOutlineDetailLevel::Qa
-                | ConversationOutlineDetailLevel::QaDigest
-                | ConversationOutlineDetailLevel::Full
-        );
-        let mut columns: Vec<String> = vec!["index".into(), "turn_id".into(), "question".into()];
+        let carries_answer = matches!(detail_level, ConversationOutlineDetailLevel::Full);
+        let mut columns: Vec<String> = vec!["index".into(), "turn_id".into(), "prompt".into()];
         if carries_process {
             columns.push("activities".into());
             columns.push("cards".into());
@@ -153,32 +148,23 @@ impl SessionTurnRow {
     ) -> Self {
         let SessionTurnFacts {
             turn_id,
-            question,
+            prompt,
             activities,
             cards,
             answer,
             started_at,
         } = facts;
         match detail_level {
-            ConversationOutlineDetailLevel::Questions => Self::Questions {
+            ConversationOutlineDetailLevel::Prompts => Self::Prompts {
                 index,
                 turn_id,
-                question,
+                prompt,
                 started_at,
             },
-            ConversationOutlineDetailLevel::Qa | ConversationOutlineDetailLevel::QaDigest => {
-                Self::Qa {
-                    index,
-                    turn_id,
-                    question,
-                    answer,
-                    started_at,
-                }
-            }
             ConversationOutlineDetailLevel::Full => Self::Full {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 answer,
@@ -187,7 +173,7 @@ impl SessionTurnRow {
             ConversationOutlineDetailLevel::Default => Self::Default {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 started_at,
@@ -203,7 +189,7 @@ impl SessionTurnRow {
     ) -> Self {
         let SessionTurnFacts {
             turn_id,
-            question,
+            prompt,
             activities,
             cards,
             answer,
@@ -213,7 +199,7 @@ impl SessionTurnRow {
             Self::Full {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 answer,
@@ -223,24 +209,24 @@ impl SessionTurnRow {
             Self::Default {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 started_at,
             }
         } else if layer.carries_answer() {
-            Self::Qa {
+            Self::Summary {
                 index,
                 turn_id,
-                question,
+                prompt,
                 answer,
                 started_at,
             }
         } else {
-            Self::Questions {
+            Self::Prompts {
                 index,
                 turn_id,
-                question,
+                prompt,
                 started_at,
             }
         }
@@ -254,30 +240,30 @@ impl Serialize for SessionTurnRow {
     {
         use serde::ser::SerializeSeq;
         match self {
-            Self::Questions {
+            Self::Prompts {
                 index,
                 turn_id,
-                question,
+                prompt,
                 started_at,
             } => {
                 let mut seq = serializer.serialize_seq(Some(4))?;
                 seq.serialize_element(index)?;
                 seq.serialize_element(turn_id)?;
-                seq.serialize_element(question)?;
+                seq.serialize_element(prompt)?;
                 seq.serialize_element(started_at)?;
                 seq.end()
             }
-            Self::Qa {
+            Self::Summary {
                 index,
                 turn_id,
-                question,
+                prompt,
                 answer,
                 started_at,
             } => {
                 let mut seq = serializer.serialize_seq(Some(5))?;
                 seq.serialize_element(index)?;
                 seq.serialize_element(turn_id)?;
-                seq.serialize_element(question)?;
+                seq.serialize_element(prompt)?;
                 seq.serialize_element(answer)?;
                 seq.serialize_element(started_at)?;
                 seq.end()
@@ -285,7 +271,7 @@ impl Serialize for SessionTurnRow {
             Self::Default {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 started_at,
@@ -293,7 +279,7 @@ impl Serialize for SessionTurnRow {
                 let mut seq = serializer.serialize_seq(Some(6))?;
                 seq.serialize_element(index)?;
                 seq.serialize_element(turn_id)?;
-                seq.serialize_element(question)?;
+                seq.serialize_element(prompt)?;
                 seq.serialize_element(activities)?;
                 seq.serialize_element(cards)?;
                 seq.serialize_element(started_at)?;
@@ -302,7 +288,7 @@ impl Serialize for SessionTurnRow {
             Self::Full {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities,
                 cards,
                 answer,
@@ -311,7 +297,7 @@ impl Serialize for SessionTurnRow {
                 let mut seq = serializer.serialize_seq(Some(7))?;
                 seq.serialize_element(index)?;
                 seq.serialize_element(turn_id)?;
-                seq.serialize_element(question)?;
+                seq.serialize_element(prompt)?;
                 seq.serialize_element(activities)?;
                 seq.serialize_element(cards)?;
                 seq.serialize_element(answer)?;
@@ -336,33 +322,33 @@ impl<'de> Deserialize<'de> for SessionTurnRow {
         }
         let index = row_index(&values)?;
         let turn_id = row_turn_id(&values)?;
-        let question = row_question(&values)?;
+        let prompt = row_prompt(&values)?;
         let tail = values.last().and_then(|value| value.as_str());
 
         match values.len() {
-            3 => Ok(Self::Questions {
+            3 => Ok(Self::Prompts {
                 index,
                 turn_id,
-                question,
+                prompt,
                 started_at: None,
             }),
-            4 => Ok(Self::Questions {
+            4 => Ok(Self::Prompts {
                 index,
                 turn_id,
-                question,
+                prompt,
                 started_at: tail.map(str::to_string),
             }),
-            5 => Ok(Self::Qa {
+            5 => Ok(Self::Summary {
                 index,
                 turn_id,
-                question,
+                prompt,
                 answer: values[3].as_str().map(str::to_string),
                 started_at: tail.map(str::to_string),
             }),
             6 => Ok(Self::Default {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities: row_activities(&values)?,
                 cards: row_cards(&values)?,
                 started_at: tail.map(str::to_string),
@@ -370,7 +356,7 @@ impl<'de> Deserialize<'de> for SessionTurnRow {
             _ => Ok(Self::Full {
                 index,
                 turn_id,
-                question,
+                prompt,
                 activities: row_activities(&values)?,
                 cards: row_cards(&values)?,
                 answer: values[5].as_str().map(str::to_string),
@@ -398,11 +384,11 @@ fn row_turn_id<E: serde::de::Error>(values: &[serde_json::Value]) -> Result<Stri
         .ok_or_else(|| E::custom("expected string for turn_id"))
 }
 
-fn row_question<E: serde::de::Error>(values: &[serde_json::Value]) -> Result<String, E> {
+fn row_prompt<E: serde::de::Error>(values: &[serde_json::Value]) -> Result<String, E> {
     values[2]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| E::custom("expected string for question"))
+        .ok_or_else(|| E::custom("expected string for prompt"))
 }
 
 fn row_cards<E: serde::de::Error>(values: &[serde_json::Value]) -> Result<usize, E> {

@@ -8,9 +8,7 @@ pub use super::outline_semantics::{SessionTurnFacts, SessionTurnRow};
 pub enum ConversationOutlineDetailLevel {
     #[default]
     Default,
-    Questions,
-    Qa,
-    QaDigest,
+    Prompts,
     Full,
 }
 
@@ -205,7 +203,7 @@ pub struct TurnOutline {
     pub turn_id: String,
     pub turn_index: usize,
     pub total_turns: usize,
-    pub user_question: String,
+    pub prompt: String,
     #[serde(default)]
     pub started_at: Option<String>,
     pub cards: MatrixView<TurnCardRow>,
@@ -216,7 +214,7 @@ pub struct CardOutline {
     pub session_id: String,
     pub turn_id: String,
     pub turn_index: usize,
-    pub turn_user_question: String,
+    pub turn_prompt: String,
     pub target: CardTargetMeta,
     pub neighborhood: MatrixView<NeighborhoodCardRow>,
 }

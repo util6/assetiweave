@@ -40,11 +40,6 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                    SELECT COUNT(*)
                    FROM web_record_turns t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM web_record_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count
         FROM web_record_sessions s
         WHERE s.tenant_id = ?1
@@ -83,9 +78,6 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
 
     rows.into_iter()
         .map(|row| {
-            let question_count = usize::try_from(row.question_count)
-                .map_err(|_| "invalid web record question count".to_string())
-                .map_err(StoreError::external)?;
             let turn_count = usize::try_from(row.turn_count)
                 .map_err(|_| "invalid web record turn count".to_string())
                 .map_err(StoreError::external)?;
@@ -109,14 +101,13 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                     user_visible: true,
                     last_cwd: None,
                 },
-                question_count,
                 turn_count,
-                latest_user_prompt: None,
+                latest_prompt: None,
                 window_turn_count: None,
                 window_start_turn_index: None,
-                window_start_user_prompt: None,
+                window_start_prompt: None,
                 window_end_turn_index: None,
-                window_end_user_prompt: None,
+                window_end_prompt: None,
             })
         })
         .collect()
@@ -365,21 +356,12 @@ pub async fn load_web_record_session_detail_sqlx(
     .unwrap_or_else(|| "[]".to_string());
     let card_kinds: Vec<crate::backend::domain::ConversationCardKindDefinition> =
         decode_json_app(card_kinds_json)?;
-    let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-        "web-record-question",
-        turns,
-        |turn| &turn.prompt,
-        |turn| &turn.id,
-    );
-    let question_details = build_question_details_from_dynamic_groups(
-        groups,
-        parts_by_turn,
-        &session.adapter_id,
-        &card_kinds,
-    )?;
+    let groups = crate::backend::domain::conversations::fold_legacy_pseudo_turns(turns);
+    let turn_details =
+        build_turn_details_from_groups(groups, parts_by_turn, &session.adapter_id, &card_kinds)?;
     Ok(ConversationSessionDetail {
         session,
-        questions: question_details,
+        turns: turn_details,
     })
 }
 

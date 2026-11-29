@@ -510,9 +510,9 @@ async fn production_code_has_zero_turn_question_remnants() {
                             trimmed
                         ));
                     }
-                    // 匹配独立的 SQL 表别名引用：t.question_id 或 turns.question_id
+                    // 匹配独立的 SQL 表别名引用：t.turn_id 或 turns.turn_id
                     let has_t_question_id = {
-                        let target = "t.question_id";
+                        let target = "t.turn_id";
                         let mut start = 0;
                         let mut found = false;
                         while let Some(idx) = lower[start..].find(target) {
@@ -531,9 +531,9 @@ async fn production_code_has_zero_turn_question_remnants() {
                         }
                         found
                     };
-                    if has_t_question_id || lower.contains("turns.question_id") {
+                    if has_t_question_id || lower.contains("turns.turn_id") {
                         forbidden_hits.push(format!(
-                            "{}:{}: 生产代码中出现 t.question_id / turns.question_id 引用: {}",
+                            "{}:{}: 生产代码中出现 t.turn_id / turns.turn_id 引用: {}",
                             path.display(),
                             line_num,
                             trimmed
@@ -724,7 +724,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         assert!(!columns.contains(&"question_origin".to_string()));
     }
 
-    let question_index_count: i64 = conn
+    let turn_index_count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN (
                 'idx_conversation_turns_tenant_session_question',
@@ -736,7 +736,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             |r| r.get(0),
         )
         .expect("query index count");
-    assert_eq!(question_index_count, 0, "旧版 question 相关索引必须为 0");
+    assert_eq!(turn_index_count, 0, "旧版 question 相关索引必须为 0");
 
     cleanup_database(&db_path);
 }

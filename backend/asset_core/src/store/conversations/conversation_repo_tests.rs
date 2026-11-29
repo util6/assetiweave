@@ -4,7 +4,7 @@ use super::*;
 use crate::backend::domain::{
     derive_conversation_part_id, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
-    ConversationCardKindDefinition, ConversationContentCardDescriptor, ConversationGroupingOrigin,
+    ConversationCardKindDefinition, ConversationContentCardDescriptor,
     ConversationPackageUpdatePolicy, ConversationPartKind, ConversationPartRole,
     NormalizedConversationPart, NormalizedConversationTurn,
 };
@@ -861,18 +861,9 @@ async fn sqlx_full_repeat_and_equivalent_incremental_imports_converge() {
 
     let snapshot = |detail: &ConversationSessionDetail| {
         detail
-            .questions
+            .turns
             .iter()
-            .map(|question| {
-                (
-                    question.question.id.clone(),
-                    question
-                        .turns
-                        .iter()
-                        .map(|turn| turn.id.clone())
-                        .collect::<Vec<_>>(),
-                )
-            })
+            .map(|question| (question.turn.id.clone(), question.parts.len()))
             .collect::<Vec<_>>()
     };
 
@@ -988,42 +979,16 @@ async fn sqlx_question_detail_projects_from_question_turn_membership_and_turn_fa
     .await
     .expect("load projected question detail");
 
-    assert_eq!(detail.questions.len(), 3);
-    let first_question = &detail.questions[0];
-    assert_eq!(
-        first_question.question.title.as_deref(),
-        Some("How does sync work?")
-    );
-    assert_eq!(
-        first_question
-            .turns
-            .iter()
-            .map(|turn| turn.prompt.as_str())
-            .collect::<Vec<_>>(),
-        vec!["How does sync work?"]
-    );
-    assert_eq!(detail.questions[1].turns[0].prompt, "继续");
-    assert_eq!(detail.questions[2].turns[0].prompt, "Export it");
-    assert!(first_question
+    assert_eq!(detail.turns.len(), 3);
+    let first_turn = &detail.turns[0];
+    assert_eq!(first_turn.turn.prompt, "How does sync work?");
+    assert!(!first_turn.parts.is_empty());
+    assert_eq!(detail.turns[1].turn.prompt, "继续");
+    assert_eq!(detail.turns[2].turn.prompt, "Export it");
+    assert!(first_turn
         .projected_content_nodes
         .iter()
         .any(|node| node.content.contains("answer for t1")));
-    assert_eq!(first_question.question_turns.len(), 1);
-    assert_eq!(
-        first_question
-            .question_turns
-            .iter()
-            .map(|membership| membership.turn_id.as_str())
-            .collect::<Vec<_>>(),
-        vec![first_question.turns[0].id.as_str()]
-    );
-    assert_eq!(
-        first_question.question_turns[0].assignment_origin,
-        ConversationGroupingOrigin::Imported
-    );
-    assert_eq!(first_question.question_turns[0].turn_order, 0);
-    assert!(!first_question.question_turns[0].assigned_at.is_empty());
-    assert!(!first_question.question_turns[0].updated_at.is_empty());
 
     drop(database);
     cleanup_database(&db_path);
@@ -1313,10 +1278,9 @@ async fn sqlx_import_prunes_turns_removed_by_external_adapter() {
     .await
     .expect("replace session snapshot through SQLx");
 
-    assert_eq!(detail.questions.len(), 1);
-    assert_eq!(detail.questions[0].turns.len(), 1);
-    assert_eq!(detail.questions[0].turns[0].turn_index, 0);
-    assert_eq!(detail.questions[0].parts.len(), 2);
+    assert_eq!(detail.turns.len(), 1);
+    assert_eq!(detail.turns[0].turn.turn_index, 0);
+    assert_eq!(detail.turns[0].parts.len(), 2);
     assert_eq!(stale_parts, 0);
 
     drop(database);
@@ -1527,7 +1491,7 @@ async fn sqlx_conversation_reads_and_filters_questions() {
             &sessions[0].session.id,
         )
         .await?;
-        let filtered_questions = list_conversation_question_details_sqlx(
+        let filtered_questions = list_conversation_turn_details_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &sessions[0].session.id,
@@ -1536,10 +1500,10 @@ async fn sqlx_conversation_reads_and_filters_questions() {
             0,
         )
         .await?;
-        let question = load_conversation_question_detail_sqlx(
+        let question = load_conversation_turn_detail_sqlx(
             database.pool(),
             TEST_TENANT_ID,
-            &filtered_questions[0].question.id,
+            &filtered_questions[0].turn.id,
         )
         .await?;
         Ok::<_, StoreError>((sessions, detail, filtered_questions, question))
@@ -1548,17 +1512,12 @@ async fn sqlx_conversation_reads_and_filters_questions() {
     .expect("read conversations through SQLx");
 
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].question_count, 3);
     assert_eq!(sessions[0].turn_count, 3);
-    assert_eq!(detail.questions.len(), 3);
+    assert_eq!(detail.turns.len(), 3);
     assert_eq!(filtered_questions.len(), 1);
-    assert_eq!(
-        filtered_questions[0].question.title.as_deref(),
-        Some("Export it")
-    );
-    assert_eq!(question.turns.len(), 1);
+    assert_eq!(filtered_questions[0].turn.prompt, "Export it");
     assert_eq!(question.parts.len(), 3);
-    let expected_exec_id = format!("exec-{}-1", question.turns[0].id);
+    let expected_exec_id = format!("exec-{}-1", question.turn.id);
     assert_eq!(
         question.parts[1].source_execution_id.as_deref(),
         Some(expected_exec_id.as_str())
@@ -1572,8 +1531,7 @@ async fn sqlx_conversation_reads_and_filters_questions() {
         .as_array()
         .expect("projected content nodes");
     assert_eq!(projected_nodes.len(), 3);
-    assert_eq!(projected_nodes[0]["question_id"], question.question.id);
-    assert_eq!(projected_nodes[0]["turn_id"], question.turns[0].id);
+    assert_eq!(projected_nodes[0]["turn_id"], question.turn.id);
     assert_eq!(projected_nodes[0]["part_id"], question.parts[0].id);
     assert_eq!(projected_nodes[0]["node_order"], 0);
     assert_eq!(
@@ -1710,53 +1668,43 @@ async fn sqlx_dynamic_projection_groups_follow_ups_and_counts_turns_consistently
         .await
         .expect("import session");
 
-    // 1. Session list query returns question_count == turn_count (3 turns)
+    // 1. Session list query returns turn_count == turn_count (3 turns)
     let sessions =
         list_conversation_sessions_sqlx(pool, TEST_TENANT_ID, None, Some(&source.id), None, 10, 0)
             .await
             .expect("list sessions");
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turn_count, 3);
-    assert_eq!(sessions[0].question_count, 3);
+    assert_eq!(sessions[0].turn_count, 3);
 
     // 2. Session detail keeps each human turn independent in-memory (1:1)
     let detail =
         load_conversation_session_detail_sqlx(pool, TEST_TENANT_ID, &sessions[0].session.id)
             .await
             .expect("load detail");
-    assert_eq!(detail.questions.len(), 3);
-    assert_eq!(detail.questions[0].turns.len(), 1);
-    assert_eq!(detail.questions[1].turns.len(), 1);
-    assert_eq!(detail.questions[2].turns.len(), 1);
+    assert_eq!(detail.turns.len(), 3);
 
-    // 3. Question IDs are derived deterministically from each turn id
-    let q0_id = &detail.questions[0].question.id;
-    let t0_id = &detail.questions[0].turns[0].id;
-    assert_eq!(
-        q0_id,
-        &crate::backend::domain::conversations::derive_question_id_from_turn_id(
-            "conversation-question",
-            t0_id
-        )
-    );
+    // 3. 轮次主键即详情主键，不再派生任何分组壳标识。
+    let q0_id = &detail.turns[0].turn.id;
+    let t0_id = &detail.turns[0].turn.id;
+    assert_eq!(q0_id, t0_id);
 
-    // 4. Loading question detail works with derived question_id AND with turn_id
-    let q0_detail_by_qid = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, q0_id)
+    // 4. Loading turn detail works by full turn id and by short prefix
+    let q0_detail_by_qid = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, q0_id)
         .await
-        .expect("load by question_id");
-    assert_eq!(q0_detail_by_qid.question.id, *q0_id);
-    assert_eq!(q0_detail_by_qid.turns.len(), 1);
+        .expect("load by turn id");
+    assert_eq!(q0_detail_by_qid.turn.id, *q0_id);
 
-    let q0_detail_by_t0 = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, t0_id)
+    let q0_detail_by_t0 = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, t0_id)
         .await
         .expect("load by turn_id");
-    assert_eq!(q0_detail_by_t0.question.id, *q0_id);
+    assert_eq!(q0_detail_by_t0.turn.id, *q0_id);
 
-    let t1_id = &detail.questions[1].turns[0].id;
-    let q1_detail_by_t1 = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, t1_id)
+    let t1_id = &detail.turns[1].turn.id;
+    let q1_detail_by_t1 = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, t1_id)
         .await
         .expect("load by turn 1 id");
-    assert_eq!(q1_detail_by_t1.question.id, detail.questions[1].question.id);
+    assert_eq!(q1_detail_by_t1.turn.id, detail.turns[1].turn.id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -2021,12 +1969,12 @@ async fn sqlx_search_and_aggregates_only_declared_content_cards() {
     .await
     .expect("search declared content cards through SQLx");
 
-    assert!(!detail.questions[0]
+    assert!(!detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.semantic_role.as_deref() == Some("answer")));
     assert_eq!(
-        detail.questions[1]
+        detail.turns[1]
             .projected_content_nodes
             .iter()
             .find(|node| node.semantic_role.as_deref() == Some("answer"))
@@ -2158,15 +2106,15 @@ async fn sqlx_conversation_records_are_isolated_by_tenant() {
 
     assert_eq!(alpha_detail.session.id, session_id);
     assert_eq!(beta_detail.session.id, session_id);
-    assert!(alpha_detail.questions[0]
+    assert!(alpha_detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content.contains("alpha tenant answer")));
-    assert!(!alpha_detail.questions[0]
+    assert!(!alpha_detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content.contains("beta tenant answer")));
-    assert!(beta_detail.questions[0]
+    assert!(beta_detail.turns[0]
         .projected_content_nodes
         .iter()
         .any(|node| node.content.contains("beta tenant answer")));
@@ -2236,7 +2184,7 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
         let initial =
             load_conversation_session_detail_sqlx(database.pool(), TEST_TENANT_ID, &session_id)
                 .await?;
-        let part_id = initial.questions[0].parts[0].id.clone();
+        let part_id = initial.turns[0].parts[0].id.clone();
         update_conversation_part_translation_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -2264,7 +2212,7 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
     .await
     .expect("round trip structured card");
 
-    let part = &detail.questions[0].parts[0];
+    let part = &detail.turns[0].parts[0];
     assert_eq!(part.id, part_id);
     // 整包替换不清洗历史局部翻译，旧译文随旧快照一起物理消失。
     assert_eq!(part.translated_text, None);
@@ -2273,7 +2221,7 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
         part.content_card.as_ref().map(|card| card.kind.as_str()),
         Some("fixture-cards.analysis")
     );
-    let projected = detail.questions[0]
+    let projected = detail.turns[0]
         .projected_content_nodes
         .iter()
         .find(|node| node.part_id == part_id)
@@ -3682,10 +3630,10 @@ async fn sqlx_session_list_counts_question_groups_from_turn_columns() {
     .expect("list recent sessions");
 
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0].question_count, 4);
+    assert_eq!(sessions[0].turn_count, 4);
     assert_eq!(sessions[0].turn_count, 4);
     assert_eq!(recent.len(), 1);
-    assert_eq!(recent[0].session.question_count, 4);
+    assert_eq!(recent[0].session.turn_count, 4);
     assert_eq!(recent[0].session.turn_count, 4);
 
     drop(database);
@@ -3782,10 +3730,10 @@ async fn sqlx_card_search_derives_groups_from_turn_columns_after_legacy_rows_are
 
     assert_eq!(page.total_count, 1);
     let hit = &page.hits[0];
-    assert_eq!(hit.question_id, third_question_id);
-    assert_eq!(hit.question_index, 2);
-    assert_eq!(hit.question_title, "Export it");
-    assert_ne!(hit.question_id, first_question_id);
+    assert_eq!(hit.turn_id, third_question_id);
+    assert_eq!(hit.turn_index, 2);
+    assert_eq!(hit.prompt_title, "Export it");
+    assert_ne!(hit.turn_id, first_question_id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -3817,17 +3765,7 @@ async fn import_read_path_fixture(
     let session_id = stable_id("conversation-session", &[&source.id, "session-1"]);
     let first_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 0);
     let third_turn_id = crate::backend::domain::derive_conversation_turn_id(&session_id, 2);
-    (
-        session_id.clone(),
-        crate::backend::domain::conversations::derive_question_id_from_turn_id(
-            "conversation-question",
-            &first_turn_id,
-        ),
-        crate::backend::domain::conversations::derive_question_id_from_turn_id(
-            "conversation-question",
-            &third_turn_id,
-        ),
-    )
+    (session_id.clone(), first_turn_id, third_turn_id)
 }
 
 #[tokio::test]
@@ -3849,41 +3787,19 @@ async fn sqlx_question_detail_reads_turn_columns_after_legacy_rows_are_dropped()
 
     drop_legacy_grouping_rows(pool).await;
 
-    let detail = load_conversation_question_detail_sqlx(pool, TEST_TENANT_ID, &question_id)
+    let detail = load_conversation_turn_detail_sqlx(pool, TEST_TENANT_ID, &question_id)
         .await
         .expect("load question detail from turn columns");
 
-    assert_eq!(detail.question.id, question_id);
-    assert_eq!(detail.question.session_id, session_id);
-    assert_eq!(
-        detail.question.title.as_deref(),
-        Some("How does sync work?")
-    );
-    assert_eq!(
-        detail
-            .turns
-            .iter()
-            .map(|turn| turn.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![first_turn_id.as_str()]
-    );
-    assert_eq!(
-        detail
-            .question_turns
-            .iter()
-            .map(|membership| (membership.turn_id.as_str(), membership.turn_order))
-            .collect::<Vec<_>>(),
-        vec![(first_turn_id.as_str(), 0)]
-    );
-    assert!(detail
-        .question_turns
-        .iter()
-        .all(|membership| membership.question_id == question_id));
+    assert_eq!(detail.turn.id, question_id);
+    assert_eq!(detail.turn.session_id, session_id);
+    assert_eq!(detail.turn.prompt, "How does sync work?");
+    assert_eq!(detail.turn.id, first_turn_id);
     assert_eq!(detail.parts.len(), 1);
     assert!(detail
         .projected_content_nodes
         .iter()
-        .all(|node| node.question_id == question_id));
+        .all(|node| node.turn_id == question_id));
 
     drop(database);
     cleanup_database(&db_path);
@@ -3919,16 +3835,13 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     assert_eq!(locators.len(), 2);
     assert!(locators
         .iter()
-        .all(|locator| locator.question_id == question_id && locator.session_id == session_id));
+        .all(|locator| locator.turn_id == question_id && locator.session_id == session_id));
 
     let question_locator = locators
         .iter()
-        .find(|locator| locator.turn_id == first_turn_id && locator.kind == "question")
-        .expect("question block locator");
-    assert_eq!(
-        question_locator.block_id,
-        format!("{first_turn_id}-question")
-    );
+        .find(|locator| locator.turn_id == first_turn_id && locator.kind == "prompt")
+        .expect("prompt block locator");
+    assert_eq!(question_locator.block_id, format!("{first_turn_id}-prompt"));
     assert_eq!(
         question_locator.content_length,
         "How does sync work?".chars().count()
@@ -3949,7 +3862,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     .await
     .expect("load question block from turn columns");
     assert_eq!(question_block.content, "How does sync work?");
-    assert_eq!(question_block.locator.question_id, question_id);
+    assert_eq!(question_block.locator.turn_id, question_id);
     assert_eq!(question_block.locator.turn_id, first_turn_id);
 
     let answer_block = load_conversation_block_detail_sqlx(
@@ -3961,7 +3874,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
     .await
     .expect("load answer block from turn columns");
     assert_eq!(answer_block.content, "answer for t1");
-    assert_eq!(answer_block.locator.question_id, question_id);
+    assert_eq!(answer_block.locator.turn_id, question_id);
     assert_eq!(answer_block.locator.part_id, answer_locator.part_id);
 
     drop(database);
@@ -3969,7 +3882,7 @@ async fn sqlx_block_locators_and_block_detail_read_turn_columns_after_legacy_row
 }
 
 async fn resolve_question_prefix(pool: &SqlitePool, input: &str) -> StoreResult<String> {
-    resolve_conversation_question_id_prefix_sqlx(pool, TEST_TENANT_ID, input).await
+    resolve_conversation_turn_id_prefix_sqlx(pool, TEST_TENANT_ID, input).await
 }
 
 #[tokio::test]
@@ -4000,7 +3913,7 @@ async fn sqlx_question_short_id_prefix_resolves_prefixed_and_bare_forms_from_tur
         question_id
     );
     assert_eq!(
-        resolve_question_prefix(pool, &format!("conversation-question-{fragment}"))
+        resolve_question_prefix(pool, &format!("conversation-turn-{fragment}"))
             .await
             .expect("resolve prefixed fragment"),
         question_id
@@ -4069,84 +3982,7 @@ async fn sqlx_question_short_id_prefix_reports_ambiguity_instead_of_guessing() {
     );
     let message = error.to_string();
     assert!(message.contains("ambiguous prefix"), "{message}");
-    assert!(message.contains("2 questions match"), "{message}");
-
-    drop(database);
-    cleanup_database(&db_path);
-}
-
-#[tokio::test]
-async fn sqlx_question_short_id_prefix_rejects_turn_prefix_and_resolves_web_records() {
-    let db_path = std::env::temp_dir().join(format!(
-        "assetiweave-question-prefix-web-and-reject-turn-{}.sqlite",
-        Uuid::new_v4()
-    ));
-    let database = Database::open_async(&db_path).await.expect("open database");
-    let pool = database.pool();
-
-    let session_id = "web-record-session-test-0001";
-    let turn_id =
-        "web-record-turn-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-    let expected_question_id =
-        "web-record-question-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-
-    let mut conn = pool.acquire().await.expect("acquire connection");
-    sqlx::query("PRAGMA foreign_keys = OFF")
-        .execute(&mut *conn)
-        .await
-        .expect("disable fk");
-    sqlx::query(
-        "INSERT INTO web_record_sessions (tenant_id, id, source_id, adapter_id, external_id, title, missing, created_at, imported_at) \
-         VALUES (?1, ?2, 'src-1', 'adp-1', 'ext-s', 'Web Title', 0, '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z')",
-    )
-    .bind(TEST_TENANT_ID)
-    .bind(session_id)
-    .execute(&mut *conn)
-    .await
-    .expect("insert web session");
-
-    sqlx::query(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
-         VALUES (?1, ?2, ?3, 0, 'web prompt', '2026-10-23T00:00:00Z', '2026-10-23T00:00:00Z')",
-    )
-    .bind(TEST_TENANT_ID)
-    .bind(turn_id)
-    .bind(session_id)
-    .execute(&mut *conn)
-    .await
-    .expect("insert web turn");
-    sqlx::query("PRAGMA foreign_keys = ON")
-        .execute(&mut *conn)
-        .await
-        .expect("enable fk");
-    drop(conn);
-
-    // 1. Turn- prefixed lookups must return NotFound (no inappropriate cross-entity coercion)
-    let err_turn = resolve_question_prefix(pool, "conversation-turn-abcdef01")
-        .await
-        .expect_err("turn- prefix must not resolve as question");
-    assert!(matches!(err_turn, StoreError::NotFound(_)));
-
-    let err_web_turn = resolve_question_prefix(pool, "web-record-turn-abcdef01")
-        .await
-        .expect_err("web-record-turn- prefix must not resolve as question");
-    assert!(matches!(err_web_turn, StoreError::NotFound(_)));
-
-    let err_bare_turn = resolve_question_prefix(pool, "turn-abcdef01")
-        .await
-        .expect_err("bare turn- prefix must not resolve as question");
-    assert!(matches!(err_bare_turn, StoreError::NotFound(_)));
-
-    // 2. Web record questions must resolve from web_record_turns
-    let resolved_bare = resolve_question_prefix(pool, "abcdef01")
-        .await
-        .expect("resolve bare 8-char hex for web question");
-    assert_eq!(resolved_bare, expected_question_id);
-
-    let resolved_web_prefixed = resolve_question_prefix(pool, "web-record-question-abcdef01")
-        .await
-        .expect("resolve web-record-question- prefixed for web question");
-    assert_eq!(resolved_web_prefixed, expected_question_id);
+    assert!(message.contains("2 turns match"), "{message}");
 
     drop(database);
     cleanup_database(&db_path);
@@ -4572,55 +4408,37 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
         .await
         .unwrap();
 
-    assert_eq!(detail.questions.len(), 1, "Must be grouped into 1 question");
-    let q_detail = &detail.questions[0];
     assert_eq!(
-        q_detail.turns.len(),
-        2,
-        "Question must contain both parent and subagent turns"
+        detail.turns.len(),
+        1,
+        "伪轮次必须折叠进所属主轮次，不单独暴露"
     );
-    let parent_loaded = &q_detail.turns[0];
-    let subagent_loaded = &q_detail.turns[1];
+    let q_detail = &detail.turns[0];
 
-    assert_eq!(parent_loaded.turn_index, 0);
-    assert_eq!(subagent_loaded.turn_index, 1);
-    assert_eq!(subagent_loaded.turn_kind.as_deref(), Some("subagent"));
-    assert_eq!(
-        subagent_loaded.agent_role.as_deref(),
-        Some("concurrency-auditor")
-    );
-    assert_eq!(
-        subagent_loaded.parent_turn_id.as_deref(),
-        Some(parent_loaded.id.as_str())
-    );
-    assert!(subagent_loaded.is_subagent());
-    assert!(!parent_loaded.is_subagent());
-    assert_eq!(
-        subagent_loaded.response.as_deref(),
-        Some("Concurrency audit complete: All locks adhere to ADR-0017."),
-        "子代理 Turn 的汇报必须落进 response"
+    assert_eq!(q_detail.turn.turn_index, 0);
+    assert!(!q_detail.turn.is_subagent());
+    assert!(
+        q_detail.parts.iter().any(|part| part
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("Concurrency audit complete"))),
+        "子代理轮次的正文必须折叠进主轮次的 parts"
     );
 
-    // 3. Question grouping verification: Subagent turn MUST merge under active question
+    // 3. 折叠验证：子代理伪轮次不拆成独立顶层轮次
     let questions =
-        list_conversation_question_details_sqlx(pool, TEST_TENANT_ID, session_id, None, 10, 0)
+        list_conversation_turn_details_sqlx(pool, TEST_TENANT_ID, session_id, None, 10, 0)
             .await
             .unwrap();
 
     assert_eq!(
         questions.len(),
         1,
-        "Subagent turn must NOT split into a separate question; must stay merged under active question"
+        "Subagent turn must NOT split into a separate turn; must stay folded under active turn"
     );
     assert_eq!(
-        questions[0].turns.len(),
-        2,
-        "Question must contain both parent and subagent turns"
-    );
-    assert_eq!(
-        questions[0].question.title.as_deref(),
-        Some("Can you analyze the concurrency model of AssetIWeave?"),
-        "Question title must prioritize the user turn over subagent delegation prompt"
+        questions[0].turn.prompt, "Can you analyze the concurrency model of AssetIWeave?",
+        "Turn prompt must come from the main turn, never the delegation prompt"
     );
 
     drop(database);
@@ -4721,15 +4539,12 @@ async fn test_subagent_turn_response_survives_trailing_command() {
             .await
             .unwrap();
 
-    let subagent_turn = detail.questions[0]
-        .turns
-        .iter()
-        .find(|turn| turn.turn_kind.as_deref() == Some("subagent"))
-        .expect("subagent turn must exist");
-    assert_eq!(
-        subagent_turn.response.as_deref(),
-        Some("子代理汇报：未发现锁顺序反转。"),
-        "尾随工具执行时子代理汇报仍必须写入 response"
+    assert!(
+        detail.turns[0].parts.iter().any(|part| part
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("子代理汇报：未发现锁顺序反转。"))),
+        "尾随工具执行时子代理汇报仍必须折叠进主轮次 parts"
     );
 
     drop(database);

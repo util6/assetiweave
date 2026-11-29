@@ -54,7 +54,7 @@ impl AppService {
                     content_types: Vec::new(),
                     card_kinds: Vec::new(),
                     semantic_roles: Vec::new(),
-                    include_questions: None,
+                    include_prompts: None,
                     include_cards: None,
                     since: params.since.clone(),
                     until: params.until.clone(),
@@ -104,7 +104,7 @@ impl AppService {
             let matching_question_ids = if has_hints {
                 let candidate_question_ids = candidate_hits
                     .iter()
-                    .map(|h| h.question_id.clone())
+                    .map(|h| h.turn_id.clone())
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect::<Vec<_>>();
@@ -138,7 +138,7 @@ impl AppService {
 
             for hit in candidate_hits {
                 if let Some(ref matched_ids) = matching_question_ids {
-                    if !matched_ids.contains(&hit.question_id) {
+                    if !matched_ids.contains(&hit.turn_id) {
                         continue;
                     }
                 }
@@ -146,8 +146,8 @@ impl AppService {
                 let key = recall_locator_key(
                     record_kind,
                     &hit.session.session.id,
-                    &hit.question_id,
-                    hit.turn_id.as_deref(),
+                    &hit.turn_id,
+                    Some(&hit.turn_id),
                     hit.part_id.as_deref(),
                     &hit.block_id,
                 );
@@ -161,9 +161,9 @@ impl AppService {
                         session_id: hit.session.session.id,
                         session_title: hit.session.session.title,
                         project_path: hit.session.session.project_path,
-                        question_id: hit.question_id,
-                        question_index: hit.question_index,
-                        turn_id: hit.turn_id,
+                        question_id: hit.turn_id.clone(),
+                        question_index: i64::try_from(hit.turn_index).unwrap_or(0),
+                        turn_id: Some(hit.turn_id),
                         part_id: hit.part_id,
                         block_id: hit.block_id,
                         card_type: hit.card_type.as_str().to_string(),

@@ -21,6 +21,7 @@ fn conversation_schema_exposes_stable_document_fields() {
         fields.schema.get_field_name(fields.question_id),
         "question_id"
     );
+    assert_eq!(fields.schema.get_field_name(fields.turn_id), "turn_id");
     assert_eq!(fields.schema.get_field_name(fields.card_kind), "card_kind");
     assert_eq!(
         fields.schema.get_field_name(fields.semantic_role),

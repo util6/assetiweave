@@ -150,12 +150,12 @@ impl AppService {
                 }
             }
 
-            // 拉取 --qa 问答主干
+            // 拉取 outline 档的主干摘要（Prompt + 回答摘要）
             let outline = self
                 .get_conversation_outline(ConversationOutlineParams {
                     id: session.id.clone(),
-                    detail_level: ConversationOutlineDetailLevel::Qa,
-                    layer: None,
+                    detail_level: ConversationOutlineDetailLevel::Default,
+                    layer: Some("outline".to_string()),
                 })
                 .await?;
 
@@ -165,9 +165,9 @@ impl AppService {
 
             if let ConversationOutline::Session(s) = outline {
                 for row in s.turns.rows {
-                    if let crate::backend::domain::conversations::outline::SessionTurnRow::Qa {
+                    if let crate::backend::domain::conversations::outline::SessionTurnRow::Summary {
                         index,
-                        question,
+                        prompt,
                         answer,
                         ..
                     } = row
@@ -177,8 +177,8 @@ impl AppService {
                             max_turn = idx_u32;
                         }
                         let ans_str = answer.unwrap_or_default();
-                        turns_outline.push((index, question.clone(), ans_str.clone()));
-                        qa_map.insert(idx_u32, (question, ans_str));
+                        turns_outline.push((index, prompt.clone(), ans_str.clone()));
+                        qa_map.insert(idx_u32, (prompt, ans_str));
                     }
                 }
             }

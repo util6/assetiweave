@@ -95,11 +95,6 @@ pub(super) async fn load_search_sessions_sqlx(
                    SELECT COUNT(*)
                    FROM {turns} t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM {turns} t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count
         FROM {sessions} s
         WHERE s.tenant_id = ?1
@@ -126,18 +121,15 @@ pub(super) async fn load_search_sessions_sqlx(
         .collect()
 }
 
-/// 会话内的分组由轮次列即时派生：分组身份、组间顺序与问题时间全部来自轮次序列。
-pub(super) async fn load_search_question_groups_sqlx(
+/// 检索水合直接按会话装载轮次（按 `turn_index` 排序），不再构造任何分组壳。
+pub(super) async fn load_search_turns_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
     session_ids_json: Option<&str>,
-) -> StoreResult<(
-    BTreeMap<String, Vec<ConversationQuestion>>,
-    BTreeMap<String, Vec<ConversationTurn>>,
-)> {
+) -> StoreResult<BTreeMap<String, Vec<ConversationTurn>>> {
     let query = format!(
         r#"
         SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
@@ -170,44 +162,7 @@ pub(super) async fn load_search_question_groups_sqlx(
             .or_default()
             .push(turn);
     }
-
-    let is_web = tables.turns == "web_record_turns";
-    let question_prefix = if is_web {
-        "web-record-question"
-    } else {
-        "conversation-question"
-    };
-
-    let mut questions_by_session = BTreeMap::<String, Vec<ConversationQuestion>>::new();
-    let mut turns_by_question = BTreeMap::<String, Vec<ConversationTurn>>::new();
-
-    let turn_time = |turn: &ConversationTurn| -> String { turn.started_at.clone() };
-
-    for (session_id, session_turns) in turns_by_session {
-        let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-            question_prefix,
-            session_turns,
-            |turn: &ConversationTurn| &turn.prompt,
-            |turn: &ConversationTurn| &turn.id,
-        );
-        for group in groups {
-            let created_at = group.turns.first().map(turn_time).unwrap_or_default();
-            let updated_at = group.turns.last().map(turn_time).unwrap_or_default();
-            questions_by_session
-                .entry(session_id.clone())
-                .or_default()
-                .push(ConversationQuestion {
-                    id: group.question_id.clone(),
-                    session_id: session_id.clone(),
-                    title: None,
-                    created_at,
-                    updated_at,
-                });
-            turns_by_question.insert(group.question_id, group.turns);
-        }
-    }
-
-    Ok((questions_by_session, turns_by_question))
+    Ok(turns_by_session)
 }
 
 pub(super) async fn load_search_parts_sqlx(

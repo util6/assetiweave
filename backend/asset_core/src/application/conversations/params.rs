@@ -304,8 +304,8 @@ pub struct ConversationSessionExportParams {
     pub session_id: String,
     #[serde(alias = "outputRoot")]
     pub output_root: String,
-    #[serde(default, alias = "questionIds")]
-    pub question_ids: Vec<String>,
+    #[serde(default, alias = "turnIds", alias = "questionIds")]
+    pub turn_ids: Vec<String>,
     #[serde(default, alias = "contentFilter")]
     pub content_filter: crate::backend::domain::conversations::ConversationExportContentFilter,
     #[serde(default, alias = "exportFormat")]
@@ -315,7 +315,7 @@ pub struct ConversationSessionExportParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationQuestionListParams {
+pub struct ConversationTurnListParams {
     #[serde(alias = "sessionId")]
     pub session_id: String,
     pub query: Option<String>,
@@ -341,7 +341,7 @@ pub struct ConversationSearchParams {
     #[serde(default, alias = "semanticRoles")]
     pub semantic_roles: Vec<String>,
     #[serde(default, alias = "includeQuestions")]
-    pub include_questions: Option<bool>,
+    pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
     pub since: Option<String>,
@@ -372,7 +372,7 @@ pub struct ConversationIncrementalSearchParams {
     #[serde(default, alias = "semanticRoles")]
     pub semantic_roles: Vec<String>,
     #[serde(default, alias = "includeQuestions")]
-    pub include_questions: Option<bool>,
+    pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
     #[serde(default, alias = "recentRuns")]
@@ -394,7 +394,7 @@ impl ConversationIncrementalSearchParams {
             content_types: self.content_types,
             card_kinds: self.card_kinds,
             semantic_roles: self.semantic_roles,
-            include_questions: self.include_questions,
+            include_prompts: self.include_prompts,
             include_cards: self.include_cards,
             since: None,
             until: None,
@@ -432,15 +432,15 @@ pub struct ConversationSearchTaskResultGetParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationQuestionGetParams {
-    #[serde(alias = "questionId")]
-    pub question_id: String,
+pub struct ConversationTurnGetParams {
+    #[serde(alias = "turnId", alias = "questionId")]
+    pub turn_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConversationBlockListParams {
-    #[serde(alias = "questionId")]
-    pub question_id: String,
+    #[serde(alias = "turnId", alias = "questionId")]
+    pub turn_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

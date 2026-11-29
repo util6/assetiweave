@@ -580,7 +580,7 @@ fn test_roundtrip_merge_and_content_node_projection_equivalence() {
             .expect("投影卡片不应报错")
             .expect("卡片必须存在");
         let candidate = card.into();
-        let nodes = project_content_nodes_for_part("q-1", 0, part, &[candidate]);
+        let nodes = project_content_nodes_for_part(0, part, &[candidate]);
         all_nodes.extend(nodes);
     }
 
@@ -757,7 +757,7 @@ fn test_subagent_triad_roundtrip_with_commands_cards_and_response() {
             .expect("Card projection succeeds")
             .expect("Card exists");
         let candidate = card.into();
-        let nodes = project_content_nodes_for_part("q-subagent", 0, part, &[candidate]);
+        let nodes = project_content_nodes_for_part(0, part, &[candidate]);
         all_nodes.extend(nodes);
     }
     assert_eq!(all_nodes.len(), 5);
