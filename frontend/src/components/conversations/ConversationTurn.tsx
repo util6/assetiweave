@@ -5,10 +5,12 @@ import type {
   ConversationRecordKind,
   ConversationTurn as ConversationTurnRecord,
   ConversationTurnDetail,
+  ModelTagDefinition,
 } from "../../types";
 import type { Translator } from "../../i18n/I18nProvider";
 import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { ModelTagBadgeGroup } from "./ModelTagBadge";
 import type {
   ConversationContentBlock,
   ConversationContentVisibility,
@@ -341,6 +343,7 @@ export const ConversationTurn = memo(function ConversationTurn({
   activeBlockId,
   colors,
   controller,
+  modelTags,
   onCopyError,
   onCommandPartsVisible,
   onOpenSubagent,
@@ -355,6 +358,7 @@ export const ConversationTurn = memo(function ConversationTurn({
   activeBlockId?: string | null;
   colors?: ConversationContentCardColorSettings;
   controller: ConversationContentController;
+  modelTags?: readonly ModelTagDefinition[];
   onCopyError?: (message: string) => void;
   onCommandPartsVisible?: (partIds: string[]) => void;
   onOpenSubagent?: (
@@ -491,6 +495,14 @@ export const ConversationTurn = memo(function ConversationTurn({
               >
                 <TruncatedText>{model.turn.model}</TruncatedText>
               </Badge>
+            ) : null}
+            {modelTags && modelTags.length > 0 ? (
+              <ModelTagBadgeGroup
+                maxVisible={3}
+                size="sm"
+                t={t}
+                tags={modelTags}
+              />
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">

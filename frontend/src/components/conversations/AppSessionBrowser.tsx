@@ -33,6 +33,7 @@ import type {
 } from "../../types";
 import { ShortIdChip } from "../common/ShortIdChip";
 import { ColumnPanel, EmptyPanel } from "./ConversationColumns";
+import { ModelTagBadgeGroup } from "./ModelTagBadge";
 
 /** 服务端静态渲染没有 layout effect；浏览器内仍用 layout effect 避免闪一帧收起态。 */
 const useIsomorphicLayoutEffect =
@@ -483,6 +484,7 @@ function SessionCard({
         <SessionMetaChips
           executionOrigin={session.execution_origin}
           executionPurpose={session.execution_purpose}
+          modelTags={session.model_tags ?? []}
           sessionId={session.id}
           sourceLocator={session.source_locator}
           t={t}
@@ -507,6 +509,7 @@ function SessionCard({
 function SessionMetaChips({
   executionOrigin,
   executionPurpose,
+  modelTags,
   sessionId,
   sourceLocator,
   t,
@@ -514,6 +517,7 @@ function SessionMetaChips({
 }: {
   executionOrigin?: string;
   executionPurpose?: string | null;
+  modelTags: NonNullable<ConversationSessionListItem["model_tags"]>;
   sessionId: string;
   sourceLocator?: string | null;
   t: Translator;
@@ -556,6 +560,7 @@ function SessionMetaChips({
           {originBadge.label}
         </span>
       ) : null}
+      <ModelTagBadgeGroup maxVisible={3} t={t} tags={modelTags} />
       <ShortIdChip id={sessionId} idKind="session" t={t} />
       <SessionMetaChip
         label={t("conversation.session.turnCountChip", { count: turns })}
