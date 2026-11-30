@@ -79,6 +79,8 @@ fn is_unprocessed(item: &ConversationSessionListItem, watermarks: &HashMap<Strin
     if item.turn_count == 0 {
         return false;
     }
-    let short_id = crate::backend::domain::conversation_id_fragment(&item.session.id);
-    watermarks.get(&short_id).copied().unwrap_or(0) < item.turn_count as u32
+    let watermark =
+        crate::backend::domain::memory::lookup_watermark_in_index(watermarks, &item.session.id)
+            .unwrap_or(0);
+    watermark < item.turn_count as u32
 }

@@ -924,3 +924,130 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
 
     std::fs::remove_dir_all(tmp).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
+    use crate::backend::application::memory::UnprocessedSessionScanParams;
+
+    let tmp = std::env::temp_dir().join(format!(
+        "assetiweave-unproc-collision-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
+
+    let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let pool = service.pool();
+    let tenant_id = service.tenant_id().to_string();
+    let storage = service.memory_storage();
+
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "ad-wm-col".to_string(),
+        name: "Codex".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationSource {
+        id: "src-wm-col".to_string(),
+        adapter_id: "ad-wm-col".to_string(),
+        name: "Local".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/tmp".to_string(),
+        config_json: None,
+        enabled: true,
+        last_synced_at: None,
+        last_sync_status: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_source_sqlx(pool, &tenant_id, &source)
+        .await
+        .unwrap();
+
+    let sess_done = format!("conversation-session-deadbeef{}", "a".repeat(56));
+    let sess_unprocessed = format!("conversation-session-deadbeef{}", "b".repeat(56));
+    let ts = chrono::Utc::now().to_rfc3339();
+
+    for (sess_id, ext_id, title) in [
+        (&sess_done, "ext-done", "Done Session"),
+        (&sess_unprocessed, "ext-unproc", "Unprocessed Session"),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_sessions (
+                id, tenant_id, source_id, adapter_id, external_id, title,
+                missing, created_at, imported_at, execution_origin, user_visible
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7, 'user', 1)",
+        )
+        .bind(sess_id)
+        .bind(&tenant_id)
+        .bind(&source.id)
+        .bind(&adapter.id)
+        .bind(ext_id)
+        .bind(title)
+        .bind(&ts)
+        .execute(pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO conversation_turns (
+                id, tenant_id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, 0, 'hello', ?4, ?4)",
+        )
+        .bind(format!("conversation-turn-{}", ext_id))
+        .bind(&tenant_id)
+        .bind(sess_id)
+        .bind(&ts)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    service
+        .advance_memory_session_watermark_in("proj-col", &sess_done, 1, &storage)
+        .await
+        .unwrap();
+
+    let watermarks = service
+        .memory_session_watermark_index_in(&storage)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::backend::domain::memory::lookup_watermark_in_index(&watermarks, &sess_done),
+        Some(1)
+    );
+    assert_eq!(
+        crate::backend::domain::memory::lookup_watermark_in_index(&watermarks, &sess_unprocessed),
+        None
+    );
+
+    let unprocessed = service
+        .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
+            list: Default::default(),
+            limit: 10,
+            offset: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(unprocessed.len(), 1);
+    assert_eq!(unprocessed[0].session.id, sess_unprocessed);
+
+    std::fs::remove_dir_all(tmp).ok();
+}

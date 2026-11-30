@@ -205,23 +205,10 @@ impl ProjectMemoryState {
 
     /// 会话已处理到的轮次水位。
     ///
-    /// 水位可能以完整会话 ID 或 8 位短 ID 写入（历史上两种都出现过），
-    /// 因此先按原样精确命中，再按统一的短 ID 片段兜底匹配，多个命中取最大值。
+    /// 持久化优先以完整 `session_id` 存储，读取时先精确匹配完整 ID，
+    /// 再兼容历史 8 位短 ID 遗留键（绝不串号匹配另一条完整会话 ID）。
     pub fn get_watermark(&self, session_id: &str) -> Option<u32> {
-        if let Some(&watermark) = self.session_watermarks.get(session_id) {
-            return Some(watermark);
-        }
-        let target = crate::backend::domain::conversation_id_fragment(session_id);
-        if target.is_empty() {
-            return None;
-        }
-        self.session_watermarks
-            .iter()
-            .filter(|(stored_id, _)| {
-                crate::backend::domain::conversation_id_fragment(stored_id) == target
-            })
-            .map(|(_, watermark)| *watermark)
-            .max()
+        super::watermarks::lookup_watermark_in_index(&self.session_watermarks, session_id)
     }
 
     pub fn set_watermark(&mut self, session_id: impl Into<String>, turn: u32) {

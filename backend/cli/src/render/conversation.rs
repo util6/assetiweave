@@ -88,8 +88,11 @@ pub fn render_conversation_sessions(
     let view_models: Vec<ConversationSessionViewModel> = sessions
         .iter()
         .map(|item| {
-            let short_id = asset_core::domain::conversation_id_fragment(&item.session.id);
-            let watermark = watermarks.get(&short_id).copied().unwrap_or(0);
+            let watermark = asset_core::backend::domain::memory::lookup_watermark_in_index(
+                watermarks,
+                &item.session.id,
+            )
+            .unwrap_or(0);
             ConversationSessionViewModel::from_item_with_watermark(item, now, watermark)
         })
         .collect();
