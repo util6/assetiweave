@@ -84,6 +84,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -162,6 +163,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -305,6 +307,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now_text.clone(),
         updated_at: now_text.clone(),
     };
@@ -1562,6 +1565,7 @@ async fn upsert_conversation_export_fixture(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
@@ -2256,6 +2260,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
@@ -2465,6 +2470,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
@@ -2620,6 +2626,7 @@ esac
         card_contract_version: Some(1),
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
@@ -3485,6 +3492,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
             card_contract_version: None,
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -5911,6 +5919,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };

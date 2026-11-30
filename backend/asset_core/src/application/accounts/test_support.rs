@@ -113,6 +113,7 @@ pub(crate) async fn seed_v2_site_adapter(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     };

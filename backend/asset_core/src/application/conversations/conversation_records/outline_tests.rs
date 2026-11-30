@@ -48,6 +48,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -509,6 +510,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         card_contract_version: Some(1),
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -926,6 +928,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -1216,6 +1219,7 @@ async fn test_conversation_outline_layer_exploration() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };

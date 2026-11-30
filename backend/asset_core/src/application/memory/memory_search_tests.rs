@@ -49,6 +49,7 @@ async fn insert_test_source_and_session(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };

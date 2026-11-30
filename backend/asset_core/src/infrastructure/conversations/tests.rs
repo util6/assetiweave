@@ -138,6 +138,7 @@ fn adapter_with_manifest_runtime(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -770,6 +771,7 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
         web_plugin_protocol: None,
         target_domains: Vec::new(),
@@ -1114,6 +1116,7 @@ fn adapter_runtime_requirements_include_legacy_javascript_commands() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1661,6 +1664,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
         web_plugin_protocol: None,
         target_domains: Vec::new(),
@@ -1868,6 +1872,7 @@ printf '%s\n' '{"type":"complete","item":{"projection_count":1}}'
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1926,6 +1931,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1993,6 +1999,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -2069,6 +2076,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -2142,6 +2150,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -3827,6 +3836,7 @@ fn official_adapter_fixture(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -3940,6 +3950,7 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
         web_plugin_protocol: None,
         target_domains: Vec::new(),
@@ -3953,4 +3964,103 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
     path
+}
+
+fn minimal_manifest_value() -> Value {
+    json!({
+        "schema_version": 1,
+        "id": "third-party",
+        "name": "Third Party",
+        "version": "0.1.0",
+        "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+        "command": ["adapter.sh"],
+        "capabilities": ["read_session"],
+        "input_kinds": ["directory"]
+    })
+}
+
+#[test]
+fn manifest_app_kind_is_optional_and_reads_both_spellings() {
+    let mut snake_case = minimal_manifest_value();
+    snake_case["app_kind"] = json!("claude");
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(snake_case).expect("snake_case app_kind is accepted");
+    assert_eq!(manifest.app_kind.as_deref(), Some("claude"));
+
+    let mut camel_case = minimal_manifest_value();
+    camel_case["appKind"] = json!("chatgpt");
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(camel_case).expect("camelCase appKind is accepted");
+    assert_eq!(manifest.app_kind.as_deref(), Some("chatgpt"));
+
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(minimal_manifest_value()).expect("app_kind stays optional");
+    assert_eq!(manifest.app_kind, None);
+}
+
+#[cfg(unix)]
+fn write_manifest_with_app_kind(
+    dir: &Path,
+    command: Vec<String>,
+    app_kind: Option<&str>,
+) -> PathBuf {
+    let manifest = ConversationAdapterManifest {
+        schema_version: 1,
+        id: "fixture-external".to_string(),
+        name: "Fixture External".to_string(),
+        version: "0.1.0".to_string(),
+        protocol_version: EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+        command,
+        runtime: None,
+        capabilities: vec!["probe".to_string(), "read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: app_kind.map(str::to_string),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
+    };
+    let path = dir.join("conversation-adapter.json");
+    fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    path
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn external_adapter_register_surfaces_declared_app_kind() {
+    let fixture = TempFixture::new("assetiweave-adapter-register-app-kind-fixture");
+    write_executable_script(
+        fixture.path(),
+        "adapter.sh",
+        r#"#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"type":"complete","item":{"ok":true}}'
+"#,
+    );
+    let manifest = write_manifest_with_app_kind(
+        fixture.path(),
+        vec!["adapter.sh".to_string()],
+        Some("gemini"),
+    );
+
+    let result = register_external_adapter(ExternalAdapterRegisterParams {
+        manifest_path: manifest.to_string_lossy().to_string(),
+        dry_run: false,
+        yes: true,
+    })
+    .await
+    .expect("register should probe and trust adapter");
+
+    assert_eq!(result["adapter"]["app_kind"], "gemini");
+    assert_eq!(
+        result["adapter"]["trust_state"], "trusted",
+        "declaring app_kind must not disturb trust semantics"
+    );
 }
