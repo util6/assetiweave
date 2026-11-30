@@ -102,6 +102,34 @@ pub async fn load_session_model_turn_counts_sqlx(
     Ok(grouped)
 }
 
+/// 生成「非系统轮优先、全系统轮回退」的模型标签 `EXISTS` 过滤片段。
+///
+/// 内层 `NOT EXISTS` 同步要求 `ns.model` 非空，保证与 `load_session_model_turn_counts_sqlx`
+/// （忽略无 `model` 轮）在「无模型常规轮 + 有模型系统轮」边界下严格数学等价。
+pub fn model_tag_filter_sql_predicate(turns_table: &str, param_index: usize) -> String {
+    format!(
+        "(?{param_index} IS NULL OR EXISTS (\
+            SELECT 1 FROM {turns_table} mt \
+            WHERE mt.tenant_id = s.tenant_id \
+              AND mt.session_id = s.id \
+              AND mt.model IS NOT NULL \
+              AND TRIM(mt.model) != '' \
+              AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(?{param_index})) \
+              AND (\
+                  COALESCE(json_extract(mt.process, '$.prompt_kind'), '') <> 'system' \
+                  OR NOT EXISTS (\
+                      SELECT 1 FROM {turns_table} ns \
+                      WHERE ns.tenant_id = s.tenant_id \
+                        AND ns.session_id = s.id \
+                        AND ns.model IS NOT NULL \
+                        AND TRIM(ns.model) != '' \
+                        AND COALESCE(json_extract(ns.process, '$.prompt_kind'), '') <> 'system'\
+                  )\
+              )\
+        ))"
+    )
+}
+
 #[cfg(test)]
 #[path = "model_tags_tests.rs"]
 mod tests;

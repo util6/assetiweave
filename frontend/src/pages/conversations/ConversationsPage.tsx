@@ -2161,6 +2161,13 @@ function inferAppKindFromAdapterId(adapterId: string): AppKind {
   return "custom";
 }
 
+function getTurnModelTags(
+  resolvedModelTags: Record<string, ModelTagDefinition[]> | undefined,
+  model: string | null | undefined,
+): readonly ModelTagDefinition[] {
+  return resolvedModelTags?.[model?.trim() ?? ""] ?? [];
+}
+
 export function SessionTurnWorkspace({
   activeSearchTarget,
   adapterVersion = "unknown",
@@ -2255,7 +2262,7 @@ export function SessionTurnWorkspace({
     }
     const counts = new Map<string, number>();
     for (const item of systemFilteredTurns) {
-      const tags = resolved[item.turn.model?.trim() ?? ""] ?? [];
+      const tags = getTurnModelTags(resolved, item.turn.model);
       for (const tag of tags) {
         counts.set(tag.id, (counts.get(tag.id) ?? 0) + 1);
       }
@@ -2278,7 +2285,7 @@ export function SessionTurnWorkspace({
     () =>
       tagFilterActive
         ? systemFilteredTurns.filter((item) =>
-            (resolvedModelTags?.[item.turn.model?.trim() ?? ""] ?? []).some(
+            getTurnModelTags(resolvedModelTags, item.turn.model).some(
               (tag) => tag.id === selectedSidebarTagId,
             ),
           )
@@ -2299,8 +2306,10 @@ export function SessionTurnWorkspace({
         // 搜索命中被系统筛选或标签筛选隐藏的轮次：同时穿透解除对应筛选，保证跳转落在目标轮次。
         const hiddenBySystem =
           systemFilterActive && targetTurn.turn.prompt_kind === "system";
-        const targetTags =
-          resolvedModelTags?.[targetTurn.turn.model?.trim() ?? ""] ?? [];
+        const targetTags = getTurnModelTags(
+          resolvedModelTags,
+          targetTurn.turn.model,
+        );
         const hiddenByTag =
           tagFilterActive &&
           !targetTags.some((tag) => tag.id === selectedSidebarTagId);
@@ -2531,9 +2540,10 @@ export function SessionTurnWorkspace({
               renderItem={(item) => (
                 <TurnListItem
                   index={item.turn.turn_index + 1}
-                  modelTags={
-                    resolvedModelTags?.[item.turn.model?.trim() ?? ""] ?? []
-                  }
+                  modelTags={getTurnModelTags(
+                    resolvedModelTags,
+                    item.turn.model,
+                  )}
                   onOpenSubagent={handleRailSubagentOpen}
                   onSelect={() => {
                     onTurnSelect(item.turn.id);
@@ -2712,6 +2722,7 @@ function TurnListItem({
                   <ModelTagBadgeGroup
                     maxVisible={2}
                     size="xs"
+                    t={t}
                     tags={modelTags}
                   />
                 </span>
@@ -2813,8 +2824,10 @@ export function TurnPreview({
   const title =
     conversationTurnTitle(turnDetail) ??
     t("conversation.markdown.untitledTurn");
-  const turnModelTags =
-    session.resolved_model_tags?.[turnDetail.turn.model?.trim() ?? ""] ?? [];
+  const turnModelTags = getTurnModelTags(
+    session.resolved_model_tags,
+    turnDetail.turn.model,
+  );
   const [commandProjections, setCommandProjections] = useState<
     ConversationCommandProjection[]
   >([]);

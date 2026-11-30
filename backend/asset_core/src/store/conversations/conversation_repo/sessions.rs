@@ -49,6 +49,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
 
     let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
+    let model_tag_predicate = model_tag_filter_sql_predicate("conversation_turns", 13);
     let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
@@ -161,28 +162,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
               )
           )
           -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
-          AND (
-              ?13 IS NULL
-              OR EXISTS (
-                  SELECT 1
-                  FROM conversation_turns mt
-                  WHERE mt.tenant_id = s.tenant_id
-                    AND mt.session_id = s.id
-                    AND mt.model IS NOT NULL
-                    AND TRIM(mt.model) != ''
-                    AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(?13))
-                    AND (
-                        COALESCE(json_extract(mt.process, '$.prompt_kind'), '') <> 'system'
-                        OR NOT EXISTS (
-                            SELECT 1
-                            FROM conversation_turns ns
-                            WHERE ns.tenant_id = s.tenant_id
-                              AND ns.session_id = s.id
-                              AND COALESCE(json_extract(ns.process, '$.prompt_kind'), '') <> 'system'
-                        )
-                    )
-              )
-          )
+          AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,

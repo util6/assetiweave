@@ -128,6 +128,32 @@ describe("ModelTagBadgeGroup", () => {
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip.textContent).toContain("执行");
     expect(tooltip.textContent).toContain("复盘");
+    expect(tooltip.textContent).not.toContain("0 轮");
     expect(tooltip.textContent).not.toContain("规划");
+  });
+
+  it("includes turn counts and models in the +N tooltip when summary metrics are provided", () => {
+    render(
+      <TooltipProvider>
+        <ModelTagBadgeGroup
+          maxVisible={1}
+          size="xs"
+          t={t}
+          tags={[
+            tag("a", "规划", "primary", { matchedModels: ["o3"], turnCount: 2 }),
+            tag("b", "执行", "create", { matchedModels: ["gpt-5"], turnCount: 3 }),
+          ]}
+        />
+      </TooltipProvider>,
+    );
+
+    fireEvent.pointerMove(screen.getByText("+1"), { pointerType: "mouse" });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "执行 · 3 轮（gpt-5）",
+    );
   });
 });

@@ -99,7 +99,7 @@ export function ModelTagBadgeGroup({
           <span className="flex flex-col gap-1">
             {hidden.map((tag) => (
               <span key={tag.id} data-model-tag-overflow-item={tag.id}>
-                {tooltipText(tag, t)}
+                {tag.turnCount != null ? tooltipText(tag, t) : tag.name}
               </span>
             ))}
           </span>

@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 pub async fn list_web_record_sessions_sqlx(
     pool: &SqlitePool,
@@ -34,7 +35,9 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
         .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
     let matching_models_json = matching_raw_models_norm
         .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
-    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(
+    let model_tag_predicate =
+        crate::backend::store::model_tag_filter_sql_predicate("web_record_turns", 9);
+    let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, NULL AS project_path,
                s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
@@ -56,52 +59,32 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
               OR (?8 IS NOT NULL AND s.id IN (SELECT value FROM json_each(?8)))
           )
           -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
-          AND (
-              ?9 IS NULL
-              OR EXISTS (
-                  SELECT 1
-                  FROM web_record_turns mt
-                  WHERE mt.tenant_id = s.tenant_id
-                    AND mt.session_id = s.id
-                    AND mt.model IS NOT NULL
-                    AND TRIM(mt.model) != ''
-                    AND LOWER(TRIM(mt.model)) IN (SELECT value FROM json_each(?9))
-                    AND (
-                        COALESCE(json_extract(mt.process, '$.prompt_kind'), '') <> 'system'
-                        OR NOT EXISTS (
-                            SELECT 1
-                            FROM web_record_turns ns
-                            WHERE ns.tenant_id = s.tenant_id
-                              AND ns.session_id = s.id
-                              AND COALESCE(json_extract(ns.process, '$.prompt_kind'), '') <> 'system'
-                        )
-                    )
-              )
-          )
+          AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
-    )
-    .bind(tenant_id)
-    .bind(adapter_id)
-    .bind(source_id)
-    .bind(needle.as_deref())
-    .bind(id_needle.as_deref())
-    .bind(
-        i64::try_from(limit)
-            .map_err(|_| format!("invalid web record limit: {limit}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(
-        i64::try_from(offset)
-            .map_err(|_| format!("invalid web record offset: {offset}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(body_matches.as_deref())
-    .bind(matching_models_json.as_deref())
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    );
+    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(AssertSqlSafe(sql))
+        .bind(tenant_id)
+        .bind(adapter_id)
+        .bind(source_id)
+        .bind(needle.as_deref())
+        .bind(id_needle.as_deref())
+        .bind(
+            i64::try_from(limit)
+                .map_err(|_| format!("invalid web record limit: {limit}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(
+            i64::try_from(offset)
+                .map_err(|_| format!("invalid web record offset: {offset}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(body_matches.as_deref())
+        .bind(matching_models_json.as_deref())
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
 
     rows.into_iter()
         .map(|row| {
