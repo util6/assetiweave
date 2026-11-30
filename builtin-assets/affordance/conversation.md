@@ -243,6 +243,7 @@ Audit and repair normalized conversation data.
 - Repairing broken references, normalizing legacy formats, or clearing corrupt entries (`data repair`).
 - Rolling back from a previous maintenance backup (`data rollback`).
 - Previewing which sessions are cleanup candidates before any destructive action (`data candidates`).
+- Deleting selected sessions or a whole candidate category with cascade cleanup (`data cleanup`).
 
 ### Avoid when
 - Performing normal queries or daily exploration (use `list`, `search`, `outline`).
@@ -260,7 +261,7 @@ Audit and repair normalized conversation data.
 - `aiwc skill builtin read assetiweave-web-conversation-repair`
 
 ### Risk
-High: `repair` and `rollback` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
+High: `repair`, `rollback` and `cleanup --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
 
 ## data candidates
 
@@ -295,4 +296,40 @@ List read-only cleanup candidates across three categories: migration residue (`m
 
 ### Risk
 Read-only: no session rows, tombstones, or search revisions change. Use `--format json` for scripting.
+
+## data cleanup
+
+Controlled cascade cleanup: delete explicit sessions (`--session`) or every session of a candidate category (`--category`). **Dry-run by default** — nothing is written without `--yes`.
+
+### Use this when
+- Removing old native UUID sessions already taken over by `t3code:<threadId>` (`--category missing_migrated --claimed-native-id ...`).
+- Clearing `missing` zombie sessions that exceeded the retention grace period (`--category missing_stale`).
+- Purging low-value probe conversations after reviewing them in `data candidates` (`--category low_value_noise`).
+- Deleting a specific session by full id or 8-char short id (`--session <ID>`).
+
+### Avoid when
+- You have not reviewed `aiwc conversation data candidates` yet: always preview first.
+- You expect memory-anchored sessions to be deleted: they are skipped as `PROTECTED` unless you add `--force-referenced`.
+- You pass both `--session` and `--category`: they are mutually exclusive and the command errors out.
+
+### Examples
+- `aiwc conversation data cleanup --format json --session <ID_OR_SHORT_ID>`
+- `aiwc conversation data cleanup --session <ID_OR_SHORT_ID> --yes`
+- `aiwc conversation data cleanup --category missing_stale --stale-grace-days 30 --yes`
+- `aiwc conversation data cleanup --category missing_migrated --claimed-native-id <NATIVE_UUID> --yes`
+- `aiwc conversation data cleanup --session <ID> --force-referenced --yes`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirm`, `requested`, `resolved_count`, `deleted{sessions,subagent_sessions,turns,parts}`, `targets`, `skipped_protected`, `not_found`, `tombstoned_count`, `search_revision`, `index_status` and `post_check{orphan_turns,orphan_parts}`.
+- Without `--yes` (or with `--dry-run`) the database is untouched: no rows, no tombstones, no search revision bump; `deleted` stays zero and `index_status` is `dry_run`.
+- Cascade deletes every descendant subagent session, turn and part, writes a tombstone per root session so a later full sync will not resurrect it, and bumps the search source revision.
+- After `--yes` the index status is reported as `stale_scheduled` (an existing background rebuild was scheduled) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
+- `not_found` identifiers are reported but never fail the command (exit code 0). An empty selection (neither `--session` nor `--category`, or a category that matches nothing) is an error.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+- `aiwc skill builtin read assetiweave-memory`
+
+### Risk
+**Destructive.** `--yes` irreversibly deletes conversation rows and writes cleanup tombstones that block future re-imports. Always run once without `--yes` to inspect the `targets`, `skipped_protected` and `not_found` lists. Memory-anchored sessions are protected by default; `--force-referenced` overrides that protection.
 
