@@ -1,4 +1,13 @@
 pub use agent_engine::infrastructure::*;
+pub mod event_bridge;
+pub mod port_adapter;
+pub mod port_mapping;
+pub use event_bridge::{map_provider_event_to_session_event, map_session_event_to_provider_event};
+pub use port_adapter::{
+    execute_legacy_compat_via_port, execution_port_from_runtime, observer_from_progress_sink,
+    parse_model_descriptors_from_bytes, LegacyAgentExecutionPort, ProgressSinkAsObserver,
+};
+pub use port_mapping::{ai_error_from_port, port_error_from_ai};
 
 pub fn resolve_agent_execution_workspace_root() -> std::path::PathBuf {
     if let Ok(override_dir) = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR") {

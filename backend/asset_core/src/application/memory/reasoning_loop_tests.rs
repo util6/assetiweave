@@ -1,11 +1,10 @@
 use super::*;
-use crate::backend::domain::agents::{AgentId, AgentProtocol};
+use crate::backend::domain::agents::AgentId;
 use crate::backend::domain::memory::NodeStatus;
-use crate::backend::infrastructure::agent_execution::executor::BackendFuture;
-use crate::backend::infrastructure::agent_execution::{
-    AgentExecutionRuntime, AiExecutionError, AiExecutionRequest, AiExecutionResult,
-    SessionCleanupStatus,
+use agent_contracts::{
+    AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest, AgentExecutionResponse,
 };
+use async_trait::async_trait;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -33,38 +32,48 @@ impl MockAgentRuntime {
     }
 }
 
-impl AgentExecutionRuntime for MockAgentRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
-        Box::pin(async move {
-            let index = self.call_count.fetch_add(1, Ordering::SeqCst);
-            self.prompts_received
-                .lock()
-                .unwrap()
-                .push(request.prompt.clone());
+#[async_trait]
+impl AgentExecutionPort for MockAgentRuntime {
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        let index = self.call_count.fetch_add(1, Ordering::SeqCst);
+        self.prompts_received
+            .lock()
+            .unwrap()
+            .push(request.prompt.clone());
 
-            let responses = self.responses.lock().unwrap();
-            if index < responses.len() {
-                match &responses[index] {
-                    Ok(text) => Ok(AiExecutionResult {
-                        text: text.clone(),
-                        agent_id: request.agent_id,
-                        protocol: AgentProtocol::Acp,
-                        requested_model: request.model,
-                        elapsed_ms: 1,
-                        persistent_binding: None,
-                        replay_text: None,
-                        session_cleanup: SessionCleanupStatus::Deleted,
-                    }),
-                    Err(err) => Err(AiExecutionError::Output {
-                        message: err.to_string(),
-                    }),
-                }
-            } else {
-                Err(AiExecutionError::Output {
-                    message: "No more responses configured".to_string(),
-                })
+        let responses = self.responses.lock().unwrap();
+        if index < responses.len() {
+            match &responses[index] {
+                Ok(text) => Ok(AgentExecutionResponse {
+                    text: text.clone(),
+                    resolved_instance_id: request.target.provider_instance_id.clone(),
+                    resolved_agent_id: request
+                        .target
+                        .preferred_target_id()
+                        .unwrap_or("opencode")
+                        .to_string(),
+                    protocol: "acp".to_string(),
+                    requested_model: request.target.model,
+                    elapsed_ms: 1,
+                    replay_text: None,
+                    usage: None,
+                }),
+                Err(err) => Err(AgentExecutionPortError::ExecutionFailed {
+                    code: "mock_error".to_string(),
+                    message: err.to_string(),
+                    retryable: false,
+                }),
             }
-        })
+        } else {
+            Err(AgentExecutionPortError::ExecutionFailed {
+                code: "mock_exhausted".to_string(),
+                message: "No more responses configured".to_string(),
+                retryable: false,
+            })
+        }
     }
 }
 

@@ -8,11 +8,11 @@ use crate::backend::{
     domain::agents::AgentId,
     domain::agents::AgentSessionRef,
     domain::{ConversationPartKind, ConversationPartRole, ConversationSourceKind},
-    infrastructure::agent_execution::{
-        execute_agent, AgentSessionMode, AiExecutionCancellation, AiExecutionLimits,
-        AiExecutionPurpose, AiExecutionRequest,
-    },
     infrastructure::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage},
+};
+use agent_contracts::{
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionPurpose, AgentExecutionRequest,
+    AgentExecutionTarget, AgentRecallToolScope, ExecutionCancellation,
 };
 
 const RECALL_SOURCE_ID: &str = "assetiweave-memory-recall";
@@ -81,12 +81,12 @@ impl AppService {
         turn_id: &str,
         context: TaskContext,
     ) -> AppResult<Value> {
-        let cancellation = AiExecutionCancellation::from_token(context.cancellation());
+        let cancel_token = context.cancellation();
         let turn =
             crate::backend::store::load_memory_recall_turn_sqlx(self.db.pool(), tenant_id, turn_id)
                 .await?
                 .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
-        if cancellation.is_cancelled() {
+        if cancel_token.is_cancelled() {
             let _ = crate::backend::store::fail_memory_recall_turn_sqlx(
                 self.db.pool(),
                 tenant_id,
@@ -155,33 +155,41 @@ impl AppService {
         progress.update_stage_status("agent_execution", StageStatus::Running);
 
         let prompt = build_recall_prompt(&session, &turn);
-        let request = AiExecutionRequest {
+        let agent_id = AgentId::parse(&session.agent_id)
+            .map_err(|error| AppError::Validation(error.to_string()))?;
+        let cancellation = ExecutionCancellation::new();
+        if cancel_token.is_cancelled() {
+            cancellation.cancel();
+        }
+        let token_for_cancel = cancel_token.clone();
+        let port_cancel_target = cancellation.clone();
+        let cancel_forwarder = tokio::spawn(async move {
+            token_for_cancel.cancelled().await;
+            port_cancel_target.cancel();
+        });
+        let request = AgentExecutionRequest {
             execution_id: format!("memory-recall-{turn_id}"),
-            agent_id: AgentId::parse(&session.agent_id)
-                .map_err(|error| AppError::Validation(error.to_string()))?,
-            purpose: AiExecutionPurpose::Recall,
-            session_mode: AgentSessionMode::Persistent,
+            target: AgentExecutionTarget::for_legacy_agent(agent_id.as_str())
+                .with_model(session.model.clone()),
+            purpose: AgentExecutionPurpose::Recall,
+            mode: AgentExecutionMode::Persistent {
+                context_key: session.execution_context_key.clone(),
+                replay: false,
+                restore_only: false,
+            },
             prompt,
-            model: session.model.clone(),
-            limits: AiExecutionLimits::default(),
-            cancellation: cancellation.clone(),
-            progress: Some(memory_session.sink.clone()),
             tenant_id: Some(tenant_id.to_string()),
-            execution_context_key: Some(session.execution_context_key.clone()),
-            binding: None,
-            replay: false,
-            restore_only: false,
-            recall_tools: Some(
-                crate::backend::infrastructure::agent_execution::AiRecallTools {
-                    tenant_id: tenant_id.to_string(),
-                    recall_session_id: session.id.clone(),
-                    database_path: self.db_path.to_string_lossy().into_owned(),
-                },
-            ),
-            account: None,
+            limits: AgentExecutionLimits::default(),
+            recall_tools: Some(AgentRecallToolScope {
+                tenant_id: tenant_id.to_string(),
+                recall_session_id: session.id.clone(),
+                database_path: self.db_path.to_string_lossy().into_owned(),
+            }),
+            cancellation,
+            observer: Some(memory_session.sink.clone()),
         };
-        let agent_runtime = self.agent_runtime.clone();
-        let execution_result = execute_agent(agent_runtime, request).await;
+        let execution_result = self.agent_execution_port.execute(request).await;
+        cancel_forwarder.abort();
         let result = match execution_result {
             Ok(result) => {
                 memory_session.finish_succeeded(&self.runtime);
@@ -248,7 +256,7 @@ impl AppService {
                 });
             }
         };
-        if cancellation.is_cancelled() {
+        if cancel_token.is_cancelled() {
             memory_session.finish_cancelled(&self.runtime);
             progress.finish_stage(
                 "agent_execution",

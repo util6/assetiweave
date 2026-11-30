@@ -7,7 +7,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-agent-client-protocol = { version = "=2.0.0", default-features = false }
+agent-client-protocol = { version = "=2.0.0", default-features = false, features = ["unstable_elicitation"] }
+agent_contracts = { path = "../agent_contracts" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"
 async-trait = "0.1"
@@ -24,7 +25,7 @@ serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 validator = { version = "=0.21.0", features = ["derive"] }
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat", "rt"] }
 tracing = "=0.1.44"
 url = "2"

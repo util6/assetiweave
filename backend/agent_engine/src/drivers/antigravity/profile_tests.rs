@@ -1,0 +1,170 @@
+use std::{fs, os::unix::fs::PermissionsExt as _};
+
+use agent_contracts::{ProviderInstanceId, StorageLayout};
+
+use super::{
+    super::{config::AntigravityAuthMethod, storage::resolve_instance_directories},
+    *,
+};
+
+fn directories(root: &std::path::Path) -> AntigravityInstanceDirectories {
+    resolve_instance_directories(
+        root,
+        &ProviderInstanceId::parse("google-personal").expect("id"),
+        StorageLayout::T3Isolated,
+    )
+    .expect("directories")
+}
+
+#[test]
+fn prepare_profile_creates_private_directories_and_settings() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    let auth = AntigravityAuthConfig::personal();
+    let profile = prepare_profile(&dirs, &auth, AntigravityPlatform::MacOs).expect("profile");
+
+    assert!(profile.gemini_home.is_dir());
+    assert!(profile.acp_directory.is_dir());
+    assert!(profile.temp_directory.is_dir());
+    assert!(profile.gemini_home.starts_with(root.path()));
+    assert!(profile.temp_directory.starts_with(root.path()));
+
+    #[cfg(unix)]
+    assert_eq!(
+        fs::metadata(&profile.gemini_home)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        fs::metadata(&profile.settings_path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+
+    let settings: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&profile.settings_path).expect("settings"))
+            .expect("json");
+    assert_eq!(settings["auth"]["type"], "oauth-personal");
+    assert!(!fs::read_to_string(&profile.settings_path)
+        .expect("settings")
+        .contains("api_key"));
+}
+
+#[test]
+fn prepare_profile_replaces_previous_settings_atomically() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::Linux,
+    )
+    .expect("first");
+    let auth = AntigravityAuthConfig {
+        auth_method: AntigravityAuthMethod::OAuthBusiness,
+        gcp_project: "project".to_string(),
+        gcp_location: "global".to_string(),
+        ..AntigravityAuthConfig::default()
+    };
+    let profile = prepare_profile(&dirs, &auth, AntigravityPlatform::Linux).expect("second");
+    let rendered = fs::read_to_string(&profile.settings_path).expect("settings");
+    assert!(rendered.contains("oauth-business"));
+    assert!(rendered.contains("\"project\":\"project\""));
+}
+
+#[test]
+fn prepare_profile_refuses_a_linked_profile_directory() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    let outside = root.path().join("outside");
+    fs::create_dir_all(&outside).expect("outside");
+    fs::create_dir_all(dirs.profile.parent().expect("parent")).expect("parent");
+    std::os::unix::fs::symlink(&outside, &dirs.profile).expect("symlink");
+
+    let error = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect_err("linked profile is rejected");
+    assert!(format!("{error}").contains("not a real directory"));
+}
+
+#[test]
+fn prepare_profile_refuses_a_linked_settings_file() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    let profile = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect("profile");
+    let outside = root.path().join("outside.json");
+    fs::write(&outside, "{}").expect("outside");
+    fs::remove_file(&profile.settings_path).expect("remove");
+    std::os::unix::fs::symlink(&outside, &profile.settings_path).expect("symlink");
+
+    let error = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect_err("linked settings rejected");
+    assert!(format!("{error}").contains("refusing to overwrite"));
+}
+
+#[test]
+fn removing_saved_sign_in_spares_conversations_and_projects() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    let profile = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect("profile");
+    fs::write(&profile.token_path, "{\"refresh_token\":\"secret\"}").expect("token");
+    fs::write(&profile.cli_token_path, "{\"token\":{}}").expect("cli token");
+    let conversations = profile.acp_directory.join("conversations");
+    fs::create_dir_all(&conversations).expect("conversations");
+    let conversation = conversations.join("thread.db");
+    fs::write(&conversation, "history").expect("conversation");
+    let project = profile.gemini_home.join("project");
+    fs::write(&project, "work").expect("project");
+
+    assert!(has_saved_sign_in(&profile));
+    let removed = remove_saved_sign_in(&profile).expect("sign out");
+    assert_eq!(removed.len(), 2);
+    assert!(!profile.token_path.exists());
+    assert!(!profile.cli_token_path.exists());
+    assert!(conversation.exists());
+    assert!(project.exists());
+    assert!(!has_saved_sign_in(&profile));
+}
+
+#[test]
+fn removing_saved_sign_in_refuses_a_linked_token_file() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    let profile = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect("profile");
+    let outside = root.path().join("outside-token");
+    fs::write(&outside, "secret").expect("outside");
+    std::os::unix::fs::symlink(&outside, &profile.token_path).expect("symlink");
+
+    let error = remove_saved_sign_in(&profile).expect_err("linked token rejected");
+    assert!(format!("{error}").contains("refusing to delete"));
+    assert!(outside.exists());
+}

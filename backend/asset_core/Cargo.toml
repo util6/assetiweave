@@ -13,6 +13,7 @@ name = "asset_core"
 crate-type = ["rlib"]
 
 [dependencies]
+agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"

@@ -1,7 +1,9 @@
 [workspace]
 members = [
     "desktop",
+    "backend/agent_contracts",
     "backend/agent_engine",
+    "backend/agent_providers",
     "backend/asset_core",
     "backend/cli",
 ]

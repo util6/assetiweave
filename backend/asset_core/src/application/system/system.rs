@@ -29,6 +29,7 @@ impl AppService {
             context,
             agent_runtime_manager: self.agent_runtime_manager.clone(),
             agent_runtime: self.agent_runtime.clone(),
+            agent_execution_port: self.agent_execution_port.clone(),
             conversation_adapter_catalog: std::sync::Arc::new(
                 crate::backend::domain::conversations::ConversationAdapterCatalog::new(adapters),
             ),
@@ -62,9 +63,14 @@ impl AppService {
             context: snapshot.request_context.clone(),
             agent_runtime_manager: snapshot.agent_runtime_manager.clone(),
             agent_runtime: snapshot.agent_runtime.clone(),
+            agent_execution_port: snapshot.agent_execution_port.clone(),
             conversation_adapter_catalog: snapshot.conversation_adapter_catalog.clone(),
             browser_runtime: runtime.browser_runtime(),
         }
+    }
+
+    pub fn agent_execution_port(&self) -> std::sync::Arc<dyn agent_contracts::AgentExecutionPort> {
+        self.agent_execution_port.clone()
     }
 
     #[cfg(test)]
@@ -99,7 +105,37 @@ impl AppService {
             db_path: service.db_path,
             context: service.context,
             agent_runtime_manager: service.agent_runtime_manager,
+            agent_execution_port: runtime.agent_execution_port(),
             agent_runtime,
+            conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
+            browser_runtime: runtime.browser_runtime(),
+        })
+    }
+
+    #[cfg(test)]
+    pub async fn open_with_db_path_and_execution_port(
+        db_path: PathBuf,
+        agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
+    ) -> AppResult<Self> {
+        let service = Self::open_with_db_path(db_path).await?;
+        let runtime =
+            crate::backend::infrastructure::runtime::AppRuntime::for_test_with_execution_port(
+                service.db_path.clone(),
+                service.db.clone(),
+                service.context.clone(),
+                service.agent_runtime_manager.clone(),
+                service.agent_runtime.clone(),
+                agent_execution_port.clone(),
+            )
+            .await;
+        Ok(Self {
+            runtime: runtime.clone(),
+            db: service.db,
+            db_path: service.db_path,
+            context: service.context,
+            agent_runtime_manager: service.agent_runtime_manager,
+            agent_runtime: service.agent_runtime,
+            agent_execution_port,
             conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
             browser_runtime: runtime.browser_runtime(),
         })

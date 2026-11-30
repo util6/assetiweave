@@ -1,0 +1,545 @@
+//! Claude Code first-party native driver: probing, model catalog, usage and session factory.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use agent_contracts::{
+    DriverKind, ModelDescriptor, ProbeMode, ProviderAdapter, ProviderAuthStatus,
+    ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
+    ProviderSession, ProviderStatusSnapshot, SelectionTransitionPlan, SelectionTransitionRequest,
+    SelectionTransitionStrategy, UsageLimitsSnapshot,
+};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio::process::Command;
+
+use super::{
+    home::{
+        claude_auth_hint, claude_environment, claude_launch_args, expand_portable_path,
+        resolve_claude_home, ClaudeAuthHint, ClaudeHomeLayout,
+    },
+    models::{models_for_instance, with_default},
+    protocol::{ClaudeIncoming, ClaudeProtocol},
+    session::ClaudeSession,
+    usage::usage_snapshot_from_control,
+};
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Declarative capabilities advertised by the Claude driver.
+pub(super) fn claude_capabilities() -> ProviderCapabilities {
+    ProviderCapabilities {
+        supports_streaming: true,
+        supports_reasoning_stream: true,
+        supports_tool_output_stream: true,
+        supports_tool_approval: true,
+        supports_file_read_approval: true,
+        supports_file_change_approval: true,
+        supports_structured_questions: true,
+        supports_native_resume: true,
+        supports_promptless_resume: false,
+        supports_native_session_list: false,
+        supports_native_session_delete: false,
+        supports_thread_snapshot: false,
+        supports_conversation_rollback: false,
+        supports_native_fork: false,
+        supports_worktree_isolation: false,
+        supports_native_subagents: true,
+        subagents_read_only: false,
+        supports_background_work_wait: true,
+        supports_usage_query: true,
+        supports_turn_token_usage: true,
+        supports_plan_mode: true,
+        emits_proposed_plan: true,
+        supports_interrupt: true,
+        supports_active_steering: true,
+        supports_steering_by_restart: false,
+        supports_text_generation: true,
+        supports_mcp_tools: true,
+        native_permission_enforcement: true,
+        supported_permission_modes: vec![
+            agent_contracts::PermissionMode::Supervised,
+            agent_contracts::PermissionMode::AutoAcceptEdits,
+            agent_contracts::PermissionMode::Auto,
+            agent_contracts::PermissionMode::FullAccess,
+        ],
+        max_recommended_handoff_chars: None,
+    }
+}
+
+/// First-party Claude Code driver.
+#[derive(Clone, Debug)]
+pub struct ClaudeDriver {
+    host_home: PathBuf,
+}
+
+impl Default for ClaudeDriver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ClaudeDriver {
+    pub fn new() -> Self {
+        Self {
+            host_home: dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+        }
+    }
+
+    pub fn with_host_home(host_home: impl Into<PathBuf>) -> Self {
+        Self {
+            host_home: host_home.into(),
+        }
+    }
+
+    fn layout(&self, config: &ProviderInstanceConfig) -> ClaudeHomeLayout {
+        resolve_claude_home(config, &self.host_home)
+    }
+
+    fn resolve_binary(&self, config: &ProviderInstanceConfig) -> Result<PathBuf, ProviderError> {
+        if let Some(override_path) = config.binary_override_path.as_ref() {
+            let path = expand_portable_path(override_path.as_str(), &self.host_home);
+            return if path.is_file() {
+                Ok(path)
+            } else {
+                Err(ProviderError::RuntimeUnavailable {
+                    message: format!(
+                        "Configured Claude binary '{}' does not exist.",
+                        path.display()
+                    ),
+                })
+            };
+        }
+        which::which("claude").map_err(|_| ProviderError::RuntimeUnavailable {
+            message: "Claude Code CLI was not found on PATH. Install it or set a binary path."
+                .to_string(),
+        })
+    }
+
+    fn environment(
+        &self,
+        config: &ProviderInstanceConfig,
+        layout: &ClaudeHomeLayout,
+    ) -> HashMap<String, String> {
+        let host = std::env::vars().collect::<HashMap<_, _>>();
+        claude_environment(config, layout, &host)
+    }
+
+    async fn binary_version(binary: &Path, env: &HashMap<String, String>) -> Option<String> {
+        let output = tokio::time::timeout(
+            VERSION_TIMEOUT,
+            Command::new(binary)
+                .arg("--version")
+                .env_clear()
+                .envs(env)
+                .output(),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .next()
+            .map(str::to_string)
+    }
+
+    fn probe_args() -> Vec<String> {
+        vec![
+            "-p".to_string(),
+            "--input-format".to_string(),
+            "stream-json".to_string(),
+            "--output-format".to_string(),
+            "stream-json".to_string(),
+            "--verbose".to_string(),
+            "--permission-mode".to_string(),
+            "dontAsk".to_string(),
+            "--tools".to_string(),
+            String::new(),
+            "--settings".to_string(),
+            r#"{"disableAllHooks":true}"#.to_string(),
+        ]
+    }
+}
+
+struct ClaudeProbe {
+    version: Option<String>,
+    models: Vec<ModelDescriptor>,
+    usage: Option<UsageLimitsSnapshot>,
+    authenticated: bool,
+}
+
+fn model_from_reported(entry: &Value) -> Option<ModelDescriptor> {
+    let slug = entry
+        .get("value")
+        .or_else(|| entry.get("slug"))
+        .and_then(Value::as_str)?
+        .trim();
+    if slug.is_empty() || slug == "default" {
+        return None;
+    }
+    let name = entry
+        .get("displayName")
+        .or_else(|| entry.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or(slug);
+    Some(ModelDescriptor::simple(slug, name))
+}
+
+async fn run_probe(
+    driver: &ClaudeDriver,
+    config: &ProviderInstanceConfig,
+    cwd: &str,
+    include_usage: bool,
+) -> Result<ClaudeProbe, ProviderError> {
+    if !config.enabled {
+        return Err(ProviderError::Validation {
+            message: "Claude instance is disabled.".to_string(),
+        });
+    }
+    let layout = driver.layout(config);
+    let binary = driver.resolve_binary(config)?;
+    let env = driver.environment(config, &layout);
+    let protocol = ClaudeProtocol::spawn(
+        &binary.to_string_lossy(),
+        &ClaudeDriver::probe_args(),
+        &env,
+        cwd,
+    )?;
+
+    let init = tokio::time::timeout(PROBE_TIMEOUT, async {
+        loop {
+            match protocol.next_frame().await {
+                Some(ClaudeIncoming::Frame(frame))
+                    if frame.get("type").and_then(Value::as_str) == Some("system")
+                        && frame.get("subtype").and_then(Value::as_str) == Some("init") =>
+                {
+                    return Some(frame)
+                }
+                Some(ClaudeIncoming::Frame(_)) => continue,
+                Some(ClaudeIncoming::Closed { .. }) | None => return None,
+            }
+        }
+    })
+    .await
+    .map_err(|_| ProviderError::Timeout {
+        message: "Claude Code did not initialize in time.".to_string(),
+    })?;
+    let Some(init) = init else {
+        protocol.kill().await;
+        return Err(ProviderError::Protocol {
+            operation: "claude_init".to_string(),
+            message: "Claude Code exited before initialization.".to_string(),
+            retryable: true,
+        });
+    };
+
+    let account = init.get("account");
+    let authenticated = account
+        .and_then(|account| account.get("email").or_else(|| account.get("tokenSource")))
+        .is_some();
+    let version = init
+        .get("version")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let models = init
+        .get("models")
+        .and_then(Value::as_array)
+        .map(|models| models.iter().filter_map(model_from_reported).collect())
+        .unwrap_or_default();
+
+    let usage = if include_usage {
+        let request_id = format!("usage-{}", uuid::Uuid::new_v4());
+        protocol.send(json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "get_usage", "skipBehaviors": true },
+        }))?;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match protocol.next_frame().await {
+                    Some(ClaudeIncoming::Frame(frame)) => {
+                        if frame.get("type").and_then(Value::as_str) != Some("control_response") {
+                            continue;
+                        }
+                        let response = frame.get("response").cloned().unwrap_or(Value::Null);
+                        if response.get("request_id").and_then(Value::as_str)
+                            != Some(request_id.as_str())
+                        {
+                            continue;
+                        }
+                        return response.get("response").cloned();
+                    }
+                    Some(ClaudeIncoming::Closed { .. }) | None => return None,
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+        .and_then(|response| usage_snapshot_from_control(&response, chrono::Utc::now()))
+    } else {
+        None
+    };
+
+    protocol.kill().await;
+    Ok(ClaudeProbe {
+        version,
+        models,
+        usage,
+        authenticated,
+    })
+}
+
+fn merge_reported(
+    static_models: Vec<ModelDescriptor>,
+    reported: &[ModelDescriptor],
+) -> Vec<ModelDescriptor> {
+    let mut models = static_models;
+    for model in reported {
+        let known = models.iter().any(|candidate| {
+            candidate.slug.eq_ignore_ascii_case(&model.slug)
+                || candidate
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(&model.slug))
+        });
+        if !known {
+            models.push(model.clone());
+        }
+    }
+    models
+}
+
+fn unavailable_status(
+    config: &ProviderInstanceConfig,
+    installed: bool,
+    version: Option<String>,
+    auth_status: ProviderAuthStatus,
+    state: ProviderHealthState,
+    message: String,
+) -> ProviderStatusSnapshot {
+    ProviderStatusSnapshot {
+        instance_id: config.instance_id.clone(),
+        driver: DriverKind::Claude,
+        display_name: config.display_name.clone(),
+        enabled: config.enabled,
+        installed,
+        available: false,
+        state,
+        auth_status,
+        account_identifier: config.account_identifier.clone(),
+        version,
+        capabilities: claude_capabilities(),
+        models: models_for_instance(config),
+        models_retained: false,
+        usage_limits: None,
+        checked_at: chrono::Utc::now(),
+        error_code: Some("claude_unavailable".to_string()),
+        message: Some(message),
+    }
+}
+
+#[async_trait]
+impl ProviderAdapter for ClaudeDriver {
+    fn driver_kind(&self) -> DriverKind {
+        DriverKind::Claude
+    }
+
+    async fn capabilities(
+        &self,
+        _config: &ProviderInstanceConfig,
+    ) -> Result<ProviderCapabilities, ProviderError> {
+        Ok(claude_capabilities())
+    }
+
+    async fn probe_status(
+        &self,
+        config: &ProviderInstanceConfig,
+        mode: ProbeMode,
+    ) -> Result<ProviderStatusSnapshot, ProviderError> {
+        if !config.enabled {
+            return Ok(unavailable_status(
+                config,
+                false,
+                None,
+                ProviderAuthStatus::Unknown,
+                ProviderHealthState::Disabled,
+                "Claude instance is disabled.".to_string(),
+            ));
+        }
+        let layout = self.layout(config);
+        let env = self.environment(config, &layout);
+        let binary = match self.resolve_binary(config) {
+            Ok(binary) => binary,
+            Err(error) => {
+                return Ok(unavailable_status(
+                    config,
+                    false,
+                    None,
+                    ProviderAuthStatus::Unknown,
+                    ProviderHealthState::Error,
+                    error.to_string(),
+                ))
+            }
+        };
+        let version = ClaudeDriver::binary_version(&binary, &env).await;
+        let auth = claude_auth_hint(config, &layout, &env);
+        let auth_status = match auth {
+            ClaudeAuthHint::ApiKey | ClaudeAuthHint::CredentialFile => {
+                ProviderAuthStatus::Authenticated
+            }
+            ClaudeAuthHint::Unknown => ProviderAuthStatus::Unknown,
+        };
+
+        if mode == ProbeMode::Passive {
+            return Ok(ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::Claude,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: ProviderHealthState::Ready,
+                auth_status,
+                account_identifier: config.account_identifier.clone(),
+                version,
+                capabilities: claude_capabilities(),
+                models: models_for_instance(config),
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+            });
+        }
+
+        match run_probe(self, config, ".", true).await {
+            Ok(probe) => Ok(ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::Claude,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: ProviderHealthState::Ready,
+                auth_status: if probe.authenticated {
+                    ProviderAuthStatus::Authenticated
+                } else {
+                    auth_status
+                },
+                account_identifier: config.account_identifier.clone(),
+                version: probe.version.or(version),
+                capabilities: claude_capabilities(),
+                models: merge_reported(models_for_instance(config), &probe.models),
+                models_retained: false,
+                usage_limits: probe.usage,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+            }),
+            Err(error) => Ok(unavailable_status(
+                config,
+                true,
+                version,
+                auth_status,
+                ProviderHealthState::Error,
+                error.to_string(),
+            )),
+        }
+    }
+
+    async fn discover_models(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        let static_models =
+            with_default(models_for_instance(config), config.default_model.as_deref());
+        match run_probe(self, config, ".", false).await {
+            Ok(probe) => Ok(merge_reported(static_models, &probe.models)),
+            Err(_) => Ok(static_models),
+        }
+    }
+
+    async fn read_usage_limits(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        let probe = run_probe(self, config, ".", true).await?;
+        Ok(probe.usage)
+    }
+
+    async fn plan_selection_transition(
+        &self,
+        input: SelectionTransitionRequest,
+    ) -> Result<SelectionTransitionPlan, ProviderError> {
+        let from = self.layout(&input.from_instance);
+        let to = self.layout(&input.to_instance);
+        if from.is_in_place_compatible_with(&to) {
+            return Ok(SelectionTransitionPlan {
+                strategy: SelectionTransitionStrategy::InPlace,
+                reason: Some(
+                    "Both instances share one CLAUDE_CONFIG_DIR, so the running process switches in place."
+                        .to_string(),
+                ),
+            });
+        }
+        Ok(SelectionTransitionPlan {
+            strategy: SelectionTransitionStrategy::PortableHandoff,
+            reason: Some(
+                "Instances use different CLAUDE_CONFIG_DIR directories; context must be handed off."
+                    .to_string(),
+            ),
+        })
+    }
+
+    async fn open_session(
+        &self,
+        input: agent_contracts::OpenSessionRequest,
+    ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        input
+            .instance_config
+            .validate()
+            .map_err(|error| ProviderError::Validation {
+                message: error.to_string(),
+            })?;
+        if !input.instance_config.enabled {
+            return Err(ProviderError::Validation {
+                message: "Claude instance is disabled.".to_string(),
+            });
+        }
+        let layout = self.layout(&input.instance_config);
+        let binary = self.resolve_binary(&input.instance_config)?;
+        let env = self.environment(&input.instance_config, &layout);
+        let model = input
+            .model_selection
+            .as_ref()
+            .map(|selection| selection.model.as_str());
+        let plan_mode = input.interaction_mode == agent_contracts::provider::InteractionMode::Plan;
+        let args = claude_launch_args(
+            &input.instance_config,
+            model,
+            input.resume_native_thread_id.as_deref(),
+            plan_mode,
+            input.permission_mode,
+        );
+        let protocol = ClaudeProtocol::spawn(&binary.to_string_lossy(), &args, &env, &input.cwd)?;
+        let session = ClaudeSession::open(
+            input.clone(),
+            protocol,
+            input.resume_native_thread_id.clone(),
+        )
+        .await?;
+        Ok(Box::new(session))
+    }
+}
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;

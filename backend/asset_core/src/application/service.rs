@@ -11,6 +11,7 @@ pub struct AppService {
         std::sync::Arc<crate::backend::infrastructure::agent_market::AgentRuntimeManager>,
     pub(super) agent_runtime:
         std::sync::Arc<dyn crate::backend::infrastructure::agent_execution::AgentExecutionRuntime>,
+    pub(super) agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
     pub(super) conversation_adapter_catalog:
         std::sync::Arc<crate::backend::domain::conversations::ConversationAdapterCatalog>,
     pub(super) browser_runtime:
