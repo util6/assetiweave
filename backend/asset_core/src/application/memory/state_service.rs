@@ -457,6 +457,35 @@ impl AppService {
         Ok(ledger.to_turn_index())
     }
 
+    /// 项目记忆主题树锚点引用到的会话标识集合（一次装载全部项目状态）。
+    ///
+    /// 判据是 `MemoryTreeNode.source_session_id`：只要任一项目主题树节点把它
+    /// 作为来源，该会话就被记忆引用。清理候选盘点用这份集合做保护标记，
+    /// 绝不让业务模块直接扫文件系统或逐条会话回查。
+    pub async fn memory_session_reference_index(&self) -> AppResult<HashSet<String>> {
+        let storage = self.memory_storage();
+        self.memory_session_reference_index_in(&storage).await
+    }
+
+    pub async fn memory_session_reference_index_in(
+        &self,
+        storage: &MemoryStorage,
+    ) -> AppResult<HashSet<String>> {
+        let states = load_all_project_states(storage)?;
+        let mut referenced = HashSet::new();
+        for state in states {
+            for tree in state.topic_trees.values() {
+                for node in tree.nodes.values() {
+                    let session_id = node.source_session_id.trim();
+                    if !session_id.is_empty() {
+                        referenced.insert(session_id.to_string());
+                    }
+                }
+            }
+        }
+        Ok(referenced)
+    }
+
     /// 原子写入 `.state/last_sync.json` 轻量同步回执（用于批量提交收口）。
     pub async fn record_memory_last_sync_in(
         &self,

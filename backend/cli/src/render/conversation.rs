@@ -315,3 +315,115 @@ pub fn render_conversation_data_audit(value: &serde_json::Value, format: OutputF
         }
     }
 }
+
+/// 只读清理候选：JSON 走标准信封，表格按分类分组并显式标出 `PROTECTED`。
+pub fn render_conversation_cleanup_candidates(
+    report: &asset_core::application::ConversationCleanupCandidateReport,
+    format: OutputFormat,
+) {
+    use asset_core::application::ConversationCleanupCandidateCategory;
+
+    match format {
+        OutputFormat::Json => {
+            render_ok_json(report);
+        }
+        OutputFormat::Table => {
+            println!(
+                "Cleanup candidates: {} total (missing_migrated {}, missing_stale {}, low_value_noise {})",
+                report.total_count,
+                report.summary.category_counts.missing_migrated,
+                report.summary.category_counts.missing_stale,
+                report.summary.category_counts.low_value_noise,
+            );
+            println!(
+                "Reclaimable: {} | Protected (memory anchored): {} | Grace: {} days",
+                human_bytes(report.summary.reclaimable_bytes),
+                report.summary.protected_count,
+                report.stale_grace_days,
+            );
+
+            if report.items.is_empty() {
+                println!("No cleanup candidates matched the current filters.");
+                return;
+            }
+
+            for category in ConversationCleanupCandidateCategory::ALL {
+                let items: Vec<_> = report
+                    .items
+                    .iter()
+                    .filter(|item| item.category == category)
+                    .collect();
+                if items.is_empty() {
+                    continue;
+                }
+                println!("\n[{}] {} candidate(s)", category.as_str(), items.len());
+
+                let mut table = Table::new();
+                table.load_preset(UTF8_FULL);
+                table.set_content_arrangement(ContentArrangement::Dynamic);
+                table.set_header(vec![
+                    Cell::new("Short ID").fg(Color::Cyan),
+                    Cell::new("Source").fg(Color::Cyan),
+                    Cell::new("Turns").fg(Color::Cyan),
+                    Cell::new("Size").fg(Color::Cyan),
+                    Cell::new("First prompt").fg(Color::Cyan),
+                    Cell::new("Flags").fg(Color::Cyan),
+                ]);
+                for item in items {
+                    let prompt = item
+                        .first_prompt
+                        .as_deref()
+                        .unwrap_or("-")
+                        .replace('\n', " ");
+                    let mut flags = Vec::new();
+                    if item.protected {
+                        flags.push("PROTECTED");
+                    }
+                    if item.missing {
+                        flags.push("MISSING");
+                    }
+                    let mut flag_cell = Cell::new(if flags.is_empty() {
+                        "-".to_string()
+                    } else {
+                        flags.join(" ")
+                    });
+                    if item.protected {
+                        flag_cell = flag_cell.fg(Color::Yellow);
+                    }
+                    table.add_row(vec![
+                        Cell::new(&item.short_id),
+                        Cell::new(&item.source_id),
+                        Cell::new(item.turn_count),
+                        Cell::new(human_bytes(item.estimated_bytes)),
+                        Cell::new(prompt),
+                        flag_cell,
+                    ]);
+                }
+                println!("{table}");
+            }
+
+            if report.returned_count < report.total_count {
+                println!(
+                    "\nShowing {}/{} candidates (offset {}).",
+                    report.returned_count, report.total_count, report.offset
+                );
+            }
+        }
+    }
+}
+
+fn human_bytes(bytes: i64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let bytes = bytes.max(0);
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}

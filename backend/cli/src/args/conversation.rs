@@ -390,6 +390,66 @@ pub enum ConversationDataCommands {
 
     #[command(about = "Inspect or reclaim SQLite main-database space (freelist / auto_vacuum)")]
     Compact(ConversationDataCompactArgs),
+
+    #[command(
+        about = "List read-only conversation cleanup candidates with memory protection flags",
+        after_long_help = crate::affordance::conversation::help("data candidates")
+    )]
+    Candidates(ConversationDataCandidatesArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataCandidatesArgs {
+    #[arg(long, help = "source id filter")]
+    pub source: Option<String>,
+
+    #[arg(
+        long = "category",
+        value_name = "CATEGORY",
+        help = "candidate category filter (repeatable): missing_migrated, missing_stale, low_value_noise"
+    )]
+    pub category: Vec<String>,
+
+    #[arg(
+        long = "claimed-native-id",
+        value_name = "ID",
+        help = "native session id already claimed by a T3 thread (repeatable); enables missing_migrated detection"
+    )]
+    pub claimed_native_id: Vec<String>,
+
+    #[arg(
+        long,
+        value_name = "DAYS",
+        help = "grace period for missing sessions before they count as stale (default: 14)"
+    )]
+    pub stale_grace_days: Option<u32>,
+
+    #[arg(
+        long,
+        value_name = "TURNS",
+        help = "maximum turn count for low-value noise detection (default: 1)"
+    )]
+    pub low_value_max_turns: Option<i64>,
+
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "first-prompt character threshold; shorter prompts are low-value (default: 8)"
+    )]
+    pub low_value_max_chars: Option<usize>,
+
+    #[arg(
+        long = "low-value-keyword",
+        value_name = "KEYWORD",
+        help = "override the built-in probe keyword list (repeatable); omit to use the conservative defaults"
+    )]
+    pub low_value_keyword: Vec<String>,
+
+    #[arg(long, default_value_t = 100, help = "maximum candidates to return")]
+    pub limit: usize,
+
+    #[arg(long, default_value_t = 0, help = "candidate offset for pagination")]
+    pub offset: usize,
 }
 
 #[derive(Args, Debug)]

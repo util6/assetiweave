@@ -206,6 +206,36 @@ pub struct ConversationDataRepairParams {
     pub resync: bool,
 }
 
+/// 对话清理候选盘点参数（严格只读）。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationCleanupCandidateParams {
+    #[serde(default, alias = "sourceId")]
+    pub source_id: Option<String>,
+    /// 分类筛选；空表示三类全要。未知分类会以校验错误拒绝。
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// 已被 T3 线程认领的原生会话标识集合，用于识别 `missing_migrated`。
+    #[serde(default, alias = "claimedNativeIds")]
+    pub claimed_native_ids: Vec<String>,
+    /// `missing` 保留宽限期（天），默认见 `DEFAULT_STALE_GRACE_DAYS`。
+    #[serde(default, alias = "staleGraceDays")]
+    pub stale_grace_days: Option<u32>,
+    /// 低价值判定允许的最大轮次数。
+    #[serde(default, alias = "lowValueMaxTurns")]
+    pub low_value_max_turns: Option<i64>,
+    /// 低价值判定允许的最大首轮字符数（严格小于才命中）。
+    #[serde(default, alias = "lowValueMaxChars")]
+    pub low_value_max_chars: Option<usize>,
+    /// 覆盖内置探活词表；空表示使用默认保守词表。
+    #[serde(default, alias = "lowValueKeywords")]
+    pub low_value_keywords: Vec<String>,
+    /// 返回条数上限；`None` 或 `0` 表示不截断。
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ConversationDataRollbackParams {
     #[serde(alias = "backupPath")]

@@ -423,6 +423,36 @@ aiwc c data compact --yes
 
 首次执行会做唯一一次全量 `VACUUM`（整库重写），此后只走 `PRAGMA incremental_vacuum`。备份流水线只做渐进回收，不会替你在关闭钩子里触发整库重写。
 
+#### 4.4.5.1 对话清理候选只读盘点 (`data candidates`)
+
+`data candidates` 只读地列出三类可清理会话，供清理前人工复核，**不写墓碑、不删行、不递增检索修订号**：
+
+- `missing_migrated`：已标 `missing` 且 `external_id` 命中调用方传入认领集合的旧原生 UUID（已被 `t3code:<threadId>` 接管）；
+- `missing_stale`：标记 `missing` 且超过保留宽限期的僵尸记录（默认 14 天）；
+- `low_value_noise`：轮次不超过阈值、无工具执行/文件变更/子代理派生，且首轮命中探活词表或短于字符阈值的噪声会话。
+
+```bash
+# 预览全部候选（默认规则极保守）
+aiwc c data candidates
+
+# 机器可读：标准 {"ok":true,"data":...} 信封
+aiwc c data candidates --format json
+
+# 只盘点迁移残留：认领集合由清理 Skill 从 T3 编排库算出后传入
+aiwc c data candidates \
+  --claimed-native-id <NATIVE_UUID> \
+  --claimed-native-id <NATIVE_UUID>
+
+# 放宽僵尸判定并只看该类
+aiwc c data candidates --category missing_stale --stale-grace-days 30
+
+# 覆盖低价值规则
+aiwc c data candidates --low-value-max-turns 1 --low-value-max-chars 8 \
+  --low-value-keyword hi --low-value-keyword PILOT_OK
+```
+
+被项目记忆主题树节点（`source_session_id`）引用的候选仍会出现在清单里，但会带 `memory_referenced: true` 与 `protected: true`，表格中以 `PROTECTED` 标出，提醒不要误删。
+
 #### 4.4.6 开发环境适配器提升、注册与重算指纹 (`adapter upgrade` / `register` / `unregister`)
 当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 或 `register` 即可完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）：
 
