@@ -3,7 +3,7 @@ import { AlertCircle, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
-import { DialogFrame } from "@/components/foundation/DialogFrame";
+import { DialogFrame, type DialogLayer } from "@/components/foundation/DialogFrame";
 import type {
   ModelTagDefinition,
   ModelTagTone,
@@ -29,6 +29,7 @@ interface ModelTagEditorDialogProps {
   editingTag: ModelTagDefinition | null;
   saving: boolean;
   error?: string | null;
+  layer?: DialogLayer;
   onSubmit: (input: ModelTagUpsertInput) => Promise<void>;
   onClose: () => void;
 }
@@ -38,6 +39,7 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
   editingTag,
   saving,
   error,
+  layer = "nested",
   onSubmit,
   onClose,
 }) => {
@@ -83,7 +85,7 @@ export const ModelTagEditorDialog: React.FC<ModelTagEditorDialogProps> = ({
       title={editingTag ? "编辑模型标签" : "新建模型标签"}
       description="标签按规范底座模型保存，词典排列顺序即会话中的优先级顺序。"
       icon={<Tag className="h-4 w-4" />}
-      layer="nested"
+      layer={layer}
       size="sm"
       busy={saving}
       onClose={onClose}

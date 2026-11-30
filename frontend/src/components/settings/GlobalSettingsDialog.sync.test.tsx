@@ -750,4 +750,49 @@ describe("GlobalSettingsDialog", () => {
     );
     fireEvent.mouseLeave(installDirEl);
   });
+
+  it("exposes standalone models group with 3 subpages and normalizes legacy conversations.pricing", async () => {
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.pricing"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(screen.getByText("settings.group.models")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelBindings" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelPricing" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelTags" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: "settings.section.conversationPricing",
+      }),
+    ).toBeNull();
+
+    // Legacy conversations.pricing normalizes to models.pricing
+    expect(
+      await screen.findByText("参考汇率与在线同步"),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.section.modelBindings" }),
+    );
+    expect(await screen.findByText("原始模型与底座匹配")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.section.modelTags" }),
+    );
+    expect(await screen.findByText("模型标签管理")).toBeTruthy();
+  });
 });

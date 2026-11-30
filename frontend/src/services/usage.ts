@@ -2,11 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./runtime";
 import type { TaskView } from "../types/taskCenter";
 import type {
+  BaseModelEntry,
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
   ModelTagDefinition,
   ModelTagUpsertInput,
+  RawModelBindingEntry,
+  RawModelMatchSource,
   UsageDashboardDto,
   UsageDashboardFilter,
 } from "../types/usage";
@@ -465,6 +468,7 @@ interface MockLocalUsageSeed {
 const MOCK_LOCAL_SEEDS: MockLocalUsageSeed[] = [
   { rawModel: "custom-new-model-x", provider: "custom" },
   { rawModel: "Gemini 3.8 Flash (High)", provider: "google" },
+  { rawModel: "Gemini 3.8 Flash (Low)", provider: "google" },
   { rawModel: "gpt-4o", provider: "openai" },
   { rawModel: "qwen-2.5-free", provider: "qwen" },
   { rawModel: 'ERROR: {"model":"broken"} line\nbreak', provider: "unknown" },
@@ -530,22 +534,29 @@ function findMockReferenceById(modelId: string): ModelPriceEntry | undefined {
   );
 }
 
-function autoMatchMockReference(rawModel: string): ModelPriceEntry | undefined {
-  if (/["{}\n\r]/.test(rawModel)) return undefined;
-  const normalized = rawModel
-    .replace(/\s*\((high|medium|low|minimal|thinking)\)\s*$/i, "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/(-n|-tail|-free)$/i, "");
+function findMockPatternMatch(normalizedName: string): ModelPriceEntry | undefined {
   return MOCK_REFERENCE_MODELS.find((m) =>
     m.modelPatterns.some((pat) => {
       const p = pat.toLowerCase();
       if (p.endsWith("*")) {
-        return normalized.startsWith(p.slice(0, -1));
+        return normalizedName.startsWith(p.slice(0, -1));
       }
-      return p === normalized;
+      return p === normalizedName;
     }),
+  );
+}
+
+function autoMatchMockReference(rawModel: string): ModelPriceEntry | undefined {
+  if (/["{}\n\r]/.test(rawModel)) return undefined;
+  const normalizedBase = rawModel
+    .replace(/\s*\((high|medium|low|minimal|thinking)\)\s*$/i, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  const stripped = normalizedBase.replace(/(-n|-tail|-free)$/i, "");
+  return (
+    findMockPatternMatch(normalizedBase) ??
+    (stripped !== normalizedBase ? findMockPatternMatch(stripped) : undefined)
   );
 }
 
@@ -670,10 +681,176 @@ function buildMockLocalModels(): ModelPriceEntry[] {
   return sortMockLocalEntries(entries);
 }
 
+function buildMockRawModels(): RawModelBindingEntry[] {
+  const rawEntries: RawModelBindingEntry[] = MOCK_LOCAL_SEEDS.map((seed) => {
+    if (mockPricingState.ignoredRawModels[seed.rawModel]) {
+      return {
+        provider: seed.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: null,
+        matchSource: "ignored" satisfies RawModelMatchSource,
+        isIgnored: true,
+        isManualRebind: false,
+      };
+    }
+
+    const manualTargetId = mockPricingState.manualAliases[seed.rawModel];
+    if (manualTargetId) {
+      const ref = findMockReferenceById(manualTargetId);
+      const locked = mockPricingState.lockedOverrides[manualTargetId];
+      return {
+        provider: (locked ?? ref)?.provider ?? seed.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: manualTargetId,
+        matchSource: "manual_rebind" satisfies RawModelMatchSource,
+        isIgnored: false,
+        isManualRebind: true,
+      };
+    }
+
+    const autoRef = autoMatchMockReference(seed.rawModel);
+    if (autoRef) {
+      const baseId = autoRef.matchedModelId ?? autoRef.modelPatterns[0];
+      return {
+        provider: autoRef.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: baseId,
+        matchSource: "auto_matched" satisfies RawModelMatchSource,
+        isIgnored: false,
+        isManualRebind: false,
+      };
+    }
+
+    return {
+      provider: seed.provider,
+      rawModel: seed.rawModel,
+      matchedModelId: null,
+      matchSource: "unmatched" satisfies RawModelMatchSource,
+      isIgnored: false,
+      isManualRebind: false,
+    };
+  });
+
+  const rank = (entry: RawModelBindingEntry): number => {
+    if (!entry.isIgnored && !entry.matchedModelId) return 0;
+    if (!entry.isIgnored) return 1;
+    return 2;
+  };
+  return rawEntries.sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    const p = a.provider.localeCompare(b.provider);
+    if (p !== 0) return p;
+    return a.rawModel.localeCompare(b.rawModel);
+  });
+}
+
+function buildMockBaseModels(
+  rawModels: RawModelBindingEntry[],
+): BaseModelEntry[] {
+  const byBase = new Map<
+    string,
+    { provider: string; rawModels: string[] }
+  >();
+
+  for (const raw of rawModels) {
+    if (raw.isIgnored || !raw.matchedModelId) continue;
+    const baseId = raw.matchedModelId;
+    const existing = byBase.get(baseId);
+    if (existing) {
+      if (!existing.provider && raw.provider) existing.provider = raw.provider;
+      if (!existing.rawModels.includes(raw.rawModel)) {
+        existing.rawModels.push(raw.rawModel);
+      }
+    } else {
+      byBase.set(baseId, {
+        provider: raw.provider,
+        rawModels: [raw.rawModel],
+      });
+    }
+  }
+
+  const supersededRawNorms = new Set(
+    rawModels
+      .filter((entry) => entry.isIgnored || entry.isManualRebind)
+      .map((entry) => entry.rawModel.trim().toLowerCase()),
+  );
+
+  for (const [baseId, locked] of Object.entries(
+    mockPricingState.lockedOverrides,
+  )) {
+    if (
+      !byBase.has(baseId) &&
+      !supersededRawNorms.has(baseId.trim().toLowerCase())
+    ) {
+      byBase.set(baseId, {
+        provider: locked.provider,
+        rawModels: [],
+      });
+    }
+  }
+
+  for (const [baseId, tagIds] of Object.entries(
+    mockPricingState.modelTagAssignments,
+  )) {
+    if (
+      tagIds.length > 0 &&
+      !byBase.has(baseId) &&
+      !supersededRawNorms.has(baseId.trim().toLowerCase())
+    ) {
+      const ref = findMockReferenceById(baseId);
+      byBase.set(baseId, {
+        provider: ref?.provider ?? "custom",
+        rawModels: [],
+      });
+    }
+  }
+
+  const baseEntries: BaseModelEntry[] = [];
+  for (const [baseModelId, info] of byBase.entries()) {
+    const locked = mockPricingState.lockedOverrides[baseModelId];
+    const ref = findMockReferenceById(baseModelId);
+    const source = locked ?? ref;
+    baseEntries.push({
+      baseModelId,
+      provider: source?.provider || info.provider || "",
+      rawModels: [...info.rawModels].sort((a, b) => a.localeCompare(b)),
+      currency: "CNY",
+      inputPerMillion: source?.inputPerMillion ?? 0,
+      cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
+      cacheWritePerMillion: source?.cacheWritePerMillion ?? 0,
+      outputPerMillion: source?.outputPerMillion ?? 0,
+      reasoningPerMillion: source?.reasoningPerMillion ?? 0,
+      rawCurrency: source?.rawCurrency ?? null,
+      rawInputPerMillion: source?.rawInputPerMillion ?? null,
+      rawOutputPerMillion: source?.rawOutputPerMillion ?? null,
+      priceLocked: Boolean(locked?.priceLocked),
+      tagIds: getOrderedMockTagIds(baseModelId),
+    });
+  }
+
+  const isUnpriced = (entry: BaseModelEntry) =>
+    !entry.priceLocked &&
+    entry.inputPerMillion <= 0 &&
+    entry.outputPerMillion <= 0;
+
+  return baseEntries.sort((a, b) => {
+    const u = Number(isUnpriced(b)) - Number(isUnpriced(a));
+    if (u !== 0) return u;
+    const p = a.provider.localeCompare(b.provider);
+    if (p !== 0) return p;
+    return a.baseModelId.localeCompare(b.baseModelId);
+  });
+}
+
 function buildMockPricingStatus(): ModelPricingStatus {
   const localModels = buildMockLocalModels();
+  const rawModels = buildMockRawModels();
+  const baseModels = buildMockBaseModels(rawModels);
   return {
     localModelsCount: localModels.length,
+    rawModelsCount: rawModels.length,
+    baseModelsCount: baseModels.length,
     exchangeRate: mockPricingState.exchangeRate,
     activeChannel: mockPricingState.activeChannel,
     catalogVersion: mockPricingState.catalogVersion,
@@ -716,12 +893,16 @@ export async function getModelPricingStatus(): Promise<ModelPricingStatus> {
 
 export async function getModelPricingCatalog(): Promise<ModelPricingCatalog> {
   if (!isTauriRuntime()) {
+    const rawModels = buildMockRawModels();
+    const baseModels = buildMockBaseModels(rawModels);
     return {
       catalogVersion: mockPricingState.catalogVersion,
       updatedAt: mockPricingState.lastUpdatedAt,
       usdToCnyRate: mockPricingState.exchangeRate,
       activeChannel: mockPricingState.activeChannel,
       localModels: buildMockLocalModels(),
+      rawModels,
+      baseModels,
       modelTags: [...mockPricingState.modelTags],
     };
   }

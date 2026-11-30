@@ -1204,3 +1204,475 @@ async fn model_tags_lifecycle_base_sharing_and_guardrails() {
         "orphan row with no price and no tags must disappear from catalog"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dual_entity_views_separate_raw_bindings_from_deduped_bases_and_orphans() {
+    use crate::backend::domain::conversations::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+
+    let service = temp_service().await;
+    seed_neon_aliases(&service).await;
+    seed_usage_turn_at(
+        &service,
+        "turn-dirty",
+        10,
+        "unknown",
+        "dirty \"broken\" {raw}",
+    )
+    .await;
+    seed_usage_turn_at(
+        &service,
+        "turn-ignored",
+        11,
+        "anthropic",
+        "claude-3-5-sonnet",
+    )
+    .await;
+
+    // 1. Seed reference price and lock gemini-4-neon; manual rebind one custom raw model to a dated custom target.
+    upsert_local_ref_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        NEON_BASE,
+        &LocalReferencePrice {
+            provider: "acme".to_string(),
+            source_channel: Some("litellm".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(NEON_REFERENCE_INPUT_USD),
+            cache_read_per_million: Some(0.0),
+            cache_write_per_million: Some(0.0),
+            reasoning_per_million: Some(0.0),
+            output_per_million: Some(NEON_REFERENCE_OUTPUT_USD),
+            synced_at: None,
+        },
+    )
+    .await
+    .expect("seed neon ref");
+    service
+        .set_model_pricing_lock(NEON_BASE.to_string(), true)
+        .await
+        .expect("lock neon");
+
+    // Seed an orphan locked base and ignore claude-3-5-sonnet.
+    upsert_local_override_price_sqlx(
+        service.db.pool(),
+        service.tenant_id(),
+        "orphan-locked-base",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 3.5,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 9.0,
+        },
+    )
+    .await
+    .expect("seed orphan override");
+    service
+        .set_model_pricing_ignored("claude-3-5-sonnet".to_string(), None, true)
+        .await
+        .expect("ignore claude");
+
+    // Rebind one raw model to a dated custom target, then lock & tag that target directly by base_model_id.
+    seed_usage_turn_at(&service, "turn-proxy", 12, "openai", "proxy-sonnet-alias").await;
+    service
+        .rebind_model_pricing_alias(
+            "proxy-sonnet-alias".to_string(),
+            Some("custom-rebind-20260501".to_string()),
+        )
+        .await
+        .expect("rebind alias");
+
+    let tag_def = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: None,
+            name: "核心".to_string(),
+            color_tone: ModelTagTone::Primary,
+        })
+        .await
+        .expect("create tag");
+    let tag_id = tag_def[0].id.clone();
+
+    service
+        .save_model_price_entry(ModelPriceEntryDto {
+            provider: "openai".to_string(),
+            model_patterns: vec!["custom-rebind-20260501".to_string()],
+            currency: "CNY".to_string(),
+            input_per_million: 12.0,
+            cache_read_per_million: 1.0,
+            cache_write_per_million: 0.0,
+            output_per_million: 48.0,
+            reasoning_per_million: 0.0,
+            raw_currency: None,
+            raw_input_per_million: None,
+            raw_output_per_million: None,
+            raw_model: String::new(),
+            matched_model_id: Some("custom-rebind-20260501".to_string()),
+            match_source: "user_override".to_string(),
+            price_locked: true,
+            is_ignored: false,
+            is_manual_rebind: false,
+            tag_ids: Vec::new(),
+        })
+        .await
+        .expect("save direct base price");
+
+    service
+        .set_model_tags("custom-rebind-20260501".to_string(), vec![tag_id.clone()])
+        .await
+        .expect("tag active rebind target directly");
+
+    let status = service.get_model_pricing_status().await.expect("status");
+    let catalog = service.get_model_pricing_catalog().await.expect("catalog");
+
+    assert_eq!(status.raw_models_count, catalog.raw_models.len());
+    assert_eq!(status.base_models_count, catalog.base_models.len());
+    assert_eq!(status.local_models_count, catalog.local_models.len());
+
+    // raw_models must contain all 7 real raw spellings and zero orphan bases.
+    assert_eq!(catalog.raw_models.len(), 7);
+    assert!(catalog
+        .raw_models
+        .iter()
+        .all(|raw| raw.raw_model != "orphan-locked-base"));
+
+    // Locking NEON_BASE must NEVER overwrite raw_models match_source with "user_override".
+    for alias in NEON_ALIASES {
+        let raw_entry = catalog
+            .raw_models
+            .iter()
+            .find(|entry| entry.raw_model == alias)
+            .expect("neon raw entry");
+        assert_eq!(raw_entry.matched_model_id.as_deref(), Some(NEON_BASE));
+        assert_eq!(raw_entry.match_source, "auto_matched");
+    }
+
+    let proxy_raw = catalog
+        .raw_models
+        .iter()
+        .find(|entry| entry.raw_model == "proxy-sonnet-alias")
+        .expect("proxy raw entry");
+    assert_eq!(proxy_raw.match_source, "manual_rebind");
+    assert!(proxy_raw.is_manual_rebind);
+
+    let ignored_raw = catalog
+        .raw_models
+        .iter()
+        .find(|entry| entry.raw_model == "claude-3-5-sonnet")
+        .expect("ignored raw entry");
+    assert_eq!(ignored_raw.match_source, "ignored");
+    assert!(ignored_raw.is_ignored);
+
+    let dirty_raw = catalog
+        .raw_models
+        .iter()
+        .find(|entry| entry.raw_model == "dirty \"broken\" {raw}")
+        .expect("dirty raw entry");
+    assert_eq!(dirty_raw.match_source, "unmatched");
+    assert_eq!(dirty_raw.matched_model_id, None);
+
+    // base_models must deduplicate NEON_ALIASES into 1 row, retain orphan-locked-base with empty raw_models,
+    // retain custom-rebind-20260501 with its tag & override price, and omit ignored claude-3-5-sonnet.
+    assert_eq!(catalog.base_models.len(), 3);
+    assert!(catalog
+        .base_models
+        .iter()
+        .all(|base| base.base_model_id != "claude-3-5-sonnet"));
+
+    let neon_base = catalog
+        .base_models
+        .iter()
+        .find(|base| base.base_model_id == NEON_BASE)
+        .expect("deduped neon base");
+    assert!(neon_base.price_locked);
+    assert_eq!(neon_base.raw_models.len(), 4);
+
+    let orphan_base = catalog
+        .base_models
+        .iter()
+        .find(|base| base.base_model_id == "orphan-locked-base")
+        .expect("orphan base");
+    assert!(orphan_base.raw_models.is_empty());
+    assert!(orphan_base.price_locked);
+
+    let custom_base = catalog
+        .base_models
+        .iter()
+        .find(|base| base.base_model_id == "custom-rebind-20260501")
+        .expect("custom rebind base");
+    assert!(custom_base.price_locked);
+    assert_eq!(custom_base.input_per_million, 12.0);
+    assert_eq!(custom_base.tag_ids, vec![tag_id]);
+    assert_eq!(
+        custom_base.raw_models,
+        vec!["proxy-sonnet-alias".to_string()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rebound_raw_model_with_legacy_locked_pricing_does_not_resurrect_as_orphan_base() {
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    seed_usage_turn_at(&service, "turn-flash", 0, "google", "flash").await;
+    seed_usage_turn_at(
+        &service,
+        "turn-gemini-38",
+        1,
+        "google",
+        "Gemini 3.8 Flash (High)",
+    )
+    .await;
+
+    upsert_local_override_price_sqlx(
+        pool,
+        tenant,
+        "flash",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 0.08,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 0.33,
+        },
+    )
+    .await
+    .expect("seed legacy flash override");
+
+    upsert_local_override_price_sqlx(
+        pool,
+        tenant,
+        "gemini-3.8-flash",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 0.48,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 2.37,
+        },
+    )
+    .await
+    .expect("seed gemini-3.8-flash override");
+
+    let (_, handle) = service
+        .rebind_model_pricing_alias_with_fetcher(
+            "flash".to_string(),
+            Some("gemini-3.8-flash".to_string()),
+            |rate: f64| {
+                (
+                    rate,
+                    outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+                )
+            },
+        )
+        .await
+        .expect("rebind flash -> gemini-3.8-flash");
+    if let Some(handle) = handle {
+        handle
+            .wait_until_finished(service.runtime.task_runtime())
+            .await
+            .expect("rebind task finished");
+    }
+
+    let catalog = service.get_model_pricing_catalog().await.expect("catalog");
+    let raw_flash = catalog
+        .raw_models
+        .iter()
+        .find(|entry| entry.raw_model == "flash")
+        .expect("raw flash entry");
+    assert_eq!(
+        raw_flash.matched_model_id.as_deref(),
+        Some("gemini-3.8-flash")
+    );
+    assert!(raw_flash.is_manual_rebind);
+
+    assert!(
+        catalog
+            .base_models
+            .iter()
+            .all(|base| base.base_model_id != "flash"),
+        "rebound raw model must not resurrect legacy locked row as an orphan base: {:?}",
+        catalog.base_models
+    );
+    assert!(
+        catalog
+            .local_models
+            .iter()
+            .filter(|entry| entry.raw_model == "flash")
+            .all(|entry| entry.matched_model_id.as_deref() == Some("gemini-3.8-flash")),
+        "local_models must not append a duplicate orphan row for flash"
+    );
+
+    let target_base = catalog
+        .base_models
+        .iter()
+        .find(|base| base.base_model_id == "gemini-3.8-flash")
+        .expect("gemini-3.8-flash base");
+    assert!(target_base.raw_models.iter().any(|raw| raw == "flash"));
+    assert!(target_base
+        .raw_models
+        .iter()
+        .any(|raw| raw == "Gemini 3.8 Flash (High)"));
+
+    // Reverting rebind restores flash back into base_models with its preserved locked snapshot.
+    service
+        .rebind_model_pricing_alias_with_fetcher("flash".to_string(), None, |rate: f64| {
+            (
+                rate,
+                outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+            )
+        })
+        .await
+        .expect("revert flash rebind");
+
+    let reverted = service
+        .get_model_pricing_catalog()
+        .await
+        .expect("catalog after revert");
+    let restored_flash = reverted
+        .base_models
+        .iter()
+        .find(|base| base.base_model_id == "flash")
+        .expect("flash base restored on cancel rebind");
+    assert!(restored_flash.price_locked);
+    assert_eq!(restored_flash.input_per_million, 0.08);
+    assert_eq!(restored_flash.output_per_million, 0.33);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn locking_and_tagging_self_canonical_base_never_redirects_through_same_name_rebind() {
+    use crate::backend::domain::conversations::model_tags::{ModelTagTone, ModelTagUpsertInputDto};
+
+    let service = temp_service().await;
+    let pool = service.db.pool();
+    let tenant = service.tenant_id();
+
+    seed_usage_turn_at(&service, "turn-4o-raw", 0, "openai", "gpt-4o").await;
+    seed_usage_turn_at(
+        &service,
+        "turn-4o-dated",
+        1,
+        "openai",
+        "openai/gpt-4o-2024-08-06",
+    )
+    .await;
+    seed_usage_turn_at(&service, "turn-41", 2, "openai", "gpt-4.1").await;
+
+    upsert_local_override_price_sqlx(
+        pool,
+        tenant,
+        "gpt-4o",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 18.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 72.0,
+        },
+    )
+    .await
+    .expect("seed gpt-4o lock");
+    upsert_local_override_price_sqlx(
+        pool,
+        tenant,
+        "gpt-4.1",
+        &LocalOverridePrice {
+            currency: "CNY".to_string(),
+            input_per_million: 14.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            output_per_million: 56.0,
+        },
+    )
+    .await
+    .expect("seed gpt-4.1 lock");
+
+    let (_, handle) = service
+        .rebind_model_pricing_alias_with_fetcher(
+            "gpt-4o".to_string(),
+            Some("gpt-4.1".to_string()),
+            |rate: f64| {
+                (
+                    rate,
+                    outcome(PricingSourceChannel::Bundled, Vec::new(), rate, true),
+                )
+            },
+        )
+        .await
+        .expect("rebind raw gpt-4o -> gpt-4.1");
+    if let Some(handle) = handle {
+        handle
+            .wait_until_finished(service.runtime.task_runtime())
+            .await
+            .expect("rebind task finished");
+    }
+
+    // Unlocking self-canonical base `gpt-4o` (still active via `openai/gpt-4o-2024-08-06`)
+    // must unlock `gpt-4o` itself and leave `gpt-4.1` locked.
+    service
+        .set_model_pricing_lock("gpt-4o".to_string(), false)
+        .await
+        .expect("unlock gpt-4o");
+
+    let gpt4o_row = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+        .await
+        .expect("read gpt-4o")
+        .expect("gpt-4o row exists");
+    let gpt41_row = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+        .await
+        .expect("read gpt-4.1")
+        .expect("gpt-4.1 row exists");
+    assert!(!gpt4o_row.price_locked, "gpt-4o itself must be unlocked");
+    assert!(
+        gpt41_row.price_locked,
+        "rebind target gpt-4.1 must remain locked"
+    );
+
+    // Tagging self-canonical base `gpt-4o` must write onto `gpt-4o` instead of `gpt-4.1`.
+    let created = service
+        .upsert_model_tag(ModelTagUpsertInputDto {
+            id: None,
+            name: "核心".to_string(),
+            color_tone: ModelTagTone::Primary,
+        })
+        .await
+        .expect("create tag");
+    let tag_id = created[0].id.clone();
+
+    service
+        .set_model_tags("gpt-4o".to_string(), vec![tag_id.clone()])
+        .await
+        .expect("tag gpt-4o");
+    let gpt4o_after_tag = get_local_model_pricing_sqlx(pool, tenant, "gpt-4o")
+        .await
+        .expect("read gpt-4o after tag")
+        .expect("gpt-4o row");
+    let gpt41_after_tag = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+        .await
+        .expect("read gpt-4.1 after tag")
+        .expect("gpt-4.1 row");
+    assert_eq!(gpt4o_after_tag.tag_ids, vec![tag_id]);
+    assert!(
+        gpt41_after_tag.tag_ids.is_empty(),
+        "gpt-4.1 must not receive gpt-4o tags"
+    );
+
+    // Active rebind target lookup must also match case-insensitively when unlocking.
+    service
+        .set_model_pricing_lock("GPT-4.1".to_string(), false)
+        .await
+        .expect("unlock active rebind target case-insensitively");
+    let gpt41_unlocked = get_local_model_pricing_sqlx(pool, tenant, "gpt-4.1")
+        .await
+        .expect("read gpt-4.1 unlocked")
+        .expect("gpt-4.1 row");
+    assert!(
+        !gpt41_unlocked.price_locked,
+        "active rebind target must unlock via case-insensitive match"
+    );
+}

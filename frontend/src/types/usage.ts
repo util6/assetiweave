@@ -129,6 +129,38 @@ export interface ModelPriceEntry {
   tagIds?: string[];
 }
 
+export type RawModelMatchSource =
+  | "ignored"
+  | "manual_rebind"
+  | "auto_matched"
+  | "unmatched";
+
+export interface RawModelBindingEntry {
+  provider: string;
+  rawModel: string;
+  matchedModelId?: string | null;
+  matchSource: RawModelMatchSource | string;
+  isIgnored: boolean;
+  isManualRebind: boolean;
+}
+
+export interface BaseModelEntry {
+  baseModelId: string;
+  provider: string;
+  rawModels: string[];
+  currency: string;
+  inputPerMillion: number;
+  cacheReadPerMillion: number;
+  cacheWritePerMillion: number;
+  outputPerMillion: number;
+  reasoningPerMillion: number;
+  rawCurrency?: string | null;
+  rawInputPerMillion?: number | null;
+  rawOutputPerMillion?: number | null;
+  priceLocked: boolean;
+  tagIds: string[];
+}
+
 export interface ModelPricingCatalog {
   catalogVersion: string;
   updatedAt: string;
@@ -136,11 +168,15 @@ export interface ModelPricingCatalog {
   activeChannel: string;
   /** 仅本地已用/已配置过的底座模型，不再携带全网参考库列表。 */
   localModels: ModelPriceEntry[];
+  rawModels?: RawModelBindingEntry[];
+  baseModels?: BaseModelEntry[];
   modelTags?: ModelTagDefinition[];
 }
 
 export interface ModelPricingStatus {
   localModelsCount: number;
+  rawModelsCount?: number;
+  baseModelsCount?: number;
   exchangeRate: number;
   activeChannel: string;
   catalogVersion: string;

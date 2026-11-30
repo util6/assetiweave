@@ -248,10 +248,53 @@ pub struct ModelPricingSyncResultDto {
 pub struct ModelPricingStatusDto {
     #[serde(default)]
     pub local_models_count: usize,
+    #[serde(default)]
+    pub raw_models_count: usize,
+    #[serde(default)]
+    pub base_models_count: usize,
     pub exchange_rate: f64,
     pub active_channel: String,
     pub catalog_version: String,
     pub last_updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RawModelBindingEntryDto {
+    pub provider: String,
+    pub raw_model: String,
+    #[serde(default)]
+    pub matched_model_id: Option<String>,
+    pub match_source: String,
+    #[serde(default)]
+    pub is_ignored: bool,
+    #[serde(default)]
+    pub is_manual_rebind: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseModelEntryDto {
+    pub base_model_id: String,
+    pub provider: String,
+    #[serde(default)]
+    pub raw_models: Vec<String>,
+    pub currency: String,
+    pub input_per_million: f64,
+    pub cache_read_per_million: f64,
+    pub cache_write_per_million: f64,
+    pub output_per_million: f64,
+    pub reasoning_per_million: f64,
+    #[serde(default)]
+    pub raw_currency: Option<String>,
+    #[serde(default)]
+    pub raw_input_per_million: Option<f64>,
+    #[serde(default)]
+    pub raw_output_per_million: Option<f64>,
+    #[serde(default)]
+    pub price_locked: bool,
+    #[serde(default)]
+    pub tag_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -294,6 +337,10 @@ pub struct ModelPricingCatalogDto {
     /// 仅包含本地已用/已配置过的底座模型，绝不携带全网参考库列表。
     #[serde(default)]
     pub local_models: Vec<ModelPriceEntryDto>,
+    #[serde(default)]
+    pub raw_models: Vec<RawModelBindingEntryDto>,
+    #[serde(default)]
+    pub base_models: Vec<BaseModelEntryDto>,
     #[serde(default)]
     pub model_tags: Vec<ModelTagDefinitionDto>,
 }

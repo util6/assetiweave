@@ -1,27 +1,24 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModelPriceEntry } from "@/types/usage";
+import type { BaseModelEntry, RawModelBindingEntry } from "@/types/usage";
 import { ModelRebindPickerDialog } from "./ModelRebindPickerDialog";
 
-function priceEntry(
-  overrides: Partial<ModelPriceEntry> & { rawModel: string },
-): ModelPriceEntry {
+function baseEntry(
+  overrides: Partial<BaseModelEntry> & { baseModelId: string },
+): BaseModelEntry {
   return {
     provider: "google",
-    modelPatterns: [overrides.rawModel],
+    rawModels: [],
     currency: "CNY",
     inputPerMillion: 0,
     cacheReadPerMillion: 0,
     cacheWritePerMillion: 0,
     outputPerMillion: 0,
     reasoningPerMillion: 0,
-    matchedModelId: null,
-    matchSource: "auto_matched",
     priceLocked: false,
-    isIgnored: false,
-    isManualRebind: false,
+    tagIds: [],
     ...overrides,
   };
 }
@@ -32,41 +29,50 @@ describe("ModelRebindPickerDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("aggregates same-base candidates into a single selectable target", () => {
-    const targetEntry = priceEntry({
+  it("renders deduplicated BaseModelEntry options without lock emojis and supports manual input", async () => {
+    const targetEntry: RawModelBindingEntry = {
       provider: "custom",
       rawModel: "custom-unpriced-x",
+      matchedModelId: null,
       matchSource: "unmatched",
-    });
-    // 同一底座的两条原始写法：展示名变体排在前面，规范名排在后面。
-    const displayNameVariant = priceEntry({
-      rawModel: "Gemini 4 Neon (High)",
-      matchedModelId: "gemini-4-neon",
-      priceLocked: true,
-      inputPerMillion: 21,
-      outputPerMillion: 84,
-    });
-    const canonicalVariant = priceEntry({
-      rawModel: "gemini-4-neon",
-      matchedModelId: "gemini-4-neon",
-      inputPerMillion: 21,
-      outputPerMillion: 84,
-    });
+      isIgnored: false,
+      isManualRebind: false,
+    };
+
+    const onSelect = vi.fn(async () => {});
 
     render(
       <ModelRebindPickerDialog
         targetEntry={targetEntry}
-        localModels={[displayNameVariant, canonicalVariant]}
+        baseModels={[
+          baseEntry({
+            baseModelId: "gemini-4-neon",
+            provider: "google",
+            rawModels: ["Gemini 4 Neon (High)", "gemini-4-neon-thinking"],
+            priceLocked: true,
+            inputPerMillion: 21,
+            outputPerMillion: 84,
+          }),
+          baseEntry({
+            baseModelId: "gpt-4o",
+            provider: "openai",
+            rawModels: ["gpt-4o"],
+            inputPerMillion: 18.13,
+            outputPerMillion: 72.5,
+          }),
+        ]}
         saving={false}
-        onSelect={vi.fn(async () => {})}
+        onSelect={onSelect}
         onClose={vi.fn()}
       />,
     );
 
     const dialog = within(screen.getByRole("dialog"));
-    expect(
-      dialog.getAllByRole("button", { name: /gemini-4-neon/ }),
-    ).toHaveLength(1);
-    expect(dialog.queryByText("Gemini 4 Neon (High)")).toBeNull();
+    expect(dialog.getByText("gemini-4-neon")).toBeTruthy();
+    expect(dialog.getByText("已关联 2 个原始模型")).toBeTruthy();
+    expect(dialog.queryByText(/🔒|🔓/)).toBeNull();
+
+    fireEvent.click(dialog.getByRole("button", { name: /gemini-4-neon/ }));
+    expect(onSelect).toHaveBeenCalledWith("gemini-4-neon");
   });
 });
