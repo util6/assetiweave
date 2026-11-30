@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { PAYLOAD_POLICY_VERSION } from "../builtin-assets/adapters/zcode/payload-policy.mjs";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -418,8 +419,14 @@ test("ZCode adapter is 100% self-contained when copied to an isolated temp direc
     const answerCardPart = turn.parts.find((p) => p.content_card?.kind === "zcode.answer");
     assert.ok(commandPart, "zcode.command part should exist");
     assert.equal(commandPart.command, "git status");
+    assert.equal(commandPart.status, "completed");
+    assert.equal(commandPart.exit_code, 0);
+    assert.equal(
+      JSON.parse(commandPart.metadata_json).payload_policy_version,
+      PAYLOAD_POLICY_VERSION
+    );
     assert.ok(resultPart, "zcode.result part should exist");
-    assert.equal(resultPart.text, "on branch main");
+    assert.equal(resultPart.text, null);
     assert.equal(diffParts.length, 2, "multi-file diff should split into 2 file-change parts");
     assert.equal(JSON.parse(diffParts[0].metadata_json).file_path, "src/a.js");
     assert.equal(JSON.parse(diffParts[1].metadata_json).file_path, "src/b.js");
@@ -484,6 +491,85 @@ test("ZCode classifies system prompts, strips host envelopes, and keeps delegati
     assert.match(session.turns[2].title ?? "", /Rust tests passed/);
     assert.equal(session.turns[3].user_text, "逐行审查 src/main.ts 的变更");
     assert.equal(session.turns[3].prompt_kind, undefined, "普通委派 Brief 不得被判为系统轮");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("ZCode compacts consecutive read, glob, and safe piped bash into one ambient part while isolating failures", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-ambient-batch-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    const toolPart = (id, time, callID, payload) => `INSERT INTO part VALUES ('${id}', 'msg-a1', 'sess-ambient', ${time}, '${sqlString(JSON.stringify({ type: "tool", callID, ...payload }))}');`;
+    const diffPatch = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1 +1 @@",
+      "-const a = 1;",
+      "+const a = 2;",
+    ].join("\n");
+
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('sess-ambient', 'Ambient ZCode', 1761808000000, '/tmp/repo', NULL);",
+      `INSERT INTO message VALUES ('msg-u1', 'sess-ambient', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('part-u1', 'msg-u1', 'sess-ambient', 1000, '${sqlString(JSON.stringify({ type: "text", text: "探查代码" }))}');`,
+      `INSERT INTO message VALUES ('msg-a1', 'sess-ambient', 2000, '${sqlString(assistantMsg)}');`,
+      toolPart("p-1", 2001, "zc-1", {
+        tool: "read",
+        state: { status: "completed", input: { filePath: "/tmp/repo/src/a.ts", offset: 5, limit: 10 }, output: "line 5" },
+      }),
+      toolPart("p-2", 2002, "zc-2", {
+        tool: "glob",
+        state: { status: "completed", input: { pattern: "*.ts", path: "/tmp/repo/src" }, output: "src/a.ts" },
+      }),
+      toolPart("p-3", 2003, "zc-3", {
+        tool: "bash",
+        state: {
+          status: "completed",
+          exitCode: 0,
+          input: { command: 'rg -n "foo" src 2>/dev/null | head -n 40', workdir: "/tmp/repo" },
+          output: "Output:\nsrc/a.ts:1",
+        },
+      }),
+      toolPart("p-4", 2004, "zc-fail", {
+        tool: "read",
+        state: { status: "error", input: { filePath: "/tmp/repo/src/missing.ts" }, output: "ENOENT: missing" },
+      }),
+      `INSERT INTO part VALUES ('p-5', 'msg-a1', 'sess-ambient', 2005, '${sqlString(JSON.stringify({ type: "patch", patch: diffPatch }))}');`,
+      toolPart("p-6", 2006, "zc-4", {
+        tool: "grep",
+        state: { status: "completed", input: { pattern: "bar", path: "/tmp/repo/src" }, output: "src/b.ts:1" },
+      }),
+    ].join("\n"));
+
+    const messages = runAdapter(dbPath, "read_session", { session_id: "sess-ambient" });
+    const session = messages.find((m) => m.type === "item" && m.item?.kind === "session")?.item?.session;
+    assert.ok(session);
+    const parts = session.turns[0].parts;
+    const ambientParts = parts.filter((part) => part.content_card?.kind === "zcode.ambient");
+    assert.equal(ambientParts.length, 2);
+
+    assert.deepEqual(ambientParts[0].text.split("\n"), [
+      "Read /tmp/repo/src/a.ts#L5-14",
+      "Find *.ts @ /tmp/repo/src",
+      'Search "foo" @ /tmp/repo/src',
+    ]);
+    assert.equal(JSON.parse(ambientParts[0].metadata_json).batch_count, 3);
+
+    const failedResult = parts.find((part) => part.source_execution_id === "zc-fail");
+    assert.ok(failedResult);
+    assert.equal(failedResult.content_card.kind, "zcode.result");
+    assert.equal(failedResult.status, "error");
+    assert.equal(failedResult.text, "ENOENT: missing");
+
+    assert.ok(parts.some((part) => part.content_card?.kind === "zcode.file-change"));
+    assert.equal(ambientParts[1].text, 'Search "bar" @ /tmp/repo/src');
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

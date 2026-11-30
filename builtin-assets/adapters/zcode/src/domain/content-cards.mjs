@@ -1,5 +1,10 @@
 import { compactJson, parseJson } from "../lib/protocol.mjs";
 import { splitFileChangeParts } from "./file-diff.mjs";
+import {
+  captureRawCommands,
+  compactAmbientActions,
+  normalizeSessionPayload,
+} from "../../payload-policy.mjs";
 
 export function removePersistedShellProjection(part) {
   if (!part || typeof part !== "object") return part;
@@ -181,5 +186,7 @@ export function finalizeStructuredContentCards(session) {
     }
     turn.parts = splitFileChangeParts(parts);
   }
-  return session;
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  return compactAmbientActions(normalized, { adapterPrefix: "zcode", rawCommands });
 }

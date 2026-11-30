@@ -1007,3 +1007,78 @@ test("OpenCode classifies system prompts, strips host envelopes, and keeps subag
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("OpenCode compacts consecutive read, grep, and safe piped bash into one ambient part while isolating failures", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-opencode-ambient-batch-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "opencode.db");
+    const toolPart = (id, msgId, payload) => `INSERT INTO part VALUES ('${id}', '${msgId}', 'session-ambient', '${sqlString(JSON.stringify(payload))}');`;
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT, title TEXT, project TEXT, updated_at TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT);",
+      "INSERT INTO session VALUES ('session-ambient', 'Ambient fixture', '/tmp/project', '2026-08-06T00:00:05Z');",
+      `INSERT INTO message VALUES ('m-u1', 'session-ambient', '${sqlString(JSON.stringify({ role: "user", time: { created: "2026-08-06T00:00:00Z" } }))}');`,
+      `INSERT INTO part VALUES ('p-u1', 'm-u1', 'session-ambient', '${sqlString(JSON.stringify({ type: "text", text: "探查代码" }))}');`,
+      `INSERT INTO message VALUES ('m-a1', 'session-ambient', '${sqlString(JSON.stringify({ role: "assistant", time: { created: "2026-08-06T00:00:01Z" } }))}');`,
+      toolPart("p-1", "m-a1", {
+        type: "tool",
+        tool: "read",
+        callID: "oc-read-1",
+        state: { status: "completed", input: { filePath: "/tmp/project/src/a.ts", offset: 1, limit: 25 }, output: "const a = 1;" },
+      }),
+      toolPart("p-2", "m-a1", {
+        type: "tool",
+        tool: "grep",
+        callID: "oc-grep-2",
+        state: { status: "completed", input: { pattern: "auth", path: "/tmp/project/src" }, output: "src/a.ts:1" },
+      }),
+      toolPart("p-3", "m-a1", {
+        type: "tool",
+        tool: "bash",
+        callID: "oc-bash-3",
+        state: {
+          status: "completed",
+          input: { command: 'rg -n "foo" src 2>/dev/null | head -n 40', cwd: "/tmp/project" },
+          output: "src/b.ts:2",
+          metadata: { exit: 0 },
+        },
+      }),
+      toolPart("p-4", "m-a1", {
+        type: "tool",
+        tool: "read",
+        callID: "oc-fail",
+        text: "ENOENT: missing",
+        state: { status: "error", input: { filePath: "/tmp/project/src/missing.ts" }, output: "ENOENT: missing" },
+      }),
+      toolPart("p-5", "m-a1", {
+        type: "tool",
+        tool: "glob",
+        callID: "oc-glob-4",
+        state: { status: "completed", input: { pattern: "*.rs", path: "/tmp/project/src" }, output: "src/main.rs" },
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(dbPath);
+    const parts = session.turns[0].parts;
+    const ambientParts = parts.filter((part) => part.content_card?.kind === "opencode.ambient");
+    assert.equal(ambientParts.length, 2);
+
+    assert.deepEqual(ambientParts[0].text.split("\n"), [
+      "Read /tmp/project/src/a.ts#L1-25",
+      'Search "auth" @ /tmp/project/src',
+      'Search "foo" @ /tmp/project/src',
+    ]);
+    assert.equal(JSON.parse(ambientParts[0].metadata_json).batch_count, 3);
+
+    const failedResult = parts.find((part) => part.source_execution_id === "oc-fail");
+    assert.ok(failedResult);
+    assert.equal(failedResult.content_card.kind, "opencode.result");
+    assert.equal(failedResult.status, "error");
+    assert.equal(failedResult.text, "ENOENT: missing");
+
+    assert.equal(ambientParts[1].text, "Find *.rs @ /tmp/project/src");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

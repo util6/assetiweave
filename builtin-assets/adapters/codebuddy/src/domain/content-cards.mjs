@@ -1,4 +1,8 @@
-import { normalizeSessionPayload } from "../../payload-policy.mjs";
+import {
+  captureRawCommands,
+  compactAmbientActions,
+  normalizeSessionPayload,
+} from "../../payload-policy.mjs";
 import { ADAPTER_ID } from "../lib/protocol.mjs";
 
 export function buildUserTurn({ entry, prompt, turnIndex, promptKind = null, promptTag = null, title = null, envelope = null }) {
@@ -106,5 +110,7 @@ export function extractAssistantMessageParts(entry) {
 }
 
 export function finalizeSessionPayload(session) {
-  return normalizeSessionPayload(session);
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  return compactAmbientActions(normalized, { adapterPrefix: "codebuddy", rawCommands });
 }

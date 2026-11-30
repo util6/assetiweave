@@ -1,6 +1,7 @@
-import { contentCardMetadata, parseJson, smallMetadata } from "../lib/protocol.mjs";
+import { compactJson, compactObject, contentCardMetadata, parseJson, smallMetadata } from "../lib/protocol.mjs";
 import { sqliteJson, sqlString } from "../lib/sqlite.mjs";
 import { collectStrings, IGNORED_PART_TYPES, nestedInt, nestedString, toolText } from "./payload-fields.mjs";
+import { formatAmbientToolAction } from "../../payload-policy.mjs";
 
 export function normalizedPart({
   role,
@@ -14,6 +15,8 @@ export function normalizedPart({
   command_label = null,
   source_execution_id = null,
   metadata_json = null,
+  tool_name = undefined,
+  content_card = undefined,
 }) {
   return {
     role,
@@ -27,6 +30,8 @@ export function normalizedPart({
     command_label,
     source_execution_id,
     metadata_json,
+    ...(tool_name ? { tool_name } : {}),
+    ...(content_card ? { content_card } : {}),
   };
 }
 
@@ -53,6 +58,45 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
     const exitCode = nestedInt(data, ["exit_code", "exitCode", "code"]);
     const rawLabel = nestedString(data, ["title", "label", "tool", "tool_name", "toolName"]);
     const commandLabel = rawLabel?.trim() || null;
+    const rawToolName = nestedString(data, ["tool", "tool_name", "toolName"]);
+    const rawStatus = String(status ?? "").trim().toLowerCase();
+    const isFailed = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/.test(rawStatus)
+      || (typeof exitCode === "number" && exitCode !== 0);
+    if (kind !== "tool-result" && !isFailed && rawToolName) {
+      const toolInput = (data?.state?.input && typeof data.state.input === "object" ? data.state.input : null)
+        ?? (data?.input && typeof data.input === "object" ? data.input : null)
+        ?? (data?.tool_input && typeof data.tool_input === "object" ? data.tool_input : null)
+        ?? data;
+      const ambient = formatAmbientToolAction(rawToolName, toolInput, cwd);
+      if (ambient) {
+        return [
+          normalizedPart({
+            role: "tool",
+            kind: "tool",
+            tool_name: rawToolName,
+            text: ambient.line,
+            source_execution_id: sourceExecutionId,
+            content_card: {
+              schema_version: 1,
+              kind: "zcode.ambient",
+              semantic_role: "ambient",
+              renderer: "compact_action",
+            },
+            metadata_json: compactJson(compactObject({
+              ...smallMetadata(data),
+              type: "ambient",
+              format: "plain",
+              signal: "ambient",
+              execution_kind: ambient.executionKind,
+              tool_name: rawToolName,
+              file_path: ambient.filePath,
+              line_start: ambient.lineStart,
+              line_end: ambient.lineEnd,
+            })),
+          }),
+        ];
+      }
+    }
     const parts = [];
     if (command) {
       parts.push(

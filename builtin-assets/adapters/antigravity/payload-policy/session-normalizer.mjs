@@ -15,6 +15,7 @@ import {
   splitFileChangeParts,
   writeMetadata,
 } from "./diff-and-meta.mjs";
+import { formatAmbientShellCommand, isSkillFileTarget } from "./shell-ambient.mjs";
 
 const EXACT_READ_TOOLS = new Set([
   "view_file", "read_file", "read_url_content", "list_dir", "list_directory", "read_dir", "read_resource", "fetch_web_page",
@@ -138,6 +139,21 @@ function removePersistedShellProjection(part) {
   writeMetadata(part, metadata);
 }
 
+function classifyShellCommandKind(command, cwd, metadata) {
+  if (!command) return null;
+  const ambient = formatAmbientShellCommand(command, cwd, metadata);
+  if (ambient) {
+    return ambient.executionKind === "search" ? "search" : "read";
+  }
+  if (isSkillFileTarget(command)) {
+    const first = command.trim().split(/\s+/)[0]?.split(/[\\/]/).pop()?.toLowerCase() || "";
+    if (/^(cat|head|tail|less|more|bat|nl|sed|awk)$/.test(first) && !/\s-(?:i\b|-in-place)/i.test(command)) {
+      return "read";
+    }
+  }
+  return null;
+}
+
 /**
  * Classifies an execution part or pair into a semantic execution kind:
  * "read" | "search" | "file_change" | "shell" | "plan" | "subagent" | "unclassified"
@@ -156,8 +172,8 @@ export function classifyExecution(part, metadata = {}, peer = null, peerMetadata
     if (EXACT_SUBAGENT_TOOLS.has(toolName)) return "subagent";
     if (EXACT_FILE_CHANGE_TOOLS.has(toolName)) return "file_change";
 
-    if (/^(cat|head|tail|less|more|bat|sed|awk)\b/i.test(command)) return "read";
-    if (/^(rg|grep|find|fd)\b/i.test(command)) return "search";
+    const shellKind = classifyShellCommandKind(command, opts.cwd ?? null, opts.metadata ?? {});
+    if (shellKind) return shellKind;
     if (command) return "shell";
     return "unclassified";
   }
@@ -218,8 +234,8 @@ export function classifyExecution(part, metadata = {}, peer = null, peerMetadata
   }
 
   const command = String(part?.command ?? peer?.command ?? "").trim();
-  if (/^(cat|head|tail|less|more|bat|sed|awk)\b/i.test(command)) return "read";
-  if (/^(rg|grep|find|fd)\b/i.test(command)) return "search";
+  const shellKind = classifyShellCommandKind(command, part?.cwd ?? peer?.cwd ?? null, metadata);
+  if (shellKind) return shellKind;
   if (/shell|command|exec|run_command/.test(combinedIdent)) return "shell";
   if (part?.kind === "file_change" || peer?.kind === "file_change") return "file_change";
   if (isCommandPart(part) || isCommandPart(peer)) return "shell";

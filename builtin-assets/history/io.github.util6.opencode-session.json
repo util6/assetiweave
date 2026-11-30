@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.0",
+      "channel": "stable",
+      "released_at": "2026-11-30T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.opencode-session-1.7.0-universal.zip",
+      "artifact_size": 218066,
+      "artifact_sha256": "ca333ea8a8123818bc09e300b5a018cdd7c20efd3a056003581c9f5abb800ab5",
+      "changelog_markdown": "## 1.7.0\n\n- Declare opencode.ambient compact actions and compact consecutive read/search tools and safe read-only shell pipelines into single ambient IDs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
       "version": "1.6.0",
       "channel": "stable",
       "released_at": "2026-11-29T00:00:00Z",

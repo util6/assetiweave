@@ -8,6 +8,7 @@ import {
 } from "../lib/protocol.mjs";
 import { textPart } from "../domain/content-cards.mjs";
 import { subagentAnchorPart, summarizeReport } from "../domain/subagents.mjs";
+import { formatAmbientToolAction } from "../../payload-policy.mjs";
 
 export function valueText(value, keys) {
   for (const key of keys) {
@@ -54,6 +55,7 @@ export function partText(kind, value, fallback) {
 
 export function normalizePart(row, role) {
   const rawData = parseJson(row.data);
+  const rawToolInput = parseJson(row.tool_input);
   const data = rawData ?? compactObject({
     type: row.kind,
     kind: row.kind,
@@ -66,6 +68,7 @@ export function normalizePart(row, role) {
     tool: row.tool,
     title: row.title,
     description: row.description,
+    ...(rawToolInput && typeof rawToolInput === "object" ? { input: rawToolInput } : {}),
   });
   const kind = row.kind ?? valueText(data, ["type", "kind"]) ?? "text";
   const text = partText(kind, data, row.text);
@@ -185,10 +188,52 @@ export function normalizePart(row, role) {
     }
     return parts;
   }
+  const rawToolName = valueText(data, ["tool", "tool_name", "toolName"]);
+  const rawStatus = String(status ?? "").trim().toLowerCase();
+  const isFailed = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/.test(rawStatus)
+    || (typeof exitCode === "number" && exitCode !== 0);
+  if (normalizedKind === "tool" && !isFailed && rawToolName) {
+    const toolInput = nestedValue(data, ["state", "input"])
+      ?? nestedValue(data, ["input"])
+      ?? nestedValue(data, ["tool_input"])
+      ?? data;
+    const ambient = formatAmbientToolAction(rawToolName, toolInput, cwd);
+    if (ambient) {
+      return [{
+        role: "tool",
+        kind: "tool",
+        tool_name: rawToolName,
+        text: ambient.line,
+        language: null,
+        command: null,
+        cwd: null,
+        status: null,
+        exit_code: null,
+        source_execution_id: sourceExecutionId,
+        content_card: {
+          schema_version: 1,
+          kind: "opencode.ambient",
+          semantic_role: "ambient",
+          renderer: "compact_action",
+        },
+        metadata_json: JSON.stringify(compactObject({
+          ...smallMetadata(data),
+          type: "ambient",
+          format: "plain",
+          signal: "ambient",
+          execution_kind: ambient.executionKind,
+          tool_name: rawToolName,
+          file_path: ambient.filePath,
+          line_start: ambient.lineStart,
+          line_end: ambient.lineEnd,
+        })),
+      }];
+    }
+  }
   const contentCard = normalizedKind === "tool" || normalizedKind === "file_change" || normalizedKind === "subagent"
     ? { type: "result", format: "plain" }
     : { type: "answer", format: "markdown" };
-  return {
+  return [{
     role: normalizedRole,
     kind: normalizedKind,
     text: text || null,
@@ -197,6 +242,7 @@ export function normalizePart(row, role) {
     cwd,
     status,
     exit_code: exitCode,
+    source_execution_id: sourceExecutionId,
     metadata_json: metadata(contentCard, smallMetadata(data)),
-  };
+  }];
 }

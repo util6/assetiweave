@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "claude-code",
   "name": "Claude Code",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -96,6 +96,16 @@
         "subagent_tree",
         "plain",
         "json"
+      ]
+    },
+    {
+      "id": "claude-code.ambient",
+      "semantic_role": "ambient",
+      "label": "环境探查",
+      "default_renderer": "compact_action",
+      "allowed_renderers": [
+        "compact_action",
+        "plain"
       ]
     }
   ]

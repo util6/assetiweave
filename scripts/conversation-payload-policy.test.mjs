@@ -670,3 +670,345 @@ test("reprojectStoredSession converts legacy DB tool & shell parts while preserv
     "List /Users/util6/code-space/util6-agents/cursor",
   ]);
 });
+
+test("compactAmbientActions collapses mixed pipes, chains, concurrent empty results, and preserves prompt_envelope", () => {
+  const ambientCard = {
+    schema_version: 1,
+    kind: "antigravity.ambient",
+    semantic_role: "ambient",
+    renderer: "compact_action",
+  };
+  const session = {
+    turns: [{
+      parts: [
+        {
+          role: "user",
+          kind: "text",
+          text: "<t3_code_instructions>host rules</t3_code_instructions>",
+          content_card: {
+            schema_version: 1,
+            kind: "prompt_envelope",
+            semantic_role: "ambient",
+            renderer: "accordion",
+          },
+          metadata_json: JSON.stringify({ type: "prompt_envelope", format: "markdown" }),
+        },
+        part({
+          kind: "command",
+          command: 'rg -n "turn_kind" backend | head -n 90',
+          source_execution_id: "exec-1",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "backend/asset_core/src/lib.rs:1",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-1",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/a.rs#L1-120",
+          source_execution_id: "exec-2",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/a.rs" },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/frontend/b.ts#L375-435",
+          source_execution_id: "exec-3",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/frontend/b.ts" },
+        }),
+        part({
+          kind: "tool",
+          text: "",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-ghost",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/c.rs#L175-310",
+          source_execution_id: "exec-4",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/c.rs" },
+        }),
+        part({
+          kind: "command",
+          command: 'rg -n "xml" frontend 2>/dev/null | head -n 80',
+          source_execution_id: "exec-5",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "frontend/src/xml.ts:10",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-5",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "command",
+          command: 'rg -n "a" src && rg -n "b" src 2>/dev/null | head -n 60',
+          source_execution_id: "exec-6",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "src/a.ts:1",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-6",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/d.rs#L380-496",
+          source_execution_id: "exec-7",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/d.rs" },
+        }),
+        {
+          role: "assistant",
+          kind: "text",
+          text: "Found all references.",
+          content_card: { schema_version: 1, kind: "antigravity.answer", renderer: "markdown" },
+        },
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  const compacted = compactAmbientActions(normalized, { adapterPrefix: "antigravity", rawCommands });
+  const parts = compacted.turns[0].parts;
+
+  assert.equal(parts.length, 3);
+  assert.equal(parts[0].content_card.kind, "prompt_envelope");
+  assert.match(parts[0].text, /<t3_code_instructions>/);
+
+  assert.equal(parts[1].content_card.kind, "antigravity.ambient");
+  assert.equal(parts[1].content_card.semantic_role, "ambient");
+  assert.equal(parts[1].content_card.renderer, "compact_action");
+  const lines = parts[1].text.split("\n");
+  assert.equal(lines.length, 8);
+  for (const line of lines) {
+    assert.match(line, /^(Read|Outline|Symbol|List|Fetch|Search|Find)\s+(.+)$/i);
+  }
+  assert.deepEqual(lines, [
+    'Search "turn_kind" @ /tmp/project/backend',
+    "Read /tmp/project/backend/a.rs#L1-120",
+    "Read /tmp/project/frontend/b.ts#L375-435",
+    "Read /tmp/project/backend/c.rs#L175-310",
+    'Search "xml" @ /tmp/project/frontend',
+    'Search "a" @ /tmp/project/src',
+    'Search "b" @ /tmp/project/src',
+    "Read /tmp/project/backend/d.rs#L380-496",
+  ]);
+  const ambientMeta = JSON.parse(parts[1].metadata_json);
+  assert.equal(ambientMeta.batch_count, 8);
+  assert.equal(ambientMeta.payload_policy_version, PAYLOAD_POLICY_VERSION);
+
+  assert.equal(parts[2].content_card.kind, "antigravity.answer");
+});
+
+test("compactAmbientActions accepts dividers, || true fallbacks, rg --files, multi-name find, and multi-dir ls", () => {
+  const command = 'echo "=== files ==="; ls -la dir1 dir2 && find src -name "*.ts" -o -name "*.rs" && rg --files backend || true';
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command,
+          cwd: "/tmp/project",
+          source_execution_id: "exec-div",
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: "dir1/a.ts",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-div",
+        }),
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  const compacted = compactAmbientActions(normalizeSessionPayload(session), {
+    adapterPrefix: "opencode",
+    rawCommands,
+  });
+  const parts = compacted.turns[0].parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].content_card.kind, "opencode.ambient");
+  assert.deepEqual(parts[0].text.split("\n"), [
+    "List /tmp/project/dir1",
+    "List /tmp/project/dir2",
+    "Find *.ts @ /tmp/project/src",
+    "Find @ /tmp/project/backend",
+  ]);
+  assert.equal(JSON.parse(parts[0].metadata_json).batch_count, 4);
+});
+
+test("payload policy keeps mutating, redirected, git, or control-flow shell commands non-ambient", () => {
+  const unsafeCommands = [
+    "rg foo ./src && pnpm test",
+    "rg foo > out.txt",
+    "rg foo | tee out.txt",
+    "rg foo | xargs rm",
+    "sed -i 's/a/b/g' src/a.ts",
+    "git status && rg foo src",
+    'rg "$(whoami)" src',
+    "rg `id` src",
+    "cat <<EOF\nhello\nEOF",
+    "awk '{system(\"id\")}' a.txt",
+    "fd -e ts -x rm {}",
+  ];
+
+  for (const cmd of unsafeCommands) {
+    const session = {
+      turns: [{
+        parts: [
+          part({
+            cardType: "command",
+            kind: "command",
+            command: cmd,
+            source_execution_id: "exec-unsafe",
+          }),
+          part({
+            cardType: "result",
+            kind: "tool",
+            text: "output",
+            status: "completed",
+            exit_code: 0,
+            source_execution_id: "exec-unsafe",
+          }),
+        ],
+      }],
+    };
+    const rawCommands = captureRawCommands(session);
+    const compacted = compactAmbientActions(normalizeSessionPayload(session), {
+      adapterPrefix: "opencode",
+      rawCommands,
+    });
+    const cmdPart = compacted.turns[0].parts[0];
+    assert.equal(cmdPart.content_card.kind, "opencode.command", `expected command card for: ${cmd}`);
+    assert.equal(cmdPart.command, cmd, `expected raw command preserved for: ${cmd}`);
+    const cmdMeta = JSON.parse(cmdPart.metadata_json);
+    assert.equal(cmdMeta.execution_kind, "shell", `expected execution_kind=shell for: ${cmd}`);
+    assert.equal(cmdMeta.signal, undefined, `expected no ambient signal for: ${cmd}`);
+  }
+
+  // Empty result outside an active ambient batch must not be dropped.
+  const loneCommand = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command: "pnpm run lint",
+          source_execution_id: "exec-lone",
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: null,
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-lone",
+        }),
+      ],
+    }],
+  };
+  const compactedLone = compactAmbientActions(normalizeSessionPayload(loneCommand), {
+    adapterPrefix: "opencode",
+    rawCommands: captureRawCommands(loneCommand),
+  });
+  assert.equal(compactedLone.turns[0].parts.length, 2);
+});
+
+test("reprojectStoredSession protects prompt_envelope and collapses legacy piped shell + read_file", () => {
+  const stored = {
+    adapter_id: "antigravity",
+    workspace_path: "/tmp/project",
+    turns: [{
+      turn_index: 0,
+      prompt: "Check xml handling",
+      parts: [
+        {
+          part_index: 0,
+          role: "user",
+          kind: "text",
+          text: "<t3_code_instructions>rules</t3_code_instructions>",
+          content_card: {
+            schema_version: 1,
+            kind: "prompt_envelope",
+            semantic_role: "ambient",
+            renderer: "accordion",
+          },
+          metadata_json: JSON.stringify({ type: "prompt_envelope", format: "markdown" }),
+        },
+        {
+          part_index: 1,
+          role: "tool",
+          kind: "command",
+          command: 'rg -n "xml" frontend 2>/dev/null | head -n 80',
+          source_execution_id: "legacy-1",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        },
+        {
+          part_index: 2,
+          role: "tool",
+          kind: "tool",
+          text: "",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "legacy-ghost",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+        },
+        {
+          part_index: 3,
+          role: "tool",
+          kind: "tool",
+          text: "Tool: read_file\nTargetFile: /tmp/project/src/a.ts\nStartLine: 1\nEndLine: 40",
+          source_execution_id: "legacy-2",
+          content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+        },
+        {
+          part_index: 4,
+          role: "assistant",
+          kind: "text",
+          text: "All done.",
+          content_card: { schema_version: 1, kind: "antigravity.answer", renderer: "markdown" },
+        },
+      ],
+    }],
+  };
+
+  const reprojected = reprojectStoredSession(stored);
+  const parts = reprojected.turns[0].parts;
+  assert.deepEqual(parts.map((p) => p.content_card?.kind), [
+    "prompt_envelope",
+    "antigravity.ambient",
+    "antigravity.answer",
+  ]);
+  assert.deepEqual(parts[1].text.split("\n"), [
+    'Search "xml" @ /tmp/project/frontend',
+    "Read /tmp/project/src/a.ts#L1-40",
+  ]);
+  assert.equal(JSON.parse(parts[1].metadata_json).batch_count, 2);
+});

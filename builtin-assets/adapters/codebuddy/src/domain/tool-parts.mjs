@@ -1,5 +1,6 @@
-import { ADAPTER_ID } from "../lib/protocol.mjs";
+import { ADAPTER_ID, compactObject } from "../lib/protocol.mjs";
 import { createUnifiedNewFileDiff, createUnifiedReplaceDiff } from "./file-diff.mjs";
+import { formatAmbientToolAction } from "../../payload-policy.mjs";
 
 export const READ_TOOLS = ["Read", "present_files", "show_widget", "widget_guidelines"];
 export const SEARCH_TOOLS = ["Grep", "Glob", "WebSearch"];
@@ -68,6 +69,40 @@ export function buildEditFileChangePart({ toolName, callId, args, cwd }) {
 export function buildToolCallPart({ toolName, callId, args, cwd }) {
   const executionKind = executionKindForTool(toolName);
   const signal = executionKind ? "ambient" : undefined;
+  const ambient = toolName && toolName !== "Bash" && !["present_files", "show_widget", "widget_guidelines"].includes(toolName)
+    ? formatAmbientToolAction(toolName, args, cwd)
+    : null;
+  if (ambient) {
+    return {
+      role: "tool",
+      kind: "tool",
+      tool_name: toolName,
+      text: ambient.line,
+      language: null,
+      command: null,
+      cwd: null,
+      status: null,
+      exit_code: null,
+      source_execution_id: callId,
+      command_label: null,
+      content_card: {
+        schema_version: 1,
+        kind: `${ADAPTER_ID}.ambient`,
+        semantic_role: "ambient",
+        renderer: "compact_action",
+      },
+      metadata_json: JSON.stringify(compactObject({
+        type: "ambient",
+        format: "plain",
+        tool_name: toolName,
+        execution_kind: ambient.executionKind,
+        signal: "ambient",
+        file_path: ambient.filePath,
+        line_start: ambient.lineStart,
+        line_end: ambient.lineEnd,
+      })),
+    };
+  }
 
   let command = null;
   let desc = null;

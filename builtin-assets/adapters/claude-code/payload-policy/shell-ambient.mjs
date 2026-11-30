@@ -1,7 +1,14 @@
 import { cleanText, integer, normalizePath } from "./diff-and-meta.mjs";
+import {
+  isHarmlessDividerStatement,
+  isHarmlessFallbackStatement,
+  isReadOnlyPipeStage,
+  isUnsafeAwkArgs,
+  parseSafeShellStatements,
+} from "./shell-pipeline.mjs";
 
 const READ_SHELL_COMMANDS = new Set(["cat", "head", "tail", "less", "more", "bat", "nl", "sed", "awk"]);
-const SEARCH_SHELL_COMMANDS = new Set(["rg", "grep", "ag", "ack"]);
+const SEARCH_SHELL_COMMANDS = new Set(["rg", "grep", "egrep", "fgrep", "ag", "ack"]);
 const FIND_SHELL_COMMANDS = new Set(["find", "fd"]);
 const LIST_SHELL_COMMANDS = new Set(["ls", "tree", "exa", "eza"]);
 
@@ -12,97 +19,18 @@ const SEARCH_COMMANDS_VALUE_FLAGS = new Set([
   "--exclude-dir", "--exclude-from", "-M", "--max-columns", "-j", "--threads",
   "--sort", "--sortr", "--color", "--colors", "--encoding", "-E", "--engine",
   "--max-depth", "-d", "--maxdepth", "--path-separator",
+  "--max-filesize", "--context-separator", "--field-match-separator",
 ]);
 
 const FIND_MUTATING_FLAGS = new Set([
   "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
 ]);
 
-function hasShellControlOperators(command) {
-  if (!command || /[\r\n`]|\$\(/.test(command)) return true;
-  let quote = null;
-  let escaped = false;
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (ch === "\\" && quote !== "'") {
-      escaped = true;
-      continue;
-    }
-    if (quote) {
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === "'" || ch === "\"") {
-      quote = ch;
-      continue;
-    }
-    if (ch === "|" || ch === ";" || ch === "&" || ch === ">" || ch === "<") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function tokenizeShellCommand(command) {
-  const tokens = [];
-  let current = "";
-  let inToken = false;
-  let quote = null;
-  let escaped = false;
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i];
-    if (escaped) {
-      current += ch;
-      escaped = false;
-      inToken = true;
-      continue;
-    }
-    if (ch === "\\" && quote !== "'") {
-      escaped = true;
-      inToken = true;
-      continue;
-    }
-    if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      inToken = true;
-      continue;
-    }
-    if (ch === "'" || ch === "\"") {
-      quote = ch;
-      inToken = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (inToken) {
-        tokens.push(current);
-        current = "";
-        inToken = false;
-      }
-      continue;
-    }
-    current += ch;
-    inToken = true;
-  }
-  if (quote || escaped) return null;
-  if (inToken) tokens.push(current);
-  return tokens;
-}
-
-function stripEnvAssignments(tokens) {
-  let index = 0;
-  while (index < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index])) {
-    index += 1;
-  }
-  return tokens.slice(index);
-}
+const FIND_VALUE_FLAGS = new Set([
+  "-type", "-maxdepth", "-mindepth", "-mtime", "-mmin", "-ctime", "-cmin",
+  "-atime", "-amin", "-size", "-perm", "-user", "-group", "-regex", "-iregex",
+  "-links", "-inum", "-samefile", "-newer", "-printf",
+]);
 
 export function isSkillFileTarget(target) {
   return /(?:^|[\\/])skill\.md$/i.test(String(target || "").trim());
@@ -212,7 +140,7 @@ function parseHeadOrTailAmbient(cmdName, args, cwd) {
 
 function parseSimpleReadAmbient(cmdName, args, cwd) {
   if (cmdName === "awk") {
-    if (args.some((arg) => arg === "-i" || arg.startsWith("-i"))) return null;
+    if (isUnsafeAwkArgs(args)) return null;
     const positional = args.filter((arg) => !arg.startsWith("-"));
     if (positional.length !== 2) return null;
     const file = positional[1];
@@ -253,12 +181,20 @@ function parseSimpleReadAmbient(cmdName, args, cwd) {
 
 function parseSearchAmbient(cmdName, args, cwd) {
   let pattern = null;
+  let filesMode = false;
   const targets = [];
   let afterDoubleDash = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (!afterDoubleDash && arg === "--") {
       afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && (arg === "--pre" || arg.startsWith("--pre=") || arg === "--pre-glob" || arg.startsWith("--pre-glob="))) {
+      return null;
+    }
+    if (!afterDoubleDash && cmdName === "rg" && arg === "--files") {
+      filesMode = true;
       continue;
     }
     if (!afterDoubleDash && arg.startsWith("-")) {
@@ -273,11 +209,21 @@ function parseSearchAmbient(cmdName, args, cwd) {
       }
       continue;
     }
-    if (pattern == null) {
-      pattern = arg;
-    } else {
+    if (filesMode || pattern != null) {
       targets.push(arg);
+    } else {
+      pattern = arg;
     }
+  }
+  if (filesMode) {
+    const normalizedScopes = targets.map((target) => normalizePath(target, cwd)).filter(Boolean);
+    const scopeText = normalizedScopes.length > 0 ? normalizedScopes.join(", ") : (normalizePath(".", cwd) || ".");
+    return {
+      line: `Find @ ${scopeText}`,
+      executionKind: "search",
+      filePath: normalizedScopes[0] || normalizePath(".", cwd) || ".",
+      toolName: cmdName,
+    };
   }
   const cleanPattern = cleanText(pattern || "");
   if (!cleanPattern || cleanPattern === "." || cleanPattern === "..") return null;
@@ -302,18 +248,27 @@ function parseFindAmbient(cmdName, args, cwd) {
     if (args.some((arg) => FIND_MUTATING_FLAGS.has(arg))) return null;
     const roots = [];
     let pattern = null;
+    let inPredicates = false;
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i];
       if (arg === "-name" || arg === "-iname" || arg === "-path" || arg === "-ipath") {
-        if (i + 1 < args.length && !pattern) {
-          pattern = args[++i];
+        inPredicates = true;
+        if (i + 1 < args.length) {
+          const next = args[++i];
+          if (!pattern) pattern = next;
         }
         continue;
       }
-      if (arg.startsWith("-") || arg === "!" || arg === "(" || arg === ")") {
-        break;
+      if (FIND_VALUE_FLAGS.has(arg)) {
+        inPredicates = true;
+        if (i + 1 < args.length) i += 1;
+        continue;
       }
-      roots.push(arg);
+      if (arg.startsWith("-") || arg === "!" || arg === "(" || arg === ")") {
+        inPredicates = true;
+        continue;
+      }
+      if (!inPredicates) roots.push(arg);
     }
     const dir = normalizePath(roots[0] || ".", cwd) || ".";
     const line = pattern ? `Find ${pattern} @ ${dir}` : `Find @ ${dir}`;
@@ -321,6 +276,13 @@ function parseFindAmbient(cmdName, args, cwd) {
   }
 
   // fd
+  if (args.some((arg) => (
+    arg === "-x" || arg === "-X"
+    || arg === "--exec" || arg.startsWith("--exec=")
+    || arg === "--exec-batch" || arg.startsWith("--exec-batch=")
+  ))) {
+    return null;
+  }
   const positional = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -350,42 +312,96 @@ function parseListAmbient(cmdName, args, cwd) {
     }
     dirs.push(arg);
   }
-  const target = normalizePath(dirs[0] || ".", cwd) || ".";
-  return { line: `List ${target}`, executionKind: "list", filePath: target, toolName: cmdName };
+  if (dirs.length === 0) {
+    const target = normalizePath(".", cwd) || ".";
+    return { line: `List ${target}`, executionKind: "list", filePath: target, toolName: cmdName };
+  }
+  if (dirs.length > 3) return null;
+  const normalizedDirs = dirs.map((dir) => normalizePath(dir, cwd) || dir);
+  return {
+    line: normalizedDirs.map((dir) => `List ${dir}`).join("\n"),
+    executionKind: "list",
+    filePath: normalizedDirs[0],
+    toolName: cmdName,
+  };
 }
 
-export function formatAmbientShellCommand(rawCommand, cwd, metadata) {
-  const raw = cleanText(rawCommand);
-  if (!raw || hasShellControlOperators(raw)) return null;
-  if (isSkillFileTarget(raw)) return null;
-  const parsedTokens = tokenizeShellCommand(raw);
-  if (!parsedTokens || parsedTokens.length === 0) return null;
-  const tokens = stripEnvAssignments(parsedTokens);
-  if (tokens.length === 0) return null;
+function parseSingleAmbientSegment(tokens, cwd) {
   const cmdBase = tokens[0].split(/[\\/]/).pop()?.toLowerCase() || "";
   const args = tokens.slice(1);
-
   if (cmdBase === "sed") return parseSedAmbient(args, cwd);
   if (cmdBase === "head" || cmdBase === "tail") return parseHeadOrTailAmbient(cmdBase, args, cwd);
   if (READ_SHELL_COMMANDS.has(cmdBase)) return parseSimpleReadAmbient(cmdBase, args, cwd);
   if (SEARCH_SHELL_COMMANDS.has(cmdBase)) return parseSearchAmbient(cmdBase, args, cwd);
   if (FIND_SHELL_COMMANDS.has(cmdBase)) return parseFindAmbient(cmdBase, args, cwd);
   if (LIST_SHELL_COMMANDS.has(cmdBase)) return parseListAmbient(cmdBase, args, cwd);
+  return null;
+}
 
-  // Fallback for already-normalized single-file read commands without raw shell tokens
-  if (metadata?.execution_kind === "read" && metadata?.location?.file_path) {
+export function formatAmbientShellCommand(rawCommand, cwd, metadata) {
+  const raw = cleanText(rawCommand);
+  if (!raw || isSkillFileTarget(raw)) return null;
+
+  const statements = parseSafeShellStatements(raw);
+  if (statements) {
+    const lines = [];
+    const toolNames = [];
+    const executionKinds = [];
+    let firstPath = null;
+    let hasRealAmbient = false;
+
+    for (let idx = 0; idx < statements.length; idx += 1) {
+      const stmt = statements[idx];
+      if (idx > 0 && isHarmlessFallbackStatement(stmt)) continue;
+      if (isHarmlessDividerStatement(stmt)) continue;
+      if (stmt.segments.length > 1 && !stmt.segments.slice(1).every(isReadOnlyPipeStage)) {
+        return null;
+      }
+      const parsed = parseSingleAmbientSegment(stmt.segments[0], cwd);
+      if (!parsed) return null;
+      hasRealAmbient = true;
+      const stmtLines = String(parsed.line || "").split(/\r?\n/).filter(Boolean);
+      lines.push(...stmtLines);
+      if (parsed.toolName && !toolNames.includes(parsed.toolName)) toolNames.push(parsed.toolName);
+      if (parsed.executionKind && !executionKinds.includes(parsed.executionKind)) {
+        executionKinds.push(parsed.executionKind);
+      }
+      if (!firstPath && parsed.filePath) firstPath = parsed.filePath;
+    }
+
+    if (hasRealAmbient && lines.length > 0) {
+      return {
+        line: lines.join("\n"),
+        executionKind: executionKinds[0] || "read",
+        executionKinds,
+        filePath: firstPath,
+        toolName: toolNames.length === 1 ? toolNames[0] : "ambient_batch",
+        toolNames,
+        lineCount: lines.length,
+      };
+    }
+  }
+
+  const fallbackPath = metadata?.location?.file_path || metadata?.file_path;
+  const isNormalizedPathCommand = !/\s/.test(raw)
+    && (raw.includes("/") || raw.includes("\\") || (fallbackPath && raw.startsWith(String(fallbackPath))));
+  if (metadata?.execution_kind === "read" && fallbackPath && !isSkillFileTarget(fallbackPath) && isNormalizedPathCommand) {
     const formatted = formatReadTargetWithRange(
-      metadata.location.file_path,
+      fallbackPath,
       cwd,
-      metadata.location.line,
-      metadata.location.end_line,
+      metadata.location?.line ?? metadata.line_start,
+      metadata.location?.end_line ?? metadata.line_end,
     );
     if (formatted) {
+      const toolName = cleanText(metadata.tool_name) || "read";
       return {
         line: `Read ${formatted}`,
         executionKind: "read",
-        filePath: normalizePath(metadata.location.file_path, cwd),
-        toolName: cmdBase || "read",
+        executionKinds: ["read"],
+        filePath: normalizePath(fallbackPath, cwd),
+        toolName,
+        toolNames: [toolName],
+        lineCount: 1,
       };
     }
   }

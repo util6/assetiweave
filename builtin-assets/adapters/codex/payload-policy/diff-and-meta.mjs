@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export const PAYLOAD_POLICY_VERSION = 13;
+export const PAYLOAD_POLICY_VERSION = 14;
 
 export const SUCCESS_STATUSES = new Set(["success", "succeeded", "completed", "complete", "done", "ok"]);
 export const FAILURE_STATUS = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/i;
