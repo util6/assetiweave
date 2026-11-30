@@ -349,6 +349,8 @@ pub struct ModelPricingCatalogDto {
 #[serde(rename_all = "camelCase")]
 pub struct UsageSourceBreakdownDto {
     pub adapter_id: String,
+    #[serde(default)]
+    pub app_kind: String,
     pub source_id: String,
     pub source_name: String,
     pub app_name: String,

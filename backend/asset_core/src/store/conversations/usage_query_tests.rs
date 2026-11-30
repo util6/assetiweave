@@ -1049,3 +1049,77 @@ fn model_breakdown_cost_basis_is_order_independent() {
         assert_eq!(models[0].cost, Some(10.1));
     }
 }
+
+#[tokio::test]
+async fn dashboard_resolves_source_app_kind_and_display_name_with_explicit_override() {
+    let pool = create_test_pool().await;
+
+    for (id, name, app_kind) in [
+        ("claude-code", "Claude Code", Some("claude")),
+        ("codebuddy", "CodeBuddy", Some("codebuddy")),
+        ("chatgpt-web", "ChatGPT Web", Some("chatgpt")),
+        ("gemini-web", "Gemini Web", Some("gemini")),
+        ("qwen-web", "Qwen Web", Some("qwen")),
+        ("codex-fork", "Third Party Fork", Some("claude")),
+        ("acme-codex-custom", "Acme Custom Agent", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_adapters (
+                tenant_id, id, name, kind, version, enabled, trust_state,
+                capabilities, input_kinds, card_kinds_json, app_kind, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, 'external', '1.0.0', 1, 'built_in',
+                '[\"read_session\"]', '[\"directory\"]', '[]', ?4,
+                '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        )
+        .bind(TENANT)
+        .bind(id)
+        .bind(name)
+        .bind(app_kind)
+        .execute(&pool)
+        .await
+        .expect("insert adapter");
+
+        let source_id = format!("src-{id}");
+        let session_id = format!("sess-{id}");
+        seed_session(&pool, &session_id, &source_id, id, None, true).await;
+        seed_usage_turns(&pool, &session_id, 0, "alpha-model", 1, 100).await;
+    }
+
+    let dashboard =
+        query_usage_dashboard_sqlx(&pool, TENANT, &filter("2026-02-01", "2026-02-28", 0))
+            .await
+            .expect("query dashboard");
+
+    let by_adapter: std::collections::HashMap<&str, (&str, &str)> = dashboard
+        .sources
+        .iter()
+        .map(|s| {
+            (
+                s.adapter_id.as_str(),
+                (s.app_kind.as_str(), s.app_name.as_str()),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        by_adapter.get("claude-code"),
+        Some(&("claude", "Claude Code"))
+    );
+    assert_eq!(
+        by_adapter.get("codebuddy"),
+        Some(&("codebuddy", "CodeBuddy"))
+    );
+    assert_eq!(by_adapter.get("chatgpt-web"), Some(&("chatgpt", "ChatGPT")));
+    assert_eq!(by_adapter.get("gemini-web"), Some(&("gemini", "Gemini")));
+    assert_eq!(by_adapter.get("qwen-web"), Some(&("qwen", "Qwen")));
+    // Explicit app_kind overrides adapter_id alias heuristics.
+    assert_eq!(
+        by_adapter.get("codex-fork"),
+        Some(&("claude", "Claude Code"))
+    );
+    // Unknown adapter does not fall into fragile substring `contains("codex")`.
+    assert_eq!(
+        by_adapter.get("acme-codex-custom"),
+        Some(&("acme-codex-custom", "Acme Custom Agent"))
+    );
+}

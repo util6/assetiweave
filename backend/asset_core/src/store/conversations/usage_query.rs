@@ -6,7 +6,10 @@ use crate::backend::{
         UsageDateBreakdownDto, UsageHeroOverviewDto, UsageProjectBreakdownDto,
         UsageSourceBreakdownDto,
     },
-    infrastructure::project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
+    infrastructure::{
+        app_registry,
+        project_path::{resolve_project_directory, UNASSIGNED_PROJECT_KEY},
+    },
     store::StoreResult,
 };
 use chrono::{Datelike, Duration, NaiveDate, Utc};
@@ -333,6 +336,20 @@ pub async fn query_usage_dashboard_sqlx(
         source_name_map.insert(id, name);
     }
 
+    let adapter_meta_rows =
+        sqlx::query("SELECT id, name, app_kind FROM conversation_adapters WHERE tenant_id = ?")
+            .bind(tenant_id)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+    let mut adapter_meta_map: HashMap<String, (String, Option<String>)> = HashMap::new();
+    for row in adapter_meta_rows {
+        let id: String = row.get("id");
+        let name: String = row.get("name");
+        let app_kind: Option<String> = row.try_get("app_kind").ok().flatten();
+        adapter_meta_map.insert(id, (name, app_kind));
+    }
+
     let registered_roots = crate::backend::store::load_sources_sqlx(pool, tenant_id)
         .await
         .unwrap_or_default()
@@ -627,9 +644,15 @@ pub async fn query_usage_dashboard_sqlx(
                 .get(&source_id)
                 .cloned()
                 .unwrap_or_else(|| source_id.clone());
-            let app_name = app_display_name_from_adapter(&agg.adapter_id);
+            let (adapter_name, declared_app_kind) = adapter_meta_map
+                .get(&agg.adapter_id)
+                .map(|(name, kind)| (Some(name.as_str()), kind.as_deref()))
+                .unwrap_or((None, None));
+            let app_kind = resolve_source_app_kind(&agg.adapter_id, declared_app_kind);
+            let app_name = resolve_source_app_name(&agg.adapter_id, &app_kind, adapter_name);
             UsageSourceBreakdownDto {
                 adapter_id: agg.adapter_id,
+                app_kind,
                 source_id,
                 source_name,
                 app_name,
@@ -692,15 +715,36 @@ pub async fn query_usage_dashboard_sqlx(
     })
 }
 
-fn app_display_name_from_adapter(adapter_id: &str) -> String {
-    match adapter_id {
-        s if s.contains("antigravity") => "Antigravity".to_string(),
-        s if s.contains("codex") => "Codex".to_string(),
-        s if s.contains("claude") => "Claude Code".to_string(),
-        s if s.contains("opencode") => "OpenCode".to_string(),
-        s if s.contains("zcode") => "ZCode".to_string(),
-        _ => adapter_id.to_string(),
+fn resolve_source_app_kind(adapter_id: &str, declared_app_kind: Option<&str>) -> String {
+    if let Some(declared) = declared_app_kind
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return app_registry::normalize_app_kind(declared)
+            .map(str::to_string)
+            .unwrap_or_else(|| declared.to_string());
     }
+    if let Some(canonical) = app_registry::normalize_app_kind(adapter_id) {
+        return canonical.to_string();
+    }
+    adapter_id.to_string()
+}
+
+fn resolve_source_app_name(
+    adapter_id: &str,
+    resolved_app_kind: &str,
+    adapter_manifest_name: Option<&str>,
+) -> String {
+    if let Some(canonical_name) = app_registry::display_name(resolved_app_kind) {
+        return canonical_name.to_string();
+    }
+    if let Some(manifest_name) = adapter_manifest_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return manifest_name.to_string();
+    }
+    adapter_id.to_string()
 }
 
 #[cfg(test)]

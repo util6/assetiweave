@@ -9,13 +9,8 @@ import { formatChineseTokens, formatUsageCosts } from "../../../types/usage";
 import { cn } from "../../../lib/utils";
 import { abbreviateHomePath } from "../../../utils/path";
 import { TruncatedText } from "../../foundation/TruncatedText";
-import {
-  AppShortcutIcon,
-  AppShortcutIconForShortcut,
-  APP_SHORTCUT_ICON_FRAME_CLASS,
-  appShortcutIconFrameStyle,
-  resolveAppShortcutAccentColor,
-} from "../../apps/AppShortcutIcon";
+import { findAppShortcut } from "../../../config/appIdentity";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import type { AppShortcut } from "../../../types";
 import { Button } from "../../ui/button";
 import {
@@ -36,20 +31,13 @@ export function findMatchedAppShortcut(
   source: UsageSourceBreakdown,
   appShortcuts?: AppShortcut[],
 ): AppShortcut | null {
-  if (!appShortcuts || appShortcuts.length === 0) return null;
-  const targetKind = (source.adapterId || source.appName || "").toLowerCase();
   return (
-    appShortcuts.find(
-      (sc) =>
-        sc.profileId === source.sourceId ||
-        sc.profileName?.toLowerCase() === source.appName?.toLowerCase(),
-    ) ??
-    appShortcuts.find(
-      (sc) =>
-        sc.appKind?.toLowerCase() === targetKind ||
-        sc.profileName?.toLowerCase().includes(targetKind),
-    ) ??
-    null
+    findAppShortcut(appShortcuts, {
+      appKind: source.appKind || source.adapterId || source.appName,
+      displayName: source.appName || source.sourceName,
+      profileId: source.sourceId,
+      profileName: source.appName || source.sourceName,
+    }) ?? null
   );
 }
 
@@ -308,17 +296,6 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                       s,
                       appShortcuts,
                     );
-                    const accentColor =
-                      matchedShortcut?.accentColor ??
-                      resolveAppShortcutAccentColor(
-                        {
-                          appKind: s.adapterId || s.appName,
-                          profileId: s.sourceId,
-                          profileName: s.appName || s.sourceName,
-                        },
-                        appShortcuts,
-                      );
-                    const frameStyle = appShortcutIconFrameStyle(accentColor);
                     const displayName = formatInstanceDisplayName(
                       s.sourceName || s.appName,
                     );
@@ -330,27 +307,15 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                       >
                         <td className="py-4.5 sm:py-5 pl-2 pr-3 align-middle">
                           <div className="flex items-center gap-3">
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                APP_SHORTCUT_ICON_FRAME_CLASS,
-                                "size-10 shrink-0 text-[13px] font-bold shadow-xs transition-transform duration-200 group-hover:scale-105",
-                              )}
-                              style={frameStyle}
-                            >
-                              {matchedShortcut ? (
-                                <AppShortcutIconForShortcut
-                                  className="size-5"
-                                  shortcut={matchedShortcut}
-                                />
-                              ) : (
-                                <AppShortcutIcon
-                                  appKind={s.adapterId || s.appName}
-                                  displayIcon={s.appName || s.sourceName}
-                                  className="size-5 shrink-0"
-                                />
-                              )}
-                            </span>
+                            <AppBrandBadge
+                              appKind={s.appKind || s.adapterId || s.appName}
+                              className="size-10 shrink-0 shadow-xs transition-transform duration-200 group-hover:scale-105"
+                              displayName={displayName}
+                              iconClassName="size-5"
+                              profileId={s.sourceId}
+                              profileName={s.appName || s.sourceName}
+                              shortcut={matchedShortcut}
+                            />
                             <div className="flex flex-col min-w-0">
                               <TruncatedText
                                 className="font-bold text-body-sm text-on-surface max-w-[140px]"

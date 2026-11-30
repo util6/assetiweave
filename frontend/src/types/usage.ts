@@ -46,6 +46,7 @@ export interface UsageModelBreakdown {
 
 export interface UsageSourceBreakdown {
   adapterId: string;
+  appKind?: string;
   sourceId: string;
   sourceName: string;
   appName: string;
