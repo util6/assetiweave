@@ -423,7 +423,7 @@ aiwc c data compact --yes
 
 首次执行会做唯一一次全量 `VACUUM`（整库重写），此后只走 `PRAGMA incremental_vacuum`。备份流水线只做渐进回收，不会替你在关闭钩子里触发整库重写。
 
-#### 4.4.5.1 对话清理候选只读盘点 (`data candidates`)
+#### 4.4.6 对话清理候选只读盘点 (`data candidates`)
 
 `data candidates` 只读地列出三类可清理会话，供清理前人工复核，**不写会话事实、不写墓碑、不递增检索修订号，也不改写或删除记忆 `.json` 与 Markdown 投影文件**（记忆锚点装载走纯读内存合并路径）：
 
@@ -454,15 +454,16 @@ aiwc c data candidates --low-value-max-turns 1 --low-value-max-chars 8 \
 
 被项目记忆主题树节点（`source_session_id`）引用的候选仍会出现在清单里，但会带 `memory_referenced: true` 与 `protected: true`，表格中以 `PROTECTED` 标出，提醒不要误删。
 
-#### 4.4.5.2 受控级联清理 (`data cleanup`)
+#### 4.4.7 受控级联清理 (`data cleanup`)
 
 `data cleanup` 把候选盘点变成「可执行、可回退、可审计」的删除，但**默认什么都不删**：
 
-- 目标二选一：`--session <ID|SHORT_ID>`（可重复）或 `--category <missing_migrated|missing_stale|low_value_noise>`（可重复，复用 `data candidates` 的分类判定与阈值参数），二者互斥，都不给会报错（绝不静默全删）。
+- 目标二选一：`--session <ID|SHORT_ID>`（可重复，只接受完整 `conversation-session-<hash>` 或 8 位短 ID，**不接受 `external_id`**）或 `--category <missing_migrated|missing_stale|low_value_noise>`（可重复，复用 `data candidates` 的分类判定），二者互斥，都不给会报错（绝不静默全删）。
+- **分类阈值**：`--stale-grace-days`、`--low-value-max-turns`、`--low-value-max-chars`、`--low-value-keyword` 与 `data candidates` 共用；但 `data cleanup` **没有** `--low-value-max-bytes`，字节护栏固定为 4096。`--source` 只在 `--category` 路径生效；`--category` 不分页，命中多少删多少。
 - **默认干跑**：不带 `--yes` 时只输出报告、零写入（不删行、不写墓碑、不递增检索修订号）；`--dry-run` 是显式同义词，便于脚本自证。
 - **记忆保护**：被项目记忆主题树锚点引用的会话默认跳过并列入 `skipped_protected`，只有显式 `--force-referenced` 才允许删除。
 - **级联与防复活**：确认执行时在单事务内按 `parts → turns → 递归子代理会话 → sessions` 级联删除，写入清理墓碑（同来源后续全量同步不会复活），并递增检索源修订号。
-- **索引收敛**：删除后调用既有索引收敛入口，报告的 `index_status` 为 `stale_scheduled`（已调度既有后台重建）或 `ready`；`post_check` 会如实给出删除后的 `orphan_turns` / `orphan_parts`（复用 `data audit` 的孤儿检查口径）。
+- **索引收敛**：删除后调用既有索引收敛入口，报告的 `index_status` 为 `stale_scheduled`（已提交后台重建，不代表已完成；CLI 退出后该任务可能随之结束，索引通常要等下次桌面端启动才真正收敛）或 `ready`；`post_check` 会如实给出删除后的 `orphan_turns` / `orphan_parts`（复用 `data audit` 的孤儿检查口径）。
 
 ```bash
 # 预览将删除什么（零写入）
@@ -482,7 +483,7 @@ aiwc c data cleanup --session <SHORT_ID> --force-referenced --yes
 
 `--format json` 输出标准 `{"ok":true,"data":...}` 信封，字段包括 `dry_run`、`confirm`、`requested`、`resolved_count`、`deleted{sessions,subagent_sessions,turns,parts}`、`targets`、`skipped_protected`、`not_found`、`tombstoned_count`、`search_revision`、`index_status` 与 `post_check{orphan_turns,orphan_parts}`。`not_found` 里的标识只做提示，不会让命令失败。
 
-#### 4.4.6 开发环境适配器提升、注册与重算指纹 (`adapter upgrade` / `register` / `unregister`)
+#### 4.4.8 开发环境适配器提升、注册与重算指纹 (`adapter upgrade` / `register` / `unregister`)
 当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 或 `register` 即可完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）：
 
 ```bash

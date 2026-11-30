@@ -256,6 +256,7 @@ Audit and repair normalized conversation data.
 - `aiwc conversation data repair --yes`
 - `aiwc conversation data rollback --backup-path <PATH>`
 - `aiwc conversation data candidates --format json`
+- `aiwc conversation data cleanup --session <SHORT_ID>`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-web-conversation-repair`
@@ -275,7 +276,7 @@ List read-only cleanup candidates across three categories: migration residue (`m
 
 ### Avoid when
 - Expecting any deletion: this command never writes, never tombstones, never bumps the search revision, and never rewrites or deletes memory `.json` / Markdown files.
-- Needing actual cleanup (wait for the controlled cascade cleanup command; this command only previews).
+- Needing actual deletion (use `aiwc conversation data cleanup`; this command only previews).
 - Hunting for high-value short conversations: keep `--low-value-max-chars`, `--low-value-max-turns` and `--low-value-max-bytes` conservative and review the first prompt in the preview.
 
 ### Examples
@@ -311,6 +312,7 @@ Controlled cascade cleanup: delete explicit sessions (`--session`) or every sess
 - You have not reviewed `aiwc conversation data candidates` yet: always preview first.
 - You expect memory-anchored sessions to be deleted: they are skipped as `PROTECTED` unless you add `--force-referenced`.
 - You pass both `--session` and `--category`: they are mutually exclusive and the command errors out.
+- You pass an `external_id` (e.g. `t3code:<threadId>`) to `--session`: it only accepts a full session id or the 8-char short id; read `session_id` from `data candidates --format json` first.
 
 ### Examples
 - `aiwc conversation data cleanup --format json --session <ID_OR_SHORT_ID>`
@@ -323,7 +325,8 @@ Controlled cascade cleanup: delete explicit sessions (`--session`) or every sess
 - JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirm`, `requested`, `resolved_count`, `deleted{sessions,subagent_sessions,turns,parts}`, `targets`, `skipped_protected`, `not_found`, `tombstoned_count`, `search_revision`, `index_status` and `post_check{orphan_turns,orphan_parts}`.
 - Without `--yes` (or with `--dry-run`) the database is untouched: no rows, no tombstones, no search revision bump; `deleted` stays zero and `index_status` is `dry_run`.
 - Cascade deletes every descendant subagent session, turn and part, writes a tombstone per root session so a later full sync will not resurrect it, and bumps the search source revision.
-- After `--yes` the index status is reported as `stale_scheduled` (an existing background rebuild was scheduled) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
+- Threshold flags (`--stale-grace-days`, `--low-value-max-turns`, `--low-value-max-chars`, `--low-value-keyword`) are shared with `data candidates`, but `--low-value-max-bytes` is not: the cleanup path always uses the conservative 4096-byte guard. `--source` only filters the `--category` path. There is no page limit on `--category`: every matching session is deleted.
+- After `--yes` the index status is reported as `stale_scheduled` (a background rebuild was scheduled, not necessarily finished) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
 - `not_found` identifiers are reported but never fail the command (exit code 0). An empty selection (neither `--session` nor `--category`, or a category that matches nothing) is an error.
 
 ### Related skills
