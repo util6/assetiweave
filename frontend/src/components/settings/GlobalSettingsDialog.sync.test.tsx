@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appShortcutIconCatalog } from "../../config/appShortcutIcons";
+import { defaultAppProfileIds } from "../../config/appIdentity";
 import { fallbackAppShortcuts } from "../../mock/catalog";
 import { navigationModel } from "../../router/menu";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -222,8 +222,9 @@ describe("GlobalSettingsDialog", () => {
       />,
     );
 
+    expect(defaultAppProfileIds).toHaveLength(13);
     expect(screen.getAllByLabelText("settings.shortcuts.color")).toHaveLength(
-      appShortcutIconCatalog.length,
+      defaultAppProfileIds.length,
     );
     expect(
       screen.queryByRole("list", { name: "settings.shortcuts.appIcon" }),

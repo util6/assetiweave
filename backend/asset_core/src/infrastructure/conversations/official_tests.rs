@@ -127,3 +127,58 @@ fn discovery_hashes_the_user_edited_script_instead_of_a_bundled_copy() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+fn write_app_kind_manifest(dir: &Path, id: &str, app_kind: Option<&str>) {
+    let mut manifest = serde_json::json!({
+        "schema_version": 1,
+        "id": id,
+        "name": id,
+        "version": "0.1.0",
+        "protocol_version": 1,
+        "runtime": { "type": "node", "entry": "adapter.mjs", "version": ">=20" },
+        "capabilities": ["probe", "read_session"],
+        "input_kinds": ["directory"]
+    });
+    if let Some(app_kind) = app_kind {
+        manifest["appKind"] = serde_json::Value::String(app_kind.to_string());
+    }
+    fs::create_dir_all(dir).expect("create adapter dir");
+    fs::write(
+        dir.join(ADAPTER_MANIFEST_FILE_NAME),
+        serde_json::to_string_pretty(&manifest).expect("serialize manifest"),
+    )
+    .expect("write manifest");
+}
+
+#[test]
+fn discovery_projects_declared_app_kind_and_keeps_undeclared_adapters_on_none() {
+    let root = temp_root("app-kind-projection");
+    write_app_kind_manifest(&root.join("declared"), "declared", Some("qwen"));
+    write_app_kind_manifest(&root.join("undeclared"), "undeclared", None);
+
+    let adapters = discover_managed_conversation_adapters_at(&root).expect("discover adapters");
+
+    let declared = adapters
+        .iter()
+        .find(|adapter| adapter.id == "declared")
+        .expect("declared adapter is discovered");
+    assert_eq!(
+        declared.app_kind.as_deref(),
+        Some("qwen"),
+        "a manifest that declares appKind must surface the brand on the domain model"
+    );
+    let undeclared = adapters
+        .iter()
+        .find(|adapter| adapter.id == "undeclared")
+        .expect("undeclared adapter is discovered");
+    assert_eq!(
+        undeclared.app_kind, None,
+        "a legacy manifest without app_kind stays fully compatible"
+    );
+    assert_eq!(
+        undeclared.trust_state,
+        ConversationAdapterTrustState::Untrusted,
+        "omitting app_kind must not change trust semantics"
+    );
+    let _ = fs::remove_dir_all(root);
+}

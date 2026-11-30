@@ -334,6 +334,8 @@ export interface ConversationAdapter {
   input_kinds: ConversationSourceKind[];
   card_contract_version?: number | null;
   card_kinds?: ConversationCardKindDefinition[];
+  /** 适配器清单自声明的品牌归属，未声明时为 null/缺省。 */
+  app_kind?: string | null;
   created_at: string;
   updated_at: string;
 }

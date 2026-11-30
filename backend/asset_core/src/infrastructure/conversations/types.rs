@@ -57,6 +57,11 @@ pub struct ConversationAdapterManifest {
     pub card_kinds: Vec<ConversationCardKindDefinition>,
     #[serde(default, alias = "projectionVersion")]
     pub projection_version: Option<u32>,
+    /// 清单自声明的品牌归属（如 `claude`、`chatgpt`）。
+    ///
+    /// 可选字段：未声明时保持 `None`，存量清单与第三方市场适配器无需声明也能正常工作。
+    #[serde(default, alias = "appKind", skip_serializing_if = "Option::is_none")]
+    pub app_kind: Option<String>,
     #[serde(
         default,
         alias = "webPluginProtocol",

@@ -720,4 +720,143 @@ describe("Usage Components", () => {
     expect(scoped.queryByText("¥0.00")).toBeNull();
     expect(scoped.getAllByText("-").length).toBeGreaterThanOrEqual(2);
   });
+
+  it("renders claude-code and web sources with brand SVG/colors and safe unknown placeholder", () => {
+    const { container } = render(
+      <UsageBreakdownTables
+        models={[]}
+        sources={[
+          {
+            adapterId: "claude-code",
+            sourceId: "src-claude",
+            sourceName: "Claude Code local sessions",
+            appName: "Claude Code",
+            requestsCount: 10,
+            totalTokens: 1000,
+            inputTokens: 800,
+            outputTokens: 200,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+          {
+            adapterId: "chatgpt-web",
+            appKind: "chatgpt",
+            sourceId: "src-chatgpt",
+            sourceName: "ChatGPT Web",
+            appName: "ChatGPT",
+            requestsCount: 5,
+            totalTokens: 500,
+            inputTokens: 400,
+            outputTokens: 100,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+          {
+            adapterId: "gemini-web",
+            appKind: "gemini",
+            sourceId: "src-gemini",
+            sourceName: "Gemini Web",
+            appName: "Gemini",
+            requestsCount: 4,
+            totalTokens: 400,
+            inputTokens: 300,
+            outputTokens: 100,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+          {
+            adapterId: "qwen-web",
+            appKind: "qwen",
+            sourceId: "src-qwen",
+            sourceName: "Qwen Web",
+            appName: "Qwen",
+            requestsCount: 3,
+            totalTokens: 300,
+            inputTokens: 200,
+            outputTokens: 100,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+          {
+            adapterId: "mystery-agent",
+            sourceId: "src-mystery",
+            sourceName: "Mystery Long Agent Name",
+            appName: "Mystery Long Agent Name",
+            requestsCount: 1,
+            totalTokens: 100,
+            inputTokens: 50,
+            outputTokens: 50,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+        ]}
+        dates={[]}
+      />,
+    );
+
+    const html = container.innerHTML;
+    // Claude Code without AppShortcut still renders Claude SVG + #d97757, never cutoff "Cla".
+    expect(html).toContain("M4.709 15.955");
+    expect(html).toContain("rgb(217, 119, 87)");
+    expect(html).not.toContain(">Cla<");
+    // Web brands render their registry SVG + brand colors.
+    expect(html).toContain("M22.2819 9.8211");
+    expect(html).toContain("rgb(16, 163, 127)");
+    expect(html).toContain("M20.616 10.835");
+    expect(html).toContain("rgb(142, 117, 178)");
+    expect(html).toContain("M19.713 2.825");
+    expect(html).toContain("rgb(97, 92, 237)");
+    // Unknown source uses safe short placeholder, never full name inside badge.
+    const mysteryRow = screen
+      .getByText("Mystery Long Agent Name")
+      .closest("tr");
+    const mysteryBadge = mysteryRow?.querySelector('span[aria-hidden="true"]');
+    expect(mysteryBadge?.textContent).toBe("My");
+
+    // User AppShortcut custom SVG & accent color override built-in claude icon.
+    cleanup();
+    const { container: customContainer } = render(
+      <UsageBreakdownTables
+        appShortcuts={[
+          {
+            profileId: "claude",
+            profileName: "Claude",
+            appKind: "claude",
+            accentColor: "#112233",
+            displayIcon: "app:claude",
+            enabled: true,
+            iconSvg: {
+              viewBox: "0 0 24 24",
+              paths: [{ d: "M1 1h22v22H1z" }],
+            },
+          },
+        ]}
+        models={[]}
+        sources={[
+          {
+            adapterId: "claude-code",
+            appKind: "claude",
+            sourceId: "src-claude",
+            sourceName: "Claude Code local sessions",
+            appName: "Claude Code",
+            requestsCount: 10,
+            totalTokens: 1000,
+            inputTokens: 800,
+            outputTokens: 200,
+            cacheTokens: 0,
+            costsByCurrency: [],
+            status: "active",
+          },
+        ]}
+        dates={[]}
+      />,
+    );
+    expect(customContainer.innerHTML).toContain("M1 1h22v22H1z");
+    expect(customContainer.innerHTML).toContain("rgb(17, 34, 51)");
+  });
 });

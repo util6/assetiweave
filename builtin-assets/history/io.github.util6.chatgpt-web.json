@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.1",
+      "channel": "stable",
+      "released_at": "2026-12-01T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.chatgpt-web-0.6.1-universal.zip",
+      "artifact_size": 78461,
+      "artifact_sha256": "b110e432fd3026e6d88cc848b6c5e8f7c8feb2b0da609fa6d5fd98e5e9e3e311",
+      "changelog_markdown": "## 0.6.1\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web"
+      }
+    },
+    {
       "version": "0.6.0",
       "channel": "stable",
       "released_at": "2026-11-27T00:00:00Z",

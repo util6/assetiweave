@@ -307,32 +307,6 @@ export function resolveNodeParentSummary(
   return fallback || null;
 }
 
-const AGENT_DISPLAY_NAMES: Record<string, string> = {
-  antigravity: "Antigravity",
-  claude: "Claude Code",
-  "claude-code": "Claude Code",
-  codebuddy: "CodeBuddy",
-  codex: "Codex",
-  cursor: "Cursor",
-  gemini: "Gemini CLI",
-  hermes: "Hermes",
-  kiro: "Kiro",
-  openclaw: "OpenClaw",
-  opencode: "OpenCode",
-  qoder: "Qoder",
-  workbuddy: "WorkBuddy",
-  zcode: "ZCode",
-};
-
-export function formatAgentDisplayName(
-  sourceAgent: string | null | undefined,
-): string {
-  const trimmed = sourceAgent?.trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-  return AGENT_DISPLAY_NAMES[lower] ?? trimmed;
-}
-
 export function computeRecentMetrics(
   stateView: RecentMemoryStateView | null,
 ): RecentMetricsSummary {

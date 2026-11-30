@@ -1,19 +1,25 @@
 /* @vitest-environment jsdom */
 
 import { describe, expect, it } from "vitest";
+import { appIdentityCatalog, defaultAppProfileIds } from "./appIdentity";
 import {
   appShortcutIconAssetsByKind,
   appShortcutIconCatalog,
+  appShortcutIconAccentColors,
   appShortcutIcons,
-  scanAppShortcutIcons,
 } from "./appShortcutIcons";
 
 describe("app shortcut icon assets", () => {
-  it("exposes every built-in app icon declared in the central source file", () => {
+  it("derives every renderable brand from the shared registry", () => {
+    const registryIds = appIdentityCatalog
+      .map((identity) => identity.id)
+      .sort();
     const assetKeys = Object.keys(appShortcutIconAssetsByKind).sort();
     const iconKeys = Object.keys(appShortcutIcons).sort();
 
-    expect(iconKeys).toEqual(assetKeys);
+    expect(iconKeys).toEqual(registryIds);
+    expect(assetKeys).toEqual(registryIds);
+    expect(iconKeys).toEqual(expect.arrayContaining(["chatgpt", "qwen"]));
     expect(iconKeys).toEqual(
       expect.arrayContaining([
         "antigravity",
@@ -31,7 +37,6 @@ describe("app shortcut icon assets", () => {
         "zcode",
       ]),
     );
-    expect(iconKeys.length).toBeGreaterThanOrEqual(13);
   });
 
   it("preserves path data and legacy display icon compatibility", () => {
@@ -48,23 +53,22 @@ describe("app shortcut icon assets", () => {
       expect(appShortcutIconAssetsByKind[appKind].accentColor, appKind).toMatch(
         /^#[0-9a-fA-F]{6}$/,
       );
+      expect(appShortcutIconAccentColors[appKind], appKind).toBe(
+        appShortcutIconAssetsByKind[appKind].accentColor,
+      );
     }
   });
 
-  it("scans a newly added source entry without a separate registry update", () => {
-    const catalog = scanAppShortcutIcons({
-      "sample-agent": {
-        legacyIcon: "S",
-        accentColor: "#123456",
-        svg: '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>',
-      },
-    });
-
-    expect(catalog.map((item) => item.appKind)).toEqual(["sample-agent"]);
-    expect(catalog[0]?.asset.legacyIcon).toBe("S");
-    expect(catalog[0]?.definition.paths[0]?.d).toBe("M0 0");
+  it("only offers default target profile brands in the settings icon picker", () => {
     expect(appShortcutIconCatalog.map((item) => item.appKind)).toEqual(
-      Object.keys(appShortcutIconAssetsByKind),
+      defaultAppProfileIds,
+    );
+    expect(appShortcutIconCatalog).toHaveLength(13);
+    expect(appShortcutIconCatalog.map((item) => item.appKind)).not.toContain(
+      "chatgpt",
+    );
+    expect(appShortcutIconCatalog.map((item) => item.appKind)).not.toContain(
+      "qwen",
     );
   });
 });

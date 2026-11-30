@@ -171,6 +171,7 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };

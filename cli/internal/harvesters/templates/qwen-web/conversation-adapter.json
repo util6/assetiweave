@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "qwen-web",
   "name": "Qwen Web",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -45,6 +45,7 @@
     "directory"
   ],
   "card_contract_version": 1,
+  "app_kind": "qwen",
   "card_kinds": [
     {
       "id": "qwen-web.answer",

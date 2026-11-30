@@ -1,40 +1,194 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  checkAdapterMappings,
+  checkAppRegistry,
   checkBundledAppIcons,
-  checkAppIcons,
-  evaluateAppIconSource,
-  validateAppIconAssets,
+  checkCrossEndConsistency,
+  extractFrontendAppKinds,
+  extractRustAppKinds,
+  normalizeBrandKey,
+  parseRegistrySource,
+  validateRegistry,
   validateSvgSource,
 } from "./app-icons.mjs";
 
-test("the checked-in app icon source file is valid", async () => {
-  assert.ok((await checkAppIcons()) >= 1);
+const VALID_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>';
+
+function app(overrides = {}) {
+  return {
+    id: "alpha",
+    display_name: "Alpha",
+    aliases: [],
+    accent_color: "#123abc",
+    legacy_icon: "A",
+    default_profile: true,
+    default_shortcut_enabled: true,
+    svg: VALID_SVG,
+    ...overrides,
+  };
+}
+
+function registry(apps) {
+  return { schema_version: 1, apps };
+}
+
+test("the checked-in app brand registry is valid", async () => {
+  assert.equal(await checkAppRegistry(), 15);
 });
 
 test("the bundled AssetIWeave app icon files are present", async () => {
   assert.equal(await checkBundledAppIcons(), 8);
 });
 
-test("asset validation reports malformed entries", () => {
-  const errors = validateAppIconAssets({
-    "Bad ID": { legacyIcon: "", accentColor: "invalid", svg: '<svg viewBox="invalid"></svg>' },
-  });
+test("registry validation reports malformed entries", () => {
+  const errors = validateRegistry(
+    registry([
+      app({
+        id: "Bad ID",
+        display_name: "",
+        legacy_icon: "",
+        accent_color: "invalid",
+        svg: '<svg viewBox="invalid"></svg>',
+      }),
+    ]),
+  );
 
   assert.deepEqual(errors, [
     "Bad ID: invalid app id",
-    "Bad ID: legacyIcon must be a non-empty string",
-    "Bad ID: accentColor must be a six-digit hex color",
+    "Bad ID: display_name must be a non-empty string",
+    "Bad ID: legacy_icon must be a non-empty string",
+    "Bad ID: accent_color must be a six-digit hex color",
     "Bad ID: viewBox must be valid coordinates",
     "Bad ID: SVG must contain at least one path with d",
   ]);
 });
 
-test("the source evaluator reads the central SVG code object", () => {
-  const assets = evaluateAppIconSource(`export default {
-    sample: { legacyIcon: "S", accentColor: "#123456", svg: '<svg viewBox="0 0 24 24"><path d="M0 0" /></svg>' },
-  };`);
+test("registry validation rejects an unsupported schema version", () => {
+  assert.deepEqual(validateRegistry({ schema_version: 2, apps: [app()] }), [
+    "schema_version must be 1",
+  ]);
+});
 
-  assert.equal(assets.sample.legacyIcon, "S");
-  assert.deepEqual(validateSvgSource(assets.sample.svg), []);
+test("registry validation rejects the generic custom fallback entry", () => {
+  const errors = validateRegistry(registry([app({ id: "custom" })]));
+  assert.ok(errors.includes("custom must not be a brand entry"));
+});
+
+test("registry validation keeps workbuddy as an independent brand", () => {
+  const errors = validateRegistry(
+    registry([app({ id: "codebuddy", aliases: ["workbuddy"] })]),
+  );
+  assert.ok(errors.includes("workbuddy must remain an independent brand assertion"));
+});
+
+test("registry validation rejects duplicate ids and normalized alias conflicts", () => {
+  const errors = validateRegistry(
+    registry([
+      app({ id: "alpha" }),
+      app({ id: "beta", aliases: ["shared-key"] }),
+      app({ id: "gamma", aliases: ["Shared_Key"] }),
+      app({ id: "alpha", aliases: [] }),
+    ]),
+  );
+
+  assert.ok(
+    errors.some((error) => error.includes("duplicate brand key 'shared-key'")),
+    `expected alias conflict, got: ${errors.join(" | ")}`,
+  );
+  assert.ok(
+    errors.some((error) => error.includes("duplicate brand key 'alpha'")),
+    `expected duplicate id, got: ${errors.join(" | ")}`,
+  );
+});
+
+test("registry validation rejects a web-only brand that enables default shortcuts", () => {
+  const errors = validateRegistry(
+    registry([app({ id: "chatgpt", default_profile: false, default_shortcut_enabled: true })]),
+  );
+  assert.ok(
+    errors.includes("chatgpt: default_shortcut_enabled requires default_profile"),
+  );
+});
+
+test("cross-end consistency reports brands that drifted from AppKind and targets", () => {
+  const errors = checkCrossEndConsistency(registry([app(), app({ id: "beta" })]), {
+    rustAppKinds: ["alpha", "beta", "custom"],
+    frontendAppKinds: ["alpha", "beta", "custom"],
+    targetIds: ["alpha", "gamma", "custom"],
+  });
+
+  assert.deepEqual(errors, [
+    "default_profile brands out of sync with builtin target descriptors: missing [beta], extra [gamma]",
+  ]);
+});
+
+test("cross-end consistency reports drift from the Rust AppKind enum", () => {
+  const errors = checkCrossEndConsistency(registry([app({ default_profile: false })]), {
+    rustAppKinds: ["alpha", "custom"],
+    frontendAppKinds: ["custom"],
+    targetIds: ["custom"],
+  });
+
+  assert.deepEqual(errors, [
+    "default_profile brands out of sync with Rust AppKind: missing [], extra [alpha]",
+  ]);
+});
+
+test("conversation adapters must resolve to a registered brand", () => {
+  const errors = checkAdapterMappings(registry([app({ aliases: ["alpha-web"] })]), [
+    { file: "adapters/alpha/conversation-adapter.json", id: "alpha", appKind: null },
+    { file: "adapters/alpha-web/conversation-adapter.json", id: "alpha-web", appKind: null },
+    { file: "adapters/mystery/conversation-adapter.json", id: "mystery-app", appKind: null },
+    {
+      file: "adapters/declared/conversation-adapter.json",
+      id: "declared",
+      appKind: "unknown-kind",
+    },
+  ]);
+
+  assert.deepEqual(errors, [
+    "adapters/mystery/conversation-adapter.json: conversation adapter 'mystery-app' does not resolve to a brand registry entry",
+    "adapters/declared/conversation-adapter.json: declared app_kind 'unknown-kind' does not resolve to a brand registry entry",
+  ]);
+});
+
+test("the Rust AppKind enum is parsed without serde aliases", () => {
+  const kinds = extractRustAppKinds(`pub enum AppKind {
+    Codex,
+    #[serde(rename = "opencode", alias = "open_code")]
+    OpenCode,
+    Custom,
+  }`);
+
+  assert.deepEqual(kinds, ["codex", "opencode", "custom"]);
+});
+
+test("the frontend AppKind union is parsed from the shared types module", () => {
+  const kinds = extractFrontendAppKinds(`export type AppKind =
+  | "codex"
+  | "open_code"
+  | "custom";`);
+
+  assert.deepEqual(kinds, ["codex", "open_code", "custom"]);
+});
+
+test("brand keys normalize underscores, case, and surrounding whitespace", () => {
+  assert.equal(normalizeBrandKey("  Claude_Code "), "claude-code");
+  assert.equal(normalizeBrandKey("Gemini-Web"), "gemini-web");
+});
+
+test("the registry reader accepts plain JSON without evaluating source code", () => {
+  const parsed = parseRegistrySource(
+    JSON.stringify({ schema_version: 1, apps: [app()] }),
+  );
+  assert.equal(parsed.apps[0].id, "alpha");
+});
+
+test("validateSvgSource rejects a non-SVG root", () => {
+  assert.deepEqual(validateSvgSource('<div viewBox="0 0 24 24"></div>'), [
+    "root element must be svg",
+    "SVG must contain at least one path with d",
+  ]);
 });

@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.1",
+      "channel": "stable",
+      "released_at": "2026-12-01T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.claude-code-session-1.7.1-universal.zip",
+      "artifact_size": 224050,
+      "artifact_sha256": "737b15f3129dabfc68aa145349fb1375969ead7f62bde47a509d8c907884951f",
+      "changelog_markdown": "## 1.7.1\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.0",
       "channel": "stable",
       "released_at": "2026-11-30T00:00:00Z",

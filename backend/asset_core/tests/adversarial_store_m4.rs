@@ -77,6 +77,7 @@ fn sample_adapter(adapter_id: &str, version: &str) -> ConversationAdapter {
         card_contract_version: Some(1),
         card_kinds: vec![],
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     }

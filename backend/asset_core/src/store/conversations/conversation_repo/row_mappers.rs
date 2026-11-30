@@ -24,6 +24,7 @@ pub(super) struct ConversationAdapterRow {
     card_contract_version: Option<i64>,
     card_kinds_json: String,
     projection_version: Option<i64>,
+    app_kind: Option<String>,
     created_at: String,
     updated_at: String,
 }
@@ -70,6 +71,7 @@ impl ConversationAdapterRow {
             card_contract_version,
             card_kinds: decode_json(self.card_kinds_json)?,
             projection_version,
+            app_kind: self.app_kind,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })

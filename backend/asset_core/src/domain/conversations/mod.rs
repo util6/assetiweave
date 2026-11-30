@@ -227,6 +227,11 @@ pub struct ConversationAdapter {
     pub card_kinds: Vec<ConversationCardKindDefinition>,
     #[serde(default, alias = "projectionVersion")]
     pub projection_version: Option<u32>,
+    /// 适配器清单自声明的品牌归属（如 `claude`、`chatgpt`）。
+    ///
+    /// 未声明时保持 `None`，对存量与第三方清单完全向后兼容。
+    #[serde(default, alias = "appKind")]
+    pub app_kind: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

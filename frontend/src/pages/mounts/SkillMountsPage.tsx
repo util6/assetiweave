@@ -103,6 +103,10 @@ import {
 } from "../../utils/profile";
 import { groupMemberAssetIds } from "../../utils/skillGroups";
 import { kindBadgeClass } from "../../utils/styles";
+import {
+  appProfileKindOptions,
+  formatAppKindLabel,
+} from "./skillMountProfiles";
 
 type SkillMountViewMode = Extract<AssetToolbarViewMode, "list" | "columns">;
 type MountScopeKind = "source" | "group";
@@ -141,17 +145,6 @@ interface SkillMountsPageProps {
   refreshingMountStatus: boolean;
   sources: Source[];
 }
-
-const appKinds: AppKind[] = [
-  "custom",
-  "codex",
-  "claude",
-  "cursor",
-  "opencode",
-  "gemini",
-  "antigravity",
-  "openclaw",
-];
 
 interface PendingDefaultPathChange {
   editingProfile: TargetProfile;
@@ -1600,10 +1593,7 @@ function AppProfileDialog({
               <SimpleSelect
                 disabled={busy}
                 onChange={(val) => updateValue("appKind", val as AppKind)}
-                options={appKinds.map((appKind) => ({
-                  label: appKind,
-                  value: appKind,
-                }))}
+                options={appProfileKindOptions}
                 size="sm"
                 value={values.appKind}
               />
@@ -1793,19 +1783,6 @@ function compareProfiles(
   }
 
   return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
-}
-
-function formatAppKindLabel(kind: AppKind) {
-  if (kind === "opencode") {
-    return "OpenCode";
-  }
-  if (kind === "openclaw") {
-    return "OpenClaw";
-  }
-  if (kind === "antigravity") {
-    return "Antigravity";
-  }
-  return kind.charAt(0).toUpperCase() + kind.slice(1);
 }
 
 function toggleFilterValue<Value extends string>(

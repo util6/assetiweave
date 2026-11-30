@@ -14,24 +14,8 @@ pub fn builtin_profiles_for_migration() -> AppResult<Vec<TargetProfile>> {
     Ok(default_profiles_from_descriptors(&descriptors))
 }
 
-pub const DEFAULT_APP_PROFILE_IDS: &[&str] = &[
-    "claude",
-    "codex",
-    "gemini",
-    "opencode",
-    "cursor",
-    "antigravity",
-    "openclaw",
-    "kiro",
-    "zcode",
-    "qoder",
-    "hermes",
-    "codebuddy",
-    "workbuddy",
-];
-
 pub fn is_default_app_profile_id(profile_id: &str) -> bool {
-    DEFAULT_APP_PROFILE_IDS.contains(&profile_id)
+    crate::backend::infrastructure::app_registry::is_default_profile_id(profile_id)
 }
 
 pub fn default_sources_for_tenant(tenant_id: &str) -> Vec<Source> {
@@ -286,22 +270,10 @@ pub fn default_navigation_model() -> NavigationModel {
 }
 
 pub fn default_app_shortcuts() -> Vec<(&'static str, &'static str, &'static str, bool)> {
-    vec![
-        ("claude", "app:claude", "#d97757", true),
-        ("codex", "app:codex", "#10b981", true),
-        ("gemini", "app:gemini", "#8e75b2", true),
-        ("opencode", "app:opencode", "#6366f1", true),
-        ("cursor", "app:cursor", "#94a3b8", true),
-        ("antigravity", "app:antigravity", "#a78bfa", false),
-        ("openclaw", "app:openclaw", "#f43f5e", false),
-        ("kiro", "app:kiro", "#0ea5e9", false),
-        ("zcode", "app:zcode", "#f59e0b", false),
-        ("qoder", "app:qoder", "#14b8a6", false),
-        ("hermes", "app:hermes", "#f97316", false),
-        ("codebuddy", "app:codebuddy", "#6c4dff", false),
-        ("workbuddy", "app:workbuddy", "#2b66ff", false),
-        ("custom", "+", "#8c909f", false),
-    ]
+    let mut shortcuts = crate::backend::infrastructure::app_registry::default_app_shortcuts();
+    // The generic "custom" placeholder is intentionally not a brand entry.
+    shortcuts.push(("custom", "+", "#8c909f", false));
+    shortcuts
 }
 
 fn rail_item(id: &str, label: &str, icon: &str, scope: &str, position: &str) -> RailMenuItem {

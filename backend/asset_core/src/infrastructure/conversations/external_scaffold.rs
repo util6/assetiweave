@@ -55,6 +55,7 @@ pub fn scaffold_external_adapter(
         ],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
         web_plugin_protocol: None,
         target_domains: Vec::new(),
