@@ -243,6 +243,35 @@ describe("DataToolbar", () => {
     expect(html).not.toContain("<select");
   });
 
+  it("renders an optional footer action that closes the menu when selected", async () => {
+    const onManage = vi.fn();
+
+    render(
+      <ToolbarMultiSelectDropdown
+        allLabel="全部标签"
+        ariaLabel="模型标签筛选"
+        clearLabel="清除筛选"
+        emptyLabel="暂无可用标签"
+        footerAction={{ label: "管理模型标签…", onSelect: onManage }}
+        label="模型标签"
+        onClear={() => undefined}
+        onToggleValue={() => undefined}
+        options={[{ label: "规划", value: "tag-plan" }]}
+        selectedValues={[]}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "模型标签筛选" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    const footer = await screen.findByRole("menuitem", {
+      name: "管理模型标签…",
+    });
+    fireEvent.click(footer);
+
+    expect(onManage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menuitem", { name: "管理模型标签…" })).toBeNull();
+  });
+
   it("keeps filter, sort, and text action controls compact", () => {
     const html = renderToStaticMarkup(
       <DataToolbar

@@ -75,6 +75,9 @@ import {
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
+import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
+import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagFilterDropdown";
+import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
 import { WebAccountSwitcherBar } from "../../components/conversations/WebAccountSwitcherBar";
@@ -110,6 +113,7 @@ import {
   conversationSessionDetailQueryOptions,
   conversationSessionsQueryOptions,
   isWebRecordAdapter,
+  modelTagsQueryOptions,
   loadAllConversationSessionPages,
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
@@ -162,6 +166,7 @@ import type {
   ConversationSessionListItem,
   ConversationTurn as ConversationTurnRecord,
   ConversationTurnDetail,
+  ModelTagDefinition,
 } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { conversationIdFragment } from "../../utils/conversationIds";
@@ -235,6 +240,7 @@ export function ConversationsPage({
   const {
     activeSearchTarget,
     appSettings,
+    clearModelTagFilters,
     clearSessionDetail: clearConversationSelection,
     closeSession,
     contentQuery,
@@ -256,6 +262,7 @@ export function ConversationsPage({
     openDetachedSession,
     openSession,
     outputRoot,
+    pruneModelTagFilters,
     query,
     reconcileAppSelection,
     reconcileProjectSelection,
@@ -266,6 +273,7 @@ export function ConversationsPage({
     selectProject,
     selectTurn,
     selectedAppId,
+    selectedModelTagIds,
     selectedProjectKey,
     selectedTurnId,
     selectedTurnIds,
@@ -295,6 +303,7 @@ export function ConversationsPage({
     showSessionBrowser,
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
+    toggleModelTagFilter,
     toggleTurnSelection,
     updateContentVisibility,
   } = useConversationsController({ recordKind: currentRecordKind });
@@ -354,8 +363,18 @@ export function ConversationsPage({
       currentRecordKind,
       query,
       webRecordMode ? selectedWebSourceId : null,
+      selectedModelTagIds,
     ),
   );
+  const modelTagsQuery = useQuery(modelTagsQueryOptions(activeScope));
+  const availableModelTags = useMemo(
+    () => modelTagsQuery.data ?? [],
+    [modelTagsQuery.data],
+  );
+  useEffect(() => {
+    if (!modelTagsQuery.data) return;
+    pruneModelTagFilters(modelTagsQuery.data.map((tag) => tag.id));
+  }, [modelTagsQuery.data, pruneModelTagFilters]);
   const sessionDetailQuery = useQuery({
     ...conversationSessionDetailQueryOptions(
       activeScope,
@@ -849,6 +868,11 @@ export function ConversationsPage({
         session.id.startsWith(navigationTarget.sessionId),
     );
     if (!targetSession) {
+      // 深链目标可能被模型标签筛选拦截：先清空筛选等待无过滤目录刷新，再决定是否报错。
+      if (selectedModelTagIds.length > 0) {
+        clearModelTagFilters();
+        return;
+      }
       onNotifyError(t("conversation.navigation.sessionMissing"));
       consumeNavigationTarget(navigationTarget.nonce);
       return;
@@ -873,11 +897,13 @@ export function ConversationsPage({
       sessionId: targetSession.id,
     });
   }, [
+    clearModelTagFilters,
     consumeNavigationTarget,
     currentRecordKind,
     navigationTarget,
     onNotifyError,
     openConversationTarget,
+    selectedModelTagIds,
     sessionCatalogReady,
     sessions,
     t,
@@ -965,6 +991,7 @@ export function ConversationsPage({
               currentRecordKind,
               query,
               webRecordMode ? selectedWebSourceId : null,
+              selectedModelTagIds,
             ),
           ),
         ]);
@@ -981,6 +1008,7 @@ export function ConversationsPage({
       query,
       queryClient,
       reconcileSessionSelection,
+      selectedModelTagIds,
       selectedWebSourceId,
       webRecordMode,
     ],
@@ -1512,6 +1540,16 @@ export function ConversationsPage({
                     : "toolbar.sort.direction.ascTitle",
                 )}
               />
+              {availableModelTags.length > 0 ? (
+                <ModelTagFilterDropdown
+                  onClear={clearModelTagFilters}
+                  onManageModelTags={() => onOpenSettings("conversations.pricing")}
+                  onToggleTag={toggleModelTagFilter}
+                  selectedTagIds={selectedModelTagIds}
+                  t={t}
+                  tags={availableModelTags}
+                />
+              ) : null}
             </>
           }
           sticky
@@ -2186,6 +2224,10 @@ export function SessionTurnWorkspace({
   const [hiddenSystemSessionId, setHiddenSystemSessionId] = useState<
     string | null
   >(null);
+  const [selectedSidebarTagState, setSidebarTagFilter] = useState<{
+    sessionId: string;
+    tagId: string;
+  } | null>(null);
   const currentSessionId = session?.session.id ?? null;
   const hideSystemTurns =
     currentSessionId != null && hiddenSystemSessionId === currentSessionId;
@@ -2195,12 +2237,53 @@ export function SessionTurnWorkspace({
     [turns],
   );
   const systemFilterActive = hideSystemTurns && hasSystemTurns;
-  const displayedTurns = useMemo(
+  const systemFilteredTurns = useMemo(
     () =>
       systemFilterActive
         ? turns.filter((item) => item.turn.prompt_kind !== "system")
         : turns,
     [systemFilterActive, turns],
+  );
+  const resolvedModelTags = session?.resolved_model_tags;
+  const sidebarTagEntries = useMemo(() => {
+    const resolved = resolvedModelTags ?? {};
+    const orderedTags = new Map<string, string>();
+    for (const tags of Object.values(resolved)) {
+      for (const tag of tags) {
+        if (!orderedTags.has(tag.id)) orderedTags.set(tag.id, tag.name);
+      }
+    }
+    const counts = new Map<string, number>();
+    for (const item of systemFilteredTurns) {
+      const tags = resolved[item.turn.model?.trim() ?? ""] ?? [];
+      for (const tag of tags) {
+        counts.set(tag.id, (counts.get(tag.id) ?? 0) + 1);
+      }
+    }
+    const entries: { id: string; name: string; count: number }[] = [];
+    for (const [id, name] of orderedTags) {
+      const count = counts.get(id) ?? 0;
+      if (count > 0) entries.push({ id, name, count });
+    }
+    return entries;
+  }, [resolvedModelTags, systemFilteredTurns]);
+  // 选中态严格绑定当前会话，且标签消失后自动回落 `all`，避免跨会话残留。
+  const selectedSidebarTagId =
+    selectedSidebarTagState?.sessionId === currentSessionId &&
+    sidebarTagEntries.some((entry) => entry.id === selectedSidebarTagState.tagId)
+      ? selectedSidebarTagState.tagId
+      : "all";
+  const tagFilterActive = selectedSidebarTagId !== "all";
+  const displayedTurns = useMemo(
+    () =>
+      tagFilterActive
+        ? systemFilteredTurns.filter((item) =>
+            (resolvedModelTags?.[item.turn.model?.trim() ?? ""] ?? []).some(
+              (tag) => tag.id === selectedSidebarTagId,
+            ),
+          )
+        : systemFilteredTurns,
+    [resolvedModelTags, selectedSidebarTagId, systemFilteredTurns, tagFilterActive],
   );
   const searchTargetKey = activeSearchTarget
     ? `${activeSearchTarget.sessionId ?? ""}:${activeSearchTarget.turnId}:${activeSearchTarget.blockId ?? ""}`
@@ -2209,20 +2292,27 @@ export function SessionTurnWorkspace({
   useEffect(() => {
     if (searchTargetKey !== handledSearchTargetKeyRef.current) {
       handledSearchTargetKeyRef.current = searchTargetKey;
-      const targetsSystemTurn = Boolean(
-        activeSearchTarget?.turnId &&
-        turns.some(
-          (item) =>
-            item.turn.id === activeSearchTarget.turnId &&
-            item.turn.prompt_kind === "system",
-        ),
-      );
-      if (targetsSystemTurn) {
-        setHiddenSystemSessionId(null);
-        return;
+      const targetTurn = activeSearchTarget?.turnId
+        ? turns.find((item) => item.turn.id === activeSearchTarget.turnId)
+        : null;
+      if (targetTurn) {
+        // 搜索命中被系统筛选或标签筛选隐藏的轮次：同时穿透解除对应筛选，保证跳转落在目标轮次。
+        const hiddenBySystem =
+          systemFilterActive && targetTurn.turn.prompt_kind === "system";
+        const targetTags =
+          resolvedModelTags?.[targetTurn.turn.model?.trim() ?? ""] ?? [];
+        const hiddenByTag =
+          tagFilterActive &&
+          !targetTags.some((tag) => tag.id === selectedSidebarTagId);
+        if (hiddenBySystem || hiddenByTag) {
+          if (hiddenBySystem) setHiddenSystemSessionId(null);
+          if (hiddenByTag) setSidebarTagFilter(null);
+          return;
+        }
       }
     }
-    if (!systemFilterActive || displayedTurns.length === 0) return;
+    if ((!systemFilterActive && !tagFilterActive) || displayedTurns.length === 0)
+      return;
     const stillVisible =
       selectedTurnId != null &&
       displayedTurns.some((item) => item.turn.id === selectedTurnId);
@@ -2233,9 +2323,12 @@ export function SessionTurnWorkspace({
     activeSearchTarget?.turnId,
     displayedTurns,
     onTurnSelect,
+    resolvedModelTags,
     searchTargetKey,
+    selectedSidebarTagId,
     selectedTurnId,
     systemFilterActive,
+    tagFilterActive,
     turns,
   ]);
   const selectedTurnIndex = selectedTurnId
@@ -2382,6 +2475,23 @@ export function SessionTurnWorkspace({
         title={t("conversation.column.turns")}
         icon={<Layers3 size={16} />}
         scrollRef={turnListScrollRef}
+        subheader={
+          session && sidebarTagEntries.length > 0 ? (
+            <SessionTurnSidebarTagFilter
+              entries={sidebarTagEntries}
+              onSelect={(id) =>
+                setSidebarTagFilter(
+                  id === "all"
+                    ? null
+                    : { sessionId: session.session.id, tagId: id },
+                )
+              }
+              selectedId={selectedSidebarTagId}
+              t={t}
+              totalCount={systemFilteredTurns.length}
+            />
+          ) : null
+        }
       >
         {!session ? (
           <ConversationLoadingState label={t("conversation.session.loading")} />
@@ -2390,7 +2500,11 @@ export function SessionTurnWorkspace({
         ) : turns.length === 0 ? (
           <EmptyPanel>{t("conversation.turn.emptyForSearch")}</EmptyPanel>
         ) : displayedTurns.length === 0 ? (
-          <EmptyPanel>{t("conversation.turn.emptyForSystemFilter")}</EmptyPanel>
+          <EmptyPanel>
+            {tagFilterActive
+              ? t("conversation.turn.emptyForModelTagFilter")
+              : t("conversation.turn.emptyForSystemFilter")}
+          </EmptyPanel>
         ) : (
           <RenderActivityProvider scrollElementRef={turnListScrollRef}>
             <VirtualizedCollection
@@ -2417,6 +2531,9 @@ export function SessionTurnWorkspace({
               renderItem={(item) => (
                 <TurnListItem
                   index={item.turn.turn_index + 1}
+                  modelTags={
+                    resolvedModelTags?.[item.turn.model?.trim() ?? ""] ?? []
+                  }
                   onOpenSubagent={handleRailSubagentOpen}
                   onSelect={() => {
                     onTurnSelect(item.turn.id);
@@ -2510,6 +2627,7 @@ function TurnListToggleButton({
 
 function TurnListItem({
   index,
+  modelTags,
   onOpenSubagent,
   onSelect,
   onSelectionChange,
@@ -2521,6 +2639,7 @@ function TurnListItem({
   turnDetail,
 }: {
   index?: number;
+  modelTags: readonly ModelTagDefinition[];
   onOpenSubagent: (
     portal: SubagentDispatchPortal,
     turn: ConversationTurnRecord,
@@ -2586,6 +2705,15 @@ function TurnListItem({
               {isSystemTurn ? (
                 <span className="mr-1.5 inline-flex items-center rounded-full border border-theme-card-border/70 bg-theme-control/55 px-1.5 py-0.5 text-code-xs font-medium text-on-surface-variant align-middle">
                   {t("conversation.turn.systemBadge")}
+                </span>
+              ) : null}
+              {modelTags.length > 0 ? (
+                <span className="mr-1.5 inline-flex align-middle">
+                  <ModelTagBadgeGroup
+                    maxVisible={2}
+                    size="xs"
+                    tags={modelTags}
+                  />
                 </span>
               ) : null}
               {title}
@@ -2685,6 +2813,8 @@ export function TurnPreview({
   const title =
     conversationTurnTitle(turnDetail) ??
     t("conversation.markdown.untitledTurn");
+  const turnModelTags =
+    session.resolved_model_tags?.[turnDetail.turn.model?.trim() ?? ""] ?? [];
   const [commandProjections, setCommandProjections] = useState<
     ConversationCommandProjection[]
   >([]);
@@ -2865,6 +2995,7 @@ export function TurnPreview({
                 activeBlockId={activeBlockId}
                 colors={contentCardColors}
                 controller={contentController}
+                modelTags={turnModelTags}
                 onCommandPartsVisible={handleCommandPartsVisible}
                 onCopyError={onCopyError}
                 onOpenSubagent={onOpenSubagent}

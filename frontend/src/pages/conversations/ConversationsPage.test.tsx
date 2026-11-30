@@ -696,6 +696,61 @@ describe("MarkdownContent", () => {
     expect(screen.queryByText(/abcdef123/)).toBeNull();
   });
 
+  it("renders session model tags before the short id and skips them for unconfigured sessions", () => {
+    const baseSession = {
+      ...sessionDetail.session,
+      id: "conversation-session-abcdef1234567890abcdef1234567890",
+      turn_count: 2,
+    };
+    const withTags = renderToStaticMarkup(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [
+          {
+            ...baseSession,
+            model_tags: [
+              {
+                id: "tag-plan",
+                name: "规划",
+                colorTone: "primary",
+                turnCount: 2,
+                matchedModels: ["o3"],
+              },
+            ],
+          },
+        ])}
+        onAppSelect={vi.fn()}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
+    );
+
+    expect(withTags).toContain("规划");
+    expect(withTags.indexOf("规划")).toBeLessThan(
+      withTags.indexOf("复制会话短 ID"),
+    );
+
+    const withoutTags = renderToStaticMarkup(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [baseSession])}
+        onAppSelect={vi.fn()}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
+    );
+
+    expect(withoutTags).not.toContain("data-model-tag-group");
+  });
+
   it("shows app and session id chips on content search result entries", () => {
     const hit: ConversationSearchHit = {
       block_id: "part-1-answer",
@@ -1498,6 +1553,33 @@ describe("MarkdownContent", () => {
     );
   });
 
+  it("renders the resolved model tags beside the prompt model badge", () => {
+    const turnWithModel: ConversationTurnDetail = {
+      ...questionDetail,
+      turn: { ...questionDetail.turn, model: "o3" },
+    };
+    const html = renderToStaticMarkup(
+      <TurnPreview
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        outputRoot="/tmp/conversation-export"
+        session={{
+          ...sessionDetail,
+          resolved_model_tags: {
+            o3: [{ id: "tag-plan", name: "规划", colorTone: "primary" }],
+          },
+        }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turnDetail={turnWithModel}
+      />,
+    );
+
+    expect(html).toContain("o3");
+    expect(html).toContain('data-model-tag-badge="tag-plan"');
+    expect(html.indexOf("o3")).toBeLessThan(html.indexOf("规划"));
+  });
+
   it("reports the message from a structured Tauri projector error", async () => {
     vi.spyOn(
       conversationCommandProjectionService,
@@ -1941,6 +2023,97 @@ describe("MarkdownContent", () => {
       ...container.querySelectorAll("[data-conversation-turn-id]"),
     ].map((node) => node.getAttribute("data-conversation-turn-id"));
     expect(renderedTurnIds).toEqual(["turn-root"]);
+  });
+
+  it("renders sidebar model tag filters and per-turn tag badges", () => {
+    const taggedTurns = taggedWorkspaceTurns();
+    const html = renderToStaticMarkup(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={taggedTurns[0]!}
+        selectedTurnId={taggedTurns[0]!.turn.id}
+        selectedTurnIds={new Set()}
+        session={taggedSessionDetail(taggedTurns)}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={taggedTurns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(html).toContain("全部 (2)");
+    expect(html).toContain("规划 (1)");
+    expect(html).toContain("执行 (1)");
+    expect(html).toContain('aria-label="按模型标签筛选轮次"');
+    expect(html).toContain('data-model-tag-badge="tag-plan"');
+    expect(html).toContain('data-model-tag-badge="tag-exec"');
+  });
+
+  it("narrows the sidebar to a model tag and auto-selects the first visible turn", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const taggedTurns = taggedWorkspaceTurns();
+    const onTurnSelect = vi.fn();
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={onTurnSelect}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={taggedTurns[1]!}
+        selectedTurnId={taggedTurns[1]!.turn.id}
+        selectedTurnIds={new Set()}
+        session={taggedSessionDetail(taggedTurns)}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={taggedTurns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    const rowIds = () =>
+      [...container.querySelectorAll("[data-conversation-turn-row-id]")].map(
+        (node) => node.getAttribute("data-conversation-turn-row-id"),
+      );
+    expect(rowIds()).toEqual(["turn-1", "turn-2"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "规划 (1)" }));
+
+    expect(rowIds()).toEqual(["turn-1"]);
+    expect(onTurnSelect).toHaveBeenCalledWith("turn-1");
+    expect(
+      screen.getByRole("button", { name: "规划 (1)" }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "全部 (2)" }));
+    expect(rowIds()).toEqual(["turn-1", "turn-2"]);
   });
 
   it("renders structured loading surfaces before a session detail arrives", () => {
@@ -2665,6 +2838,32 @@ const sessionDetail: ConversationSessionDetail = {
   },
   turns: [questionDetail, questionDetailTurnTwo],
 };
+
+function taggedWorkspaceTurns(): ConversationTurnDetail[] {
+  return [
+    {
+      ...questionDetail,
+      turn: { ...questionDetail.turn, model: "o3" },
+    },
+    {
+      ...questionDetailTurnTwo,
+      turn: { ...questionDetailTurnTwo.turn, model: "gpt-5" },
+    },
+  ];
+}
+
+function taggedSessionDetail(
+  turns: ConversationTurnDetail[],
+): ConversationSessionDetail {
+  return {
+    ...sessionDetail,
+    turns,
+    resolved_model_tags: {
+      "gpt-5": [{ id: "tag-exec", name: "执行", colorTone: "neutral" }],
+      o3: [{ id: "tag-plan", name: "规划", colorTone: "primary" }],
+    },
+  };
+}
 
 const adapters: ConversationAdapter[] = [
   {

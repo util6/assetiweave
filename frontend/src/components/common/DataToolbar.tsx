@@ -463,6 +463,7 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
   ariaLabel,
   clearLabel,
   emptyLabel,
+  footerAction,
   icon,
   label,
   onClear,
@@ -474,6 +475,7 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
   ariaLabel: string;
   clearLabel: string;
   emptyLabel: string;
+  footerAction?: { label: string; onSelect: () => void };
   icon?: ReactNode;
   label: string;
   onClear: () => void;
@@ -532,6 +534,23 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
               </button>
             </>
           )}
+          {footerAction ? (
+            <>
+              <DropdownMenuPrimitive.Separator className="my-2 h-px bg-theme-control-border" />
+              <DropdownMenuPrimitive.Item asChild>
+                <button
+                  className="h-8 w-full rounded-xl px-2 text-left text-body-sm text-on-surface-variant transition-[background-color,color] duration-200 hover:bg-theme-control-hover hover:text-on-surface"
+                  onClick={() => {
+                    setOpen(false);
+                    footerAction.onSelect();
+                  }}
+                  type="button"
+                >
+                  {footerAction.label}
+                </button>
+              </DropdownMenuPrimitive.Item>
+            </>
+          ) : null}
         </ToolbarDropdownContent>
       </DropdownMenuPrimitive.Portal>
     </DropdownMenuPrimitive.Root>
