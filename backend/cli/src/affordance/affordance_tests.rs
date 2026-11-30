@@ -123,6 +123,7 @@ fn test_conversation_builtin_affordance_integrity() {
         "adapter",
         "source",
         "data",
+        "data candidates",
     ];
 
     for cmd in required_commands {
