@@ -17,14 +17,9 @@ import type {
   MemoryNodeStatus,
   RecentTreeNodeView,
 } from "../../../types/memory";
-import {
-  APP_SHORTCUT_ICON_FRAME_CLASS,
-  AppShortcutIcon,
-  AppShortcutIconForShortcut,
-  appShortcutIconFrameStyle,
-  resolveAppIconKey,
-  resolveAppShortcutAccentColor,
-} from "../../apps/AppShortcutIcon";
+import { resolveAppDisplayName } from "../../../config/appIdentity";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
+import { APP_SHORTCUT_ICON_FRAME_CLASS } from "../../apps/AppShortcutIcon";
 import { SessionShortIdChip } from "../../conversations/SessionShortIdChip";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -33,7 +28,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
 import {
   buildNodeNavigationTarget,
   buildParentNavigationTarget,
-  formatAgentDisplayName,
   formatClockTime,
   formatParentAnchorLabel,
   formatShortTime,
@@ -58,13 +52,6 @@ export interface MemoryNodeCardProps {
   showParentContext?: boolean;
   t: Translator;
   updating?: boolean;
-}
-
-function normalizeAgentKey(sourceAgent: string | null | undefined): string {
-  const raw = sourceAgent?.trim().toLowerCase() ?? "";
-  if (!raw) return "";
-  if (raw === "claude-code") return "claude";
-  return raw;
 }
 
 function statusDotClass(status: MemoryNodeStatus): string {
@@ -127,20 +114,8 @@ export function MemoryNodeCard({
   const isCompleted = node.status === "completed";
   const isDismissed = node.status === "dismissed";
 
-  const normalizedAgent = normalizeAgentKey(node.sourceAgent);
-  const iconKey = resolveAppIconKey(normalizedAgent);
-  const matchedShortcut =
-    appShortcuts.find(
-      (shortcut) =>
-        (iconKey && resolveAppIconKey(shortcut) === iconKey) ||
-        shortcut.appKind.toLowerCase() === normalizedAgent ||
-        shortcut.profileId.toLowerCase() ===
-          (node.sourceAgent?.trim().toLowerCase() ?? ""),
-    ) ?? null;
-  const accentColor =
-    matchedShortcut?.accentColor ??
-    resolveAppShortcutAccentColor(iconKey ?? normalizedAgent, appShortcuts);
-  const agentDisplayName = formatAgentDisplayName(node.sourceAgent);
+  const agentDisplayName = resolveAppDisplayName(node.sourceAgent);
+  const hasAgent = Boolean(node.sourceAgent?.trim());
 
   const showParentPill =
     Boolean(node.parentId) ||
@@ -175,32 +150,24 @@ export function MemoryNodeCard({
             }
             className="relative mt-0.5 shrink-0"
           >
-            <span
-              className={clsx(
-                APP_SHORTCUT_ICON_FRAME_CLASS,
-                "size-10 text-body-sm font-bold shadow-[var(--theme-shadow-control-inset)]",
-                !accentColor &&
-                  "border-theme-control-border/75 bg-theme-control/75 text-on-surface-variant",
-              )}
-              style={appShortcutIconFrameStyle(accentColor)}
-            >
-              {matchedShortcut ? (
-                <AppShortcutIconForShortcut
-                  className="size-5"
-                  shortcut={matchedShortcut}
-                />
-              ) : iconKey || normalizedAgent ? (
-                <AppShortcutIcon
-                  appKind={iconKey ?? normalizedAgent}
-                  className="size-5"
-                  displayIcon={
-                    iconKey ? `app:${iconKey}` : normalizedAgent.slice(0, 2)
-                  }
-                />
-              ) : (
+            {hasAgent ? (
+              <AppBrandBadge
+                appKind={node.sourceAgent}
+                className="size-10 text-body-sm font-bold shadow-[var(--theme-shadow-control-inset)]"
+                displayName={agentDisplayName}
+                iconClassName="size-5"
+                shortcuts={appShortcuts}
+              />
+            ) : (
+              <span
+                className={clsx(
+                  APP_SHORTCUT_ICON_FRAME_CLASS,
+                  "size-10 border-theme-control-border/75 bg-theme-control/75 text-on-surface-variant",
+                )}
+              >
                 <GitBranch size={17} />
-              )}
-            </span>
+              </span>
+            )}
             <span
               aria-hidden="true"
               className={clsx(
