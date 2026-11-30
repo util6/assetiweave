@@ -318,6 +318,7 @@ Controlled cascade cleanup: delete explicit sessions (`--session`) or every sess
 - `aiwc conversation data cleanup --format json --session <ID_OR_SHORT_ID>`
 - `aiwc conversation data cleanup --session <ID_OR_SHORT_ID> --yes`
 - `aiwc conversation data cleanup --category missing_stale --stale-grace-days 30 --yes`
+- `aiwc conversation data cleanup --category low_value_noise --low-value-max-bytes 4096 --yes`
 - `aiwc conversation data cleanup --category missing_migrated --claimed-native-id <NATIVE_UUID> --yes`
 - `aiwc conversation data cleanup --session <ID> --force-referenced --yes`
 
@@ -325,7 +326,7 @@ Controlled cascade cleanup: delete explicit sessions (`--session`) or every sess
 - JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirm`, `requested`, `resolved_count`, `deleted{sessions,subagent_sessions,turns,parts}`, `targets`, `skipped_protected`, `not_found`, `tombstoned_count`, `search_revision`, `index_status` and `post_check{orphan_turns,orphan_parts}`.
 - Without `--yes` (or with `--dry-run`) the database is untouched: no rows, no tombstones, no search revision bump; `deleted` stays zero and `index_status` is `dry_run`.
 - Cascade deletes every descendant subagent session, turn and part, writes a tombstone per root session so a later full sync will not resurrect it, and bumps the search source revision.
-- Threshold flags (`--stale-grace-days`, `--low-value-max-turns`, `--low-value-max-chars`, `--low-value-keyword`) are shared with `data candidates`, but `--low-value-max-bytes` is not: the cleanup path always uses the conservative 4096-byte guard. `--source` only filters the `--category` path. There is no page limit on `--category`: every matching session is deleted.
+- Threshold flags (`--stale-grace-days`, `--low-value-max-turns`, `--low-value-max-chars`, `--low-value-max-bytes`, `--low-value-keyword`) are shared with `data candidates` with identical names, meaning and defaults (the byte guard defaults to 4096). `--source` only filters the `--category` path. There is no page limit on `--category`: every matching session is deleted.
 - After `--yes` the index status is reported as `stale_scheduled` (a background rebuild was scheduled, not necessarily finished) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
 - `not_found` identifiers are reported but never fail the command (exit code 0). An empty selection (neither `--session` nor `--category`, or a category that matches nothing) is an error.
 
