@@ -412,6 +412,125 @@ pub fn render_conversation_cleanup_candidates(
     }
 }
 
+/// 受控清理：JSON 走标准信封，表格分「将删除 / 已删除 / 受保护跳过 / 未找到」四段。
+pub fn render_conversation_cleanup(
+    report: &asset_core::application::ConversationCleanupReport,
+    format: OutputFormat,
+) {
+    match format {
+        OutputFormat::Json => {
+            render_ok_json(report);
+        }
+        OutputFormat::Table => {
+            let headline = match report.requested.mode {
+                asset_core::application::ConversationCleanupMode::Sessions => "explicit sessions",
+                asset_core::application::ConversationCleanupMode::Categories => "category filter",
+            };
+            if report.dry_run {
+                println!("DRY RUN ({headline}): nothing is written without --yes.");
+            } else {
+                println!("CLEANUP ({headline}): deleted rows are gone and tombstoned.");
+            }
+            println!(
+                "Resolved targets: {} | Protected skipped: {} | Not found: {}",
+                report.resolved_count,
+                report.skipped_protected.len(),
+                report.not_found.len(),
+            );
+
+            if !report.targets.is_empty() {
+                let title = if report.dry_run {
+                    "Will delete"
+                } else {
+                    "Deleted"
+                };
+                println!("\n{}:", title);
+                let mut table = Table::new();
+                table.load_preset(UTF8_FULL);
+                table.set_content_arrangement(ContentArrangement::Dynamic);
+                table.set_header(vec![
+                    Cell::new("Short ID").fg(Color::Cyan),
+                    Cell::new("Source").fg(Color::Cyan),
+                    Cell::new("External ID").fg(Color::Cyan),
+                    Cell::new("Category").fg(Color::Cyan),
+                    Cell::new("Flags").fg(Color::Cyan),
+                ]);
+                for target in &report.targets {
+                    let flags = if target.memory_referenced {
+                        "FORCED (memory)"
+                    } else {
+                        "-"
+                    };
+                    table.add_row(vec![
+                        Cell::new(&target.short_id),
+                        Cell::new(&target.source_id),
+                        Cell::new(&target.external_id),
+                        Cell::new(target.category.as_deref().unwrap_or("-")),
+                        Cell::new(flags),
+                    ]);
+                }
+                println!("{table}");
+            }
+
+            if !report.dry_run {
+                println!(
+                    "Cascade: sessions {} (subagent {}), turns {}, parts {} | tombstones {}",
+                    report.deleted.sessions,
+                    report.deleted.subagent_sessions,
+                    report.deleted.turns,
+                    report.deleted.parts,
+                    report.tombstoned_count,
+                );
+            }
+
+            if !report.skipped_protected.is_empty() {
+                println!("\nProtected skipped (PROTECTED by memory anchor):");
+                let mut table = Table::new();
+                table.load_preset(UTF8_FULL);
+                table.set_content_arrangement(ContentArrangement::Dynamic);
+                table.set_header(vec![
+                    Cell::new("Short ID").fg(Color::Cyan),
+                    Cell::new("External ID").fg(Color::Cyan),
+                    Cell::new("Category").fg(Color::Cyan),
+                    Cell::new("Flags").fg(Color::Cyan),
+                ]);
+                for skipped in &report.skipped_protected {
+                    table.add_row(vec![
+                        Cell::new(&skipped.short_id),
+                        Cell::new(&skipped.external_id),
+                        Cell::new(skipped.category.as_deref().unwrap_or("-")),
+                        Cell::new("PROTECTED"),
+                    ]);
+                }
+                println!("{table}");
+                println!("Use --force-referenced only if these memory anchors can be discarded.");
+            }
+
+            if !report.not_found.is_empty() {
+                println!("\nNot found (ignored, command still succeeded):");
+                for identifier in &report.not_found {
+                    println!("  - {identifier}");
+                }
+            }
+
+            let revision = report
+                .search_revision
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "-".to_string());
+            println!(
+                "\nSearch revision: {} | Index status: {}",
+                revision, report.index_status
+            );
+            if let Some(post_check) = report.post_check {
+                println!(
+                    "Post-check orphans: turns {} | parts {}",
+                    post_check.orphan_turns, post_check.orphan_parts
+                );
+            }
+        }
+    }
+}
+
 fn human_bytes(bytes: i64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     let bytes = bytes.max(0);

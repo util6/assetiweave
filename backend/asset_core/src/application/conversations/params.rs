@@ -236,6 +236,42 @@ pub struct ConversationCleanupCandidateParams {
     pub offset: Option<usize>,
 }
 
+/// 受控对话清理参数。
+///
+/// 目标二选一：`session_ids`（完整或短 ID）与 `categories`（复用候选分类判定）。
+/// 写入条件是 `confirm && !dry_run`，其余情况都是只读干跑，零写入（含墓碑与修订号）。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationCleanupParams {
+    /// 显式点名的会话标识，支持完整 `conversation-session-<hash>` 或 8 位短 ID。
+    #[serde(default, alias = "sessionIds")]
+    pub session_ids: Vec<String>,
+    /// 按候选分类清理；与 `session_ids` 互斥。未知分类会以校验错误拒绝。
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default, alias = "sourceId")]
+    pub source_id: Option<String>,
+    /// 已被 T3 线程认领的原生会话标识集合，仅用于分类路径的 `missing_migrated`。
+    #[serde(default, alias = "claimedNativeIds")]
+    pub claimed_native_ids: Vec<String>,
+    #[serde(default, alias = "staleGraceDays")]
+    pub stale_grace_days: Option<u32>,
+    #[serde(default, alias = "lowValueMaxTurns")]
+    pub low_value_max_turns: Option<i64>,
+    #[serde(default, alias = "lowValueMaxChars")]
+    pub low_value_max_chars: Option<usize>,
+    #[serde(default, alias = "lowValueKeywords")]
+    pub low_value_keywords: Vec<String>,
+    /// 显式干跑同义词：即使 `confirm` 为真也不写入。
+    #[serde(default, alias = "dryRun")]
+    pub dry_run: bool,
+    /// `--yes` 语义：为假时绝不写入。
+    #[serde(default)]
+    pub confirm: bool,
+    /// 允许删除被记忆锚点引用的会话（默认跳过）。
+    #[serde(default, alias = "forceReferenced")]
+    pub force_referenced: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ConversationDataRollbackParams {
     #[serde(alias = "backupPath")]

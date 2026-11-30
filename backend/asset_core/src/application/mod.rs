@@ -31,6 +31,11 @@ pub use catalog::params::{
 };
 pub use conversations::{
     conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus,
+    conversation_cleanup::{
+        ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+        ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+        ConversationCleanupTarget,
+    },
     conversation_cleanup_candidates::{
         ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
         ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
@@ -49,15 +54,16 @@ pub use conversations::{
         ConversationAdapterPackageVersionChangeParams, ConversationAdapterUnregisterParams,
         ConversationAdapterWorkspaceUpgradeParams, ConversationBlockGetParams,
         ConversationBlockListParams, ConversationCardGetParams, ConversationCleanupCandidateParams,
-        ConversationDataAuditParams, ConversationDataRepairParams, ConversationDataRollbackParams,
-        ConversationIncrementalSearchParams, ConversationOutlineParams,
-        ConversationPartTranslationUpdateParams, ConversationScriptCatalogParams,
-        ConversationScriptInstallParams, ConversationSearchParams, ConversationSearchResult,
-        ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
-        ConversationSessionExportParams, ConversationSessionGetParams,
-        ConversationSessionListParams, ConversationSessionOutlineParams,
-        ConversationSourceDisableParams, ConversationSourceUpsertParams, ConversationSyncMode,
-        ConversationSyncParams, ConversationTurnGetParams, ConversationTurnListParams,
+        ConversationCleanupParams, ConversationDataAuditParams, ConversationDataRepairParams,
+        ConversationDataRollbackParams, ConversationIncrementalSearchParams,
+        ConversationOutlineParams, ConversationPartTranslationUpdateParams,
+        ConversationScriptCatalogParams, ConversationScriptInstallParams, ConversationSearchParams,
+        ConversationSearchResult, ConversationSearchTaskResultGetParams,
+        ConversationSearchTaskSummary, ConversationSessionExportParams,
+        ConversationSessionGetParams, ConversationSessionListParams,
+        ConversationSessionOutlineParams, ConversationSourceDisableParams,
+        ConversationSourceUpsertParams, ConversationSyncMode, ConversationSyncParams,
+        ConversationTurnGetParams, ConversationTurnListParams,
     },
     resolve_time_window_bounds, resolve_unified_time,
 };
