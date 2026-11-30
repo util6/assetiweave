@@ -187,6 +187,7 @@ impl<'a> ConversationOperations<'a> {
             stale_grace_days: args.stale_grace_days,
             low_value_max_turns: args.low_value_max_turns,
             low_value_max_chars: args.low_value_max_chars,
+            low_value_max_bytes: args.low_value_max_bytes,
             low_value_keywords: args.low_value_keyword.clone(),
             limit: Some(args.limit),
             offset: Some(args.offset),

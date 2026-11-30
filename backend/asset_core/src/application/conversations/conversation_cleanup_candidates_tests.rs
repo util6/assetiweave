@@ -286,6 +286,34 @@ impl Fixture {
         .expect("insert turn");
     }
 
+    /// 插入带正文回答的单轮，用于验证「短问候 + 长产出」不被误判为噪声。
+    async fn insert_turn_with_response(
+        &self,
+        session_id: &str,
+        turn_index: i64,
+        prompt: &str,
+        response: &str,
+    ) {
+        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, response, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+            "#,
+        )
+        .bind(&self.tenant_id)
+        .bind(&turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(prompt)
+        .bind(response)
+        .bind(Utc::now().to_rfc3339())
+        .execute(self.pool())
+        .await
+        .expect("insert turn with response");
+    }
+
     async fn insert_part(&self, session_id: &str, turn_index: i64, kind: &str) {
         let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
         sqlx::query(
@@ -524,6 +552,146 @@ async fn candidate_scan_is_read_only_and_keeps_search_revision() {
     assert_eq!(
         before, after,
         "candidate scan must not change conversation rows, tombstones or search revision"
+    );
+}
+
+/// F1 回归：清理候选盘点绝不能物理改写/删除记忆与 Markdown 文件。
+///
+/// 预置一个只有历史未折叠 slug、没有规范 slug 文件的记忆状态；跑候选盘点后
+/// 该文件及其 Markdown 投影必须原样保留（内容与 mtime 均不变），规范 slug 文件
+/// 绝不能凭空创建；但历史文件里的锚点仍必须被识别为受保护。
+#[tokio::test]
+async fn candidate_scan_never_touches_legacy_memory_files() {
+    let fixture = Fixture::open().await;
+    let storage = fixture.service.memory_storage();
+
+    let prefix = crate::backend::application::memory::legacy_project_slug_prefix()
+        .expect("host home prefix must resolve for this test");
+    let canonical = "isolated-legacy-project";
+    let legacy_slug = format!("{prefix}-{canonical}");
+
+    let now = Utc::now().to_rfc3339();
+    let mut legacy_state = ProjectMemoryState::new(&legacy_slug);
+    let mut tree = TopicTree::new("legacy-topic", "Legacy topic");
+    tree.insert_node(
+        MemoryTreeNode {
+            id: format!("{}#T0", fixture.service_short_id(&fixture.ids.noise_hi)),
+            parent_id: None,
+            topic_id: "legacy-topic".to_string(),
+            summary: "legacy anchored hi".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: fixture.ids.noise_hi.clone(),
+            turn_index: 0,
+            turn_started_at: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        },
+        true,
+    );
+    legacy_state
+        .topic_trees
+        .insert("legacy-topic".to_string(), tree);
+
+    let legacy_json = storage.state_project_file(&legacy_slug);
+    let legacy_md = storage.projects_dir().join(format!("{legacy_slug}.md"));
+    storage
+        .write_project_state_atomic(&legacy_slug, &legacy_state)
+        .expect("write legacy state");
+    storage
+        .write_markdown_atomic(
+            format!("projects/{legacy_slug}.md"),
+            "# legacy markdown projection\n",
+        )
+        .expect("write legacy markdown");
+
+    assert!(!storage.state_project_file(canonical).exists());
+
+    let json_before = std::fs::read(&legacy_json).expect("read legacy json");
+    let md_before = std::fs::read(&legacy_md).expect("read legacy markdown");
+    let json_mtime_before = std::fs::metadata(&legacy_json).unwrap().modified().unwrap();
+    let md_mtime_before = std::fs::metadata(&legacy_md).unwrap().modified().unwrap();
+
+    // 跑候选盘点（内部会装载记忆引用索引）。
+    let report = fixture.candidates(fixture.default_params()).await;
+
+    // 合并视图生效：仅存在于历史文件里的锚点仍被识别为受保护。
+    let noise_hi = report
+        .items
+        .iter()
+        .find(|item| item.session_id == fixture.ids.noise_hi)
+        .expect("noise-hi remains a low-value candidate");
+    assert!(
+        noise_hi.memory_referenced,
+        "legacy memory anchor must still be seen without writing files"
+    );
+    assert!(noise_hi.protected);
+
+    // 历史文件仍在、内容与 mtime 均未变。
+    assert!(legacy_json.exists());
+    assert!(legacy_md.exists());
+    assert_eq!(std::fs::read(&legacy_json).unwrap(), json_before);
+    assert_eq!(std::fs::read(&legacy_md).unwrap(), md_before);
+    assert_eq!(
+        std::fs::metadata(&legacy_json).unwrap().modified().unwrap(),
+        json_mtime_before
+    );
+    assert_eq!(
+        std::fs::metadata(&legacy_md).unwrap().modified().unwrap(),
+        md_mtime_before
+    );
+
+    // 规范 slug 文件绝不能被创建。
+    assert!(
+        !storage.state_project_file(canonical).exists(),
+        "read-only candidate scan must not materialize the canonical memory file"
+    );
+}
+
+/// L1 回归：短问候但产出体积达到阈值时不得判为 `low_value_noise`。
+#[tokio::test]
+async fn short_prompt_with_large_output_is_not_low_value_noise() {
+    let fixture = Fixture::open().await;
+    let recent = Utc::now().to_rfc3339();
+    let big_id = session_id(SOURCE_A, "short-prompt-long-output");
+    fixture
+        .insert_session(
+            SOURCE_A,
+            "short-prompt-long-output",
+            "short prompt long output",
+            false,
+            &recent,
+            &recent,
+            "user",
+            None,
+        )
+        .await;
+    fixture
+        .insert_turn_with_response(&big_id, 0, "hi", &"x".repeat(5000))
+        .await;
+
+    // 默认 4096 字节护栏：产出 5000 字节，单轮 `hi` 也不判噪声。
+    let default_report = fixture.candidates(fixture.default_params()).await;
+    assert_eq!(
+        fixture.category_of(&default_report, &big_id),
+        None,
+        "a short greeting with large output must not be low-value noise"
+    );
+    // 小体量的普通噪声仍应被识别，证明护栏不是一刀切关闭。
+    assert_eq!(
+        fixture.category_of(&default_report, &fixture.ids.noise_hi),
+        Some(ConversationCleanupCandidateCategory::LowValueNoise)
+    );
+
+    // 把体积上限抬高到产出之上后，才会重新落入噪声。
+    let relaxed = fixture
+        .candidates(ConversationCleanupCandidateParams {
+            low_value_max_bytes: Some(100_000),
+            ..fixture.default_params()
+        })
+        .await;
+    assert_eq!(
+        fixture.category_of(&relaxed, &big_id),
+        Some(ConversationCleanupCandidateCategory::LowValueNoise)
     );
 }
 

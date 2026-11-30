@@ -439,6 +439,13 @@ pub struct ConversationDataCandidatesArgs {
     pub low_value_max_chars: Option<usize>,
 
     #[arg(
+        long = "low-value-max-bytes",
+        value_name = "BYTES",
+        help = "estimated byte-size ceiling for low-value noise; candidates at or above it are never flagged (default: 4096)"
+    )]
+    pub low_value_max_bytes: Option<i64>,
+
+    #[arg(
         long = "low-value-keyword",
         value_name = "KEYWORD",
         help = "override the built-in probe keyword list (repeatable); omit to use the conservative defaults"

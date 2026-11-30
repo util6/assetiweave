@@ -226,6 +226,9 @@ pub struct ConversationCleanupCandidateParams {
     /// 低价值判定允许的最大首轮字符数（严格小于才命中）。
     #[serde(default, alias = "lowValueMaxChars")]
     pub low_value_max_chars: Option<usize>,
+    /// 低价值判定的产出体积上限（字节）；达到或超过即不判噪声。
+    #[serde(default, alias = "lowValueMaxBytes")]
+    pub low_value_max_bytes: Option<i64>,
     /// 覆盖内置探活词表；空表示使用默认保守词表。
     #[serde(default, alias = "lowValueKeywords")]
     pub low_value_keywords: Vec<String>,

@@ -341,6 +341,12 @@ pub fn render_conversation_cleanup_candidates(
                 report.summary.protected_count,
                 report.stale_grace_days,
             );
+            println!(
+                "Low-value guard: turns <= {} | first prompt < {} chars | size < {}",
+                report.low_value_max_turns,
+                report.low_value_max_chars,
+                human_bytes(report.low_value_max_bytes),
+            );
 
             if report.items.is_empty() {
                 println!("No cleanup candidates matched the current filters.");

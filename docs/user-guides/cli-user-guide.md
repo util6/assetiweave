@@ -425,11 +425,11 @@ aiwc c data compact --yes
 
 #### 4.4.5.1 对话清理候选只读盘点 (`data candidates`)
 
-`data candidates` 只读地列出三类可清理会话，供清理前人工复核，**不写墓碑、不删行、不递增检索修订号**：
+`data candidates` 只读地列出三类可清理会话，供清理前人工复核，**不写会话事实、不写墓碑、不递增检索修订号，也不改写或删除记忆 `.json` 与 Markdown 投影文件**（记忆锚点装载走纯读内存合并路径）：
 
 - `missing_migrated`：已标 `missing` 且 `external_id` 命中调用方传入认领集合的旧原生 UUID（已被 `t3code:<threadId>` 接管）；
 - `missing_stale`：标记 `missing` 且超过保留宽限期的僵尸记录（默认 14 天）；
-- `low_value_noise`：轮次不超过阈值、无工具执行/文件变更/子代理派生，且首轮命中探活词表或短于字符阈值的噪声会话。
+- `low_value_noise`：轮次不超过阈值、无工具执行/文件变更/子代理派生、首轮命中探活词表或短于字符阈值，**且估算体积小于字节阈值**（默认 4096）的噪声会话。字节阈值是安全护栏：即使首轮只有一句 `hi`，只要产出体积达到阈值就不会被误判为噪声。
 
 ```bash
 # 预览全部候选（默认规则极保守）
@@ -448,6 +448,7 @@ aiwc c data candidates --category missing_stale --stale-grace-days 30
 
 # 覆盖低价值规则
 aiwc c data candidates --low-value-max-turns 1 --low-value-max-chars 8 \
+  --low-value-max-bytes 4096 \
   --low-value-keyword hi --low-value-keyword PILOT_OK
 ```
 

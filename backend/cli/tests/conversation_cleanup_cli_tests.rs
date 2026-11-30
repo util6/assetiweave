@@ -232,6 +232,7 @@ async fn candidates_json_contract_and_category_accuracy() {
     assert_eq!(data["stale_grace_days"], 14);
     assert_eq!(data["low_value_max_turns"], 1);
     assert_eq!(data["low_value_max_chars"], 8);
+    assert_eq!(data["low_value_max_bytes"], 4096);
     assert_eq!(data["summary"]["category_counts"]["missing_migrated"], 1);
     assert_eq!(data["summary"]["category_counts"]["missing_stale"], 0);
     assert_eq!(

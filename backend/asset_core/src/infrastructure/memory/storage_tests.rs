@@ -221,6 +221,79 @@ fn test_read_project_state_merged_absorbs_legacy_unfolded_slug() {
 }
 
 #[test]
+fn test_read_project_state_merged_readonly_merges_without_side_effects() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-ro-merge-test-{}", Uuid::new_v4()));
+    let storage = MemoryStorage::new_with_root(tmp.clone(), "default")
+        .with_legacy_slug_prefix(Some("users-fixture".to_string()));
+    let canonical = "code-space-bar";
+    let legacy = "users-fixture-code-space-bar";
+
+    let mut legacy_state = ProjectMemoryState::new(legacy);
+    legacy_state.set_watermark("sess-legacy", 5);
+    legacy_state.topic_trees.insert(
+        "topic-legacy".to_string(),
+        TopicTree::new("topic-legacy", "Legacy"),
+    );
+    storage
+        .write_project_state_atomic(legacy, &legacy_state)
+        .expect("write legacy state");
+
+    let mut canonical_state = ProjectMemoryState::new(canonical);
+    canonical_state.set_watermark("sess-legacy", 2);
+    canonical_state.topic_trees.insert(
+        "topic-canonical".to_string(),
+        TopicTree::new("topic-canonical", "Canonical"),
+    );
+    storage
+        .write_project_state_atomic(canonical, &canonical_state)
+        .expect("write canonical state");
+
+    let legacy_md = storage.projects_dir().join(format!("{legacy}.md"));
+    storage
+        .write_markdown_atomic(format!("projects/{legacy}.md"), "# legacy projection")
+        .expect("write legacy markdown");
+
+    let legacy_json_before = std::fs::read(storage.state_project_file(legacy)).unwrap();
+    let canonical_json_before = std::fs::read(storage.state_project_file(canonical)).unwrap();
+    let legacy_md_before = std::fs::read(&legacy_md).unwrap();
+    let legacy_mtime_before = std::fs::metadata(storage.state_project_file(legacy))
+        .unwrap()
+        .modified()
+        .unwrap();
+
+    // 纯读合并：两个主题并存、水位取最大。
+    let (merged, absorbed) = storage
+        .read_project_state_merged_readonly(canonical)
+        .expect("read-only merge");
+    let merged = merged.expect("merged state exists");
+    assert_eq!(absorbed, vec![legacy.to_string()]);
+    assert!(merged.topic_trees.contains_key("topic-legacy"));
+    assert!(merged.topic_trees.contains_key("topic-canonical"));
+    assert_eq!(merged.get_watermark("sess-legacy"), Some(5));
+
+    // 全程无副作用：历史文件仍在、内容未变、canonical 未被重写、Markdown 未刷新。
+    assert!(storage.state_project_file(legacy).exists());
+    assert_eq!(
+        std::fs::read(storage.state_project_file(legacy)).unwrap(),
+        legacy_json_before
+    );
+    assert_eq!(
+        std::fs::read(storage.state_project_file(canonical)).unwrap(),
+        canonical_json_before
+    );
+    assert_eq!(std::fs::read(&legacy_md).unwrap(), legacy_md_before);
+    assert_eq!(
+        std::fs::metadata(storage.state_project_file(legacy))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        legacy_mtime_before
+    );
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[test]
 fn test_write_project_state_atomic_with_subpath_slug() {
     let tmp = std::env::temp_dir().join(format!("assetiweave-subpath-test-{}", Uuid::new_v4()));
     let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
