@@ -5334,3 +5334,85 @@ async fn sqlx_model_tag_filter_falls_back_when_non_system_turns_have_no_model() 
     drop(database);
     cleanup_database(&db_path);
 }
+
+#[tokio::test]
+async fn conversation_adapter_app_kind_persists_through_upsert_observation_and_legacy_null_rows() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-adapter-app-kind-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+    let pool = database.pool();
+
+    // 1. 显式写入带 app_kind 的适配器，重新加载必须完整保留该字段。
+    let mut custom = test_conversation_adapter(
+        "third-party-claude",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Trusted,
+    );
+    custom.app_kind = Some("claude".to_string());
+    upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &custom)
+        .await
+        .expect("upsert adapter with app_kind");
+    let loaded = load_conversation_adapter_sqlx(pool, TEST_TENANT_ID, "third-party-claude")
+        .await
+        .expect("load adapter")
+        .expect("adapter row exists");
+    assert_eq!(loaded.app_kind.as_deref(), Some("claude"));
+
+    // 2. 模拟迁移前的历史行（app_kind 为 NULL）：加载正常，且发现观测刷新更新 app_kind 时不篡改信任状态。
+    sqlx::query(
+        "INSERT INTO conversation_adapters (
+            tenant_id, id, name, kind, version, enabled,
+            content_hash, trusted_hash, trust_state,
+            capabilities, input_kinds, card_kinds_json, created_at, updated_at
+        ) VALUES (?1, 'legacy-adapter', 'Legacy Adapter', 'external', '0.1.0', 1,
+            'old-hash', 'legacy-trusted-hash', 'built_in',
+            '[\"read_session\"]', '[\"directory\"]', '[]',
+            '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .bind(TEST_TENANT_ID)
+    .execute(pool)
+    .await
+    .expect("insert legacy row without app_kind");
+
+    let legacy_loaded = load_conversation_adapter_sqlx(pool, TEST_TENANT_ID, "legacy-adapter")
+        .await
+        .expect("load legacy row")
+        .expect("legacy row exists");
+    assert_eq!(legacy_loaded.app_kind, None);
+    assert_eq!(
+        legacy_loaded.trust_state,
+        ConversationAdapterTrustState::BuiltIn
+    );
+
+    let mut observed = test_conversation_adapter(
+        "legacy-adapter",
+        ConversationAdapterKind::External,
+        ConversationAdapterTrustState::Untrusted,
+    );
+    observed.version = "0.2.0".to_string();
+    observed.content_hash = Some("new-hash".to_string());
+    observed.app_kind = Some("qwen".to_string());
+    seed_discovered_conversation_adapters_sqlx(pool, TEST_TENANT_ID, vec![observed])
+        .await
+        .expect("refresh managed adapter observation");
+
+    let refreshed = load_conversation_adapter_sqlx(pool, TEST_TENANT_ID, "legacy-adapter")
+        .await
+        .expect("reload refreshed row")
+        .expect("refreshed row exists");
+    assert_eq!(refreshed.app_kind.as_deref(), Some("qwen"));
+    assert_eq!(refreshed.version, "0.2.0");
+    assert_eq!(
+        refreshed.trusted_hash.as_deref(),
+        Some("legacy-trusted-hash")
+    );
+    assert_eq!(
+        refreshed.trust_state,
+        ConversationAdapterTrustState::BuiltIn
+    );
+
+    drop(database);
+    cleanup_database(&db_path);
+}

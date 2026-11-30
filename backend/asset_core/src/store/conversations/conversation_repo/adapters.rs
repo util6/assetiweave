@@ -49,6 +49,7 @@ fn refresh_managed_adapter_observation(
     existing.card_contract_version = observed.card_contract_version;
     existing.card_kinds = observed.card_kinds;
     existing.projection_version = observed.projection_version;
+    existing.app_kind = observed.app_kind;
     existing.updated_at = observed.updated_at;
     // `enabled`, `trusted_hash`, `trust_state`, `created_at` stay untouched.
     existing
@@ -132,6 +133,7 @@ where
         .bind(adapter.card_contract_version.map(i64::from))
         .bind(encode_json(&adapter.card_kinds)?)
         .bind(adapter.projection_version.map(i64::from))
+        .bind(&adapter.app_kind)
         .bind(&adapter.created_at)
         .bind(&adapter.updated_at)
         .execute(executor)
