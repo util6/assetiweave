@@ -276,6 +276,7 @@ fs.writeFileSync(path.join(outDir, "harvester-ran.txt"), process.env.ASSETIWEAVE
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };

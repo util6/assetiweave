@@ -45,6 +45,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -260,6 +261,7 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -421,6 +423,7 @@ fn read_path_adapter(id: &str) -> ConversationAdapter {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     }
@@ -734,6 +737,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: fixture_ts.to_string(),
         updated_at: fixture_ts.to_string(),
     };

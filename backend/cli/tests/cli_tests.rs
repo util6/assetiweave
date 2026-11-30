@@ -1460,6 +1460,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2219,6 +2220,7 @@ fn test_conversation_search_command_keyword_vfox() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2387,6 +2389,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2621,6 +2624,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2811,6 +2815,7 @@ fn test_conversation_outline_layer_cli() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };

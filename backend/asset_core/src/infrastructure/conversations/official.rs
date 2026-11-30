@@ -99,6 +99,7 @@ fn project_validated_adapter(
         card_contract_version: validation.manifest.card_contract_version,
         card_kinds: validation.manifest.card_kinds.clone(),
         projection_version: validation.manifest.projection_version,
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     }

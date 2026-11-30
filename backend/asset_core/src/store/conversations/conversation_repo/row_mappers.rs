@@ -70,6 +70,7 @@ impl ConversationAdapterRow {
             card_contract_version,
             card_kinds: decode_json(self.card_kinds_json)?,
             projection_version,
+            app_kind: None,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
