@@ -180,6 +180,8 @@ impl AppService {
                     stale_grace_days: params.stale_grace_days,
                     low_value_max_turns: params.low_value_max_turns,
                     low_value_max_chars: params.low_value_max_chars,
+                    // 清理沿用候选盘点的默认体积护栏，不在本命令单独放开。
+                    low_value_max_bytes: None,
                     low_value_keywords: params.low_value_keywords.clone(),
                     limit: None,
                     offset: Some(0),

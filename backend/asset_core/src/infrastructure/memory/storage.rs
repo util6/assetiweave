@@ -115,7 +115,47 @@ impl MemoryStorage {
     /// 会话水位取最大值），随后清理历史文件，保证同一项目只有一份真相源。
     ///
     /// 返回值第二项是被吸收并清理的历史 slug 列表，调用方可据此再刷新 Markdown 投影。
+    ///
+    /// **写入式**：会重写 canonical 文件并删除被吸收的历史 `.json`/`.md`。
+    /// 需要严格只读语义时请用 [`Self::read_project_state_merged_readonly`]。
     pub fn read_project_state_merged(
+        &self,
+        slug: &str,
+    ) -> std::io::Result<(Option<ProjectMemoryState>, Vec<String>)> {
+        let (merged, absorbed) = self.merge_legacy_in_memory(slug)?;
+        if absorbed.is_empty() {
+            return Ok((merged, absorbed));
+        }
+
+        if let Some(state) = &merged {
+            self.write_project_state_atomic(slug, state)?;
+        }
+        for legacy_slug in &absorbed {
+            // 旧状态已无损吸收，删除冗余文件避免下一次读取再次分裂。
+            fs::remove_file(self.state_project_file(legacy_slug)).ok();
+            fs::remove_file(self.projects_dir().join(format!("{legacy_slug}.md"))).ok();
+        }
+        Ok((merged, absorbed))
+    }
+
+    /// 纯读地读取并合并历史 slug：只在内存中完成合并，绝不写盘、删除或刷新 Markdown。
+    ///
+    /// 与 [`Self::read_project_state_merged`] 的差异仅在于**无副作用**：
+    /// - 不写 canonical `.state/projects/<slug>.json`；
+    /// - 不删除任何历史 `.json` / `.md`；
+    /// - 不触发 Markdown 投影重写。
+    ///
+    /// 合并后的内存视图与写入式版本一致，历史文件里的锚点因此不会漏检。
+    /// 返回值第二项是「本次合并看到过的历史 slug」，不代表已被清理。
+    pub fn read_project_state_merged_readonly(
+        &self,
+        slug: &str,
+    ) -> std::io::Result<(Option<ProjectMemoryState>, Vec<String>)> {
+        self.merge_legacy_in_memory(slug)
+    }
+
+    /// 在内存中把规范 slug 与其确定性推导的历史 slug 合并（无任何文件副作用）。
+    fn merge_legacy_in_memory(
         &self,
         slug: &str,
     ) -> std::io::Result<(Option<ProjectMemoryState>, Vec<String>)> {
@@ -133,16 +173,6 @@ impl MemoryStorage {
             };
             merged.merge_legacy(legacy_state);
             absorbed.push(legacy_slug.clone());
-        }
-        if absorbed.is_empty() {
-            return Ok((Some(merged), absorbed));
-        }
-
-        self.write_project_state_atomic(slug, &merged)?;
-        for legacy_slug in &absorbed {
-            // 旧状态已无损吸收，删除冗余文件避免下一次读取再次分裂。
-            fs::remove_file(self.state_project_file(legacy_slug)).ok();
-            fs::remove_file(self.projects_dir().join(format!("{legacy_slug}.md"))).ok();
         }
         Ok((Some(merged), absorbed))
     }

@@ -270,25 +270,25 @@ List read-only cleanup candidates across three categories: migration residue (`m
 ### Use this when
 - Inspecting which old native UUID sessions were taken over by `t3code:<threadId>` threads before cleaning them up.
 - Finding `missing` zombie sessions that exceeded the retention grace period.
-- Spotting low-value single-turn probe conversations without tool execution, file changes, or subagent derivation.
+- Spotting low-value single-turn probe conversations without tool execution, file changes, or subagent derivation, whose estimated size stays below the byte guard (default 4096).
 - Checking whether a candidate is referenced by a project memory topic-tree anchor (`PROTECTED`) before asking a human to confirm cleanup.
 
 ### Avoid when
-- Expecting any deletion: this command never writes, never tombstones, and never bumps the search revision.
+- Expecting any deletion: this command never writes, never tombstones, never bumps the search revision, and never rewrites or deletes memory `.json` / Markdown files.
 - Needing actual cleanup (wait for the controlled cascade cleanup command; this command only previews).
-- Hunting for high-value short conversations: keep `--low-value-max-chars` and `--low-value-max-turns` conservative and review the first prompt in the preview.
+- Hunting for high-value short conversations: keep `--low-value-max-chars`, `--low-value-max-turns` and `--low-value-max-bytes` conservative and review the first prompt in the preview.
 
 ### Examples
 - `aiwc conversation data candidates`
 - `aiwc conversation data candidates --format json --category missing_stale`
 - `aiwc conversation data candidates --claimed-native-id <NATIVE_UUID> --claimed-native-id <NATIVE_UUID>`
-- `aiwc conversation data candidates --stale-grace-days 30 --low-value-max-turns 1 --low-value-max-chars 8`
+- `aiwc conversation data candidates --stale-grace-days 30 --low-value-max-turns 1 --low-value-max-chars 8 --low-value-max-bytes 4096`
 - `aiwc conversation data candidates --source <SOURCE_ID> --limit 50 --offset 0`
 
 ### Output notes
 - JSON uses the standard `{"ok":true,"data":...}` envelope; `data.items[].category` is one of `missing_migrated`, `missing_stale`, `low_value_noise`.
 - `memory_referenced` and `protected` are true when a project memory topic-tree node anchors the session; protected candidates stay in the list so humans can see why.
-- Default rules are conservative: 14-day missing grace, at most 1 turn, probe keyword whitelist or first prompt shorter than 8 characters, and no tool/file-change/subagent activity.
+- Default rules are conservative: 14-day missing grace, at most 1 turn, probe keyword whitelist or first prompt shorter than 8 characters, no tool/file-change/subagent activity, and estimated size below 4096 bytes.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`

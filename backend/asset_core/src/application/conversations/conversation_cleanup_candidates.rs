@@ -1,8 +1,20 @@
 //! 对话清理候选的只读盘点（#306）。
 //!
 //! 一次调用给出「这个库里有哪三类该清理的会话」，并把被项目记忆主题树锚点
-//! 引用过的候选显式标成 `protected`。本模块只读：不写墓碑、不删行、不 bump
-//! 检索修订号；唯一的跨域读取是记忆域的 `memory_session_reference_index`。
+//! 引用过的候选显式标成 `protected`。
+//!
+//! # 只读边界
+//!
+//! 本模块只读，具体承诺是：
+//! - **不写会话事实**：不插入/更新/删除 `conversation_sessions` / `turns` / `parts`；
+//! - **不写墓碑**：不写 `conversation_cleanup_tombstones`；
+//! - **不 bump 检索修订号**：不改 `conversation_search_index_state`；
+//! - **不触碰记忆与 Markdown 文件**：记忆锚点装载走纯读路径
+//!   （`memory_session_reference_index` → 内存合并），不改写 `.state/projects/*.json`、
+//!   不删除历史 slug 文件、不刷新 `projects/*.md` 投影。
+//!
+//! 注意：CLI 引导阶段本身会跑 fold/converge/repair 并写 `app_settings` 标记，
+//! 那属于全局启动语义，不在此模块的只读承诺范围内。
 //!
 //! 三类判定的优先级固定为 `missing_migrated` → `missing_stale` → `low_value_noise`，
 //! 一条会话只归入一个分类，汇总计数因此可直接相加。
@@ -22,6 +34,11 @@ pub const DEFAULT_STALE_GRACE_DAYS: u32 = 14;
 pub const DEFAULT_LOW_VALUE_MAX_TURNS: i64 = 1;
 /// 低价值会话默认允许的最大首轮字符数（严格小于才命中）。
 pub const DEFAULT_LOW_VALUE_MAX_CHARS: usize = 8;
+/// 低价值会话默认允许的最大估算体积（字节）；达到或超过即不再判为噪声。
+///
+/// 这是一条安全护栏：短问候也可能产出长回答，仅看提问会误伤「问了 `hi`
+/// 但拿到了几千字有效结论」的会话。默认 4 KiB 明显高于普通探活往返。
+pub const DEFAULT_LOW_VALUE_MAX_BYTES: i64 = 4096;
 /// 首轮摘要的截断长度。
 pub const FIRST_PROMPT_SUMMARY_CHARS: usize = 120;
 
@@ -140,6 +157,8 @@ pub struct ConversationCleanupCandidateReport {
     pub stale_grace_days: u32,
     pub low_value_max_turns: i64,
     pub low_value_max_chars: usize,
+    /// 达到或超过此估算体积的会话不判 `low_value_noise`（安全护栏）。
+    pub low_value_max_bytes: i64,
     pub limit: Option<usize>,
     pub offset: usize,
     /// 分类筛选后的候选总数（分页前）。
@@ -167,6 +186,9 @@ impl AppService {
         let low_value_max_chars = params
             .low_value_max_chars
             .unwrap_or(DEFAULT_LOW_VALUE_MAX_CHARS);
+        let low_value_max_bytes = params
+            .low_value_max_bytes
+            .unwrap_or(DEFAULT_LOW_VALUE_MAX_BYTES);
         let keywords = resolve_keywords(&params.low_value_keywords);
         let claimed_native_ids: HashSet<String> = params
             .claimed_native_ids
@@ -214,6 +236,7 @@ impl AppService {
                 &keywords,
                 low_value_max_turns,
                 low_value_max_chars,
+                low_value_max_bytes,
                 stale_grace_days,
                 now,
             ) else {
@@ -266,6 +289,7 @@ impl AppService {
             stale_grace_days,
             low_value_max_turns,
             low_value_max_chars,
+            low_value_max_bytes,
             limit,
             offset,
             total_count,
@@ -325,6 +349,7 @@ fn classify_candidate(
     keywords: &HashSet<String>,
     low_value_max_turns: i64,
     low_value_max_chars: usize,
+    low_value_max_bytes: i64,
     stale_grace_days: u32,
     now: DateTime<Utc>,
 ) -> Option<ConversationCleanupCandidateCategory> {
@@ -339,6 +364,8 @@ fn classify_candidate(
     }
     if row.turn_count <= low_value_max_turns
         && !substantive_sessions.contains(&row.session_id)
+        // 安全护栏：产出体积达到阈值就不判噪声，避免「短问候 + 长回答」被误伤。
+        && row.estimated_bytes < low_value_max_bytes
         && prompt_is_low_value(row.first_prompt.as_deref(), keywords, low_value_max_chars)
     {
         return Some(ConversationCleanupCandidateCategory::LowValueNoise);
