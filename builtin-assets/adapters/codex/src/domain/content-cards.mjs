@@ -4,6 +4,7 @@ import {
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
 import { compactObject, metadata } from "../lib/protocol.mjs";
+import { convergePlanChecklistParts } from "./plan-convergence.mjs";
 
 /**
  * 深度解包并提取 Tool 执行输出文本内容，处理 JSON 转义或嵌套数组结构
@@ -230,6 +231,7 @@ export function finalizeStructuredContentCards(session) {
       part.metadata_json = Object.keys(metadataValue).length > 0 ? JSON.stringify(metadataValue) : null;
     }
   }
+  convergePlanChecklistParts(session);
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
   return compactAmbientActions(normalized, { adapterPrefix: "codex", rawCommands });

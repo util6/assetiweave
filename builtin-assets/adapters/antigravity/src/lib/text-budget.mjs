@@ -40,6 +40,10 @@ function markPartCompactedForBrowsing(part, originalChars, budget) {
 }
 
 function contentCardType(part) {
+  const kind = part?.content_card?.kind;
+  if (typeof kind === "string" && kind.includes(".")) {
+    return kind.split(".").slice(1).join(".");
+  }
   const metadataValue = parseJsonValue(part.metadata_json);
   const card = metadataValue?.content_card ?? metadataValue?.contentCard;
   const type = card && typeof card === "object" && !Array.isArray(card) ? card.type : null;
@@ -48,7 +52,11 @@ function contentCardType(part) {
 
 function isHighPriorityBrowsePart(part) {
   const type = contentCardType(part);
-  return part.role === "assistant" || type === "answer" || type === "code";
+  return part.role === "assistant"
+    || type === "answer"
+    || type === "code"
+    || type === "plan"
+    || part?.content_card?.semantic_role === "plan";
 }
 
 function highPriorityTextBudget(session) {
@@ -130,7 +138,9 @@ function compactLowSignalToolOutput(session) {
     for (const part of turn.parts) {
       if (typeof part.text !== "string" || !part.text) continue;
       if (part.content_card?.renderer === "diff") continue;
+      if (part.content_card?.semantic_role === "plan") continue;
       const type = contentCardType(part);
+      if (type === "plan") continue;
       if (part.role !== "tool" && type !== "result" && type !== "tool") continue;
       const compacted = compactToolTextForBrowsing(part.text, MAX_COMPACTED_TOOL_TEXT_CHARS);
       if (!compacted.compacted) continue;

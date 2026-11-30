@@ -144,6 +144,39 @@ export function formatPlanMarkdown(data) {
   return sections.join("\n\n").trim();
 }
 
+/** 提取 update_plan 的步骤标题集合、完成计数与简洁摘要标签 */
+export function extractPlanMetadata(data) {
+  const plan = Array.isArray(data?.plan) ? data.plan : [];
+  const stepTitles = [];
+  let doneCount = 0;
+  let activeTitle = null;
+  let firstPending = null;
+  let lastDone = null;
+
+  for (const item of plan) {
+    const title = typeof item === "string"
+      ? item.trim()
+      : String(item?.step ?? item?.title ?? item?.name ?? "").trim();
+    if (title) stepTitles.push(title);
+    const status = typeof item === "object" ? String(item?.status ?? "").toLowerCase() : "";
+    if (status === "completed" || status === "complete" || status === "done") {
+      doneCount += 1;
+      if (title) lastDone = title;
+    } else if ((status === "in_progress" || status === "running" || status === "active") && !activeTitle && title) {
+      activeTitle = title;
+    } else if (!firstPending && title) {
+      firstPending = title;
+    }
+  }
+
+  const totalCount = plan.length;
+  const focus = activeTitle || firstPending || lastDone || "";
+  const commandLabel = totalCount > 0
+    ? `任务 ${doneCount}/${totalCount}${focus ? ` · ${focus}` : ""}`
+    : "任务清单";
+  return { stepTitles, doneCount, totalCount, commandLabel };
+}
+
 /** 判断 JSON Payload 事件类型是否属于工具执行或 Tool 调用的相关事件 */
 export function isToolEvent(payload) {
   const type = String(payload?.type ?? "");

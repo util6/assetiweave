@@ -2705,3 +2705,280 @@ test("Antigravity classifies system prompts, strips host envelopes, and keeps su
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Antigravity renders update_steps as antigravity.plan, converges start+end only, and hides OK acks", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-steps-"));
+  try {
+    const transcriptPath = path.join(fixtureRoot, "transcript_full.jsonl");
+    writeFileSync(transcriptPath, [
+      JSON.stringify({
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T10:00:00Z",
+        content: "<USER_REQUEST>Execute multi-step refactor</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T10:00:01Z",
+        tool_calls: [{
+          id: "call-step-1",
+          name: "update_steps",
+          args: {
+            steps: [
+              { title: "Audit protocol", status: "in_progress" },
+              { title: "Patch parser", status: "pending" },
+              { title: "Run tests", status: "pending" },
+            ],
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T10:00:02Z",
+        content: "Created At: 2026-11-30T10:00:02Z\nOK",
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T10:00:05Z",
+        tool_calls: [{
+          id: "call-step-2",
+          name: "update_steps",
+          args: {
+            steps: [
+              { title: "Audit protocol", status: "done" },
+              { title: "Patch parser", status: "in_progress" },
+              { title: "Run tests", status: "pending" },
+            ],
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 4,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T10:00:06Z",
+        content: "Steps updated.",
+      }),
+      JSON.stringify({
+        step_index: 5,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T10:01:00Z",
+        content: "<USER_REQUEST>Finish the checklist</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 6,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T10:01:01Z",
+        tool_calls: [{
+          id: "call-step-3",
+          name: "update_steps",
+          args: {
+            steps: [
+              { title: "Audit protocol", status: "done" },
+              { title: "Patch parser", status: "done" },
+              { title: "Run tests", status: "in_progress" },
+            ],
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 7,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T10:01:02Z",
+        content: "OK",
+      }),
+      JSON.stringify({
+        step_index: 8,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T10:01:05Z",
+        tool_calls: [{
+          id: "call-step-4",
+          name: "update_steps",
+          args: {
+            steps: [
+              { title: "Audit protocol", status: "done" },
+              { title: "Patch parser", status: "done" },
+              { title: "Run tests", status: "done" },
+            ],
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 9,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T10:01:06Z",
+        content: "OK",
+      }),
+      JSON.stringify({
+        step_index: 10,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T10:01:10Z",
+        content: "All three tasks completed.",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(transcriptPath);
+    const allParts = session.turns.flatMap((turn) => turn.parts);
+    const planParts = allParts.filter((part) => part.content_card?.kind === "antigravity.plan");
+    assert.equal(planParts.length, 2, "4次同一清单更新应收敛为起始与完成两张卡片");
+    assert.equal(planParts[0].content_card?.semantic_role, "plan");
+    assert.equal(planParts[0].content_card?.renderer, "markdown");
+    assert.equal(planParts[0].command_label, "任务 0/3 · 起始");
+    assert.match(planParts[0].text, /- \[ \] 🔄 \*\*Audit protocol\*\*/);
+    assert.equal(planParts[1].command_label, "任务 3/3 · 完成");
+    assert.match(planParts[1].text, /- \[x\] ✅ Run tests/);
+    assert.ok(!planParts[0].text.includes("[object Object]"));
+    assert.ok(!allParts.some((part) => part.text === "OK" || part.text === "Steps updated."));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity pairs ask_question options with user answers and formats exit_plan_mode / enter_plan_mode cleanly", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-qa-plan-"));
+  try {
+    const transcriptPath = path.join(fixtureRoot, "transcript_full.jsonl");
+    writeFileSync(transcriptPath, [
+      JSON.stringify({
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T11:00:00Z",
+        content: "<USER_REQUEST>Plan the adapter polish</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:01Z",
+        tool_calls: [{
+          id: "call-enter-plan",
+          name: "enter_plan_mode",
+          args: { reason: "对齐展示格式与收敛策略。" },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:02Z",
+        content: "Created At: 2026-11-30T11:00:02Z\nPlan mode is on.",
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:03Z",
+        tool_calls: [{
+          id: "call-ask-1",
+          name: "ask_question",
+          args: {
+            questions: [
+              {
+                question: "update_steps 如何收敛？",
+                is_multi_select: false,
+                options: ["(Recommended) 保留起始和最终", "只保留最终"],
+              },
+              {
+                question: "还需同步修改哪些适配器？",
+                is_multi_select: true,
+                options: ["Codex", "Claude Code", "保留现状"],
+              },
+              {
+                question: "补充说明：",
+                is_multi_select: false,
+                options: ["无"],
+              },
+            ],
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 4,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:20Z",
+        content: [
+          "Created At: 2026-11-30T11:00:20Z",
+          "Completed At: 2026-11-30T11:00:20Z",
+          "A1: (Recommended) 保留起始和最终 （顺便清理 OK 返回）",
+          "A2: Codex, Claude Code",
+          "A3: 确认实施计划",
+        ].join("\n"),
+      }),
+      JSON.stringify({
+        step_index: 5,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:25Z",
+        tool_calls: [{
+          id: "call-exit-plan",
+          name: "exit_plan_mode",
+          args: {
+            plan: "# 实施方案\n\n- 完成 `update_steps` 收敛\n- 修复 `ask_question` 配对渲染",
+          },
+        }],
+      }),
+      JSON.stringify({
+        step_index: 6,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T11:00:26Z",
+        content: "Plan mode is off.",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(transcriptPath);
+    const parts = session.turns[0].parts;
+    assert.equal(parts.length, 3, "应包含 enter_plan_mode、配对后 ask_question、exit_plan_mode 三张卡片，隐藏冗余确认结果");
+
+    assert.equal(parts[0].content_card?.kind, "antigravity.tool");
+    assert.equal(parts[0].content_card?.renderer, "markdown");
+    assert.match(parts[0].text, /进入规划模式/);
+    assert.match(parts[0].text, /对齐展示格式与收敛策略/);
+
+    assert.equal(parts[1].content_card?.kind, "antigravity.tool");
+    assert.equal(parts[1].content_card?.renderer, "markdown");
+    assert.ok(!parts[1].text.includes("[object Object]"));
+    assert.match(parts[1].text, /- \[x\] ✅ \*\*\(Recommended\) 保留起始和最终\*\* \*\(已选\)\*/);
+    assert.match(parts[1].text, /💬 \*\*补充说明\*\*：确认（?顺便清理 OK 返回）?|（顺便清理 OK 返回）/);
+    assert.match(parts[1].text, /- \[x\] ✅ \*\*Codex\*\* \*\(已选\)\*/);
+    assert.match(parts[1].text, /- \[x\] ✅ \*\*Claude Code\*\* \*\(已选\)\*/);
+    assert.match(parts[1].text, /✍️ \*\*自定义回答\*\*：确认实施计划/);
+
+    assert.equal(parts[2].content_card?.kind, "antigravity.plan");
+    assert.equal(parts[2].content_card?.semantic_role, "plan");
+    assert.equal(parts[2].content_card?.renderer, "markdown");
+    assert.match(parts[2].text, /# 实施方案/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

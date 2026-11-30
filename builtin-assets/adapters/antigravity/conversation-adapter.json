@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "antigravity",
   "name": "Antigravity",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -105,6 +105,18 @@
         "compact_action",
         "plain"
       ]
+    },
+    {
+      "id": "antigravity.plan",
+      "semantic_role": "plan",
+      "label": "任务列表",
+      "default_renderer": "markdown",
+      "allowed_renderers": [
+        "markdown",
+        "plain",
+        "json"
+      ],
+      "icon_hint": "book-open"
     }
   ]
 }

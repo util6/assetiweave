@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.2",
+      "date": "2026-11-30",
+      "notes": [
+        "Converge repeated update_plan checklist updates to retain only the initial and final state cards and protect plan cards in text budgets."
+      ]
+    },
     {
       "version": "1.9.1",
       "date": "2026-11-30",

@@ -1108,6 +1108,77 @@ test("Codex adapter extracts update_plan tool calls into codex.plan Markdown car
   }
 });
 
+test("Codex adapter converges repeated update_plan calls to keep only initial and final cards", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-plan-converge-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout.jsonl");
+    const planCall = (ts, callId, explanation, steps) => JSON.stringify({
+      timestamp: ts,
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        name: "update_plan",
+        call_id: callId,
+        arguments: JSON.stringify({ explanation, plan: steps }),
+      },
+    });
+    const planAck = (ts, callId) => JSON.stringify({
+      timestamp: ts,
+      type: "response_item",
+      payload: {
+        type: "function_call_output",
+        call_id: callId,
+        output: "Plan updated",
+      },
+    });
+
+    writeFileSync(rolloutPath, [
+      event("2026-08-16T00:00:00Z", "user", "执行并逐步更新计划"),
+      planCall("2026-08-16T00:00:01Z", "call-p1", "阶段一", [
+        { step: "解析数据", status: "in_progress" },
+        { step: "修改引擎", status: "pending" },
+        { step: "验证测试", status: "pending" },
+      ]),
+      planAck("2026-08-16T00:00:02Z", "call-p1"),
+      planCall("2026-08-16T00:00:03Z", "call-p2", "阶段二", [
+        { step: "解析数据", status: "completed" },
+        { step: "修改引擎", status: "in_progress" },
+        { step: "验证测试", status: "pending" },
+      ]),
+      planAck("2026-08-16T00:00:04Z", "call-p2"),
+      event("2026-08-16T00:01:00Z", "user", "继续完成最后一步"),
+      planCall("2026-08-16T00:01:01Z", "call-p3", "阶段三", [
+        { step: "解析数据", status: "completed" },
+        { step: "修改引擎", status: "completed" },
+        { step: "验证测试", status: "in_progress" },
+      ]),
+      planAck("2026-08-16T00:01:02Z", "call-p3"),
+      planCall("2026-08-16T00:01:03Z", "call-p4", "全部完成", [
+        { step: "解析数据", status: "completed" },
+        { step: "修改引擎", status: "completed" },
+        { step: "验证测试", status: "completed" },
+      ]),
+      planAck("2026-08-16T00:01:04Z", "call-p4"),
+      event("2026-08-16T00:01:05Z", "assistant", "全部计划步骤已完成。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('session-1', '${sqlString(rolloutPath)}', 'Plan Converge Fixture', '2026-08-16T00:01:05Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    const planParts = session.turns.flatMap((turn) => turn.parts).filter((part) => part.content_card?.kind === "codex.plan");
+    assert.equal(planParts.length, 2, "4次同组 update_plan 应收敛为起始和完成2张卡片");
+    assert.equal(planParts[0].command_label, "任务 0/3 · 起始");
+    assert.ok(planParts[0].text.includes("- [ ] 🔄 **解析数据** *(进行中)*"));
+    assert.equal(planParts[1].command_label, "任务 3/3 · 完成");
+    assert.ok(planParts[1].text.includes("- [x] ✅ 验证测试"));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
 function readSessionMessages(fixtureRoot, sessionId) {
   const result = spawnSync(process.execPath, [adapterPath], {
     encoding: "utf8",
