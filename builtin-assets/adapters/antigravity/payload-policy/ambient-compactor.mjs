@@ -3,12 +3,146 @@ import {
   cleanText,
   compactObject,
   executionIdOf,
+  integer,
   isCommandPart,
   isFailure,
   isResultPart,
+  normalizePath,
   parseMetadata,
 } from "./diff-and-meta.mjs";
-import { formatAmbientShellCommand } from "./shell-ambient.mjs";
+import {
+  formatAmbientShellCommand,
+  formatReadTargetWithRange,
+  isSkillFileTarget,
+} from "./shell-ambient.mjs";
+
+const TOOL_READ_SET = new Set(["read", "view", "read_file", "view_file"]);
+const TOOL_OUTLINE_SET = new Set(["view_file_outline", "read_file_outline"]);
+const TOOL_LIST_SET = new Set(["ls", "list", "listdir", "list_dir", "list_directory", "read_dir"]);
+const TOOL_FETCH_SET = new Set(["webfetch", "web_fetch", "fetch_web_page", "read_url_content", "read_resource"]);
+const TOOL_SEARCH_SET = new Set(["grep", "grep_search", "search", "find_in_files"]);
+const TOOL_FIND_SET = new Set(["glob", "find", "find_files", "find_by_name", "file_search", "locate_files"]);
+const TOOL_WEB_SEARCH_SET = new Set(["websearch", "web_search", "search_web", "search_docs"]);
+
+function positiveLineInt(value) {
+  const num = integer(value);
+  return num != null && num > 0 ? num : null;
+}
+
+function parseToolInputObj(input) {
+  if (input && typeof input === "object" && !Array.isArray(input)) return input;
+  if (typeof input === "string" && input.trimStart().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(input);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/**
+ * Formats a structured read/search/find/list/fetch tool invocation into a compact ambient action summary.
+ * Returns null for Skill reads, incomplete inputs, or non-exploration tools.
+ * @param {string} toolName
+ * @param {unknown} rawInput
+ * @param {string | null} [cwd]
+ */
+export function formatAmbientToolAction(toolName, rawInput, cwd = null) {
+  const lower = cleanText(toolName).toLowerCase();
+  if (!lower) return null;
+  const input = parseToolInputObj(rawInput);
+  if (input.isSkillFile === true || input.IsSkillFile === true || String(input.IsSkillFile ?? "").toLowerCase() === "true") {
+    return null;
+  }
+
+  const rawPath = cleanText(
+    input.file_path ?? input.filePath ?? input.path ?? input.AbsolutePath
+    ?? input.TargetFile ?? input.target_file ?? input.uri ?? "",
+  );
+  if (rawPath && isSkillFileTarget(rawPath)) return null;
+
+  if (TOOL_READ_SET.has(lower)) {
+    if (!rawPath) return null;
+    const startLine = positiveLineInt(
+      input.StartLine ?? input.startLine ?? input.start_line ?? input.line_start ?? input.offset,
+    );
+    const limit = positiveLineInt(input.limit ?? input.line_limit ?? input.lineLimit);
+    const explicitEnd = positiveLineInt(
+      input.EndLine ?? input.endLine ?? input.end_line ?? input.line_end,
+    );
+    const endLine = explicitEnd ?? (startLine != null && limit != null ? startLine + limit - 1 : null);
+    const formatted = formatReadTargetWithRange(rawPath, cwd, startLine ?? (endLine ? 1 : null), endLine);
+    if (!formatted) return null;
+    return {
+      line: `Read ${formatted}`,
+      executionKind: "read",
+      filePath: normalizePath(rawPath, cwd),
+      lineStart: startLine,
+      lineEnd: endLine,
+      toolName,
+    };
+  }
+
+  if (TOOL_OUTLINE_SET.has(lower)) {
+    if (!rawPath) return null;
+    const resolved = normalizePath(rawPath, cwd);
+    return { line: `Outline ${resolved}`, executionKind: "read", filePath: resolved, toolName };
+  }
+
+  if (TOOL_LIST_SET.has(lower)) {
+    const rawDir = cleanText(
+      input.DirectoryPath ?? input.directory_path ?? input.directory
+      ?? input.path ?? input.filePath ?? input.file_path ?? cwd ?? "",
+    );
+    if (rawDir && isSkillFileTarget(rawDir)) return null;
+    const resolved = rawDir ? normalizePath(rawDir, cwd) : ".";
+    return { line: `List ${resolved}`, executionKind: "read", filePath: resolved, toolName };
+  }
+
+  if (TOOL_FETCH_SET.has(lower)) {
+    const target = cleanText(input.url ?? input.Url ?? input.uri ?? input.Uri ?? rawPath);
+    if (!target) return null;
+    const verb = lower === "read_resource" ? "Read" : "Fetch";
+    return { line: `${verb} ${target}`, executionKind: "read", filePath: target, toolName };
+  }
+
+  if (TOOL_SEARCH_SET.has(lower)) {
+    const query = cleanText(input.pattern ?? input.Pattern ?? input.query ?? input.Query ?? input.regex ?? "");
+    const scope = cleanText(
+      input.SearchPath ?? input.SearchDirectory ?? input.directory ?? input.DirectoryPath
+      ?? input.path ?? input.filePath ?? input.file_path ?? "",
+    );
+    const normScope = scope ? normalizePath(scope, cwd) : null;
+    if (!query && !normScope) return null;
+    const shortQuery = query.length > 64 ? `${query.slice(0, 61)}...` : query;
+    const line = shortQuery && normScope
+      ? `Search "${shortQuery}" @ ${normScope}`
+      : shortQuery
+        ? `Search "${shortQuery}"`
+        : `Search @ ${normScope}`;
+    return { line, executionKind: "search", filePath: normScope, toolName };
+  }
+
+  if (TOOL_FIND_SET.has(lower)) {
+    const pattern = cleanText(input.pattern ?? input.Pattern ?? input.glob ?? input.query ?? input.Query ?? "");
+    const scope = cleanText(input.SearchDirectory ?? input.directory ?? input.DirectoryPath ?? input.path ?? "");
+    const normScope = scope ? normalizePath(scope, cwd) : (cwd ? normalizePath(".", cwd) : null);
+    if (!pattern && !normScope) return null;
+    const line = pattern && normScope ? `Find ${pattern} @ ${normScope}` : `Find ${pattern || normScope}`;
+    return { line, executionKind: "search", filePath: normScope, toolName };
+  }
+
+  if (TOOL_WEB_SEARCH_SET.has(lower)) {
+    const query = cleanText(input.query ?? input.Query ?? input.search_query ?? input.q ?? "");
+    if (!query) return null;
+    const shortQuery = query.length > 64 ? `${query.slice(0, 61)}...` : query;
+    return { line: `Search "${shortQuery}"`, executionKind: "search", filePath: null, toolName };
+  }
+
+  return null;
+}
 
 export function captureRawCommands(session) {
   const rawCommands = new WeakMap();
@@ -45,6 +179,8 @@ export function isFileChangePart(part) {
 export function isAmbientPart(part) {
   if (!part || typeof part !== "object") return false;
   const cardKind = String(part.content_card?.kind || "").toLowerCase();
+  const renderer = String(part.content_card?.renderer || "").toLowerCase();
+  if (cardKind === "prompt_envelope" || renderer === "accordion") return false;
   const semanticRole = String(part.content_card?.semantic_role || "").toLowerCase();
   return cardKind.endsWith(".ambient") || semanticRole === "ambient";
 }
@@ -116,6 +252,9 @@ function flushAmbientBatch(batch, out, adapterPrefix) {
     const meta = parseMetadata(item?.metadata_json);
     if (typeof item?.tool_name === "string" && item.tool_name.trim()) {
       toolNames.add(item.tool_name.trim());
+    }
+    if (typeof meta.tool_name === "string" && meta.tool_name.trim()) {
+      toolNames.add(meta.tool_name.trim());
     }
     if (Array.isArray(meta.tool_names)) {
       for (const name of meta.tool_names) {
@@ -206,12 +345,25 @@ export function compactAmbientActions(session, options = {}) {
           const prefix = adapterPrefix
             || String(part.content_card?.kind || "").split(".")[0]
             || "agent";
+          const toolNames = Array.isArray(converted.toolNames) && converted.toolNames.length > 0
+            ? converted.toolNames
+            : (converted.toolName ? [converted.toolName] : []);
+          const executionKinds = Array.isArray(converted.executionKinds) && converted.executionKinds.length > 0
+            ? converted.executionKinds
+            : (converted.executionKind ? [converted.executionKind] : []);
+          const resolvedToolName = cleanText(part.tool_name)
+            || (toolNames.length === 1
+              ? toolNames[0]
+              : (converted.lineCount > 1 ? "ambient_batch" : converted.toolName));
           const nextMeta = compactObject({
             ...meta,
             type: "ambient",
             signal: "ambient",
             execution_kind: converted.executionKind,
-            tool_name: part.tool_name || converted.toolName,
+            execution_kinds: executionKinds.length > 1 ? executionKinds : undefined,
+            batch_count: converted.lineCount > 1 ? converted.lineCount : undefined,
+            tool_name: resolvedToolName,
+            tool_names: toolNames.length > 1 ? toolNames : undefined,
             file_path: converted.filePath,
             payload_policy_version: PAYLOAD_POLICY_VERSION,
           });
@@ -219,7 +371,7 @@ export function compactAmbientActions(session, options = {}) {
           projected.push({
             ...part,
             kind: "tool",
-            tool_name: part.tool_name || converted.toolName,
+            tool_name: resolvedToolName,
             command: null,
             text: converted.line,
             content_card: {
@@ -248,6 +400,10 @@ export function compactAmbientActions(session, options = {}) {
           continue;
         }
         if (isUnmatchedAmbientResult(part, ambientBatch)) {
+          continue;
+        }
+        const isEmptyBody = !cleanText(part.text) && !cleanText(part.command);
+        if (isEmptyBody && ambientBatch.length > 0) {
           continue;
         }
       }

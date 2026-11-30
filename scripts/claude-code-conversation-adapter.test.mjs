@@ -30,15 +30,15 @@ test("Claude Code normalizes a Read execution in-place and removes its successfu
 
     const session = readFixtureSession(fixtureRoot);
     const parts = session.turns[0].parts;
-    assert.equal(parts.length, 2);
-    assert.deepEqual(parts.map((part) => part.source_execution_id), ["tool-read", "tool-read"]);
-    assert.equal(parts[0].kind, "command");
-    assert.equal(parts[0].content_card.kind, "claude-code.command");
-    assert.equal(parts[0].command, "/tmp/project/src/main.ts:10-29");
-    assert.equal(parts[0].status, "completed");
-    assert.equal(parts[0].exit_code, 0);
-    assert.equal(parts[1].text, null);
-    assert.equal(JSON.parse(parts[1].metadata_json).execution_kind, "read");
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].source_execution_id, "tool-read");
+    assert.equal(parts[0].content_card.kind, "claude-code.ambient");
+    assert.equal(parts[0].content_card.semantic_role, "ambient");
+    assert.equal(parts[0].content_card.renderer, "compact_action");
+    assert.equal(parts[0].text, "Read /tmp/project/src/main.ts#L10-29");
+    const meta = JSON.parse(parts[0].metadata_json);
+    assert.equal(meta.signal, "ambient");
+    assert.equal(meta.execution_kind, "read");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
@@ -1224,6 +1224,125 @@ test("Claude Code classifies system prompts, strips host envelopes, and keeps su
     assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
     assert.equal(child.turns[0].prompt_tag, undefined);
     rmSync(subagentRoot, { force: true, recursive: true });
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Claude Code compacts consecutive Read, Grep, and safe piped Bash into one ambient part while isolating failures", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-ambient-batch-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-ambient-batch.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "排查代码与搜索" }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:01Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-read-1",
+        name: "Read",
+        input: { file_path: "/tmp/project/src/a.ts", offset: 1, limit: 20 },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:02Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-read-1",
+        content: "const a = 1;",
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:03Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-grep-2",
+        name: "Grep",
+        input: { pattern: "turn_kind", path: "/tmp/project/src" },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:04Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-grep-2",
+        content: "src/a.ts:1:turn_kind",
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:05Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-bash-3",
+        name: "Bash",
+        input: { command: 'rg -n "foo" src 2>/dev/null | head -n 40', description: "Search foo" },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:06Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-bash-3",
+        content: "src/b.ts:2:foo",
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:07Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-read-fail",
+        name: "Read",
+        input: { file_path: "/tmp/project/src/missing.ts" },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:08Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-read-fail",
+        content: "ENOENT: no such file",
+        is_error: true,
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:09Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-edit-1",
+        name: "Edit",
+        input: { file_path: "/tmp/project/src/a.ts", old_string: "1", new_string: "2" },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:10Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-edit-1",
+        content: "Updated",
+      }], {
+        cwd: "/tmp/project",
+        toolUseResult: {
+          filePath: "/tmp/project/src/a.ts",
+          structuredPatch: [{
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: ["-1", "+2"],
+          }],
+        },
+      }),
+      message("2026-08-05T00:00:11Z", "assistant", [{
+        type: "tool_use",
+        id: "cc-read-4",
+        name: "Read",
+        input: { file_path: "/tmp/project/src/b.ts" },
+      }], { cwd: "/tmp/project" }),
+      message("2026-08-05T00:00:12Z", "user", [{
+        type: "tool_result",
+        tool_use_id: "cc-read-4",
+        content: "const b = 2;",
+      }], { cwd: "/tmp/project" }),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    const parts = session.turns[0].parts;
+    const ambientParts = parts.filter((part) => part.content_card?.kind === "claude-code.ambient");
+    assert.equal(ambientParts.length, 3);
+
+    const firstBatch = ambientParts[0];
+    assert.deepEqual(firstBatch.text.split("\n"), [
+      "Read /tmp/project/src/a.ts#L1-20",
+      'Search "turn_kind" @ /tmp/project/src',
+      'Search "foo" @ /tmp/project/src',
+    ]);
+    assert.equal(JSON.parse(firstBatch.metadata_json).batch_count, 3);
+
+    const failedCall = parts.find(
+      (part) => part.source_execution_id === "cc-read-fail" && part.content_card?.kind === "claude-code.ambient"
+    );
+    const failedResult = parts.find(
+      (part) => part.source_execution_id === "cc-read-fail" && part.content_card?.kind === "claude-code.result"
+    );
+    assert.ok(failedCall, "failed Read ambient call should remain isolated");
+    assert.equal(failedCall.text, "Read /tmp/project/src/missing.ts");
+    assert.ok(failedResult, "failed Read result must be preserved");
+    assert.equal(failedResult.status, "failed");
+    assert.equal(failedResult.text, "ENOENT: no such file");
+
+    assert.ok(parts.some((part) => part.content_card?.kind === "claude-code.file-change"));
+    assert.equal(ambientParts[2].text, "Read /tmp/project/src/b.ts");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

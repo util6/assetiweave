@@ -1,4 +1,8 @@
-import { normalizeSessionPayload } from "../../payload-policy.mjs";
+import {
+  captureRawCommands,
+  compactAmbientActions,
+  normalizeSessionPayload,
+} from "../../payload-policy.mjs";
 import { metadata } from "../lib/protocol.mjs";
 
 export function textPart(role, text) {
@@ -163,5 +167,7 @@ export function finalizeStructuredContentCards(session) {
       part.metadata_json = Object.keys(metadataValue).length > 0 ? JSON.stringify(metadataValue) : null;
     }
   }
-  return normalizeSessionPayload(session);
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  return compactAmbientActions(normalized, { adapterPrefix: "opencode", rawCommands });
 }

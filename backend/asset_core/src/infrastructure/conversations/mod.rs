@@ -11,7 +11,7 @@
 ///
 /// - v10：子代理 Turn 建模（Issue #148）之前的载荷策略。
 /// - v11：新增子代理 Turn 树、真实角色与派发提示词，存量会话必须重解析补齐结构。
-pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 13;
+pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 14;
 pub mod content_digest;
 pub mod external;
 pub mod external_manifest;

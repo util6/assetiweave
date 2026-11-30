@@ -10,6 +10,7 @@ export {
 export {
   captureRawCommands,
   compactAmbientActions,
+  formatAmbientToolAction,
 } from "./payload-policy/ambient-compactor.mjs";
 export {
   reprojectStoredSession,

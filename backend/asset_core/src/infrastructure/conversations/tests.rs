@@ -2458,7 +2458,9 @@ async fn official_zcode_adapter_emits_structured_cards_without_legacy_metadata()
         .metadata_json
         .as_deref()
         .is_none_or(|metadata| !metadata.contains("shell_execution_projection")));
-    assert_eq!(parts[2].text.as_deref(), Some("ok"));
+    assert_eq!(parts[1].status.as_deref(), Some("completed"));
+    assert_eq!(parts[1].exit_code, Some(0));
+    assert_eq!(parts[2].text.as_deref(), None);
     assert_eq!(parts[2].source_execution_id.as_deref(), Some("zcode-shell"));
     assert_eq!(
         parts[2]

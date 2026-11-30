@@ -2,7 +2,11 @@
  * @file 结构化内容卡片终态收敛与终端文本归一化
  * @description 负责清理执行壳、归一化命令/结果文本并委派共享 payload-policy 收尾。
  */
-import { normalizeSessionPayload } from "../../payload-policy.mjs";
+import {
+  captureRawCommands,
+  compactAmbientActions,
+  normalizeSessionPayload,
+} from "../../payload-policy.mjs";
 
 export function executionTextValue(value, depth = 0) {
   if (value == null || depth > 6) return "";
@@ -150,5 +154,7 @@ export function finalizeStructuredContentCards(session) {
       part.metadata_json = Object.keys(metadataValue).length > 0 ? JSON.stringify(metadataValue) : null;
     }
   }
-  return normalizeSessionPayload(session);
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  return compactAmbientActions(normalized, { adapterPrefix: "claude-code", rawCommands });
 }

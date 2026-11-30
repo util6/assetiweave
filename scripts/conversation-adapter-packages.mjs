@@ -14,7 +14,7 @@ const LINE_LIMIT_HARD = 1000;
 const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const PAYLOAD_POLICY_ADAPTERS = [
-  "antigravity", "claude-code", "codebuddy", "codex", "opencode",
+  "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
 ];
 const generatedCopies = [
   ...[

@@ -5,6 +5,7 @@ import { stringField } from "../lib/json.mjs";
 import { compact, compactObject, metadata, sha256 } from "../lib/protocol.mjs";
 import { textPart } from "../lib/text.mjs";
 import { unifiedDiffFromStructuredPatch } from "../domain/file-diff.mjs";
+import { formatAmbientToolAction } from "../../payload-policy.mjs";
 import {
   extractReasoningText,
   extractText,
@@ -84,14 +85,52 @@ export function toolLineRange(input) {
   return { lineStart, lineEnd, limit };
 }
 
-export function toolUsePart(value) {
+export function toolUsePart(value, parent = null) {
   const toolName = stringField(value, ["tool_name", "toolName", "name"]);
   const input = toolInput(value);
   const command = stringField(input, ["command"]) ?? stringField(value, ["command", "cmd"]);
-  const cwd = projectPathFromValue(input) ?? projectPathFromValue(value) ?? null;
+  const cwd = projectPathFromValue(input) ?? projectPathFromValue(value) ?? projectPathFromValue(parent) ?? null;
   const executionKind = executionKindForTool(toolName);
   const filePath = toolFilePath(input);
   const range = toolLineRange(input);
+  const ambient = toolName && toolName.toLowerCase() !== "bash"
+    ? formatAmbientToolAction(toolName, input, cwd)
+    : null;
+  if (ambient) {
+    return [{
+      role: "tool",
+      kind: "tool",
+      tool_name: toolName,
+      text: ambient.line,
+      language: null,
+      command: null,
+      cwd: null,
+      status: null,
+      exit_code: null,
+      source_execution_id: sourceExecutionId(value),
+      command_label: null,
+      content_card: {
+        schema_version: 1,
+        kind: "claude-code.ambient",
+        semantic_role: "ambient",
+        renderer: "compact_action",
+      },
+      metadata_json: JSON.stringify(
+        compactObject({
+          ...compactToolMetadata(value),
+          type: "ambient",
+          format: "plain",
+          source_type: toolName,
+          tool_name: toolName,
+          execution_kind: ambient.executionKind,
+          signal: "ambient",
+          file_path: ambient.filePath,
+          line_start: ambient.lineStart,
+          line_end: ambient.lineEnd,
+        }),
+      ),
+    }];
+  }
   const executionCommand = command?.trim() || filePath;
   const rawDescription = stringField(input, ["description", "desc"]);
   const commandLabel = rawDescription?.trim() || toolName || null;
@@ -210,7 +249,7 @@ export function assistantMessageParts(payload, parent) {
       continue;
     }
     if (item.type === "tool_use") {
-      parts.push(...toolUsePart(item));
+      parts.push(...toolUsePart(item, parent));
       continue;
     }
     if (item.type === "tool_result") {

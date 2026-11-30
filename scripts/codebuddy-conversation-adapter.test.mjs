@@ -243,18 +243,27 @@ test("CodeBuddy marks Read, Grep, Glob with ambient signal", () => {
     ].join("\n"));
 
     const session = readFixtureSession(sessionFile);
-    const callPart = session.turns[0].parts[1];
-    const resPart = session.turns[0].parts[2];
+    const ambientParts = session.turns[0].parts.filter(
+      (part) => part.content_card?.kind === "codebuddy.ambient"
+    );
+    assert.equal(ambientParts.length, 1);
+    const ambientPart = ambientParts[0];
+    assert.equal(ambientPart.text, "Read /project/README.md");
+    assert.equal(ambientPart.content_card.semantic_role, "ambient");
+    assert.equal(ambientPart.content_card.renderer, "compact_action");
+    assert.equal(
+      session.turns[0].parts.some(
+        (part) =>
+          part.source_execution_id === ambientPart.source_execution_id &&
+          part.content_card?.kind === "codebuddy.result"
+      ),
+      false
+    );
 
-    const callMeta = JSON.parse(callPart.metadata_json);
-    const resMeta = JSON.parse(resPart.metadata_json);
-
-    assert.equal(callMeta.signal, "ambient");
-    assert.equal(callMeta.execution_kind, "read");
-    assert.equal(callMeta.file_path, "/project/README.md");
-
-    assert.equal(resMeta.signal, "ambient");
-    assert.equal(resMeta.execution_kind, "read");
+    const ambientMeta = JSON.parse(ambientPart.metadata_json);
+    assert.equal(ambientMeta.signal, "ambient");
+    assert.equal(ambientMeta.execution_kind, "read");
+    assert.equal(ambientMeta.file_path, "/project/README.md");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
@@ -1563,6 +1572,167 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
     assert.ok(child);
     assert.equal(child.turns[0].prompt_kind, undefined, "子代理委派 Prompt 永不为系统轮");
     assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy compacts consecutive Read, Grep, and safe piped Bash into one ambient part while isolating failures", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-ambient-batch-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-ambient-batch.jsonl");
+    writeFileSync(sessionFile, [
+      JSON.stringify({
+        id: "msg-u1",
+        timestamp: 1791000000000,
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Inspect files and search" }],
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-1",
+        timestamp: 1791000001000,
+        type: "function_call",
+        name: "Read",
+        callId: "cb-read-1",
+        arguments: { path: "/project/src/a.ts", offset: 1, limit: 15 },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-1",
+        timestamp: 1791000002000,
+        type: "function_call_result",
+        name: "Read",
+        callId: "cb-read-1",
+        status: "completed",
+        output: { type: "text", text: "const a = 1;" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-2",
+        timestamp: 1791000003000,
+        type: "function_call",
+        name: "Grep",
+        callId: "cb-grep-2",
+        arguments: { pattern: "token", path: "/project/src" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-2",
+        timestamp: 1791000004000,
+        type: "function_call_result",
+        name: "Grep",
+        callId: "cb-grep-2",
+        status: "completed",
+        output: { type: "text", text: "src/a.ts:1" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-3",
+        timestamp: 1791000005000,
+        type: "function_call",
+        name: "Bash",
+        callId: "cb-bash-3",
+        arguments: { command: 'rg -n "foo" src 2>/dev/null | head -n 40', description: "Search foo" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-3",
+        timestamp: 1791000006000,
+        type: "function_call_result",
+        name: "Bash",
+        callId: "cb-bash-3",
+        status: "completed",
+        output: { type: "text", text: "src/b.ts:1" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-fail",
+        timestamp: 1791000007000,
+        type: "function_call",
+        name: "Read",
+        callId: "cb-fail",
+        arguments: { path: "/project/src/missing.ts" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-fail",
+        timestamp: 1791000008000,
+        type: "function_call_result",
+        name: "Read",
+        callId: "cb-fail",
+        status: "failed",
+        output: { type: "text", text: "ENOENT: missing" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-edit",
+        timestamp: 1791000009000,
+        type: "function_call",
+        name: "Edit",
+        callId: "cb-edit",
+        arguments: { path: "/project/src/a.ts", old_string: "a", new_string: "b" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-edit",
+        timestamp: 1791000010000,
+        type: "function_call_result",
+        name: "Edit",
+        callId: "cb-edit",
+        status: "completed",
+        output: { type: "text", text: "Updated" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "call-4",
+        timestamp: 1791000011000,
+        type: "function_call",
+        name: "Glob",
+        callId: "cb-glob-4",
+        arguments: { pattern: "*.ts", path: "/project/src" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "res-4",
+        timestamp: 1791000012000,
+        type: "function_call_result",
+        name: "Glob",
+        callId: "cb-glob-4",
+        status: "completed",
+        output: { type: "text", text: "src/a.ts" },
+        cwd: "/project",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    const parts = session.turns[0].parts;
+    const ambientParts = parts.filter((part) => part.content_card?.kind === "codebuddy.ambient");
+    assert.equal(ambientParts.length, 3);
+
+    const firstBatch = ambientParts[0];
+    assert.deepEqual(firstBatch.text.split("\n"), [
+      "Read /project/src/a.ts#L1-15",
+      'Search "token" @ /project/src',
+      'Search "foo" @ /project/src',
+    ]);
+    assert.equal(JSON.parse(firstBatch.metadata_json).batch_count, 3);
+
+    const failedCall = parts.find(
+      (part) => part.source_execution_id === "cb-fail" && part.content_card?.kind === "codebuddy.ambient"
+    );
+    const failedResult = parts.find(
+      (part) => part.source_execution_id === "cb-fail" && part.content_card?.kind === "codebuddy.result"
+    );
+    assert.ok(failedCall, "failed Read ambient call should stay isolated");
+    assert.equal(failedCall.text, "Read /project/src/missing.ts");
+    assert.ok(failedResult, "failed Read result must be preserved");
+    assert.equal(failedResult.status, "failed");
+    assert.equal(failedResult.text, "ENOENT: missing");
+
+    assert.ok(parts.some((part) => part.content_card?.kind === "codebuddy.file-change"));
+    assert.equal(ambientParts[2].text, "Find *.ts @ /project/src");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

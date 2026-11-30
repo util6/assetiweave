@@ -84,7 +84,14 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
       jsonExtract(partData, "$.state.exit"),
     ])
     : "NULL";
-  const partToolExpr = partData ? sqlCoalesce([jsonExtract(partData, "$.tool"), jsonExtract(partData, "$.tool_name")]) : "NULL";
+  const partToolExpr = partData ? sqlCoalesce([jsonExtract(partData, "$.tool"), jsonExtract(partData, "$.tool_name"), jsonExtract(partData, "$.toolName")]) : "NULL";
+  const partToolInputExpr = partData
+    ? sqlCoalesce([
+      jsonExtract(partData, "$.state.input"),
+      jsonExtract(partData, "$.input"),
+      jsonExtract(partData, "$.tool_input"),
+    ])
+    : "NULL";
   const partTitleExpr = partData ? sqlCoalesce([jsonExtract(partData, "$.title"), jsonExtract(partData, "$.state.title")]) : "NULL";
   const partDescriptionExpr = partData ? sqlCoalesce([jsonExtract(partData, "$.description"), jsonExtract(partData, "$.state.input.description")]) : "NULL";
   // 子代理派发步的稳定标识：child session id / 角色 / 委派 Prompt。
@@ -127,7 +134,7 @@ export function readTurnsBySession(dbPath, messageColumns, partColumns, sessionI
     ? sqlCoalesce(sourceExecutionExpressions)
     : "NULL";
   const partSql = partMessage
-    ? `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${partKindExpr} AS kind, ${partTextExpr} AS text, NULL AS data, ${partCommandExpr} AS command, ${partCwdExpr} AS cwd, ${partStatusExpr} AS status, ${partExitExpr} AS exit_code, ${partToolExpr} AS tool, ${partTitleExpr} AS title, ${partDescriptionExpr} AS description, ${partChildSessionExpr} AS child_session_id, ${partSubagentTypeExpr} AS subagent_type, ${partSubagentPromptExpr} AS subagent_prompt, ${sourceExecutionExpr} AS source_execution_id FROM part ${partWhere} ORDER BY rowid ASC`
+    ? `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${partKindExpr} AS kind, ${partTextExpr} AS text, NULL AS data, ${partCommandExpr} AS command, ${partCwdExpr} AS cwd, ${partStatusExpr} AS status, ${partExitExpr} AS exit_code, ${partToolExpr} AS tool, ${partToolInputExpr} AS tool_input, ${partTitleExpr} AS title, ${partDescriptionExpr} AS description, ${partChildSessionExpr} AS child_session_id, ${partSubagentTypeExpr} AS subagent_type, ${partSubagentPromptExpr} AS subagent_prompt, ${sourceExecutionExpr} AS source_execution_id FROM part ${partWhere} ORDER BY rowid ASC`
     : "";
   const partsByMessage = new Map();
   if (partSql) {
