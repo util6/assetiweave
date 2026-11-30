@@ -246,7 +246,11 @@ pub(crate) fn command_handler(
         update_account,
         set_account_enabled,
         verify_account,
-        delete_account
+        delete_account,
+        list_system_browser_profiles,
+        import_web_account_from_browser_profile,
+        start_web_account_browser_import_task,
+        import_web_account_from_manual_input
     ]
 }
 

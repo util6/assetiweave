@@ -95,6 +95,8 @@ pub struct AppRuntime {
     pub(super) session_streams: session_streams::SessionStreamRegistry,
     pub(super) browser_runtime:
         Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
+    pub(super) system_browser_reader:
+        Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
     pub(super) web_takeover_gate: Arc<tokio::sync::Mutex<()>>,
     pub(super) target_catalog_dir: PathBuf,
     pub(super) target_catalog: RegistrySnapshot<TargetCatalog>,
@@ -152,6 +154,11 @@ impl AppRuntime {
                 config.web_profiles_root.clone(),
             ),
         );
+        let system_browser_reader: Arc<
+            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
+        > = Arc::new(
+            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
+        );
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -168,6 +175,7 @@ impl AppRuntime {
             web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
             browser_runtime,
+            system_browser_reader,
             web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
@@ -246,6 +254,11 @@ impl AppRuntime {
                 config.web_profiles_root.clone(),
             ),
         );
+        let system_browser_reader: Arc<
+            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
+        > = Arc::new(
+            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
+        );
         Arc::new(Self {
             db_path,
             db,
@@ -268,6 +281,7 @@ impl AppRuntime {
             web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
             browser_runtime,
+            system_browser_reader,
             web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
@@ -459,6 +473,12 @@ impl AppRuntime {
         &self,
     ) -> Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
         Arc::clone(&self.browser_runtime)
+    }
+
+    pub fn system_browser_reader(
+        &self,
+    ) -> Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader> {
+        Arc::clone(&self.system_browser_reader)
     }
 
     pub fn web_takeover_gate(&self) -> Arc<tokio::sync::Mutex<()>> {

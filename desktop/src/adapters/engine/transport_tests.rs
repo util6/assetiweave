@@ -1394,6 +1394,10 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "reset_memory_generation_skill_to_default",
         "scan_sources",
         "scan_skill_sources",
+        "list_system_browser_profiles",
+        "import_web_account_from_browser_profile",
+        "start_web_account_browser_import_task",
+        "import_web_account_from_manual_input",
     ])
 }
 

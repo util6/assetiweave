@@ -102,6 +102,15 @@ impl BrowserSessionRuntime {
         )
     }
 
+    /// 查找指定浏览器内核在当前宿主机上的可用安装项（用于导入建号时锁定目标内核与可执行路径）。
+    pub async fn resolve_installation_for_engine(
+        &self,
+        engine: BrowserEngine,
+    ) -> Result<Option<BrowserInstallation>, BrowserHostError> {
+        let installed = self.host.discover_installations().await?;
+        Ok(installed.into_iter().find(|item| item.engine == engine))
+    }
+
     /// 拉起静默无头实例（`--headless=new`）。
     ///
     /// 返回的 [`BrowserSession`] 持有该账号的浏览器运行权与端口占用，直到显式 `close`

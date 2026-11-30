@@ -62,6 +62,7 @@ impl TaskKind {
             | Self::ModelPricingSync
             | Self::ExtensionLifecycle
             | Self::WebAccountLogin
+            | Self::WebAccountImport
             | Self::WebAccountVerify
             | Self::WebAccountSync
             | Self::WebAccountKeepalive => ResourcePool::Network,

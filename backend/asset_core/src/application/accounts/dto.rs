@@ -1,4 +1,5 @@
-use crate::backend::domain::{Account, AccountStatus, WebSyncAccountConfig};
+use super::params::ManualCredentialFormatKind;
+use crate::backend::domain::{Account, AccountStatus, WebBrowserEngine, WebSyncAccountConfig};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -102,4 +103,61 @@ pub struct WebKeepaliveRunReport {
     pub refreshed_accounts: usize,
     pub needs_reauth_accounts: usize,
     pub failed_accounts: usize,
+}
+
+/// 静默枚举到的本机 Chrome / Edge Profile 元数据（零密钥/Cookie 访问）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SystemBrowserProfileView {
+    pub browser_engine: WebBrowserEngine,
+    pub profile_id: String,
+    pub profile_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_hint: Option<String>,
+    pub is_default_browser: bool,
+    pub is_last_used: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WebAccountImportItemStatus {
+    Created,
+    Merged,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountBrowserImportItemResult {
+    pub site_id: String,
+    pub status: WebAccountImportItemStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_hint: Option<String>,
+    #[serde(default)]
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountBrowserImportResult {
+    pub browser_engine: WebBrowserEngine,
+    pub profile_id: String,
+    pub items: Vec<WebAccountBrowserImportItemResult>,
+    pub created_count: usize,
+    pub merged_count: usize,
+    pub failed_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountManualImportResult {
+    pub account: AccountView,
+    pub created: bool,
+    pub format: ManualCredentialFormatKind,
 }
