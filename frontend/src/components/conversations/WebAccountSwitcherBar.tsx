@@ -1,18 +1,12 @@
 import { useState } from "react";
-import {
-  Bot,
-  Globe,
-  Layers,
-  MessageSquareText,
-  RefreshCw,
-  Settings2,
-  Sparkles,
-} from "lucide-react";
+import { Globe, Layers, RefreshCw, Settings2 } from "lucide-react";
+import { resolveAppIdentity } from "../../config/appIdentity";
 import type { Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { panelRecipe } from "../../theme/recipes";
 import type { AccountStatus, AccountView } from "../../types/accounts";
+import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
@@ -72,25 +66,21 @@ function ProviderAvatar({ account }: { account: AccountView }) {
     );
   }
 
-  const hint = (
-    account.web_sync?.site_id ||
-    account.account.provider ||
-    ""
-  ).toLowerCase();
-
-  let Icon = Globe;
-  if (hint.includes("chatgpt") || hint.includes("openai")) {
-    Icon = Bot;
-  } else if (hint.includes("gemini") || hint.includes("google")) {
-    Icon = Sparkles;
-  } else if (hint.includes("qwen")) {
-    Icon = MessageSquareText;
+  const brandHint = account.web_sync?.site_id || account.account.provider || "";
+  if (!resolveAppIdentity(brandHint)) {
+    return (
+      <span className="grid size-4 shrink-0 place-items-center rounded-full bg-theme-control-hover/80 text-on-surface-variant">
+        <Globe aria-hidden="true" className="size-2.5" />
+      </span>
+    );
   }
 
   return (
-    <span className="grid size-4 shrink-0 place-items-center rounded-full bg-theme-control-hover/80 text-on-surface-variant">
-      <Icon aria-hidden="true" className="size-2.5" />
-    </span>
+    <AppBrandBadge
+      appKind={brandHint}
+      className="size-4 shrink-0"
+      displayName={brandHint}
+    />
   );
 }
 

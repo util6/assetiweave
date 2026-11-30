@@ -262,4 +262,104 @@ describe("WebAccountSwitcherBar", () => {
 
     expect(screen.getByText("No web accounts bound yet")).toBeDefined();
   });
+
+  it("renders each web brand SVG and brand color when no remote avatar exists", () => {
+    const accounts = [
+      makeWebAccount("acc-chatgpt", "active", {
+        siteId: "chatgpt-web",
+        provider: "openai",
+      }),
+      makeWebAccount("acc-gemini", "active", {
+        siteId: "gemini-web",
+        provider: "google",
+      }),
+      makeWebAccount("acc-qwen", "active", {
+        siteId: "qwen-web",
+        provider: "qwen",
+      }),
+    ];
+
+    const { container } = render(
+      <I18nProvider>
+        <Harness accounts={accounts} />
+      </I18nProvider>,
+    );
+
+    const html = container.innerHTML;
+    // Brand SVG paths are distinct per brand in the registry.
+    expect(html).toContain("M22.2819 9.8211");
+    expect(html).toContain("rgb(16, 163, 127)");
+    expect(html).toContain("M20.616 10.835");
+    expect(html).toContain("rgb(142, 117, 178)");
+    expect(html).toContain("M19.713 2.825");
+    expect(html).toContain("rgb(97, 92, 237)");
+  });
+
+  it("falls back to a generic globe for an unknown platform", () => {
+    const accounts = [
+      makeWebAccount("acc-unknown", "active", {
+        siteId: "mystery-web",
+        provider: "mystery",
+      }),
+    ];
+
+    const { container } = render(
+      <I18nProvider>
+        <Harness accounts={accounts} />
+      </I18nProvider>,
+    );
+
+    const accountButton = container.querySelector(
+      '[data-account-id="acc-unknown"]',
+    );
+    expect(accountButton?.innerHTML).toContain("lucide-globe");
+    expect(accountButton?.innerHTML).not.toContain("M22.2819 9.8211");
+  });
+
+  it("keeps the remote avatar ahead of the brand icon", () => {
+    const accounts = [
+      makeWebAccount("acc-avatar", "active", {
+        siteId: "chatgpt-web",
+        provider: "openai",
+        avatarUrl: "https://cdn.example.com/avatar.png",
+      }),
+    ];
+
+    const { container } = render(
+      <I18nProvider>
+        <Harness accounts={accounts} />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector('img[src="https://cdn.example.com/avatar.png"]'),
+    ).not.toBeNull();
+    expect(container.innerHTML).not.toContain("M22.2819 9.8211");
+  });
+
+  it("falls back to the brand icon when the remote avatar fails to load", () => {
+    const accounts = [
+      makeWebAccount("acc-broken", "active", {
+        siteId: "gemini-web",
+        provider: "google",
+        avatarUrl: "https://cdn.example.com/broken.png",
+      }),
+    ];
+
+    const { container } = render(
+      <I18nProvider>
+        <Harness accounts={accounts} />
+      </I18nProvider>,
+    );
+
+    const avatar = container.querySelector("img");
+    expect(avatar).not.toBeNull();
+    fireEvent.error(avatar!);
+
+    expect(
+      container.querySelector('img[src="https://cdn.example.com/broken.png"]'),
+    ).toBeNull();
+    expect(container.innerHTML).toContain("M20.616 10.835");
+    expect(container.innerHTML).toContain("rgb(142, 117, 178)");
+  });
 });

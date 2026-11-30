@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   AppWindow,
@@ -14,10 +13,7 @@ import {
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
 } from "../common/rendering";
-import {
-  AppShortcutIconForShortcut,
-  APP_SHORTCUT_ICON_FRAME_CLASS,
-} from "../apps/AppShortcutIcon";
+import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import { TruncatedText } from "../foundation/TruncatedText";
@@ -204,7 +200,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
           <div className="flex min-w-0 items-center gap-3">
             {selectedGroup ? (
               <ConversationAppIcon
-                appName={selectedGroup.app.name}
+                app={selectedGroup.app}
                 shortcut={selectedShortcut}
               />
             ) : null}
@@ -378,7 +374,7 @@ function AppListItem({
       onClick={onSelect}
       type="button"
     >
-      <ConversationAppIcon appName={group.app.name} shortcut={shortcut} />
+      <ConversationAppIcon app={group.app} shortcut={shortcut} />
       <span className="min-w-0">
         <TruncatedText className="text-body-sm font-semibold text-on-surface">
           {group.app.name}
@@ -411,35 +407,20 @@ function AppListItem({
 }
 
 function ConversationAppIcon({
-  appName,
+  app,
   shortcut,
 }: {
-  appName: string;
+  app: ConversationAppSummary;
   shortcut: AppShortcut | null;
 }) {
-  if (!shortcut) {
-    return (
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-theme-control-border bg-theme-control text-primary">
-        <AppWindow size={17} />
-      </span>
-    );
-  }
-
   return (
-    <span
-      aria-label={appName}
-      className={clsx(
-        APP_SHORTCUT_ICON_FRAME_CLASS,
-        "size-9 shrink-0 text-[13px] font-bold",
-      )}
-      style={{
-        borderColor: `${shortcut.accentColor}66`,
-        backgroundColor: `${shortcut.accentColor}1f`,
-        color: shortcut.accentColor,
-      }}
-    >
-      <AppShortcutIconForShortcut className="size-5" shortcut={shortcut} />
-    </span>
+    <AppBrandBadge
+      appKind={app.appKind}
+      className="size-9 shrink-0"
+      displayName={app.name}
+      profileId={app.id}
+      shortcut={shortcut}
+    />
   );
 }
 
