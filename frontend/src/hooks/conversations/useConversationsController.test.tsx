@@ -53,6 +53,9 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
       <output data-testid="selected-turn-count">
         {controller.selectedTurnIds.size}
       </output>
+      <output data-testid="selected-model-tags">
+        {controller.selectedModelTagIds.join(",")}
+      </output>
       <output data-testid="selection">
         {[
           controller.selectedAppId,
@@ -83,6 +86,30 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
         type="button"
       >
         Select turn
+      </button>
+      <button
+        onClick={() => controller.toggleModelTagFilter("tag-a")}
+        type="button"
+      >
+        Toggle tag a
+      </button>
+      <button
+        onClick={() => controller.toggleModelTagFilter("tag-b")}
+        type="button"
+      >
+        Toggle tag b
+      </button>
+      <button
+        onClick={() => controller.clearModelTagFilters()}
+        type="button"
+      >
+        Clear tags
+      </button>
+      <button
+        onClick={() => controller.pruneModelTagFilters(["tag-a", "tag-c"])}
+        type="button"
+      >
+        Prune tags
       </button>
     </>
   );
@@ -121,5 +148,42 @@ describe("useConversationsController", () => {
       "~/Desktop/assetiweave-web-records",
     );
     expect(screen.getByTestId("selected-turn-count").textContent).toBe("0");
+  });
+
+  it("owns model tag filter toggling and clearing", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag b" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe(
+      "tag-a,tag-b",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-b");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear tags" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("");
+  });
+
+  it("prunes model tag filters that no longer exist in the catalog", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag b" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prune tags" }));
+
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-a");
+  });
+
+  it("resets model tag filters when switching record kind", () => {
+    const { rerender } = render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-a");
+
+    rerender(<Fixture recordKind="web" />);
+
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("");
   });
 });

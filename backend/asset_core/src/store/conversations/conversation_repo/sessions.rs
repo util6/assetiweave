@@ -15,6 +15,11 @@ pub struct ConversationSessionListFilter<'a> {
     /// `None` 表示"不做正文匹配"；`Some(空集合)` 表示"正文没有命中"，
     /// 两者语义不同，不能合并成一个布尔。
     pub body_match_session_ids: Option<&'a [String]>,
+    /// 规范化原始模型名集合（`LOWER(TRIM(model))`），用于模型标签筛选。
+    ///
+    /// `None` 表示不做标签过滤；`Some(空集合)` 会在 SQL 层命中不到任何会话，
+    /// 但正常流程由 Application 层直接短路，不会走到这里。
+    pub matching_raw_models_norm: Option<&'a [String]>,
     pub limit: usize,
     pub offset: usize,
     pub order_asc: bool,
@@ -39,8 +44,12 @@ pub async fn list_conversation_sessions_filtered_sqlx(
     let body_matches = filter
         .body_match_session_ids
         .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
+    let matching_models_json = filter
+        .matching_raw_models_norm
+        .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
 
     let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
+    let model_tag_predicate = model_tag_filter_sql_predicate("conversation_turns", 13);
     let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
@@ -152,6 +161,8 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                   AND (?9 IS NULL OR COALESCE(s.updated_at, s.imported_at) <= ?9)
               )
           )
+          -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
+          AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
@@ -174,6 +185,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         .bind(project_needle.as_deref())
         .bind(body_matches.as_deref())
         .bind(filter.parent_session_id)
+        .bind(matching_models_json.as_deref())
         .fetch_all(pool)
         .await
         .map_err(StoreError::external)?;
@@ -204,6 +216,7 @@ pub async fn list_conversation_sessions_sqlx(
             until: None,
             parent_session_id: None,
             body_match_session_ids: None,
+            matching_raw_models_norm: None,
             limit,
             offset,
             order_asc: false,
@@ -330,5 +343,9 @@ pub async fn load_conversation_session_detail_sqlx(
     let session = map_sqlx_conversation_session(&session_row)?;
     let turns =
         load_conversation_turn_details_for_session_sqlx(pool, tenant_id, session_id).await?;
-    Ok(ConversationSessionDetail { session, turns })
+    Ok(ConversationSessionDetail {
+        session,
+        turns,
+        resolved_model_tags: BTreeMap::new(),
+    })
 }

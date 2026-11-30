@@ -828,6 +828,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
             range: None,
             parent_session_id: None,
             order_asc: false,
+            model_tag_ids: None,
         })
         .await
         .expect("list sessions in window");
@@ -843,6 +844,254 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
     assert!(
         !external_ids.contains(&"session-stale"),
         "完全没有窗口内活动的会话不得被窗口查询命中: {external_ids:?}"
+    );
+
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// 列表筛选与列表卡片展示必须严格等价：被筛出来的会话一定在卡片上带对应标签，
+/// 且系统轮的标签只在整会话全为系统轮时才参与。
+#[tokio::test(flavor = "multi_thread")]
+async fn test_model_tag_filter_and_card_tags_are_equivalent() {
+    use crate::backend::domain::conversations::model_tags::{ModelTagDefinitionDto, ModelTagTone};
+    use crate::backend::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
+
+    let (service, root) = setup_fixture_service("model-tag-equivalence").await;
+    let tenant_id = "default";
+    let pool = service.pool();
+
+    save_model_tags_sqlx(
+        pool,
+        tenant_id,
+        &[ModelTagDefinitionDto {
+            id: "tag_plan".to_string(),
+            name: "规划".to_string(),
+            color_tone: ModelTagTone::Primary,
+        }],
+    )
+    .await
+    .expect("save catalog");
+    upsert_local_model_tag_ids_sqlx(pool, tenant_id, "gemini-4-neon", &["tag_plan".to_string()])
+        .await
+        .expect("tag base");
+
+    for (session_id, title) in [
+        ("session-mixed", "Mixed"),
+        ("session-system", "System"),
+        ("session-plain", "Plain"),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_sessions (
+                tenant_id, id, source_id, adapter_id, external_id, title,
+                started_at, updated_at, missing, created_at, imported_at, execution_origin,
+                user_visible
+             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 'user', 1)",
+        )
+        .bind(tenant_id)
+        .bind(session_id)
+        .bind(title)
+        .execute(pool)
+        .await
+        .expect("insert session");
+    }
+
+    for (turn_id, session_id, turn_index, model, prompt_kind) in [
+        ("t-mixed-0", "session-mixed", 0_i64, "gpt-5", None),
+        (
+            "t-mixed-1",
+            "session-mixed",
+            1,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        (
+            "t-system-0",
+            "session-system",
+            0,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        (
+            "t-system-1",
+            "session-system",
+            1,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        ("t-plain-0", "session-plain", 0, "gpt-5", None),
+    ] {
+        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
+        sqlx::query(
+            "INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, process,
+                started_at, imported_at, model
+             ) VALUES (?1, ?2, ?3, ?4, 'q', ?5,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+        )
+        .bind(tenant_id)
+        .bind(turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(process)
+        .bind(model)
+        .execute(pool)
+        .await
+        .expect("insert turn");
+    }
+
+    let filtered = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            model_tag_ids: Some(vec!["tag_plan".to_string()]),
+            limit: Some(50),
+            ..Default::default()
+        })
+        .await
+        .expect("filtered list");
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].session.id, "session-system");
+    assert_eq!(filtered[0].model_tags.len(), 1);
+    assert_eq!(filtered[0].model_tags[0].id, "tag_plan");
+    assert_eq!(filtered[0].model_tags[0].turn_count, 2);
+
+    // 未过滤列表：混合会话不显示该标签（系统轮不计入），全系统会话回退显示。
+    let all = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            limit: Some(50),
+            ..Default::default()
+        })
+        .await
+        .expect("unfiltered list");
+    assert_eq!(all.len(), 3);
+    let mixed = all
+        .iter()
+        .find(|item| item.session.id == "session-mixed")
+        .expect("mixed session");
+    assert!(mixed.model_tags.is_empty());
+    let system = all
+        .iter()
+        .find(|item| item.session.id == "session-system")
+        .expect("system session");
+    assert_eq!(system.model_tags.len(), 1);
+
+    // 未知标签 ID 反推为空：直接短路，不返回任何会话。
+    let unknown = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            model_tag_ids: Some(vec!["tag_missing".to_string()]),
+            limit: Some(50),
+            ..Default::default()
+        })
+        .await
+        .expect("unknown tag list");
+    assert!(unknown.is_empty());
+
+    let detail = service
+        .get_conversation_session(ConversationSessionGetParams {
+            session_id: "session-system".to_string(),
+            roles: None,
+        })
+        .await
+        .expect("session detail");
+    assert_eq!(
+        detail
+            .resolved_model_tags
+            .get("gemini-4-neon")
+            .map(|tags| tags[0].id.as_str()),
+        Some("tag_plan")
+    );
+
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// Web 记录列表与详情共享同一套标签能力。
+#[tokio::test(flavor = "multi_thread")]
+async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
+    use crate::backend::domain::conversations::model_tags::{ModelTagDefinitionDto, ModelTagTone};
+    use crate::backend::store::{save_model_tags_sqlx, upsert_local_model_tag_ids_sqlx};
+
+    let (service, root) = setup_fixture_service("web-model-tags").await;
+    let tenant_id = "default";
+    let pool = service.pool();
+
+    save_model_tags_sqlx(
+        pool,
+        tenant_id,
+        &[ModelTagDefinitionDto {
+            id: "tag_plan".to_string(),
+            name: "规划".to_string(),
+            color_tone: ModelTagTone::Primary,
+        }],
+    )
+    .await
+    .expect("save catalog");
+    // `qwen3-max` 的规范底座是 `qwen-3-max`：标签必须打在底座上。
+    upsert_local_model_tag_ids_sqlx(pool, tenant_id, "qwen-3-max", &["tag_plan".to_string()])
+        .await
+        .expect("tag base");
+
+    for (session_id, title) in [("web-tagged", "Tagged"), ("web-plain", "Plain")] {
+        sqlx::query(
+            "INSERT INTO web_record_sessions (
+                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                created_at, imported_at
+             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3, 0,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        )
+        .bind(tenant_id)
+        .bind(session_id)
+        .bind(title)
+        .execute(pool)
+        .await
+        .expect("insert web session");
+    }
+
+    for (turn_id, session_id, model) in [
+        ("wt-1", "web-tagged", "qwen3-max"),
+        ("wt-2", "web-plain", "gpt-5"),
+    ] {
+        sqlx::query(
+            "INSERT INTO web_record_turns (
+                tenant_id, id, session_id, turn_index, prompt,
+                started_at, imported_at, model
+             ) VALUES (?1, ?2, ?3, 0, 'q',
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?4)",
+        )
+        .bind(tenant_id)
+        .bind(turn_id)
+        .bind(session_id)
+        .bind(model)
+        .execute(pool)
+        .await
+        .expect("insert web turn");
+    }
+
+    let filtered = service
+        .list_web_record_sessions(ConversationSessionListParams {
+            model_tag_ids: Some(vec!["tag_plan".to_string()]),
+            limit: Some(50),
+            ..Default::default()
+        })
+        .await
+        .expect("filtered web list");
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].session.id, "web-tagged");
+    assert_eq!(filtered[0].model_tags.len(), 1);
+    assert_eq!(filtered[0].model_tags[0].turn_count, 1);
+
+    let detail = service
+        .get_web_record_session(ConversationSessionGetParams {
+            session_id: "web-tagged".to_string(),
+            roles: None,
+        })
+        .await
+        .expect("web detail");
+    assert_eq!(
+        detail
+            .resolved_model_tags
+            .get("qwen3-max")
+            .map(|tags| tags[0].id.as_str()),
+        Some("tag_plan")
     );
 
     std::fs::remove_dir_all(root).ok();

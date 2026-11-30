@@ -21,6 +21,8 @@ import {
   listConversationAdapterPackageReleases,
   listConversationScriptCatalog,
   listConversationAdapterRuntimeStatuses,
+  listConversationSessions,
+  listWebRecordSessions,
   prepareConversationAdapterPackageChange,
   rollbackConversationAdapterPackageVersion,
   setConversationAdapterPackageUpdatePolicy,
@@ -80,8 +82,31 @@ describe("conversation services", () => {
     });
   });
 
-  it("reports preview runtime diagnostics without calling Tauri", async () => {
+  it("filters browser preview sessions by model tags with OR semantics", async () => {
     vi.stubGlobal("window", {});
+    invokeMock.mockRejectedValue(new Error("preview backend missing"));
+
+    await expect(
+      listConversationSessions({ model_tag_ids: ["planning"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listConversationSessions({ model_tag_ids: ["missing"] }),
+    ).resolves.toHaveLength(0);
+    await expect(
+      listConversationSessions({ model_tag_ids: ["missing", "execution"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listConversationSessions({ model_tag_ids: [] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listWebRecordSessions({ model_tag_ids: ["planning"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listWebRecordSessions({ model_tag_ids: ["missing"] }),
+    ).resolves.toHaveLength(0);
+  });
+
+  it("reports preview runtime diagnostics without calling Tauri", async () => {    vi.stubGlobal("window", {});
 
     await expect(listConversationAdapterRuntimeStatuses()).resolves.toEqual([
       expect.objectContaining({

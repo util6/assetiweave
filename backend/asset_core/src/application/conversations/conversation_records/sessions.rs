@@ -3,6 +3,42 @@ use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::conversations::{ConversationOutline, ConversationRecordKind};
 use crate::backend::domain::{ConversationPartKind, ConversationPartRole};
+struct SessionListTagPlan {
+    matching_raw_models: Option<Vec<String>>,
+    direct_id_query: bool,
+}
+
+async fn prepare_session_list_tag_plan(
+    pool: &sqlx::SqlitePool,
+    tenant_id: &str,
+    model_tag_ids: Option<&[String]>,
+    query: Option<&str>,
+) -> AppResult<Option<SessionListTagPlan>> {
+    // 标签筛选必须作用于全量分页前查询：先把标签反推成规范化原始模型集合。
+    let matching_raw_models = super::session_model_tags::resolve_matching_raw_models_for_tags(
+        pool,
+        tenant_id,
+        model_tag_ids,
+    )
+    .await?;
+    if matching_raw_models
+        .as_deref()
+        .is_some_and(|models| models.is_empty())
+    {
+        return Ok(None);
+    }
+    // 有标签过滤时不能走「只按短 ID 找会话」的快捷分支，否则会绕过过滤。
+    let direct_id_query = matching_raw_models.is_none()
+        && query.is_some_and(|value| {
+            value.trim().len() == 8
+                && crate::backend::domain::conversation_id_search_term(value).is_some()
+        });
+    Ok(Some(SessionListTagPlan {
+        matching_raw_models,
+        direct_id_query,
+    }))
+}
+
 impl AppService {
     pub async fn list_conversation_sessions(
         &self,
@@ -15,10 +51,19 @@ impl AppService {
         let query = params.query;
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
-        let direct_id_query = query.as_deref().is_some_and(|value| {
-            value.trim().len() == 8
-                && crate::backend::domain::conversation_id_search_term(value).is_some()
-        });
+        let Some(SessionListTagPlan {
+            matching_raw_models,
+            direct_id_query,
+        }) = prepare_session_list_tag_plan(
+            pool,
+            tenant_id,
+            params.model_tag_ids.as_deref(),
+            query.as_deref(),
+        )
+        .await?
+        else {
+            return Ok(Vec::new());
+        };
         let parent_session_id = match params
             .parent_session_id
             .as_deref()
@@ -34,19 +79,25 @@ impl AppService {
             None => None,
         };
         if direct_id_query && parent_session_id.is_none() {
-            Ok(
-                crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
-                    pool,
-                    tenant_id,
-                    crate::backend::domain::conversations::ConversationRecordKind::Session,
-                    adapter_id.as_deref(),
-                    source_id.as_deref(),
-                    query.as_deref().unwrap_or_default(),
-                    limit,
-                    offset,
-                )
-                .await?,
+            let mut items = crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
+                pool,
+                tenant_id,
+                crate::backend::domain::conversations::ConversationRecordKind::Session,
+                adapter_id.as_deref(),
+                source_id.as_deref(),
+                query.as_deref().unwrap_or_default(),
+                limit,
+                offset,
             )
+            .await?;
+            super::session_model_tags::hydrate_session_list_model_tags(
+                pool,
+                tenant_id,
+                ConversationRecordKind::Session,
+                &mut items,
+            )
+            .await?;
+            Ok(items)
         } else {
             let (since, until) = resolve_time_window_bounds(
                 params.window.as_deref(),
@@ -72,16 +123,23 @@ impl AppService {
                 until: until.as_deref(),
                 parent_session_id: parent_session_id.as_deref(),
                 body_match_session_ids: body_match_session_ids.as_deref(),
+                matching_raw_models_norm: matching_raw_models.as_deref(),
                 limit,
                 offset,
                 order_asc: params.order_asc,
             };
-            Ok(
-                crate::backend::store::list_conversation_sessions_filtered_sqlx(
-                    pool, tenant_id, filter,
-                )
-                .await?,
+            let mut items = crate::backend::store::list_conversation_sessions_filtered_sqlx(
+                pool, tenant_id, filter,
             )
+            .await?;
+            super::session_model_tags::hydrate_session_list_model_tags(
+                pool,
+                tenant_id,
+                ConversationRecordKind::Session,
+                &mut items,
+            )
+            .await?;
+            Ok(items)
         }
     }
 
@@ -154,6 +212,8 @@ impl AppService {
             }
         }
 
+        super::session_model_tags::hydrate_session_detail_model_tags(pool, tenant_id, &mut detail)
+            .await?;
         Ok(detail)
     }
 
@@ -180,24 +240,39 @@ impl AppService {
         let query = params.query;
         let limit = params.limit.unwrap_or(50).clamp(1, 500);
         let offset = params.offset.unwrap_or(0);
-        let direct_id_query = query.as_deref().is_some_and(|value| {
-            value.trim().len() == 8
-                && crate::backend::domain::conversation_id_search_term(value).is_some()
-        });
+        let Some(SessionListTagPlan {
+            matching_raw_models,
+            direct_id_query,
+        }) = prepare_session_list_tag_plan(
+            pool,
+            tenant_id,
+            params.model_tag_ids.as_deref(),
+            query.as_deref(),
+        )
+        .await?
+        else {
+            return Ok(Vec::new());
+        };
         if direct_id_query {
-            Ok(
-                crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
-                    pool,
-                    tenant_id,
-                    crate::backend::domain::conversations::ConversationRecordKind::Web,
-                    adapter_id.as_deref(),
-                    source_id.as_deref(),
-                    query.as_deref().unwrap_or_default(),
-                    limit,
-                    offset,
-                )
-                .await?,
+            let mut items = crate::backend::store::list_conversation_sessions_by_id_fragment_sqlx(
+                pool,
+                tenant_id,
+                crate::backend::domain::conversations::ConversationRecordKind::Web,
+                adapter_id.as_deref(),
+                source_id.as_deref(),
+                query.as_deref().unwrap_or_default(),
+                limit,
+                offset,
             )
+            .await?;
+            super::session_model_tags::hydrate_session_list_model_tags(
+                pool,
+                tenant_id,
+                ConversationRecordKind::Web,
+                &mut items,
+            )
+            .await?;
+            Ok(items)
         } else {
             let body_match_session_ids = resolve_body_match_session_ids(
                 self,
@@ -208,19 +283,26 @@ impl AppService {
                 true,
             )
             .await?;
-            Ok(
-                crate::backend::store::list_web_record_sessions_with_body_matches_sqlx(
-                    pool,
-                    tenant_id,
-                    adapter_id.as_deref(),
-                    source_id.as_deref(),
-                    query.as_deref(),
-                    body_match_session_ids.as_deref(),
-                    limit,
-                    offset,
-                )
-                .await?,
+            let mut items = crate::backend::store::list_web_record_sessions_with_body_matches_sqlx(
+                pool,
+                tenant_id,
+                adapter_id.as_deref(),
+                source_id.as_deref(),
+                query.as_deref(),
+                body_match_session_ids.as_deref(),
+                matching_raw_models.as_deref(),
+                limit,
+                offset,
             )
+            .await?;
+            super::session_model_tags::hydrate_session_list_model_tags(
+                pool,
+                tenant_id,
+                ConversationRecordKind::Web,
+                &mut items,
+            )
+            .await?;
+            Ok(items)
         }
     }
 
@@ -236,14 +318,15 @@ impl AppService {
             &params.session_id,
         )
         .await?;
-        Ok(
-            crate::backend::store::load_web_record_session_detail_sqlx(
-                pool,
-                tenant_id,
-                &session_id,
-            )
-            .await?,
+        let mut detail = crate::backend::store::load_web_record_session_detail_sqlx(
+            pool,
+            tenant_id,
+            &session_id,
         )
+        .await?;
+        super::session_model_tags::hydrate_session_detail_model_tags(pool, tenant_id, &mut detail)
+            .await?;
+        Ok(detail)
     }
 
     pub async fn search_conversation_records(

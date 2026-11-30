@@ -9,6 +9,7 @@ export function ColumnPanel({
   className = "",
   icon,
   scrollRef,
+  subheader,
   title,
 }: {
   actions?: ReactNode;
@@ -17,6 +18,7 @@ export function ColumnPanel({
   className?: string;
   icon: ReactNode;
   scrollRef?: React.Ref<HTMLDivElement>;
+  subheader?: ReactNode;
   title: string;
 }) {
   return (
@@ -38,6 +40,7 @@ export function ColumnPanel({
           <div className="flex shrink-0 items-center gap-1">{actions}</div>
         ) : null}
       </header>
+      {subheader}
       <RenderSafeScrollSurface
         className="conversation-column-scroll min-h-0 flex-1"
         ref={scrollRef}

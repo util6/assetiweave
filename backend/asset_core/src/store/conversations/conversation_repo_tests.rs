@@ -5150,3 +5150,186 @@ async fn orphan_prompt_tag_without_prompt_kind_is_not_persisted() {
     drop(database);
     cleanup_database(&db_path);
 }
+
+/// 标签筛选必须与展示聚合共用「非系统轮优先、全系统轮回退」口径：
+/// 混合会话里的系统轮不应把会话算进标签，全系统会话才回退命中。
+#[tokio::test]
+async fn sqlx_session_list_model_tag_filter_matches_non_system_turns_before_falling_back() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-model-tag-filter-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+    let pool = database.pool();
+
+    for (session_id, title) in [
+        ("session-mixed", "Mixed"),
+        ("session-system", "System"),
+        ("session-plain", "Plain"),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_sessions (
+                tenant_id, id, source_id, adapter_id, external_id, title,
+                started_at, updated_at, missing, created_at, imported_at
+             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(session_id)
+        .bind(title)
+        .execute(pool)
+        .await
+        .expect("insert session");
+    }
+
+    for (turn_id, session_id, turn_index, model, prompt_kind) in [
+        ("t-mixed-0", "session-mixed", 0_i64, "gpt-5", None),
+        (
+            "t-mixed-1",
+            "session-mixed",
+            1,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        (
+            "t-system-0",
+            "session-system",
+            0,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        (
+            "t-system-1",
+            "session-system",
+            1,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        ("t-plain-0", "session-plain", 0, "gpt-5", None),
+    ] {
+        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
+        sqlx::query(
+            "INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, process,
+                started_at, imported_at, model
+             ) VALUES (?1, ?2, ?3, ?4, 'q', ?5,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(process)
+        .bind(model)
+        .execute(pool)
+        .await
+        .expect("insert turn");
+    }
+
+    let matching = vec!["gemini-4-neon".to_string()];
+    let matched = list_conversation_sessions_filtered_sqlx(
+        pool,
+        TEST_TENANT_ID,
+        ConversationSessionListFilter {
+            matching_raw_models_norm: Some(&matching),
+            limit: 20,
+            offset: 0,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("filtered list");
+    let ids: Vec<&str> = matched
+        .iter()
+        .map(|item| item.session.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["session-system"],
+        "混合会话的系统轮不得把会话算进标签，仅全系统会话回退命中"
+    );
+
+    let unfiltered = list_conversation_sessions_filtered_sqlx(
+        pool,
+        TEST_TENANT_ID,
+        ConversationSessionListFilter {
+            limit: 20,
+            offset: 0,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("unfiltered list");
+    assert_eq!(unfiltered.len(), 3);
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
+/// 边界场景：常规轮存在但 `model` 为 NULL/空、系统轮有标签模型时，列表筛选必须与
+/// `load_session_model_turn_counts_sqlx` + `aggregate_session_model_tags` 一样回退命中系统轮。
+#[tokio::test]
+async fn sqlx_model_tag_filter_falls_back_when_non_system_turns_have_no_model() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-model-tag-null-model-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+    let pool = database.pool();
+
+    sqlx::query(
+        "INSERT INTO conversation_sessions (
+            tenant_id, id, source_id, adapter_id, external_id, title,
+            started_at, updated_at, missing, created_at, imported_at
+         ) VALUES (?1, 'session-null-nonsys', 'src', 'adapter', 'session-null-nonsys', 'NullNonSys',
+            '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', 0,
+            '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    )
+    .bind(TEST_TENANT_ID)
+    .execute(pool)
+    .await
+    .expect("insert session");
+
+    for (turn_id, turn_index, model, prompt_kind) in [
+        ("t-0", 0_i64, None, None),
+        ("t-1", 1_i64, Some("   "), None),
+        ("t-2", 2_i64, Some("gemini-4-neon"), Some("system")),
+    ] {
+        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
+        sqlx::query(
+            "INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, process,
+                started_at, imported_at, model
+             ) VALUES (?1, ?2, 'session-null-nonsys', ?3, 'q', ?4,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?5)",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(turn_id)
+        .bind(turn_index)
+        .bind(process)
+        .bind(model)
+        .execute(pool)
+        .await
+        .expect("insert turn");
+    }
+
+    let matching = vec!["gemini-4-neon".to_string()];
+    let matched = list_conversation_sessions_filtered_sqlx(
+        pool,
+        TEST_TENANT_ID,
+        ConversationSessionListFilter {
+            matching_raw_models_norm: Some(&matching),
+            limit: 20,
+            offset: 0,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("filtered list");
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].session.id, "session-null-nonsys");
+
+    drop(database);
+    cleanup_database(&db_path);
+}

@@ -162,6 +162,36 @@ describe("ConversationTurn", () => {
     expect(html).toContain("claude-3-7-sonnet");
   });
 
+  it("renders model tags next to the raw model badge", () => {
+    const detailWithModel: ConversationTurnDetail = {
+      ...firstTurnDetail,
+      turn: {
+        ...firstTurn,
+        model: "claude-3-7-sonnet",
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      <ConversationTurn
+        controller={contentController()}
+        modelTags={[
+          { id: "tag-plan", name: "规划", colorTone: "primary" },
+          { id: "tag-exec", name: "执行", colorTone: "neutral" },
+        ]}
+        recordKind="session"
+        t={t}
+        turnDetail={detailWithModel}
+        visibility={allVisible}
+      />,
+    );
+
+    expect(html).toContain('data-model-tag-badge="tag-plan"');
+    expect(html).toContain("规划");
+    expect(html.indexOf("claude-3-7-sonnet")).toBeLessThan(
+      html.indexOf("规划"),
+    );
+  });
+
   it("projects one raw command Part into ephemeral display nodes with one shared Part ID", () => {
     const executionDetail: ConversationTurnDetail = {
       ...firstTurnDetail,

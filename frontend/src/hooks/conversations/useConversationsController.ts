@@ -63,6 +63,7 @@ export function useConversationsController({
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
+  const [selectedModelTagIds, setSelectedModelTagIds] = useState<string[]>([]);
   /**
    * 子代理会话（`execution_origin = "subagent"`）默认是 `user_visible = 0`，
    * 不会出现在会话目录里。它只能通过父轮次锚点或检索命中按需打开，
@@ -309,10 +310,32 @@ export function useConversationsController({
     );
   }, []);
 
+  const toggleModelTagFilter = useCallback((tagId: string) => {
+    setSelectedModelTagIds((current) =>
+      current.includes(tagId)
+        ? current.filter((candidate) => candidate !== tagId)
+        : [...current, tagId],
+    );
+  }, []);
+
+  const clearModelTagFilters = useCallback(() => {
+    setSelectedModelTagIds([]);
+  }, []);
+
+  /** 设置页删改标签后，用现有合法 ID 对账，避免幽灵筛选锁死列表。 */
+  const pruneModelTagFilters = useCallback((validIds: readonly string[]) => {
+    const validIdSet = new Set(validIds);
+    setSelectedModelTagIds((current) => {
+      const next = current.filter((tagId) => validIdSet.has(tagId));
+      return next.length === current.length ? current : next;
+    });
+  }, []);
+
   useEffect(() => {
     setSelectedAppId(null);
     setSelectedProjectKey(null);
     setSelectedSessionId(null);
+    setSelectedModelTagIds([]);
     detachedSessionIdRef.current = null;
     setDetachedSessionId(null);
     clearSessionDetail();
@@ -339,6 +362,7 @@ export function useConversationsController({
   return {
     activeSearchTarget,
     appSettings,
+    clearModelTagFilters,
     clearSessionDetail,
     closeSession,
     contentQuery,
@@ -362,12 +386,14 @@ export function useConversationsController({
     openDetachedSession,
     openSession,
     outputRoot,
+    pruneModelTagFilters,
     query,
     searchIndex,
     selectApp,
     selectProject,
     selectTurn,
     selectedAppId,
+    selectedModelTagIds,
     selectedProjectKey,
     selectedTurnId,
     selectedTurnIds,
@@ -395,6 +421,7 @@ export function useConversationsController({
     showSessionBrowser,
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
+    toggleModelTagFilter,
     toggleTurnSelection,
     reconcileAppSelection,
     reconcileProjectSelection,

@@ -30,6 +30,8 @@ export interface ConversationSessionListParams {
   adapter_id?: string | null;
   source_id?: string | null;
   query?: string | null;
+  /** 多选模型标签筛选，标签之间为 OR 语义。 */
+  model_tag_ids?: string[] | null;
   limit?: number;
   offset?: number;
 }
@@ -1448,6 +1450,15 @@ export async function listConversationSyncTasks(): Promise<
   }
 }
 
+function sessionMatchesModelTags(
+  session: ConversationSessionListItem,
+  modelTagIds: string[] | null | undefined,
+): boolean {
+  if (!modelTagIds || modelTagIds.length === 0) return true;
+  const wantedIds = new Set(modelTagIds);
+  return (session.model_tags ?? []).some((tag) => wantedIds.has(tag.id));
+}
+
 export async function listConversationSessions(
   params: ConversationSessionListParams,
 ): Promise<ConversationSessionListItem[]> {
@@ -1466,6 +1477,7 @@ export async function listConversationSessions(
         return false;
       if (params.source_id && session.source_id !== params.source_id)
         return false;
+      if (!sessionMatchesModelTags(session, params.model_tag_ids)) return false;
       if (
         params.query &&
         !`${session.title} ${session.project_path ?? ""}`
@@ -1529,6 +1541,7 @@ export async function listWebRecordSessions(
         return false;
       if (params.source_id && session.source_id !== params.source_id)
         return false;
+      if (!sessionMatchesModelTags(session, params.model_tag_ids)) return false;
       if (
         params.query &&
         !session.title.toLowerCase().includes(params.query.toLowerCase())
@@ -2488,6 +2501,21 @@ const fallbackSessions: ConversationSessionListItem[] = [
     created_at: now,
     imported_at: now,
     turn_count: 2,
+    model_tags: [
+      {
+        id: "planning",
+        name: "Planning",
+        colorTone: "primary",
+        turnCount: 1,
+        matchedModels: ["preview-model"],
+      },
+      {
+        id: "execution",
+        name: "Execution",
+        colorTone: "neutral",
+        turnCount: 1,
+      },
+    ],
   },
 ];
 

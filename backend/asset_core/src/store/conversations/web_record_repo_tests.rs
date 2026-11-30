@@ -1370,6 +1370,7 @@ async fn list_web_sessions_with_corpus_body_matches(
         Some(source_id),
         Some(needle),
         Some(&body_match_session_ids),
+        None,
         20,
         0,
     )
@@ -1380,4 +1381,90 @@ fn cleanup_database(db_path: &std::path::Path) {
     let _ = std::fs::remove_file(db_path);
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
     let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+}
+
+/// Web 记录与 Session 共享同一套标签筛选口径：非系统轮优先、全系统轮回退。
+#[tokio::test]
+async fn sqlx_web_record_model_tag_filter_matches_non_system_turns_before_falling_back() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-web-model-tag-filter-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+    let pool = database.pool();
+
+    for (session_id, title) in [("web-mixed", "Mixed"), ("web-system", "System")] {
+        sqlx::query(
+            "INSERT INTO web_record_sessions (
+                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                created_at, imported_at
+             ) VALUES (?1, ?2, 'src', 'adapter', ?2, ?3, 0,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(session_id)
+        .bind(title)
+        .execute(pool)
+        .await
+        .expect("insert web session");
+    }
+
+    for (turn_id, session_id, turn_index, model, prompt_kind) in [
+        ("wt-mixed-0", "web-mixed", 0_i64, "gpt-5", None),
+        (
+            "wt-mixed-1",
+            "web-mixed",
+            1,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+        (
+            "wt-system-0",
+            "web-system",
+            0,
+            "gemini-4-neon",
+            Some("system"),
+        ),
+    ] {
+        let process = prompt_kind.map(|kind| format!(r#"{{"prompt_kind":"{kind}"}}"#));
+        sqlx::query(
+            "INSERT INTO web_record_turns (
+                tenant_id, id, session_id, turn_index, prompt, process,
+                started_at, imported_at, model
+             ) VALUES (?1, ?2, ?3, ?4, 'q', ?5,
+                '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', ?6)",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(process)
+        .bind(model)
+        .execute(pool)
+        .await
+        .expect("insert web turn");
+    }
+
+    let matching = vec!["gemini-4-neon".to_string()];
+    let matched = list_web_record_sessions_with_body_matches_sqlx(
+        pool,
+        TEST_TENANT_ID,
+        None,
+        None,
+        None,
+        None,
+        Some(&matching),
+        20,
+        0,
+    )
+    .await
+    .expect("filtered web list");
+    let ids: Vec<&str> = matched
+        .iter()
+        .map(|item| item.session.id.as_str())
+        .collect();
+    assert_eq!(ids, vec!["web-system"]);
+
+    drop(database);
+    cleanup_database(&db_path);
 }

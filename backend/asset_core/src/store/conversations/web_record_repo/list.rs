@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 pub async fn list_web_record_sessions_sqlx(
     pool: &SqlitePool,
@@ -10,7 +11,7 @@ pub async fn list_web_record_sessions_sqlx(
     offset: usize,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
     list_web_record_sessions_with_body_matches_sqlx(
-        pool, tenant_id, adapter_id, source_id, query, None, limit, offset,
+        pool, tenant_id, adapter_id, source_id, query, None, None, limit, offset,
     )
     .await
 }
@@ -24,6 +25,7 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
     source_id: Option<&str>,
     query: Option<&str>,
     body_match_session_ids: Option<&[String]>,
+    matching_raw_models_norm: Option<&[String]>,
     limit: usize,
     offset: usize,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
@@ -31,7 +33,11 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
     let id_needle = query.and_then(crate::backend::domain::conversation_id_search_term);
     let body_matches = body_match_session_ids
         .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
-    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(
+    let matching_models_json = matching_raw_models_norm
+        .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
+    let model_tag_predicate =
+        crate::backend::store::model_tag_filter_sql_predicate("web_record_turns", 9);
+    let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, NULL AS project_path,
                s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
@@ -52,29 +58,33 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
               OR (?5 IS NOT NULL AND instr(lower(s.id), ?5) > 0)
               OR (?8 IS NOT NULL AND s.id IN (SELECT value FROM json_each(?8)))
           )
+          -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
+          AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
-    )
-    .bind(tenant_id)
-    .bind(adapter_id)
-    .bind(source_id)
-    .bind(needle.as_deref())
-    .bind(id_needle.as_deref())
-    .bind(
-        i64::try_from(limit)
-            .map_err(|_| format!("invalid web record limit: {limit}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(
-        i64::try_from(offset)
-            .map_err(|_| format!("invalid web record offset: {offset}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(body_matches.as_deref())
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    );
+    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(AssertSqlSafe(sql))
+        .bind(tenant_id)
+        .bind(adapter_id)
+        .bind(source_id)
+        .bind(needle.as_deref())
+        .bind(id_needle.as_deref())
+        .bind(
+            i64::try_from(limit)
+                .map_err(|_| format!("invalid web record limit: {limit}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(
+            i64::try_from(offset)
+                .map_err(|_| format!("invalid web record offset: {offset}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(body_matches.as_deref())
+        .bind(matching_models_json.as_deref())
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
 
     rows.into_iter()
         .map(|row| {
@@ -108,6 +118,7 @@ pub async fn list_web_record_sessions_with_body_matches_sqlx(
                 window_start_prompt: None,
                 window_end_turn_index: None,
                 window_end_prompt: None,
+                model_tags: Vec::new(),
             })
         })
         .collect()
@@ -362,6 +373,7 @@ pub async fn load_web_record_session_detail_sqlx(
     Ok(ConversationSessionDetail {
         session,
         turns: turn_details,
+        resolved_model_tags: BTreeMap::new(),
     })
 }
 

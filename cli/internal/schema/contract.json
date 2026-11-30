@@ -10689,6 +10689,17 @@
             "type": "boolean",
             "default": false,
             "description": "order asc"
+          },
+          "model_tag_ids": {
+            "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
           }
         },
         "type": "object",
@@ -11071,6 +11082,17 @@
             "type": "boolean",
             "default": false,
             "description": "order asc"
+          },
+          "model_tag_ids": {
+            "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
           }
         },
         "type": "object",
@@ -11735,6 +11757,17 @@
             "type": "boolean",
             "default": false,
             "description": "order asc"
+          },
+          "model_tag_ids": {
+            "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
           }
         },
         "type": "object",
@@ -12077,6 +12110,17 @@
             "type": "boolean",
             "default": false,
             "description": "order asc"
+          },
+          "model_tag_ids": {
+            "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
           }
         },
         "type": "object",
