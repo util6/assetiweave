@@ -396,6 +396,85 @@ pub enum ConversationDataCommands {
         after_long_help = crate::affordance::conversation::help("data candidates")
     )]
     Candidates(ConversationDataCandidatesArgs),
+
+    #[command(
+        about = "Controlled cascade cleanup of conversation sessions (dry-run unless --yes)",
+        after_long_help = crate::affordance::conversation::help("data cleanup")
+    )]
+    Cleanup(ConversationDataCleanupArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataCleanupArgs {
+    #[arg(
+        long = "session",
+        value_name = "ID",
+        help = "session to delete (repeatable): full id or 8-char short id; mutually exclusive with --category"
+    )]
+    pub session: Vec<String>,
+
+    #[arg(
+        long = "category",
+        value_name = "CATEGORY",
+        help = "delete all sessions of a candidate category (repeatable): missing_migrated, missing_stale, low_value_noise; mutually exclusive with --session"
+    )]
+    pub category: Vec<String>,
+
+    #[arg(long, help = "source id filter for the category path")]
+    pub source: Option<String>,
+
+    #[arg(
+        long = "claimed-native-id",
+        value_name = "ID",
+        help = "native session id already claimed by a T3 thread (repeatable); enables missing_migrated category detection"
+    )]
+    pub claimed_native_id: Vec<String>,
+
+    #[arg(
+        long,
+        value_name = "DAYS",
+        help = "grace period for missing sessions before they count as stale (default: 14)"
+    )]
+    pub stale_grace_days: Option<u32>,
+
+    #[arg(
+        long,
+        value_name = "TURNS",
+        help = "maximum turn count for low-value noise detection (default: 1)"
+    )]
+    pub low_value_max_turns: Option<i64>,
+
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "first-prompt character threshold; shorter prompts are low-value (default: 8)"
+    )]
+    pub low_value_max_chars: Option<usize>,
+
+    #[arg(
+        long = "low-value-keyword",
+        value_name = "KEYWORD",
+        help = "override the built-in probe keyword list (repeatable) for category detection"
+    )]
+    pub low_value_keyword: Vec<String>,
+
+    #[arg(
+        long,
+        help = "explicit dry-run synonym; without --yes nothing is ever written"
+    )]
+    pub dry_run: bool,
+
+    #[arg(
+        long,
+        help = "confirm the destructive cleanup (writes tombstones, deletes rows, bumps the search revision)"
+    )]
+    pub yes: bool,
+
+    #[arg(
+        long,
+        help = "also delete sessions referenced by a project memory anchor (default: protected and skipped)"
+    )]
+    pub force_referenced: bool,
 }
 
 #[derive(Args, Debug)]

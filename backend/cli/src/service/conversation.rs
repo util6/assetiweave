@@ -10,7 +10,9 @@ use asset_core::application::{
 use asset_core::domain::conversations::ConversationCardDetail;
 use serde_json::Value;
 
-use crate::args::conversation::{ConversationDataCandidatesArgs, ConversationSyncArgs};
+use crate::args::conversation::{
+    ConversationDataCandidatesArgs, ConversationDataCleanupArgs, ConversationSyncArgs,
+};
 
 pub struct ConversationOperations<'a> {
     app_service: &'a AppService,
@@ -196,6 +198,30 @@ impl<'a> ConversationOperations<'a> {
             .list_conversation_cleanup_candidates(params)
             .await
             .context("failed to list conversation cleanup candidates")
+    }
+
+    /// 受控级联清理（默认干跑：不带 `--yes` 时零写入）。
+    pub async fn cleanup_conversations(
+        &self,
+        args: &ConversationDataCleanupArgs,
+    ) -> Result<asset_core::application::ConversationCleanupReport> {
+        let params = asset_core::application::ConversationCleanupParams {
+            session_ids: args.session.clone(),
+            categories: args.category.clone(),
+            source_id: args.source.clone(),
+            claimed_native_ids: args.claimed_native_id.clone(),
+            stale_grace_days: args.stale_grace_days,
+            low_value_max_turns: args.low_value_max_turns,
+            low_value_max_chars: args.low_value_max_chars,
+            low_value_keywords: args.low_value_keyword.clone(),
+            dry_run: args.dry_run,
+            confirm: args.yes,
+            force_referenced: args.force_referenced,
+        };
+        self.app_service
+            .cleanup_conversations(params)
+            .await
+            .context("failed to clean up conversation data")
     }
 
     pub async fn repair_data(

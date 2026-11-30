@@ -395,3 +395,237 @@ async fn candidates_table_smoke_and_parameter_validation() {
     assert!(help.contains("Read-only"), "{help}");
     assert!(help.contains("--stale-grace-days"), "{help}");
 }
+
+async fn cleanup_snapshot(home: &Path) -> (bool, bool, i64) {
+    let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::OneShot)
+        .await
+        .expect("bootstrap isolated runtime");
+    let service = AppService::from_runtime(&runtime);
+    let tenant_id = service.tenant_id().to_string();
+    let tombstoned = asset_core::store::conversation_cleanup_tombstone_exists_sqlx(
+        service.pool(),
+        &tenant_id,
+        SOURCE_ID,
+        "noise-hi",
+    )
+    .await
+    .expect("tombstone check");
+    let revision = service
+        .get_conversation_search_index_status()
+        .await
+        .map(|status| status.source_revision)
+        .unwrap_or(0);
+    let rows = asset_core::store::list_conversation_cleanup_candidates_sqlx(
+        service.pool(),
+        &tenant_id,
+        asset_core::store::ConversationCleanupCandidateFilter {
+            source_id: Some(SOURCE_ID),
+            include_missing: true,
+            include_hidden: false,
+        },
+    )
+    .await
+    .expect("list candidates for snapshot");
+    let noise_present = rows.iter().any(|row| row.external_id == "noise-hi");
+    (tombstoned, noise_present, revision)
+}
+
+#[tokio::test]
+async fn cleanup_dry_run_is_zero_write_and_reports_targets() {
+    let home = TempDir::new().expect("temp home");
+    let seeded = seed(home.path()).await;
+    let noise = seeded.session_ids["noise-hi"].clone();
+    let before = cleanup_snapshot(home.path()).await;
+
+    let json = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--session",
+            &noise,
+        ],
+    );
+    assert_eq!(json["ok"], true, "{json}");
+    let data = &json["data"];
+    assert_eq!(data["dry_run"], true);
+    assert_eq!(data["confirm"], false);
+    assert_eq!(data["resolved_count"], 1);
+    assert_eq!(data["deleted"]["sessions"], 0);
+    assert_eq!(data["tombstoned_count"], 0);
+    assert_eq!(data["index_status"], "dry_run");
+    assert_eq!(data["targets"][0]["session_id"], noise.as_str());
+    assert!(data["post_check"].is_null(), "{json}");
+
+    let after = cleanup_snapshot(home.path()).await;
+    assert_eq!(before, after, "dry-run must not write anything");
+}
+
+#[tokio::test]
+async fn cleanup_yes_cascades_and_keeps_not_found_non_fatal() {
+    let home = TempDir::new().expect("temp home");
+    let seeded = seed(home.path()).await;
+    let noise = seeded.session_ids["noise-hi"].clone();
+
+    let json = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--session",
+            &noise,
+            "--session",
+            "conversation-session-does-not-exist",
+            "--yes",
+        ],
+    );
+    assert_eq!(json["ok"], true, "{json}");
+    let data = &json["data"];
+    assert_eq!(data["dry_run"], false);
+    assert_eq!(data["resolved_count"], 1);
+    assert_eq!(data["deleted"]["sessions"], 1);
+    assert_eq!(data["tombstoned_count"], 1);
+    assert_eq!(data["not_found"].as_array().unwrap().len(), 1);
+    assert!(matches!(
+        data["index_status"].as_str(),
+        Some("stale_scheduled") | Some("ready")
+    ));
+    assert_eq!(data["post_check"]["orphan_turns"], 0);
+    assert_eq!(data["post_check"]["orphan_parts"], 0);
+
+    // 清理后候选盘点不再包含该噪声会话。
+    let candidates = run_json(
+        home.path(),
+        &["conversation", "data", "candidates", "--format", "json"],
+    );
+    assert!(
+        candidates["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["session_id"] != noise.as_str()),
+        "deleted session must not reappear as candidate"
+    );
+}
+
+#[tokio::test]
+async fn cleanup_protects_memory_anchor_until_forced() {
+    let home = TempDir::new().expect("temp home");
+    let seeded = seed(home.path()).await;
+    let memory = seeded.session_ids["memory-noise"].clone();
+
+    let dry = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--session",
+            &memory,
+        ],
+    );
+    assert_eq!(dry["data"]["resolved_count"], 0);
+    assert_eq!(
+        dry["data"]["skipped_protected"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        dry["data"]["skipped_protected"][0]["session_id"],
+        memory.as_str()
+    );
+
+    let forced = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--session",
+            &memory,
+            "--force-referenced",
+            "--yes",
+        ],
+    );
+    assert_eq!(forced["data"]["resolved_count"], 1);
+    assert_eq!(forced["data"]["deleted"]["sessions"], 1);
+    assert!(forced["data"]["skipped_protected"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn cleanup_rejects_empty_and_conflicting_selection() {
+    let home = TempDir::new().expect("temp home");
+    seed(home.path()).await;
+
+    let both = aiwc(home.path())
+        .args([
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--session",
+            "conversation-session-x",
+            "--category",
+            "low_value_noise",
+        ])
+        .assert()
+        .failure();
+    let output = String::from_utf8(both.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).expect("error envelope is json");
+    assert_eq!(json["ok"], false);
+    assert!(json["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("mutually exclusive"));
+
+    let none = aiwc(home.path())
+        .args(["conversation", "data", "cleanup", "--format", "json"])
+        .assert()
+        .failure();
+    let output = String::from_utf8(none.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).expect("error envelope is json");
+    assert_eq!(json["ok"], false);
+    assert!(json["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("requires either"));
+}
+
+#[tokio::test]
+async fn cleanup_table_smoke_marks_protected_and_dry_run() {
+    let home = TempDir::new().expect("temp home");
+    let seeded = seed(home.path()).await;
+    let memory = seeded.session_ids["memory-noise"].clone();
+
+    let assert = aiwc(home.path())
+        .args(["conversation", "data", "cleanup", "--session", &memory])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(stdout.contains("DRY RUN"), "{stdout}");
+    assert!(stdout.contains("PROTECTED"), "{stdout}");
+    assert!(stdout.contains("nothing is written"), "{stdout}");
+
+    // help 必须带 affordance 且说明 --yes 风险。
+    let assert = aiwc(home.path())
+        .args(["conversation", "data", "cleanup", "--help"])
+        .assert()
+        .success();
+    let help = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(help.contains("Affordance:"), "{help}");
+    assert!(help.contains("--yes"), "{help}");
+    assert!(help.contains("Destructive."), "{help}");
+}

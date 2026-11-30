@@ -4,6 +4,7 @@ pub mod conversation_adapter_catalog_v2_fetch;
 pub mod conversation_adapter_installer;
 pub mod conversation_adapter_installer_fetch;
 pub mod conversation_adapters;
+pub mod conversation_cleanup;
 pub mod conversation_cleanup_candidates;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
@@ -23,6 +24,11 @@ pub mod event_handlers;
 pub mod params;
 pub mod usage_dto;
 
+pub use conversation_cleanup::{
+    ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+    ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+    ConversationCleanupTarget, CONVERSATION_CLEANUP_SCHEMA_VERSION,
+};
 pub use conversation_cleanup_candidates::{
     ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
     ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
