@@ -97,6 +97,15 @@ impl ConversationCleanupCandidateCategory {
             .into_iter()
             .find(|category| category.as_str() == normalized)
     }
+
+    /// 分类优先级：多分类命中时取 `missing_migrated > missing_stale > low_value_noise`。
+    pub(crate) fn rank(self) -> u8 {
+        match self {
+            Self::MissingMigrated => 0,
+            Self::MissingStale => 1,
+            Self::LowValueNoise => 2,
+        }
+    }
 }
 
 impl std::fmt::Display for ConversationCleanupCandidateCategory {
@@ -179,18 +188,25 @@ impl AppService {
         params: ConversationCleanupCandidateParams,
     ) -> AppResult<ConversationCleanupCandidateReport> {
         let requested_categories = resolve_categories(&params.categories)?;
-        let stale_grace_days = params.stale_grace_days.unwrap_or(DEFAULT_STALE_GRACE_DAYS);
+        let stale_grace_days = params
+            .noise
+            .stale_grace_days
+            .unwrap_or(DEFAULT_STALE_GRACE_DAYS);
         let low_value_max_turns = params
+            .noise
             .low_value_max_turns
             .unwrap_or(DEFAULT_LOW_VALUE_MAX_TURNS);
         let low_value_max_chars = params
+            .noise
             .low_value_max_chars
             .unwrap_or(DEFAULT_LOW_VALUE_MAX_CHARS);
         let low_value_max_bytes = params
+            .noise
             .low_value_max_bytes
             .unwrap_or(DEFAULT_LOW_VALUE_MAX_BYTES);
-        let keywords = resolve_keywords(&params.low_value_keywords);
+        let keywords = resolve_keywords(&params.noise.low_value_keywords);
         let claimed_native_ids: HashSet<String> = params
+            .noise
             .claimed_native_ids
             .iter()
             .map(|value| value.trim().to_string())
@@ -266,8 +282,9 @@ impl AppService {
         }
 
         candidates.sort_by(|left, right| {
-            category_rank(left.category)
-                .cmp(&category_rank(right.category))
+            left.category
+                .rank()
+                .cmp(&right.category.rank())
                 .then_with(|| right.estimated_bytes.cmp(&left.estimated_bytes))
                 .then_with(|| left.session_id.cmp(&right.session_id))
         });
@@ -300,15 +317,8 @@ impl AppService {
     }
 }
 
-fn category_rank(category: ConversationCleanupCandidateCategory) -> u8 {
-    match category {
-        ConversationCleanupCandidateCategory::MissingMigrated => 0,
-        ConversationCleanupCandidateCategory::MissingStale => 1,
-        ConversationCleanupCandidateCategory::LowValueNoise => 2,
-    }
-}
-
-fn resolve_categories(
+/// 多个入口共享的分类解析：空入参表示三类全要，未知分类以校验错误拒绝。
+pub(crate) fn resolve_categories(
     requested: &[String],
 ) -> AppResult<Vec<ConversationCleanupCandidateCategory>> {
     if requested.is_empty() {

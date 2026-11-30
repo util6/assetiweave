@@ -473,7 +473,10 @@ async fn empty_or_conflicting_selection_is_rejected() {
         .service
         .cleanup_conversations(ConversationCleanupParams {
             categories: vec!["missing_stale".to_string()],
-            stale_grace_days: Some(0),
+            noise: ConversationNoisePolicyParams {
+                stale_grace_days: Some(0),
+                ..Default::default()
+            },
             confirm: false,
             session_ids: vec![],
             ..Default::default()

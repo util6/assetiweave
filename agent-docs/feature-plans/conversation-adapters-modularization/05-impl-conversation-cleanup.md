@@ -25,7 +25,7 @@
 | `--stale-grace-days <DAYS>` | 默认 `14` | `missing` 会话的保留宽限期 |
 | `--low-value-max-turns <TURNS>` | 默认 `1` | 低价值判定的轮次上限（`turn_count <=` 才可能命中） |
 | `--low-value-max-chars <CHARS>` | 默认 `8` | 首轮字符阈值，**严格小于**才算短（`chars().count() < 8`） |
-| `--low-value-max-bytes <BYTES>` | 默认 `4096` | 估算体积护栏，**达到或超过即不判噪声**；只有本命令能改 |
+| `--low-value-max-bytes <BYTES>` | 默认 `4096` | 估算体积护栏，**达到或超过即不判噪声**；两个子命令同名同义同默认 |
 | `--low-value-keyword <KEYWORD>` | 可重复；空 = 内置词表 | 整体覆盖内置探活词表，不清空合并 |
 | `--limit <LIMIT>` | 默认 `100` | 返回条数上限；应用层把 `0` 也视为「不截断」 |
 | `--offset <OFFSET>` | 默认 `0` | 分页偏移 |
@@ -47,14 +47,16 @@
 | `--stale-grace-days <DAYS>` | 默认 `14` | 同 candidates |
 | `--low-value-max-turns <TURNS>` | 默认 `1` | 同 candidates |
 | `--low-value-max-chars <CHARS>` | 默认 `8` | 同 candidates |
+| `--low-value-max-bytes <BYTES>` | 默认 `4096` | 同 candidates（#307 要求参数与判定一致，不在清理路径写死） |
 | `--low-value-keyword <KEYWORD>` | 可重复 | 同 candidates |
 | `--dry-run` | flag | 显式干跑同义词：即使带了 `--yes` 也不写 |
 | `--yes` | flag | 唯一允许写入的开关 |
 | `--force-referenced` | flag | 允许删除被项目记忆锚点引用的会话（默认跳过） |
 
-**没有** `--low-value-max-bytes`：清理路径固定沿用候选盘点的 4096 字节护栏，
-`conversation_cleanup.rs:184` 显式写死 `low_value_max_bytes: None`。取舍是「判定与删除共用一个阈值」：
-不让调用方在放宽判定把某条会话拉进候选之后，立刻把它删掉。
+候选盘点与受控清理共用同一份噪声 / 宽限期判定参数（应用层
+`ConversationNoisePolicyParams` + `#[serde(flatten)]`，CLI 侧 `ConversationNoisePolicyArgs`
++ `#[command(flatten)]`），`conversation_cleanup.rs` 直接把整块 `params.noise` 透传给候选盘点，
+不再逐字段搬运，也不会把 `low_value_max_bytes` 写死为 `None`。
 
 写入条件严格是 `confirm && !dry_run`（`conversation_cleanup.rs:160`）。其余情况一处都不落：
 不删行、不写墓碑、不 bump 修订号，`deleted` 全零、`index_status` 为 `dry_run`。
@@ -239,7 +241,7 @@ Spec 04 在清理契约里写了「同步失败记录」与「记忆处理水位
 
 | Spec 假设 | 现实 | 本实现怎么处理 |
 | --- | --- | --- |
-| 删除会话时清理「同步失败记录」 | 曾经承载失败细节的 `conversation_session_observations`（`error_code` / `retryable` / `last_failure_at` 等）已在 `20261110000001_drop_conversation_session_observations.sql` 整体 DROP，失败改由 sync 结果与任务错误上报；schema 里还剩一张 `conversation_sync_deltas`，但生产代码已无读写，属遗留账本 | 不做。级联只覆盖事实表与检索修订号，也不清理这类遗留账本行 |
+| 删除会话时清理「同步失败记录」 | 曾经承载失败细节的 `conversation_session_observations`（`error_code` / `retryable` / `last_failure_at` 等）已在 `20261110000001_drop_conversation_session_observations.sql` 整体 DROP，失败改由 sync 结果与任务错误上报；`conversation_sync_deltas` 也已在 `20261028000001_converge_watermarks_and_drop_deprecated_tables.sql` 中 `DROP TABLE IF EXISTS`，`store::database_tests::acceptance_spec_104_conversation_domain_table_inventory` 断言该表零残留，代码中无读写契约 | 不做。级联只覆盖事实表与检索修订号，没有遗留账本行可清理 |
 | 删除会话时清理 `memory_session_watermarks` | 该表已在 `20261124000002_drop_memory_session_watermarks.sql` 删除，水位收敛到单文件 `.state/watermarks.json`（`memory_session_watermark_index`） | 不做，也不在清理路径碰该文件。文件里可能残留指向已删会话的僵尸条目，属无害冗余（列表按现存会话查水位），不做主动回收 |
 | 「自动检测被记忆锚点引用并清理水位」 | 引用检查已落地；水位无 DB 行可删 | 只做引用检查与 `PROTECTED` 跳过 |
 
@@ -295,7 +297,7 @@ in-process 执行，不进入 engine 方法表。
 4. **干跑与实际执行之间有窗口**：candidates 基于一次读快照，执行 `--yes` 时会重新解析目标；
    但两次之间若发生同步，分类结果可能变化。高危场景先预览、再确认，必要时紧接着重跑一次 candidates 复核。
 5. **`--source` 只在 category 路径生效**（§1.2）；`--session` 时它只是回显。
-6. **`cleanup` 不可覆盖 `--low-value-max-bytes`**：固定 4096 护栏，避免「放宽判定后直接删」。
+6. **`cleanup --category` 与 `candidates` 共用分类阈值**：两个子命令的噪声 / 宽限期参数同名同义同默认（含 `--low-value-max-bytes`），调用方预览时用什么阈值，执行时就用什么阈值；放宽判定后直接删的风险由「默认干跑 + 先预览」控制，而不是靠写死阈值。
 7. **`--session` 解析是 O(全表)**：为了支持短 ID，会一次性取出该租户全部会话 id 建索引；十万级会话下仍是可接受的一次性开销，但不宜在循环里反复调用。
 8. **并行跑测试时既有墙钟基准偶发红（#311）**：`acceptance_spec_104_sync_and_detail_latency_benchmark`
    在并行负载下会抖过 10ms 阈值，单跑必过。与清理能力无关，但会让 `cargo nextest` 的「全绿」信号不稳；

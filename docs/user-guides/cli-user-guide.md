@@ -459,7 +459,7 @@ aiwc c data candidates --low-value-max-turns 1 --low-value-max-chars 8 \
 `data cleanup` 把候选盘点变成「可执行、可回退、可审计」的删除，但**默认什么都不删**：
 
 - 目标二选一：`--session <ID|SHORT_ID>`（可重复，只接受完整 `conversation-session-<hash>` 或 8 位短 ID，**不接受 `external_id`**）或 `--category <missing_migrated|missing_stale|low_value_noise>`（可重复，复用 `data candidates` 的分类判定），二者互斥，都不给会报错（绝不静默全删）。
-- **分类阈值**：`--stale-grace-days`、`--low-value-max-turns`、`--low-value-max-chars`、`--low-value-keyword` 与 `data candidates` 共用；但 `data cleanup` **没有** `--low-value-max-bytes`，字节护栏固定为 4096。`--source` 只在 `--category` 路径生效；`--category` 不分页，命中多少删多少。
+- **分类阈值**：`--stale-grace-days`、`--low-value-max-turns`、`--low-value-max-chars`、`--low-value-max-bytes`、`--low-value-keyword` 与 `data candidates` 同名、同义、同默认（字节护栏默认 4096）。`--source` 只在 `--category` 路径生效；`--category` 不分页，命中多少删多少。
 - **默认干跑**：不带 `--yes` 时只输出报告、零写入（不删行、不写墓碑、不递增检索修订号）；`--dry-run` 是显式同义词，便于脚本自证。
 - **记忆保护**：被项目记忆主题树锚点引用的会话默认跳过并列入 `skipped_protected`，只有显式 `--force-referenced` 才允许删除。
 - **级联与防复活**：确认执行时在单事务内按 `parts → turns → 递归子代理会话 → sessions` 级联删除，写入清理墓碑（同来源后续全量同步不会复活），并递增检索源修订号。
@@ -476,6 +476,7 @@ aiwc c data cleanup --format json --session <SHORT_ID>
 # 确认执行（高危，务必先预览）
 aiwc c data cleanup --session <SHORT_ID> --yes
 aiwc c data cleanup --category missing_stale --stale-grace-days 30 --yes
+aiwc c data cleanup --category low_value_noise --low-value-max-bytes 4096 --yes
 
 # 删除被记忆引用的会话（覆盖默认保护）
 aiwc c data cleanup --session <SHORT_ID> --force-referenced --yes
