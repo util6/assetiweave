@@ -1,3 +1,4 @@
+import { resolveAppAccentColor } from "../config/appIdentity";
 import type {
   AppKind,
   AppShortcut,
@@ -123,21 +124,5 @@ function defaultDisplayIcon(profile: TargetProfile) {
 }
 
 function defaultAccentColor(appKind: AppKind) {
-  const colors: Record<AppKind, string> = {
-    antigravity: "#a78bfa",
-    claude: "#d97757",
-    codebuddy: "#6c4dff",
-    codex: "#10b981",
-    cursor: "#94a3b8",
-    custom: "#8c909f",
-    gemini: "#8e75b2",
-    hermes: "#f97316",
-    kiro: "#0ea5e9",
-    openclaw: "#f43f5e",
-    opencode: "#6366f1",
-    qoder: "#14b8a6",
-    workbuddy: "#2b66ff",
-    zcode: "#f59e0b",
-  };
-  return colors[appKind];
+  return resolveAppAccentColor(appKind);
 }

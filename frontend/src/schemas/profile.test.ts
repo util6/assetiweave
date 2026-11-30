@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { appKindSchema } from "./domain";
 import { targetProfileInputSchema, targetProfileSchema } from "./profile";
 import { validateWithSchema } from "./validation";
 
@@ -81,5 +82,23 @@ describe("target profile input schema", () => {
     if (result.ok) {
       expect(result.data.app_kind).toBe("opencode");
     }
+  });
+});
+
+describe("app kind schema normalization", () => {
+  it.each([
+    ["open_code", "opencode"],
+    ["open_claw", "openclaw"],
+    ["code_buddy", "codebuddy"],
+    ["work_buddy", "workbuddy"],
+    ["  Claude  ", "claude"],
+    ["Gemini-Web", "gemini"],
+  ])("accepts the legacy brand spelling %s", (input, expected) => {
+    expect(appKindSchema.parse(input)).toBe(expected);
+  });
+
+  it("keeps the web-only brands out of the AppKind union", () => {
+    const result = appKindSchema.safeParse("chatgpt");
+    expect(result.success).toBe(false);
   });
 });

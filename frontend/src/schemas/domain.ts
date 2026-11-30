@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { normalizeAppKind } from "../config/appIdentity";
 import type {
   AppKind,
   AssetFormat,
@@ -99,9 +100,10 @@ export const sourceKindSchema = z.enum(sourceKindValues);
 export const sourceScannerKindSchema = z.enum(sourceScannerKindValues);
 export const sourceOriginSchema = z.enum(sourceOriginValues);
 export const appKindSchema = z.preprocess((value) => {
-  if (value === "open_code") return "opencode";
-  if (value === "open_claw") return "openclaw";
-  return value;
+  if (typeof value !== "string") return value;
+  // Normalize aliases (open_code, code_buddy, ...), whitespace and casing in
+  // one place so the schema always agrees with the shared brand registry.
+  return normalizeAppKind(value);
 }, z.enum(appKindValues));
 export const deploymentStrategySchema = z.enum(deploymentStrategyValues);
 export const physicalMountStateSchema = z.enum(physicalMountStateValues);

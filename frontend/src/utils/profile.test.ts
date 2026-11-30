@@ -3,6 +3,7 @@ import type { TargetProfile } from "../types";
 import { isDefaultAppProfileId } from "./defaultApps";
 import {
   buildTargetProfileInput,
+  defaultAppShortcut,
   deriveProfileId,
   hasProfileIdConflict,
   targetProfileFromInput,
@@ -48,7 +49,26 @@ describe("profile helpers", () => {
     expect(isDefaultAppProfileId("codex")).toBe(true);
     expect(isDefaultAppProfileId("openclaw")).toBe(true);
     expect(isDefaultAppProfileId("hermes")).toBe(true);
+    expect(isDefaultAppProfileId("chatgpt")).toBe(false);
+    expect(isDefaultAppProfileId("qwen")).toBe(false);
     expect(isDefaultAppProfileId("team-app")).toBe(false);
+  });
+
+  it("seeds default shortcut colors and icons from the shared brand registry", () => {
+    expect(
+      defaultAppShortcut({ ...profile("claude"), app_kind: "claude" }),
+    ).toMatchObject({
+      accentColor: "#d97757",
+      appKind: "claude",
+      displayIcon: "app:claude",
+    });
+    expect(
+      defaultAppShortcut({ ...profile("custom"), app_kind: "custom" }),
+    ).toMatchObject({
+      accentColor: "#8c909f",
+      appKind: "custom",
+      displayIcon: "C",
+    });
   });
 });
 
