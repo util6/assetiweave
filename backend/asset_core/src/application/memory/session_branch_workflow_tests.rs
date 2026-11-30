@@ -525,9 +525,14 @@ async fn test_empty_qa_turns_session_advances_watermark_without_llm() {
     let short_id = crate::backend::domain::conversation_id_fragment(&db_session_id);
     let ledger = storage.load_or_migrate_watermarks().unwrap();
     assert_eq!(
-        ledger.to_turn_index().get(&short_id).copied(),
+        ledger.to_turn_index().get(&db_session_id).copied(),
         Some(0),
-        "Watermark must be recorded in watermarks.json"
+        "Watermark must be recorded under full session_id in watermarks.json"
+    );
+    assert_eq!(
+        ledger.get_watermark(&short_id),
+        Some(0),
+        "Short ID lookup must remain compatible"
     );
 
     drop(service);

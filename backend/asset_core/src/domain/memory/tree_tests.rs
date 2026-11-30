@@ -300,6 +300,22 @@ fn test_watermark_short_and_full_id_matching() {
 }
 
 #[test]
+fn test_watermark_full_id_collision_isolation() {
+    let mut state = ProjectMemoryState::new("proj-wm-collision");
+    let full_a = format!("conversation-session-404625a6{}", "a".repeat(56));
+    let full_b = format!("conversation-session-404625a6{}", "b".repeat(56));
+    let full_unseen = format!("conversation-session-404625a6{}", "c".repeat(56));
+
+    state.set_watermark(&full_a, 4);
+    state.set_watermark(&full_b, 9);
+
+    assert_eq!(state.get_watermark(&full_a), Some(4));
+    assert_eq!(state.get_watermark(&full_b), Some(9));
+    assert_eq!(state.get_watermark(&full_unseen), None);
+    assert_eq!(state.get_watermark("404625a6"), Some(9));
+}
+
+#[test]
 fn test_validate_parent_node_must_exist() {
     let mut state = ProjectMemoryState::new("proj-orphan");
     let node = MemoryTreeNode {

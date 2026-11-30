@@ -334,6 +334,40 @@ fn test_watermarks_atomic_read_write_and_auto_migration() {
 
     let re_read = storage.read_watermarks_raw().unwrap().unwrap();
     assert_eq!(re_read.get_watermark("11111111"), Some(10));
+    assert_eq!(
+        re_read.get_watermark("00000000-aaaa-bbbb-cccc-111111111111"),
+        Some(10)
+    );
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[test]
+fn test_watermarks_migration_preserves_distinct_colliding_full_session_ids() {
+    let tmp = std::env::temp_dir().join(format!("assetiweave-wm-collision-{}", Uuid::new_v4()));
+    let storage = MemoryStorage::new_with_root(tmp.clone(), "default");
+
+    let sess_a = format!("conversation-session-deadbeef{}", "a".repeat(56));
+    let sess_b = format!("conversation-session-deadbeef{}", "b".repeat(56));
+
+    let mut proj1 = ProjectMemoryState::new("proj-alpha");
+    proj1.set_watermark(&sess_a, 3);
+    storage
+        .write_project_state_atomic("proj-alpha", &proj1)
+        .unwrap();
+
+    let mut proj2 = ProjectMemoryState::new("proj-beta");
+    proj2.set_watermark(&sess_b, 8);
+    storage
+        .write_project_state_atomic("proj-beta", &proj2)
+        .unwrap();
+
+    let migrated = storage.load_or_migrate_watermarks().unwrap();
+    assert_eq!(migrated.sessions.len(), 2);
+    assert!(migrated.sessions.contains_key(&sess_a));
+    assert!(migrated.sessions.contains_key(&sess_b));
+    assert_eq!(migrated.get_watermark(&sess_a), Some(3));
+    assert_eq!(migrated.get_watermark(&sess_b), Some(8));
 
     std::fs::remove_dir_all(tmp).ok();
 }
