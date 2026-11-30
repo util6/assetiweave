@@ -2,6 +2,7 @@ pub mod export;
 pub mod export_raw;
 pub mod outline;
 pub mod search;
+pub mod session_model_tags;
 pub mod sessions;
 pub mod time_window;
 pub mod turns;

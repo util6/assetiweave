@@ -77,6 +77,7 @@ impl ConversationSessionListItemRow {
             window_start_prompt: self.window_start_prompt,
             window_end_turn_index,
             window_end_prompt: self.window_end_prompt,
+            model_tags: Vec::new(),
         })
     }
 }
@@ -141,6 +142,7 @@ impl RecentConversationSessionRecordRow {
                 window_start_prompt: None,
                 window_end_turn_index: None,
                 window_end_prompt: None,
+                model_tags: Vec::new(),
             },
             last_activity_at: self.last_activity_at,
             cwd: self.cwd,
