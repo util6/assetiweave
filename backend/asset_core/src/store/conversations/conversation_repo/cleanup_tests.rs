@@ -615,6 +615,19 @@ async fn count_rows(db: &TestDb, table: &str) -> i64 {
     .unwrap()
 }
 
+/// 检索索引状态快照：`(source_revision, health)`。
+///
+/// 用于验证回滚后检索修订号与索引健康度都回到删除前的值，而不是用硬编码常量。
+async fn search_state_snapshot(db: &TestDb) -> (i64, String) {
+    sqlx::query_as(
+        "SELECT source_revision, health FROM conversation_search_index_state WHERE tenant_id = ?1",
+    )
+    .bind(TENANT)
+    .fetch_one(db.pool())
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn cascade_delete_removes_descendants_and_parts_and_bumps_search_revision() {
     let db = TestDb::open().await;
@@ -749,6 +762,8 @@ async fn cascade_delete_reports_unknown_ids_and_only_tombstones_deleted_roots() 
 async fn cascade_delete_tx_rolls_back_facts_and_tombstone_together() {
     let db = TestDb::open().await;
     let parent_id = insert_session_tree(&db, &SessionSeed::normal("parent"), 1, 1).await;
+    seed_search_health(&db, "ready").await;
+    let search_before = search_state_snapshot(&db).await;
 
     {
         let mut tx = db.pool().begin().await.unwrap();
@@ -774,5 +789,11 @@ async fn cascade_delete_tx_rolls_back_facts_and_tombstone_together() {
             .await
             .unwrap(),
         "tombstone must never outlive a rolled back deletion"
+    );
+    // 检索修订号与索引健康度也必须随事务一起回滚到删除前快照（用快照比较，不硬编码）。
+    assert_eq!(
+        search_state_snapshot(&db).await,
+        search_before,
+        "search revision and index health must roll back with the deletion transaction"
     );
 }
