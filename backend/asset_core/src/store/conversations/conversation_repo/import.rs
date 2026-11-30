@@ -118,6 +118,20 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 on_progress(completed_session_count, sessions.len());
                 continue;
             }
+            // 人工清理过的会话不再复活：墓碑与删除同事务落库，这里只读判定。
+            if conversation_cleanup_tombstone_exists_sqlx_tx(
+                &mut tx,
+                tenant_id,
+                &source.id,
+                &normalized.external_id,
+            )
+            .await?
+            {
+                skipped_session_count += 1;
+                completed_session_count += 1;
+                on_progress(completed_session_count, sessions.len());
+                continue;
+            }
             if conversation_session_is_unchanged_sqlx_tx(&mut tx, tenant_id, &session).await? {
                 skipped_session_count += 1;
                 completed_session_count += 1;

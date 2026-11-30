@@ -28,6 +28,7 @@ pub use super::search_index_repo::bump_conversation_search_source_revision_sqlx_
 
 pub mod adapters;
 pub mod block_details;
+pub mod cleanup;
 pub mod common;
 pub mod content_details;
 pub mod import;
@@ -56,6 +57,7 @@ pub mod triad_update;
 
 pub use adapters::*;
 pub use block_details::*;
+pub use cleanup::*;
 pub use common::*;
 pub use content_details::*;
 pub use import::*;
