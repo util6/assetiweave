@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.1",
+      "channel": "stable",
+      "released_at": "2026-12-01T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.qwen-web-0.6.1-universal.zip",
+      "artifact_size": 81667,
+      "artifact_sha256": "09eae19622b53645f06d2011e9f46e3942b2b09bd4c628e5e9e8d2bee4ff3ac6",
+      "changelog_markdown": "## 0.6.1\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
+      }
+    },
+    {
       "version": "0.6.0",
       "channel": "stable",
       "released_at": "2026-11-27T00:00:00Z",

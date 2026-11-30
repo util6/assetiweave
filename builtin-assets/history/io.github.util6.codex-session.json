@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.3",
+      "channel": "stable",
+      "released_at": "2026-12-01T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codex-session-1.9.3-universal.zip",
+      "artifact_size": 304068,
+      "artifact_sha256": "def41560081a9bcc00459d993dc963eba24b4fe73466060ee4b7a37680de9398",
+      "changelog_markdown": "## 1.9.3\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.2",
       "channel": "stable",
       "released_at": "2026-11-30T00:00:00Z",

@@ -5,7 +5,7 @@
     {
       "id": "io.github.util6.codex-session",
       "name": "Codex Session Parser",
-      "version": "1.9.2",
+      "version": "1.9.3",
       "record_kind": "session",
       "provider": "codex",
       "adapter_id": "codex",
@@ -16,8 +16,8 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "136cbf863a7ae6799fb756a4027265affa4f415bbf2d245bb7bd9bd6b448dd17",
-      "expected_content_hash": "954ee744e5bb97ae54e5ca6675f828a02a24edc5ea5056a8dd70e5d2db1a4d93",
+      "expected_package_hash": "7f3e19cdfffead9e80a1af6169e70fa4f007348ad9533ceae516ffa29e65db99",
+      "expected_content_hash": "4c1ad92b2fbd14122b1ca340b0330e8c66b3dafa9254a5034c79d4ac8fd8a69c",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
@@ -26,7 +26,7 @@
     {
       "id": "io.github.util6.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -38,8 +38,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "3daddb2cd6ab016d70f07dd9a8cbbbd89046921b618349ebffaef9f880bfa1b8",
-      "expected_content_hash": "9b2d73fa0e340263c2faee5d6843266fb9e6b7b0574627d884b90e0c49ed856a",
+      "expected_package_hash": "fb86b02d9e0887efa7502d81f4893dc865317e4f5f80bc42fa159fc3afcc6a20",
+      "expected_content_hash": "269c88bcd03f0ddc6ef759040cee8b730b1b86a452e20c0d2f871daa0c56fdfa",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
@@ -48,7 +48,7 @@
     {
       "id": "io.github.util6.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -59,8 +59,8 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "a2e161f55d00a7e703f9cec030ba0aeacf37313a4312393de3a114729d80732a",
-      "expected_content_hash": "7db6c71b126328437f09e073833d51ad1d454d61bb62af23c519e13fc63a51e1",
+      "expected_package_hash": "d6302982a74efff4e494682bd780ade7e4d55b93a1287fdac2b946d69961a35f",
+      "expected_content_hash": "637ecd54abe6005cb946a230d0b580f5b1a3724e1681b2926f8648ea6f128a39",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
@@ -69,7 +69,7 @@
     {
       "id": "io.github.util6.zcode-session",
       "name": "ZCode Session Parser",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "record_kind": "session",
       "provider": "zcode",
       "adapter_id": "zcode",
@@ -81,8 +81,8 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "3f13b882e7848561abc1fcc02bb617811f99a0ff2580796f687bbea60b33394d",
-      "expected_content_hash": "325e8038132d068a072a9911e5902da319322905247ba1ddb7da8e8382af17f5",
+      "expected_package_hash": "1c6de1eb636f285b4efabe12c43b837d4972ed761dd580fc7f44fc41050ab33d",
+      "expected_content_hash": "2c30c2b0d37fecc9b168336e2091d1e3beb6be1af0206c18855f8425122dfb84",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
@@ -91,7 +91,7 @@
     {
       "id": "io.github.util6.chatgpt-web",
       "name": "ChatGPT Web Harvester",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "record_kind": "web",
       "provider": "chatgpt",
       "adapter_id": "chatgpt-web",
@@ -103,8 +103,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "506ae6e35e4ef4f6c58ccae6beb27534cd7eae7cbc34f4980d6bf5d60a5a6809",
-      "expected_content_hash": "7b5e067b2204b97cf7e0fbbf0e227bf48a2ae666e76bbfb449069d6fadf55317",
+      "expected_package_hash": "e2b0575e2981c6e57d1a4cf4298e36657248caa9678b8616d347b680bad2ad96",
+      "expected_content_hash": "15e7afa09a0e3fff521fb8d777432b53de202a896a656c29f8f2de2569a99616",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web"
@@ -113,7 +113,7 @@
     {
       "id": "io.github.util6.qwen-web",
       "name": "Qwen Web Harvester",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "record_kind": "web",
       "provider": "qwen",
       "adapter_id": "qwen-web",
@@ -125,8 +125,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "d7fb2903b89fd28ce00dd057f5a02021728cbb17d34c526209ae4a2b2f9e9dd4",
-      "expected_content_hash": "ebfc0a1bb7aa380fd4acee3e2d2d7691ea232c1a3f657f731a2c73dcabb9d8cd",
+      "expected_package_hash": "34bece19daa3bb8312ed1daf1f504aa26f8857fbc30e71016ed3ddffddae91e1",
+      "expected_content_hash": "6aa2c5751520eda3feb490a65dded572b043b35c5d896f1dcd3c11e99bf55ac9",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
@@ -135,7 +135,7 @@
     {
       "id": "io.github.util6.gemini-web",
       "name": "Gemini Web Harvester",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "record_kind": "web",
       "provider": "gemini",
       "adapter_id": "gemini-web",
@@ -147,8 +147,8 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "37010330275826c9931c1f7ab5b9843ea285348ccc3774069ae44b6412b2095d",
-      "expected_content_hash": "8254da3d692fb864d1ddadba4625b1e9aa5d0df7337e879d82dab7755caafdc4",
+      "expected_package_hash": "c5dce808ef961ef9b56e75182b8f4f629750ff506e20028dc2120cdabcd21aad",
+      "expected_content_hash": "e5cb5ce64d0ef850ad4cf62414b26020d73200d82b67eb839cd014219a4b64cc",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web"
@@ -157,7 +157,7 @@
     {
       "id": "io.github.util6.antigravity-session",
       "name": "Antigravity Session Parser",
-      "version": "1.8.0",
+      "version": "1.8.1",
       "record_kind": "session",
       "provider": "antigravity",
       "adapter_id": "antigravity",
@@ -168,8 +168,8 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "643fd56d3a2d7a44aa258445d2099a6c8975bca576c7fdd405b4d93584f44652",
-      "expected_content_hash": "ec951d50df23262902e94a704c9091dc434999790517980426aa4b0e24ca4912",
+      "expected_package_hash": "f441e6f5c25570c76375a4fba0b0cb09de2781a0945526e1a67ad441c176d11b",
+      "expected_content_hash": "bcd33cb81b20d292bff8e76ee6d0a7fa796e866c1c25bd044c7c791a4ed78265",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
@@ -178,7 +178,7 @@
     {
       "id": "io.github.util6.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -190,8 +190,8 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "5d2232060edbe0dda616eb249205ec6eb0fe1cae630eeaeaacf5f13c9ba5f477",
-      "expected_content_hash": "b057c13606c89633c1e0e3d56791d453eedd821ba0bb19d88ea82ddc0c5816de",
+      "expected_package_hash": "33e428460b2732214625cd578392ccd888144a73883fae288a21dbbed8a6d66a",
+      "expected_content_hash": "250b5ccfb62e789a1bfacc6b9bdf5b9f9f81371d925e14910b84162e7ee3b2d0",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
