@@ -206,14 +206,13 @@ pub struct ConversationDataRepairParams {
     pub resync: bool,
 }
 
-/// 对话清理候选盘点参数（严格只读）。
+/// 对话清理候选与受控清理共享的噪声 / 宽限期判定参数。
+///
+/// 两个入口（`data candidates` 与 `data cleanup --category`）的分类判定必须完全
+/// 一致，因此把字段集中在这里，由两个 Params 各嵌一份并用 `#[serde(flatten)]`
+/// 保持 JSON 形状不变。
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
-pub struct ConversationCleanupCandidateParams {
-    #[serde(default, alias = "sourceId")]
-    pub source_id: Option<String>,
-    /// 分类筛选；空表示三类全要。未知分类会以校验错误拒绝。
-    #[serde(default)]
-    pub categories: Vec<String>,
+pub struct ConversationNoisePolicyParams {
     /// 已被 T3 线程认领的原生会话标识集合，用于识别 `missing_migrated`。
     #[serde(default, alias = "claimedNativeIds")]
     pub claimed_native_ids: Vec<String>,
@@ -232,6 +231,19 @@ pub struct ConversationCleanupCandidateParams {
     /// 覆盖内置探活词表；空表示使用默认保守词表。
     #[serde(default, alias = "lowValueKeywords")]
     pub low_value_keywords: Vec<String>,
+}
+
+/// 对话清理候选盘点参数（严格只读）。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationCleanupCandidateParams {
+    #[serde(default, alias = "sourceId")]
+    pub source_id: Option<String>,
+    /// 分类筛选；空表示三类全要。未知分类会以校验错误拒绝。
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// 共享噪声 / 宽限期判定参数（JSON 中仍是扁平字段）。
+    #[serde(flatten)]
+    pub noise: ConversationNoisePolicyParams,
     /// 返回条数上限；`None` 或 `0` 表示不截断。
     #[serde(default)]
     pub limit: Option<usize>,
@@ -253,17 +265,9 @@ pub struct ConversationCleanupParams {
     pub categories: Vec<String>,
     #[serde(default, alias = "sourceId")]
     pub source_id: Option<String>,
-    /// 已被 T3 线程认领的原生会话标识集合，仅用于分类路径的 `missing_migrated`。
-    #[serde(default, alias = "claimedNativeIds")]
-    pub claimed_native_ids: Vec<String>,
-    #[serde(default, alias = "staleGraceDays")]
-    pub stale_grace_days: Option<u32>,
-    #[serde(default, alias = "lowValueMaxTurns")]
-    pub low_value_max_turns: Option<i64>,
-    #[serde(default, alias = "lowValueMaxChars")]
-    pub low_value_max_chars: Option<usize>,
-    #[serde(default, alias = "lowValueKeywords")]
-    pub low_value_keywords: Vec<String>,
+    /// 共享噪声 / 宽限期判定参数（与 `data candidates` 完全一致）。
+    #[serde(flatten)]
+    pub noise: ConversationNoisePolicyParams,
     /// 显式干跑同义词：即使 `confirm` 为真也不写入。
     #[serde(default, alias = "dryRun")]
     pub dry_run: bool,

@@ -344,7 +344,10 @@ impl Fixture {
 
     fn default_params(&self) -> ConversationCleanupCandidateParams {
         ConversationCleanupCandidateParams {
-            claimed_native_ids: vec![CLAIMED_NATIVE_ID.to_string()],
+            noise: ConversationNoisePolicyParams {
+                claimed_native_ids: vec![CLAIMED_NATIVE_ID.to_string()],
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -497,7 +500,10 @@ async fn classifies_three_categories_and_protects_memory_anchors() {
     // 宽限期为 0 时所有 missing 都可判为僵尸语义（用于脚本显式放开）。
     let immediate_stale = fixture
         .candidates(ConversationCleanupCandidateParams {
-            stale_grace_days: Some(0),
+            noise: ConversationNoisePolicyParams {
+                stale_grace_days: Some(0),
+                ..Default::default()
+            },
             ..ConversationCleanupCandidateParams::default()
         })
         .await;
@@ -506,7 +512,10 @@ async fn classifies_three_categories_and_protects_memory_anchors() {
     // 阈值可配置：调大字符阈值后，长首轮也会命中低价值规则。
     let relaxed = fixture
         .candidates(ConversationCleanupCandidateParams {
-            low_value_max_chars: Some(80),
+            noise: ConversationNoisePolicyParams {
+                low_value_max_chars: Some(80),
+                ..Default::default()
+            },
             ..fixture.default_params()
         })
         .await;
@@ -518,8 +527,11 @@ async fn classifies_three_categories_and_protects_memory_anchors() {
     // 词表可覆盖：把 hi 从词表移除且字符阈值收紧后，hi 不再命中。
     let overridden = fixture
         .candidates(ConversationCleanupCandidateParams {
-            low_value_keywords: vec!["ping".to_string()],
-            low_value_max_chars: Some(1),
+            noise: ConversationNoisePolicyParams {
+                low_value_keywords: vec!["ping".to_string()],
+                low_value_max_chars: Some(1),
+                ..Default::default()
+            },
             ..fixture.default_params()
         })
         .await;
@@ -685,7 +697,10 @@ async fn short_prompt_with_large_output_is_not_low_value_noise() {
     // 把体积上限抬高到产出之上后，才会重新落入噪声。
     let relaxed = fixture
         .candidates(ConversationCleanupCandidateParams {
-            low_value_max_bytes: Some(100_000),
+            noise: ConversationNoisePolicyParams {
+                low_value_max_bytes: Some(100_000),
+                ..Default::default()
+            },
             ..fixture.default_params()
         })
         .await;
@@ -710,6 +725,39 @@ async fn rejects_unknown_category() {
         matches!(error, AppError::Validation(_)),
         "expected validation error, got {error:?}"
     );
+}
+
+/// 共享噪声参数用 `#[serde(flatten)]` 嵌入，反序列化形状必须仍是扁平字段
+/// （camelCase alias 也要照旧生效），否则会改变 #309 固化的契约。
+#[test]
+fn noise_policy_params_keep_flat_json_shape() {
+    let parsed: ConversationCleanupCandidateParams = serde_json::from_value(serde_json::json!({
+        "sourceId": "source-a",
+        "categories": ["low_value_noise"],
+        "claimedNativeIds": ["native-1"],
+        "staleGraceDays": 3,
+        "lowValueMaxTurns": 2,
+        "lowValueMaxChars": 9,
+        "lowValueMaxBytes": 1024,
+        "lowValueKeywords": ["ping"],
+        "limit": 10,
+        "offset": 2
+    }))
+    .expect("flat JSON must deserialize into the nested noise policy");
+
+    assert_eq!(parsed.source_id.as_deref(), Some("source-a"));
+    assert_eq!(parsed.categories, vec!["low_value_noise".to_string()]);
+    assert_eq!(parsed.limit, Some(10));
+    assert_eq!(parsed.offset, Some(2));
+    assert_eq!(
+        parsed.noise.claimed_native_ids,
+        vec!["native-1".to_string()]
+    );
+    assert_eq!(parsed.noise.stale_grace_days, Some(3));
+    assert_eq!(parsed.noise.low_value_max_turns, Some(2));
+    assert_eq!(parsed.noise.low_value_max_chars, Some(9));
+    assert_eq!(parsed.noise.low_value_max_bytes, Some(1024));
+    assert_eq!(parsed.noise.low_value_keywords, vec!["ping".to_string()]);
 }
 
 async fn database_fingerprint(pool: &sqlx::SqlitePool, tenant_id: &str) -> String {

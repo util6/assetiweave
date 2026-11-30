@@ -20,7 +20,9 @@ use crate::backend::domain::conversations::conversation_id_fragment;
 use crate::backend::store::delete_conversation_sessions_cascade_sqlx;
 use sqlx::SqlitePool;
 
-use super::conversation_cleanup_candidates::ConversationCleanupCandidateCategory;
+use super::conversation_cleanup_candidates::{
+    resolve_categories, ConversationCleanupCandidateCategory,
+};
 
 /// 清理报告的 schema 版本。
 pub const CONVERSATION_CLEANUP_SCHEMA_VERSION: u32 = 1;
@@ -176,13 +178,8 @@ impl AppService {
                 .list_conversation_cleanup_candidates(ConversationCleanupCandidateParams {
                     source_id: params.source_id.clone(),
                     categories: category_inputs.clone(),
-                    claimed_native_ids: params.claimed_native_ids.clone(),
-                    stale_grace_days: params.stale_grace_days,
-                    low_value_max_turns: params.low_value_max_turns,
-                    low_value_max_chars: params.low_value_max_chars,
-                    // 清理沿用候选盘点的默认体积护栏，不在本命令单独放开。
-                    low_value_max_bytes: None,
-                    low_value_keywords: params.low_value_keywords.clone(),
+                    // 与 `data candidates` 完全一致的噪声 / 宽限期参数（含字节护栏）。
+                    noise: params.noise,
                     limit: None,
                     offset: Some(0),
                 })
@@ -261,9 +258,11 @@ impl AppService {
             force_referenced: params.force_referenced,
         };
 
+        // 只读分支（无事可做 / 干跑）都需要当前检索修订号，统一在分支前读一次。
+        let current_search_revision = read_search_revision(self.pool(), self.tenant_id()).await?;
+
         if resolved.is_empty() {
             // 没有可删目标：not_found / 全部受保护都不算失败，但索引无需收敛。
-            let search_revision = read_search_revision(self.pool(), self.tenant_id()).await?;
             return Ok(ConversationCleanupReport {
                 schema_version: CONVERSATION_CLEANUP_SCHEMA_VERSION,
                 dry_run: effective_dry_run,
@@ -275,7 +274,7 @@ impl AppService {
                 skipped_protected,
                 not_found,
                 tombstoned_count: 0,
-                search_revision,
+                search_revision: current_search_revision,
                 index_status: if effective_dry_run {
                     "dry_run".to_string()
                 } else {
@@ -286,7 +285,6 @@ impl AppService {
         }
 
         if effective_dry_run {
-            let search_revision = read_search_revision(self.pool(), self.tenant_id()).await?;
             return Ok(ConversationCleanupReport {
                 schema_version: CONVERSATION_CLEANUP_SCHEMA_VERSION,
                 dry_run: true,
@@ -298,7 +296,7 @@ impl AppService {
                 skipped_protected,
                 not_found,
                 tombstoned_count: 0,
-                search_revision,
+                search_revision: current_search_revision,
                 index_status: "dry_run".to_string(),
                 post_check: None,
             });
@@ -436,21 +434,6 @@ impl AppService {
     }
 }
 
-fn resolve_categories(inputs: &[String]) -> AppResult<Vec<ConversationCleanupCandidateCategory>> {
-    let mut categories = Vec::new();
-    for value in inputs {
-        let Some(category) = ConversationCleanupCandidateCategory::parse(value) else {
-            return Err(AppError::Validation(format!(
-                "unknown cleanup candidate category `{value}`; expected one of missing_migrated, missing_stale, low_value_noise"
-            )));
-        };
-        if !categories.contains(&category) {
-            categories.push(category);
-        }
-    }
-    Ok(categories)
-}
-
 fn requested_category_names(categories: &[ConversationCleanupCandidateCategory]) -> Vec<String> {
     categories
         .iter()
@@ -464,11 +447,7 @@ fn priority_category(sessions: &[ResolvedSession]) -> Option<String> {
         .iter()
         .filter_map(|session| session.category.as_deref())
         .filter_map(ConversationCleanupCandidateCategory::parse)
-        .min_by_key(|category| match category {
-            ConversationCleanupCandidateCategory::MissingMigrated => 0,
-            ConversationCleanupCandidateCategory::MissingStale => 1,
-            ConversationCleanupCandidateCategory::LowValueNoise => 2,
-        })
+        .min_by_key(|category| category.rank())
         .map(|category| category.as_str().to_string())
 }
 
