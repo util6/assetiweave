@@ -32,6 +32,7 @@ import {
   Gauge,
   GripVertical,
   Languages,
+  Link2,
   ListTree,
   Menu,
   MousePointerClick,
@@ -45,6 +46,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Tags,
   Terminal,
   Type,
   Trash2,
@@ -84,7 +86,7 @@ import { SkillBackupLibraryDialog } from "../backup/SkillBackupLibraryDialog";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { AgentCapabilityDialog } from "./AgentCapabilityDialog";
 import { AgentSettingsPanel } from "./AgentSettingsPanel";
-import { ConversationPricingSettingsPanel } from "./ConversationPricingSettingsPanel";
+import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import {
@@ -185,7 +187,9 @@ interface SettingsGroupConfig {
 }
 
 function normalizeSettingsPanelId(panelId: SettingsPanelId): SettingsPanelId {
-  return panelId === "general.agents" ? "agents.market" : panelId;
+  if (panelId === "general.agents") return "agents.market";
+  if (panelId === "conversations.pricing") return "models.pricing";
+  return panelId;
 }
 
 export function GlobalSettingsDialog({
@@ -283,6 +287,28 @@ export function GlobalSettingsDialog({
         ],
       },
       {
+        id: "models",
+        label: t("settings.group.models"),
+        scope: t("settings.scope.models"),
+        panels: [
+          {
+            id: "models.bindings",
+            icon: Link2,
+            label: t("settings.section.modelBindings"),
+          },
+          {
+            id: "models.pricing",
+            icon: Coins,
+            label: t("settings.section.modelPricing"),
+          },
+          {
+            id: "models.tags",
+            icon: Tags,
+            label: t("settings.section.modelTags"),
+          },
+        ],
+      },
+      {
         id: "conversations",
         label: t("settings.group.conversations"),
         scope: t("settings.scope.conversations"),
@@ -301,11 +327,6 @@ export function GlobalSettingsDialog({
             id: "conversations.adapters",
             icon: Puzzle,
             label: t("settings.section.conversationAdapters"),
-          },
-          {
-            id: "conversations.pricing",
-            icon: Coins,
-            label: t("settings.section.conversationPricing"),
           },
         ],
       },
@@ -2205,8 +2226,19 @@ export function GlobalSettingsDialog({
               </SettingsGroup>
             )}
 
-            {activePanel === "conversations.pricing" && (
-              <ConversationPricingSettingsPanel />
+            {(activePanel === "models.bindings" ||
+              activePanel === "models.pricing" ||
+              activePanel === "models.tags") && (
+              <ModelManagementSettingsPanel
+                onOpenPanel={openPanel}
+                view={
+                  activePanel === "models.bindings"
+                    ? "bindings"
+                    : activePanel === "models.tags"
+                      ? "tags"
+                      : "pricing"
+                }
+              />
             )}
           </div>
         </div>

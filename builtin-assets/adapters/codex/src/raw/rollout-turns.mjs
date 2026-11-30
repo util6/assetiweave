@@ -23,6 +23,7 @@ import {
 } from "./payload-fields.mjs";
 import {
   extractExecSandboxAction,
+  extractPlanMetadata,
   formatPlanMarkdown,
   isLowSignalControlTool,
   isPlanTool,
@@ -199,6 +200,7 @@ export function normalizeTurns(text) {
         const planCall = isPlanTool(payload) && !isToolResultPayload(payload);
         const planData = planCall ? parsePlanArguments(payload) : null;
         const planMarkdown = planCall ? formatPlanMarkdown(planData) : "";
+        const planMeta = planCall && planMarkdown ? extractPlanMetadata(planData) : null;
         if (planCall && executionId) planCallIds.add(executionId);
         if (skillRead) {
           appendDetectedSkill(current, skillDocument, skillPath);
@@ -251,16 +253,22 @@ export function normalizeTurns(text) {
             status: "completed",
             exit_code: 0,
             source_execution_id: executionId,
+            command_label: planMeta?.commandLabel ?? null,
             metadata_json: metadata(
               compactObject({
                 type: "plan",
                 format: "markdown",
                 status: "completed",
                 exit_code: 0,
+                command_label: planMeta?.commandLabel,
               }),
               compactObject({
                 ...smallMetadata(payload),
                 execution_kind: "plan",
+                plan_source: "update_plan",
+                _plan_step_titles: planMeta?.stepTitles,
+                _plan_done_count: planMeta?.doneCount,
+                _plan_total_count: planMeta?.totalCount,
               }),
             ),
           });

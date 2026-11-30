@@ -1543,7 +1543,7 @@ export function ConversationsPage({
               {availableModelTags.length > 0 ? (
                 <ModelTagFilterDropdown
                   onClear={clearModelTagFilters}
-                  onManageModelTags={() => onOpenSettings("conversations.pricing")}
+                  onManageModelTags={() => onOpenSettings("models.tags")}
                   onToggleTag={toggleModelTagFilter}
                   selectedTagIds={selectedModelTagIds}
                   t={t}

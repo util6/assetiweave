@@ -154,6 +154,42 @@ pub struct WebAccountKeepaliveParams {
     pub interval_hours: Option<i64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualCredentialFormatKind {
+    Curl,
+    #[serde(alias = "cookie")]
+    CookieHeader,
+    #[serde(alias = "json_cookies")]
+    Json,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountBrowserImportParams {
+    #[serde(alias = "engine")]
+    pub browser_engine: WebBrowserEngine,
+    pub profile_id: String,
+    #[serde(default)]
+    pub site_ids: Vec<String>,
+    /// 单站点调用便捷字段；当 `site_ids` 为空或同时传入时自动去重合并。
+    #[serde(default)]
+    pub site_id: Option<String>,
+    #[serde(default)]
+    pub keep_alive_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WebAccountManualImportParams {
+    pub site_id: String,
+    pub input: String,
+    #[serde(default)]
+    pub format: Option<ManualCredentialFormatKind>,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub keep_alive_enabled: bool,
+}
+
 /// 去空白并把空串折叠为 `None`；账号可选字段的统一清洗规则。
 pub(crate) fn clean_optional(value: Option<String>) -> Option<String> {
     value

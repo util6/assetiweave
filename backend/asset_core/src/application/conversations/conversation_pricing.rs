@@ -32,7 +32,7 @@ use crate::backend::infrastructure::tasks::{
 };
 use crate::backend::store::conversations::local_model_binding_repo::{
     load_local_model_bindings_sqlx, revert_local_model_binding_to_auto_sqlx,
-    upsert_local_model_binding_sqlx, LocalBindingAction,
+    upsert_local_model_binding_sqlx, LocalBindingAction, LocalModelBinding,
 };
 use crate::backend::store::conversations::local_pricing_repo::{
     get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
@@ -46,7 +46,7 @@ use crate::backend::store::conversations::pricing_repo::{
     get_pricing_metadata_sqlx, load_usd_to_cny_rate_sqlx, set_pricing_metadata_sqlx,
 };
 use crate::backend::store::conversations::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
-use view::{build_local_pricing_entries, ActivePricingContext};
+use view::{build_pricing_catalog_views, ActivePricingContext};
 
 impl AppService {
     async fn load_active_pricing_context(&self) -> AppResult<ActivePricingContext> {
@@ -102,10 +102,12 @@ impl AppService {
             load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
-        let local_entries = build_local_pricing_entries(&ctx, distinct_local);
+        let views = build_pricing_catalog_views(&ctx, distinct_local);
 
         Ok(ModelPricingStatusDto {
-            local_models_count: local_entries.len(),
+            local_models_count: views.local_models.len(),
+            raw_models_count: views.raw_models.len(),
+            base_models_count: views.base_models.len(),
             exchange_rate: ctx.rate,
             active_channel: ctx.channel,
             catalog_version: ctx.version,
@@ -123,7 +125,7 @@ impl AppService {
             load_distinct_observed_provider_models_sqlx(self.db.pool(), self.tenant_id())
                 .await
                 .unwrap_or_default();
-        let local_entries = build_local_pricing_entries(&ctx, distinct_local);
+        let views = build_pricing_catalog_views(&ctx, distinct_local);
 
         Ok(ModelPricingCatalogDto {
             catalog_version: ctx.version,
@@ -132,7 +134,9 @@ impl AppService {
             active_channel: ctx.channel,
             // The full-network reference catalog is never exposed as a payload;
             // the frontend operates on local used models only.
-            local_models: local_entries,
+            local_models: views.local_models,
+            raw_models: views.raw_models,
+            base_models: views.base_models,
             model_tags: ctx.model_tags,
         })
     }
@@ -346,33 +350,54 @@ impl AppService {
 
     /// The ledger's explicit rebind target for one raw model spelling, if any.
     async fn ledger_rebind_target(&self, raw_model: &str) -> AppResult<Option<String>> {
-        let norm = normalize_raw_model(raw_model);
-        if norm.is_empty() {
-            return Ok(None);
-        }
         let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id()).await?;
-        Ok(bindings
-            .into_iter()
-            .find(|binding| {
-                binding.raw_model_norm == norm && binding.action == LocalBindingAction::Rebind
-            })
-            .and_then(|binding| binding.target_base_model_id)
-            .map(|target| target.trim().to_string())
-            .filter(|target| !target.is_empty()))
+        Ok(find_rebind_target_for_raw(&bindings, raw_model))
     }
 
     /// The lock flag always applies to a real pricing base, never to a display name:
-    /// ledger rebind target → canonical base → existing `local_model_pricing` key.
+    /// active rebind target → existing self-canonical `local_model_pricing` row →
+    /// ledger rebind target for raw spelling → canonical base → existing `local_model_pricing` key.
     async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
-        if let Some(target) = self.ledger_rebind_target(model_id).await? {
+        let bindings = load_local_model_bindings_sqlx(self.db.pool(), self.tenant_id()).await?;
+        if let Some(target) = find_active_rebind_target(&bindings, model_id) {
             return Ok(target);
         }
+
+        let norm = normalize_raw_model(model_id);
         let canonical = canonical_base_model(model_id);
-        // Canonicalise *before* trusting an existing row: a legacy display-name row
+        let is_self_canonical = canonical
+            .as_deref()
+            .is_some_and(|base| normalize_raw_model(base) == norm);
+        // Check self-canonical pricing rows BEFORE consulting `raw_model_norm == norm`:
+        // if raw model `X` was rebound to `Y` while base `X` still exists in
+        // `local_model_pricing`, unlocking `X` must not redirect onto `Y`.
+        if is_self_canonical {
+            if get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), model_id)
+                .await?
+                .is_some()
+            {
+                return Ok(model_id.to_string());
+            }
+            if let Some(base) = canonical.as_deref() {
+                if base != model_id
+                    && get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), base)
+                        .await?
+                        .is_some()
+                {
+                    return Ok(base.to_string());
+                }
+            }
+        }
+
+        if let Some(target) = find_rebind_target_for_raw(&bindings, model_id) {
+            return Ok(target);
+        }
+
+        // Canonicalise *before* trusting a non-canonical row: a legacy display-name row
         // (`Gemini 4 Neon (High)`) must never take the lock, or the canonical base the
         // dashboard reads would stay unlocked.
         if let Some(base) = canonical.as_deref() {
-            if normalize_raw_model(base) != normalize_raw_model(model_id) {
+            if normalize_raw_model(base) != norm {
                 return Ok(base.to_string());
             }
         }
@@ -621,13 +646,32 @@ impl AppService {
         ctx: &ActivePricingContext,
         clean_id: &str,
     ) -> AppResult<String> {
+        if let Some(target) = find_active_rebind_target(&ctx.bindings, clean_id) {
+            return Ok(target);
+        }
         if ctx.resolver.is_ignored(clean_id) {
             return Err(AppError::Validation("已忽略的模型不能设置标签".to_string()));
+        }
+        let norm = normalize_raw_model(clean_id);
+        let canonical = canonical_base_model(clean_id);
+        if let Some(base) = canonical.as_deref() {
+            if normalize_raw_model(base) == norm
+                && (ctx.resolver.row(clean_id).is_some()
+                    || ctx.bindings.iter().any(|binding| {
+                        binding.action == LocalBindingAction::Auto
+                            && binding
+                                .target_base_model_id
+                                .as_deref()
+                                .is_some_and(|target| normalize_raw_model(target) == norm)
+                    }))
+            {
+                return Ok(base.to_string());
+            }
         }
         if let Some(base) = ctx.resolver.resolve_base_model_id(clean_id) {
             return Ok(base);
         }
-        if canonical_base_model(clean_id).is_some()
+        if canonical.is_some()
             && get_local_model_pricing_sqlx(self.db.pool(), self.tenant_id(), clean_id)
                 .await?
                 .is_some()
@@ -638,6 +682,36 @@ impl AppService {
             "该模型尚未归并到规范底座，请先手动改绑底座后再打标签".to_string(),
         ))
     }
+}
+
+fn find_active_rebind_target(bindings: &[LocalModelBinding], model_id: &str) -> Option<String> {
+    let norm = normalize_raw_model(model_id);
+    if norm.is_empty() {
+        return None;
+    }
+    bindings
+        .iter()
+        .filter(|binding| binding.action == LocalBindingAction::Rebind)
+        .filter_map(|binding| binding.target_base_model_id.as_deref())
+        .map(str::trim)
+        .find(|target| !target.is_empty() && normalize_raw_model(target) == norm)
+        .map(str::to_string)
+}
+
+fn find_rebind_target_for_raw(bindings: &[LocalModelBinding], raw_model: &str) -> Option<String> {
+    let norm = normalize_raw_model(raw_model);
+    if norm.is_empty() {
+        return None;
+    }
+    bindings
+        .iter()
+        .find(|binding| {
+            binding.raw_model_norm == norm && binding.action == LocalBindingAction::Rebind
+        })
+        .and_then(|binding| binding.target_base_model_id.as_deref())
+        .map(str::trim)
+        .filter(|target| !target.is_empty())
+        .map(str::to_string)
 }
 
 fn normalize_rebind_target<'a>(

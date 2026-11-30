@@ -31,7 +31,6 @@
     "frontend/src/components/settings/AgentConnectionRow.tsx": 5,
     "frontend/src/components/settings/AgentSettingsPanel.tsx": 1,
     "frontend/src/components/settings/GlobalSettingsDialog.tsx": 7,
-    "frontend/src/components/settings/ModelPricingTable.tsx": 5,
     "frontend/src/components/sources/SourceBulkMountControls.tsx": 1,
     "frontend/src/components/sources/SourceColumnView.tsx": 4,
     "frontend/src/components/sources/SourceRow.tsx": 2,

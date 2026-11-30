@@ -22,7 +22,7 @@ export const UsageHeader: React.FC<UsageHeaderProps> = ({
   };
 
   const handleOpenPricingSettings = () => {
-    useAppUiStore.getState().openSettings("conversations.pricing");
+    useAppUiStore.getState().openSettings("models.pricing");
   };
 
   return (

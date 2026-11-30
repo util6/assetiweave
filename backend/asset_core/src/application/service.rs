@@ -16,6 +16,8 @@ pub struct AppService {
         std::sync::Arc<crate::backend::domain::conversations::ConversationAdapterCatalog>,
     pub(super) browser_runtime:
         std::sync::Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
+    pub(super) system_browser_reader:
+        std::sync::Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
 }
 
 impl AppService {
@@ -23,6 +25,24 @@ impl AppService {
         &self,
     ) -> &std::sync::Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
         &self.browser_runtime
+    }
+
+    pub fn system_browser_reader(
+        &self,
+    ) -> &std::sync::Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>
+    {
+        &self.system_browser_reader
+    }
+
+    #[cfg(test)]
+    pub fn with_system_browser_reader_for_test(
+        mut self,
+        reader: std::sync::Arc<
+            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
+        >,
+    ) -> Self {
+        self.system_browser_reader = reader;
+        self
     }
 
     #[cfg(test)]

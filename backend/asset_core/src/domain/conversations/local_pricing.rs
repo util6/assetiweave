@@ -268,6 +268,21 @@ impl LocalPricingResolver {
         }
     }
 
+    /// Resolves a raw model spelling into its pure binding identity without price-override pollution.
+    pub fn resolve_raw_binding(
+        &self,
+        raw_model: &str,
+    ) -> (Option<String>, Option<MatchSource>, bool) {
+        match self.resolve_identity(raw_model) {
+            IdentityResolution::Ignored => (None, Some(MatchSource::Ignored), true),
+            IdentityResolution::Unmatched => (None, None, false),
+            IdentityResolution::Matched {
+                base_model_id,
+                source,
+            } => (Some(base_model_id), Some(source), false),
+        }
+    }
+
     /// Resolves any raw model spelling into its merged canonical base model id.
     ///
     /// Returns `None` for blank input, `ignore` bindings, and unmerged dirty text
@@ -346,6 +361,15 @@ impl LocalPricingResolver {
         } else {
             self.reference_resolution(base, row)
         }
+    }
+
+    /// Resolve effective CNY prices for a canonical base model id (locked -> reference -> bundled -> unpriced).
+    pub fn resolve_base_effective(
+        &self,
+        provider: &str,
+        base_model_id: &str,
+    ) -> ResolvedLocalPrice {
+        self.price_base(provider, base_model_id)
     }
 
     fn find_base_row(&self, base_model_id: &str) -> Option<(String, &LocalPricingRow)> {

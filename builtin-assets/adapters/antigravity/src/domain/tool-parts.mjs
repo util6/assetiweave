@@ -6,6 +6,12 @@ import {
   skillContentFromViewFile,
   viewFilePath,
 } from "./tool-formatting.mjs";
+import {
+  formatAskQuestionPart,
+  formatEnterPlanModePart,
+  formatExitPlanModePart,
+  formatUpdateStepsPart,
+} from "./plan-and-question.mjs";
 
 export { formatAmbientToolLine, skillContentFromViewFile, viewFileBody, viewFilePath } from "./tool-formatting.mjs";
 
@@ -60,6 +66,26 @@ export function toolCallParts(toolCalls, turnId) {
     }
 
     if (toolName === "invoke_subagent" || toolName === "call_subagent") {
+      continue;
+    }
+
+    if (toolName === "update_steps") {
+      parts.push(formatUpdateStepsPart(call, executionId));
+      continue;
+    }
+
+    if (toolName === "exit_plan_mode") {
+      parts.push(formatExitPlanModePart(call, executionId));
+      continue;
+    }
+
+    if (toolName === "enter_plan_mode") {
+      parts.push(formatEnterPlanModePart(call, executionId));
+      continue;
+    }
+
+    if (toolName === "ask_question") {
+      parts.push(formatAskQuestionPart(call, executionId));
       continue;
     }
 
@@ -140,7 +166,17 @@ export function toolCallParts(toolCalls, turnId) {
     const argEntries = argsObj
       ? Object.entries(argsObj)
           .filter(([k]) => !["toolAction", "toolSummary"].includes(k))
-          .map(([k, v]) => `${k}: ${typeof v === "string" ? v.replace(/^"|"$/g, "") : v}`)
+          .map(([k, v]) => {
+            if (typeof v === "string") return `${k}: ${v.replace(/^"|"$/g, "")}`;
+            if (v != null && typeof v === "object") {
+              try {
+                return `${k}: ${JSON.stringify(v)}`;
+              } catch {
+                return `${k}: ${String(v)}`;
+              }
+            }
+            return `${k}: ${v}`;
+          })
       : [];
     const text = argEntries.length
       ? `Tool: ${displayName}\n\n${argEntries.join("\n")}`

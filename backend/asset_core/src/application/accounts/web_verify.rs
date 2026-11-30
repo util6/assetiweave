@@ -74,24 +74,56 @@ impl AppService {
             .ok_or_else(|| {
                 AppError::NotFound(format!("v2 web plugin not configured for site: {site_id}"))
             })?;
+        let (outcome, _) = self
+            .execute_whoami_probe(
+                &manifest,
+                site_id,
+                None,
+                credentials,
+                target_url,
+                None,
+                None,
+            )
+            .await?;
+        Ok(outcome)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn execute_whoami_probe(
+        &self,
+        manifest: &WebPluginManifest,
+        site_id: &str,
+        locked: Option<&LockedBrowserEngine>,
+        credentials: &AccountCredentialSnapshot,
+        target_url: Option<&str>,
+        task_ctx: Option<&TaskContext>,
+        stage_id: Option<&str>,
+    ) -> AppResult<(
+        WebPluginWhoamiOutcome,
+        Option<(
+            crate::backend::infrastructure::browser_host::BrowserEngine,
+            std::path::PathBuf,
+        )>,
+    )> {
         let probe_id = format!("probe-{}", Uuid::new_v4());
         let work_dir = self.web_account_work_dir(site_id, &probe_id);
         let outcome = self
-            .execute_whoami_levels(
-                &manifest,
+            .execute_whoami_levels_with_browser(
+                manifest,
                 &probe_id,
                 site_id,
                 AccountAuthType::CookieJar,
                 target_url,
-                None,
+                locked,
                 Some(credentials),
                 &work_dir,
                 false,
-                None,
-                None,
+                task_ctx,
+                stage_id,
             )
             .await;
         let _ = std::fs::remove_dir_all(&work_dir);
+        let _ = std::fs::remove_dir_all(self.browser_runtime().profiles_root().join(&probe_id));
         outcome
     }
 
@@ -202,6 +234,45 @@ impl AppService {
         task_ctx: Option<&TaskContext>,
         stage_id: Option<&str>,
     ) -> AppResult<WebPluginWhoamiOutcome> {
+        let (outcome, _) = self
+            .execute_whoami_levels_with_browser(
+                manifest,
+                account_id,
+                site_id,
+                auth_type,
+                target_url,
+                locked,
+                credentials,
+                work_dir,
+                persist_realtime,
+                task_ctx,
+                stage_id,
+            )
+            .await?;
+        Ok(outcome)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_whoami_levels_with_browser(
+        &self,
+        manifest: &WebPluginManifest,
+        account_id: &str,
+        site_id: &str,
+        auth_type: AccountAuthType,
+        target_url: Option<&str>,
+        locked: Option<&LockedBrowserEngine>,
+        credentials: Option<&AccountCredentialSnapshot>,
+        work_dir: &Path,
+        persist_realtime: bool,
+        task_ctx: Option<&TaskContext>,
+        stage_id: Option<&str>,
+    ) -> AppResult<(
+        WebPluginWhoamiOutcome,
+        Option<(
+            crate::backend::infrastructure::browser_host::BrowserEngine,
+            std::path::PathBuf,
+        )>,
+    )> {
         let settings = self.app_settings_value();
         let common_dir = self.common_runtime_dir_path();
         let cancellation = task_ctx.map(TaskContext::cancellation);
@@ -244,7 +315,7 @@ impl AppService {
                     ));
                 }
                 if out.is_ok() || !manifest.supports_mode(WebPluginMode::Headless) {
-                    return Ok(whoami_outcome_from_output(&out, current_creds));
+                    return Ok((whoami_outcome_from_output(&out, current_creds), None));
                 }
             } else if let Err(InfraError::Cancelled(msg)) = http_out {
                 return Err(AppError::Cancelled(msg));
@@ -256,17 +327,22 @@ impl AppService {
         }
 
         if !manifest.supports_mode(WebPluginMode::Headless) {
-            return Ok(WebPluginWhoamiOutcome {
-                verified: false,
-                account_identifier: None,
-                display_name: None,
-                avatar_url: None,
-                expires_at: None,
-                credentials: current_creds,
-                need_interactive: None,
-                error_code: Some("no_supported_mode".to_string()),
-                error_message: Some("plugin does not support http or headless whoami".to_string()),
-            });
+            return Ok((
+                WebPluginWhoamiOutcome {
+                    verified: false,
+                    account_identifier: None,
+                    display_name: None,
+                    avatar_url: None,
+                    expires_at: None,
+                    credentials: current_creds,
+                    need_interactive: None,
+                    error_code: Some("no_supported_mode".to_string()),
+                    error_message: Some(
+                        "plugin does not support http or headless whoami".to_string(),
+                    ),
+                },
+                None,
+            ));
         }
 
         let session = self
@@ -274,15 +350,12 @@ impl AppService {
             .open_headless(account_id, locked)
             .await
             .map_err(AppError::from)?;
+        let session_engine = session.engine();
+        let session_executable = session.executable().to_path_buf();
         let cdp_endpoint = session.cdp_endpoint().to_string();
         if persist_realtime {
-            persist_locked_browser_if_unset(
-                self,
-                account_id,
-                session.engine(),
-                session.executable(),
-            )
-            .await?;
+            persist_locked_browser_if_unset(self, account_id, session_engine, &session_executable)
+                .await?;
         }
         let sink = build_realtime_event_sink(
             self,
@@ -324,7 +397,10 @@ impl AppService {
                 updated,
             ));
         }
-        Ok(whoami_outcome_from_output(&out, current_creds))
+        Ok((
+            whoami_outcome_from_output(&out, current_creds),
+            Some((session_engine, session_executable)),
+        ))
     }
 
     pub(crate) async fn persist_account_verify_outcome(

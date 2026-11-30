@@ -94,8 +94,20 @@ describe("usage service in browser / mock mode", () => {
     ]);
 
     expect("models" in catalog).toBe(false);
+    expect("modelsCount" in status).toBe(false);
     expect(catalog.localModels.length).toBeGreaterThanOrEqual(4);
     expect(status.localModelsCount).toBe(catalog.localModels.length);
+    expect(catalog.rawModels?.length).toBeGreaterThanOrEqual(4);
+    expect(status.rawModelsCount).toBe(catalog.rawModels?.length);
+    expect(catalog.baseModels?.length).toBeGreaterThanOrEqual(3);
+    expect(status.baseModelsCount).toBe(catalog.baseModels?.length);
+
+    // Multi-alias raw models deduplicate into one BaseModelEntry
+    const geminiBase = catalog.baseModels?.find(
+      (b) => b.baseModelId === "gemini-3.8-flash",
+    );
+    expect(geminiBase).toBeDefined();
+    expect(geminiBase?.rawModels.length).toBeGreaterThanOrEqual(2);
 
     // Unmatched entry sorted at top
     const first = catalog.localModels[0];
@@ -270,5 +282,41 @@ describe("usage service in browser / mock mode", () => {
     expect(
       catalog.localModels.find((m) => m.rawModel === "gpt-4o")?.tagIds,
     ).toEqual([]);
+  });
+
+  it("keeps qwen-2.5-free consistent across rawModels and baseModels and hides superseded locked bases on rebind", async () => {
+    const { getModelPricingCatalog, rebindModelPricingAlias } =
+      await import("./usage");
+
+    const before = await getModelPricingCatalog();
+    const rawQwen = before.rawModels?.find(
+      (r) => r.rawModel === "qwen-2.5-free",
+    );
+    expect(rawQwen).toBeDefined();
+    expect(rawQwen?.matchSource).toBe("auto_matched");
+    expect(rawQwen?.matchedModelId).toBe("qwen-2.5-free");
+
+    const baseQwen = before.baseModels?.find(
+      (b) => b.baseModelId === "qwen-2.5-free",
+    );
+    expect(baseQwen).toBeDefined();
+    expect(baseQwen?.rawModels).toEqual(["qwen-2.5-free"]);
+    expect(baseQwen?.priceLocked).toBe(true);
+
+    try {
+      await rebindModelPricingAlias("qwen-2.5-free", "deepseek-chat");
+      const reboundCatalog = await getModelPricingCatalog();
+      expect(
+        reboundCatalog.baseModels?.some(
+          (b) => b.baseModelId === "qwen-2.5-free",
+        ),
+      ).toBe(false);
+      const deepseekBase = reboundCatalog.baseModels?.find(
+        (b) => b.baseModelId === "deepseek-chat",
+      );
+      expect(deepseekBase?.rawModels).toContain("qwen-2.5-free");
+    } finally {
+      await rebindModelPricingAlias("qwen-2.5-free", null);
+    }
   });
 });

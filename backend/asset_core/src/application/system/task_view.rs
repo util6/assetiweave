@@ -223,6 +223,9 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::WebAccountLogin => {
                     "网页账号登录".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountImport => {
+                    "网页账号导入".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::WebAccountVerify => {
                     "网页账号验证".to_string()
                 }

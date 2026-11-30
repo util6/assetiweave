@@ -34,6 +34,7 @@ impl AppService {
                 crate::backend::domain::conversations::ConversationAdapterCatalog::new(adapters),
             ),
             browser_runtime: self.browser_runtime.clone(),
+            system_browser_reader: self.system_browser_reader.clone(),
         })
     }
 
@@ -66,6 +67,7 @@ impl AppService {
             agent_execution_port: snapshot.agent_execution_port.clone(),
             conversation_adapter_catalog: snapshot.conversation_adapter_catalog.clone(),
             browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
         }
     }
 
@@ -109,6 +111,7 @@ impl AppService {
             agent_runtime,
             conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
             browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
         })
     }
 
@@ -138,6 +141,7 @@ impl AppService {
             agent_execution_port,
             conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
             browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
         })
     }
 

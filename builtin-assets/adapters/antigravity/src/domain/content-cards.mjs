@@ -3,6 +3,7 @@ import {
   compactAmbientActions,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
+import { convergePlanChecklistParts } from "./plan-and-question.mjs";
 
 const EDIT_INVOCATION_TOOLS = new Set([
   "edit_file",
@@ -133,6 +134,7 @@ function structuredCardRenderer(card) {
   if (["markdown", "plain", "json"].includes(card.format)) return card.format;
   if (card.type === "answer") return "markdown";
   if (card.type === "skill-content") return "markdown";
+  if (card.type === "plan") return "markdown";
   return "plain";
 }
 
@@ -216,6 +218,7 @@ export function finalizeStructuredContentCards(session) {
       part.metadata_json = Object.keys(metadataValue).length > 0 ? JSON.stringify(metadataValue) : null;
     }
   }
+  convergePlanChecklistParts(session);
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
   return compactAmbientActions(normalized, { adapterPrefix: "antigravity", rawCommands });

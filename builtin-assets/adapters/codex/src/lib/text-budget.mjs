@@ -98,6 +98,10 @@ export function markPartCompactedForBrowsing(part, originalChars, budget) {
  * @returns {string|null} 卡片类型名称或 null
  */
 export function contentCardType(part) {
+  const kind = part?.content_card?.kind;
+  if (typeof kind === "string" && kind.includes(".")) {
+    return kind.split(".").slice(1).join(".");
+  }
   const metadataValue = parseJsonValue(part.metadata_json);
   const card = metadataValue?.content_card ?? metadataValue?.contentCard;
   const type = card && typeof card === "object" && !Array.isArray(card) ? card.type : null;
@@ -105,13 +109,17 @@ export function contentCardType(part) {
 }
 
 /**
- * 判断 Part 节点是否为高优先级浏览节点 (例如助手回答 answer 或生成的代码块 code)
+ * 判断 Part 节点是否为高优先级浏览节点 (例如助手回答 answer、生成的代码块 code 或计划卡片 plan)
  * @param {object} part - Part 节点
  * @returns {boolean} 是否为高优先级
  */
 export function isHighPriorityBrowsePart(part) {
   const type = contentCardType(part);
-  return part.role === "assistant" || type === "answer" || type === "code";
+  return part.role === "assistant"
+    || type === "answer"
+    || type === "code"
+    || type === "plan"
+    || part?.content_card?.semantic_role === "plan";
 }
 
 /**
@@ -223,7 +231,9 @@ export function compactLowSignalToolOutput(session) {
     for (const part of turn.parts) {
       if (typeof part.text !== "string" || !part.text) continue;
       if (part.content_card?.renderer === "diff") continue;
+      if (part.content_card?.semantic_role === "plan") continue;
       const type = contentCardType(part);
+      if (type === "plan") continue;
       if (part.role !== "tool" && type !== "result" && type !== "tool") continue;
       const compacted = compactToolTextForBrowsing(part.text, MAX_COMPACTED_TOOL_TEXT_CHARS);
       if (!compacted.compacted) continue;

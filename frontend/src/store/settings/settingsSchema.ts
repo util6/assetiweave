@@ -60,11 +60,15 @@ export type SettingsPanelId =
   | "workspace.shortcuts"
   | "agents.market"
   | "agents.settings"
+  | "models.bindings"
+  | "models.pricing"
+  | "models.tags"
   /** @deprecated Kept for links from older desktop builds. */
   | "general.agents"
   | "conversations.sessions"
   | "conversations.translation"
   | "conversations.adapters"
+  /** @deprecated Replaced by models.pricing. */
   | "conversations.pricing";
 
 export interface FontFamilyOption {

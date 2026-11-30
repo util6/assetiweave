@@ -7,6 +7,12 @@ import { fileOperationFromToolCall, matchPendingFileOperation, operationFromMatc
 import { isSubagentCall, resolveTurnForStep, subagentAnchorPart, subagentItemsFromCall, subagentStatusFromRegistryState } from "../domain/subagents.mjs";
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import {
+  applyAskQuestionResult,
+  isAckOnlyPlanResult,
+  isAskQuestionTool,
+  stripEnvelopeText,
+} from "../domain/plan-and-question.mjs";
 
 export const IGNORED_STEP_TYPES = new Set([
   "CONVERSATION_HISTORY",
@@ -287,11 +293,18 @@ export function buildTurnsFromSteps(steps, options = {}) {
         "GREP_SEARCH", "LIST_DIRECTORY", "ERROR_MESSAGE", "GENERIC",
       ];
       if (resultTypes.includes(type)) {
+        const strippedContent = type === "GENERIC" ? stripEnvelopeText(step.content) : "";
         let matchedIndex = -1;
         if (type === "RUN_COMMAND" || (type === "GENERIC" && /(?:The command|Process)\s+exited\s+with\s+code/i.test(step.content))) {
           matchedIndex = pendingToolCalls.findIndex((c) => c.name === "run_command");
-        } else if (type === "VIEW_FILE" || (type === "GENERIC" && /File Path:\s*`/i.test(step.content))) {
+        } else if (type === "VIEW_FILE" || (type === "GENERIC" && /(?:File Path:\s*`|Showing lines\s+\d+)/i.test(step.content))) {
           matchedIndex = pendingToolCalls.findIndex((c) => /view_file|read_file|read_url/i.test(c.name));
+        } else if (type === "GENERIC" && /^A\d+:/m.test(strippedContent)) {
+          matchedIndex = pendingToolCalls.findIndex((c) => isAskQuestionTool(c.name));
+        } else if (type === "GENERIC" && /^(?:ok|done|success|steps updated\.?)$/i.test(strippedContent)) {
+          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "update_steps");
+        } else if (type === "GENERIC" && /^Plan mode is (?:on|off)\.?$/i.test(strippedContent)) {
+          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "exit_plan_mode" || c.name === "enter_plan_mode");
         } else if (type === "GREP_SEARCH" || (type === "GENERIC" && /grep|search|find/i.test(step.content))) {
           matchedIndex = pendingToolCalls.findIndex((c) => /grep|search|find/i.test(c.name));
         } else if (type === "LIST_DIRECTORY") {
@@ -306,6 +319,17 @@ export function buildTurnsFromSteps(steps, options = {}) {
         const sourceExecutionId = matchedCall?.executionId ?? null;
 
         if (matchedCall?.isSubagentDispatch || (matchedCall && isSubagentCall(matchedCall))) {
+          current.ended_at = timestamp;
+          continue;
+        }
+        if (matchedCall && isAskQuestionTool(matchedCall.name)) {
+          const paired = applyAskQuestionResult(current, matchedCall, step.content, step.status);
+          if (paired) {
+            current.ended_at = timestamp;
+            continue;
+          }
+        }
+        if (matchedCall && isAckOnlyPlanResult(matchedCall.name, step.content, step.status)) {
           current.ended_at = timestamp;
           continue;
         }

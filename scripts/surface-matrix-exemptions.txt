@@ -76,3 +76,8 @@ duplicate_memory_generation_skill
 reset_memory_generation_skill_to_default
 # Part-level search index controls drive the resident Tauri TaskRuntime; the
 # canonical rebuild remains an AppService pipeline entrypoint.
+# Web account browser/manual import commands expose AppService/TaskRuntime flows directly to Tauri UI.
+list_system_browser_profiles
+import_web_account_from_browser_profile
+start_web_account_browser_import_task
+import_web_account_from_manual_input

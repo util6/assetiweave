@@ -33,6 +33,8 @@ pub enum TaskKind {
     SearchIndexReclaim,
     /// 网页账号受管浏览器登录。
     WebAccountLogin,
+    /// 网页账号从浏览器 Profile / 手动凭据导入。
+    WebAccountImport,
     /// 网页账号在线校验（whoami）。
     WebAccountVerify,
     /// 网页账号在线同步（含 L1→L2→L3 串行接管排队）。
@@ -79,6 +81,7 @@ impl TaskKind {
             Self::DatabaseSpaceReclaim => "system/database_space",
             Self::SearchIndexReclaim => "search/index_reclaim",
             Self::WebAccountLogin => "account/web_login",
+            Self::WebAccountImport => "account/web_import",
             Self::WebAccountVerify => "account/web_verify",
             Self::WebAccountSync => "account/web_sync",
             Self::WebAccountKeepalive => "account/web_keepalive",
@@ -101,6 +104,7 @@ impl TaskKind {
             | Self::RemoteSkillAcquire
             | Self::ExtensionLifecycle
             | Self::WebAccountLogin
+            | Self::WebAccountImport
             | Self::WebAccountVerify
             | Self::WebAccountSync
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
