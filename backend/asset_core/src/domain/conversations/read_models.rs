@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use super::model_tags::{ModelTagDefinitionDto, SessionModelTagSummaryDto};
 use super::projection::{ConversationCardRenderer, ConversationContentNode};
 use super::{
     ConversationAdapter, ConversationPart, ConversationPartRole, ConversationSession,
@@ -100,6 +101,8 @@ pub struct ConversationSessionListItem {
     pub window_end_turn_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_end_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_tags: Vec<SessionModelTagSummaryDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -148,6 +151,9 @@ pub struct ConversationBlockDetail {
 pub struct ConversationSessionDetail {
     pub session: ConversationSession,
     pub turns: Vec<ConversationTurnDetail>,
+    /// 本会话内去重后的「原始模型名 → 命中的标签定义」字典，避免逐轮重复嵌入。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resolved_model_tags: BTreeMap<String, Vec<ModelTagDefinitionDto>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

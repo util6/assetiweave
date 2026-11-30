@@ -240,6 +240,9 @@ pub struct ConversationSessionListParams {
     pub parent_session_id: Option<String>,
     #[serde(default, alias = "orderAsc")]
     pub order_asc: bool,
+    /// 多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。
+    #[serde(default, alias = "modelTagIds")]
+    pub model_tag_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
