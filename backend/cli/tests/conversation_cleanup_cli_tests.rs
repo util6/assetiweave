@@ -396,46 +396,121 @@ async fn candidates_table_smoke_and_parameter_validation() {
     assert!(help.contains("--stale-grace-days"), "{help}");
 }
 
-async fn cleanup_snapshot(home: &Path) -> (bool, bool, i64) {
+/// 清理前后的完整只读快照。
+///
+/// 工单 #306 的验收口径是「数据库内容完全不变」，所以这里直接对五张相关表做
+/// 全列文本转储（列名由 `pragma_table_info` 反射，避免漏掉新增列），再加上记忆
+/// 状态目录下全部文件的相对路径与字节内容。
+///
+/// **刻意不包含 `app_settings`**：CLI 引导阶段会跑 fold/converge/repair 并写全局
+/// 启动标记，那是启动语义而不是 `data cleanup` 的行为；把它纳入断言会让测试因为
+/// 与清理无关的引导写入而红，反而掩盖真正的回归。
+#[derive(Debug, PartialEq)]
+struct CleanupSnapshot {
+    sessions: String,
+    turns: String,
+    parts: String,
+    tombstones: String,
+    search_index_state: String,
+    memory_files: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+/// 用 SQLite 自身把整张表转成稳定文本：`quote()` 保留类型信息，行按 rowid 排序。
+async fn table_dump(pool: &sqlx::SqlitePool, table: &str) -> String {
+    let columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+            .bind(table)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_else(|error| panic!("read columns of {table}: {error}"));
+    assert!(!columns.is_empty(), "table {table} must exist");
+    let expression = columns
+        .iter()
+        .map(|column| format!("quote(\"{column}\")"))
+        .collect::<Vec<_>>()
+        .join(" || '|' || ");
+    let sql = format!(
+        "SELECT COALESCE(group_concat(row_text, char(10)), '') \
+         FROM (SELECT ({expression}) AS row_text FROM \"{table}\" ORDER BY rowid)"
+    );
+    // 表名与列名都来自 `pragma_table_info` 反射且只会是 SQLite 标识符，
+    // 已人工审计无注入面，故显式标记为安全的动态 SQL。
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("dump table {table}: {error}"))
+}
+
+fn collect_memory_files(
+    root: &Path,
+    dir: &Path,
+    files: &mut std::collections::BTreeMap<String, Vec<u8>>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_memory_files(root, &path, files);
+        } else if path.is_file() {
+            let relative = path
+                .strip_prefix(root)
+                .expect("memory file stays under root")
+                .to_string_lossy()
+                .to_string();
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|error| panic!("read memory file {}: {error}", path.display()));
+            files.insert(relative, bytes);
+        }
+    }
+}
+
+async fn cleanup_snapshot(home: &Path) -> CleanupSnapshot {
     let runtime = AppService::bootstrap_runtime(home.join("app.db"), RuntimeRole::OneShot)
         .await
         .expect("bootstrap isolated runtime");
     let service = AppService::from_runtime(&runtime);
-    let tenant_id = service.tenant_id().to_string();
-    let tombstoned = asset_core::store::conversation_cleanup_tombstone_exists_sqlx(
-        service.pool(),
-        &tenant_id,
-        SOURCE_ID,
-        "noise-hi",
-    )
-    .await
-    .expect("tombstone check");
-    let revision = service
-        .get_conversation_search_index_status()
-        .await
-        .map(|status| status.source_revision)
-        .unwrap_or(0);
-    let rows = asset_core::store::list_conversation_cleanup_candidates_sqlx(
-        service.pool(),
-        &tenant_id,
-        asset_core::store::ConversationCleanupCandidateFilter {
-            source_id: Some(SOURCE_ID),
-            include_missing: true,
-            include_hidden: false,
+    let pool = service.pool();
+    let snapshot = CleanupSnapshot {
+        sessions: table_dump(pool, "conversation_sessions").await,
+        turns: table_dump(pool, "conversation_turns").await,
+        parts: table_dump(pool, "conversation_parts").await,
+        tombstones: table_dump(pool, "conversation_cleanup_tombstones").await,
+        search_index_state: table_dump(pool, "conversation_search_index_state").await,
+        memory_files: {
+            let root = home.join("memories");
+            let mut files = std::collections::BTreeMap::new();
+            collect_memory_files(&root, &root, &mut files);
+            files
         },
-    )
-    .await
-    .expect("list candidates for snapshot");
-    let noise_present = rows.iter().any(|row| row.external_id == "noise-hi");
-    (tombstoned, noise_present, revision)
+    };
+    drop(service);
+    drop(runtime);
+    snapshot
 }
 
 #[tokio::test]
 async fn cleanup_dry_run_is_zero_write_and_reports_targets() {
     let home = TempDir::new().expect("temp home");
     let seeded = seed(home.path()).await;
+    // 预置一个与数据库无关的记忆文件，确保只读断言覆盖记忆状态目录的字节内容，
+    // 而不只是会话事实表。
+    let memory_root = home.path().join("memories");
+    std::fs::create_dir_all(&memory_root).expect("create memory root");
+    let sentinel = memory_root.join(".review-fix-memory-sentinel.json");
+    std::fs::write(&sentinel, b"{\"sentinel\":\"must stay byte-identical\"}\n")
+        .expect("seed sentinel memory file");
+
     let noise = seeded.session_ids["noise-hi"].clone();
     let before = cleanup_snapshot(home.path()).await;
+    assert!(
+        before
+            .memory_files
+            .contains_key(".review-fix-memory-sentinel.json"),
+        "memory snapshot must include the seeded file: {:?}",
+        before.memory_files.keys().collect::<Vec<_>>()
+    );
 
     let json = run_json(
         home.path(),
@@ -604,6 +679,85 @@ async fn cleanup_rejects_empty_and_conflicting_selection() {
         .contains("requires either"));
 }
 
+/// #307：`cleanup --category` 必须与 `candidates` 共享同一套阈值，包括字节护栏。
+///
+/// 注意阈值方向：判定是 `estimated_bytes < low_value_max_bytes`，所以要让某类
+/// 「零命中」需要把上限**收小**到比所有会话都低，而不是放大。这里用三种阈值
+/// 证明参数真的参与了判定、而不是被忽略后回落到 4096。
+#[tokio::test]
+async fn cleanup_category_honours_low_value_max_bytes() {
+    let home = TempDir::new().expect("temp home");
+    seed(home.path()).await;
+
+    // 默认 4096：`hi`（2 字节）与 `ping`（4 字节）都进候选，后者被记忆锚点保护跳过。
+    let default = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--category",
+            "low_value_noise",
+        ],
+    );
+    assert_eq!(default["data"]["resolved_count"], 1, "{default}");
+    assert_eq!(default["data"]["targets"][0]["external_id"], "noise-hi");
+    assert_eq!(
+        default["data"]["skipped_protected"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // 收到 3 字节：`hi`(2) 仍命中，`ping`(4) 被体积护栏排除，保护列表随之变空。
+    let narrowed = run_json(
+        home.path(),
+        &[
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--category",
+            "low_value_noise",
+            "--low-value-max-bytes",
+            "3",
+        ],
+    );
+    assert_eq!(narrowed["data"]["resolved_count"], 1, "{narrowed}");
+    assert_eq!(narrowed["data"]["targets"][0]["external_id"], "noise-hi");
+    assert!(narrowed["data"]["skipped_protected"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // 收到 1 字节：没有任何会话小到足以判噪声，`--category` 空命中必须报错。
+    let empty = aiwc(home.path())
+        .args([
+            "conversation",
+            "data",
+            "cleanup",
+            "--format",
+            "json",
+            "--category",
+            "low_value_noise",
+            "--low-value-max-bytes",
+            "1",
+        ])
+        .assert()
+        .failure();
+    let output = String::from_utf8(empty.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).expect("error envelope is json");
+    assert_eq!(json["ok"], false);
+    assert!(json["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("no conversations matched"));
+}
+
 #[tokio::test]
 async fn cleanup_table_smoke_marks_protected_and_dry_run() {
     let home = TempDir::new().expect("temp home");
@@ -627,5 +781,6 @@ async fn cleanup_table_smoke_marks_protected_and_dry_run() {
     let help = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     assert!(help.contains("Affordance:"), "{help}");
     assert!(help.contains("--yes"), "{help}");
+    assert!(help.contains("--low-value-max-bytes"), "{help}");
     assert!(help.contains("Destructive."), "{help}");
 }
