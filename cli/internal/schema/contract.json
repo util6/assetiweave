@@ -7810,8 +7810,9 @@
             ]
           },
           "yes": {
+            "description": "Confirm the high-risk operation",
             "type": "boolean",
-            "description": "Confirm the high-risk operation"
+            "default": false
           }
         },
         "type": "object",
