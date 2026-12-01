@@ -28,18 +28,16 @@ pub async fn promote_pending_local_workspace(
         return Ok(None);
     };
     let source_dir = PathBuf::from(candidate.source.url.as_str());
-    // #322：这里的 `install/update` 是用户对「已选定的本地工作区」的显式重放，
-    // 版本门禁（内容变更必须递增版本号）属于 `upgrade` 工作区流程；此处关闭它，
-    // 以免把 #200 的本地待晋升路径变成不可用。
+    // #320 模块 4：catalog 的 `install/update` 路径与 `upgrade` 工作区流程共享同一套
+    // 版本门禁——「内容变了但两份清单的版本号没变」必须直接报错拦截，绝不能被静默
+    // 降级成普通 Upgrade 覆盖。这里沿用 `WorkspacePromotionOptions::default()`（strict
+    // 开启）；#200 的本地待晋升流程仅在该门禁通过（版本已递增/内容未变）时才推进。
     let mut result = promote_conversation_adapter_workspace_package_with_options(
         service,
         &source_dir,
         &managed_root,
         dry_run,
-        &WorkspacePromotionOptions {
-            strict_version_gate: false,
-            ..WorkspacePromotionOptions::default()
-        },
+        &WorkspacePromotionOptions::default(),
     )
     .await?;
     if let Some(object) = result.as_object_mut() {

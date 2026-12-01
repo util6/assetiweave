@@ -99,10 +99,10 @@ pub struct WorkspacePromotionOptions {
     pub source_url: Option<String>,
     pub git_ref: Option<String>,
     pub git_commit: Option<String>,
-    /// #322：内容变了却沿用旧版本号时必须报错阻断。
+    /// #322 / #320：内容变了却沿用旧版本号时必须报错阻断。
     ///
-    /// 只有「用户显式指定包/版本的本地待晋升工作区」会关闭它——那条路径本来就
-    /// 是用户主动重放同一版本上的编辑，而不是静默覆盖受信任版本。
+    /// 全仓所有晋升入口（工作区升级、catalog 的 install/update、本地注册）都保持默认
+    /// 开启，不允许任何路径静默降级成普通 Upgrade 覆盖受信任版本。
     pub strict_version_gate: bool,
     /// #322：源目录不在受管 `<adapter_id>` 时，是否把它原子归位过去。
     ///

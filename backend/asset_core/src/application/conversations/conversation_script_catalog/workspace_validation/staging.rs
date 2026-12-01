@@ -84,7 +84,13 @@ impl StagedWorkspace {
 impl Drop for StagedWorkspace {
     fn drop(&mut self) {
         if let Some(path) = self.path.take() {
-            let _ = fs::remove_dir_all(path);
+            let _ = fs::remove_dir_all(&path);
+            // `managed_staging_dir` 会预先 `create_dir_all` 出 `prepared/` 父目录，
+            // 只删 uuid 子目录会残留一个空的 `packages/<package_id>/prepared/`。
+            // 父目录为空时一并清掉——`remove_dir` 对非空目录直接失败，天然不会误删。
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_dir(parent);
+            }
         }
     }
 }
