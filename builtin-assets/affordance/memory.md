@@ -13,7 +13,7 @@ Manage progressive Memory: topic evolution commits, project state projections, a
 - Browsing command syntax by hand (run `aiwc memory --help-all` instead of reading this file).
 
 ### Examples
-- `aiwc memory recent get --window 24h`
+- `aiwc memory recent get --time 24h`
 - `aiwc memory state get --current-project`
 - `aiwc memory --help-all`
 
@@ -33,15 +33,16 @@ Read the recent memory snapshot inside a time window.
 
 ### Use this when
 - Resuming work and needing the latest memory nodes without knowing a project slug.
-- Checking what was already recorded for the last few hours or days.
+- Checking what was already recorded for the last few hours or days (`--time 24h`, `--time 7d`).
 
 ### Avoid when
 - You already know the project and want the full project projection (use `aiwc memory project get`).
 - You need raw un-enveloped JSON of the state payload (use `aiwc memory state get --raw`).
+- You need an absolute date range: time filtering only accepts a relative `<N>h` / `<N>d` span, and the old absolute-date / range switches are gone.
 
 ### Examples
-- `aiwc memory recent get --window 24h`
-- `aiwc memory recent get --window 7d`
+- `aiwc memory recent get --time 24h`
+- `aiwc memory recent get --time 7d`
 - `aiwc memory recent get --all`
 
 ### Related skills
@@ -51,7 +52,7 @@ Read the recent memory snapshot inside a time window.
 Read-only: filesystem and SQLite reads only, zero writes.
 
 ### Output
-`{"ok":true,"data":{"window":..,"since":..,"until":..,"projects":[..],"nodes":[..]}}`; window is the resolved server-side time slice.
+`{"ok":true,"data":{"window":..,"since":..,"until":..,"projects":[..],"nodes":[..]}}`; `window` echoes the canonical slice derived from `--time` (`24h`, `7d`, or `all`), and `since` / `until` are the resolved server-side bounds. `--all` and `--time` are mutually exclusive.
 
 ## project get
 

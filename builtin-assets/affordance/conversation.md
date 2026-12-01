@@ -32,7 +32,7 @@ Search normalized conversation cards for memory retrieval.
 ### Use this when
 - Searching past conversations by keyword, concept, or natural language query.
 - Locating specific discussions, decisions, code snippets, or error traces across all indexed sessions.
-- Filtering dialogue cards by time window (`--since`, `--until`) or record kinds (`--kinds card`).
+- Filtering dialogue cards by relative time window (`--time 24h`, `--time 7d`) or record kinds (`--kinds card`).
 
 ### Avoid when
 - You already have a session ID, turn ID, or card ID and want the structure (use `aiwc conversation outline <ID>` instead).
@@ -42,7 +42,7 @@ Search normalized conversation cards for memory retrieval.
 ### Examples
 - `aiwc conversation search --query "tantivy index"`
 - `aiwc conversation search --query "login issue" --limit 5`
-- `aiwc conversation search --query "refactor" --since "2026-10-01" --timeline`
+- `aiwc conversation search --query "refactor" --time 7d --timeline`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`
@@ -57,9 +57,9 @@ List normalized conversation sessions.
 
 ### Use this when
 - Browsing recent conversation sessions across local IDEs and agents.
-- Filtering dialogue history by time window (`--window 24h`, `--since yesterday`), project path, or adapter.
+- Filtering dialogue history by relative time window (`--time 24h`, `--time 7d`), project path, or free-text query.
 - Discovering session IDs to pass to `outline`.
-- Enumerating the hidden subagent sessions dispatched under one parent session (`--parent <SESSION_ID>`).
+- Selecting local IDE / agent sessions by source project with `--current-project`, or enumerating the subagent sessions dispatched under one parent with `--parent <SESSION_ID>`. Both belong to the JSON extension layer: they only unlock under an explicit `--format json`, otherwise the CLI rejects them with `JSON_MODE_REQUIRED`.
 
 ### Avoid when
 - Searching for specific keywords or message contents across conversations (use `aiwc conversation search` instead).
@@ -67,10 +67,14 @@ List normalized conversation sessions.
 
 ### Examples
 - `aiwc conversation list --limit 10`
-- `aiwc conversation list --window 24h`
-- `aiwc conversation list --current-project`
-- `aiwc conversation list --adapter codex`
-- `aiwc conversation list --parent 8f3a1c2b`
+- `aiwc conversation list --time 24h`
+- `aiwc conversation list --format json --current-project`
+- `aiwc conversation list --format json --adapter codex`
+- `aiwc conversation list --format json --parent 8f3a1c2b`
+
+### Output notes
+- Human options are only `--time`, `--project`, `--query` and `--limit`; `--format table` prints a compact session table.
+- `--offset`, `--unprocessed`, `--parent`, `--adapter` and `--current-project` are registered JSON extension parameters: `--help` hides them from human mode and running them without `--format json` fails with the `JSON_MODE_REQUIRED` error code plus a copy-pasteable hint. `aiwc conversation list --help-all` lists them under `JSON-mode Options (requires --format json)`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`
@@ -193,6 +197,7 @@ Manage conversation adapters.
 ### Use this when
 - Inspecting installed conversation adapters (e.g. Codex, OpenCode, Claude Code, Antigravity).
 - Checking adapter runtime paths, enabled status, and environment health.
+- Promoting an edited adapter package after changing its scripts (fingerprint re-hash) or installing a brand-new adapter package for the first time.
 
 ### Avoid when
 - Synchronizing conversation sessions (use `aiwc conversation sync` instead).
@@ -202,14 +207,21 @@ Manage conversation adapters.
 - `aiwc conversation adapter list`
 - `aiwc conversation adapter inspect codex`
 - `aiwc conversation adapter upgrade --developer`
+- `aiwc conversation adapter upgrade -d codebuddy`
+- `aiwc conversation adapter upgrade ~/my-codex-v2 --dry-run`
 - `aiwc conversation adapter upgrade ~/my-codex-v2 --yes`
 - `aiwc conversation adapter unregister <ADAPTER_ID> --yes`
+
+### Output notes
+- `upgrade` is the only promotion entry point; there is no separate `register` subcommand. The same command refreshes an already-installed adapter and imports a brand-new one.
+- Developer mode (`-d` / `--developer`) syncs `builtin-assets/adapters` (all, or only the named target) and never needs `--yes`; user mode needs `--yes` for a first import because the package is being trusted for the first time. `--dry-run` always takes precedence and never needs `--yes`.
+- JSON mode emits `dry_run`, `developer`, `developer_synced`, `summary{total,upgraded,installed,unchanged,skipped,actionable}` and `upgraded[]` with the four bulky `package` / `adapter` / `validation` / `preflight` objects stripped down to canonical fields plus a structured `file_diff`. Human mode prints a one-line summary, then a compact table for changed / warned items only and folds unchanged items into a single line.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Low to Medium: `list` and `inspect` are read-only; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first import needs `--yes` (or `--dry-run` first).
+Low to Medium: `list` and `inspect` are read-only; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first user-mode import needs `--yes` (or `--dry-run` first).
 
 ## source
 

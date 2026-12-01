@@ -13,24 +13,22 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
 
    ```bash
    aiwc version
-   aiwc schema conversation.search
+   aiwc conversation search --help-all   # 零副作用；拿到当前可见参数与 JSON 扩展参数
    ```
 
-2. 从用户问题提取主题、项目、时间范围、记录类型和 Card 类型。用户指向当前项目时优先使用 `--current-project`。
+2. 从用户问题提取主题、项目、时间范围、记录类型和 Card 类型。用户指向当前项目时，先在 `list` 上用 `--format json --current-project` 缩小会话范围，再去 `search` 检索关键词。
 
 3. 先搜索紧凑证据：
 
    ```bash
-   aiwc conversation search --query "<关键词>" --current-project --format compact-json --limit 20
+   aiwc conversation search --query "<关键词>" --limit 20 --format json
    ```
 
-   按需要添加：
+   按需要添加（全部参数以 `aiwc conversation search --help-all` 为准）：
 
-   - `--record-kind session|web`
-   - `--since <YYYY-MM-DD>` 与 `--until <YYYY-MM-DD>`
-   - `--kind prompt|answer|reasoning|tool|command|code|result`
-   - `--kind <adapter.namespaced-card-kind>` 用于适配器专属 Card
-   - `--timeline`
+   - `--time 24h` / `--time 7d`：只按相对时间切片过滤，单位只认小时 `h` 与天 `d`，绝对日期与区间写法已移除
+   - `--kinds card|turn|session`：按记录种类过滤
+   - `--timeline`：按时间线排序
 
 4. 如果首次搜索命中不足，改写关键词或分别搜索方法名、命令名、错误文本。不要仅因一次零命中就断言历史中不存在。
 
