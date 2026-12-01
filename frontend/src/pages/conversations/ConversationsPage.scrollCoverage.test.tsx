@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
@@ -132,6 +133,7 @@ describe("ConversationsPage browse-list scroll coverage", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
     vi.unstubAllGlobals();

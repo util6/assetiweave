@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render as rtlRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryTaskProvider } from "../../app/backgroundTasks/MemoryTaskProvider";
 import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { MemoryPage } from "./MemoryPage";
 
 vi.mock("../../services/memory", () => ({
@@ -57,7 +60,25 @@ vi.mock("../../services/memory", () => ({
     updatedAt: "2026-11-13T00:00:00Z",
     turns: [],
   })),
-  getMemoryRecallSession: vi.fn(async () => null),
+  getMemoryRecallSession: vi.fn(async (sessionId: string) => ({
+    id: sessionId,
+    status: "active",
+    scope: {
+      app_id: null,
+      source_id: null,
+      project_path: null,
+      session_id: null,
+    },
+    executionContextKey: "ctx-1",
+    agentId: "claude",
+    model: null,
+    turnCount: 0,
+    activeTurnId: null,
+    lastError: null,
+    createdAt: "2026-11-13T00:00:00Z",
+    updatedAt: "2026-11-13T00:00:00Z",
+    turns: [],
+  })),
   searchMemoryRecall: vi.fn(async () => null),
   sendMemoryRecallTurn: vi.fn(),
   cancelMemoryRecallTurn: vi.fn(),
@@ -67,22 +88,36 @@ function renderMemoryPage(
   activeSubNavId: string,
   onNavigate?: (target: unknown) => void,
 ) {
-  return render(
-    <I18nProvider i18n={createAppI18nSync("zh")}>
-      <MemoryTaskProvider>
-        <MemoryPage activeSubNavId={activeSubNavId} onNavigate={onNavigate} />
-      </MemoryTaskProvider>
-    </I18nProvider>,
+  return renderWithClient(
+    <MemoryPage activeSubNavId={activeSubNavId} onNavigate={onNavigate} />,
+  );
+}
+
+let testQueryClient: QueryClient;
+
+function renderWithClient(ui: ReactElement) {
+  return rtlRender(
+    <QueryClientProvider client={testQueryClient}>
+      <I18nProvider i18n={createAppI18nSync("zh")}>
+        <MemoryTaskProvider>{ui}</MemoryTaskProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
   );
 }
 
 describe("MemoryPage", () => {
   afterEach(() => {
     cleanup();
+    testQueryClient.clear();
+    resetWorkspaceUiStores();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetWorkspaceUiStores();
+    testQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   });
 
   it("only renders the Recent workspace for the default entry point", async () => {

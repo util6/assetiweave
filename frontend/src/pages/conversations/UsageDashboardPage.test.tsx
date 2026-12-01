@@ -4,15 +4,17 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UsageDashboardPage } from "./UsageDashboardPage";
 import { ConversationSyncProvider } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type { TaskView } from "../../types/taskCenter";
 import type { UsageDashboardDto } from "../../types/usage";
 
@@ -136,7 +138,20 @@ function buildSyncTask(overrides: Partial<TaskView> = {}): TaskView {
 }
 
 describe("UsageDashboardPage", () => {
+  let testQueryClient: QueryClient;
+
+  /** 看板已迁入 TanStack Query：统一包一层独立客户端，模拟真实的跨路由缓存。 */
+  function render(ui: ReactElement) {
+    return rtlRender(
+      <QueryClientProvider client={testQueryClient}>{ui}</QueryClientProvider>,
+    );
+  }
+
   beforeEach(() => {
+    resetWorkspaceUiStores();
+    testQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     dashboardMock.mockReset();
     syncMock.mockReset();
     listSyncTasksMock.mockReset().mockResolvedValue([]);
@@ -148,6 +163,8 @@ describe("UsageDashboardPage", () => {
 
   afterEach(() => {
     cleanup();
+    testQueryClient.clear();
+    resetWorkspaceUiStores();
   });
 
   it("首次渲染默认按近 7 天查询看板并按 DTO 渲染", async () => {
@@ -187,6 +204,23 @@ describe("UsageDashboardPage", () => {
       sourceId: "src-1",
       projectPath: "proj-1",
     });
+  });
+
+  it("切回看板时命中缓存：不闪骨架屏、不重复请求，并保留上次筛选口径", async () => {
+    const view = render(<UsageDashboardPage />);
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "选择实例" }));
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(2));
+
+    view.unmount();
+
+    render(<UsageDashboardPage />);
+    expect(await screen.findByText("100.0 万")).toBeDefined();
+    expect(screen.queryByRole("status")).toBeNull();
+    // 缓存命中：切回来不再发出第三次请求，筛选口径仍是上次的 src-1
+    expect(dashboardMock).toHaveBeenCalledTimes(2);
+    expect(dashboardMock.mock.calls[1][0]).toMatchObject({ sourceId: "src-1" });
   });
 
   it("conversation/sync 终态触发一次重新查询，并合并突发终态", async () => {
@@ -230,7 +264,9 @@ describe("UsageDashboardPage", () => {
 
     // 空数据时直接展示完整看板区域（Hero / 趋势空卡 / 明细表），不再用引导卡遮挡。
     expect(screen.queryByText(/用量随对话同步自动采集/)).toBeNull();
-    expect(screen.getAllByText("合计 Tokens").length).toBeGreaterThanOrEqual(1);
+    expect(
+      (await screen.findAllByText("合计 Tokens")).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("暂无每日用量趋势数据")).toBeDefined();
     expect(screen.getByText("暂无模型用量记录")).toBeDefined();
 

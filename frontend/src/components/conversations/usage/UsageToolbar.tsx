@@ -14,14 +14,10 @@ import {
 import { RefreshCw } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { DateRangePicker } from "./DateRangePicker";
+import type { UsageTimeRangeValue } from "../../../store/ui/usageUiStore";
 
-export type TimeRangeValue =
-  | "last_30_days"
-  | "today"
-  | "last_7_days"
-  | "last_90_days"
-  | "all_time"
-  | "custom";
+/** 时间范围口径的唯一事实源在 `usageUiStore`，这里仅做同名再导出以保持既有引用。 */
+export type TimeRangeValue = UsageTimeRangeValue;
 
 interface UsageToolbarProps {
   timeRange: TimeRangeValue;

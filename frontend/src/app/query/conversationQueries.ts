@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import {
   getConversationSession,
   getWebRecordSession,
@@ -16,6 +16,11 @@ import type {
   ModelTagDefinition,
 } from "../../types";
 import type { QueryScope } from "./catalogQueries";
+import {
+  CONVERSATION_DETAIL_STALE_TIME_MS,
+  LOCAL_GC_TIME_MS,
+  LOCAL_READ_STALE_TIME_MS,
+} from "./cachePolicy";
 
 /**
  * 模型标签筛选进入缓存键与请求参数前统一去空白、去空、去重并排序，
@@ -64,7 +69,7 @@ export const conversationKeys = {
     [...conversationKeys.root(scope), "detail", recordKind, sessionId] as const,
 };
 
-const DEFAULT_CONVERSATION_STALE_TIME = 1000 * 60;
+const DEFAULT_CONVERSATION_STALE_TIME = LOCAL_READ_STALE_TIME_MS;
 export const SESSION_PAGE_SIZE = 100;
 
 export type ListConversationSessionPage = (
@@ -120,6 +125,7 @@ export function conversationAdaptersQueryOptions(
     },
     networkMode: "always",
     retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
     staleTime: DEFAULT_CONVERSATION_STALE_TIME,
   });
 }
@@ -137,6 +143,7 @@ export function modelTagsQueryOptions(scope: QueryScope) {
     },
     networkMode: "always",
     retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
     staleTime: DEFAULT_CONVERSATION_STALE_TIME,
   });
 }
@@ -173,6 +180,9 @@ export function conversationSessionsQueryOptions(
     },
     networkMode: "always",
     retry: false,
+    // 搜索/筛选切换时保留上一批结果，避免整页骨架闪烁。
+    placeholderData: keepPreviousData,
+    gcTime: LOCAL_GC_TIME_MS,
     staleTime: DEFAULT_CONVERSATION_STALE_TIME,
   });
 }
@@ -191,6 +201,8 @@ export function conversationSessionDetailQueryOptions(
     },
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CONVERSATION_STALE_TIME,
+    // 详情切换必须立刻清空上一会话内容，绝不能开 keepPreviousData。
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: CONVERSATION_DETAIL_STALE_TIME_MS,
   });
 }

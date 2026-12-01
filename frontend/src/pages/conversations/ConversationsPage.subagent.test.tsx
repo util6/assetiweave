@@ -13,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
@@ -132,6 +133,7 @@ describe("ConversationsPage subagent drill-down", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
     vi.unstubAllGlobals();
@@ -193,13 +195,9 @@ describe("ConversationsPage subagent drill-down", () => {
 
     fireEvent.click(breadcrumb);
 
-    await waitFor(() =>
-      expect(getConversationSessionMock).toHaveBeenCalledTimes(3),
-    );
-    expect(getConversationSessionMock).toHaveBeenLastCalledWith(
-      parentSessionId,
-    );
+    // 返回父会话：详情走本地读缓存直接复用，不再额外重新拉一次。
     await waitFor(() => expect(screen.getByText("梳理同步链路")).toBeTruthy());
+    expect(getConversationSessionMock).toHaveBeenCalledTimes(2);
   });
 
   it("drills down from a left rail subagent chip and returns to the dispatching turn", async () => {
@@ -244,11 +242,9 @@ describe("ConversationsPage subagent drill-down", () => {
       }),
     );
 
-    await waitFor(() =>
-      expect(getConversationSessionMock).toHaveBeenLastCalledWith(
-        parentSessionId,
-      ),
-    );
+    // 父会话详情来自缓存，界面上重新呈现父会话内容即可。
+    await waitFor(() => expect(screen.getByText("梳理同步链路")).toBeTruthy());
+    expect(getConversationSessionMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps an anchor without a child session visible but not clickable", async () => {

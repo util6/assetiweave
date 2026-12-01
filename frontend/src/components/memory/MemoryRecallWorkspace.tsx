@@ -9,7 +9,14 @@ import {
   Square,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  memoryKeys,
+  memoryRecallSessionQueryOptions,
+} from "../../app/query/memoryQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
+import type { QueryScope } from "../../app/query/catalogQueries";
 import {
   cancelMemoryRecallTurn,
   createMemoryRecallSession,
@@ -18,6 +25,7 @@ import {
   searchMemoryRecall,
   sendMemoryRecallTurn,
 } from "../../services/memory";
+import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type {
   MemoryNavigationTarget,
   MemoryRecallContentReference,
@@ -30,6 +38,11 @@ import { Panel } from "../foundation/Panel";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
+
+/** 会话已失效（后端清理/重启）时的自动重建上限，避免异常态下无限建会话。 */
+const MAX_AUTO_CREATE_ATTEMPTS = 2;
+
 export function MemoryRecallWorkspace({
   onNavigate,
   t,
@@ -37,45 +50,114 @@ export function MemoryRecallWorkspace({
   onNavigate?: (target: MemoryNavigationTarget) => void;
   t: Translator;
 }) {
-  const [session, setSession] = useState<MemoryRecallSession | null>(null);
-  const [projectPath, setProjectPath] = useState("");
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
+  const activeScope = queryScope ?? FALLBACK_SCOPE;
 
+  const recallSessionId = useMemoryUiStore((state) => state.recallSessionId);
+  const setRecallSessionId = useMemoryUiStore(
+    (state) => state.setRecallSessionId,
+  );
+  const projectPath = useMemoryUiStore((state) => state.recallProjectPath);
+  const setProjectPath = useMemoryUiStore(
+    (state) => state.setRecallProjectPath,
+  );
+  const query = useMemoryUiStore((state) => state.recallDraft);
+  const setQuery = useMemoryUiStore((state) => state.setRecallDraft);
+
+  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(!recallSessionId);
+  const [error, setError] = useState<string | null>(null);
+  const autoCreateAttemptsRef = useRef(0);
+  const handledExpiredSessionsRef = useRef<Set<string>>(new Set());
+
+  const sessionQuery = useQuery({
+    ...memoryRecallSessionQueryOptions(activeScope, recallSessionId ?? "none"),
+    enabled: Boolean(recallSessionId),
+  });
+  const session = recallSessionId ? (sessionQuery.data ?? null) : null;
+  const loading = recallSessionId
+    ? sessionQuery.isLoading && !session
+    : creating;
+
+  const cacheSession = useCallback(
+    (next: MemoryRecallSession) => {
+      queryClient.setQueryData(
+        memoryKeys.recallSession(activeScope, next.id),
+        next,
+      );
+      setRecallSessionId(next.id);
+    },
+    [activeScope, queryClient, setRecallSessionId],
+  );
+
+  // 首次进入（或用户显式新建后）才创建会话，切走再回来直接复用活跃会话。
   useEffect(() => {
+    if (recallSessionId) return;
+    if (autoCreateAttemptsRef.current >= MAX_AUTO_CREATE_ATTEMPTS) {
+      setCreating(false);
+      return;
+    }
+    autoCreateAttemptsRef.current += 1;
     let cancelled = false;
+    setCreating(true);
     void createMemoryRecallSession(emptyMemoryScope())
       .then((nextSession) => {
-        if (!cancelled) setSession(nextSession);
+        if (cancelled) return;
+        queryClient.setQueryData(
+          memoryKeys.recallSession(activeScope, nextSession.id),
+          nextSession,
+        );
+        setRecallSessionId(nextSession.id);
       })
-      .catch((loadError) => {
-        if (!cancelled) setError(errorMessage(loadError));
+      .catch((createError) => {
+        if (!cancelled) setError(errorMessage(createError));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setCreating(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeScope, queryClient, recallSessionId, setRecallSessionId]);
+
+  // 后端会话已被清理时回退重建，而不是把用户永久钉在失效会话上。
+  useEffect(() => {
+    if (!recallSessionId) return;
+    if (!sessionQuery.isSuccess || sessionQuery.data !== null) return;
+    if (handledExpiredSessionsRef.current.has(recallSessionId)) return;
+    handledExpiredSessionsRef.current.add(recallSessionId);
+    setRecallSessionId(null);
+  }, [
+    recallSessionId,
+    sessionQuery.data,
+    sessionQuery.isSuccess,
+    setRecallSessionId,
+  ]);
 
   useEffect(() => {
     if (!session?.activeTurnId) return;
+    const sessionId = session.id;
     let polling = false;
     const interval = window.setInterval(() => {
       if (polling) return;
       polling = true;
-      void getMemoryRecallSession(session.id)
-        .then(setSession)
+      void getMemoryRecallSession(sessionId)
+        .then((next) => {
+          if (next) {
+            queryClient.setQueryData(
+              memoryKeys.recallSession(activeScope, next.id),
+              next,
+            );
+          }
+        })
         .catch((pollError) => setError(errorMessage(pollError)))
         .finally(() => {
           polling = false;
         });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [session?.activeTurnId, session?.id]);
+  }, [activeScope, queryClient, session?.activeTurnId, session?.id]);
 
   async function startSession() {
     setBusy(true);
@@ -85,7 +167,7 @@ export function MemoryRecallWorkspace({
         ...emptyMemoryScope(),
         project_path: projectPath.trim() || null,
       });
-      setSession(nextSession);
+      cacheSession(nextSession);
       setQuery("");
     } catch (startError) {
       setError(errorMessage(startError));
@@ -99,7 +181,7 @@ export function MemoryRecallWorkspace({
     setBusy(true);
     setError(null);
     try {
-      setSession(await sendMemoryRecallTurn(session.id, query));
+      cacheSession(await sendMemoryRecallTurn(session.id, query));
       setQuery("");
     } catch (sendError) {
       setError(errorMessage(sendError));
@@ -114,7 +196,7 @@ export function MemoryRecallWorkspace({
     setBusy(true);
     setError(null);
     try {
-      setSession(await cancelMemoryRecallTurn(turnId));
+      cacheSession(await cancelMemoryRecallTurn(turnId));
     } catch (cancelError) {
       setError(errorMessage(cancelError));
     } finally {
@@ -134,7 +216,7 @@ export function MemoryRecallWorkspace({
   if (!session) {
     return (
       <EmptyState
-        description={t("memory.recall.browserDescription")}
+        description={error ?? t("memory.recall.browserDescription")}
         icon={<Search size={20} />}
         title={t("memory.recall.browserTitle")}
       />

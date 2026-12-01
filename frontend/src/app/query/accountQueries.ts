@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { getAccount, listAccounts } from "../../services/accounts";
 import type { AccountListParams, AccountView } from "../../types/accounts";
 import type { QueryScope } from "./catalogQueries";
+import { ACCOUNT_STALE_TIME_MS, LOCAL_GC_TIME_MS } from "./cachePolicy";
 
 export const accountKeys = {
   root: (scope: QueryScope) =>
@@ -19,8 +20,6 @@ export const accountKeys = {
     [...accountKeys.root(scope), "detail", accountId] as const,
 };
 
-const DEFAULT_ACCOUNT_STALE_TIME = 1000 * 30;
-
 export function accountsQueryOptions(
   scope: QueryScope,
   filter: AccountListParams = {},
@@ -30,7 +29,8 @@ export function accountsQueryOptions(
     queryFn: (): Promise<AccountView[]> => listAccounts(filter),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_ACCOUNT_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: ACCOUNT_STALE_TIME_MS,
   });
 }
 
@@ -53,6 +53,7 @@ export function accountDetailQueryOptions(
     queryFn: (): Promise<AccountView> => getAccount(accountId),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_ACCOUNT_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: ACCOUNT_STALE_TIME_MS,
   });
 }

@@ -22,6 +22,7 @@ import {
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { useI18n } from "../../i18n/I18nProvider";
 import { WorkspaceContext } from "../../router/WorkspaceContext";
+import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type { AppShortcut } from "../../types";
 import type { MemoryNavigationTarget } from "../../types/memory";
 
@@ -41,7 +42,9 @@ export function MemoryPage({
   const isRecall = activeSubNavId === "recall";
   const [recentMetrics, setRecentMetrics] =
     useState<RecentMetricsSummary | null>(null);
-  const [statusFilter, setStatusFilter] = useState<RecentStatusFilter>("all");
+  // 筛选条件放在 store 里，切走再回来仍然保留上次的待探索视图。
+  const statusFilter = useMemoryUiStore((state) => state.statusFilter);
+  const setStatusFilter = useMemoryUiStore((state) => state.setStatusFilter);
 
   const headerMetrics =
     !isRecall && recentMetrics ? (
@@ -62,8 +65,8 @@ export function MemoryPage({
             }),
             label: t("memory.recent.metricUnexplored"),
             onClick: () =>
-              setStatusFilter((prev) =>
-                prev === "unexplored" ? "all" : "unexplored",
+              setStatusFilter(
+                statusFilter === "unexplored" ? "all" : "unexplored",
               ),
             tone: "conflict",
             value: recentMetrics.unexploredCount,

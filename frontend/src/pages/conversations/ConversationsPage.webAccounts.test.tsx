@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { TaskCenterProvider } from "../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -321,6 +322,7 @@ describe("ConversationsPage web account switcher integration", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     vi.unstubAllGlobals();
   });
@@ -370,13 +372,16 @@ describe("ConversationsPage web account switcher integration", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /All Accounts/i }));
+
+    // 回到「全部账号」口径：缓存里的全量会话直接复用，界面上两个账号的会话都在。
     await waitFor(() => {
-      const lastCall =
-        listWebRecordSessionsMock.mock.calls[
-          listWebRecordSessionsMock.mock.calls.length - 1
-        ]?.[0];
-      expect(lastCall?.source_id).toBeUndefined();
+      expect(
+        listWebRecordSessionsMock.mock.calls.some(
+          (call) => (call[0] as { source_id?: string }).source_id === undefined,
+        ),
+      ).toBe(true);
     });
+    expect(await screen.findByText("Gemini Session")).toBeTruthy();
   });
 
   it("disables conflicting sync actions during web sync while keeping existing record browsing enabled", async () => {

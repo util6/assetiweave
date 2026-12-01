@@ -2,13 +2,16 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Translator } from "../../i18n/I18nProvider";
 import { memoryZh } from "../../i18n/resources/zh/memory";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type {
   MemoryProjectStateView,
   RecentMemoryStateView,
@@ -132,12 +135,27 @@ function makeStateFixture(): RecentMemoryStateView {
 }
 
 describe("MemoryRecentWorkspace", () => {
+  let testQueryClient: QueryClient;
+
+  /** 统一包上独立的 QueryClientProvider：组件已全面迁入 TanStack Query。 */
+  function render(ui: ReactElement) {
+    return rtlRender(
+      <QueryClientProvider client={testQueryClient}>{ui}</QueryClientProvider>,
+    );
+  }
+
   afterEach(() => {
     cleanup();
+    testQueryClient.clear();
+    resetWorkspaceUiStores();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetWorkspaceUiStores();
+    testQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     mockSubscribeMemoryTasks.mockResolvedValue(() => {});
     mockGetRecentMemorySnapshot.mockResolvedValue(makeStateFixture());
     mockRefreshMemoryRecentState.mockResolvedValue(makeStateFixture());
@@ -442,5 +460,79 @@ describe("MemoryRecentWorkspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "查看全部节点" }));
     expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
+  });
+
+  it("reuses the cached snapshot on remount without a skeleton or a second request", async () => {
+    const view = render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+
+    render(<MemoryRecentWorkspace t={t} />);
+    expect(await screen.findByTestId("recent-topic-tree")).toBeTruthy();
+    // 切走再切回：命中缓存，不闪骨架屏也不再请求一次快照。
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the view, filters and expanded history after remount", async () => {
+    const fullProjectState: MemoryProjectStateView = {
+      projectKey: "assetiweave",
+      projectTitle: "AssetIWeave",
+      projectPath: "/Users/demo/assetiweave",
+      updatedAt: "2026-11-13T10:00:00Z",
+      watermarkCount: 14,
+      topics: [
+        {
+          topicId: "topic-ui",
+          topic: "Memory Recent Rewrite",
+          updatedAt: "2026-11-13T10:00:00Z",
+          nodes: [
+            {
+              id: "sess1234#T1",
+              parentId: null,
+              status: "continued",
+              label: "延续中",
+              summary: "Initial architecture brainstorm",
+              recordedAt: "2026-11-10T07:55:00Z",
+              sourceSessionId: "session-uuid-1234",
+              turnIndex: 1,
+              sessionTitle: "Rewrite frontend around .state",
+              sourceAgent: "claude",
+              sessionAvailable: true,
+            },
+          ],
+        },
+      ],
+    };
+    mockGetMemoryProjectState.mockResolvedValue(fullProjectState);
+
+    const view = render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith({
+        window: "7d",
+        all: false,
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "查看完整历史树" }));
+    await screen.findByText("Initial architecture brainstorm");
+    expect(mockGetMemoryProjectState).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+
+    // 重新挂载后，时间范围、展开态与全量历史全部来自保活状态 + 查询缓存。
+    render(<MemoryRecentWorkspace t={t} />);
+    expect(
+      await screen.findByText("Initial architecture brainstorm"),
+    ).toBeTruthy();
+    expect(mockGetMemoryProjectState).toHaveBeenCalledTimes(1);
+    expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith({
+      window: "7d",
+      all: false,
+    });
   });
 });

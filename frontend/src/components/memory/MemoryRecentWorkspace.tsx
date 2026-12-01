@@ -10,25 +10,39 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemoryTasks } from "../../app/backgroundTasks/MemoryTaskProvider";
+import {
+  memoryKeys,
+  memoryProjectStateQueryOptions,
+  memoryRecentSnapshotQueryOptions,
+} from "../../app/query/memoryQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
+import type { QueryScope } from "../../app/query/catalogQueries";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   emptyMemoryScope,
-  getMemoryProjectState,
-  getRecentMemorySnapshot,
   rebuildMemoryScope,
   refreshMemoryRecentState,
   subscribeMemoryTasks,
   updateMemoryNodeStatus,
 } from "../../services/memory";
+import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type { AppShortcut } from "../../types";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
   MemoryProjectStateView,
   RecentMemoryEvent,
-  RecentMemoryStateView,
   RecentTreeNodeView,
 } from "../../types/memory";
 import {
@@ -58,13 +72,18 @@ import {
   filterRecentProjects,
   groupProjectsByDateRail,
   projectStateToRecentProjectView,
-  type MemoryTimeRangeSelection,
   type RecentMetricsSummary,
   type RecentStatusFilter,
   type RecentViewMode,
 } from "./recent/recentModel";
 
 export { parseNodeAnchor };
+
+/** 服务端静态渲染没有 layout effect；浏览器内仍用 layout effect 避免恢复滚动时闪一帧。 */
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
 
 export interface MemoryRecentWorkspaceProps {
   appShortcuts?: AppShortcut[];
@@ -92,50 +111,63 @@ export function MemoryRecentWorkspace({
   statusFilter: controlledStatusFilter,
   t,
 }: MemoryRecentWorkspaceProps) {
-  const [view, setView] = useState<RecentViewMode>("project");
-  const [stateView, setStateView] = useState<RecentMemoryStateView | null>(
-    null,
+  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
+  const activeScope = queryScope ?? FALLBACK_SCOPE;
+
+  const view = useMemoryUiStore((state) => state.view);
+  const setView = useMemoryUiStore((state) => state.setView);
+  const storedStatusFilter = useMemoryUiStore((state) => state.statusFilter);
+  const setStoredStatusFilter = useMemoryUiStore(
+    (state) => state.setStatusFilter,
   );
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [reslicing, setReslicing] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [internalStatusFilter, setInternalStatusFilter] =
-    useState<RecentStatusFilter>("all");
-  const statusFilter = controlledStatusFilter ?? internalStatusFilter;
+  const selectedProjectKey = useMemoryUiStore(
+    (state) => state.selectedProjectKey,
+  );
+  const setSelectedProjectKey = useMemoryUiStore(
+    (state) => state.setSelectedProjectKey,
+  );
+  const selectedTopicKey = useMemoryUiStore((state) => state.selectedTopicKey);
+  const setSelectedTopicKey = useMemoryUiStore(
+    (state) => state.setSelectedTopicKey,
+  );
+  const selectedDateKey = useMemoryUiStore((state) => state.selectedDateKey);
+  const setSelectedDateKey = useMemoryUiStore(
+    (state) => state.setSelectedDateKey,
+  );
+  const searchQuery = useMemoryUiStore((state) => state.searchQuery);
+  const setSearchQuery = useMemoryUiStore((state) => state.setSearchQuery);
+  const timeRange = useMemoryUiStore((state) => state.timeRange);
+  const setTimeRange = useMemoryUiStore((state) => state.setTimeRange);
+  const onlyLastSync = useMemoryUiStore((state) => state.onlyLastSync);
+  const setOnlyLastSync = useMemoryUiStore((state) => state.setOnlyLastSync);
+  const expandedHistorySlugList = useMemoryUiStore(
+    (state) => state.expandedHistorySlugs,
+  );
+  const toggleExpandedHistory = useMemoryUiStore(
+    (state) => state.toggleExpandedHistory,
+  );
+  const setRecentScrollTop = useMemoryUiStore(
+    (state) => state.setRecentScrollTop,
+  );
+
+  const statusFilter = controlledStatusFilter ?? storedStatusFilter;
   const setStatusFilter = useCallback(
     (next: RecentStatusFilter) => {
       if (controlledStatusFilter === undefined) {
-        setInternalStatusFilter(next);
+        setStoredStatusFilter(next);
       }
       onStatusFilterChange?.(next);
     },
-    [controlledStatusFilter, onStatusFilterChange],
+    [controlledStatusFilter, onStatusFilterChange, setStoredStatusFilter],
   );
 
-  const [selectedProjectKey, setSelectedProjectKey] = useState<string>("all");
-  const [selectedTopicKey, setSelectedTopicKey] = useState<string>("all");
-  const [selectedDateKey, setSelectedDateKey] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [timeRange, setTimeRange] = useState<MemoryTimeRangeSelection>({
-    preset: "48h",
-    startDate: null,
-    endDate: null,
-  });
-  const [onlyLastSync, setOnlyLastSync] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reslicing, setReslicing] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
   const [dismissedUndo, setDismissedUndo] =
     useState<DismissedUndoRecord | null>(null);
-  const [expandedHistorySlugs, setExpandedHistorySlugs] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [fullProjectStates, setFullProjectStates] = useState<
-    Record<string, MemoryProjectStateView | null>
-  >({});
-  const [loadingProjectSlugs, setLoadingProjectSlugs] = useState<Set<string>>(
-    () => new Set(),
-  );
 
   const { task } = useMemoryTasks();
   const isMemoryTaskRunning =
@@ -146,37 +178,19 @@ export function MemoryRecentWorkspace({
     [timeRange],
   );
 
-  const applySnapshot = useCallback(
-    (nextState: RecentMemoryStateView) => {
-      setStateView(nextState);
-      onMetricsChange?.(computeRecentMetrics(nextState));
-    },
-    [onMetricsChange],
+  const recentQuery = useQuery(
+    memoryRecentSnapshotQueryOptions(activeScope, queryParams),
   );
-
-  const loadSnapshot = useCallback(
-    async ({ silent = false }: { silent?: boolean } = {}) => {
-      if (!silent) {
-        setLoading(true);
-      }
-      setLoadError(null);
-      try {
-        const snapshot = await getRecentMemorySnapshot(queryParams);
-        applySnapshot(snapshot);
-      } catch (error) {
-        setLoadError(error instanceof Error ? error.message : String(error));
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
-      }
-    },
-    [applySnapshot, queryParams],
-  );
+  const stateView = recentQuery.data ?? null;
+  const loading = recentQuery.isLoading;
+  const loadError = recentQuery.error
+    ? errorMessageOf(recentQuery.error)
+    : null;
 
   useEffect(() => {
-    void loadSnapshot();
-  }, [loadSnapshot]);
+    if (!stateView) return;
+    onMetricsChange?.(computeRecentMetrics(stateView));
+  }, [onMetricsChange, stateView]);
 
   useEffect(() => {
     let active = true;
@@ -184,9 +198,14 @@ export function MemoryRecentWorkspace({
 
     Promise.resolve(
       subscribeMemoryTasks?.(() => {
-        if (active) {
-          void loadSnapshot({ silent: true });
-        }
+        if (!active) return;
+        // 静默刷新缓存：有观察者时后台重取，不会退回骨架屏。
+        void queryClient.invalidateQueries({
+          queryKey: memoryKeys.recentPrefix(activeScope),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: memoryKeys.projectStatePrefix(activeScope),
+        });
       }),
     )
       .then((unlisten) => {
@@ -204,24 +223,37 @@ export function MemoryRecentWorkspace({
       active = false;
       cleanup?.();
     };
-  }, [loadSnapshot]);
+  }, [activeScope, queryClient]);
+
+  const refreshRecentSnapshot = useCallback(
+    async () =>
+      await queryClient.fetchQuery({
+        ...memoryRecentSnapshotQueryOptions(activeScope, queryParams),
+        // 写操作后必须拿后端最新结果，绕过本地新鲜度窗口。
+        staleTime: 0,
+      }),
+    [activeScope, queryClient, queryParams],
+  );
 
   const handleReslice = useCallback(async () => {
     setReslicing(true);
     setActionError(null);
     try {
       const nextSnapshot = await refreshMemoryRecentState(queryParams);
-      applySnapshot(nextSnapshot);
+      queryClient.setQueryData(
+        memoryKeys.recent(activeScope, queryParams),
+        nextSnapshot,
+      );
     } catch (error) {
       setActionError(
         t("memory.recent.actionError", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessageOf(error),
         }),
       );
     } finally {
       setReslicing(false);
     }
-  }, [applySnapshot, queryParams, t]);
+  }, [activeScope, queryClient, queryParams, t]);
 
   const handleGenerateNow = useCallback(async () => {
     setGenerating(true);
@@ -231,60 +263,64 @@ export function MemoryRecentWorkspace({
         target: "recent",
         reason: "manual",
       });
-      const snapshot = await getRecentMemorySnapshot(queryParams);
-      applySnapshot(snapshot);
+      await refreshRecentSnapshot();
     } catch (error) {
       setActionError(
         t("memory.recent.actionError", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessageOf(error),
         }),
       );
     } finally {
       setGenerating(false);
     }
-  }, [applySnapshot, queryParams, t]);
+  }, [refreshRecentSnapshot, t]);
 
   const handleToggleProjectHistory = useCallback(
-    async (projectKey: string) => {
-      const isCurrentlyExpanded = expandedHistorySlugs.has(projectKey);
-      setExpandedHistorySlugs((prev) => {
-        const next = new Set(prev);
-        if (isCurrentlyExpanded) {
-          next.delete(projectKey);
-        } else {
-          next.add(projectKey);
-        }
-        return next;
-      });
-
-      if (!isCurrentlyExpanded && fullProjectStates[projectKey] === undefined) {
-        setLoadingProjectSlugs((prev) => {
-          const next = new Set(prev);
-          next.add(projectKey);
-          return next;
-        });
-        try {
-          const projectState = await getMemoryProjectState(projectKey);
-          setFullProjectStates((prev) => ({
-            ...prev,
-            [projectKey]: projectState,
-          }));
-        } catch (error) {
-          setActionError(
-            t("memory.recent.actionError", {
-              message: error instanceof Error ? error.message : String(error),
-            }),
-          );
-        } finally {
-          setLoadingProjectSlugs((prev) => {
-            const next = new Set(prev);
-            next.delete(projectKey);
-            return next;
-          });
-        }
-      }
+    (projectKey: string) => {
+      // 展开态持久化到 store，全量历史由 useQueries 绑定缓存自动取用。
+      toggleExpandedHistory(projectKey);
     },
-    [expandedHistorySlugs, fullProjectStates, t],
+    [toggleExpandedHistory],
+  );
+
+  const expandedHistorySlugs = useMemo(
+    () => new Set(expandedHistorySlugList),
+    [expandedHistorySlugList],
+  );
+
+  const projectStateQueries = useQueries({
+    queries: expandedHistorySlugList.map((slug) =>
+      memoryProjectStateQueryOptions(activeScope, slug),
+    ),
+  });
+
+  const fullProjectStates = useMemo(() => {
+    const states: Record<string, MemoryProjectStateView | null> = {};
+    expandedHistorySlugList.forEach((slug, index) => {
+      const result = projectStateQueries[index];
+      if (!result || result.data === undefined) return;
+      states[slug] = result.data ?? null;
+    });
+    return states;
+  }, [expandedHistorySlugList, projectStateQueries]);
+
+  const loadingProjectSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    expandedHistorySlugList.forEach((slug, index) => {
+      if (projectStateQueries[index]?.isPending) {
+        slugs.add(slug);
+      }
+    });
+    return slugs;
+  }, [expandedHistorySlugList, projectStateQueries]);
+
+  const invalidateProjectState = useCallback(
+    (projectKey: string) => {
+      void queryClient.invalidateQueries({
+        queryKey: memoryKeys.projectState(activeScope, projectKey),
+      });
+    },
+    [activeScope, queryClient],
   );
 
   const handleStatusChange = useCallback(
@@ -313,20 +349,14 @@ export function MemoryRecentWorkspace({
           setDismissedUndo(null);
         }
 
-        const refreshed = await getRecentMemorySnapshot(queryParams);
-        applySnapshot(refreshed);
-
+        await refreshRecentSnapshot();
         if (expandedHistorySlugs.has(projectKey)) {
-          const fullState = await getMemoryProjectState(projectKey);
-          setFullProjectStates((prev) => ({
-            ...prev,
-            [projectKey]: fullState,
-          }));
+          invalidateProjectState(projectKey);
         }
       } catch (error) {
         setActionError(
           t("memory.recent.actionError", {
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessageOf(error),
           }),
         );
       } finally {
@@ -334,10 +364,10 @@ export function MemoryRecentWorkspace({
       }
     },
     [
-      applySnapshot,
       dismissedUndo?.nodeId,
       expandedHistorySlugs,
-      queryParams,
+      invalidateProjectState,
+      refreshRecentSnapshot,
       t,
     ],
   );
@@ -354,29 +384,56 @@ export function MemoryRecentWorkspace({
         status: target.previousStatus,
         projectSlug: target.projectKey,
       });
-      const refreshed = await getRecentMemorySnapshot(queryParams);
-      applySnapshot(refreshed);
+      await refreshRecentSnapshot();
       if (expandedHistorySlugs.has(target.projectKey)) {
-        const fullState = await getMemoryProjectState(target.projectKey);
-        setFullProjectStates((prev) => ({
-          ...prev,
-          [target.projectKey]: fullState,
-        }));
+        invalidateProjectState(target.projectKey);
       }
     } catch (error) {
       setActionError(
         t("memory.recent.actionError", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessageOf(error),
         }),
       );
     } finally {
       setUpdatingNodeId(null);
     }
-  }, [applySnapshot, dismissedUndo, expandedHistorySlugs, queryParams, t]);
+  }, [
+    dismissedUndo,
+    expandedHistorySlugs,
+    invalidateProjectState,
+    refreshRecentSnapshot,
+    t,
+  ]);
 
   const rawProjects = useMemo(
     () => stateView?.snapshot?.projects ?? [],
     [stateView],
+  );
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+
+  // 切换租户/作用域后允许对新数据重新恢复一次滚动位置。
+  useEffect(() => {
+    restoredScrollRef.current = false;
+  }, [activeScope]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (restoredScrollRef.current) return;
+    const element = scrollContainerRef.current;
+    if (!element || !stateView) return;
+    const target = useMemoryUiStore.getState().recentScrollTop;
+    if (target > 0 && element.scrollTop !== target) {
+      element.scrollTop = target;
+    }
+    restoredScrollRef.current = true;
+  }, [stateView]);
+
+  const handlePrimaryScroll = useCallback(
+    (event: UIEvent<HTMLDivElement>) => {
+      setRecentScrollTop(event.currentTarget.scrollTop);
+    },
+    [setRecentScrollTop],
   );
 
   const viewTabs: PillTabItem<RecentViewMode>[] = useMemo(
@@ -702,7 +759,7 @@ export function MemoryRecentWorkspace({
       {stateView?.lastSync && stateView.lastSync.nodes.length > 0 && (
         <MemoryLastSyncBar
           lastSync={stateView.lastSync}
-          onToggleOnlyLastSync={() => setOnlyLastSync((prev) => !prev)}
+          onToggleOnlyLastSync={() => setOnlyLastSync(!onlyLastSync)}
           onlyLastSync={effectiveOnlyLastSync}
           t={t}
         />
@@ -770,7 +827,7 @@ export function MemoryRecentWorkspace({
           <EmptyState
             actions={
               <Button
-                onClick={() => void loadSnapshot()}
+                onClick={() => void recentQuery.refetch()}
                 size="sm"
                 type="button"
                 variant="outline"
@@ -844,9 +901,7 @@ export function MemoryRecentWorkspace({
               loadingProjectSlugs={loadingProjectSlugs}
               onSelectDateKey={setSelectedDateKey}
               onSelectTopicKey={setSelectedTopicKey}
-              onToggleProjectHistory={(projectKey) =>
-                void handleToggleProjectHistory(projectKey)
-              }
+              onToggleProjectHistory={handleToggleProjectHistory}
               selectedDateKey={selectedDateKey}
               selectedTopicKey={selectedTopicKey}
               sidebarProjects={sidebarProjects}
@@ -895,6 +950,8 @@ export function MemoryRecentWorkspace({
               <div
                 className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5"
                 data-collapsible-scroll="primary"
+                onScroll={handlePrimaryScroll}
+                ref={scrollContainerRef}
               >
                 {view === "project" ? (
                   <RecentTopicTree
@@ -912,9 +969,7 @@ export function MemoryRecentWorkspace({
                         projectKey,
                       )
                     }
-                    onToggleProjectHistory={(projectKey) =>
-                      void handleToggleProjectHistory(projectKey)
-                    }
+                    onToggleProjectHistory={handleToggleProjectHistory}
                     projects={filteredProjects}
                     searchQuery={searchQuery}
                     selectedTopicKey={selectedTopicKey}
@@ -949,4 +1004,8 @@ export function MemoryRecentWorkspace({
       </div>
     </div>
   );
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

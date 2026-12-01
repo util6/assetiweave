@@ -1,11 +1,15 @@
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
-import { routeTree } from "./routeTree";
+import { routeTree, type AppRouterContext } from "./routeTree";
 
-export function createAppRouter(initialPath = "/skills/overview") {
+export function createAppRouter(
+  initialPath = "/skills/overview",
+  context: AppRouterContext = {},
+) {
   const history = createMemoryHistory({ initialEntries: [initialPath] });
   return createRouter({
     routeTree,
     history,
+    context,
   });
 }
 

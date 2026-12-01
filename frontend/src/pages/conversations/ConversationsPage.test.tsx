@@ -10,6 +10,7 @@ import {
 import { Profiler, useState, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import {
   ConversationContentCards as ProductionConversationContentCards,
   buildConversationContentBlocks,
@@ -54,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWorkspaceUiStores();
   cleanup();
   globalThis.localStorage?.clear();
   vi.restoreAllMocks();
@@ -2107,9 +2109,9 @@ describe("MarkdownContent", () => {
     expect(rowIds()).toEqual(["turn-1"]);
     expect(onTurnSelect).toHaveBeenCalledWith("turn-1");
     expect(
-      screen.getByRole("button", { name: "规划 (1)" }).getAttribute(
-        "aria-pressed",
-      ),
+      screen
+        .getByRole("button", { name: "规划 (1)" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "全部 (2)" }));

@@ -1,26 +1,30 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import type {
-  UsageDashboardDto,
-  UsageDashboardFilter,
-} from "../../types/usage";
-import { getConversationUsageDashboard } from "../../services/usage";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { UsageDashboardFilter } from "../../types/usage";
 import {
   syncConversations,
   type ConversationSyncMode,
 } from "../../services/conversations";
 import { useOptionalConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
+import { usageDashboardQueryOptions } from "../../app/query/usageQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
+import type { QueryScope } from "../../app/query/catalogQueries";
 import { UsageHeader } from "../../components/conversations/usage/UsageHeader";
-import {
-  UsageToolbar,
-  type TimeRangeValue,
-} from "../../components/conversations/usage/UsageToolbar";
+import { UsageToolbar } from "../../components/conversations/usage/UsageToolbar";
 import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCard";
 import { UsageTrendChart } from "../../components/conversations/usage/UsageTrendChart";
 import { UsageBreakdownTables } from "../../components/conversations/usage/UsageBreakdownTables";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { AlertCircle } from "lucide-react";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import { useUsageUiStore } from "../../store/ui/usageUiStore";
 import type { AppShortcut } from "../../types";
 
 interface UsageDashboardPageProps {
@@ -37,20 +41,31 @@ const SYNC_INVALIDATION_KEYS = [
 /** 同一批同步终态回调可能在极短时间内连发，合并为一次看板查询。 */
 const AUTO_REFRESH_DEBOUNCE_MS = 150;
 
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
+
 export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   appShortcuts = [],
 }) => {
-  const [timeRange, setTimeRange] = useState<TimeRangeValue>("last_7_days");
-  const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
-  const [selectedInstance, setSelectedInstance] = useState<string>("all");
-  const [selectedProject, setSelectedProject] = useState<string>("all");
-  const [dashboard, setDashboard] = useState<UsageDashboardDto | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const queryScope = useQueryScope();
+  const activeScope = queryScope ?? FALLBACK_SCOPE;
+
+  // 时间范围/实例/项目筛选保活到 store：切走再回来不会退回默认口径。
+  const timeRange = useUsageUiStore((state) => state.timeRange);
+  const setTimeRange = useUsageUiStore((state) => state.setTimeRange);
+  const startDate = useUsageUiStore((state) => state.startDate);
+  const endDate = useUsageUiStore((state) => state.endDate);
+  const setDateRange = useUsageUiStore((state) => state.setDateRange);
+  const selectedInstance = useUsageUiStore((state) => state.selectedInstance);
+  const setSelectedInstance = useUsageUiStore(
+    (state) => state.setSelectedInstance,
+  );
+  const selectedProject = useUsageUiStore((state) => state.selectedProject);
+  const setSelectedProject = useUsageUiStore(
+    (state) => state.setSelectedProject,
+  );
+
   const [startingSync, setStartingSync] = useState<boolean>(false);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const conversationSync = useOptionalConversationSync();
   const syncTask = conversationSync?.taskFor("session") ?? null;
@@ -64,45 +79,44 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       : null,
   );
 
-  const loadDashboard = useCallback(
-    async (isBackground = false) => {
-      if (isBackground) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
-      try {
-        const filter: UsageDashboardFilter = {
-          timeRange,
-          startDate,
-          endDate,
-          sourceId: selectedInstance === "all" ? undefined : selectedInstance,
-          projectPath: selectedProject === "all" ? undefined : selectedProject,
-          timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
-        };
-        const data = await getConversationUsageDashboard(filter);
-        setDashboard(data);
-        setLastRefreshedAt(new Date());
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (isBackground) setRefreshing(false);
-        else setLoading(false);
-      }
-    },
-    [timeRange, startDate, endDate, selectedInstance, selectedProject],
+  const filter = useMemo<UsageDashboardFilter>(
+    () => ({
+      timeRange,
+      startDate,
+      endDate,
+      sourceId: selectedInstance === "all" ? undefined : selectedInstance,
+      projectPath: selectedProject === "all" ? undefined : selectedProject,
+      timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+    }),
+    [endDate, selectedInstance, selectedProject, startDate, timeRange],
   );
 
-  // 失效回调读取最新筛选条件下的 loadDashboard，但注册本身不随筛选重建。
-  const loadDashboardRef = useRef(loadDashboard);
-  useEffect(() => {
-    loadDashboardRef.current = loadDashboard;
-  }, [loadDashboard]);
+  const dashboardQuery = useQuery(
+    usageDashboardQueryOptions(activeScope, filter),
+  );
+  const dashboard = dashboardQuery.data ?? null;
+  const loading = dashboardQuery.isLoading;
+  const refreshing = dashboardQuery.isFetching && !dashboardQuery.isLoading;
+  const lastRefreshedAt = dashboardQuery.dataUpdatedAt
+    ? new Date(dashboardQuery.dataUpdatedAt)
+    : null;
+  const queryError = dashboardQuery.error
+    ? dashboardQuery.error instanceof Error
+      ? dashboardQuery.error.message
+      : String(dashboardQuery.error)
+    : null;
+  const error = syncError ?? queryError;
+
+  // 失效回调读取最新筛选条件下的 refetch，但注册本身不随筛选重建。
+  const refetchRef = useRef(dashboardQuery.refetch);
+  refetchRef.current = dashboardQuery.refetch;
 
   const refreshTimerRef = useRef<number | null>(null);
   const scheduleAutoRefresh = useCallback(() => {
     if (refreshTimerRef.current !== null) return;
     refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = null;
-      void loadDashboardRef.current(true);
+      void refetchRef.current();
     }, AUTO_REFRESH_DEBOUNCE_MS);
   }, []);
 
@@ -123,20 +137,15 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     };
   }, [scheduleAutoRefresh]);
 
-  // Initial load.
-  useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
-
   // When user returns from settings (e.g. pricing settings), auto-refresh dashboard with updated costs
   const settingsPanel = useAppUiStore((state) => state.settingsPanel);
   const prevSettingsPanelRef = useRef(settingsPanel);
   useEffect(() => {
     if (prevSettingsPanelRef.current && !settingsPanel) {
-      void loadDashboard(true);
+      void refetchRef.current();
     }
     prevSettingsPanelRef.current = settingsPanel;
-  }, [settingsPanel, loadDashboard]);
+  }, [settingsPanel]);
 
   // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新，失败时提示。
   useEffect(() => {
@@ -157,7 +166,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       scheduleAutoRefresh();
     } else if (syncTask.status === "failed") {
       handledSyncTaskIdRef.current = syncTask.id;
-      setError(syncTask.error?.message ?? "对话同步失败");
+      setSyncError(syncTask.error?.message ?? "对话同步失败");
     }
   }, [syncTask, scheduleAutoRefresh]);
 
@@ -169,7 +178,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   const handleSyncConversations = async () => {
     if (isSyncRunning) return;
     setStartingSync(true);
-    setError(null);
+    setSyncError(null);
     handledSyncTaskIdRef.current = null;
     const mode: ConversationSyncMode =
       dashboard && dashboard.hero.totalTokens === 0 ? "full" : "incremental";
@@ -186,10 +195,10 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           snapshot.status === "partial_success"
         ) {
           handledSyncTaskIdRef.current = snapshot.id;
-          await loadDashboard(true);
+          await refetchRef.current();
         } else if (snapshot.status === "failed") {
           handledSyncTaskIdRef.current = snapshot.id;
-          setError(snapshot.error?.message ?? "对话同步失败");
+          setSyncError(snapshot.error?.message ?? "对话同步失败");
         }
       } else {
         const snapshot = await syncConversations(params);
@@ -198,13 +207,13 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           snapshot.status === "completed" ||
           snapshot.status === "partial_success"
         ) {
-          await loadDashboard(true);
+          await refetchRef.current();
         } else if (snapshot.status === "failed") {
-          setError(snapshot.error?.message ?? "对话同步失败");
+          setSyncError(snapshot.error?.message ?? "对话同步失败");
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setSyncError(err instanceof Error ? err.message : String(err));
     } finally {
       setStartingSync(false);
     }
@@ -226,20 +235,17 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       {/* Toolbar: 时间 / 实例 / 项目筛选 + 刷新/同步入口 + 数据口径元信息 */}
       <UsageToolbar
         timeRange={timeRange}
-        onTimeRangeChange={(r) => setTimeRange(r)}
+        onTimeRangeChange={setTimeRange}
         startDate={startDate}
         endDate={endDate}
-        onDateRangeChange={(start, end) => {
-          setStartDate(start);
-          setEndDate(end);
-        }}
+        onDateRangeChange={setDateRange}
         selectedInstance={selectedInstance}
-        onInstanceChange={(inst) => setSelectedInstance(inst)}
+        onInstanceChange={setSelectedInstance}
         selectedProject={selectedProject}
-        onProjectChange={(proj) => setSelectedProject(proj)}
+        onProjectChange={setSelectedProject}
         projects={dashboard?.projects || []}
         sources={dashboard?.sources || []}
-        onRefresh={() => void loadDashboard(true)}
+        onRefresh={() => void dashboardQuery.refetch()}
         refreshing={loading || refreshing}
         onSync={() => void handleSyncConversations()}
         syncing={isSyncRunning}
@@ -267,7 +273,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
             projects={dashboard.projects}
             dates={dashboard.dates}
             selectedProject={selectedProject}
-            onSelectProject={(proj) => setSelectedProject(proj)}
+            onSelectProject={setSelectedProject}
             appShortcuts={appShortcuts}
           />
         </>

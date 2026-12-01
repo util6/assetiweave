@@ -2,7 +2,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,6 +15,7 @@ import {
   listTenants,
   switchTenant as switchTenantRequest,
 } from "../../services/tenants";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type { Tenant, TenantCreateParams } from "../../types";
 import type { QueryScope } from "./catalogQueries";
 
@@ -75,6 +78,20 @@ export function QueryScopeProvider({
     if (!activeTenant) return null;
     return { tenantId: activeTenant.id, epoch };
   }, [activeTenant, epoch]);
+
+  /**
+   * 租户/epoch 真实变化时同步清空跨路由保活的工作区 UI 状态，
+   * 避免上一租户的选中项、筛选条件与 Recall 会话串到新租户。
+   */
+  const scopeKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = scope ? `${scope.tenantId}:${scope.epoch}` : null;
+    const previousKey = scopeKeyRef.current;
+    scopeKeyRef.current = key;
+    if (previousKey !== null && key !== null && previousKey !== key) {
+      resetWorkspaceUiStores();
+    }
+  }, [scope]);
 
   const switchActiveTenant = useCallback(
     async (tenantId: string) => {

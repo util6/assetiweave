@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -133,6 +134,7 @@ describe("ConversationsPage detail query cache", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
     vi.unstubAllGlobals();
@@ -229,6 +231,43 @@ describe("ConversationsPage detail query cache", () => {
     );
     // 后台刷新期间详情继续展示缓存内容，不退化成骨架屏。
     expect(screen.getAllByText("Turn first").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the catalog and detail caches when remounting with a historical completed sync task", async () => {
+    // ConversationSyncProvider 常驻全局：历史上完成的同步任务会一直停留在 completed。
+    conversationSyncTaskMock.current = {
+      adapter_id: null,
+      dry_run: false,
+      error: null,
+      finished_at: "2026-06-15T00:00:05Z",
+      id: "sync-historical",
+      record_kind: "session",
+      result: { errors: [], results: [] },
+      source_id: null,
+      started_at: "2026-06-15T00:00:00Z",
+      status: "completed",
+    };
+
+    const view = renderPage("session");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session First target" }),
+    );
+    expect((await screen.findAllByText("Turn first")).length).toBeGreaterThan(
+      0,
+    );
+    expect(listConversationSessionsMock).toHaveBeenCalledTimes(1);
+    expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+
+    // 卸载重挂载：既不应把旧终态任务当成“刚完成”而清空缓存，也应直接恢复上次打开的会话。
+    renderPage("session");
+    expect((await screen.findAllByText("Turn first")).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByText("Loading session...")).toBeNull();
+    expect(listConversationSessionsMock).toHaveBeenCalledTimes(1);
+    expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
   });
 
   it("reports a detail load failure only once across re-renders", async () => {

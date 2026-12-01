@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { webAccountsQueryOptions } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
 import { syncAllWebAccounts, syncWebAccount } from "../../services/accounts";
+import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import type { AccountView } from "../../types/accounts";
 
 export interface UseWebAccountsOptions {
@@ -21,7 +22,19 @@ export function useWebAccounts({
   onError,
   onStartWebSync,
 }: UseWebAccountsOptions) {
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  // 选中账号放在 web 槽位的 UI Store 里：切回网页记录时仍保持上次的账号筛选。
+  const selectedSourceId = useConversationUiStore(
+    (state) => state.slices.web.selectedWebSourceId,
+  );
+  const setSelectedSourceId = useCallback((value: string | null) => {
+    useConversationUiStore
+      .getState()
+      .updateSlice("web", (current) =>
+        current.selectedWebSourceId === value
+          ? current
+          : { ...current, selectedWebSourceId: value },
+      );
+  }, []);
 
   const accountsQuery = useQuery({
     ...webAccountsQueryOptions(activeScope),
@@ -34,12 +47,6 @@ export function useWebAccounts({
   );
 
   useEffect(() => {
-    if (!enabled) {
-      setSelectedSourceId(null);
-    }
-  }, [enabled]);
-
-  useEffect(() => {
     if (!enabled || accountsQuery.data === undefined || !selectedSourceId) {
       return;
     }
@@ -49,7 +56,7 @@ export function useWebAccounts({
     if (!exists) {
       setSelectedSourceId(null);
     }
-  }, [accountsQuery.data, enabled, selectedSourceId]);
+  }, [accountsQuery.data, enabled, selectedSourceId, setSelectedSourceId]);
 
   const selectedAccount = useMemo<AccountView | null>(() => {
     if (!selectedSourceId) return null;

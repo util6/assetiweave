@@ -4,6 +4,12 @@ import { useConversationSync } from "../../app/backgroundTasks/ConversationSyncP
 import { useSearchIndex } from "../../app/backgroundTasks/SearchIndexProvider";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 import {
+  useConversationUiStore,
+  type ConversationRecordUiSlice,
+  type ConversationSessionSortBy,
+  type ConversationSessionView,
+} from "../../store/ui/conversationUiStore";
+import {
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
   type ConversationContentVisibility,
   type ConversationRecordKind,
@@ -11,9 +17,11 @@ import {
   type ConversationSearchHit,
 } from "../../types";
 
-export type ConversationSessionView = "browser" | "detail";
-export type ConversationSessionSortBy =
-  "updated" | "started" | "title" | "turn-count";
+export type {
+  ConversationSessionSortBy,
+  ConversationSessionView,
+} from "../../store/ui/conversationUiStore";
+
 export type ConversationTurnSortBy = "index" | "updated" | "title";
 export type ConversationExportMode = "session" | "turns";
 
@@ -56,30 +64,29 @@ export function useConversationsController({
   const searchIndex = useSearchIndex();
   const { settings: appSettings } = useAppSettings();
   const webRecordMode = recordKind === "web";
-  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(
-    null,
-  );
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
-    null,
-  );
-  const [selectedModelTagIds, setSelectedModelTagIds] = useState<string[]>([]);
+
   /**
-   * 子代理会话（`execution_origin = "subagent"`）默认是 `user_visible = 0`，
-   * 不会出现在会话目录里。它只能通过父轮次锚点或检索命中按需打开，
-   * 因此需要一个显式的“游离会话”标记，避免被目录对账立即清空选择。
+   * 页面级选中项/筛选条件/详情视图全部落在按 recordKind 分槽的 UI Store 里，
+   * 路由卸载不再清空，切回会话页可原样恢复上次浏览上下文。
    */
-  const [detachedSessionId, setDetachedSessionId] = useState<string | null>(
-    null,
+  const slice = useConversationUiStore((state) => state.slices[recordKind]);
+  const updateSlice = useConversationUiStore((state) => state.updateSlice);
+  const patchSlice = useCallback(
+    (
+      updater: (
+        current: ConversationRecordUiSlice,
+      ) => ConversationRecordUiSlice,
+    ) => updateSlice(recordKind, updater),
+    [recordKind, updateSlice],
   );
-  const detachedSessionIdRef = useRef<string | null>(null);
-  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
-  const [sessionView, setSessionView] =
-    useState<ConversationSessionView>("browser");
-  const [contentVisibility, setContentVisibility] =
-    useState<ConversationContentVisibility>({
-      ...DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
-    });
+
+  const setBrowserScrollTop = useCallback(
+    (top: number) =>
+      useConversationUiStore.getState().setBrowserScrollTop(recordKind, top),
+    [recordKind],
+  );
+
+  const [selectedModelTagIds, setSelectedModelTagIds] = useState<string[]>([]);
   const [selectedTurnIds, setSelectedTurnIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -90,7 +97,6 @@ export function useConversationsController({
       ...DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
     });
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const [outputRoot, setOutputRoot] = useState(
     webRecordMode
       ? "~/Desktop/assetiweave-web-records"
@@ -109,11 +115,6 @@ export function useConversationsController({
   const [contentSearchAdapterId, setContentSearchAdapterId] = useState<
     string | null
   >(null);
-  const [sessionSortBy, setSessionSortBy] =
-    useState<ConversationSessionSortBy>("updated");
-  const [sessionSortDirection, setSessionSortDirection] = useState<
-    "asc" | "desc"
-  >("desc");
   const [contentSearchResult, setContentSearchResult] =
     useState<ConversationSearchResultState | null>(null);
   const [contentSearchLoading, setContentSearchLoading] = useState(false);
@@ -122,15 +123,77 @@ export function useConversationsController({
   const [activeSearchTarget, setActiveSearchTarget] =
     useState<ConversationSearchTarget | null>(null);
 
+  const {
+    browserScrollTop,
+    contentVisibility,
+    detachedSessionId,
+    query,
+    selectedAppId,
+    selectedProjectKey,
+    selectedQuestionId: selectedTurnId,
+    selectedSessionId,
+    sessionSortBy,
+    sessionSortDirection,
+    sessionView,
+  } = slice;
+
+  const setSelectedAppId = useCallback(
+    (value: string | null) =>
+      patchSlice((current) => ({ ...current, selectedAppId: value })),
+    [patchSlice],
+  );
+
+  const setSelectedProjectKey = useCallback(
+    (value: string | null) =>
+      patchSlice((current) => ({ ...current, selectedProjectKey: value })),
+    [patchSlice],
+  );
+
+  const setSelectedSessionId = useCallback(
+    (value: string | null) =>
+      patchSlice((current) => ({ ...current, selectedSessionId: value })),
+    [patchSlice],
+  );
+
+  const setSelectedTurnId = useCallback(
+    (value: string | null) =>
+      patchSlice((current) => ({ ...current, selectedQuestionId: value })),
+    [patchSlice],
+  );
+
+  const setSessionView = useCallback(
+    (value: ConversationSessionView) =>
+      patchSlice((current) => ({ ...current, sessionView: value })),
+    [patchSlice],
+  );
+
+  const setQueryValue = useCallback(
+    (value: string) => patchSlice((current) => ({ ...current, query: value })),
+    [patchSlice],
+  );
+
+  const setSessionSortBy = useCallback(
+    (value: ConversationSessionSortBy) =>
+      patchSlice((current) => ({ ...current, sessionSortBy: value })),
+    [patchSlice],
+  );
+
+  const setSessionSortDirection = useCallback(
+    (value: "asc" | "desc") =>
+      patchSlice((current) => ({ ...current, sessionSortDirection: value })),
+    [patchSlice],
+  );
+
   const clearSessionDetail = useCallback(() => {
     setSelectedTurnId(null);
     setSelectedTurnIds(new Set());
-  }, []);
+  }, [setSelectedTurnId]);
 
-  const markDetached = useCallback((sessionId: string | null) => {
-    detachedSessionIdRef.current = sessionId;
-    setDetachedSessionId(sessionId);
-  }, []);
+  const markDetached = useCallback(
+    (sessionId: string | null) =>
+      patchSlice((current) => ({ ...current, detachedSessionId: sessionId })),
+    [patchSlice],
+  );
 
   const closeSession = useCallback(() => {
     clearSessionDetail();
@@ -138,7 +201,7 @@ export function useConversationsController({
     markDetached(null);
     setSelectedSessionId(null);
     setSessionView("browser");
-  }, [clearSessionDetail, markDetached]);
+  }, [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView]);
 
   const openSession = useCallback(
     (sessionId: string) => {
@@ -148,7 +211,7 @@ export function useConversationsController({
       setActiveSearchTarget(null);
       setSessionView("detail");
     },
-    [clearSessionDetail, markDetached],
+    [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView],
   );
 
   /**
@@ -162,64 +225,86 @@ export function useConversationsController({
       setActiveSearchTarget(null);
       setSessionView("detail");
     },
-    [clearSessionDetail, markDetached],
+    [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView],
   );
 
-  const selectApp = useCallback((appId: string) => {
-    setSelectedAppId(appId);
-    setSelectedProjectKey(null);
-  }, []);
+  const selectApp = useCallback(
+    (appId: string) => {
+      setSelectedAppId(appId);
+      setSelectedProjectKey(null);
+    },
+    [setSelectedAppId, setSelectedProjectKey],
+  );
 
-  const selectProject = useCallback((projectKey: string | null) => {
-    setSelectedProjectKey(projectKey);
-  }, []);
+  const selectProject = useCallback(
+    (projectKey: string | null) => {
+      setSelectedProjectKey(projectKey);
+    },
+    [setSelectedProjectKey],
+  );
 
-  const selectTurn = useCallback((turnId: string | null) => {
-    setSelectedTurnId(turnId);
-  }, []);
+  const selectTurn = useCallback(
+    (turnId: string | null) => {
+      setSelectedTurnId(turnId);
+    },
+    [setSelectedTurnId],
+  );
 
   const showSessionBrowser = useCallback(() => {
     setSessionView("browser");
-  }, []);
+  }, [setSessionView]);
 
   const reconcileAppSelection = useCallback(
     (appIds: readonly string[], fallbackAppId: string | null) => {
-      setSelectedAppId((current) =>
-        current && appIds.includes(current) ? current : fallbackAppId,
-      );
+      patchSlice((current) => ({
+        ...current,
+        selectedAppId:
+          current.selectedAppId && appIds.includes(current.selectedAppId)
+            ? current.selectedAppId
+            : fallbackAppId,
+      }));
     },
-    [],
+    [patchSlice],
   );
 
   const reconcileProjectSelection = useCallback(
     (projectKeys: readonly string[], fallbackProjectKey: string | null) => {
-      setSelectedProjectKey((current) =>
-        current && projectKeys.includes(current) ? current : fallbackProjectKey,
-      );
+      patchSlice((current) => ({
+        ...current,
+        selectedProjectKey:
+          current.selectedProjectKey &&
+          projectKeys.includes(current.selectedProjectKey)
+            ? current.selectedProjectKey
+            : fallbackProjectKey,
+      }));
     },
-    [],
+    [patchSlice],
   );
 
   const reconcileSessionSelection = useCallback(
     (sessionIds: readonly string[]) => {
-      setSelectedSessionId((current) => {
-        if (current && sessionIds.includes(current)) return current;
+      patchSlice((current) => {
+        const currentSessionId = current.selectedSessionId;
+        if (!currentSessionId) return current;
+        if (sessionIds.includes(currentSessionId)) return current;
         // 按需打开的子代理会话本来就不在目录里，保留它直到用户显式返回。
-        if (current && current === detachedSessionIdRef.current) return current;
-        return null;
+        if (currentSessionId === current.detachedSessionId) return current;
+        return { ...current, selectedSessionId: null };
       });
     },
-    [],
+    [patchSlice],
   );
 
   const reconcileTurnSelection = useCallback(
     (turnIds: readonly string[], preferredTurnId?: string | null) => {
       const availableIds = new Set(turnIds);
-      setSelectedTurnId((current) => {
-        const preferred = preferredTurnId ?? current;
-        return preferred && availableIds.has(preferred)
-          ? preferred
-          : (turnIds[0] ?? null);
+      patchSlice((current) => {
+        const preferred = preferredTurnId ?? current.selectedQuestionId;
+        const nextTurnId =
+          preferred && availableIds.has(preferred)
+            ? preferred
+            : (turnIds[0] ?? null);
+        return { ...current, selectedQuestionId: nextTurnId };
       });
       setSelectedTurnIds((current) => {
         const next = new Set(
@@ -228,52 +313,65 @@ export function useConversationsController({
         return next.size === current.size ? current : next;
       });
     },
-    [],
+    [patchSlice],
   );
 
   const openConversationTarget = useCallback(
     (target: ConversationOpenTarget) => {
       clearSessionDetail();
-      markDetached(null);
       setActiveSearchTarget(target.searchTarget ?? null);
-      setSelectedAppId(target.appId);
-      setSelectedProjectKey(target.projectKey);
-      setSelectedTurnId(target.turnId);
-      setSelectedSessionId(target.sessionId);
-      setSessionView("detail");
+      patchSlice((current) => ({
+        ...current,
+        detachedSessionId: null,
+        selectedAppId: target.appId,
+        selectedProjectKey: target.projectKey,
+        selectedQuestionId: target.turnId,
+        selectedSessionId: target.sessionId,
+        sessionView: "detail",
+      }));
     },
-    [clearSessionDetail, markDetached],
+    [clearSessionDetail, patchSlice],
   );
 
   const focusSearchTarget = useCallback(
     (target: ConversationSearchTarget, visibleType?: string) => {
       setActiveSearchTarget(target);
-      setSelectedTurnId(target.turnId);
-      if (visibleType) {
-        setContentVisibility((current) => ({
-          ...current,
-          [visibleType]: true,
-        }));
-      }
+      patchSlice((current) => ({
+        ...current,
+        contentVisibility: visibleType
+          ? { ...current.contentVisibility, [visibleType]: true }
+          : current.contentVisibility,
+        selectedQuestionId: target.turnId,
+      }));
     },
-    [],
+    [patchSlice],
   );
 
-  const ensureContentVisibility = useCallback((types: readonly string[]) => {
-    setContentVisibility((current) => {
-      const next = { ...current };
-      for (const type of types) {
-        if (!(type in next)) next[type] = true;
-      }
-      return next;
-    });
-  }, []);
+  const ensureContentVisibility = useCallback(
+    (types: readonly string[]) => {
+      patchSlice((current) => {
+        const next = { ...current.contentVisibility };
+        let changed = false;
+        for (const type of types) {
+          if (!(type in next)) {
+            next[type] = true;
+            changed = true;
+          }
+        }
+        return changed ? { ...current, contentVisibility: next } : current;
+      });
+    },
+    [patchSlice],
+  );
 
   const updateContentVisibility = useCallback(
     (type: string, checked: boolean) => {
-      setContentVisibility((current) => ({ ...current, [type]: checked }));
+      patchSlice((current) => ({
+        ...current,
+        contentVisibility: { ...current.contentVisibility, [type]: checked },
+      }));
     },
-    [],
+    [patchSlice],
   );
 
   const toggleTurnSelection = useCallback(
@@ -331,16 +429,16 @@ export function useConversationsController({
     });
   }, []);
 
+  /**
+   * recordKind 是同一组件实例内的真实切换（而非首次挂载）时才清理一次性操作态。
+   * 持久选择由 Store 分槽各自持有，不再在挂载/切换时清空。
+   */
+  const previousRecordKindRef = useRef(recordKind);
   useEffect(() => {
-    setSelectedAppId(null);
-    setSelectedProjectKey(null);
-    setSelectedSessionId(null);
+    if (previousRecordKindRef.current === recordKind) return;
+    previousRecordKindRef.current = recordKind;
     setSelectedModelTagIds([]);
-    detachedSessionIdRef.current = null;
-    setDetachedSessionId(null);
     clearSessionDetail();
-    setSessionView("browser");
-    setContentVisibility({ ...DEFAULT_CONVERSATION_CONTENT_VISIBILITY });
     setContentQuery("");
     setContentSearchAdapterId(null);
     setContentSearchCardKinds([]);
@@ -353,15 +451,16 @@ export function useConversationsController({
     setExportDialog(null);
     setImportDialogOpen(false);
     setOutputRoot(
-      webRecordMode
+      recordKind === "web"
         ? "~/Desktop/assetiweave-web-records"
         : "~/Desktop/assetiweave-conversations",
     );
-  }, [clearSessionDetail, recordKind, webRecordMode]);
+  }, [clearSessionDetail, recordKind]);
 
   return {
     activeSearchTarget,
     appSettings,
+    browserScrollTop,
     clearModelTagFilters,
     clearSessionDetail,
     closeSession,
@@ -401,6 +500,7 @@ export function useConversationsController({
     sessionSortBy,
     sessionSortDirection,
     sessionView,
+    setBrowserScrollTop,
     setContentQuery,
     setContentSearchAdapterId,
     setContentSearchCardKinds,
@@ -414,7 +514,7 @@ export function useConversationsController({
     setExporting,
     setImportDialogOpen,
     setOutputRoot,
-    setQuery,
+    setQuery: setQueryValue,
     setSessionSortBy,
     setSessionSortDirection,
     showAllContentSearchCardTypes,

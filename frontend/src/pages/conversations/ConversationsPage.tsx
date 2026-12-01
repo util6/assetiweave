@@ -240,6 +240,7 @@ export function ConversationsPage({
   const {
     activeSearchTarget,
     appSettings,
+    browserScrollTop,
     clearModelTagFilters,
     clearSessionDetail: clearConversationSelection,
     closeSession,
@@ -281,6 +282,7 @@ export function ConversationsPage({
     sessionSortBy,
     sessionSortDirection,
     sessionView,
+    setBrowserScrollTop,
     setContentQuery,
     contentSearchAdapterId,
     setContentSearchAdapterId,
@@ -443,7 +445,15 @@ export function ConversationsPage({
   const effectiveContentSearchIncludesPrompts = globalSearch
     ? globalSearch.committedIncludesPrompts
     : contentSearchIncludesPrompts;
-  const handledSyncTaskIdRef = useRef<string | null>(null);
+  /**
+   * 已终结的同步任务在重新挂载时仍然是 completed/partial_success，
+   * 初始化必须直接认领它，否则会被误判成“刚完成”而清空全部会话缓存。
+   */
+  const handledSyncTaskIdRef = useRef<string | null>(
+    syncTask && isTerminalConversationSyncStatus(syncTask.status)
+      ? syncTask.id
+      : null,
+  );
   const syncedAdapterIdsRef = useRef<Set<string>>(new Set());
   const incrementalRefreshingRef = useRef(false);
   const syncRunning =
@@ -580,11 +590,19 @@ export function ConversationsPage({
     [appSettings.conversations],
   );
 
+  // 仅在同一个组件实例内 recordKind 真实切换时重置非持久化临时状态；
+  // 持久选择由 UI Store 按 recordKind 分槽各自持有，挂载/切换时不再清空。
+  const recordKindRef = useRef(currentRecordKind);
   useEffect(() => {
-    clearConversationSelection();
-    handledSyncTaskIdRef.current = null;
+    if (recordKindRef.current === currentRecordKind) return;
+    recordKindRef.current = currentRecordKind;
     syncedAdapterIdsRef.current.clear();
-  }, [clearConversationSelection, currentRecordKind]);
+    const nextTask = taskFor(currentRecordKind);
+    handledSyncTaskIdRef.current =
+      nextTask && isTerminalConversationSyncStatus(nextTask.status)
+        ? nextTask.id
+        : null;
+  }, [currentRecordKind, taskFor]);
 
   useEffect(() => {
     if (sessionCatalogReady) {
@@ -972,46 +990,41 @@ export function ConversationsPage({
   const refreshCatalog = useCallback(
     async (options: { rethrow?: boolean } = {}) => {
       try {
-        // 目录刷新按作用域整体失效：会话目录、适配器与会话详情一起保鲜。
+        // 只失效当前 recordKind 的适配器/目录/详情，刷新 session 时不误杀 web 缓存。
         await queryClient.invalidateQueries({
-          queryKey: conversationKeys.root(activeScope),
+          predicate: (query) => {
+            const key = query.queryKey;
+            if (!Array.isArray(key) || key[0] !== "tenant") return false;
+            if (
+              key[1] !== activeScope.tenantId ||
+              key[2] !== activeScope.epoch
+            ) {
+              return false;
+            }
+            if (key[3] !== "conversations") return false;
+            if (
+              key[4] !== "adapters" &&
+              key[4] !== "sessions" &&
+              key[4] !== "detail"
+            ) {
+              return false;
+            }
+            return key[5] === currentRecordKind;
+          },
         });
         if (webRecordMode) {
           await queryClient.invalidateQueries({
             queryKey: accountKeys.root(activeScope),
           });
         }
-        const [, nextSessions] = await Promise.all([
-          queryClient.fetchQuery(
-            conversationAdaptersQueryOptions(activeScope, currentRecordKind),
-          ),
-          queryClient.fetchQuery(
-            conversationSessionsQueryOptions(
-              activeScope,
-              currentRecordKind,
-              query,
-              webRecordMode ? selectedWebSourceId : null,
-              selectedModelTagIds,
-            ),
-          ),
-        ]);
-        reconcileSessionSelection(nextSessions.map((session) => session.id));
+        // 目录陈旧后的会话对账由 sessionsQuery.data 的既有 effect 统一处理，
+        // 这里不再额外 fetchQuery，避免一次刷新发出双份重复 IPC。
       } catch (error) {
         if (options.rethrow) throw error;
         onNotifyError(errorMessage(error));
       }
     },
-    [
-      activeScope,
-      currentRecordKind,
-      onNotifyError,
-      query,
-      queryClient,
-      reconcileSessionSelection,
-      selectedModelTagIds,
-      selectedWebSourceId,
-      webRecordMode,
-    ],
+    [activeScope, currentRecordKind, onNotifyError, queryClient, webRecordMode],
   );
 
   const handleCloseImportDialog = useCallback(() => {
@@ -1530,8 +1543,8 @@ export function ConversationsPage({
                 direction={sessionSortDirection}
                 label={t("toolbar.sort.direction.label")}
                 onClick={() =>
-                  setSessionSortDirection((current) =>
-                    current === "desc" ? "asc" : "desc",
+                  setSessionSortDirection(
+                    sessionSortDirection === "desc" ? "asc" : "desc",
                   )
                 }
                 title={t(
@@ -1717,8 +1730,10 @@ export function ConversationsPage({
             columnMinWidth={appSettings.columnMinWidth}
             completedAdapterIds={completedAdapterIds}
             groups={appGroups}
+            initialScrollTop={browserScrollTop}
             onAppSelect={selectApp}
             onProjectSelect={selectProject}
+            onScrollTopChange={setBrowserScrollTop}
             onSessionOpen={handleOpenSession}
             recordKind={currentRecordKind}
             selectedAppId={selectedAppId}
@@ -2277,7 +2292,9 @@ export function SessionTurnWorkspace({
   // 选中态严格绑定当前会话，且标签消失后自动回落 `all`，避免跨会话残留。
   const selectedSidebarTagId =
     selectedSidebarTagState?.sessionId === currentSessionId &&
-    sidebarTagEntries.some((entry) => entry.id === selectedSidebarTagState.tagId)
+    sidebarTagEntries.some(
+      (entry) => entry.id === selectedSidebarTagState.tagId,
+    )
       ? selectedSidebarTagState.tagId
       : "all";
   const tagFilterActive = selectedSidebarTagId !== "all";
@@ -2290,7 +2307,12 @@ export function SessionTurnWorkspace({
             ),
           )
         : systemFilteredTurns,
-    [resolvedModelTags, selectedSidebarTagId, systemFilteredTurns, tagFilterActive],
+    [
+      resolvedModelTags,
+      selectedSidebarTagId,
+      systemFilteredTurns,
+      tagFilterActive,
+    ],
   );
   const searchTargetKey = activeSearchTarget
     ? `${activeSearchTarget.sessionId ?? ""}:${activeSearchTarget.turnId}:${activeSearchTarget.blockId ?? ""}`
@@ -2320,7 +2342,10 @@ export function SessionTurnWorkspace({
         }
       }
     }
-    if ((!systemFilterActive && !tagFilterActive) || displayedTurns.length === 0)
+    if (
+      (!systemFilterActive && !tagFilterActive) ||
+      displayedTurns.length === 0
+    )
       return;
     const stillVisible =
       selectedTurnId != null &&
@@ -3045,4 +3070,14 @@ export function preferredConversationTurnId(
 
 function errorMessage(error: unknown) {
   return formatErrorMessage(error);
+}
+
+/** 同步任务的终态：挂载时已处于这些状态的任务视为“历史已完成”，不再触发目录刷新。 */
+function isTerminalConversationSyncStatus(status?: string | null): boolean {
+  return (
+    status === "completed" ||
+    status === "partial_success" ||
+    status === "failed" ||
+    status === "cancelled"
+  );
 }

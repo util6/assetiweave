@@ -1,7 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { accountKeys } from "../query/accountQueries";
+import { catalogKeys } from "../query/catalogQueries";
 import { conversationKeys } from "../query/conversationQueries";
+import { memoryKeys } from "../query/memoryQueries";
+import { usageKeys } from "../query/usageQueries";
 import type { TaskView } from "../../types/taskCenter";
 import { taskInvalidationRegistry } from "./taskInvalidationRegistry";
 
@@ -86,6 +89,153 @@ describe("taskInvalidationRegistry account & web sync invalidation", () => {
     expect(
       queryClient.getQueryState(accountKeys.list(scopeB, { domain: "web" }))
         ?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("invalidates local session catalog, usage and accounts for ConversationSync without touching catalog caches", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+
+    queryClient.setQueryData(
+      conversationKeys.sessions(scope, "session", "", 1, 100, null),
+      [],
+    );
+    queryClient.setQueryData(
+      conversationKeys.detail(scope, "session", "session-1"),
+      {},
+    );
+    queryClient.setQueryData(usageKeys.dashboard(scope, {}), {});
+    queryClient.setQueryData(accountKeys.list(scope, { domain: "web" }), []);
+    queryClient.setQueryData(catalogKeys.assets(scope, "skill"), []);
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "ConversationSync", category: "conversation/sync" }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(
+        conversationKeys.sessions(scope, "session", "", 1, 100, null),
+      )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(
+        conversationKeys.detail(scope, "session", "session-1"),
+      )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(usageKeys.dashboard(scope, {}))?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(accountKeys.list(scope, { domain: "web" }))
+        ?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(catalogKeys.assets(scope, "skill"))
+        ?.isInvalidated,
+    ).toBe(false);
+  });
+});
+
+describe("taskInvalidationRegistry memory & pricing invalidation", () => {
+  it("refreshes memory snapshot and project state but keeps the active recall session", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+
+    queryClient.setQueryData(
+      memoryKeys.recent(scope, { window: "48h", all: false }),
+      {},
+    );
+    queryClient.setQueryData(memoryKeys.projectState(scope, "assetiweave"), {});
+    queryClient.setQueryData(memoryKeys.recallSession(scope, "recall-1"), {});
+    queryClient.setQueryData(
+      conversationKeys.sessions(scope, "session", "", 1, 100, null),
+      [],
+    );
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "Memory", category: "memory/pipeline" }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(
+        memoryKeys.recent(scope, { window: "48h", all: false }),
+      )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(memoryKeys.projectState(scope, "assetiweave"))
+        ?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(memoryKeys.recallSession(scope, "recall-1"))
+        ?.isInvalidated,
+    ).toBe(false);
+    expect(
+      queryClient.getQueryState(
+        conversationKeys.sessions(scope, "session", "", 1, 100, null),
+      )?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("keeps memory invalidation scoped to the task tenant", async () => {
+    const queryClient = new QueryClient();
+    const scopeA = { tenantId: "tenant-a", epoch: 1 };
+    const scopeB = { tenantId: "tenant-b", epoch: 1 };
+
+    queryClient.setQueryData(
+      memoryKeys.recent(scopeA, { window: "48h", all: false }),
+      {},
+    );
+    queryClient.setQueryData(
+      memoryKeys.recent(scopeB, { window: "48h", all: false }),
+      {},
+    );
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ tenant_id: "tenant-a", kind: "Memory" }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(
+        memoryKeys.recent(scopeA, { window: "48h", all: false }),
+      )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(
+        memoryKeys.recent(scopeB, { window: "48h", all: false }),
+      )?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("invalidates only the usage dashboard after a pricing sync", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+
+    queryClient.setQueryData(usageKeys.dashboard(scope, {}), {});
+    queryClient.setQueryData(accountKeys.list(scope, { domain: "web" }), []);
+    queryClient.setQueryData(
+      memoryKeys.recent(scope, { window: "48h", all: false }),
+      {},
+    );
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "ModelPricingSync", category: "pricing/sync" }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(usageKeys.dashboard(scope, {}))?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(accountKeys.list(scope, { domain: "web" }))
+        ?.isInvalidated,
+    ).toBe(false);
+    expect(
+      queryClient.getQueryState(
+        memoryKeys.recent(scope, { window: "48h", all: false }),
+      )?.isInvalidated,
     ).toBe(false);
   });
 });

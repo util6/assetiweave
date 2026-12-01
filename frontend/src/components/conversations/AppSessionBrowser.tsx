@@ -61,8 +61,10 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   columnMinWidth = DEFAULT_COLUMN_MIN_WIDTH,
   completedAdapterIds,
   groups,
+  initialScrollTop,
   onAppSelect,
   onProjectSelect,
+  onScrollTopChange,
   onSessionOpen,
   recordKind = "session",
   selectedAppId,
@@ -75,8 +77,11 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   columnMinWidth?: number;
   completedAdapterIds?: Set<string>;
   groups: ConversationAppSessionGroup[];
+  /** 上次离开会话列表时的滚动位置，挂载后恢复一次。 */
+  initialScrollTop?: number;
   onAppSelect: (appId: string) => void;
   onProjectSelect: (projectKey: string) => void;
+  onScrollTopChange?: (scrollTop: number) => void;
   onSessionOpen: (sessionId: string) => void;
   recordKind?: ConversationRecordKind;
   selectedAppId: string | null;
@@ -87,6 +92,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   const collapsible = useCollapsibleHeader();
   const sessionListScrollRef = useRef<HTMLDivElement>(null);
   const wasActiveRef = useRef(active);
+  const restoredScrollTopRef = useRef(false);
 
   // 保活视图重新可见时展开折叠头，并用列表当前偏移作为滚动基线，
   // 否则返回后第一次向上回滚会被误判成向下滚动而再次收起。
@@ -96,6 +102,21 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
     }
     wasActiveRef.current = active;
   }, [active, collapsible]);
+
+  // 从其他工作区切回会话页时恢复上次的列表滚动位置（只在数据就绪后恢复一次）。
+  useIsomorphicLayoutEffect(() => {
+    if (restoredScrollTopRef.current) return;
+    const element = sessionListScrollRef.current;
+    if (!element || groups.length === 0) return;
+    const target = initialScrollTop ?? 0;
+    if (target > 0) {
+      element.scrollTop = target;
+      // 保活视图回到列表时，折叠头以恢复后的偏移作为新的滚动基线，
+      // 否则第一次小幅回滚会被误判成向下滚动而再次收起。
+      collapsible?.reset(target);
+    }
+    restoredScrollTopRef.current = true;
+  }, [collapsible, groups.length, initialScrollTop]);
   const showProjectColumn = recordKind !== "web";
   const selectedGroup =
     groups.find((group) => group.app.id === selectedAppId) ?? null;
@@ -227,6 +248,9 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
         </header>
         <RenderSafeScrollSurface
           className="min-h-0 flex-1 p-4"
+          onScroll={(event) =>
+            onScrollTopChange?.(event.currentTarget.scrollTop)
+          }
           ref={sessionListScrollRef}
         >
           {!selectedGroup ? (

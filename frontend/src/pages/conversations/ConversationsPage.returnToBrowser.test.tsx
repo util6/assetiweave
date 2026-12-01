@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type {
@@ -140,6 +141,7 @@ describe("ConversationsPage returning to the browse view", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
     vi.unstubAllGlobals();
@@ -183,6 +185,36 @@ describe("ConversationsPage returning to the browse view", () => {
     expect(returnedSurface).toBe(listSurface);
     expect(returnedSurface.scrollTop).toBe(400);
   });
+
+  it("restores the browse list scroll offset after leaving and returning to the page", async () => {
+    const view = renderPage();
+
+    const firstCard = await screen.findByRole("button", {
+      name: "Open session Alpha 01",
+    });
+    const listSurface = firstCard.closest(
+      "[data-render-safe-scroll-surface]",
+    ) as HTMLElement;
+    listSurface.scrollTop = 640;
+    fireEvent.scroll(listSurface, { target: { scrollTop: 640 } });
+
+    view.unmount();
+
+    // 路由级切走再切回：滚动位置由 UI Store 保活，重新挂载后恢复一次。
+    renderPage();
+    await waitFor(() => {
+      const restored = Array.from(
+        document.querySelectorAll("[data-render-safe-scroll-surface]"),
+      )
+        .map((element) => element as HTMLElement)
+        .find((element) =>
+          element.querySelector('[aria-label^="Open session"]'),
+        );
+      expect(restored).toBeTruthy();
+      expect(restored).not.toBe(listSurface);
+      expect(restored?.scrollTop).toBe(640);
+    });
+  }, 20000);
 
   it("keeps the web record cards queryable and the scroll offset on return", async () => {
     listConversationAdaptersMock.mockResolvedValue([webAdapter]);

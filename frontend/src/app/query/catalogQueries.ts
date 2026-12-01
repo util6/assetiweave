@@ -12,6 +12,7 @@ import {
   listSources,
 } from "../../services/catalog";
 import type { AssetKind, Tenant } from "../../types";
+import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
 
 export interface QueryScope {
   tenantId: Tenant["id"];
@@ -46,15 +47,14 @@ export const catalogKeys = {
     [...catalogKeys.root(scope), "skillAssets"] as const,
 };
 
-const DEFAULT_CATALOG_STALE_TIME = 1000 * 60;
-
 export function assetsQueryOptions(scope: QueryScope, kind?: AssetKind) {
   return queryOptions({
     queryKey: catalogKeys.assets(scope, kind),
     queryFn: () => listAssets(kind),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -64,7 +64,8 @@ export function sourcesQueryOptions(scope: QueryScope) {
     queryFn: () => listSources(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -74,7 +75,8 @@ export function profilesQueryOptions(scope: QueryScope) {
     queryFn: () => listProfiles(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -84,7 +86,8 @@ export function overviewQueryOptions(scope: QueryScope) {
     queryFn: () => getOverview(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -94,7 +97,8 @@ export function shortcutsQueryOptions(scope: QueryScope) {
     queryFn: () => listAppShortcutSettings(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -104,7 +108,8 @@ export function mountStatusesQueryOptions(scope: QueryScope) {
     queryFn: () => listAssetMountStatuses(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -114,7 +119,8 @@ export function navigationQueryOptions(scope: QueryScope) {
     queryFn: () => getNavigationModel(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -124,7 +130,8 @@ export function groupsQueryOptions(scope: QueryScope) {
     queryFn: () => listSkillGroups(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -134,7 +141,8 @@ export function skillSourcesQueryOptions(scope: QueryScope) {
     queryFn: () => listSkillSources(),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 
@@ -144,6 +152,7 @@ export function skillAssetsQueryOptions(scope: QueryScope) {
     queryFn: () => listSourceAssets("skill"),
     networkMode: "always",
     retry: false,
-    staleTime: DEFAULT_CATALOG_STALE_TIME,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
