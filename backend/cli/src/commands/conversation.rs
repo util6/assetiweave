@@ -2,13 +2,14 @@ use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
     ConversationDataCommands, ConversationSourceCommands,
 };
-use crate::args::OutputFormat;
 use crate::error::CliError;
-use crate::render;
+use crate::render::{self, CommandOutput, OutputRenderer};
 use crate::service::CliService;
+use crate::view_models::AdapterUpgradeViewModel;
 use anyhow::Result;
 
-pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
+    let format = renderer.format();
     let service = CliService::bootstrap().await?;
     match args.command {
         ConversationCommands::Search(s) => {
@@ -16,14 +17,19 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 Some(ref q) if !q.trim().is_empty() => q.trim().to_string(),
                 _ => return Err(CliError::search_query_required().into()),
             };
+            let since = s
+                .time
+                .resolve()
+                .map_err(|err| *err)?
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
             let res = service
                 .search_conversations(crate::service::ConversationSearchCliRequest {
                     query,
                     kinds: s.kinds,
                     limit: s.limit,
                     offset: s.offset,
-                    since: s.since,
-                    until: s.until,
+                    since,
+                    until: None,
                     timeline: s.timeline,
                 })
                 .await
@@ -37,34 +43,12 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
             render::render_conversation_search(&res, format);
         }
         ConversationCommands::List(l) => {
-            let (since, until, window_desc) = if !l.time.is_empty() {
-                let time_strs: Vec<&str> = l.time.iter().map(String::as_str).collect();
-                let (s, u, desc) = asset_core::application::resolve_unified_time(&time_strs)?;
-                (s, u, desc)
-            } else {
-                let desc = if let Some(r) = l.range.as_deref() {
-                    Some(format!("in range {r}"))
-                } else if let (Some(s), Some(u)) = (l.since.as_deref(), l.until.as_deref()) {
-                    Some(format!("between {s} and {u}"))
-                } else if let Some(s) = l.since.as_deref() {
-                    if s.contains("..") || s.contains(" - ") || s.contains(" to ") {
-                        Some(format!("in range {s}"))
-                    } else {
-                        Some(format!("since {s}"))
-                    }
-                } else if let Some(u) = l.until.as_deref() {
-                    Some(format!("until {u}"))
-                } else {
-                    l.window.as_deref().map(|w| format!("in past {w}"))
-                };
-                (l.since.clone(), l.until.clone(), desc)
-            };
-            let mut list_args = l;
-            if since.is_some() || until.is_some() {
-                list_args.since = since;
-                list_args.until = until;
-            }
-            let sessions = service.list_conversation_sessions(&list_args).await?;
+            let window = l.time.resolve().map_err(|err| *err)?;
+            let since = window
+                .as_ref()
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
+            let window_desc = window.as_ref().map(|window| window.describe());
+            let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
             render::render_conversation_sessions(
                 &sessions,
@@ -199,50 +183,18 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     package_dir: u.package_dir,
                     developer: u.developer,
                     dry_run: u.dry_run,
+                    yes: u.yes,
                 };
-                let res = service
+                let res = match service
                     .conversation()
                     .upgrade_adapter_workspace(params)
-                    .await?;
-                render::render_json_value(&res);
-            }
-            ConversationAdapterCommands::Register(r) => {
-                if !r.dry_run && !r.yes {
-                    return Err(CliError::new_with_hint(
-                        "CONFIRMATION_REQUIRED",
-                        "conversation adapter register requires --yes or --dry-run",
-                        "pass --yes to confirm trusting this adapter or --dry-run to preview",
-                    )
-                    .into());
-                }
-                let res = if r.developer || r.dev {
-                    service
-                        .conversation()
-                        .register_adapter_dev(r.target, r.developer, r.dry_run, r.yes)
-                        .await?
-                } else {
-                    let target = r.target.ok_or_else(|| {
-                        CliError::new_with_hint(
-                            "INVALID_PARAMETER",
-                            "missing adapter manifest path",
-                            "pass <manifest> or use --dev <package-dir> to promote a local package, or --developer to sync this repository",
-                        )
-                    })?;
-                    let expanded = asset_core::infrastructure::path_utils::expand_path(&target)?;
-                    let manifest_path = if expanded.is_dir() {
-                        expanded
-                            .join("conversation-adapter.json")
-                            .to_string_lossy()
-                            .to_string()
-                    } else {
-                        target
-                    };
-                    service
-                        .conversation()
-                        .register_adapter(manifest_path, r.dry_run, r.yes)
-                        .await?
+                    .await
+                {
+                    Ok(res) => res,
+                    Err(err) => return Err(CliError::from_anyhow(&err).into()),
                 };
-                render::render_json_value(&res);
+                let model = AdapterUpgradeViewModel::from_value(&res);
+                renderer.emit(CommandOutput::structured(model))?;
             }
             ConversationAdapterCommands::Unregister(u) => {
                 if !u.dry_run && !u.yes {

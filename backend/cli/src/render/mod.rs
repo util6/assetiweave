@@ -1,18 +1,36 @@
+//! 输出层：`core` 双模式契约 + `kit` 通用终端构建件 + `legacy` 过渡适配层。
+//!
+//! `views` 承载已迁入新契约的命令视图；本文件内其余散装 `render_*` 函数属于
+//! 尚未迁移的存量命令，由现有 CLI 集成测试逐字节守护，分批清偿。
+
+pub mod core;
+pub mod kit;
+pub mod legacy;
+mod views;
+
+pub use core::{CommandOutput, OutputRenderer};
+
 use crate::args::OutputFormat;
-use crate::view_models::{OverviewViewModel, VersionViewModel};
 use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor, Tenant};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
+use legacy::{LegacyJsonOutput, LegacyMode};
 use serde::Serialize;
+use serde_json::Value;
+
+/// 把任意可序列化载荷经 [`LegacyJsonOutput`] 过渡层发射到真实 stdout。
+///
+/// 序列化失败时以 `null` 作为载荷（与成功路径字节一致；仅在理论失败时兜底）。
+fn emit_legacy<T: Serialize + ?Sized>(val: &T, format: OutputFormat, mode: LegacyMode) {
+    let value = serde_json::to_value(val).unwrap_or(Value::Null);
+    let renderer = OutputRenderer::from_env(format);
+    let _ = renderer.emit(CommandOutput::structured(LegacyJsonOutput::with_mode(
+        value, mode,
+    )));
+}
 
 pub fn render_ok_json<T: Serialize + ?Sized>(val: &T) {
-    let envelope = serde_json::json!({
-        "ok": true,
-        "data": val
-    });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&envelope).unwrap_or_default()
-    );
+    // 旧 `render_ok_json`：任何格式都打印带信封的 pretty JSON。
+    emit_legacy(val, OutputFormat::Table, LegacyMode::AlwaysEnveloped);
 }
 
 pub fn render_json_value(val: &serde_json::Value) {
@@ -20,82 +38,8 @@ pub fn render_json_value(val: &serde_json::Value) {
 }
 
 pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(val);
-        }
-        OutputFormat::Table => {
-            println!("{}", serde_json::to_string_pretty(val).unwrap_or_default());
-        }
-    }
-}
-
-pub fn render_version(model: &VersionViewModel, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(model);
-        }
-        OutputFormat::Table => {
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Component").fg(Color::Cyan),
-                Cell::new("Version / Status").fg(Color::Cyan),
-            ]);
-            table.add_row(vec![
-                Cell::new("CLI Native Binary"),
-                Cell::new(&model.cli_version),
-            ]);
-            table.add_row(vec![
-                Cell::new("Backend Core"),
-                Cell::new(&model.engine_version),
-            ]);
-            table.add_row(vec![
-                Cell::new("Runtime Compatibility"),
-                if model.compatible {
-                    Cell::new("OK (In-Process)").fg(Color::Green)
-                } else {
-                    Cell::new("Incompatible").fg(Color::Red)
-                },
-            ]);
-            println!("{table}");
-        }
-    }
-}
-
-pub fn render_overview(model: &OverviewViewModel, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(model);
-        }
-        OutputFormat::Table => {
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Metric").fg(Color::Cyan),
-                Cell::new("Count / State").fg(Color::Cyan),
-            ]);
-            table.add_row(vec![
-                Cell::new("Registered Sources"),
-                Cell::new(model.source_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Indexed Assets"),
-                Cell::new(model.asset_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Target Profiles"),
-                Cell::new(model.profile_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Last Scan Status"),
-                Cell::new(&model.last_scan_status),
-            ]);
-            println!("{table}");
-        }
-    }
+    // 旧 `render_generic`：json 打信封、table 打不带信封的 pretty JSON。
+    emit_legacy(val, format, LegacyMode::FormatAware);
 }
 
 pub fn render_skills(skills: &[CatalogAsset], format: OutputFormat) {
@@ -391,32 +335,6 @@ pub fn render_harvester_templates(
                 ]);
             }
             println!("{table}");
-        }
-    }
-}
-
-pub fn render_error(err: &anyhow::Error, format: OutputFormat) {
-    let cli_err = crate::error::CliError::from_anyhow(err);
-    match format {
-        OutputFormat::Json => {
-            let envelope = serde_json::json!({
-                "ok": false,
-                "error": cli_err
-            });
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&envelope).unwrap_or_default()
-            );
-        }
-        OutputFormat::Table => {
-            eprintln!("Error: {}", cli_err.message);
-            if let Some(hint) = &cli_err.hint {
-                if hint.starts_with("run ") {
-                    eprintln!("Hint: {}", hint);
-                } else {
-                    eprintln!("Hint: run '{}'", hint);
-                }
-            }
         }
     }
 }

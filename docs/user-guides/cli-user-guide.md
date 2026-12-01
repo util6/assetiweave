@@ -16,7 +16,7 @@
    - [4.2 资产源、资产与 Profile 管理 (`source`, `asset`, `profile`, `tenant`)](#42-资产源资产与-profile-管理)
    - [4.3 Skill 技能扩展全生命周期 (`skill`)](#43-skill-技能扩展全生命周期)
    - [4.4 归一化对话记录与转译器系统 (`conversation`)](#44-归一化对话记录与转译器系统)
-   - [4.5 渐进式 Memory 与持久化召回系统 (`memory`)](#45-渐进式-memory-与持久化召回系统)
+   - [4.5 渐进式 Memory 系统 (`memory`)](#45-渐进式-memory-系统)
    - [4.6 强 AI 纯引擎与 Agent 市场 (`agent`)](#46-强-ai-纯引擎与-agent-市场)
    - [4.7 本地网页对话采集器生态 (`harvester`)](#47-本地网页对话采集器生态)
    - [4.8 引擎 Schema 探测与底层 RPC 调试 (`schema`, `api`)](#48-引擎-schema-探测与底层-rpc-调试)
@@ -59,7 +59,7 @@ cargo run -p cli -- overview
 ## 2. 全景命令树拓扑 (Topology Map)
 
 ```text
-aiwc [全局参数: --format table|json]
+aiwc [全局参数: --format table|json, --help-all]
 ├── version (v, ver)              # 查看 CLI 与运行时版本，支持 --check-updates
 ├── overview (ov, o)              # 展现系统全局资产/会话/挂载指标大盘
 ├── source (src)                  # 资产源目录管理
@@ -99,18 +99,17 @@ aiwc [全局参数: --format table|json]
 │   └── remote                    # 远程技能源与版本漂移追踪
 │       ├── list                  # 列出已登记的远程技能源
 │       └── check                 # 探测远程仓库是否有上游更新漂移
-├── conversation (c, conv)        # 归一化 AI 对话记录与转译器系统 (核心)
-│   ├── list                      # 多维度过滤列出会话记录 (--window, --since, --range, --project, ...)
-│   ├── search                    # Tantivy 全文/语义卡片检索 (--query, --kinds, --since, --timeline)
+├── conversation (c, conv)        # 归一化 AI 对话记录系统 (核心)
+│   ├── list                      # 会话清单 · 人模式只有 --time/--project/--query/--limit，其余为 JSON 扩展参数
+│   ├── search                    # Tantivy 全文/语义卡片检索 (--query, --kinds, --time, --limit, --timeline)
 │   ├── outline                   # 会话结构列状骨架还原与降维 (<ID>, --prompts, --full, --layer)
 │   ├── card                      # 会话卡片精细读取
 │   │   └── get                   # 精确获取单张卡片正文 (<CARD_ID>, --raw)
-│   ├── sync                      # 触发本地 Adapter 增量/全量同步 (--adapter, --full, --incremental)
+│   ├── sync                      # 触发本地 Adapter 增量/全量同步 (--adapter, --source, --kind, --full, --dry-run)
 │   ├── adapter                   # 转译适配器管理
 │   │   ├── list (ls)             # 列出已安装的对话适配器与健康状况
 │   │   ├── inspect               # 检查指定适配器元数据与配置 (<ADAPTER_ID>)
-│   │   ├── upgrade (up)          # 提升可编辑适配器并更新指纹 ([PACKAGE_DIR], -d/--developer, --dry-run)
-│   │   ├── register              # 注册外部适配器或本地开发包 ([TARGET], --dev, -d/--developer, --dry-run, --yes)
+│   │   ├── upgrade (up)          # 唯一提升入口，兼顾刷新与首次导入 ([PACKAGE_DIR], -d/--developer, --dry-run, --yes)
 │   │   └── unregister            # 注销指定对话适配器 (<ADAPTER_ID>, --dry-run, --yes)
 │   ├── source                    # 对话源目录配置
 │   │   ├── list                  # 列出注册的对话来源路径
@@ -119,28 +118,23 @@ aiwc [全局参数: --format table|json]
 │       ├── audit                 # 审计对话实体与索引投影健康度 (--source, --record-kind)
 │       ├── repair                # 修复数据孤岛与索引漂移 (--dry-run, --resync, --yes)
 │       ├── rollback              # 从维护快照安全回滚还原 (--backup-path, --dry-run, --yes)
-│       └── compact               # 主库空间体检与紧实 (--health-only, --yes)
+│       ├── compact               # 主库空间体检与紧实 (--health-only, --yes)
+│       ├── candidates            # 只读盘点可清理候选会话
+│       └── cleanup               # 受控级联清理 (--session/--category，默认干跑，--yes 才写入)
 ├── memory (m, mem)               # 渐进式记忆与持久化召回系统
-│   ├── recent                    # 近期工作状态快照
-│   │   └── get                   # 获取指定日期或最新工作记忆 (--date)
-│   ├── context                   # 认知上下文编译求解
-│   │   └── resolve               # 求解 Prompt 记忆上下文 (--project, --current-project, --token-budget)
+│   ├── recent                    # 近期记忆快照
+│   │   └── get                   # 读时时间段切片 (--time <N>h|<N>d, --all)
 │   ├── project                   # 项目级别长期记忆
 │   │   └── get                   # 获取指定项目或当前目录的长期项目记忆 ([PATH], --current-project)
-│   ├── rebuild                   # 触发记忆重建与消融流水线 (--target, --reason, --force)
-│   ├── task                      # 记忆后台流水线任务监控
-│   │   ├── list                  # 列出记忆提炼长任务 (--active-only)
-│   │   ├── get                   # 查看指定任务详情 (<TASK_ID>)
-│   │   ├── cancel                # 取消进行中的任务 (<TASK_ID>)
-│   │   └── retry                 # 重试失败的提炼任务 (<TASK_ID>)
-│   └── recall                    # 持续会话交互式召回系统
-│       ├── search                # 检索召回库核心事实与片段 (--query, --project, --limit)
-│       ├── session               # 召回持久化 Session 管理
-│       │   ├── create            # 创建新的召回交互会话 (--project, --current-project)
-│       │   └── get               # 恢复或检查召回会话详情 (<SESSION_ID>)
-│       └── turn                  # 召回交互回合
-│           ├── send              # 向召回会话提交问题并推进思考 (<SESSION_ID>, --query)
-│           └── cancel            # 中断思考回合 (<TURN_ID>)
+│   ├── state                     # 强类型记忆状态树
+│   │   └── get                   # 读取 .state/projects/<slug>.json (--project, --current-project, --raw)
+│   ├── commit                    # 提交主题树演进节点并封口水位 (--payload, --file, ...)
+│   ├── status                    # 单节点二态状态修正 (<NODE_ID>, completed|dismissed|unexplored)
+│   └── watermark                 # 会话水位账本
+│       ├── check                 # 只读检查会话水位
+│       ├── advance               # 推进会话水位到指定轮次
+│       └── reset                 # 重置单个或全部项目的水位
+
 ├── agent (ag)                    # 强 AI 纵切纯引擎与 Agent 市场管理
 │   ├── market                    # 官方与受控市场目录
 │   │   ├── list                  # 浏览市场精选 Agent (--query, --protocol, --installed-only)
@@ -182,10 +176,17 @@ aiwc [全局参数: --format table|json]
 
 ## 3. 全局选项、快捷别名与短 Flag 速查
 
-### 3.1 全局呈现格式 (`--format`)
+### 3.1 全局参数面（只有两个）
 
-- `--format table`（默认）：面向人类用户的整齐表格。
-- `--format json`：面向脚本与 AI Agent 的标准 JSON 数据包。
+`aiwc` 的全局参数面被刻意收敛到最小，只有 `--format` 与 `--help-all` 两个开关（外加 clap 自带的 `-h/--help`、`-V/--version`）。其余一切参数都属于具体命令，取消命令就会取消对应参数。
+
+| 全局参数 | 取值 | 作用 |
+| :--- | :--- | :--- |
+| `--format <table\|json>` | `table`（默认）/ `json` | `table` 面向人：紧凑表格与折叠提示；`json` 面向 AI 与脚本：标准信封 `{"ok":true,"data":...}`（错误时为 `{"ok":false,"error":...}`，走 stderr） |
+| `--help-all` | 无值 | 一次性自省整棵命令子树（零副作用、不连库、不写盘）。默认输出 Markdown；配合 `--format json` 输出结构化命令树 |
+
+> [!IMPORTANT]
+> 历史上散落的 `--engine` / `--policy` / `--json` 等全局开关不属于当前 Rust Native CLI；请一律以 `aiwc --help` 的 Options 区为准。
 
 ### 3.2 常用顶层别名与缩写
 
@@ -208,6 +209,110 @@ aiwc [全局参数: --format table|json]
 | `schema` | `sch` | Engine 方法契约自省 |
 | `api` | `rpc` | 底层 RPC 方法直调 |
 | `version` | `v`, `ver` | 版本诊断探针 |
+
+---
+
+### 3.3 一跳自省：`--help-all`
+
+`--help-all` 是这台 CLI 唯一的「说明书入口」：**一次调用就把整棵子树递归展开**，包含别名、参数分级、默认值、冲突关系、Affordance 说明与 Output 契约。它是零副作用的——不连数据库、不写盘、不做任何试探性 IO，因此 AI Agent 可以放心地在开工前跑一次。
+
+四种用法，从全景到单命令：
+
+```bash
+# L0 全景：顶层域清单与全局参数面
+aiwc --help-all
+
+# 域级子树递归：该域下所有子孙命令一次展开
+aiwc conversation --help-all
+aiwc memory --help-all
+
+# 别名路径同样可用（别名会被自动解析回规范路径）
+aiwc c --help-all
+aiwc m --help-all
+
+# 叶子收敛：只看某条命令自己的参数与契约
+aiwc memory recent get --help-all
+aiwc conversation adapter upgrade --help-all
+```
+
+**二态输出**：默认渲染为 Markdown（适合直接喂给模型或人看），`--format json` 输出结构化命令树（适合脚本断言）：
+
+```bash
+aiwc conversation list --help-all --format json
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "schema_version": 1,
+    "scope": "subtree",
+    "path": "conversation list",
+    "command": {
+      "path": "conversation list",
+      "aliases": ["ls"],
+      "human_options": [ { "long": "--time", "value_name": "N h|N d", ... } ],
+      "json_only_options": [ { "long": "--offset", "json_only": true, ... } ],
+      "hidden_options": [],
+      "derived": { "mutates_state": false, "supports_dry_run": false, "requires_confirmation": false },
+      "affordance": { "use_this_when": "...", "avoid_when": "...", "examples": ["..."], "risk": "...", "output": "...", "related_skills": ["..."] },
+      "subcommands": [ ... ]
+    }
+  }
+}
+```
+
+每个命令节点都会渲染这些分区（有内容才出现）：`Aliases`、`Derived`（`mutates_state` / `supports_dry_run` / `requires_confirmation`）、`Positionals`、`Human options`、`JSON-mode Options (requires --format json)`、`Hidden options`、`Defaults`、`Conflicts`、`Affordance`（Use this when / Avoid when / Examples / Risk / Output）、`Subcommands`、`Scope`（子树命令计数）。
+
+> [!TIP]
+> `--help-all` 与 `--help` 的分工：`--help` 只列**当前命令**的显式参数，且隐藏参数不出现；`--help-all` 递归给出**整棵子树**的语法与隐藏参数，并把 JSON 扩展参数单独分栏。不确定某条命令怎么用时，别猜、别翻文档——直接 `aiwc <path> --help-all`。
+
+### 3.4 参数分级：人模式极简 + JSON 扩展参数
+
+CLI 的命令参数被明确分成两层，这是一条贯穿全仓的通用机制，而不是个别命令的特例：
+
+| 层级 | 可见性 | 使用门槛 | 典型例子 |
+| :--- | :--- | :--- | :--- |
+| **Human options** | `--help` 与 `--help-all` 都可见 | 直接可用 | `conversation list` 的 `--time` / `--project` / `--query` / `--limit` |
+| **JSON 扩展参数** | `--help` 中隐藏，只在 `--help-all` 的 `JSON-mode Options` 分栏出现 | 必须显式带 `--format json` | `conversation list` 的 `--offset` / `--unprocessed` / `--parent` / `--adapter` / `--current-project` |
+
+在人类模式下误用 JSON 扩展参数，CLI 会直接拒绝并给出可直接照抄的修复提示，错误码为 `JSON_MODE_REQUIRED`：
+
+```bash
+$ aiwc conversation list --offset 20
+Error: flag '--offset' requires '--format json'
+Hint: run 'aiwc conversation list --format json --offset 20'
+```
+
+这套分级的意图是：给人用的默认路径只留高频参数，避免帮助信息被低频精密参数淹没；AI 与脚本想要游标翻页、按适配器过滤、按父会话枚举子代理会话时，用 `--format json` 显式「开门」，语义与输出形态一起对齐。
+
+### 3.5 时间过滤语法：`--time <N>h` / `<N>d`
+
+时间过滤在全仓只有一种写法：**正整数 + 单位**，单位只认小时 `h` 与天 `d`，大小写不敏感（`24h`、`48H`、`7d`、`30D` 都合法）。
+
+```bash
+# 最近 24 小时产生的会话
+aiwc c list --time 24h
+
+# 最近 7 天的卡片检索
+aiwc c search --query "tantivy index" --time 7d
+
+# 最近 48 小时的近期记忆切片
+aiwc m recent get --time 48h --format json
+
+# 关闭时间过滤（仅 memory recent get 提供）
+aiwc m recent get --all
+```
+
+- 适用命令只有三条：`conversation list`、`conversation search`、`memory recent get`。
+- `memory recent get` 中 `--all` 与 `--time` 互斥；两者都不给时取后端默认窗口。
+- 绝对日期、起止区间、自然语言与「窗口」类开关已全部移除。传入非法值时命令会明确报错，不会静默降级：
+
+```bash
+$ aiwc conversation list --time 2026-10-13
+Error: invalid --time value '2026-10-13': expected a positive integer followed by 'h' (hours) or 'd' (days)
+Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
+```
 
 ---
 
@@ -327,18 +432,27 @@ aiwc skill remote check
 
 AssetIWeave 的杀手级能力之一：将 Claude Code、Codex、Cursor、Antigravity、OpenCode 等外部工具的历史对话统一结构化，提供三级逐级下钻机制。
 
-#### 4.4.1 会话列表与多维时间过滤 (`conversation list`)
+#### 4.4.1 会话列表与相对时间过滤 (`conversation list`)
+`list` 的人类模式只暴露四个参数：`--time`、`--project`、`--query`、`--limit`。其余过滤维度（`--offset`、`--unprocessed`、`--parent`、`--adapter`、`--current-project`）属于 JSON 扩展参数，必须显式带 `--format json`：
+
 ```bash
-# 查看最近 24 小时在当前项目工作区产生的对话
-aiwc conversation list --window 24h --current-project
+# 查看最近 24 小时产生的对话（相对时间切片）
+aiwc conversation list --time 24h
 
-# 自然语言过滤时间
-aiwc c list --since "yesterday" --limit 10
-aiwc c list --range "2026-10-25..2026-10-30"
+# 收敛到某个项目 / 关键词
+aiwc c list --project assetiweave --limit 10
+aiwc c list --query "memory cli"
 
-# 按特定转译适配器过滤 (例如只看 codex)
-aiwc c list --adapter codex
+# JSON 扩展参数：必须带 --format json，否则报 JSON_MODE_REQUIRED
+aiwc c list --format json --current-project
+aiwc c list --format json --adapter codex
+aiwc c list --format json --unprocessed --limit 200
+aiwc c list --format json --parent 8f3a1c2b
 ```
+
+> [!NOTE]
+> 时间只认 `--time <N>h` / `--time <N>d`。绝对日期、区间表达式与自然语言时间已移除，详见上文「3.5 时间过滤语法」。
+
 
 #### 4.4.2 三级下钻骨架还原 (`conversation outline`)
 在深入长对话前，**严禁无差别全量读取消息**。使用 `outline` 进行紧凑列状骨架还原：
@@ -484,73 +598,86 @@ aiwc c data cleanup --session <SHORT_ID> --force-referenced --yes
 
 `--format json` 输出标准 `{"ok":true,"data":...}` 信封，字段包括 `dry_run`、`confirm`、`requested`、`resolved_count`、`deleted{sessions,subagent_sessions,turns,parts}`、`targets`、`skipped_protected`、`not_found`、`tombstoned_count`、`search_revision`、`index_status` 与 `post_check{orphan_turns,orphan_parts}`。`not_found` 里的标识只做提示，不会让命令失败。
 
-#### 4.4.8 开发环境适配器提升、注册与重算指纹 (`adapter upgrade` / `register` / `unregister`)
-当在开发环境中修改或更新了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被系统防御门禁拦截。使用 `upgrade` 或 `register` 即可完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）：
+#### 4.4.8 适配器提升与重算指纹 (`adapter upgrade` / `unregister`)
+
+`conversation adapter upgrade` 是**唯一的提升入口**（已无独立的注册子命令）：它同时承担「刷新一个已安装适配器」和「首次导入一个全新适配器包」两件事。当在开发环境中修改了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被防御门禁拦截；`upgrade` 会完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）。
 
 ```bash
-# 开发态智能增量提升（自动识别并仅升级有实际内容变更的适配器，未变更项跳过）
+# 开发态智能增量提升（自动识别并仅提升有实际内容变更的适配器，未变更项跳过）
+# -d/--developer 模式不需要 --yes
 aiwc conversation adapter upgrade --developer
 # 极简缩写
 aiwc c ad up -d
 
-# 也可以显式指定只同步并提升单个仓库适配器
+# 只同步并提升单个仓库适配器
 aiwc conversation adapter upgrade --developer codebuddy
 aiwc c ad up -d ./builtin-assets/adapters/codebuddy
 
-# 仅针对托管区单个已同步适配器目录提升
+# 针对托管区单个已同步适配器目录提升
 aiwc c ad upgrade ~/.assetiweave/conversation-adapters/codex
 
-# 试运行预览（只校验语法与目录结构，不写运行时库）
+# 试运行预览（只校验语法与目录结构，不写运行时库；--dry-run 同样不需要 --yes）
 aiwc c ad up -d --dry-run
+aiwc c ad upgrade ./path/to/adapter-pkg --dry-run
 
-# 方式 2（显式注册新适配器或本地开发包，需传 --yes 确认，或 --dry-run 预览）
-aiwc conversation adapter register --developer --yes
-aiwc conversation adapter register --dev ./path/to/adapter-pkg --yes
-aiwc conversation adapter register ./path/to/conversation-adapter.json --yes
+# 用户模式首次导入新适配器：必须显式 --yes 确认（也可先 --dry-run 预览）
+aiwc conversation adapter upgrade ./path/to/conversation-adapter.json --yes
 
 # 注销已注册的适配器
 aiwc conversation adapter unregister <ADAPTER_ID> --yes
 ```
 
+`--yes` 的边界很明确：**开发模式（`-d`/`--developer`）与 `--dry-run` 永不需要确认；只有用户模式下的首次导入需要 `--yes`**。`upgrade` 的 JSON 输出已做二态精简——只发射 `dry_run`、`developer`、`developer_synced`、`summary{total,upgraded,installed,unchanged,skipped,actionable}` 与 `upgraded[]`（逐条剥离 `package`/`adapter`/`validation`/`preflight` 四个巨型对象，仅保留规范字段与结构化 `file_diff`）；人类模式则打印一行摘要 + 只对变更/告警项画精简表，未变更项折叠成一行。完整参数见 `aiwc conversation adapter upgrade --help-all`。
+
 ---
 
-### 4.5 渐进式 Memory 与持久化召回系统
+### 4.5 渐进式 Memory 系统
 
-管理 AssetIWeave 的多层次记忆（Recent Work -> Project Memory -> Global Memory）。
+管理 AssetIWeave 的多层次记忆（读时 Recent 切片 -> 项目主题树 -> 强类型状态树）。`memory` 域只有六个子命令：`recent get`、`project get`、`state get`、`commit`、`status`、`watermark check|advance|reset`。完整语法与字段契约用 `aiwc memory --help-all` 一跳获取。
 
-#### 4.5.1 近期工作记忆与项目长期记忆
+#### 4.5.1 近期记忆切片与项目长期记忆
 ```bash
-# 获取今日最近的工作概要快照
-aiwc memory recent get
+# 最近 24 小时的记忆切片（读时计算，不落盘）
+aiwc memory recent get --time 24h
 
-# 获取指定日期的工作记忆快照
-aiwc m recent get --date 2026-10-28
+# 最近 7 天
+aiwc m recent get --time 7d --format json
+
+# 关闭时间过滤
+aiwc m recent get --all
 
 # 获取当前工作区项目的长期架构记忆
 aiwc m project get --current-project
 ```
 
-#### 4.5.2 上下文编译求解 (`context resolve`)
-在开启新任务前，求解最匹配当前工作区的提示词记忆切片，严格控制 Token 上限：
+#### 4.5.2 强类型状态树 (`state get`)
+需要程序化判断（节点 `status`、`parent_id`、`turn_started_at`）时，直接读 `.state/projects/<slug>.json` 的结构化视图：
 ```bash
-# 在 2000 token 预算内求解上下文
-aiwc m context resolve --current-project --token-budget 2000
-
-# 携带问题针对性提取记忆上下文
-aiwc m context resolve --current-project --query "数据库锁机制设计" --token-budget 1500
+aiwc m state get --current-project --format json
+aiwc m state get --project code-space-assetiweave --raw
 ```
 
-#### 4.5.3 交互式多轮 Recall 召回会话
-面向复杂的历史问题推理，开启持久化 Recall 交互：
+#### 4.5.3 演进提交与二态修正 (`commit` / `status`)
+写路径只有两处，都不允许手改 Markdown：
 ```bash
-# 1. 创建召回会话
-aiwc m recall session create --current-project
+# 单次批量提交主题树演进节点与水位（推荐走 --file 保证原子性）
+aiwc m commit --file /tmp/aiwc_memory_commit.json --format json
 
-# 2. 发送追问回合
-aiwc m recall turn send <SESSION_ID> --query "之前关于 ADR-0017 后台任务规范的决策结论是什么？"
+# 二态状态修正：completed / dismissed / unexplored（严禁 continued）
+aiwc m status <NODE_ID> completed
+aiwc m status <NODE_ID> dismissed --project code-space-assetiweave
+```
 
-# 3. 必要时中断进行中的推理
-aiwc m recall turn cancel <TURN_ID>
+#### 4.5.4 会话水位账本 (`watermark`)
+```bash
+# 只读检查：这个会话处理到第几轮了
+aiwc m watermark check --project code-space-assetiweave --session-id <SESSION_ID>
+
+# 提交后把游标推进到指定轮次（推进超过未提交的轮次会丢工作）
+aiwc m watermark advance --project code-space-assetiweave --session-id <SESSION_ID> --turn 3
+
+# 重置单个项目的水位（省略 --project 会重置全部项目，慎用）
+aiwc m watermark reset --project code-space-assetiweave
 ```
 
 ---
@@ -625,13 +752,20 @@ aiwc api call list_asset_mounts --json '{"assetId":null}'
 
 当在 Agent 工作流、子代理（Subagent）或自动化脚本中调用时，**务必始终添加 `--format json`**。
 
-输出为标准的强类型 JSON 结构：
+输出为标准的强类型 JSON 信封（成功走 stdout，失败走 stderr）：
 ```json
 {
-  "status": "ok",
-  "data": { ... },
-  "meta": {
-    "duration_ms": 12
+  "ok": true,
+  "data": { ... }
+}
+```
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "JSON_MODE_REQUIRED",
+    "message": "flag '--offset' requires '--format json'",
+    "hint": "run 'aiwc conversation list --format json --offset 20'"
   }
 }
 ```
@@ -640,11 +774,13 @@ aiwc api call list_asset_mounts --json '{"assetId":null}'
 
 针对超大上下文环境，AI Agent 请严格遵循以下 SOP：
 
-1. **第一步：定位会话**  
-   使用 `aiwc --format json c list --current-project --limit 5` 获取候选 Session ID。
-2. **第二步：骨架筛选**  
-   使用 `aiwc --format json c outline <SESSION_ID> --prompts` 仅拉取轮次起始 Prompt 列表，评估相关度。
-3. **第三步：按需下钻**  
+1. **第零步：语法自省（一次即可）**  
+   用 `aiwc conversation --help-all --format json` 或 `aiwc memory --help-all` 拿到当前版本的真实语法，别凭记忆写参数。
+2. **第一步：定位会话**  
+   使用 `aiwc --format json c list --time 24h --limit 5`（需要项目/水位过滤时再叠加 `--current-project` 等 JSON 扩展参数）获取候选 Session ID。
+3. **第二步：骨架筛选**  
+   使用 `aiwc --format json c outline <SESSION_ID> --layer outline` 仅拉取 QA 骨架，评估相关度。
+4. **第三步：按需下钻**  
    仅对真正包含目标代码或方案的卡片，使用 `aiwc c card get <CARD_ID> --raw` 读取具体内容。
 
 ---

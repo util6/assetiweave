@@ -78,8 +78,8 @@ aiwc src a -n LocalSkills -p ./skills -d
 # assetiweave-cli skill acquire --url <github-url> --yes
 aiwc sk acq -u <github-url> -y
 
-# assetiweave-cli conversation session get <session-id>
-aiwc c ses g <session-id>
+# assetiweave-cli conversation list --limit 10
+aiwc c ls -l 10
 
 # 从 ~/.assetiweave/conversation-adapters 提升可编辑适配器
 aiwc c ad upgrade
@@ -90,14 +90,11 @@ aiwc c ad upgrade -d codebuddy
 # 从本仓库的 builtin-assets/adapters 同步并提升全部适配器（含刷新指纹）
 aiwc c ad upgrade -d
 
-# 从本仓库显式注册开发适配器（需确认 --yes）
-aiwc c ad register -d --yes
+# 从任意目录提升适配器工作区（用户模式首次导入需 --yes）
+aiwc c ad upgrade ./path/to/codex --yes
 
-# 从任意目录提升适配器工作区
-aiwc c ad upgrade ./path/to/codex
-
-# assetiweave-cli memory recall preview --query <question> --current-project
-aiwc m rec pv -q <question> -c
+# assetiweave-cli memory recent get --time 24h
+aiwc m recent get --time 24h
 ```
 
 常用的一级命令别名包括：
@@ -114,7 +111,7 @@ aiwc m rec pv -q <question> -c
 | `tenant` | `t`, `tn` |
 | `version` | `v`, `ver` |
 
-常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 和 `conversation adapter register` 命令中，`-d` 专门表示 `--developer`；预览操作请直接使用 `--dry-run`（无短选项）。
+常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 命令中，`-d` 专门表示 `--developer`；预览操作请直接使用 `--dry-run`（无短选项），完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
 
 在开发期间，`assetiweave-cli` 按以下优先级顺序查找 Engine：
 
@@ -216,6 +213,91 @@ Release 构建会自动注入 CLI 产品版本号。`pnpm cli:test:e2e` 会同�
 `assetiweave-cli version --check-updates` 会读取远程 Tauri 更新清单，并在 `data.update` 下输出非阻塞的诊断信息。成功的检查会刷新 `$HOME/.assetiweave/update-state.json`。常规的 Release 命令会读取该缓存，并在发现存在更新的 CLI 版本时，向成功与错误 JSON 信封中注入结构化的 `_notice.update` 对象。在 Dev 构建和 CI 环境下该提示会被自动抑制；在自动化脚本中可通过设置 `ASSETIWEAVE_CLI_NO_UPDATE_NOTIFIER=1` 予以抑制。测试和隔离环境可以覆盖 `ASSETIWEAVE_UPDATE_STATE_PATH` 和 `ASSETIWEAVE_UPDATE_MANIFEST_URL`。
 
 `assetiweave-cli update --check` 使用相同的更新清单来解析 GitHub Release 下载地址及当前平台对应的 CLI 工具归档包（如 `assetiweave-tools-v0.1.1-macos-arm64.tar.gz`）及其 `.sha256` 校验和。`assetiweave-cli update --yes` 会下载这两个文件，校验 SHA256，解压到临时目录，并原子替换当前运行可执行文件所在目录下的 `assetiweave-cli` 和 `assetiweave-engine`，安装失败时自动回滚。
+
+## 全局参数面与一跳自省
+
+### 全局参数只有两个
+
+Rust Native CLI 的全局参数面被收敛到最小，只有 `--format` 与 `--help-all`（外加 clap 自带的 `-h/--help`、`-V/--version`）。任何命令都不再接受其他全局开关。
+
+```text
+Options:
+      --format <FORMAT>  Output presentation format [default: table] [possible values: table, json]
+      --help-all         Print a one-shot self-describing command map (no side effects)
+  -h, --help             Print help
+  -V, --version          Print version
+```
+
+- `--format table`（默认）：面向人类，紧凑表格 + 折叠提示。
+- `--format json`：面向 AI 与脚本，输出标准信封 `{"ok":true,"data":...}`；错误信封 `{"ok":false,"error":...}` 走 stderr。
+
+### `--help-all`：一跳自省的唯一入口
+
+`--help-all` 是文档与代码之间的唯一防漂移锚点。它在参数解析之前拦截，零副作用（不连库、不写盘、不做 IO），一次性把整棵命令子树递归展开。
+
+| 用法 | 语义 |
+| --- | --- |
+| `aiwc --help-all` | L0 全景：顶层域清单、别名、全局参数面 |
+| `aiwc conversation --help-all` / `aiwc memory --help-all` | 域级子树递归展开 |
+| `aiwc c --help-all` | 别名路径（自动解析回规范路径） |
+| `aiwc memory recent get --help-all` | 叶子收敛：只看该命令自身 |
+
+输出为二态：
+
+- 默认 Markdown：`# aiwc conversation` 抬头 + `---` 分节 + 每命令一个 `` ## `aiwc conversation list` `` 小节。
+- `--format json`：`{"ok":true,"data":{"schema_version":1,"scope":"subtree","path":"...","command":{...}}}`，其中 `command` 含 `path`/`aliases`/`about`/`positionals`/`human_options`/`json_only_options`/`hidden_options`/`derived`/`affordance`/`subcommands`。
+
+每个命令小节按需渲染这些分区：`Aliases`、`Derived: mutates_state=… · supports_dry_run=… · requires_confirmation=…`、`Positionals`、`Human options`、`JSON-mode Options (requires --format json)`、`Hidden options`、`Defaults`、`Conflicts`、`Affordance`（Use this when / Avoid when / Examples / Risk / Output）、`Subcommands`、`Scope`。
+
+### 参数分级机制（隐藏参数 + `JSON_MODE_REQUIRED`）
+
+参数分两层，是顶层通用机制而非单命令特例：声明式注册表定义哪些参数属于 JSON 扩展层，运行期在解析出 `ArgMatches` 后、构造成强类型参数之前，按 `value_source` 硬校验。
+
+| 层级 | 可见性 | 使用门槛 |
+| --- | --- | --- |
+| Human options | `--help` / `--help-all` 均可见 | 直接可用 |
+| JSON 扩展参数 | `--help` 隐藏，`--help-all` 单独分栏 | 必须显式 `--format json` |
+
+当前登记为 JSON 扩展层的参数全部位于 `conversation list`：`--offset`、`--unprocessed`、`--parent`、`--adapter`、`--current-project`。人类模式下误用会被直接拒绝：
+
+```text
+$ aiwc conversation list --offset 20
+Error: flag '--offset' requires '--format json'
+Hint: run 'aiwc conversation list --format json --offset 20'
+```
+
+错误码固定为 `JSON_MODE_REQUIRED`，Hint 是一条可直接照抄的完整命令。
+
+### 时间过滤语法：`--time <N>h` / `<N>d`
+
+全仓统一的时间过滤只有一种写法：正整数 + 单位，单位只认小时 `h` 与天 `d`，大小写不敏感（`24h`、`48H`、`7d`、`30D`）。
+
+| 命令 | 时间参数 | 备注 |
+| --- | --- | --- |
+| `conversation list` | `--time <N>h\|<N>d` | 与其他过滤条件自由组合 |
+| `conversation search` | `--time <N>h\|<N>d` | 与 `--query` / `--kinds` / `--timeline` 组合 |
+| `memory recent get` | `--time <N>h\|<N>d` | 与 `--all` 互斥；都不给时取后端默认窗口 |
+
+绝对日期、起止区间、自然语言与「窗口」类开关已全部从这三条命令物理移除。非法值会明确报错，不会静默降级：
+
+```text
+$ aiwc conversation list --time 2026-10-13
+Error: invalid --time value '2026-10-13': expected a positive integer followed by 'h' (hours) or 'd' (days)
+Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
+```
+
+### `conversation adapter upgrade` 规范
+
+`upgrade` 是适配器提升的唯一入口（已无独立的注册子命令），同一命令既刷新已安装适配器，也首次导入全新适配器包。
+
+| 场景 | 命令 | 确认要求 |
+| --- | --- | --- |
+| 刷新仓库内置适配器（全部或指定单个） | `aiwc c ad upgrade -d [TARGET]` | 不需要 `--yes` |
+| 刷新托管区某个适配器目录 | `aiwc c ad upgrade <PACKAGE_DIR>` | 不需要 `--yes`（已安装即非首次） |
+| 用户模式首次导入新适配器 | `aiwc c ad upgrade <PACKAGE_DIR_OR_MANIFEST> --yes` | **必须** `--yes` |
+| 任何场景的预览 | 追加 `--dry-run` | 不需要 `--yes` |
+
+`-d` 在 `upgrade` 上固定表示 `--developer`（不是 `--dry-run`）；预览请显式写 `--dry-run`。JSON 输出走二态精简视图：`dry_run`、`developer`、`developer_synced`、`summary{total,upgraded,installed,unchanged,skipped,actionable}` 与 `upgraded[]`；每个条目已剥离 `package`/`adapter`/`validation`/`preflight` 四个巨型对象，只保留规范字段与结构化 `file_diff`。
 
 ## 命令参考
 

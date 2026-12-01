@@ -25,6 +25,7 @@ pub mod io_utils;
 pub mod official;
 pub mod official_runtime;
 pub mod package;
+pub mod package_manifest;
 pub mod prelude;
 pub mod pricing_cache;
 pub mod pricing_fetcher;
@@ -60,10 +61,16 @@ pub use official_runtime::{
     COMMON_RUNTIME_FILES, WEB_PLUGIN_SDK_FILE_NAME,
 };
 pub use package::{
-    validate_conversation_adapter_package_dir, ConversationAdapterPackageInstallSource,
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    hash_conversation_adapter_package_dir, validate_conversation_adapter_package_dir,
+    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
+    ConversationAdapterPackageInstallSpec, ConversationAdapterPackageManifest,
     ConversationAdapterPackageRuntimeProtocol, ConversationAdapterPackageSystem,
     ConversationAdapterPackageValidationResult,
+};
+pub use package_manifest::{
+    is_ignored_package_file, relative_package_path_text, snapshot_conversation_adapter_package,
+    PackageFileEntry, PackageFileManifest, PackageSnapshot, IGNORED_PACKAGE_FILE_NAMES,
+    PACKAGE_MANIFEST_FILE_NAME,
 };
 pub use pricing_cache::{
     PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,

@@ -165,6 +165,17 @@ pub struct ConversationAdapterWorkspaceUpgradeParams {
     pub developer: bool,
     #[serde(default, alias = "dryRun")]
     pub dry_run: bool,
+    // #322：用户模式下全新适配器必须显式确认才允许原子落盘。
+    //
+    // 缺省 `false` 让桌面端与历史 RPC JSON 保持向后兼容：既有适配器的正常
+    // 迭代升级不需要它，只有「从未安装过」的适配器会被拦截并提示先预检。
+    //
+    // 这里刻意用普通注释而非文档注释：schemars 会把文档注释同时吐成 title 与
+    // description，让同一个语义在契约里多出一份冗长文案。描述统一对齐注册表
+    // 为高风险命令合成 `yes` 属性时使用的文案。
+    #[serde(default)]
+    #[schemars(description = "Confirm the high-risk operation")]
+    pub yes: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

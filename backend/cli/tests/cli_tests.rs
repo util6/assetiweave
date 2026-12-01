@@ -7,6 +7,12 @@ mod account_cli_tests;
 #[path = "conversation_cleanup_cli_tests.rs"]
 mod conversation_cleanup_cli_tests;
 
+#[path = "help_all_cli_tests.rs"]
+mod help_all_cli_tests;
+
+#[path = "json_gate_cli_tests.rs"]
+mod json_gate_cli_tests;
+
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.
@@ -823,11 +829,11 @@ fn test_memory_cli_minimal_commit_and_batch() {
         .iter()
         .any(|n| n["nodeId"] == "s9999#T2"));
 
-    // 5. Verify `aiwc memory recent get --window 24h` dynamically slices from .state/projects/*.json
+    // 5. Verify `aiwc memory recent get --time 24h` dynamically slices from .state/projects/*.json
     let mut cmd_recent = aiwc_command();
     let assert_recent = cmd_recent
         .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
-        .args(["memory", "recent", "get", "--window", "24h"])
+        .args(["memory", "recent", "get", "--time", "24h"])
         .assert()
         .success();
     let recent_out = String::from_utf8(assert_recent.get_output().stdout.clone()).unwrap();
@@ -1143,80 +1149,26 @@ fn test_conversation_list_command() {
     assert_eq!(json["ok"], true);
     assert!(json["data"].is_array());
 
-    let mut cmd_window = aiwc_command();
-    cmd_window
-        .args(["conversation", "list", "--window", "24h", "--limit", "5"])
-        .assert()
-        .success();
+    // `--time` 只接受 `<N>h` 或 `<N>d`（大小写不敏感）。
+    for expr in ["24h", "48H", "7d", "30D"] {
+        let mut cmd_time = aiwc_command();
+        cmd_time
+            .args(["conversation", "list", "--time", expr, "--limit", "5"])
+            .assert()
+            .success();
+    }
 
-    let mut cmd_range = aiwc_command();
-    cmd_range
-        .args([
-            "conversation",
-            "list",
-            "--range",
-            "2026-10-13..2026-10-20",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    let mut cmd_since_dt = aiwc_command();
-    cmd_since_dt
-        .args([
-            "conversation",
-            "list",
-            "--since",
-            "2026-10-13 18:52:16",
-            "--until",
-            "2026-10-20",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    // Unified --time flag tests:
-    // 1. Single integer (hours)
-    let mut cmd_time_hours = aiwc_command();
-    cmd_time_hours
-        .args(["conversation", "list", "--time", "24", "--limit", "5"])
-        .assert()
-        .success();
-
-    // 2. Single datetime (A to now)
-    let mut cmd_time_since = aiwc_command();
-    cmd_time_since
-        .args([
-            "conversation",
-            "list",
-            "--time",
-            "2026-10-13",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    // 3. Two datetimes (endpoints A and B)
-    let mut cmd_time_two = aiwc_command();
-    let assert_time = cmd_time_two
-        .args([
-            "conversation",
-            "list",
-            "--time",
-            "2026-10-13",
-            "2026-10-20",
-            "--limit",
-            "5",
-        ])
+    // 带时间过滤的表格输出：表头与表尾应体现窗口语义。
+    let mut cmd_time_table = aiwc_command();
+    let assert_time = cmd_time_table
+        .args(["conversation", "list", "--time", "24h", "--limit", "5"])
         .assert()
         .success();
     let output_table = String::from_utf8(assert_time.get_output().stdout.clone()).unwrap();
     if !output_table.contains("No conversation sessions found.") {
         assert!(output_table.contains("PROMPT (ENTRY -> LATEST IN WINDOW)"));
         assert!(output_table.contains("WINDOW SPAN"));
+        assert!(output_table.contains("in past 24 hours"));
     }
 
     // 4. Verify JSON output contains window turn fields
@@ -1226,7 +1178,7 @@ fn test_conversation_list_command() {
             "conversation",
             "list",
             "--time",
-            "24",
+            "24h",
             "--limit",
             "3",
             "--format",
@@ -1244,6 +1196,178 @@ fn test_conversation_list_command() {
             assert!(first.get("window_end_turn_index").is_some());
         }
     }
+}
+
+#[test]
+fn test_conversation_list_time_filter_rejects_legacy_syntax() {
+    // 旧语义（小时数裸值 / 绝对日期 / 自然词 / 范围表达式 / 小数 / 零 / 负值）一律报错，
+    // 并提示 `<N>h` 或 `<N>d`。
+    for bad in [
+        "0h",
+        "-1d",
+        "24",
+        "2026-10-13",
+        "2026-10-13..2026-10-20",
+        "yesterday",
+        "1.5h",
+        "h",
+    ] {
+        let assert = aiwc_command()
+            .args(["conversation", "list", "--time", bad, "--limit", "5"])
+            .assert()
+            .code(1);
+        let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+        assert!(
+            stderr.contains("invalid --time value"),
+            "`--time {bad}` 必须报清晰错误：{stderr}"
+        );
+        assert!(
+            stderr.contains("<N>h") && stderr.contains("<N>d"),
+            "`--time {bad}` 的提示必须给出 `<N>h` / `<N>d`：{stderr}"
+        );
+    }
+}
+
+#[test]
+fn test_conversation_list_help_only_exposes_four_core_flags() {
+    let assert = aiwc_command()
+        .args(["conversation", "list", "--help"])
+        .assert()
+        .success();
+    let help = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    // 只看 clap 生成的参数行：`after_long_help` 的 Affordance 文案由内容资产负责。
+    let option_rows: Vec<&str> = help
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+
+    for removed in ["--window", "--since", "--until", "--range"] {
+        assert!(
+            !option_rows.iter().any(|row| row.starts_with(removed)),
+            "人类可见 help 不得再出现 {removed}: {option_rows:?}"
+        );
+    }
+
+    let core = ["--time", "--project", "--query", "--limit"];
+    for flag in core {
+        assert!(
+            option_rows.iter().any(|row| row.starts_with(flag)),
+            "核心参数 {flag} 必须在人类可见 help 中: {option_rows:?}"
+        );
+    }
+    let core_count = option_rows
+        .iter()
+        .filter(|row| core.iter().any(|flag| row.starts_with(flag)))
+        .count();
+    assert_eq!(
+        core_count,
+        core.len(),
+        "人类可见层只能有 4 个核心参数: {option_rows:?}"
+    );
+}
+
+#[test]
+fn test_memory_recent_get_time_flag_and_all_conflict() {
+    // `--time <N>d` 正常执行。
+    aiwc_command()
+        .args(["memory", "recent", "get", "--time", "7d"])
+        .assert()
+        .success();
+
+    // `--all` 与 `--time` 互斥。
+    let conflict = aiwc_command()
+        .args(["memory", "recent", "get", "--all", "--time", "24h"])
+        .assert()
+        .failure();
+    let stderr = String::from_utf8(conflict.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("cannot be used with"),
+        "--all 与 --time 必须互斥: {stderr}"
+    );
+
+    // 旧语义在 memory recent get 上同样被拒绝。
+    let bad = aiwc_command()
+        .args(["memory", "recent", "get", "--time", "yesterday"])
+        .assert()
+        .code(1);
+    let bad_stderr = String::from_utf8(bad.get_output().stderr.clone()).unwrap();
+    assert!(
+        bad_stderr.contains("<N>h") && bad_stderr.contains("<N>d"),
+        "memory recent get 的 --time 错误必须提示 `<N>h` / `<N>d`: {bad_stderr}"
+    );
+
+    // help 不再暴露已删除的时间参数。
+    let help = aiwc_command()
+        .args(["memory", "recent", "get", "--help"])
+        .assert()
+        .success();
+    let help_out = String::from_utf8(help.get_output().stdout.clone()).unwrap();
+    let rows: Vec<&str> = help_out
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+    for removed in ["--window", "--since", "--until"] {
+        assert!(
+            !rows.iter().any(|row| row.starts_with(removed)),
+            "memory recent get help 不得出现 {removed}: {rows:?}"
+        );
+    }
+    assert!(rows.iter().any(|row| row.starts_with("--time")));
+    assert!(rows.iter().any(|row| row.starts_with("--all")));
+}
+
+#[test]
+fn test_conversation_search_time_flag() {
+    aiwc_command()
+        .args([
+            "conversation",
+            "search",
+            "--query",
+            "refactor",
+            "--time",
+            "7d",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let bad = aiwc_command()
+        .args([
+            "conversation",
+            "search",
+            "--query",
+            "refactor",
+            "--time",
+            "0h",
+        ])
+        .assert()
+        .code(1);
+    let stderr = String::from_utf8(bad.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("invalid --time value") && stderr.contains("<N>h"),
+        "conversation search 必须拒绝非法 --time: {stderr}"
+    );
+
+    let help = aiwc_command()
+        .args(["conversation", "search", "--help"])
+        .assert()
+        .success();
+    let help_out = String::from_utf8(help.get_output().stdout.clone()).unwrap();
+    let rows: Vec<&str> = help_out
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+    for removed in ["--window", "--since", "--until", "--range"] {
+        assert!(
+            !rows.iter().any(|row| row.starts_with(removed)),
+            "conversation search help 不得出现 {removed}: {rows:?}"
+        );
+    }
+    assert!(rows.iter().any(|row| row.starts_with("--time")));
 }
 
 #[test]
@@ -3063,7 +3187,7 @@ fn test_conversation_outline_layer_cli() {
 }
 
 #[test]
-fn cli_conversation_adapter_register_dev_and_unregister() {
+fn cli_conversation_adapter_upgrade_import_and_unregister() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("app.db");
     let pkg_dir = dir.path().join("custom-dev-adapter");
@@ -3113,35 +3237,41 @@ fn cli_conversation_adapter_register_dev_and_unregister() {
         std::fs::set_permissions(&script_path, perms).unwrap();
     }
 
-    // 1. Register without --yes or --dry-run must fail cleanly
+    // 1. Importing a brand-new adapter without --yes or --dry-run must fail cleanly.
     aiwc_command()
         .env("ASSETIWEAVE_DB_PATH", &db_path)
         .args([
             "conversation",
             "adapter",
-            "register",
-            "--dev",
+            "upgrade",
             pkg_dir.to_str().unwrap(),
+            "--format",
+            "json",
         ])
         .assert()
         .failure();
 
-    // 2. Register a local package with --yes: it is promoted into a managed snapshot
+    // 2. Import a local package with --yes: it is promoted into a managed snapshot.
     let reg_assert = aiwc_command()
         .env("ASSETIWEAVE_DB_PATH", &db_path)
         .args([
             "conversation",
             "adapter",
-            "register",
-            "--dev",
+            "upgrade",
             pkg_dir.to_str().unwrap(),
             "--yes",
+            "--format",
+            "json",
         ])
         .assert()
         .success();
     let reg_json: Value = serde_json::from_slice(&reg_assert.get_output().stdout).unwrap();
     assert_eq!(reg_json["ok"], true);
-    assert_eq!(reg_json["data"]["origin"], "local_directory");
+    let imported = reg_json["data"]["upgraded"].as_array().unwrap();
+    assert_eq!(imported.len(), 1, "应当只有一个条目：{reg_json}");
+    assert_eq!(imported[0]["adapter_id"], "custom-dev");
+    assert_eq!(imported[0]["installed"], true);
+    assert_eq!(imported[0]["status"], "installed");
 
     // 3. Inspect shows the promoted local origin
     let inspect_assert = aiwc_command()
@@ -3305,7 +3435,8 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .expect("acme-dev listed");
     assert_eq!(adapter["version"], "0.1.0");
 
-    // 3. Tampering with the managed workspace produces a new <version>-<hash12> snapshot.
+    // 3. Tampering with the managed workspace without bumping the version must be
+    //    rejected outright (#322)：内容变了但两份清单版本没动。
     let managed_script = managed.join("acme-dev").join("adapter.sh");
     std::fs::write(
         &managed_script,
@@ -3329,16 +3460,76 @@ fn cli_conversation_adapter_developer_sync_promotion() {
             "json",
         ])
         .assert()
+        .failure();
+    let rejected: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(rejected["ok"], false);
+    assert_eq!(
+        rejected["error"]["code"], "VERSION_BUMP_REQUIRED",
+        "未升版本的内容修改必须被拦截：{rejected}"
+    );
+    let modified = rejected["error"]["details"]["file_diff"]["modified"]
+        .as_array()
+        .expect("阻断错误必须携带结构化文件差异");
+    assert!(
+        modified.iter().any(|entry| entry["path"] == "adapter.sh"),
+        "差异清单必须列出被改动的 adapter.sh：{rejected}"
+    );
+    assert!(
+        std::path::Path::new(&first_snapshot).exists(),
+        "被拒绝的升级不得清理旧快照"
+    );
+
+    // 4. 递增两份清单的 version 后，同样的内容才能落成新的 <version>-<hash12> 快照。
+    //    这里改的是仓库工作区：`-d` 会把仓库同步进受管目录再晋升，从而保证两边版本一致。
+    let repo_adapter = repo
+        .join("builtin-assets")
+        .join("adapters")
+        .join("acme-dev");
+    std::fs::write(
+        repo_adapter.join("adapter.sh"),
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = repo_adapter.join("adapter.sh");
+        let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&script, permissions).unwrap();
+    }
+    for manifest in [
+        repo_adapter.join("conversation-adapter-package.json"),
+        repo_adapter.join("conversation-adapter.json"),
+    ] {
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, text.replace("\"0.1.0\"", "\"0.1.1\"")).unwrap();
+    }
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--format",
+            "json",
+        ])
+        .assert()
         .success();
     let tampered: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
-    let item = &tampered["data"]["upgraded"][0];
-    assert_eq!(item["activated_version"], "0.1.0");
+    let item = tampered["data"]["upgraded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["adapter_id"] == "acme-dev")
+        .expect("acme-dev upgraded");
+    assert_eq!(item["activated_version"], "0.1.1");
     let second_hash = item["activated_hash"].as_str().unwrap();
     assert_ne!(second_hash, first_hash);
     assert_ne!(item["snapshot_path"].as_str().unwrap(), first_snapshot);
     assert!(!std::path::Path::new(&first_snapshot).exists());
 
-    // 4. Reserved managed directories are never promoted as workspaces.
+    // 5. Reserved managed directories are never promoted as workspaces.
     let runtime_dir = managed.join("runtime");
     std::fs::create_dir_all(&runtime_dir).unwrap();
     std::fs::write(runtime_dir.join("conversation-adapter-package.json"), "{}").unwrap();
@@ -3381,7 +3572,14 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .expect("beta-dev preview");
     assert!(preview_item["snapshot_path"].as_str().is_some());
     assert_eq!(preview_item["content_hash"].as_str().unwrap().len(), 64);
-    assert!(preview_item["preflight"].is_object());
+    // #325：JSON 契约刻意剥离 `preflight` / `package` / `adapter` / `validation`
+    // 四个巨型对象，dry-run 预览同样只保留规范字段。
+    for giant in ["preflight", "package", "adapter", "validation"] {
+        assert!(
+            preview_item.get(giant).is_none(),
+            "dry-run 条目不得携带 `{giant}`：{preview_item}"
+        );
+    }
     assert!(!managed.join("beta-dev").exists());
     assert!(!managed
         .join("packages")
@@ -3389,17 +3587,13 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .exists());
 
     // 6. register still requires --yes; developer register then syncs and promotes.
-    isolated_aiwc(&home, &repo)
-        .args(["conversation", "adapter", "register", "-d"])
-        .assert()
-        .failure();
+    // 6. 开发模式是受信任路径：`-d` 直接把仓库同步进受管目录并晋升，不需要 `--yes`。
     let assert = isolated_aiwc(&home, &repo)
         .args([
             "conversation",
             "adapter",
-            "register",
+            "upgrade",
             "-d",
-            "--yes",
             "--format",
             "json",
         ])
@@ -3437,7 +3631,7 @@ fn cli_conversation_adapter_developer_sync_promotion() {
     let targeted: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     let targeted_items = targeted["data"]["upgraded"].as_array().unwrap();
     assert_eq!(targeted_items.len(), 1);
-    assert_eq!(targeted_items[0]["package"]["adapter_id"], "acme-dev");
+    assert_eq!(targeted_items[0]["adapter_id"], "acme-dev");
     assert_eq!(targeted_items[0]["activated_version"], "0.2.0");
     let assert = isolated_aiwc(&home, &repo)
         .args(["conversation", "adapter", "list", "--format", "json"])

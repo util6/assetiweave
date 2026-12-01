@@ -16,6 +16,96 @@ import {
 
 const AVAILABLE_ADAPTERS = [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS];
 
+const HASH_NEW = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const HASH_OLD = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+function makeEntry(adapterId, overrides = {}) {
+  return {
+    adapter_id: adapterId,
+    package_id: `com.assetiweave.${adapterId}`,
+    status: "upgraded",
+    upgraded: true,
+    installed: false,
+    skipped: false,
+    reason: null,
+    version: "1.8.1",
+    previous_version: "1.8.0",
+    activated_version: "1.8.1",
+    content_hash: HASH_NEW,
+    activated_hash: HASH_NEW,
+    source_dir: `/repo/builtin-assets/adapters/${adapterId}`,
+    managed_dir: "/home/.assetiweave/conversation-adapters",
+    snapshot_path: `/home/.assetiweave/conversation-adapters/packages/${adapterId}/1.8.1`,
+    cleanup_warning: null,
+    file_diff: {
+      added: [],
+      modified: ["adapter.mjs"],
+      removed: [],
+      added_count: 0,
+      modified_count: 1,
+      removed_count: 0,
+      identical: false,
+      truncated: false,
+      overflow_count: 0,
+      summary_limit: 10,
+    },
+    ...overrides,
+  };
+}
+
+function makeUpgradeResponse(adapterId, overrides = {}) {
+  return {
+    ok: true,
+    data: {
+      dry_run: false,
+      developer: true,
+      developer_synced: true,
+      source_root: "/repo/builtin-assets/adapters",
+      managed_root: "/home/.assetiweave/conversation-adapters",
+      summary: {
+        total: 1,
+        upgraded: 1,
+        installed: 0,
+        unchanged: 0,
+        skipped: 0,
+        actionable: 1,
+      },
+      upgraded: [makeEntry(adapterId, overrides)],
+    },
+  };
+}
+
+function makeSyncResponse(sourceId, externalIds = []) {
+  return {
+    ok: true,
+    data: {
+      errors: [],
+      results: [
+        {
+          source_id: sourceId,
+          status: "completed",
+          failed_session_count: 0,
+          session_count: 10,
+          changed_session_count: 1,
+          skipped_session_count: 9,
+          succeeded_external_ids: externalIds,
+        },
+      ],
+    },
+  };
+}
+
+function makeInspectResponse(overrides = {}) {
+  return {
+    ok: true,
+    data: {
+      adapter: { id: "antigravity", trust_state: "trusted" },
+      package: { runtime_ready: true, installed_content_hash: HASH_NEW },
+      ...overrides,
+    },
+  };
+}
+
 test("parseArgs 解析重复/逗号分隔 adapter 与常用选项", () => {
   const parsed = parseArgs([
     "--adapter",
@@ -132,7 +222,7 @@ test("resolveAiwcBinary 优先读取有效 ASSETIWEAVE_CLI 或较新的 target �
   }
 });
 
-test("verifyAdaptersLive 完整通过：register -> inspect 哈希一致 -> sync -> T3 outline 核验", () => {
+test("verifyAdaptersLive 完整通过：upgrade --developer -> inspect 哈希一致 -> sync -> T3 outline 核验", () => {
   const calls = [];
   const expectedSessionId = computeConversationSessionId(
     "antigravity-live",
@@ -147,52 +237,23 @@ test("verifyAdaptersLive 完整通过：register -> inspect 哈希一致 -> sync
     logger: { log() {}, warn() {} },
     runAiwc: (args) => {
       calls.push(args);
-      if (args[2] === "register") {
-        return {
-          ok: true,
-          data: {
-            registered: [
-              {
-                adapter_id: "antigravity",
-                version: "1.8.1",
-                content_hash: "hash-new-1234",
-                snapshot_path: "~/.assetiweave/packages/antigravity/1.8.1",
-                upgraded: true,
-              },
-            ],
-          },
-        };
+      if (args[2] === "upgrade") {
+        assert.deepEqual(args, [
+          "conversation",
+          "adapter",
+          "upgrade",
+          "--developer",
+          "antigravity",
+          "--format",
+          "json",
+        ]);
+        return makeUpgradeResponse("antigravity");
       }
       if (args[2] === "inspect") {
-        return {
-          ok: true,
-          data: {
-            adapter: { id: "antigravity", trust_state: "trusted" },
-            package: {
-              runtime_ready: true,
-              installed_content_hash: "hash-new-1234",
-            },
-          },
-        };
+        return makeInspectResponse();
       }
       if (args[1] === "sync") {
-        return {
-          ok: true,
-          data: {
-            errors: [],
-            results: [
-              {
-                source_id: "antigravity-live",
-                status: "completed",
-                failed_session_count: 0,
-                session_count: 10,
-                changed_session_count: 1,
-                skipped_session_count: 9,
-                succeeded_external_ids: ["t3code:thread-42"],
-              },
-            ],
-          },
-        };
+        return makeSyncResponse("antigravity-live", ["t3code:thread-42"]);
       }
       if (args[1] === "outline" && args[2] === expectedSessionId) {
         return {
@@ -210,12 +271,133 @@ test("verifyAdaptersLive 完整通过：register -> inspect 哈希一致 -> sync
 
   assert.equal(calls.length, 4);
   assert.equal(summaries.length, 1);
+  assert.equal(summaries[0].upgrade.version, "1.8.1");
+  assert.equal(summaries[0].upgrade.status, "upgraded");
+  assert.equal(summaries[0].upgrade.activatedHash, HASH_NEW);
+  assert.equal(summaries[0].inspect.runtimeReady, true);
   assert.equal(summaries[0].t3Check.status, "verified");
   assert.equal(summaries[0].t3Check.syncedInThisRun, true);
   assert.equal(summaries[0].t3Check.matchedOutline.totalTurns, 3);
 });
 
-test("verifyAdaptersLive 拒绝运行时哈希不一致或未受信任的注册状态", () => {
+test("verifyAdaptersLive 在 data.upgraded 缺失或目标条目缺失时明确失败", () => {
+  const baseOptions = {
+    adapters: ["antigravity"],
+    dryRun: false,
+    noT3Check: true,
+    logger: { log() {}, warn() {} },
+  };
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => ({ ok: true, data: { dry_run: false, developer: true } }),
+      }),
+    /未返回 data\.upgraded/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => ({ ok: true, data: { upgraded: [] } }),
+      }),
+    /未返回 data\.upgraded/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => ({
+          ok: true,
+          data: { upgraded: [makeEntry("codex")] },
+        }),
+      }),
+    /未找到 adapter_id="antigravity"/,
+  );
+});
+
+test("verifyAdaptersLive 在未变更且 file_diff 自相矛盾时失败", () => {
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        adapters: ["antigravity"],
+        dryRun: false,
+        noT3Check: true,
+        logger: { log() {}, warn() {} },
+        runAiwc: () =>
+          makeUpgradeResponse("antigravity", {
+            status: "unchanged",
+            upgraded: false,
+            skipped: true,
+            reason: "unchanged",
+            file_diff: { added_count: 1, modified_count: 0, removed_count: 0, identical: false },
+          }),
+      }),
+    /自相矛盾/,
+  );
+});
+
+test("verifyAdaptersLive 在哈希非 64 位十六进制或状态非法时失败", () => {
+  const baseOptions = {
+    adapters: ["antigravity"],
+    dryRun: false,
+    noT3Check: true,
+    logger: { log() {}, warn() {} },
+  };
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => makeUpgradeResponse("antigravity", { activated_hash: "hash-new-1234" }),
+      }),
+    /activated_hash/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => makeUpgradeResponse("antigravity", { activated_hash: null }),
+      }),
+    /activated_hash/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        dryRun: true,
+        runAiwc: () =>
+          makeUpgradeResponse("antigravity", { status: "preview", content_hash: "not-a-hash" }),
+      }),
+    /content_hash/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        runAiwc: () => makeUpgradeResponse("antigravity", { status: "version_downgrade" }),
+      }),
+    /状态异常/,
+  );
+
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        ...baseOptions,
+        dryRun: true,
+        runAiwc: () => makeUpgradeResponse("antigravity", { status: "upgraded" }),
+      }),
+    /状态异常/,
+  );
+});
+
+test("verifyAdaptersLive 拒绝运行时哈希不一致或未受信任的激活状态", () => {
   assert.throws(
     () =>
       verifyAdaptersLive({
@@ -225,21 +407,12 @@ test("verifyAdaptersLive 拒绝运行时哈希不一致或未受信任的注册�
         runtimeAdapter: "antigravity",
         logger: { log() {}, warn() {} },
         runAiwc: (args) => {
-          if (args[2] === "register") {
-            return {
-              ok: true,
-              data: {
-                registered: [{ adapter_id: "antigravity", content_hash: "hash-new" }],
-              },
-            };
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("antigravity");
           }
-          return {
-            ok: true,
-            data: {
-              adapter: { trust_state: "trusted" },
-              package: { runtime_ready: true, installed_content_hash: "hash-old" },
-            },
-          };
+          return makeInspectResponse({
+            package: { runtime_ready: true, installed_content_hash: HASH_OLD },
+          });
         },
       }),
     /哈希不一致/,
@@ -254,16 +427,13 @@ test("verifyAdaptersLive 拒绝运行时哈希不一致或未受信任的注册�
         runtimeAdapter: "antigravity",
         logger: { log() {}, warn() {} },
         runAiwc: (args) => {
-          if (args[2] === "register") {
-            return { ok: true, data: { registered: [{ adapter_id: "antigravity" }] } };
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("antigravity");
           }
-          return {
-            ok: true,
-            data: {
-              adapter: { trust_state: "untrusted" },
-              package: { runtime_ready: true },
-            },
-          };
+          return makeInspectResponse({
+            adapter: { trust_state: "untrusted" },
+            package: { runtime_ready: true },
+          });
         },
       }),
     /trust_state="trusted"/,
@@ -279,8 +449,8 @@ test("verifyAdaptersLive 拒绝 sync 报错或失败会话", () => {
         noT3Check: true,
         logger: { log() {}, warn() {} },
         runAiwc: (args) => {
-          if (args[2] === "register") {
-            return { ok: true, data: { registered: [{ adapter_id: "antigravity" }] } };
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("antigravity", { status: "preview" });
           }
           return {
             ok: true,
@@ -311,14 +481,11 @@ test("verifyAdaptersLive 当当前宿主 T3 会话缺失时报错；跨宿主默
         runtimeAdapter: "antigravity",
         logger: { log() {}, warn() {} },
         runAiwc: (args) => {
-          if (args[2] === "register") {
-            return { ok: true, data: { registered: [{ adapter_id: "antigravity" }] } };
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("antigravity");
           }
           if (args[2] === "inspect") {
-            return {
-              ok: true,
-              data: { adapter: { trust_state: "trusted" }, package: { runtime_ready: true } },
-            };
+            return makeInspectResponse({ package: { runtime_ready: true } });
           }
           if (args[1] === "sync") {
             return {
@@ -349,14 +516,11 @@ test("verifyAdaptersLive 当当前宿主 T3 会话缺失时报错；跨宿主默
     runtimeAdapter: "antigravity",
     logger: { log() {}, warn() {} },
     runAiwc: (args) => {
-      if (args[2] === "register") {
-        return { ok: true, data: { registered: [{ adapter_id: "codex" }] } };
+      if (args[2] === "upgrade") {
+        return makeUpgradeResponse("codex");
       }
       if (args[2] === "inspect") {
-        return {
-          ok: true,
-          data: { adapter: { trust_state: "trusted" }, package: { runtime_ready: true } },
-        };
+        return makeInspectResponse({ package: { runtime_ready: true } });
       }
       if (args[1] === "sync") {
         return {
@@ -389,14 +553,11 @@ test("verifyAdaptersLive 当当前宿主 T3 会话缺失时报错；跨宿主默
         requireT3: true,
         logger: { log() {}, warn() {} },
         runAiwc: (args) => {
-          if (args[2] === "register") {
-            return { ok: true, data: { registered: [{ adapter_id: "codex" }] } };
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("codex");
           }
           if (args[2] === "inspect") {
-            return {
-              ok: true,
-              data: { adapter: { trust_state: "trusted" }, package: { runtime_ready: true } },
-            };
+            return makeInspectResponse({ package: { runtime_ready: true } });
           }
           if (args[1] === "sync") {
             return {
@@ -421,7 +582,7 @@ test("verifyAdaptersLive 当当前宿主 T3 会话缺失时报错；跨宿主默
   );
 });
 
-test("verifyAdaptersLive dry-run 透传 --dry-run 且跳过 inspect", () => {
+test("verifyAdaptersLive dry-run 向 upgrade 透传 --dry-run、不再追加 --yes 且跳过 inspect", () => {
   const calls = [];
   const summaries = verifyAdaptersLive({
     adapters: ["antigravity"],
@@ -431,13 +592,18 @@ test("verifyAdaptersLive dry-run 透传 --dry-run 且跳过 inspect", () => {
     logger: { log() {}, warn() {} },
     runAiwc: (args) => {
       calls.push(args);
-      if (args[2] === "register") {
-        assert.ok(args.includes("--dry-run"));
-        assert.ok(!args.includes("--yes"));
-        return {
-          ok: true,
-          data: { registered: [{ adapter_id: "antigravity", version: "1.8.1" }] },
-        };
+      if (args[2] === "upgrade") {
+        assert.deepEqual(args, [
+          "conversation",
+          "adapter",
+          "upgrade",
+          "--developer",
+          "antigravity",
+          "--dry-run",
+          "--format",
+          "json",
+        ]);
+        return makeUpgradeResponse("antigravity", { status: "preview" });
       }
       if (args[1] === "sync") {
         assert.ok(args.includes("--dry-run"));

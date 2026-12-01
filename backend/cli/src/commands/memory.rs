@@ -16,15 +16,14 @@ pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()>
     match args.command {
         MemoryCommand::Recent(r) => match r.command {
             MemoryRecentCommand::Get(g) => {
-                let (since, until) = if let Some(d) = g.date {
-                    (Some(d.clone()), Some(d))
-                } else {
-                    (g.since, g.until)
-                };
                 let params = asset_core::application::MemoryRecentQueryParams {
-                    window: g.window,
-                    since,
-                    until,
+                    window: g
+                        .time
+                        .resolve()
+                        .map_err(|err| *err)?
+                        .map(|window| window.canonical()),
+                    since: None,
+                    until: None,
                     all: g.all,
                 };
                 let res = service.memory().get_recent_snapshot(params).await?;

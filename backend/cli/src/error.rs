@@ -1,3 +1,4 @@
+use asset_core::application::AppError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error, PartialEq, Eq)]
@@ -46,10 +47,52 @@ impl CliError {
 
     pub fn from_anyhow(err: &anyhow::Error) -> Self {
         if let Some(cli_err) = err.downcast_ref::<CliError>() {
-            cli_err.clone()
-        } else {
-            CliError::new("COMMAND_FAILED", format!("{err:#}"))
+            return cli_err.clone();
         }
+        // `AppError::Domain` 的 code / details 会在 `from_anyhow` 的通用分支里
+        // 退化成 `COMMAND_FAILED` + 格式化字符串；这里沿 `source()` 链向下查找
+        // 真正的 `AppError`，把四个稳定的适配器校验码无损映射成 CLI 错误。
+        for source in err.chain() {
+            if let Some(app_err) = source.downcast_ref::<AppError>() {
+                if let Some(mapped) = Self::from_app_error(app_err) {
+                    return mapped;
+                }
+            }
+        }
+        CliError::new("COMMAND_FAILED", format!("{err:#}"))
+    }
+
+    /// 把 `AppError::Domain` 的四个适配器工作区稳定码映射成 CLI 错误码。
+    ///
+    /// 返回 `None` 表示不是本命令关心的错误，交由调用方退化为通用错误。
+    /// `details`（含结构化 `file_diff`）原样透传，人类模式由
+    /// [`crate::render::core::OutputRenderer`] 打印成 `Details:` 块。
+    pub fn from_app_error(err: &AppError) -> Option<Self> {
+        let view = err.view();
+        let (code, hint) = match view.code.as_str() {
+            "conversation_adapter_package_invalid" => (
+                "INVALID_ADAPTER_PACKAGE",
+                "run 'aiwc conversation adapter upgrade <package-dir> --dry-run' to see which file fails validation, then fix the package layout and rerun",
+            ),
+            "conversation_adapter_version_not_incremented" => (
+                "VERSION_BUMP_REQUIRED",
+                "run 'aiwc conversation adapter upgrade' again after bumping `version` in both conversation-adapter-package.json and conversation-adapter.json",
+            ),
+            "conversation_adapter_version_downgrade" => (
+                "VERSION_DOWNGRADE_REJECTED",
+                "run 'aiwc conversation adapter unregister <adapter-id> --yes' and reinstall the older package to roll back a higher active version",
+            ),
+            "conversation_adapter_confirmation_required" => (
+                "CONFIRMATION_REQUIRED",
+                "run 'aiwc conversation adapter upgrade <package-dir> --dry-run' to preview, or add --yes to install the new adapter",
+            ),
+            _ => return None,
+        };
+        let mut mapped = Self::new_with_hint(code, view.message, hint);
+        if let Some(details) = view.details.as_deref() {
+            mapped = mapped.with_details(details.clone());
+        }
+        Some(mapped)
     }
 
     pub fn card_not_found(card_id: impl std::fmt::Display) -> Self {

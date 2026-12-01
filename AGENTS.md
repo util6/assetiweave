@@ -33,7 +33,7 @@
   - 守卫自测：`pnpm guards:test`（应用图标守卫与 Agent 目录发布检查自测）。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
-  - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机注册新脚本、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。
+  - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。
 - **环境基线**：Node 22, pnpm 10, Rust 1.96.0+（Go 仅为历史归档代码保留，不计入日常编译与构建依赖）。
 
 ## 4. 架构规范与开发模式 (Engineering Patterns)
@@ -70,7 +70,7 @@
   - 前端必须通过统一 `TaskCenterProvider` 管理任务状态，结合事件订阅与轮询兜底，领域模块通过 `taskInvalidationRegistry` 自主注册缓存失效。
   - 批量操作必须在前端完成去重，共享数据一次性装载，完成时触发单次聚合刷新。任务进行中仅禁用冲突操作，保留无关浏览与查看能力。
 - **Adapter 迭代与 `aiwc` 契约同步约束**：
-  - **Adapter 改完必须跑真机验收**：凡修改 `builtin-assets/adapters/` 下任意适配器或 `common/` 脚本，离线单测通过不等于验收完成；必须执行 `pnpm conversation-adapters:verify-live`（完成开发态新脚本注册、增量同步及当前会话 T3 信息核验），并在交付中给出核验摘要。
+  - **Adapter 改完必须跑真机验收**：凡修改 `builtin-assets/adapters/` 下任意适配器或 `common/` 脚本，离线单测通过不等于验收完成；必须执行 `pnpm conversation-adapters:verify-live`（完成开发态 `adapter upgrade --developer` 脚本升级、增量同步及当前会话 T3 信息核验），并在交付中给出核验摘要。
   - **`aiwc` 变更必须同步 `package.json` 流程与内置 Skill**：凡修改 `backend/cli/` 变更 `aiwc` 子命令、参数或 JSON 输出契约（尤其是 `conversation` / `memory` 相关命令），必须同步检查并更新 `package.json` 绑定的验证脚本（含 `scripts/verify-adapter-live.mjs`）及 `builtin-assets/skills/` 对应内置 Skill，并重新跑通相关验证。
 - **提交规范**：
   - 采用 Conventional Commits（如 `feat: add source filter` 或 `fix: refresh mount state`），保持原子提交。禁止提交临时日志、秘密凭证与编译产物。

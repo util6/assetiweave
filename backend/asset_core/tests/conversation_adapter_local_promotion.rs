@@ -238,6 +238,15 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
     );
     register_local_package(&service, &workspace).await;
 
+    // 注册走工作区晋升，首次安装即拥有一个不可变快照。
+    let (registered_install, registered_snapshots) = active_state(&service, &temp).await;
+    assert_eq!(
+        registered_snapshots, 1,
+        "registration activates one snapshot"
+    );
+    let trusted_before = trusted_package_hash(&service).await;
+
+    // 同版本改内容：版本门禁必须直接拦截，不得新增快照或改动已信任版本。
     let candidate = temp.adapter_root().join(ADAPTER_ID);
     write_package_dir(
         &candidate,
@@ -246,63 +255,69 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
         "1.0.0",
         &probe_script(2),
     );
-
-    let first = service
+    let error = service
         .update_conversation_adapter_package(update_params(&temp, None))
         .await
-        .expect("update from the pending local workspace");
-    assert_eq!(first["source"], "local_workspace");
-    assert_eq!(first["upgraded"], true);
-    let first_install = first["package"]["install_dir"]
-        .as_str()
-        .expect("first install dir")
-        .to_string();
-    let first_name = snapshot_name(&first_install);
-    let first_hash = first_name
-        .strip_prefix("1.0.0-")
-        .expect("snapshot must be named <version>-<hash12>");
-    assert_eq!(first_hash.len(), 12, "snapshot hash suffix is 12 chars");
-    assert!(first_hash.chars().all(|value| value.is_ascii_hexdigit()));
+        .expect_err("a changed package that keeps its version must be rejected");
+    assert_eq!(error.code(), "conversation_adapter_version_not_incremented");
+    let details = serde_json::to_value(&error).expect("serialize promotion error");
     assert_eq!(
-        trusted_package_hash(&service).await,
-        disk_content_hash(Path::new(&first_install)),
-        "the trusted hash must be the promoted snapshot's disk hash"
+        details["details"]["file_diff"]["modified_count"], 1,
+        "the gate must carry a structured file_diff: {details}"
     );
     assert_eq!(
-        version_snapshot_dirs(&temp.package_root()),
-        vec![first_name.clone()],
-        "only the active snapshot may remain after promotion"
+        active_state(&service, &temp).await,
+        (registered_install.clone(), registered_snapshots),
+        "a rejected same-version update must not add or replace a snapshot"
+    );
+    assert_eq!(trusted_package_hash(&service).await, trusted_before);
+    // 门禁拒绝后暂存区必须彻底清理：空的 `packages/<package_id>/prepared/` 也不得残留。
+    let prepared = temp.package_root().join("prepared");
+    assert!(
+        !prepared.exists(),
+        "a rejected promotion must remove the empty prepared/ parent"
     );
 
+    // 真正递增版本号后，本地待晋升工作区才会被晋升，且只保留新快照。
     write_package_dir(
         &candidate,
         PACKAGE_ID,
         ADAPTER_ID,
-        "1.0.0",
+        "1.1.0",
         &probe_script(3),
     );
-    let second = service
+    let promoted = service
         .update_conversation_adapter_package(update_params(&temp, None))
         .await
-        .expect("update from the edited local workspace");
-    assert_eq!(second["source"], "local_workspace");
-    let second_install = second["package"]["install_dir"]
+        .expect("update from the version-bumped local workspace");
+    assert_eq!(promoted["source"], "local_workspace");
+    assert_eq!(promoted["upgraded"], true);
+    let promoted_install = promoted["package"]["install_dir"]
         .as_str()
-        .expect("second install dir")
+        .expect("promoted install dir")
         .to_string();
-    assert_ne!(second_install, first_install);
+    let promoted_name = snapshot_name(&promoted_install);
     assert!(
-        !Path::new(&first_install).exists(),
+        promoted_name.starts_with("1.1.0-"),
+        "promoted snapshot must be named <version>-<hash12>: {promoted_name}"
+    );
+    let promoted_hash = promoted_name
+        .strip_prefix("1.1.0-")
+        .expect("snapshot must be named <version>-<hash12>");
+    assert_eq!(promoted_hash.len(), 12, "snapshot hash suffix is 12 chars");
+    assert!(promoted_hash.chars().all(|value| value.is_ascii_hexdigit()));
+    assert!(
+        !Path::new(&registered_install).exists(),
         "the previous snapshot must be cleaned up"
     );
     assert_eq!(
         version_snapshot_dirs(&temp.package_root()),
-        vec![snapshot_name(&second_install)],
+        vec![promoted_name.clone()],
         "exactly one immutable snapshot may remain"
     );
     assert_eq!(
         trusted_package_hash(&service).await,
-        disk_content_hash(Path::new(&second_install))
+        disk_content_hash(Path::new(&promoted_install))
     );
 
     let entry = service
@@ -318,7 +333,7 @@ async fn update_promotes_pending_local_workspace_without_touching_the_remote_cat
     assert!(entry.runtime_ready);
     assert_eq!(
         entry.installed_package.expect("installed package").version,
-        "1.0.0"
+        "1.1.0"
     );
 
     drop(service);
@@ -344,11 +359,13 @@ async fn failed_promotion_keeps_the_active_snapshot_and_leaves_no_prepared_works
     let trusted_before = trusted_package_hash(&service).await;
 
     let candidate = temp.adapter_root().join(ADAPTER_ID);
+    // 递增版本号以越过版本门禁，让这次晋升真正走到 probe 冒烟并在那里失败，
+    // 从而验证「失败回滚」而非「版本门禁拦截」。
     write_package_dir(
         &candidate,
         PACKAGE_ID,
         ADAPTER_ID,
-        "1.0.0",
+        "1.1.0",
         "#!/bin/sh\ncat >/dev/null\nprintf 'invalid\\n'\n",
     );
 

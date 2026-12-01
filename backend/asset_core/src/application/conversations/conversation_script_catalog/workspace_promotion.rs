@@ -6,18 +6,30 @@ use crate::backend::domain::{
     ConversationPackageUpdatePolicy,
 };
 use crate::backend::infrastructure::conversations::{
-    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
+    snapshot_conversation_adapter_package, COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
 };
+use semver::Version;
 
-/// Overlay the currently effective `common/` helpers onto a runtime snapshot.
+/// 把当前生效的 `common/` 助手覆盖到待晋升的副本上。
 ///
-/// Only helpers the package already ships are replaced, so a promotion captures
-/// exactly the external scripts in force at snapshot time and never injects
-/// host-only files into a plugin package.
+/// 只替换包本身已经携带的助手，因此晋升捕获的正是快照时刻生效的外部脚本，
+/// 绝不会把宿主独有的文件塞进插件包。
 pub fn overlay_effective_common_scripts(package_dir: &Path, managed_root: &Path) -> AppResult<()> {
     let common_dir = managed_root.join(COMMON_RUNTIME_DIR_NAME);
     crate::backend::infrastructure::conversations::ensure_common_runtime_scripts_at(&common_dir)
         .map_err(AppError::external)?;
+    overlay_common_scripts(package_dir, &common_dir)
+}
+
+/// 只覆盖**已经存在**的 `common/` 助手，绝不创建任何目录或文件。
+///
+/// `--dry-run` 必须严格零写盘，因此不能走会补齐公共脚本的
+/// [`overlay_effective_common_scripts`]。
+pub fn overlay_existing_common_scripts(package_dir: &Path, managed_root: &Path) -> AppResult<()> {
+    overlay_common_scripts(package_dir, &managed_root.join(COMMON_RUNTIME_DIR_NAME))
+}
+
+fn overlay_common_scripts(package_dir: &Path, common_dir: &Path) -> AppResult<()> {
     for name in COMMON_RUNTIME_FILES {
         let target = package_dir.join(name);
         if !target.is_file() {
@@ -32,25 +44,6 @@ pub fn overlay_effective_common_scripts(package_dir: &Path, managed_root: &Path)
             continue;
         }
         fs::copy(&source, &target).map_err(AppError::external)?;
-    }
-    Ok(())
-}
-
-/// Reject a managed runtime snapshot as a promotion source.
-///
-/// #202：`packages/<id>/versions/<rev>` 是晋升产物，不是可编辑工作区。把快照
-/// 目录显式传给 upgrade/register 只会产生「用受信任内容再次晋升」的假动作，
-/// 甚至让内部快照被当作外部源重新冻结。这里给出明确拒绝，避免隐式绕过约定。
-fn reject_managed_snapshot_source(source_dir: &Path, managed_root: &Path) -> AppResult<()> {
-    let packages_root = managed_root.join("packages");
-    let Ok(packages_root) = packages_root.canonicalize() else {
-        return Ok(());
-    };
-    if source_dir.starts_with(&packages_root) {
-        return Err(AppError::Validation(format!(
-            "conversation adapter runtime snapshot cannot be promoted as a workspace: {}",
-            source_dir.display()
-        )));
     }
     Ok(())
 }
@@ -94,12 +87,11 @@ pub fn discover_conversation_adapter_workspace_dirs(root: &Path) -> AppResult<Ve
     Ok(package_dirs)
 }
 
-/// Package metadata a promotion should persist on top of the snapshot defaults.
+/// 包元数据中由晋升过程覆盖到快照默认值之上的部分。
 ///
-/// Workspace upgrades use [`WorkspacePromotionOptions::default`] (the directory
-/// must be named after its adapter and the result is `LocalDirectory`). Local
-/// registration allows arbitrary source directory names and may record git
-/// tracking metadata.
+/// 工作区升级使用 [`WorkspacePromotionOptions::default`]（目录名必须等于适配器
+/// id、结果为 `LocalDirectory`、版本门禁严格）。本地注册允许任意源目录名，并
+/// 可能记录 git 跟踪信息。
 #[derive(Debug, Clone)]
 pub struct WorkspacePromotionOptions {
     pub enforce_directory_name: bool,
@@ -107,6 +99,21 @@ pub struct WorkspacePromotionOptions {
     pub source_url: Option<String>,
     pub git_ref: Option<String>,
     pub git_commit: Option<String>,
+    /// #322 / #320：内容变了却沿用旧版本号时必须报错阻断。
+    ///
+    /// 全仓所有晋升入口（工作区升级、catalog 的 install/update、本地注册）都保持默认
+    /// 开启，不允许任何路径静默降级成普通 Upgrade 覆盖受信任版本。
+    pub strict_version_gate: bool,
+    /// #322：源目录不在受管 `<adapter_id>` 时，是否把它原子归位过去。
+    ///
+    /// 工作区升级需要受管工作区与源保持一致；本地注册只签一份不可变快照，
+    /// 故意不物化受管工作区，否则注销后会留下可被重新发现的残留包。
+    pub sync_managed_workspace: bool,
+    /// #320：开发模式下用于阶段 A 叠加的仓库 `common/` 目录。
+    ///
+    /// 留空时读取受管 `managed_root/common`；设置后在阶段 A（含 `--dry-run`）
+    /// 直接从仓库 `common/` 叠加，避免预检前污染受管工作区。
+    pub common_source_dir: Option<PathBuf>,
 }
 
 impl Default for WorkspacePromotionOptions {
@@ -117,6 +124,59 @@ impl Default for WorkspacePromotionOptions {
             source_url: None,
             git_ref: None,
             git_commit: None,
+            strict_version_gate: true,
+            sync_managed_workspace: false,
+            common_source_dir: None,
+        }
+    }
+}
+
+pub enum PreparedWorkspacePromotion {
+    Immediate(Value),
+    Ready(Box<StagedWorkspacePromotion>),
+}
+
+pub struct StagedWorkspacePromotion {
+    decision: AdapterUpgradeDecision,
+    candidate: ValidatedAdapterWorkspace,
+    active_version: Option<Version>,
+    effective_hash: String,
+    version_dir: PathBuf,
+    package_root: PathBuf,
+    preflight: ConversationAdapterPackageChangePreflight,
+    validation:
+        crate::backend::infrastructure::conversations::ConversationAdapterPackageValidationResult,
+    adapter: ConversationAdapter,
+    file_diff: Option<PackageFileDiff>,
+    version_guard: CreatedVersionDirGuard,
+}
+
+struct CreatedVersionDirGuard {
+    path: Option<PathBuf>,
+}
+
+impl CreatedVersionDirGuard {
+    fn new(version_dir: PathBuf, created: bool) -> Self {
+        Self {
+            path: created.then_some(version_dir),
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for CreatedVersionDirGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_dir_all(&path);
+            if let Some(versions_dir) = path.parent() {
+                let _ = fs::remove_dir(versions_dir);
+                if let Some(package_dir) = versions_dir.parent() {
+                    let _ = fs::remove_dir(package_dir);
+                }
+            }
         }
     }
 }
@@ -137,7 +197,11 @@ pub async fn promote_conversation_adapter_workspace_package(
     .await
 }
 
-/// Snapshot a package directory into the managed runtime layout.
+/// 阶段 A（全量预检）→ 阶段 B（原子覆盖落盘）的统一流水线。
+///
+/// 顺序被刻意固定为「先全检、临时区冒烟、再原子覆盖」：任何校验、版本 Diff、
+/// 冲突检查或 `probe` 冒烟失败，都只清理本次临时副本，受管工作区与数据库保持
+/// 原样。
 pub async fn promote_conversation_adapter_workspace_package_with_options(
     service: &AppService,
     package_dir: &Path,
@@ -145,195 +209,288 @@ pub async fn promote_conversation_adapter_workspace_package_with_options(
     dry_run: bool,
     options: &WorkspacePromotionOptions,
 ) -> AppResult<Value> {
-    let source_dir = package_dir
-        .canonicalize()
-        .map_err(|error| format!("resolve adapter workspace failed: {error}"))
-        .map_err(AppError::external)?;
-    reject_managed_snapshot_source(&source_dir, managed_root)?;
-    let source_validation =
-        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
-            &source_dir,
-        )
-        .map_err(AppError::external)?;
-    let adapter_id = source_validation.adapter_validation.manifest.id.as_str();
-    let directory_name = source_dir
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    if options.enforce_directory_name && directory_name != adapter_id {
-        return Err(AppError::Validation(format!(
-            "conversation adapter workspace directory must match adapter id: expected {adapter_id}, found {directory_name}"
-        )));
-    }
-    if source_validation.manifest.version != source_validation.adapter_validation.manifest.version {
-        return Err(AppError::Validation(format!(
-            "conversation adapter package and adapter versions must match: {} != {}",
-            source_validation.manifest.version,
-            source_validation.adapter_validation.manifest.version
-        )));
-    }
-    let version = validated_package_version(&source_validation.manifest.version)?;
-    let source_version = semver::Version::parse(&version)
-        .map_err(|error| format!("conversation adapter package version must be SemVer: {error}"))
-        .map_err(AppError::external)?;
-    let active_package = service
-        .load_conversation_adapter_package_by_adapter(adapter_id)
-        .await?;
-    if let Some(active_package) = active_package.as_ref() {
-        if let Ok(active_version) = semver::Version::parse(active_package.version.trim()) {
-            if active_version > source_version {
-                return Ok(json!({
-                    "dry_run": dry_run,
-                    "upgraded": false,
-                    "skipped": true,
-                    "reason": "active_version_newer",
-                    "source_dir": source_dir,
-                    "package_id": source_validation.manifest.package_id,
-                    "adapter_id": adapter_id,
-                    "version": version,
-                    "active_version": active_version.to_string(),
-                }));
-            }
+    match prepare_workspace_promotion(service, package_dir, managed_root, dry_run, options).await? {
+        PreparedWorkspacePromotion::Immediate(value) => Ok(value),
+        PreparedWorkspacePromotion::Ready(staged) => {
+            commit_workspace_promotion(service, *staged, options).await
         }
     }
+}
+
+struct EntryBuildInput<'a> {
+    decision: AdapterUpgradeDecision,
+    candidate: &'a ValidatedAdapterWorkspace,
+    active_version: Option<&'a Version>,
+    activated_version: Option<String>,
+    effective_hash: String,
+    activated_hash: Option<String>,
+    version_dir: PathBuf,
+    cleanup_warning: Option<String>,
+    file_diff: Option<PackageFileDiff>,
+    dry_run: bool,
+}
+
+fn build_workspace_entry_value(
+    input: EntryBuildInput<'_>,
+    extras: Vec<(&'static str, Value)>,
+) -> Value {
+    WorkspaceEntry {
+        decision: input.decision,
+        package_id: input.candidate.package_id.clone(),
+        adapter_id: input.candidate.adapter_id.clone(),
+        version: input.candidate.version_text(),
+        previous_version: input.active_version.map(ToString::to_string),
+        activated_version: input.activated_version,
+        content_hash: input.effective_hash,
+        activated_hash: input.activated_hash,
+        source_dir: input.candidate.source_dir.clone(),
+        managed_dir: input.candidate.managed_dir.clone(),
+        snapshot_path: Some(input.version_dir),
+        cleanup_warning: input.cleanup_warning,
+        file_diff: input.file_diff,
+        dry_run: input.dry_run,
+    }
+    .into_value(extras)
+}
+
+/// 阶段 A：在临时区完成全量预检、版本 Diff 校验与非 `dry_run` 快照 `probe` 冒烟，
+/// 不改写受管 `<adapter_id>`、`common/` 或 SQLite。
+pub async fn prepare_workspace_promotion(
+    service: &AppService,
+    package_dir: &Path,
+    managed_root: &Path,
+    dry_run: bool,
+    options: &WorkspacePromotionOptions,
+) -> AppResult<PreparedWorkspacePromotion> {
+    // ── 门禁 1 + 2：目录/必需文件与清单交叉一致性 ──────────────────────
+    let candidate = validate_adapter_workspace(
+        package_dir,
+        &WorkspaceValidationRequest {
+            managed_root,
+            enforce_directory_name: options.enforce_directory_name,
+        },
+    )?;
+    let adapter_id = candidate.adapter_id.clone();
+    let package_id = candidate.package_id.clone();
+    let version_text = candidate.version_text();
+    let active_package = service
+        .load_conversation_adapter_package_by_adapter(&adapter_id)
+        .await?;
+    ensure_package_id_stable(&package_id, active_package.as_ref())?;
+    let active_version = active_package
+        .as_ref()
+        .and_then(|package| Version::parse(package.version.trim()).ok());
+    let active_snapshot_dir = active_package
+        .as_ref()
+        .and_then(|package| {
+            crate::backend::infrastructure::path_utils::expand_path(&package.install_dir).ok()
+        })
+        .filter(|path| path.is_dir());
+
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
             action: ConversationAdapterPackageChangeAction::Register,
             package_id: None,
-            adapter_id: Some(adapter_id.to_string()),
+            adapter_id: Some(adapter_id.clone()),
         })
         .await?;
     reject_conversation_package_task_conflicts(&preflight)?;
 
-    let revision = format!(
-        "{}-{}",
-        version,
-        &source_validation.content_hash[..12.min(source_validation.content_hash.len())]
-    );
-    let package_root = managed_root
-        .join("packages")
-        .join(&source_validation.manifest.package_id);
-    let version_dir = package_root.join("versions").join(&revision);
-    if dry_run {
-        return Ok(json!({
-            "dry_run": true,
-            "source_dir": source_dir,
-            "snapshot_path": version_dir,
-            "install_dir": version_dir,
-            "package_id": source_validation.manifest.package_id,
-            "adapter_id": adapter_id,
-            "version": version,
-            "content_hash": source_validation.content_hash,
-            "preflight": preflight,
-        }));
+    // ── 阶段 A：临时区副本（dry-run 只用系统临时目录） ──────────────────
+    let dry_run_stage = if dry_run {
+        Some(WorkspaceStage::system_temp("aiwc-adapter-preflight")?)
+    } else {
+        None
+    };
+    let mut staged = match dry_run_stage.as_ref() {
+        Some(stage) => {
+            StagedWorkspace::adopt(stage.copy_package(&candidate.source_dir, &adapter_id)?)
+        }
+        None => {
+            let path = managed_staging_dir(managed_root, &package_id)?;
+            crate::backend::infrastructure::filesystem::copy_dir(&candidate.source_dir, &path)?;
+            StagedWorkspace::adopt(path)
+        }
+    };
+    if let Some(common_dir) = options.common_source_dir.as_deref() {
+        overlay_common_scripts(staged.path(), common_dir)?;
+    } else if dry_run {
+        overlay_existing_common_scripts(staged.path(), managed_root)?;
+    } else {
+        overlay_effective_common_scripts(staged.path(), managed_root)?;
     }
 
-    let settings = service.app_settings_value();
-    let prepared_dir = package_root.join("prepared").join(short_uuid());
-    if let Some(parent) = prepared_dir.parent() {
-        fs::create_dir_all(parent).map_err(AppError::external)?;
-    }
-    crate::backend::infrastructure::filesystem::copy_dir(&source_dir, &prepared_dir)?;
-    // #195：快照 rename 之前不写任何受信任记录。登记（含 probe 执行）只在不可变
-    // 快照落位后进行，因此失败分支不会留下指向 `prepared/<uuid>` 的悬空行。
-    let mut created_snapshot: Option<PathBuf> = None;
-    let promotion: AppResult<_> = async {
-        // Fix the currently effective external helpers into the snapshot before
-        // it becomes an immutable runtime revision.
-        overlay_effective_common_scripts(&prepared_dir, managed_root)?;
-        let revalidated_source =
-            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&source_dir)
-                .map_err(AppError::external)?;
-        if revalidated_source.content_hash != source_validation.content_hash {
-            return Err(AppError::Validation(
-                "conversation adapter workspace changed while its runtime snapshot was being created"
-                    .to_string(),
+    let effective =
+        snapshot_conversation_adapter_package(staged.path()).map_err(AppError::external)?;
+    let effective_hash = effective.content_hash.clone();
+    let effective_adapter_hash =
+        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+            staged.path(),
+        )
+        .map_err(AppError::external)?
+        .adapter_validation
+        .content_hash;
+    let version_dir = managed_root
+        .join("packages")
+        .join(&package_id)
+        .join("versions")
+        .join(format!(
+            "{version_text}-{}",
+            &effective_hash[..12.min(effective_hash.len())]
+        ));
+    let file_diff = Some(diff_package_manifests(
+        &active_snapshot_manifest(active_snapshot_dir.as_deref())?,
+        &effective.manifest,
+    ));
+
+    // ── 门禁 3：版本向上迭代判定矩阵 ────────────────────────────────────
+    let content_unchanged = active_package.as_ref().is_some_and(|package| {
+        package.trusted_package_hash.as_deref() == Some(effective_hash.as_str())
+    });
+    let mut decision = decide_adapter_upgrade(
+        &candidate.version,
+        active_version.as_ref(),
+        content_unchanged,
+    );
+    match decision {
+        AdapterUpgradeDecision::Downgrade => {
+            return Err(version_downgrade_error(
+                &adapter_id,
+                &package_id,
+                &candidate.version,
+                active_version
+                    .as_ref()
+                    .expect("a downgrade implies an active version"),
+                file_diff.as_ref(),
             ));
         }
-        let prepared_validation =
-            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&prepared_dir)
-                .map_err(AppError::external)?;
-        let effective_hash = prepared_validation.content_hash.clone();
-        let revision = format!(
-            "{}-{}",
-            version,
-            &effective_hash[..12.min(effective_hash.len())]
+        AdapterUpgradeDecision::VersionNotIncremented if options.strict_version_gate => {
+            return Err(version_not_incremented_error(
+                &adapter_id,
+                &package_id,
+                &candidate.version,
+                file_diff
+                    .as_ref()
+                    .expect("a changed package carries a diff"),
+            ));
+        }
+        AdapterUpgradeDecision::VersionNotIncremented => {
+            decision = AdapterUpgradeDecision::Upgrade;
+        }
+        _ => {}
+    }
+
+    if decision == AdapterUpgradeDecision::Unchanged {
+        let active_adapter = service
+            .list_conversation_adapters()?
+            .into_iter()
+            .find(|adapter| adapter.id == adapter_id);
+        if active_runtime_trusts_snapshot(
+            active_package.as_ref(),
+            active_adapter.as_ref(),
+            &effective_hash,
+            &effective_adapter_hash,
+            &version_dir,
+        ) {
+            let value = build_workspace_entry_value(
+                EntryBuildInput {
+                    decision,
+                    candidate: &candidate,
+                    active_version: active_version.as_ref(),
+                    activated_version: active_package
+                        .as_ref()
+                        .map(|package| package.version.clone()),
+                    effective_hash,
+                    activated_hash: active_package
+                        .as_ref()
+                        .and_then(|package| package.trusted_package_hash.clone()),
+                    version_dir,
+                    cleanup_warning: None,
+                    file_diff,
+                    dry_run,
+                },
+                vec![
+                    ("preflight", json!(preflight)),
+                    ("package", json!(active_package)),
+                    ("adapter", json!(active_adapter)),
+                ],
+            );
+            return Ok(PreparedWorkspacePromotion::Immediate(value));
+        }
+        // 内容没变但运行时信任已失效：重放一次激活即可修复，无需递增版本号。
+        decision = AdapterUpgradeDecision::Upgrade;
+    }
+
+    if dry_run {
+        let value = build_workspace_entry_value(
+            EntryBuildInput {
+                decision,
+                candidate: &candidate,
+                active_version: active_version.as_ref(),
+                activated_version: active_package
+                    .as_ref()
+                    .map(|package| package.version.clone()),
+                effective_hash,
+                activated_hash: active_package
+                    .as_ref()
+                    .and_then(|package| package.trusted_package_hash.clone()),
+                version_dir,
+                cleanup_warning: None,
+                file_diff,
+                dry_run: true,
+            },
+            vec![("preflight", json!(preflight))],
         );
-        let version_dir = package_root.join("versions").join(&revision);
+        return Ok(PreparedWorkspacePromotion::Immediate(value));
+    }
 
-        let created_version_dir = if version_dir.exists() {
-            let existing =
-                crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
-                    &version_dir,
-                )
-                .map_err(AppError::external)?;
-            if existing.content_hash != effective_hash {
-                return Err(AppError::Validation(format!(
-                    "conversation adapter runtime revision is immutable: {}",
-                    version_dir.display()
-                )));
-            }
-            fs::remove_dir_all(&prepared_dir).map_err(AppError::external)?;
-            false
-        } else {
-            let parent = version_dir
-                .parent()
-                .ok_or_else(|| "conversation adapter runtime has no versions directory".to_string())
-                .map_err(AppError::external)?;
-            fs::create_dir_all(parent).map_err(AppError::external)?;
-            fs::rename(&prepared_dir, &version_dir).map_err(AppError::external)?;
-            true
-        };
-        if created_version_dir {
-            created_snapshot = Some(version_dir.clone());
+    // ── 阶段 A（续）：不可变快照落位 + probe 冒烟 ───────────────────────
+    let package_root = managed_root.join("packages").join(&package_id);
+    let staged_path = staged.path().to_path_buf();
+    let created_version_dir = if version_dir.exists() {
+        let existing =
+            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+                &version_dir,
+            )
+            .map_err(AppError::external)?;
+        if existing.content_hash != effective_hash {
+            return Err(AppError::Validation(format!(
+                "conversation adapter runtime revision is immutable: {}",
+                version_dir.display()
+            )));
         }
+        staged.disarm();
+        let _ = fs::remove_dir_all(&staged_path);
+        if let Some(prepared_parent) = staged_path.parent() {
+            let _ = fs::remove_dir(prepared_parent);
+        }
+        false
+    } else {
+        let parent = version_dir
+            .parent()
+            .ok_or_else(|| "conversation adapter runtime has no versions directory".to_string())
+            .map_err(AppError::external)?;
+        fs::create_dir_all(parent).map_err(AppError::external)?;
+        fs::rename(&staged_path, &version_dir).map_err(AppError::external)?;
+        staged.disarm();
+        if let Some(prepared_parent) = staged_path.parent() {
+            let _ = fs::remove_dir(prepared_parent);
+        }
+        true
+    };
+    let version_guard = CreatedVersionDirGuard::new(version_dir.clone(), created_version_dir);
 
-        let final_validation =
-            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&version_dir)
-                .map_err(AppError::external)?;
-        if !created_version_dir {
-            let active_adapter = service
-                .list_conversation_adapters()?
-                .into_iter()
-                .find(|ad| ad.id == adapter_id);
-            let package_matches = active_package.as_ref().is_some_and(|pkg| {
-                pkg.version == version
-                    && pkg.runtime_ready
-                    && pkg.runtime_gate_status == ConversationAdapterRuntimeGateStatus::Ready
-                    && pkg.trusted_package_hash.as_deref() == Some(effective_hash.as_str())
-                    && crate::backend::infrastructure::path_utils::expand_path(&pkg.install_dir)
-                        .ok()
-                        .and_then(|path| path.canonicalize().ok())
-                        == version_dir.canonicalize().ok()
-            });
-            let adapter_matches = active_adapter.as_ref().is_some_and(|ad| {
-                ad.enabled
-                    && ad.trusted_hash.as_deref()
-                        == Some(final_validation.adapter_validation.content_hash.as_str())
-                    && ad.content_hash.as_deref()
-                        == Some(final_validation.adapter_validation.content_hash.as_str())
-            });
-            if package_matches && adapter_matches {
-                return Ok(json!({
-                    "dry_run": false,
-                    "upgraded": false,
-                    "skipped": true,
-                    "reason": "unchanged",
-                    "source_dir": source_dir,
-                    "snapshot_path": version_dir,
-                    "activated_version": version,
-                    "activated_hash": effective_hash,
-                    "package": active_package,
-                    "adapter": active_adapter,
-                    "preflight": preflight,
-                }));
-            }
-        }
-        // Registering is an explicit trust action: it probes the immutable
-        // snapshot and only then signs its content hash.
-        let preview = crate::backend::infrastructure::conversations::register_external_adapter_with_settings(
+    let settings = service.app_settings_value();
+    let validation =
+        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+            &version_dir,
+        )
+        .map_err(AppError::external)?;
+    // 注册是显式的信任动作：先对不可变快照做 probe 冒烟，通过后才为其内容哈希签名。
+    let preview =
+        crate::backend::infrastructure::conversations::register_external_adapter_with_settings(
             crate::backend::infrastructure::conversations::ExternalAdapterRegisterParams {
-                manifest_path: final_validation.adapter_manifest_path.clone(),
+                manifest_path: validation.adapter_manifest_path.clone(),
                 dry_run: false,
                 yes: true,
             },
@@ -341,79 +498,111 @@ pub async fn promote_conversation_adapter_workspace_package_with_options(
         )
         .await
         .map_err(AppError::external)?;
-        let adapter = crate::backend::infrastructure::conversations::adapter_from_registration_preview(preview)
+    let adapter =
+        crate::backend::infrastructure::conversations::adapter_from_registration_preview(preview)
             .map_err(AppError::external)?;
-        let previous_package = service
-            .load_conversation_adapter_package(&final_validation.manifest.package_id)
-            .await?;
-        let now = Utc::now().to_rfc3339();
-        let package = ConversationAdapterPackage {
-            package_id: final_validation.manifest.package_id.clone(),
-            adapter_id: adapter.id.clone(),
-            name: final_validation.manifest.name.clone(),
-            version: final_validation.manifest.version.clone(),
-            record_kind: final_validation.manifest.record_kind,
-            install_dir: version_dir.to_string_lossy().to_string(),
-            manifest_path: final_validation.manifest_path.clone(),
-            adapter_manifest_path: final_validation.adapter_manifest_path.clone(),
-            runtime_protocol: final_validation
-                .manifest
-                .runtime
-                .protocol
-                .as_str()
-                .to_string(),
-            runtime_ready: true,
-            origin: options.origin,
-            source_url: options
-                .source_url
-                .clone()
-                .or_else(|| Some(source_dir.to_string_lossy().to_string())),
-            git_ref: options.git_ref.clone(),
-            git_commit: options.git_commit.clone(),
-            catalog_url: None,
-            update_policy: ConversationPackageUpdatePolicy::PinExact,
-            latest_version: Some(final_validation.manifest.version.clone()),
-            last_checked_at: Some(now.clone()),
-            runtime_gate_status: ConversationAdapterRuntimeGateStatus::Ready,
-            runtime_validated_at: Some(now.clone()),
-            installed_content_hash: Some(final_validation.content_hash.clone()),
-            trusted_package_hash: Some(final_validation.content_hash.clone()),
-            error_message: None,
-            created_at: previous_package
-                .as_ref()
-                .map(|package| package.created_at.clone())
-                .unwrap_or_else(|| now.clone()),
-            updated_at: now,
-        };
-        super::super::conversation_storage::activate_workspace(
-            service.db.pool(),
-            &adapter,
-            &package,
-        )
-        .await?;
-        let cleanup_warning =
-            retain_only_active_workspace_runtime(&package_root, &version_dir).err();
-        Ok(json!({
-            "dry_run": false,
-            "upgraded": true,
-            "source_dir": source_dir,
-            "snapshot_path": version_dir,
-            "activated_version": final_validation.manifest.version.clone(),
-            "activated_hash": effective_hash,
-            "package": package,
-            "adapter": adapter,
-            "validation": final_validation,
-            "preflight": preflight,
-            "cleanup_warning": cleanup_warning,
-        }))
-    }.await;
-    if promotion.is_err() {
-        let _ = fs::remove_dir_all(&prepared_dir);
-        if let Some(snapshot) = created_snapshot.take() {
-            let _ = fs::remove_dir_all(snapshot);
-        }
+
+    Ok(PreparedWorkspacePromotion::Ready(Box::new(
+        StagedWorkspacePromotion {
+            decision,
+            candidate,
+            active_version,
+            effective_hash,
+            version_dir,
+            package_root,
+            preflight,
+            validation,
+            adapter,
+            file_diff,
+            version_guard,
+        },
+    )))
+}
+
+/// 阶段 B：原子归位受管工作区、提交激活事务并清理旧版本快照。
+pub async fn commit_workspace_promotion(
+    service: &AppService,
+    mut staged: StagedWorkspacePromotion,
+    options: &WorkspacePromotionOptions,
+) -> AppResult<Value> {
+    if options.sync_managed_workspace {
+        sync_managed_workspace(&staged.candidate.source_dir, &staged.candidate.managed_dir)?;
     }
-    promotion
+
+    let previous_package = service
+        .load_conversation_adapter_package(&staged.candidate.package_id)
+        .await?;
+    let now = Utc::now().to_rfc3339();
+    let package = ConversationAdapterPackage {
+        package_id: staged.validation.manifest.package_id.clone(),
+        adapter_id: staged.adapter.id.clone(),
+        name: staged.validation.manifest.name.clone(),
+        version: staged.validation.manifest.version.clone(),
+        record_kind: staged.validation.manifest.record_kind,
+        install_dir: staged.version_dir.to_string_lossy().to_string(),
+        manifest_path: staged.validation.manifest_path.clone(),
+        adapter_manifest_path: staged.validation.adapter_manifest_path.clone(),
+        runtime_protocol: staged
+            .validation
+            .manifest
+            .runtime
+            .protocol
+            .as_str()
+            .to_string(),
+        runtime_ready: true,
+        origin: options.origin,
+        source_url: options
+            .source_url
+            .clone()
+            .or_else(|| Some(staged.candidate.source_dir.to_string_lossy().to_string())),
+        git_ref: options.git_ref.clone(),
+        git_commit: options.git_commit.clone(),
+        catalog_url: None,
+        update_policy: ConversationPackageUpdatePolicy::PinExact,
+        latest_version: Some(staged.validation.manifest.version.clone()),
+        last_checked_at: Some(now.clone()),
+        runtime_gate_status: ConversationAdapterRuntimeGateStatus::Ready,
+        runtime_validated_at: Some(now.clone()),
+        installed_content_hash: Some(staged.validation.content_hash.clone()),
+        trusted_package_hash: Some(staged.validation.content_hash.clone()),
+        error_message: None,
+        created_at: previous_package
+            .as_ref()
+            .map(|package| package.created_at.clone())
+            .unwrap_or_else(|| now.clone()),
+        updated_at: now,
+    };
+    super::super::conversation_storage::activate_workspace(
+        service.db.pool(),
+        &staged.adapter,
+        &package,
+    )
+    .await?;
+    staged.version_guard.disarm();
+    let cleanup_warning =
+        retain_only_active_workspace_runtime(&staged.package_root, &staged.version_dir)
+            .err()
+            .map(|error| error.to_string());
+    Ok(build_workspace_entry_value(
+        EntryBuildInput {
+            decision: staged.decision,
+            candidate: &staged.candidate,
+            active_version: staged.active_version.as_ref(),
+            activated_version: Some(package.version.clone()),
+            effective_hash: staged.effective_hash.clone(),
+            activated_hash: Some(staged.effective_hash),
+            version_dir: staged.version_dir,
+            cleanup_warning,
+            file_diff: staged.file_diff,
+            dry_run: false,
+        },
+        vec![
+            ("preflight", json!(staged.preflight)),
+            ("package", json!(package)),
+            ("adapter", json!(staged.adapter)),
+            ("validation", json!(staged.validation)),
+        ],
+    ))
 }
 
 pub fn retain_only_active_workspace_runtime(

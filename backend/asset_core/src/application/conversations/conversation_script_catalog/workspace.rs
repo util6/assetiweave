@@ -28,30 +28,74 @@ impl AppService {
             )));
         }
 
-        // #202: developer mode still trusts exactly the same managed snapshot as
-        // user mode. The checkout is synchronized into the managed user
-        // directory first and promotion reads from there.
-        let promotion_dirs = if params.developer && !params.dry_run {
-            sync_developer_workspaces(&source_root, &managed_root, &package_dirs)?
+        let common_source_dir = if params.developer {
+            let dir = source_root
+                .join(crate::backend::infrastructure::conversations::COMMON_RUNTIME_DIR_NAME);
+            if !dir.is_dir() {
+                return Err(AppError::Validation(format!(
+                    "repository common scripts directory was not found: {}",
+                    dir.display()
+                )));
+            }
+            Some(dir)
         } else {
-            package_dirs
+            None
         };
 
-        let mut upgraded = Vec::with_capacity(promotion_dirs.len());
-        for package_dir in promotion_dirs {
-            upgraded.push(
-                promote_conversation_adapter_workspace_package(
+        // #322 门禁 3（新适配器导入）：用户模式下全新适配器必须显式确认，
+        // `--dry-run` 只做预览，开发模式放行。该判定发生在任何写盘之前。
+        require_confirmation_for_new_adapters(
+            self,
+            &package_dirs,
+            params.developer,
+            params.dry_run,
+            params.yes,
+        )
+        .await?;
+
+        // 开发模式的仓库目录必须与 adapter id 同名；用户模式传入外部路径时放开
+        // 目录名限制，按清单 `id` 自动归位到受管目录。
+        // 阶段 A 先在临时区完成全部校验、版本 Diff 与（非 dry-run）快照 probe，
+        // 全部通过后阶段 B 才原子同步 common/ 与受管 <adapter_id>/ 并提交激活。
+        let promotion_options = WorkspacePromotionOptions {
+            enforce_directory_name: params.developer,
+            // 升级是「让受管工作区跟上源」的动作，源不在受管目录时需原子归位。
+            sync_managed_workspace: true,
+            common_source_dir,
+            ..WorkspacePromotionOptions::default()
+        };
+        let mut prepared = Vec::with_capacity(package_dirs.len());
+        for package_dir in &package_dirs {
+            prepared.push(
+                prepare_workspace_promotion(
                     self,
-                    &package_dir,
+                    package_dir,
                     &managed_root,
                     params.dry_run,
+                    &promotion_options,
                 )
                 .await?,
             );
         }
-        let any_upgraded = upgraded
+
+        let has_ready = prepared
             .iter()
-            .any(|item| item.get("upgraded").and_then(Value::as_bool) == Some(true));
+            .any(|item| matches!(item, PreparedWorkspacePromotion::Ready(_)));
+        if params.developer && !params.dry_run && has_ready {
+            sync_common_scripts(&source_root, &managed_root)?;
+        }
+
+        let mut upgraded = Vec::with_capacity(prepared.len());
+        for item in prepared {
+            let value = match item {
+                PreparedWorkspacePromotion::Immediate(value) => value,
+                PreparedWorkspacePromotion::Ready(staged) => {
+                    commit_workspace_promotion(self, *staged, &promotion_options).await?
+                }
+            };
+            upgraded.push(value);
+        }
+        let any_upgraded = upgraded.iter().any(item_changed_workspace);
         if !params.dry_run && any_upgraded {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }
@@ -62,6 +106,7 @@ impl AppService {
             "source_root": source_root,
             "managed_root": managed_root,
             "upgraded": upgraded,
+            "summary": summarize_workspace_items(&upgraded),
         }))
     }
 
@@ -200,6 +245,9 @@ impl AppService {
                 .git_commit
                 .as_deref()
                 .and_then(clean_non_empty_string),
+            strict_version_gate: true,
+            sync_managed_workspace: false,
+            ..WorkspacePromotionOptions::default()
         };
         let mut promoted = promote_conversation_adapter_workspace_package_with_options(
             self,
@@ -217,7 +265,7 @@ impl AppService {
             object.insert("origin".to_string(), json!(params.origin));
             object.insert("registered".to_string(), json!(!params.dry_run && !skipped));
         }
-        if !params.dry_run && promoted.get("upgraded").and_then(Value::as_bool) == Some(true) {
+        if !params.dry_run && item_changed_workspace(&promoted) {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(promoted)
@@ -299,9 +347,7 @@ impl AppService {
                 .await?,
             );
         }
-        let any_registered = registered
-            .iter()
-            .any(|item| item.get("upgraded").and_then(Value::as_bool) == Some(true));
+        let any_registered = registered.iter().any(item_changed_workspace);
         if !dry_run && any_registered {
             self.runtime.refresh_conversation_adapter_catalog().await?;
         }

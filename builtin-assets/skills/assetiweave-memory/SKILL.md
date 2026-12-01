@@ -7,14 +7,27 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 所有操作均通过 AssetIWeave 原生 CLI（`aiwc`）纯读写契约完成。Agent 不直接读写底层 SQLite，也不绕过 CLI 直接修改 `.state/` 内部文件。
 
+> **参数以 CLI 自省为准，本 Skill 只讲工作流**：CLI 语法随版本演进，本文件刻意**不再手抄参数表**。需要核对某条命令的可见参数、JSON 扩展参数、默认值与冲突关系时，跑一次域级自省即可（零副作用、一次输出全部子树）：
+>
+> ```bash
+> aiwc conversation --help-all      # 对话域全景（含别名、参数分级、Output 契约）
+> aiwc memory --help-all            # 记忆域全景
+> aiwc memory recent get --help-all # 只收敛到单条命令的子树
+> ```
+>
+> `--help-all` 默认输出 Markdown；加 `--format json` 得到结构化命令树。它与 `--help` 的分工是：**`--help` 只给当前命令的显式参数，`--help-all` 给整棵子树的递归语法与隐藏参数**。
+
 ## 0. AI 调用最高铁律 (Mandatory JSON Output Rule)
 
 - **所有命令强制携带 `--format json`**：
   AI 调用任何 `aiwc` CLI 命令时，**必须显式附加 `--format json` 参数**，统一解析标准 JSON 信封 `{"ok": true, "data": ...}`（错误时为 `{"ok": false, "error": ...}`）。严禁在不带 `--format json` 的默认终端表格（Table）模式下调用。
+- **人模式极简 = JSON 扩展参数必须显式开门**：
+  部分低频精密参数（如 `conversation list` 的 `--unprocessed`、`--parent`、`--adapter`、`--current-project`）在人模式下被隐藏，它们只在带 `--format json` 时可用；漏加会得到 `JSON_MODE_REQUIRED` 错误与可直接照抄的修复提示。看到该错误时补 `--format json`，不要去掉参数。
 - **乐观执行与零试探原则**：
-  默认假设运行时正常，直接按本文档契约调用业务命令；**严禁在启动时执行 `doctor` 或 `--help` 试探命令**。
+  默认假设运行时正常，直接按本文档契约调用业务命令；**严禁在启动时执行 `doctor` 或逐条 `--help` 试探**。只有契约确实存疑时，才跑一次 `--help-all` 自省。
 - **执行 `conversation` 命令前必须先增量同步（Sync-Before-Read）**：
   在单次任务中，首次执行任何 `aiwc conversation ...` 命令（`list`、`search`、`outline`、`card get`）前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保本地 SQLite 会话库与索引已纳入最新对话与新增轮次。同一轮任务内同步一次即可，后续连续 `outline`/`card get` 下钻无需重复同步；如仅需排查本地编程会话可附加 `--kind session`；常规场景严禁擅自使用 `--full` / `--force`；若遇 SQLite 瞬时锁占用按第 5 节间隔 3~5 秒重试。
+
 
 ---
 
@@ -44,11 +57,11 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
      # 按关键词跨会话检索命中卡片
      aiwc conversation search --query "<关键词>" --limit 10 --format json
 
-     # 或查看近期窗口内的活跃会话列表（含 project_slug 与水位）
-     aiwc conversation list --window 48h --format json
+     # 或查看近期活跃会话列表（含 project_slug 与水位）
+     aiwc conversation list --time 48h --format json
 
-     # 或读取近期工作（读时时间段纯粹切片，支持 --window, --since, --until, --all）
-     aiwc memory recent get --window 48h --format json
+     # 或读取近期工作（读时时间段纯粹切片：--time <N>h|<N>d，或 --all）
+     aiwc memory recent get --time 48h --format json
      aiwc memory project get --current-project --format json
      ```
    - **第 2 步：提取 Session 短 ID 并立刻衔接取证**：
@@ -61,20 +74,23 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 ---
 
-### 命令拓扑 (Agent-Facing Command Map)
+### 命令拓扑与选型标准 (Which Subcommand, and Why)
 
-| 目的 | 命令（均须携带 `--format json`） | 说明 |
+> 每条命令的完整参数请用 `aiwc <domain> --help-all` 一跳获取。下表只回答「**什么时候用哪条、为什么**」。以下调用无一例外都要带 `--format json`。
+
+| 何时用 | 用哪条 | 为什么是它 |
 | --- | --- | --- |
-| **前置增量同步** | `aiwc conversation sync --incremental [--kind session\|web] --format json` | **执行任何 `conversation` 查询/取证命令前的必跑前置步骤**（同轮任务同步一次即可，常规严禁使用 `--full` / `--force`） |
-| **大纲骨架（支持批量）** | `aiwc conversation outline <id1> [<id2> ...] [--layer <outline\|process\|detail>] --format json` | 基于三档探索协议自适应返回大纲骨架（多 ID 时返回 `level: "batch"`），含轮次真实开始时间 `started_at` |
-| **单卡正文** | `aiwc conversation card get <card_id> [--raw] --format json` | O(1) 直读单张卡片正文；加 `--raw` 直接输出纯文本到 stdout |
-| **定位会话** | `aiwc conversation list [--window 48h] [--unprocessed] [--current-project] [--query <q>] [--parent <session-id>] --format json` | 返回会话列表及 `project_slug`、`watermark`、`unprocessed_turns`；`--unprocessed` 天然按时间正序回溯未处理会话 |
-| **跨会话检索** | `aiwc conversation search --query "<q>" [--limit 20] --format json` | 按关键词检索命中的会话卡片与摘要片段；命中子代理会话内部时附带父会话面包屑 |
-| **近期工作视图（读）** | `aiwc memory recent get [--window <w> \| --since <s> \| --until <u> \| --all] --format json` | 读时纯粹时间段机械切片，读取动态过滤后的近期闭环任务与常驻悬空叶子 |
-| **项目记忆视图（读）** | `aiwc memory project get [<project_path> \| --current-project] --format json` | 读取目标项目的 `projects/<slug>.md` 全量记忆视图 |
-| **结构化状态树（读）** | `aiwc memory state get [--project <path_or_slug> \| --current-project] --format json` | 读取 `.state/projects/<slug>.json` 强类型多叉树 |
-| **节点状态修正（写）** | `aiwc memory status <node_id> <completed\|dismissed\|unexplored> [--project <slug>] --format json` | 严格二态：将指定节点标为已完成（`completed`）、待探索（`unexplored`）或废案（`dismissed`），自动重绘 Markdown |
-| **演进提交（写）** | `aiwc memory commit --file <json_path> --format json` | 批量或单条提交主题树演进节点与水位（详见 `assetiweave-memory-generation` Skill） |
+| 本轮第一次要碰 `conversation` 数据 | `aiwc conversation sync`（默认 `--incremental`） | 不先同步就会读到旧索引，甚至把「还没落库」误判成「历史里没有」；常规严禁 `--full` / `--force` |
+| 只知道关键词，不知道落在哪个会话 | `aiwc conversation search` | 跨全部索引做卡片级检索；命中子代理内部会附带父会话面包屑 |
+| 知道大概主题/项目，要挑会话 | `aiwc conversation list` | 会话粒度清单，带 `project_slug`、`watermark`、`unprocessed_turns`；时间一律用 `--time <N>h` / `<N>d` |
+| 已拿到 session / turn / card ID（含 8 位短 ID） | `aiwc conversation outline` | 唯一的结构骨架入口，按 `--layer` 选信息量档位 |
+| 已定位到某张卡片，要看正文 | `aiwc conversation card get` | O(1) 直读单卡正文，避免为一张卡片展开整个会话 |
+| 想先看记忆层已经沉淀了什么，再决定是否下钻原始会话 | `aiwc memory recent get` / `aiwc memory project get` | 读时切片与项目投影，零写入，比扫原始会话省一个数量级 Token |
+| 需要强类型状态树做程序化判断 | `aiwc memory state get` | 直接给 `.state/projects/<slug>.json` 的树结构，不受 Markdown 投影裁剪 |
+| 要把某个悬空叶子打勾或作废 | `aiwc memory status` | 严格二态的唯一写入口，自动重绘 Markdown |
+| 要把一轮提炼结果落盘 | `aiwc memory commit` | 批量、原子，并自动推进水位（详见 `assetiweave-memory-generation` Skill） |
+
+**选型判断标准**：能命中关键词就别遍历列表；能从记忆层读到结论就别下钻原始会话；能读骨架就别拉正文；能批量传 ID 就别逐个 `outline`。
 
 ---
 
@@ -174,19 +190,20 @@ aiwc memory status <node_id> unexplored --format json
 
 ## 4. 读时时间段切片查询说明 (Read-Time Slicing Reference)
 
-`aiwc memory recent get` 是读时纯粹时间段机械切片，不修改磁盘持久化文件，支持以下参数：
+`aiwc memory recent get` 是读时纯粹时间段机械切片，不修改磁盘持久化文件。时间只有一种写法：**`--time <N>h` 或 `--time <N>d`**（正整数 + `h`/`d`，大小写不敏感），或者用 `--all` 完全不过滤时间。
+
 ```bash
-# 1. 快捷窗口过滤
-aiwc memory recent get --window 24h --format json
-aiwc memory recent get --window 7d --format json
+# 1. 相对时间切片（小时 / 天）
+aiwc memory recent get --time 24h --format json
+aiwc memory recent get --time 7d --format json
 
-# 2. 自定义起止时间段过滤
-aiwc memory recent get --since 2026-11-01 --until 2026-11-20 --format json
-
-# 3. 读取全量历史时间段（不过滤时间）
+# 2. 读取全量历史时间段（不过滤时间）
 aiwc memory recent get --all --format json
 ```
-- **互斥规则**：`--all` 与 `--window`/`--since`/`--until` 互斥；`--window` 与 `--since`/`--until` 互斥。
+
+- **互斥规则**：`--all` 与 `--time` 互斥，二选一；两者都不给时取后端默认窗口。
+- **已移除的旧写法**：绝对日期、起止区间与「窗口」类开关都已从该命令物理移除，`--time 2026-11-01` 会直接报错并提示只能用 `<N>h` / `<N>d`。需要按绝对日期复盘时，改用 `conversation list` / `outline` 定位会话，再用 `recent get` 的粗粒度切片复核。
+
 
 ---
 

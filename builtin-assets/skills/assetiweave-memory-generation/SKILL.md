@@ -7,6 +7,16 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
 
 本 Skill 定义 AssetIWeave 项目记忆（Project Memory）的标准全量增量提炼流程与 CLI 工具调用契约。
 
+> **参数以 CLI 自省为准**：本文件不再手抄命令参数表。执行前若不确定某条命令的可见参数、JSON 扩展参数（隐藏参数，需显式 `--format json` 才能用）、默认值或冲突关系，跑一次域级自省即可（零副作用）：
+>
+> ```bash
+> aiwc conversation --help-all   # 对话域全景（含参数分级与 Output 契约）
+> aiwc memory --help-all         # 记忆域全景
+> ```
+>
+> 下面是**工作流、铁律与判断标准**；语法细节交给 `--help-all`，避免与代码漂移。
+
+
 ---
 
 ## 0. 核心架构与最高执行红线 (Architecture & Iron Rules)
@@ -16,7 +26,7 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
    `~/.assetiweave/memories/<tenant>/.state/projects/<slug>.json` 是项目记忆多叉树（Topic Tree）、交互轮次真实开始时间戳（`turn_started_at`）与二态生命周期的**唯一持久化真相源**。
    会话扫描游标由全局单文件水位账本 `~/.assetiweave/memories/<tenant>/.state/watermarks.json` 集中管理；轻量级同步回执 `~/.assetiweave/memories/<tenant>/.state/last_sync.json` 记录每次同步的变动节点与摘要。
 2. **彻底剥离 Recent 写入心智（读时纯粹时间段机械切片）**：
-   `.state/recent.json` 与 `recent/latest.md` 的磁盘写入已被物理清退。Recent 记忆不再作为磁盘持久化文件写入，而是完全作为**读时纯粹时间段机械切片**，在调用 `aiwc memory recent get`（通过 `--window`、`--since`、`--until` 或 `--all`）时按需动态计算并纯函数呈现。
+   `.state/recent.json` 与 `recent/latest.md` 的磁盘写入已被物理清退。Recent 记忆不再作为磁盘持久化文件写入，而是完全作为**读时纯粹时间段机械切片**，在调用 `aiwc memory recent get`（传 `--time <N>h` / `--time <N>d`，或 `--all` 关闭时间过滤）时按需动态计算并纯函数呈现。
 3. **零手写 Markdown（单向确定性投影）**：
    `projects/<slug>.md` 完全由 Rust 后端根据 `.state/projects/<slug>.json` 数据中枢**自动纯函数覆盖渲染**。
    **Agent 只需生成并提交结构化 JSON（调用 `aiwc memory commit --format json`），严禁手动编辑或直接写入 `projects/<slug>.md`！**
@@ -32,7 +42,7 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
 2. **执行 `conversation` 命令前必须先增量同步**：
    每次启动记忆提炼流程、执行 `aiwc conversation list` 等任何 `conversation` 命令前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保最新会话与新增轮次已落库；严禁跳过同步直接拉取未处理列表或误判为空；整轮提炼开头同步一次即可（分批推进期间无需重复同步），常规提炼严禁使用 `--full` / `--force`。
 3. **严禁契约摸索、源码逆向与临时采集脚本**：
-   本文件第 2 节已完整给出所有命令的参数与 JSON Schema。执行过程中**严禁运行 `--help` 试探命令、严禁 `grep` 或读取仓库 Rust 源码查字段、严禁编写临时 Python 脚本循环调用 CLI**。
+   命令的可见参数、隐藏的 JSON 扩展参数、默认值与冲突关系，一律以 `aiwc <domain> --help-all` 一跳自省为准。执行过程中**严禁 `grep` 或读取仓库 Rust 源码查字段、严禁编写临时 Python 脚本循环调用 CLI 试探**；只有 `--help-all` 与本文档都答不上来时，才可停下来说明能力缺口。
 4. **防因果倒置与时间正序分批**：
    默认执行不限时间窗口的 `aiwc conversation list --unprocessed --limit 200 --format json`。CLI 返回的结果已按**时间正序（从旧到新，ASC 顺序）**排列，**必须严格按从旧到新正序处理**，严禁倒序提炼，以防新会话先于旧会话扫描而导致无法承接旧节点的因果倒置；积压较多时按批次（每批 10~15 个会话）分步推进。
 5. **三档探索逐级下钻，防止挤爆上下文**：
@@ -56,7 +66,7 @@ aiwc conversation sync --incremental --format json
 - **瞬时锁重试**：若遇 `error returned from database: (code: 5) database is locked`，属桌面端并发写库瞬时占用，间隔 3~5 秒重试同一命令即可。
 
 ### Step 1：单次调用获取全部未处理增量会话（默认不限时间窗口）
-调用 `conversation list` 并开启 `--unprocessed` 过滤。**默认不要叠加 `--window`**——窄窗口会漏掉「起始时间早已滑出窗口、但水位仍为 0 的历史积压会话」：
+调用 `conversation list` 并开启 `--unprocessed` 过滤（该参数属 JSON 扩展层，必须同时带 `--format json`）。**默认不要叠加 `--time`**——窄窗口会漏掉「起始时间早已滑出窗口、但水位仍为 0 的历史积压会话」：
 ```bash
 aiwc conversation list --unprocessed --limit 200 --format json
 ```
@@ -133,9 +143,10 @@ aiwc memory commit --file /tmp/aiwc_memory_commit.json --format json
 
 ---
 
-## 2. CLI 工具说明书与精确 JSON 契约 (CLI Reference & Schemas)
+## 2. JSON 输出契约与写接口模板 (Output Contracts & Payload Schemas)
 
-> **注意**：以下所有命令均必须携带 `--format json`。
+> **注意**：以下所有命令均必须携带 `--format json`。本节只固化**输出/提交的数据契约**（字段语义、列序、锚点规则），命令自身的可见参数与隐藏的 JSON 扩展参数以 `aiwc <domain> --help-all` 为准，不在此重复抄写。
+
 
 ### 2.1 `aiwc conversation sync` —— 前置增量同步（确保会话最新）
 ```bash
@@ -153,8 +164,8 @@ aiwc conversation sync --incremental --kind session --format json
 # 推荐口径：不限时间窗口，按时间正序回溯全部未处理会话
 aiwc conversation list --unprocessed --limit 200 --format json
 
-# 仅在用户明确要求「只看最近 N 天」时追加窗口
-aiwc conversation list --window 48h --unprocessed --format json
+# 仅在用户明确要求「只看最近 N 天」时追加相对时间切片
+aiwc conversation list --time 48h --unprocessed --format json
 ```
 输出信封示例：
 ```json
@@ -294,8 +305,8 @@ aiwc memory status <node_id> unexplored --format json
 
 ### 2.8 `aiwc memory recent get` / `aiwc memory project get` —— 读取 Markdown 视图
 ```bash
-# 读时纯粹时间段切片（支持 --window, --since, --until, --all）
-aiwc memory recent get --window 48h --format json
+# 读时纯粹时间段切片（--time <N>h|<N>d；--all 关闭时间过滤）
+aiwc memory recent get --time 48h --format json
 aiwc memory recent get --all --format json
 
 # 读取项目全量记忆

@@ -96,7 +96,7 @@ aiwc conversation session export <session-id> --output-root <directory>
 aiwc conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
 aiwc conversation adapter validate <manifest>
 aiwc conversation adapter try-run <manifest> --method read_session --location <source> --yes
-aiwc conversation adapter register <manifest> --yes
+aiwc conversation adapter upgrade <manifest> --yes
 aiwc conversation source add \
   --id <source-id> \
   --adapter <adapter-id> \
@@ -116,6 +116,9 @@ aiwc conversation sync --source <source-id>
 
 外部 adapter 是可信可执行脚本。注册前检查 manifest 路径、命令和 hash。不要承诺操作系统级沙箱。
 
+`conversation adapter upgrade` 是唯一的提升入口（已无独立的注册子命令）：它既能刷新已安装适配器，也能首次导入新包。用户模式首次导入需要显式 `--yes`；`-d` / `--developer` 开发模式与 `--dry-run` 预览都不需要。完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
+
+
 ### ZCode
 
 本 skill 已提供 ZCode adapter：
@@ -134,7 +137,7 @@ aiwc conversation adapter try-run "$MANIFEST" \
   --method read_session \
   --location ~/.zcode/cli/db/db.sqlite \
   --yes
-aiwc conversation adapter register "$MANIFEST" --yes
+aiwc conversation adapter upgrade "$MANIFEST" --yes
 aiwc conversation source add \
   --id zcode-live \
   --adapter zcode \
