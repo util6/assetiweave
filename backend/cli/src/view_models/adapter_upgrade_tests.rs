@@ -50,6 +50,20 @@ fn item(adapter_id: &str, status: &str, version: &str, previous: Option<&str>) -
 
 fn payload(items: Vec<Value>) -> Value {
     let total = items.len();
+    let count_status = |status: &str| {
+        items
+            .iter()
+            .filter(|item| item.get("status").and_then(Value::as_str) == Some(status))
+            .count()
+    };
+    let upgraded = count_status("upgraded");
+    let installed = count_status("installed");
+    let unchanged = count_status("unchanged");
+    // 后端 summary 的 skipped 计数按条目 `skipped` 布尔聚合（dry-run 与未写盘项均置真）。
+    let skipped = items
+        .iter()
+        .filter(|item| item.get("skipped").and_then(Value::as_bool) == Some(true))
+        .count();
     json!({
         "dry_run": false,
         "developer": false,
@@ -59,11 +73,11 @@ fn payload(items: Vec<Value>) -> Value {
         "upgraded": items,
         "summary": {
             "total": total,
-            "upgraded": 0,
-            "installed": 0,
-            "unchanged": total,
-            "skipped": total,
-            "actionable": 0
+            "upgraded": upgraded,
+            "installed": installed,
+            "unchanged": unchanged,
+            "skipped": skipped,
+            "actionable": total - unchanged
         }
     })
 }
@@ -125,6 +139,24 @@ fn partial_upgrade_draws_compact_table_and_folds_unchanged() {
     // 变更文件数来自 file_diff（+1 ~2 -0）
     assert!(text.contains("3 file(s) changed (+1 ~2 -0)"), "{text}");
     assert!(text.contains("Unchanged (2): beta, gamma"), "{text}");
+}
+
+#[test]
+fn summary_line_prefers_backend_summary_when_present() {
+    // 非 dry-run 下摘要计数应直接复用后端聚合的 summary，而非重新遍历条目。
+    let mut value = payload(vec![
+        item("alpha", "upgraded", "2.0.0", Some("1.0.0")),
+        item("beta", "unchanged", "0.2.0", Some("0.2.0")),
+    ]);
+    value["summary"]["upgraded"] = json!(7);
+    value["summary"]["installed"] = json!(3);
+    value["summary"]["unchanged"] = json!(2);
+    let text = emit_text(&value);
+
+    assert!(
+        text.contains("Adapter upgrade (user): 7 upgraded, 3 installed, 2 unchanged"),
+        "{text}"
+    );
 }
 
 #[test]

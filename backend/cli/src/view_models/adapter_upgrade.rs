@@ -57,42 +57,80 @@ impl AdapterUpgradeViewModel {
         if self.dry_run {
             mode.push_str(", dry-run");
         }
-        let mut upgraded = 0usize;
-        let mut installed = 0usize;
-        let mut unchanged = 0usize;
+        let counts = self.summary_counts();
+        let mut parts = Vec::new();
+        if counts.upgraded > 0 {
+            parts.push(format!("{} upgraded", counts.upgraded));
+        }
+        if counts.installed > 0 {
+            parts.push(format!("{} installed", counts.installed));
+        }
+        parts.push(format!("{} unchanged", counts.unchanged));
+        format!("Adapter upgrade ({mode}): {}", parts.join(", "))
+    }
+
+    /// 摘要计数：优先复用后端聚合的 `summary`，缺失时才回退到条目遍历。
+    fn summary_counts(&self) -> SummaryCounts {
+        // 后端 `summary` 的 upgraded/installed 只在非 dry-run 时统计真正写盘的条目
+        // （dry-run 下 status=preview 被计入 skipped），故 dry-run 无法从 summary 还原
+        // 「预览将升级 / 新装」的拆分，只能回退遍历，确保摘要行与现状逐字一致。
+        if !self.dry_run {
+            if let Some(counts) = SummaryCounts::from_backend(&self.summary) {
+                return counts;
+            }
+        }
+        self.counts_from_items()
+    }
+
+    fn counts_from_items(&self) -> SummaryCounts {
+        let mut counts = SummaryCounts::default();
         for item in &self.items {
-            match status(item) {
-                "upgraded" => upgraded += 1,
-                "installed" => installed += 1,
-                // dry-run 下会写盘的条目统一是 `preview` 状态：有旧版本算升级，
-                // 无旧版本算首次安装，让摘要与真实结果同形。
+            let entry = UpgradeItem::new(item);
+            match entry.status() {
+                "upgraded" => counts.upgraded += 1,
+                "installed" => counts.installed += 1,
+                // dry-run 下会写盘的条目统一是 `preview`：有旧版本算升级，否则算首次安装，
+                // 让摘要与真实结果同形。
                 "preview" => {
-                    if item
-                        .get("previous_version")
-                        .and_then(Value::as_str)
-                        .is_some()
-                    {
-                        upgraded += 1;
+                    if entry.has_previous_version() {
+                        counts.upgraded += 1;
                     } else {
-                        installed += 1;
+                        counts.installed += 1;
                     }
                 }
                 _ => {
-                    if is_unchanged(item) {
-                        unchanged += 1;
+                    if entry.is_unchanged() {
+                        counts.unchanged += 1;
                     }
                 }
             }
         }
-        let mut parts = Vec::new();
-        if upgraded > 0 {
-            parts.push(format!("{upgraded} upgraded"));
-        }
-        if installed > 0 {
-            parts.push(format!("{installed} installed"));
-        }
-        parts.push(format!("{unchanged} unchanged"));
-        format!("Adapter upgrade ({mode}): {}", parts.join(", "))
+        counts
+    }
+}
+
+/// 摘要行所需的三项计数。
+#[derive(Debug, Default, Clone, Copy)]
+struct SummaryCounts {
+    upgraded: usize,
+    installed: usize,
+    unchanged: usize,
+}
+
+impl SummaryCounts {
+    /// 解析后端 `summary`：三项计数都在且为非负整数时返回 `Some`。
+    fn from_backend(summary: &Value) -> Option<Self> {
+        let count = |key: &str| {
+            summary
+                .get(key)
+                .and_then(Value::as_u64)
+                .map(|value| value as usize)
+        };
+        Some(Self {
+            upgraded: count("upgraded")?,
+            installed: count("installed")?,
+            unchanged: count("unchanged")?,
+        })
     }
 }
 
@@ -109,7 +147,7 @@ impl Renderable for AdapterUpgradeViewModel {
         let notable: Vec<&Value> = self
             .items
             .iter()
-            .filter(|item| !is_unchanged(item))
+            .filter(|item| !UpgradeItem::new(item).is_unchanged())
             .collect();
         if notable.is_empty() {
             writeln!(
@@ -129,12 +167,13 @@ impl Renderable for AdapterUpgradeViewModel {
             &["Adapter", "Status", "Version", "Hash", "Note"],
         );
         for item in &notable {
+            let entry = UpgradeItem::new(item);
             table.add_row(vec![
-                Cell::new(adapter_id(item)),
-                kit::status_cell(status_text(item), status_tone(item)),
-                Cell::new(version_display(item)),
-                Cell::new(hash_display(item)),
-                Cell::new(note_display(item)),
+                Cell::new(entry.adapter_id()),
+                kit::status_cell(entry.status_text(), entry.status_tone()),
+                Cell::new(entry.version_display()),
+                Cell::new(entry.hash_display()),
+                Cell::new(entry.note_display()),
             ]);
         }
         writeln!(w, "{table}")?;
@@ -142,8 +181,8 @@ impl Renderable for AdapterUpgradeViewModel {
         let unchanged: Vec<String> = self
             .items
             .iter()
-            .filter(|item| is_unchanged(item))
-            .map(adapter_id)
+            .filter(|item| UpgradeItem::new(item).is_unchanged())
+            .map(|item| UpgradeItem::new(item).adapter_id())
             .collect();
         let folded = kit::folded_list("Unchanged", &unchanged);
         if !folded.is_empty() {
@@ -178,96 +217,103 @@ fn bool_field(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn status(item: &Value) -> &str {
-    item.get("status").and_then(Value::as_str).unwrap_or("")
-}
+/// 单条升级结果的只读视图：集中封装「取字段 → 缺失/空串兜底」的重复逻辑。
+struct UpgradeItem<'a>(&'a Value);
 
-fn is_unchanged(item: &Value) -> bool {
-    status(item) == "unchanged"
-}
-
-fn adapter_id(item: &Value) -> String {
-    item.get("adapter_id")
-        .and_then(Value::as_str)
-        .unwrap_or("—")
-        .to_string()
-}
-
-fn status_text(item: &Value) -> String {
-    let raw = status(item);
-    if raw.is_empty() {
-        "—".to_string()
-    } else {
-        raw.replace('_', " ")
+impl<'a> UpgradeItem<'a> {
+    fn new(value: &'a Value) -> Self {
+        Self(value)
     }
-}
 
-fn status_tone(item: &Value) -> Tone {
-    match status(item) {
-        "upgraded" | "installed" => Tone::Ok,
-        "preview" => Tone::Warn,
-        "unchanged" => Tone::Neutral,
-        "version_not_incremented" | "version_downgrade" => Tone::Error,
-        _ => Tone::Neutral,
+    /// 取非空字符串字段：缺失或空串统一视作 `None`。
+    fn str_field(&self, key: &str) -> Option<&'a str> {
+        self.0
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
     }
-}
 
-fn version_display(item: &Value) -> String {
-    let version = item
-        .get("version")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("—");
-    match item
-        .get("previous_version")
-        .and_then(Value::as_str)
-        .filter(|prev| !prev.is_empty() && *prev != version)
-    {
-        Some(previous) => format!("{previous} -> {version}"),
-        None => version.to_string(),
+    fn status(&self) -> &'a str {
+        self.0.get("status").and_then(Value::as_str).unwrap_or("")
     }
-}
 
-fn hash_display(item: &Value) -> String {
-    item.get("activated_hash")
-        .and_then(Value::as_str)
-        .or_else(|| item.get("content_hash").and_then(Value::as_str))
-        .filter(|hash| !hash.is_empty())
-        .map(kit::short_hash)
-        .unwrap_or_else(|| "—".to_string())
-}
+    fn is_unchanged(&self) -> bool {
+        self.status() == "unchanged"
+    }
 
-fn note_display(item: &Value) -> String {
-    if let Some(warning) = item
-        .get("cleanup_warning")
-        .and_then(Value::as_str)
-        .filter(|warning| !warning.is_empty())
-    {
-        return format!("cleanup warning: {warning}");
+    fn has_previous_version(&self) -> bool {
+        self.0
+            .get("previous_version")
+            .and_then(Value::as_str)
+            .is_some()
     }
-    if let Some(reason) = item
-        .get("reason")
-        .and_then(Value::as_str)
-        .filter(|reason| !reason.is_empty() && *reason != "unchanged")
-    {
-        return reason.replace('_', " ");
+
+    fn adapter_id(&self) -> String {
+        self.str_field("adapter_id").unwrap_or("—").to_string()
     }
-    if let Some(diff) = item.get("file_diff").filter(|diff| !diff.is_null()) {
-        let added = diff.get("added_count").and_then(Value::as_u64).unwrap_or(0);
-        let modified = diff
-            .get("modified_count")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let removed = diff
-            .get("removed_count")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let total = added + modified + removed;
-        if total > 0 {
-            return format!("{total} file(s) changed (+{added} ~{modified} -{removed})");
+
+    fn status_text(&self) -> String {
+        let raw = self.status();
+        if raw.is_empty() {
+            "—".to_string()
+        } else {
+            raw.replace('_', " ")
         }
     }
-    String::new()
+
+    fn status_tone(&self) -> Tone {
+        match self.status() {
+            "upgraded" | "installed" => Tone::Ok,
+            "preview" => Tone::Warn,
+            "unchanged" => Tone::Neutral,
+            "version_not_incremented" | "version_downgrade" => Tone::Error,
+            _ => Tone::Neutral,
+        }
+    }
+
+    fn version_display(&self) -> String {
+        let version = self.str_field("version").unwrap_or("—");
+        match self
+            .str_field("previous_version")
+            .filter(|previous| *previous != version)
+        {
+            Some(previous) => format!("{previous} -> {version}"),
+            None => version.to_string(),
+        }
+    }
+
+    fn hash_display(&self) -> String {
+        self.0
+            .get("activated_hash")
+            .and_then(Value::as_str)
+            .or_else(|| self.0.get("content_hash").and_then(Value::as_str))
+            .filter(|hash| !hash.is_empty())
+            .map(kit::short_hash)
+            .unwrap_or_else(|| "—".to_string())
+    }
+
+    fn note_display(&self) -> String {
+        if let Some(warning) = self.str_field("cleanup_warning") {
+            return format!("cleanup warning: {warning}");
+        }
+        if let Some(reason) = self
+            .str_field("reason")
+            .filter(|reason| *reason != "unchanged")
+        {
+            return reason.replace('_', " ");
+        }
+        if let Some(diff) = self.0.get("file_diff").filter(|diff| !diff.is_null()) {
+            let count = |key: &str| diff.get(key).and_then(Value::as_u64).unwrap_or(0);
+            let added = count("added_count");
+            let modified = count("modified_count");
+            let removed = count("removed_count");
+            let total = added + modified + removed;
+            if total > 0 {
+                return format!("{total} file(s) changed (+{added} ~{modified} -{removed})");
+            }
+        }
+        String::new()
+    }
 }
 
 #[cfg(test)]
