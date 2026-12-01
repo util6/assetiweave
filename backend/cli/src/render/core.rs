@@ -155,11 +155,7 @@ impl OutputRenderer {
                     "ok": false,
                     "error": err
                 });
-                writeln!(
-                    out,
-                    "{}",
-                    serde_json::to_string_pretty(&envelope).unwrap_or_default()
-                )
+                writeln!(out, "{}", to_pretty_json(&envelope)?)
             }
             OutputFormat::Table => {
                 writeln!(err_out, "Error: {}", err.message)?;
@@ -175,20 +171,21 @@ impl OutputRenderer {
     }
 }
 
+/// 统一把 JSON 载荷渲染为 pretty 字符串；序列化失败上抛 `io::Error` 而非静默空行。
+fn to_pretty_json(value: &Value) -> io::Result<String> {
+    serde_json::to_string_pretty(value).map_err(io::Error::other)
+}
+
 fn write_ok_envelope(w: &mut dyn Write, data: &Value) -> io::Result<()> {
     let envelope = serde_json::json!({
         "ok": true,
         "data": data
     });
-    writeln!(
-        w,
-        "{}",
-        serde_json::to_string_pretty(&envelope).unwrap_or_default()
-    )
+    writeln!(w, "{}", to_pretty_json(&envelope)?)
 }
 
 fn write_details_block(w: &mut dyn Write, details: &Value) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(details).unwrap_or_default();
+    let text = to_pretty_json(details)?;
     writeln!(w, "Details:")?;
     for line in text.lines() {
         writeln!(w, "  {line}")?;

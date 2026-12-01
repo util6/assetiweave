@@ -6,13 +6,14 @@ use crate::render::core::{CommandOutput, OutputContext, OutputRenderer};
 use serde_json::json;
 
 fn emit_text(format: OutputFormat, value: serde_json::Value) -> String {
+    emit_with_mode(format, LegacyJsonOutput::new(value))
+}
+
+fn emit_with_mode(format: OutputFormat, output: LegacyJsonOutput) -> String {
     let renderer = OutputRenderer::new(OutputContext::new(format, false, false));
     let mut buf: Vec<u8> = Vec::new();
     renderer
-        .emit_to(
-            CommandOutput::structured(LegacyJsonOutput::new(value)),
-            &mut buf,
-        )
+        .emit_to(CommandOutput::structured(output), &mut buf)
         .expect("emit");
     String::from_utf8(buf).expect("utf8")
 }
@@ -50,6 +51,27 @@ fn table_mode_prints_pretty_json_without_envelope() {
         )
     );
     assert!(!text.contains("\"ok\""));
+}
+
+#[test]
+fn always_enveloped_mode_envelopes_in_both_formats() {
+    let value = json!({"settings": {"theme": "dark"}});
+    let expected = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&json!({
+            "ok": true,
+            "data": {"settings": {"theme": "dark"}}
+        }))
+        .unwrap()
+    );
+    // 旧 `render_ok_json` / `render_json_value`：table 与 json 都打带信封的 pretty JSON。
+    for format in [OutputFormat::Table, OutputFormat::Json] {
+        let text = emit_with_mode(
+            format,
+            LegacyJsonOutput::with_mode(value.clone(), LegacyMode::AlwaysEnveloped),
+        );
+        assert_eq!(text, expected, "mode=AlwaysEnveloped format={format:?}");
+    }
 }
 
 #[test]

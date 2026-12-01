@@ -13,17 +13,24 @@ pub use core::{CommandOutput, OutputRenderer};
 use crate::args::OutputFormat;
 use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor, Tenant};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
+use legacy::{LegacyJsonOutput, LegacyMode};
 use serde::Serialize;
+use serde_json::Value;
+
+/// 把任意可序列化载荷经 [`LegacyJsonOutput`] 过渡层发射到真实 stdout。
+///
+/// 序列化失败时以 `null` 作为载荷（与成功路径字节一致；仅在理论失败时兜底）。
+fn emit_legacy<T: Serialize + ?Sized>(val: &T, format: OutputFormat, mode: LegacyMode) {
+    let value = serde_json::to_value(val).unwrap_or(Value::Null);
+    let renderer = OutputRenderer::from_env(format);
+    let _ = renderer.emit(CommandOutput::structured(LegacyJsonOutput::with_mode(
+        value, mode,
+    )));
+}
 
 pub fn render_ok_json<T: Serialize + ?Sized>(val: &T) {
-    let envelope = serde_json::json!({
-        "ok": true,
-        "data": val
-    });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&envelope).unwrap_or_default()
-    );
+    // 旧 `render_ok_json`：任何格式都打印带信封的 pretty JSON。
+    emit_legacy(val, OutputFormat::Table, LegacyMode::AlwaysEnveloped);
 }
 
 pub fn render_json_value(val: &serde_json::Value) {
@@ -31,14 +38,8 @@ pub fn render_json_value(val: &serde_json::Value) {
 }
 
 pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(val);
-        }
-        OutputFormat::Table => {
-            println!("{}", serde_json::to_string_pretty(val).unwrap_or_default());
-        }
-    }
+    // 旧 `render_generic`：json 打信封、table 打不带信封的 pretty JSON。
+    emit_legacy(val, format, LegacyMode::FormatAware);
 }
 
 pub fn render_skills(skills: &[CatalogAsset], format: OutputFormat) {

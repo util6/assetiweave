@@ -34,7 +34,7 @@ impl Renderable for VersionViewModel {
     }
 
     fn to_json_data(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        view_json_data(self)
     }
 }
 
@@ -62,8 +62,13 @@ impl Renderable for OverviewViewModel {
     }
 
     fn to_json_data(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        view_json_data(self)
     }
+}
+
+/// 视图模型共用的 JSON 载荷转换：整体 `serde` 序列化，失败时回落 `Null`。
+fn view_json_data<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
 #[cfg(test)]
