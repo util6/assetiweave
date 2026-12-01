@@ -294,10 +294,15 @@ pub(crate) fn active_runtime_trusts_snapshot(
         package.runtime_ready
             && package.runtime_gate_status == ConversationAdapterRuntimeGateStatus::Ready
             && package.trusted_package_hash.as_deref() == Some(effective_package_hash)
-            && crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)
-                .ok()
-                .and_then(|path| path.canonicalize().ok())
-                == version_dir.canonicalize().ok()
+            && matches!(
+                (
+                    crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)
+                        .ok()
+                        .and_then(|path| path.canonicalize().ok()),
+                    version_dir.canonicalize().ok(),
+                ),
+                (Some(installed), Some(expected)) if installed == expected
+            )
     });
     let adapter_matches = adapter.is_some_and(|adapter| {
         adapter.enabled && adapter.trusted_hash.as_deref() == Some(effective_adapter_hash)

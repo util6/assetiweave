@@ -395,3 +395,50 @@ fn version_errors_carry_their_own_codes_and_the_file_diff() {
     assert_eq!(downgrade.code(), VERSION_DOWNGRADE_CODE);
     assert!(downgrade.to_string().contains("lower than"), "{downgrade}");
 }
+
+#[test]
+fn missing_snapshot_directory_is_not_trusted_even_when_hash_matches() {
+    let fixture = ready_fixture();
+    let missing_dir = fixture.managed_root.join("packages").join("missing-rev");
+    let mut package = active_package("com.example.demo");
+    package.install_dir = missing_dir.to_string_lossy().to_string();
+    package.trusted_package_hash = Some("pkg-hash".to_string());
+
+    let adapter = ConversationAdapter {
+        id: "demo".to_string(),
+        name: "Demo Adapter".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: Some(
+            missing_dir
+                .join("conversation-adapter.json")
+                .to_string_lossy()
+                .to_string(),
+        ),
+        executable_path: None,
+        content_hash: Some("adapter-hash".to_string()),
+        trusted_hash: Some("adapter-hash".to_string()),
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["probe".to_string(), "read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: None,
+        app_kind: None,
+        created_at: "2026-01-01T00:00:00Z".to_string(),
+        updated_at: "2026-01-01T00:00:00Z".to_string(),
+    };
+
+    assert!(
+        !active_runtime_trusts_snapshot(
+            Some(&package),
+            Some(&adapter),
+            "pkg-hash",
+            "adapter-hash",
+            &missing_dir,
+        ),
+        "missing snapshot directory must not match via None == None"
+    );
+}

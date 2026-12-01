@@ -246,12 +246,19 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         assert!(fs::canonicalize(&snapshot)
             .expect("canonical snapshot")
             .starts_with(canonical_managed.join("packages")));
+        let managed_dir = PathBuf::from(item["managed_dir"].as_str().expect("managed dir"));
+        assert!(
+            fs::canonicalize(&managed_dir)
+                .expect("canonical managed dir")
+                .starts_with(&canonical_managed),
+            "developer upgrade must materialize the managed workspace copy, got {managed_dir:?}"
+        );
         let source = PathBuf::from(item["source_dir"].as_str().expect("source dir"));
         assert!(
             fs::canonicalize(&source)
                 .expect("canonical source")
-                .starts_with(&canonical_managed),
-            "promotion must read from the synchronized managed copy, got {source:?}"
+                .starts_with(fs::canonicalize(workspace.repo()).expect("canonical repo")),
+            "stage A must read straight from the repository source without pre-polluting managed root, got {source:?}"
         );
     }
 

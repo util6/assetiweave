@@ -506,3 +506,96 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
 
     drop(service);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouched_on_failure() {
+    let home = TempHome::new("developer-stage-a");
+    let service = home.service().await;
+    let repo_adapters = home
+        .root
+        .join("repo")
+        .join("builtin-assets")
+        .join("adapters");
+    let repo_common = repo_adapters.join("common");
+    fs::create_dir_all(&repo_common).expect("create repo common");
+    fs::write(repo_common.join("payload-policy.mjs"), "// v1 common\n")
+        .expect("write repo common v1");
+
+    let alpha = repo_adapters.join("alpha-dev");
+    write_package(
+        &alpha,
+        "com.example.alpha-dev",
+        "alpha-dev",
+        "1.0.0",
+        &probe_script(1),
+    );
+    fs::write(alpha.join("payload-policy.mjs"), "// bundled stale\n")
+        .expect("write adapter payload-policy");
+
+    let beta = repo_adapters.join("beta-dev");
+    write_package(
+        &beta,
+        "com.example.beta-dev",
+        "beta-dev",
+        "1.0.0",
+        &probe_script(1),
+    );
+
+    std::env::set_current_dir(home.root.join("repo")).expect("enter repo");
+    service
+        .upgrade_conversation_adapter_workspace(upgrade_params(None, true, false, false))
+        .await
+        .expect("initial developer install");
+
+    // 1. 修改仓库 common/ 但未升版本：--developer --dry-run 必须叠加仓库 common/ 并报需升版本，
+    //    且绝不能提前改写受管 common/ 或受管适配器工作区。
+    fs::write(repo_common.join("payload-policy.mjs"), "// v2 common\n")
+        .expect("edit repo common v2");
+    let managed_before = tree_snapshot(&home.adapter_root());
+    let db_before = db_fingerprint(&home.home());
+    let err = service
+        .upgrade_conversation_adapter_workspace(upgrade_params(None, true, true, false))
+        .await
+        .expect_err("repo common edit without version bump must be caught in dry-run");
+    assert_eq!(err.code(), VERSION_NOT_INCREMENTED);
+    assert_eq!(tree_snapshot(&home.adapter_root()), managed_before);
+    assert_eq!(db_fingerprint(&home.home()), db_before);
+
+    // 2. 升 alpha-dev 版本以接纳 v2 common，但同时令 beta-dev 在同一批中无升版本改动（或 probe 失败）：
+    //    整个批次失败后，alpha-dev 的受管目录与受管 common/ 必须仍保持 v1 未被污染。
+    write_package(
+        &alpha,
+        "com.example.alpha-dev",
+        "alpha-dev",
+        "1.1.0",
+        &probe_script(2),
+    );
+    fs::write(alpha.join("payload-policy.mjs"), "// bundled stale\n")
+        .expect("keep adapter payload-policy");
+    fs::write(beta.join("adapter.sh"), "#!/bin/sh\nexit 1\n").expect("break beta probe");
+    write_package(
+        &beta,
+        "com.example.beta-dev",
+        "beta-dev",
+        "1.1.0",
+        "#!/bin/sh\nexit 1\n",
+    );
+
+    let batch_err = service
+        .upgrade_conversation_adapter_workspace(upgrade_params(None, true, false, false))
+        .await
+        .expect_err("failing probe on beta-dev must abort the entire developer batch");
+    assert!(!batch_err.to_string().is_empty());
+    assert_eq!(
+        tree_snapshot(&home.adapter_root()),
+        managed_before,
+        "failing developer batch must leave managed common/ and sibling workspaces untouched"
+    );
+    assert_eq!(
+        db_fingerprint(&home.home()),
+        db_before,
+        "failing developer batch must leave database untouched"
+    );
+
+    drop(service);
+}

@@ -28,6 +28,20 @@ impl AppService {
             )));
         }
 
+        let common_source_dir = if params.developer {
+            let dir = source_root
+                .join(crate::backend::infrastructure::conversations::COMMON_RUNTIME_DIR_NAME);
+            if !dir.is_dir() {
+                return Err(AppError::Validation(format!(
+                    "repository common scripts directory was not found: {}",
+                    dir.display()
+                )));
+            }
+            Some(dir)
+        } else {
+            None
+        };
+
         // #322 门禁 3（新适配器导入）：用户模式下全新适配器必须显式确认，
         // `--dry-run` 只做预览，开发模式放行。该判定发生在任何写盘之前。
         require_confirmation_for_new_adapters(
@@ -39,35 +53,47 @@ impl AppService {
         )
         .await?;
 
-        // #202: developer mode still trusts exactly the same managed snapshot as
-        // user mode. The checkout is synchronized into the managed user
-        // directory first and promotion reads from there.
-        let promotion_dirs = if params.developer && !params.dry_run {
-            sync_developer_workspaces(&source_root, &managed_root, &package_dirs)?
-        } else {
-            package_dirs
-        };
-
         // 开发模式的仓库目录必须与 adapter id 同名；用户模式传入外部路径时放开
         // 目录名限制，按清单 `id` 自动归位到受管目录。
+        // 阶段 A 先在临时区完成全部校验、版本 Diff 与（非 dry-run）快照 probe，
+        // 全部通过后阶段 B 才原子同步 common/ 与受管 <adapter_id>/ 并提交激活。
         let promotion_options = WorkspacePromotionOptions {
             enforce_directory_name: params.developer,
             // 升级是「让受管工作区跟上源」的动作，源不在受管目录时需原子归位。
             sync_managed_workspace: true,
+            common_source_dir,
             ..WorkspacePromotionOptions::default()
         };
-        let mut upgraded = Vec::with_capacity(promotion_dirs.len());
-        for package_dir in promotion_dirs {
-            upgraded.push(
-                promote_conversation_adapter_workspace_package_with_options(
+        let mut prepared = Vec::with_capacity(package_dirs.len());
+        for package_dir in &package_dirs {
+            prepared.push(
+                prepare_workspace_promotion(
                     self,
-                    &package_dir,
+                    package_dir,
                     &managed_root,
                     params.dry_run,
                     &promotion_options,
                 )
                 .await?,
             );
+        }
+
+        let has_ready = prepared
+            .iter()
+            .any(|item| matches!(item, PreparedWorkspacePromotion::Ready(_)));
+        if params.developer && !params.dry_run && has_ready {
+            sync_common_scripts(&source_root, &managed_root)?;
+        }
+
+        let mut upgraded = Vec::with_capacity(prepared.len());
+        for item in prepared {
+            let value = match item {
+                PreparedWorkspacePromotion::Immediate(value) => value,
+                PreparedWorkspacePromotion::Ready(staged) => {
+                    commit_workspace_promotion(self, *staged, &promotion_options).await?
+                }
+            };
+            upgraded.push(value);
         }
         let any_upgraded = upgraded.iter().any(item_changed_workspace);
         if !params.dry_run && any_upgraded {
@@ -221,6 +247,7 @@ impl AppService {
                 .and_then(clean_non_empty_string),
             strict_version_gate: true,
             sync_managed_workspace: false,
+            ..WorkspacePromotionOptions::default()
         };
         let mut promoted = promote_conversation_adapter_workspace_package_with_options(
             self,

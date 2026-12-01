@@ -90,7 +90,7 @@ pub fn sync_developer_workspaces(
     result
 }
 
-fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> AppResult<()> {
+pub(super) fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> AppResult<()> {
     let source_common = adapter_root.join(COMMON_RUNTIME_DIR_NAME);
     if !source_common.is_dir() {
         return Err(AppError::Validation(format!(
