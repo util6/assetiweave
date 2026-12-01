@@ -1,5 +1,6 @@
 use clap::{Args, Subcommand};
 
+use super::time_filter::TimeFilterArgs;
 use asset_core::application::ConversationNoisePolicyParams;
 
 // `data candidates` 与 `data cleanup --category` 共享的噪声 / 宽限期参数。
@@ -145,11 +146,8 @@ pub struct ConversationSearchArgs {
     #[arg(long, default_value_t = 0, help = "Result offset for pagination")]
     pub offset: usize,
 
-    #[arg(long, help = "Search query starting timestamp filter")]
-    pub since: Option<String>,
-
-    #[arg(long, help = "Search query ending timestamp filter")]
-    pub until: Option<String>,
+    #[command(flatten)]
+    pub time: TimeFilterArgs,
 
     #[arg(long, help = "Format results in timeline order")]
     pub timeline: bool,
@@ -157,6 +155,15 @@ pub struct ConversationSearchArgs {
 
 #[derive(Args, Debug)]
 pub struct ConversationListArgs {
+    #[command(flatten)]
+    pub time: TimeFilterArgs,
+
+    #[arg(long, help = "Filter by project path or name")]
+    pub project: Option<String>,
+
+    #[arg(long, help = "Search query filter")]
+    pub query: Option<String>,
+
     #[arg(long, default_value_t = 15, help = "Maximum sessions count")]
     pub limit: usize,
 
@@ -167,35 +174,6 @@ pub struct ConversationListArgs {
         help = "Result offset for pagination"
     )]
     pub offset: usize,
-
-    #[arg(
-        long,
-        num_args = 1..=2,
-        value_name = "TIME",
-        help = "Time filter: single number in hours (e.g. 24), start time to now (e.g. '2026-10-13'), or two endpoints (e.g. 2026-10-13 2026-10-20)"
-    )]
-    pub time: Vec<String>,
-
-    #[arg(long, help = "Time window filter (e.g. 24, 24h, 48h)")]
-    pub window: Option<String>,
-
-    #[arg(
-        long,
-        help = "Start time filter (e.g. 24h, yesterday, today, or RFC3339)"
-    )]
-    pub since: Option<String>,
-
-    #[arg(
-        long,
-        help = "Time range filter like 'a..b' or 'a - b' (e.g. '2026-10-13..2026-10-16', 'yesterday..today')"
-    )]
-    pub range: Option<String>,
-
-    #[arg(long, help = "End time filter")]
-    pub until: Option<String>,
-
-    #[arg(long, help = "Filter by project path or name")]
-    pub project: Option<String>,
 
     #[arg(long, hide = true, help = "Filter by current project directory")]
     pub current_project: bool,
@@ -210,9 +188,6 @@ pub struct ConversationListArgs {
         help = "List the Subagent Sessions dispatched under this parent session (accepts 8-hex short ID)"
     )]
     pub parent: Option<String>,
-
-    #[arg(long, help = "Search query filter")]
-    pub query: Option<String>,
 
     #[arg(
         long,

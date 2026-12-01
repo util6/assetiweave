@@ -104,6 +104,7 @@ fn test_collect_derives_risk_profile() {
 
 #[test]
 fn test_collect_classifies_hidden_and_conflicting_args() {
+    // 可见参数 + 互斥关系：`memory recent get` 的 `--all` 与共享 `--time` 互斥。
     let domain = collect_domain("memory");
     let recent_get = domain
         .flatten()
@@ -111,26 +112,49 @@ fn test_collect_classifies_hidden_and_conflicting_args() {
         .find(|node| node.path == "memory recent get")
         .expect("memory recent get node");
 
+    // 统一时间契约后，`--window` / `--since` / `--until` / 隐藏 `--date` 均已移除。
+    for removed in ["window", "since", "until", "date"] {
+        assert!(
+            !recent_get.options.iter().any(|arg| arg.id == removed),
+            "`--{removed}` 必须已从 memory recent get 移除"
+        );
+        assert!(
+            !recent_get
+                .hidden_options
+                .iter()
+                .any(|arg| arg.id == removed),
+            "`--{removed}` 不得残留在隐藏分栏"
+        );
+    }
     assert!(
-        recent_get
-            .hidden_options
-            .iter()
-            .any(|arg| arg.id == "date" && arg.hidden),
-        "`--date` must land in the hidden bucket"
-    );
-    assert!(
-        !recent_get.options.iter().any(|arg| arg.id == "date"),
-        "hidden `--date` must not leak into visible options"
+        recent_get.options.iter().any(|arg| arg.id == "time"),
+        "共享 `--time` 必须出现在可见选项"
     );
 
-    let window = recent_get
+    let all = recent_get
         .options
         .iter()
-        .find(|arg| arg.long.as_deref() == Some("--window"))
-        .expect("--window option");
-    assert!(window.conflicts_with.contains(&"--all".to_string()));
-    assert!(window.conflicts_with.contains(&"--since".to_string()));
-    assert!(window.conflicts_with.contains(&"--until".to_string()));
+        .find(|arg| arg.long.as_deref() == Some("--all"))
+        .expect("--all option");
+    assert!(all.conflicts_with.contains(&"--time".to_string()));
+
+    // JSON 扩展层：`conversation list` 的 `--offset` 必须隐藏且归入 json_only 分栏。
+    let conversation = collect_domain("conversation");
+    let list = conversation
+        .flatten()
+        .into_iter()
+        .find(|node| node.path == "conversation list")
+        .expect("conversation list node");
+    assert!(
+        list.json_only_options
+            .iter()
+            .any(|arg| arg.id == "offset" && arg.hidden),
+        "`--offset` must land in the json-only bucket and stay hidden"
+    );
+    assert!(
+        !list.options.iter().any(|arg| arg.id == "offset"),
+        "hidden `--offset` must not leak into visible options"
+    );
 }
 
 #[test]

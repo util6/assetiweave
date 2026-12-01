@@ -15,6 +15,7 @@ pub mod settings;
 pub mod skill;
 pub mod source;
 pub mod tenant;
+pub mod time_filter;
 pub mod update;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};

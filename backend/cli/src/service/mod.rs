@@ -389,6 +389,7 @@ impl CliService {
     pub async fn list_conversation_sessions(
         &self,
         args: &crate::args::conversation::ConversationListArgs,
+        since: Option<String>,
     ) -> Result<Vec<asset_core::domain::conversations::ConversationSessionListItem>> {
         let project_path = if args.current_project {
             std::env::current_dir()
@@ -404,10 +405,10 @@ impl CliService {
             limit: Some(args.limit),
             offset: Some(args.offset),
             project_path,
-            since: args.since.clone(),
-            until: args.until.clone(),
-            window: args.window.clone(),
-            range: args.range.clone(),
+            since,
+            until: None,
+            window: None,
+            range: None,
             parent_session_id: args.parent.clone(),
             order_asc: false,
             model_tag_ids: None,

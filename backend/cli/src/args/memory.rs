@@ -1,5 +1,7 @@
 use clap::{Args, Subcommand};
 
+use super::time_filter::TimeFilterArgs;
+
 #[derive(Args, Debug)]
 #[command(about = "Manage progressive Memory and topic tree states")]
 pub struct MemoryArgs {
@@ -42,37 +44,16 @@ pub enum MemoryRecentCommand {
 
 #[derive(Args, Debug)]
 pub struct MemoryRecentGetArgs {
-    #[arg(
-        long,
-        conflicts_with_all = ["all", "since", "until"],
-        help = "time window shortcut (e.g. 24h, 48h, 72h, 7d, 30d)"
-    )]
-    pub window: Option<String>,
-
-    #[arg(
-        long,
-        conflicts_with_all = ["all", "window"],
-        help = "start time (YYYY-MM-DD or RFC3339)"
-    )]
-    pub since: Option<String>,
-
-    #[arg(
-        long,
-        conflicts_with_all = ["all", "window"],
-        help = "end time (YYYY-MM-DD or RFC3339)"
-    )]
-    pub until: Option<String>,
+    #[command(flatten)]
+    pub time: TimeFilterArgs,
 
     #[arg(
         long,
         default_value_t = false,
-        conflicts_with_all = ["window", "since", "until"],
-        help = "include all time without date/window filtering"
+        conflicts_with = "time",
+        help = "include all time without time filtering"
     )]
     pub all: bool,
-
-    #[arg(long, hide = true)]
-    pub date: Option<String>,
 }
 
 #[derive(Args, Debug)]
