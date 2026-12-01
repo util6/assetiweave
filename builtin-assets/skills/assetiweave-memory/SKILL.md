@@ -13,25 +13,34 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
   AI 调用任何 `aiwc` CLI 命令时，**必须显式附加 `--format json` 参数**，统一解析标准 JSON 信封 `{"ok": true, "data": ...}`（错误时为 `{"ok": false, "error": ...}`）。严禁在不带 `--format json` 的默认终端表格（Table）模式下调用。
 - **乐观执行与零试探原则**：
   默认假设运行时正常，直接按本文档契约调用业务命令；**严禁在启动时执行 `doctor` 或 `--help` 试探命令**。
+- **执行 `conversation` 命令前必须先增量同步（Sync-Before-Read）**：
+  在单次任务中，首次执行任何 `aiwc conversation ...` 命令（`list`、`search`、`outline`、`card get`）前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保本地 SQLite 会话库与索引已纳入最新对话与新增轮次。同一轮任务内同步一次即可，后续连续 `outline`/`card get` 下钻无需重复同步；如仅需排查本地编程会话可附加 `--kind session`；常规场景严禁擅自使用 `--full` / `--force`；若遇 SQLite 瞬时锁占用按第 5 节间隔 3~5 秒重试。
 
 ---
 
 ## 1. 逐级取证事实求证协议 (Progressive Evidence & Fact Verification Protocol)
 
 ### 双入口取证流 (Dual-Entry Verification Flow)
+> **前置同步铁律**：只要本次任务会调用任何 `aiwc conversation` 命令（无论走入口 A 还是入口 B），在首次调用前**必须先执行一次** `aiwc conversation sync --incremental --format json`（同一轮任务内同步一次即可）。
+
 用户的使用场景分为两种入口，**两者必须最终无缝汇入三档逐级取证链路**：
 
 1. **入口 A：精确短 ID 入口 (Direct Short-ID Entry)**
    - 当用户 Prompt、问题输入或记忆锚点中已提供 8 位十六进制短 ID（例如 `dff13ef0`）或完整 Session/Turn/Card ID 时（支持一次传入 1 个或多个 ID）：
-   - **第一步直接调用**骨架还原命令（推荐 L1 骨架档）：
+   - **完成前置增量同步后，直接调用**骨架还原命令（推荐 L1 骨架档）：
      ```bash
+     aiwc conversation sync --incremental --format json
      aiwc conversation outline <id1> [<id2> ...] --layer outline --format json
      ```
 
 2. **入口 B：自然语言模糊回忆与近期工作入口 (Natural Language Recall Entry · 用户核心场景)**
    - 当用户用自然语言提问回忆历史事实、近期研发进展、待探索悬空分支或排查经过时：
-   - **第 1 步：快速定位候选会话或记忆分支**：
+   - **第 1 步：前置增量同步并定位候选会话或记忆分支**：
+     若本次流程需要检索或读取 `conversation` 记录，**先执行一次增量同步**再执行 `search` / `list`（纯调用 `aiwc memory recent get` / `aiwc memory project get` 读取已沉淀的记忆缓存视图时可不前置 `sync`，但一旦衔接任何 `conversation` 命令必须先完成一次增量同步）：
      ```bash
+     # 首次执行 conversation 命令前必须先增量同步（同轮任务内一次即可）
+     aiwc conversation sync --incremental --format json
+
      # 按关键词跨会话检索命中卡片
      aiwc conversation search --query "<关键词>" --limit 10 --format json
 
@@ -56,6 +65,7 @@ description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体
 
 | 目的 | 命令（均须携带 `--format json`） | 说明 |
 | --- | --- | --- |
+| **前置增量同步** | `aiwc conversation sync --incremental [--kind session\|web] --format json` | **执行任何 `conversation` 查询/取证命令前的必跑前置步骤**（同轮任务同步一次即可，常规严禁使用 `--full` / `--force`） |
 | **大纲骨架（支持批量）** | `aiwc conversation outline <id1> [<id2> ...] [--layer <outline\|process\|detail>] --format json` | 基于三档探索协议自适应返回大纲骨架（多 ID 时返回 `level: "batch"`），含轮次真实开始时间 `started_at` |
 | **单卡正文** | `aiwc conversation card get <card_id> [--raw] --format json` | O(1) 直读单张卡片正文；加 `--raw` 直接输出纯文本到 stdout |
 | **定位会话** | `aiwc conversation list [--window 48h] [--unprocessed] [--current-project] [--query <q>] [--parent <session-id>] --format json` | 返回会话列表及 `project_slug`、`watermark`、`unprocessed_turns`；`--unprocessed` 天然按时间正序回溯未处理会话 |

@@ -26,23 +26,34 @@ description: AssetIWeave 记忆认知提炼工作流 SOP 与 CLI 契约说明书
    - `dismissed`（🗑️ 已废弃/误报墓碑）：代表废案或 AI 误判。在 `.state/` JSON 中持久化保留以防后续重扫复活，但在 Markdown 与 GUI 默认视图中**自动隐藏**；
    - 🚨 **严禁使用 `continued` 状态**：内部机制 `continued` 已从业务状态中彻底废弃。树形结构的演进脉络直接通过父子节点关系与消融机制体现，用户与展示模型是极简的二态待办（`- [ ]` / `- [x]`），CLI 校验会直接拦截并报错拒绝任何包含 `continued` 的提交。
 
-### 五条最高执行红线（违反将导致严重耗时劣化、因果倒置或记忆丢失）
+### 六条最高执行红线（违反将导致严重耗时劣化、因果倒置或记忆丢失）
 1. **强制 `--format json`**：
    AI 调用任何 `aiwc` CLI 命令时，**必须显式加上 `--format json` 参数**，统一解析 `{"ok": true, "data": ...}` 标准信封，严禁在默认的人类终端表格（Table）模式下调用。
-2. **严禁契约摸索、源码逆向与临时采集脚本**：
+2. **执行 `conversation` 命令前必须先增量同步**：
+   每次启动记忆提炼流程、执行 `aiwc conversation list` 等任何 `conversation` 命令前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保最新会话与新增轮次已落库；严禁跳过同步直接拉取未处理列表或误判为空；整轮提炼开头同步一次即可（分批推进期间无需重复同步），常规提炼严禁使用 `--full` / `--force`。
+3. **严禁契约摸索、源码逆向与临时采集脚本**：
    本文件第 2 节已完整给出所有命令的参数与 JSON Schema。执行过程中**严禁运行 `--help` 试探命令、严禁 `grep` 或读取仓库 Rust 源码查字段、严禁编写临时 Python 脚本循环调用 CLI**。
-3. **防因果倒置与时间正序分批**：
+4. **防因果倒置与时间正序分批**：
    默认执行不限时间窗口的 `aiwc conversation list --unprocessed --limit 200 --format json`。CLI 返回的结果已按**时间正序（从旧到新，ASC 顺序）**排列，**必须严格按从旧到新正序处理**，严禁倒序提炼，以防新会话先于旧会话扫描而导致无法承接旧节点的因果倒置；积压较多时按批次（每批 10~15 个会话）分步推进。
-4. **三档探索逐级下钻，防止挤爆上下文**：
+5. **三档探索逐级下钻，防止挤爆上下文**：
    主力采用 `--layer outline` 批量拉取问答骨架；仅在缺少文件改动或命令信息时升级到 `--layer process`；仅在需排查路径或核实具体细节时单点下钻 `--layer detail` 或 `card get`。
-5. **🚨 严禁对记忆存储目录执行任何物理删除命令（`rm` / `rm -rf` / `find -delete` 等）**：
+6. **🚨 严禁对记忆存储目录执行任何物理删除命令（`rm` / `rm -rf` / `find -delete` 等）**：
    记忆目录（`~/.assetiweave/memories/<tenant>/`）是累计状态真源。状态修正一律走 CLI 增量写接口：`aiwc memory commit` 或 `aiwc memory status`。
 
 ---
 
-## 1. 标准 4 步极速执行工作流 (4-Step Fast Workflow)
+## 1. 标准执行工作流（前置同步 + 4 步极速提炼）
 
-一次完整的近期记忆生成应在 **3~6 次工具调用** 内完成：
+一次完整的近期记忆生成应在 **4~7 次工具调用** 内完成：
+
+### Step 0：前置增量同步（确保本地会话状态最新）
+在执行 `aiwc conversation list` 或任何 `conversation` 取证命令前，先执行 **1 次**增量同步以确保本地 SQLite 已写入最新会话与轮次：
+```bash
+aiwc conversation sync --incremental --format json
+```
+- **单轮只同步一次**：整轮记忆提炼开头执行一次即可，后续 Step 1~Step 4（包括积压会话分批推进期间）无需重复调用 `sync`。
+- **禁止全量重扫**：常规提炼严禁使用 `--full` / `--force`，避免全量重解析带来高额耗时。
+- **瞬时锁重试**：若遇 `error returned from database: (code: 5) database is locked`，属桌面端并发写库瞬时占用，间隔 3~5 秒重试同一命令即可。
 
 ### Step 1：单次调用获取全部未处理增量会话（默认不限时间窗口）
 调用 `conversation list` 并开启 `--unprocessed` 过滤。**默认不要叠加 `--window`**——窄窗口会漏掉「起始时间早已滑出窗口、但水位仍为 0 的历史积压会话」：
@@ -126,7 +137,18 @@ aiwc memory commit --file /tmp/aiwc_memory_commit.json --format json
 
 > **注意**：以下所有命令均必须携带 `--format json`。
 
-### 2.1 `aiwc conversation list` —— 查询未处理增量会话（默认全量正序）
+### 2.1 `aiwc conversation sync` —— 前置增量同步（确保会话最新）
+```bash
+# 推荐口径：增量同步全量已启用数据源（整轮记忆提炼开头执行一次即可）
+aiwc conversation sync --incremental --format json
+
+# 仅增量同步本地编程会话（跳过 web 记录）
+aiwc conversation sync --incremental --kind session --format json
+```
+- 统一返回 `{"ok": true, "data": ...}` 标准 JSON 信封（汇总本次同步的会话与增量结果）。
+- **禁止全量重扫**：常规记忆提炼严禁附加 `--full` / `--force`，避免触发全量会话重解析。
+
+### 2.2 `aiwc conversation list` —— 查询未处理增量会话（默认全量正序）
 ```bash
 # 推荐口径：不限时间窗口，按时间正序回溯全部未处理会话
 aiwc conversation list --unprocessed --limit 200 --format json
@@ -154,7 +176,7 @@ aiwc conversation list --window 48h --unprocessed --format json
 }
 ```
 
-### 2.2 `aiwc conversation outline` —— 三档探索协议（支持批量）
+### 2.3 `aiwc conversation outline` —— 三档探索协议（支持批量）
 ```bash
 # L1 主力档：仅 QA 骨架与时间戳（5 列，防爆上下文）
 aiwc conversation outline <id1> <id2> --layer outline --format json
@@ -183,12 +205,12 @@ aiwc conversation outline <id1> --layer detail --format json
   - 传入 1 个 ID 时：`data` 为 `{"level": "session", "session_id": "...", "total_turns": 3, "turns": {"columns": [...], "rows": [...]}}`。
   - 传入多个 ID 时：`data` 为批量容器 `{"level": "batch", "items": [ {"level": "session", ...}, ... ], "truncated": false}`。
 
-### 2.3 `aiwc conversation card get` —— 单卡精确正文直读
+### 2.4 `aiwc conversation card get` —— 单卡精确正文直读
 ```bash
 aiwc conversation card get <card_id> --format json
 ```
 
-### 2.4 `aiwc memory state get` —— 读取既有项目状态树
+### 2.5 `aiwc memory state get` —— 读取既有项目状态树
 ```bash
 # 读取指定项目的 .state/projects/<slug>.json
 aiwc memory state get --project <project_slug_or_path> --format json
@@ -198,7 +220,7 @@ aiwc memory state get --current-project --format json
 ```
 返回该项目已有的 `topic_trees`（各 Topic 下的节点 `id`、`parent_id`、`summary`、`status`、`turn_started_at`）。
 
-### 2.5 `aiwc memory commit` —— 批量提交演进节点与推进水位（核心写接口）
+### 2.6 `aiwc memory commit` —— 批量提交演进节点与推进水位（核心写接口）
 推荐使用 `--file <json_path> --format json` 一次性批量提交。
 
 #### 批量提交 JSON 标准模板：
@@ -257,7 +279,7 @@ aiwc memory state get --current-project --format json
 > - 自动原子重绘 `projects/<slug>.md` 并生成 `.state/last_sync.json` 同步回执；
 > - 严禁在提交 JSON 中包含已废弃的 `window` 字段。
 
-### 2.6 `aiwc memory status` —— 单节点状态修正（严格二态）
+### 2.7 `aiwc memory status` —— 单节点状态修正（严格二态）
 当用户指出某条悬空叶子“其实已经做完”或“是个废案不再考虑”时调用：
 ```bash
 # 标记为已完成闭环（打勾）
@@ -270,7 +292,7 @@ aiwc memory status <node_id> dismissed --format json
 aiwc memory status <node_id> unexplored --format json
 ```
 
-### 2.7 `aiwc memory recent get` / `aiwc memory project get` —— 读取 Markdown 视图
+### 2.8 `aiwc memory recent get` / `aiwc memory project get` —— 读取 Markdown 视图
 ```bash
 # 读时纯粹时间段切片（支持 --window, --since, --until, --all）
 aiwc memory recent get --window 48h --format json
@@ -286,6 +308,7 @@ aiwc memory project get --current-project --format json
 
 | 场景 | ❌ 错误做法（严禁） | ✅ 正确做法（标准） |
 | :--- | :--- | :--- |
+| **同步前置** | 跳过 `sync` 直接调用 `conversation list --unprocessed`，漏掉新会话/新轮次或误判为空短路 | 在首次调用任何 `conversation` 命令前先执行一次 `aiwc conversation sync --incremental --format json` |
 | **状态赋值** | 节点或父节点设置 `status: "continued"`（导致 CLI 报错拒绝） | 严格二态：仅使用 `completed`、`unexplored`，废案使用 `dismissed` |
 | **增量发现顺序** | 倒序挑选会话进行提炼（因果倒置，后发生的会话先提炼导致无法承接旧节点） | 严格按 `conversation list --unprocessed` 返回的时间正序（从旧到新）依次提炼 |
 | **多轮时间绑定** | 节点沿用数周前父会话的轮次时间，或随意捏造时间戳 | 绑定当前会话最新产出结论的真实 `turn_index`，由后端自动注入真实 `turn_started_at` |
