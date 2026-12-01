@@ -88,3 +88,73 @@ fn test_help_all_leaf_with_required_args_does_not_validate() {
     assert!(stdout.contains("`<CARD_ID>`"));
     assert!(!db.exists());
 }
+
+#[test]
+fn test_help_all_json_marks_registered_json_only_flags() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["conversation", "list", "--help-all", "--format", "json"])
+        .assert()
+        .success();
+    let json: Value = serde_json::from_slice(&assert.get_output().stdout).expect("json envelope");
+    let command = &json["data"]["command"];
+
+    let json_only = command["json_only_options"]
+        .as_array()
+        .expect("json_only_options");
+    let ids = json_only
+        .iter()
+        .map(|arg| arg["id"].as_str().unwrap_or_default())
+        .collect::<Vec<_>>();
+    for expected in [
+        "offset",
+        "unprocessed",
+        "parent",
+        "adapter",
+        "current_project",
+    ] {
+        assert!(ids.contains(&expected), "`{expected}` 必须是 json_only");
+    }
+    assert!(json_only.iter().all(|arg| arg["json_only"] == true));
+
+    let human = command["human_options"].as_array().expect("human_options");
+    for visible in ["limit", "project", "query", "time"] {
+        assert!(
+            human
+                .iter()
+                .any(|arg| arg["id"] == visible && arg["json_only"] == false),
+            "`{visible}` 必须留在人模式可见分栏"
+        );
+    }
+    assert!(!db.exists());
+}
+
+#[test]
+fn test_help_all_markdown_splits_json_only_flags_without_gate() {
+    // `--help-all` 必须绕过 JSON 门禁：不带 `--format json` 也不得报错。
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["conversation", "list", "--help-all"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+
+    let (human_section, json_section) = stdout
+        .split_once("JSON-mode Options (requires `--format json`):")
+        .expect("JSON-mode 分栏");
+    for flag in ["--offset", "--unprocessed", "--parent", "--adapter"] {
+        assert!(
+            json_section.contains(flag),
+            "`{flag}` 必须在 JSON-mode 分栏"
+        );
+        assert!(!human_section.contains(flag), "`{flag}` 不得混入人类分栏");
+    }
+    for flag in ["--limit", "--project", "--query", "--time"] {
+        assert!(human_section.contains(flag), "`{flag}` 必须留在人类分栏");
+    }
+    assert!(!db.exists());
+}

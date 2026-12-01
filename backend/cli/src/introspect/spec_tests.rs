@@ -2,7 +2,7 @@
 
 use clap::{Command, CommandFactory};
 
-use super::spec::{collect, json_only_flags, CommandSpec, JsonOnlyFlag};
+use super::spec::{collect, CommandSpec};
 use crate::affordance;
 use crate::args::CliArgs;
 
@@ -25,13 +25,7 @@ fn collect_domain(domain: &str) -> CommandSpec {
     let root = root_command();
     let registry = affordance::domain_registry(domain);
     let command = find(&root, &[domain]);
-    collect(
-        command,
-        &[domain.to_string()],
-        registry,
-        json_only_flags(),
-        None,
-    )
+    collect(command, &[domain.to_string()], registry, None)
 }
 
 #[test]
@@ -142,7 +136,7 @@ fn test_collect_classifies_hidden_and_conflicting_args() {
 #[test]
 fn test_collect_reads_defaults_possible_values_and_multiple() {
     let root = root_command();
-    let root_spec = collect(&root, &[], None, json_only_flags(), Some(1));
+    let root_spec = collect(&root, &[], None, Some(1));
     let format = root_spec
         .options
         .iter()
@@ -190,40 +184,46 @@ fn test_collect_reads_defaults_possible_values_and_multiple() {
 }
 
 #[test]
-fn test_json_only_flags_provider_is_empty_until_323_lands() {
-    assert!(
-        json_only_flags().is_empty(),
-        "#323 的 JSON 扩展参数注册表尚未合入，provider 必须保持空切片"
-    );
-
-    // 注入式契约：注册表一旦提供条目，参数就切换到 JSON 分栏。
+fn test_json_only_registry_drives_bucket_classification() {
     let root = root_command();
-    let unregister = find(&root, &["conversation", "adapter", "unregister"]);
-    let rules: &[JsonOnlyFlag] = &[("conversation adapter unregister", "dry_run", "--dry-run")];
+    let list = find(&root, &["conversation", "list"]);
     let spec = collect(
-        unregister,
-        &[
-            "conversation".to_string(),
-            "adapter".to_string(),
-            "unregister".to_string(),
-        ],
+        list,
+        &["conversation".to_string(), "list".to_string()],
         None,
-        rules,
         None,
     );
 
-    assert!(spec
+    let json_only_ids = spec
         .json_only_options
         .iter()
-        .any(|arg| arg.long.as_deref() == Some("--dry-run") && arg.json_only));
-    assert!(!spec
-        .options
-        .iter()
-        .any(|arg| arg.long.as_deref() == Some("--dry-run")));
-    assert!(spec
-        .options
-        .iter()
-        .any(|arg| arg.long.as_deref() == Some("--yes")));
+        .map(|arg| arg.id.as_str())
+        .collect::<Vec<_>>();
+    for expected in [
+        "offset",
+        "unprocessed",
+        "parent",
+        "adapter",
+        "current_project",
+    ] {
+        assert!(
+            json_only_ids.contains(&expected),
+            "`{expected}` 必须落入 JSON 扩展分栏，实际：{json_only_ids:?}"
+        );
+    }
+    assert!(spec.json_only_options.iter().all(|arg| arg.json_only));
+    assert!(spec.json_only_options.iter().all(|arg| arg.hidden));
+
+    // 高频人模式参数不得被误标。
+    for visible in ["limit", "project", "query", "time"] {
+        let arg = spec
+            .options
+            .iter()
+            .find(|arg| arg.id == visible)
+            .unwrap_or_else(|| panic!("`{visible}` 必须留在人模式可见分栏"));
+        assert!(!arg.json_only, "`{visible}` 不得被标记 json_only");
+    }
+    assert!(spec.hidden_options.is_empty(), "隐藏但未登记的参数不应出现");
 }
 
 #[test]
@@ -258,11 +258,11 @@ fn test_collect_merges_domain_affordance() {
 fn test_collect_depth_semantics() {
     let root = root_command();
 
-    let shallow = collect(&root, &[], None, json_only_flags(), Some(0));
+    let shallow = collect(&root, &[], None, Some(0));
     assert!(shallow.options.is_empty());
     assert!(shallow.subcommands.is_empty());
 
-    let one_level = collect(&root, &[], None, json_only_flags(), Some(1));
+    let one_level = collect(&root, &[], None, Some(1));
     assert!(!one_level.options.is_empty(), "根节点参数必须被提取");
     assert!(!one_level.subcommands.is_empty(), "顶层域必须出现");
     assert!(
@@ -273,7 +273,7 @@ fn test_collect_depth_semantics() {
         "Some(1) 下子命令只保留名称 / 别名 / 简介"
     );
 
-    let two_levels = collect(&root, &[], None, json_only_flags(), Some(2));
+    let two_levels = collect(&root, &[], None, Some(2));
     let conversation = two_levels
         .subcommands
         .iter()

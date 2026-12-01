@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use clap::{Command, CommandFactory};
 use serde_json::Value;
 
-use super::spec::{collect, json_only_flags, JsonOnlyFlag};
+use super::spec::collect;
 use super::{build_report, extract_format, head_args, path_tokens, resolve, HelpAllReport};
 use crate::affordance;
 use crate::args::{CliArgs, OutputFormat};
@@ -210,37 +210,60 @@ fn test_subtree_report_expands_leaves_with_parameters() {
 #[test]
 fn test_json_only_bucket_renders_in_dedicated_section() {
     let root = root_command();
-    let rules: &[JsonOnlyFlag] = &[
-        ("conversation adapter unregister", "dry_run", "--dry-run"),
-        ("conversation adapter unregister", "yes", "--yes"),
-    ];
-    let node = find(&root, &["conversation", "adapter", "unregister"]);
-    let path = vec![
-        "conversation".to_string(),
-        "adapter".to_string(),
-        "unregister".to_string(),
-    ];
-    let target = collect(node, &path, None, rules, None);
+    let node = find(&root, &["conversation", "list"]);
+    let path = vec!["conversation".to_string(), "list".to_string()];
+    let target = collect(node, &path, None, None);
     let report = HelpAllReport {
-        root: collect(&root, &[], None, json_only_flags(), Some(0)),
+        root: collect(&root, &[], None, Some(0)),
         target: Some(target),
     };
 
     let markdown = render_human(&report);
-    assert!(markdown.contains("JSON-mode options (requires `--format json`):"));
-    assert!(markdown.contains("`--dry-run`"));
+    assert!(markdown.contains("JSON-mode Options (requires `--format json`):"));
+
+    // JSON 分栏：5 个登记参数全部落在其中，且逐条标注需要 --format json。
+    let (human_section, json_section) = markdown
+        .split_once("JSON-mode Options (requires `--format json`):")
+        .expect("JSON-mode section");
+    for flag in [
+        "--offset",
+        "--unprocessed",
+        "--parent",
+        "--adapter",
+        "--current-project",
+    ] {
+        assert!(
+            json_section.contains(flag),
+            "`{flag}` 必须出现在 JSON-mode 分栏"
+        );
+        assert!(!human_section.contains(flag), "`{flag}` 不得出现在人类分栏");
+    }
+    assert_eq!(
+        json_section.matches("requires `--format json`").count(),
+        5,
+        "5 个 JSON 扩展参数各标注一次"
+    );
+    for flag in ["--limit", "--project", "--query", "--time"] {
+        assert!(human_section.contains(flag), "`{flag}` 必须留在人类分栏");
+    }
 
     let json = render_json(&report);
     let json_options = json["data"]["command"]["json_only_options"]
         .as_array()
         .expect("json options");
-    assert_eq!(json_options.len(), 2);
+    assert_eq!(json_options.len(), 5);
     assert!(json_options.iter().all(|arg| arg["json_only"] == true));
-    assert!(json["data"]["command"]["human_options"]
+
+    let human_options = json["data"]["command"]["human_options"]
         .as_array()
-        .expect("human options")
-        .iter()
-        .all(|arg| arg["json_only"] == false));
+        .expect("human options");
+    assert!(human_options.iter().all(|arg| arg["json_only"] == false));
+    for visible in ["limit", "project", "query", "time"] {
+        assert!(
+            human_options.iter().any(|arg| arg["id"] == visible),
+            "`{visible}` 必须留在 human_options"
+        );
+    }
 }
 
 /// 守卫：Affordance Markdown 中声明的每个命令路径与示例路径都必须真实存在。
@@ -251,13 +274,7 @@ fn test_affordance_documents_match_command_tree() {
     for domain in ["conversation", "memory"] {
         let registry = affordance::domain_registry(domain).expect("domain registry");
         let domain_command = find(&root, &[domain]);
-        let spec = collect(
-            domain_command,
-            &[domain.to_string()],
-            Some(registry),
-            json_only_flags(),
-            None,
-        );
+        let spec = collect(domain_command, &[domain.to_string()], Some(registry), None);
         let paths = spec
             .flatten()
             .iter()

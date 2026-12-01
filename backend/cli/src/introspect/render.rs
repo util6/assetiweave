@@ -211,9 +211,13 @@ fn push_node(out: &mut String, node: &CommandSpec, root: &CommandSpec) {
     }
 
     if !node.json_only_options.is_empty() {
-        out.push_str("\nJSON-mode options (requires `--format json`):\n");
+        out.push_str("\nJSON-mode Options (requires `--format json`):\n");
         for arg in &node.json_only_options {
-            out.push_str(&format!("  `{}` — {}\n", arg.label(), help_of(arg)));
+            out.push_str(&format!(
+                "  `{}` — {} · requires `--format json`\n",
+                arg.label(),
+                help_of(arg)
+            ));
         }
     }
 

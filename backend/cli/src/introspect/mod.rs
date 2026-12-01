@@ -222,14 +222,13 @@ fn unknown_path_error(command: &Command, path: &[String], token: &str) -> Box<Cl
 
 fn build_root_report(root: &Command) -> HelpAllReport {
     HelpAllReport {
-        root: spec::collect(root, &[], None, spec::json_only_flags(), Some(2)),
+        root: spec::collect(root, &[], None, Some(2)),
         target: None,
     }
 }
 
 fn build_report(root: &Command, head: &[&str]) -> IntrospectResult<HelpAllReport> {
     let tokens = path_tokens(head);
-    let json_only = spec::json_only_flags();
     let (node, path) = resolve(root, &tokens)?;
 
     if path.is_empty() {
@@ -237,11 +236,11 @@ fn build_report(root: &Command, head: &[&str]) -> IntrospectResult<HelpAllReport
     }
 
     // 子树模式不需要根命令的参数细节，`Some(0)` 让根保持轻量。
-    let root_spec = spec::collect(root, &[], None, json_only, Some(0));
+    let root_spec = spec::collect(root, &[], None, Some(0));
     let registry = affordance::domain_registry(&path[0]);
     Ok(HelpAllReport {
         root: root_spec,
-        target: Some(spec::collect(node, &path, registry, json_only, None)),
+        target: Some(spec::collect(node, &path, registry, None)),
     })
 }
 

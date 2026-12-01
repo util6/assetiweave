@@ -160,7 +160,12 @@ pub struct ConversationListArgs {
     #[arg(long, default_value_t = 15, help = "Maximum sessions count")]
     pub limit: usize,
 
-    #[arg(long, default_value_t = 0, help = "Result offset for pagination")]
+    #[arg(
+        long,
+        hide = true,
+        default_value_t = 0,
+        help = "Result offset for pagination"
+    )]
     pub offset: usize,
 
     #[arg(
@@ -192,14 +197,15 @@ pub struct ConversationListArgs {
     #[arg(long, help = "Filter by project path or name")]
     pub project: Option<String>,
 
-    #[arg(long, help = "Filter by current project directory")]
+    #[arg(long, hide = true, help = "Filter by current project directory")]
     pub current_project: bool,
 
-    #[arg(long, help = "Filter by adapter id")]
+    #[arg(long, hide = true, help = "Filter by adapter id")]
     pub adapter: Option<String>,
 
     #[arg(
         long,
+        hide = true,
         value_name = "SESSION_ID",
         help = "List the Subagent Sessions dispatched under this parent session (accepts 8-hex short ID)"
     )]
@@ -210,6 +216,7 @@ pub struct ConversationListArgs {
 
     #[arg(
         long,
+        hide = true,
         help = "Filter to sessions with unprocessed turns (watermark < turn_count)"
     )]
     pub unprocessed: bool,

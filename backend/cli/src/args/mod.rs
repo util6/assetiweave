@@ -7,6 +7,7 @@ pub mod config;
 pub mod conversation;
 pub mod doctor;
 pub mod harvester;
+pub mod json_only;
 pub mod memory;
 pub mod profile;
 pub mod schema;

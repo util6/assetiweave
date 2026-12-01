@@ -9,18 +9,7 @@ use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
 
 use crate::affordance::{AffordanceRegistry, CommandAffordance};
-
-/// JSON 扩展参数注册表条目：`(完整命令路径, 参数 id, 长参数名)`。
-pub type JsonOnlyFlag = (&'static str, &'static str, &'static str);
-
-/// JSON 扩展参数的唯一事实源。
-///
-/// #323（`--format json` 参数门禁）落地 `JsonOnlyArgRegistry` 后，把这里替换成
-/// 对该注册表的查询（`json_only_flags()` 直接返回注册表的规则集），
-/// 其余调用点一律不改：`collect()` 通过参数注入，测试可注入假数据。
-pub fn json_only_flags() -> &'static [JsonOnlyFlag] {
-    &[]
-}
+use crate::args::json_only;
 
 /// 会改变持久状态的动词（末段命令名）。
 const MUTATING_VERBS: &[&str] = &[
@@ -257,14 +246,14 @@ pub fn collect(
     cmd: &Command,
     path: &[String],
     registry: Option<&AffordanceRegistry>,
-    json_only: &[JsonOnlyFlag],
     depth: Option<usize>,
 ) -> CommandSpec {
     let full = depth != Some(0);
     let path_string = path.join(" ");
+    let path_segments = path.iter().map(String::as_str).collect::<Vec<_>>();
 
     let (positionals, options, json_only_options, hidden_options) = if full {
-        classify_args(cmd, &path_string, json_only)
+        classify_args(cmd, &path_segments)
     } else {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
@@ -285,7 +274,7 @@ pub fn collect(
             .map(|sub| {
                 let mut child_path = path.to_vec();
                 child_path.push(sub.get_name().to_string());
-                collect(sub, &child_path, registry, json_only, child_depth)
+                collect(sub, &child_path, registry, child_depth)
             })
             .collect()
     } else {
@@ -323,7 +312,7 @@ fn lookup_affordance(
 
 type ClassifiedArgs = (Vec<ArgSpec>, Vec<ArgSpec>, Vec<ArgSpec>, Vec<ArgSpec>);
 
-fn classify_args(cmd: &Command, path: &str, json_only: &[JsonOnlyFlag]) -> ClassifiedArgs {
+fn classify_args(cmd: &Command, path_segments: &[&str]) -> ClassifiedArgs {
     let mut positionals = Vec::new();
     let mut options = Vec::new();
     let mut json_only_options = Vec::new();
@@ -335,7 +324,7 @@ fn classify_args(cmd: &Command, path: &str, json_only: &[JsonOnlyFlag]) -> Class
         if id == "help" || id == "version" {
             continue;
         }
-        let spec = arg_spec(cmd, arg, path, json_only);
+        let spec = arg_spec(cmd, arg, path_segments);
         // 位置参数没有长/短名；未 `build()` 的 clap 命令树不会预先填充 index，
         // 因此这里按声明顺序补上序号。
         if spec.index.is_some() || (spec.long.is_none() && spec.short.is_none()) {
@@ -358,7 +347,7 @@ fn classify_args(cmd: &Command, path: &str, json_only: &[JsonOnlyFlag]) -> Class
     (positionals, options, json_only_options, hidden_options)
 }
 
-fn arg_spec(cmd: &Command, arg: &Arg, path: &str, json_only: &[JsonOnlyFlag]) -> ArgSpec {
+fn arg_spec(cmd: &Command, arg: &Arg, path_segments: &[&str]) -> ArgSpec {
     let id = arg.get_id().to_string();
     let mut aliases = Vec::new();
     for alias in arg.get_all_aliases().unwrap_or_default() {
@@ -418,9 +407,8 @@ fn arg_spec(cmd: &Command, arg: &Arg, path: &str, json_only: &[JsonOnlyFlag]) ->
             || matches!(arg.get_action(), ArgAction::Append | ArgAction::Count));
 
     let long = arg.get_long().map(|long| format!("--{long}"));
-    let is_json_only = json_only
-        .iter()
-        .any(|(rule_path, rule_id, _)| *rule_path == path && *rule_id == id);
+    // JSON 扩展层判定统一走 #323 的声明式注册表，路径使用主名（非别名）。
+    let is_json_only = json_only::is_json_only(path_segments, &id);
 
     ArgSpec {
         id,
