@@ -11,12 +11,8 @@
 //! - **运行期硬校验** [`enforce`]：在解析出 [`ArgMatches`] 之后、构造成强类型参数
 //!   之前，遍历命中的子命令链路，对每条登记项按 `value_source` 判定是否来自命令行。
 //!
-//! `--help-all` 自省引擎（另一 ticket）通过 [`json_only_args`] / [`find_json_only`]
-//! 读取本注册表，把这些隐藏参数单独归类为 `json_only: true` 渲染。
-
-// 注册表同时是 `--help-all` 的元数据来源：部分查询 API 在自省引擎接入前只有
-// 单测消费，因此本模块统一放宽 dead_code 检查。
-#![allow(dead_code)]
+//! `--help-all` 自省引擎通过 [`is_json_only`]（见 `introspect/spec.rs`）读取本注册表，
+//! 把这些隐藏参数单独归类为 `json_only: true` 渲染；`json_only_args` 目前仅测试使用。
 
 use crate::args::{CliArgs, OutputFormat};
 use crate::error::CliError;
@@ -105,7 +101,8 @@ pub const JSON_ONLY_ARGS: &[JsonOnlyArg] = &[
     },
 ];
 
-/// 遍历全部登记项（供 `--help-all` 等外部消费者读取元数据）。
+/// 遍历全部登记项（供自省渲染的备用消费方使用；目前仅测试消费）。
+#[cfg(test)]
 pub fn json_only_args() -> impl Iterator<Item = &'static JsonOnlyArg> {
     JSON_ONLY_ARGS.iter()
 }
