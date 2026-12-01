@@ -1,5 +1,5 @@
+use super::package_manifest::snapshot_conversation_adapter_package;
 use super::prelude::*;
-use walkdir::WalkDir;
 
 const PACKAGE_MANIFEST_FILE: &str = "conversation-adapter-package.json";
 const SUPPORTED_CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -103,6 +103,12 @@ pub struct ConversationAdapterPackageManifest {
     pub schema_version: u32,
     #[serde(alias = "packageId")]
     pub package_id: String,
+    /// 清单自声明的适配器 id（#322）。
+    ///
+    /// 可选：9 个内置包与历史用户包都未声明，保持 `None` 继续可用；一旦声明，
+    /// 必须与适配器清单的 `id` 完全一致，否则预检直接阻断。
+    #[serde(default, alias = "adapterId", skip_serializing_if = "Option::is_none")]
+    pub adapter_id: Option<String>,
     pub name: String,
     pub version: String,
     #[serde(alias = "minCoreVersion")]
@@ -270,52 +276,11 @@ pub fn validate_conversation_adapter_package_dir(
     })
 }
 
+/// 整包内容指纹：由 [`snapshot_conversation_adapter_package`] 的确定性清单派生。
+///
+/// 该函数不再自带遍历，避免「哈希门禁」与「文件树差异」各自维护一套忽略规则。
 pub fn hash_conversation_adapter_package_dir(package_root: &Path) -> InfraResult<String> {
-    if !package_root.is_dir() {
-        return Err(InfraError::external(format!(
-            "conversation adapter package root is not a directory: {}",
-            package_root.display()
-        )));
-    }
-    let mut file_paths = Vec::new();
-    for entry in WalkDir::new(package_root).follow_links(false) {
-        let entry = entry.map_err(InfraError::external)?;
-        let path = entry.path();
-        if path == package_root {
-            continue;
-        }
-        let metadata = fs::symlink_metadata(path).map_err(InfraError::external)?;
-        if metadata.file_type().is_symlink() {
-            return Err(InfraError::external(format!(
-                "conversation adapter package must not contain symlinks: {}",
-                path.display()
-            )));
-        }
-        if metadata.is_file() && !is_ignored_package_file(path) {
-            file_paths.push(path.to_path_buf());
-        }
-    }
-    file_paths.sort_by(|left, right| {
-        relative_package_path_text(package_root, left)
-            .cmp(&relative_package_path_text(package_root, right))
-    });
-
-    let mut hasher = Sha256::new();
-    for path in file_paths {
-        let relative = relative_package_path_text(package_root, &path);
-        hasher.update(relative.as_bytes());
-        hasher.update(b"\0");
-        let bytes = fs::read(&path).map_err(InfraError::external)?;
-        hasher.update(bytes);
-        hasher.update(b"\0");
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn is_ignored_package_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini"))
+    Ok(snapshot_conversation_adapter_package(package_root)?.content_hash)
 }
 
 fn validate_package_manifest_shape(
@@ -433,15 +398,6 @@ fn looks_like_windows_rooted_path(path: &str) -> bool {
         return true;
     }
     bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
-}
-
-fn relative_package_path_text(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]

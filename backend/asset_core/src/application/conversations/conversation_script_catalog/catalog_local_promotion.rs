@@ -28,11 +28,18 @@ pub async fn promote_pending_local_workspace(
         return Ok(None);
     };
     let source_dir = PathBuf::from(candidate.source.url.as_str());
-    let mut result = promote_conversation_adapter_workspace_package(
+    // #322：这里的 `install/update` 是用户对「已选定的本地工作区」的显式重放，
+    // 版本门禁（内容变更必须递增版本号）属于 `upgrade` 工作区流程；此处关闭它，
+    // 以免把 #200 的本地待晋升路径变成不可用。
+    let mut result = promote_conversation_adapter_workspace_package_with_options(
         service,
         &source_dir,
         &managed_root,
         dry_run,
+        &WorkspacePromotionOptions {
+            strict_version_gate: false,
+            ..WorkspacePromotionOptions::default()
+        },
     )
     .await?;
     if let Some(object) = result.as_object_mut() {

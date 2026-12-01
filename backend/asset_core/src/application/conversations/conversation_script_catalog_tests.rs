@@ -664,6 +664,21 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
     let _ = fs::remove_dir_all(root);
 }
 
+/// 列出一个受管包当前的不可变快照目录名（排序后），用于断言「零写盘」。
+fn workspace_snapshot_dirs(package_root: &Path) -> Vec<String> {
+    let versions = package_root.join("versions");
+    let Ok(entries) = fs::read_dir(&versions) else {
+        return Vec::new();
+    };
+    let mut names = entries
+        .flatten()
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
@@ -713,6 +728,24 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         permissions.set_mode(0o755);
         fs::set_permissions(&executable, permissions).expect("make adapter executable");
     };
+    // #322：内容变化必须同步递增两份清单的 `version`，因此每个新修订都要先升版本。
+    let set_version = |version: &str| {
+        for name in [
+            "conversation-adapter-package.json",
+            "conversation-adapter.json",
+        ] {
+            let path = package_dir.join(name);
+            let mut value: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).expect("read manifest"))
+                    .expect("parse manifest");
+            value["version"] = serde_json::Value::String(version.to_string());
+            fs::write(
+                &path,
+                serde_json::to_string_pretty(&value).expect("serialize manifest"),
+            )
+            .expect("write manifest");
+        }
+    };
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
         );
@@ -736,6 +769,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     assert_ne!(first_install, package_dir);
     assert!(first_install.join("adapter.sh").is_file());
 
+    set_version("1.0.1");
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
         );
@@ -770,6 +804,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     .expect("load adapter before failed revision")
     .expect("active adapter before failed revision");
 
+    set_version("1.0.2");
     write_executable("#!/bin/sh\ncat >/dev/null\nprintf 'invalid\\n'\n");
     let error = promote_conversation_adapter_workspace_package(
         &service,
@@ -817,42 +852,64 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         "a failed promotion must not leave staging directories behind"
     );
 
-    fs::write(
-        package_dir.join("conversation-adapter-package.json"),
-        fs::read_to_string(package_dir.join("conversation-adapter-package.json"))
-            .expect("read package manifest")
-            .replace("\"version\": \"1.0.0\"", "\"version\": \"0.9.0\""),
-    )
-    .expect("write older package manifest");
-    fs::write(
-        package_dir.join("conversation-adapter.json"),
-        fs::read_to_string(package_dir.join("conversation-adapter.json"))
-            .expect("read adapter manifest")
-            .replace("\"version\": \"1.0.0\"", "\"version\": \"0.9.0\""),
-    )
-    .expect("write older adapter manifest");
+    let snapshot_dirs_after_failure = workspace_snapshot_dirs(
+        &managed_root
+            .join("packages")
+            .join("com.util6.external-test"),
+    );
+
+    // #322：同版本改内容必须被阻断，并把变更文件与字节差一并报出。
+    set_version("1.0.1");
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":3}}'\n",
         );
-    let skipped = promote_conversation_adapter_workspace_package(
+    let not_incremented = promote_conversation_adapter_workspace_package(
         &service,
         &package_dir,
         &managed_root,
         false,
     )
     .await
-    .expect("skip older workspace revision");
-    assert_eq!(skipped["upgraded"], false);
-    assert_eq!(skipped["skipped"], true);
-    assert_eq!(skipped["reason"], "active_version_newer");
-    assert_eq!(skipped["active_version"], "1.0.0");
-    let retained_after_skip = service
+    .expect_err("a changed package that keeps its version must be rejected");
+    assert_eq!(
+        not_incremented.code(),
+        "conversation_adapter_version_not_incremented"
+    );
+    let message = not_incremented.to_string();
+    assert!(message.contains("adapter.sh"), "{message}");
+    assert!(message.contains("increment `version`"), "{message}");
+    assert_eq!(
+        workspace_snapshot_dirs(
+            &managed_root
+                .join("packages")
+                .join("com.util6.external-test")
+        ),
+        snapshot_dirs_after_failure,
+        "a rejected version must not add a runtime snapshot"
+    );
+
+    // #322：版本倒退必须报错，而不是静默跳过。
+    set_version("0.9.0");
+    let downgrade = promote_conversation_adapter_workspace_package(
+        &service,
+        &package_dir,
+        &managed_root,
+        false,
+    )
+    .await
+    .expect_err("a downgrade must be rejected");
+    assert_eq!(downgrade.code(), "conversation_adapter_version_downgrade");
+    assert!(
+        downgrade.to_string().contains("lower than"),
+        "unexpected downgrade error: {downgrade}"
+    );
+    let retained_after_rejection = service
         .load_conversation_adapter_package("com.util6.external-test")
         .await
-        .expect("load package after skipped downgrade")
-        .expect("retained package after skipped downgrade");
+        .expect("load package after rejected downgrade")
+        .expect("retained package after rejected downgrade");
     assert_eq!(
-        PathBuf::from(retained_after_skip.install_dir),
+        PathBuf::from(retained_after_rejection.install_dir),
         second_install
     );
 

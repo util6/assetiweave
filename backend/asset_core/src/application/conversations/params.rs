@@ -165,6 +165,12 @@ pub struct ConversationAdapterWorkspaceUpgradeParams {
     pub developer: bool,
     #[serde(default, alias = "dryRun")]
     pub dry_run: bool,
+    /// #322：用户模式下全新适配器必须显式确认才允许原子落盘。
+    ///
+    /// 缺省 `false` 让桌面端与历史 RPC JSON 保持向后兼容：既有适配器的正常
+    /// 迭代升级不需要它，只有「从未安装过」的适配器会被拦截并提示先预检。
+    #[serde(default)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

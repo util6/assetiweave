@@ -10,6 +10,7 @@ pub mod update_detection;
 pub mod version_ops;
 pub mod workspace;
 pub mod workspace_promotion;
+pub mod workspace_validation;
 
 pub use catalog_local_promotion::*;
 pub use dev_override_migration::*;
@@ -19,6 +20,7 @@ pub use legacy_catalog::*;
 pub use types::*;
 pub use update_detection::*;
 pub use workspace_promotion::*;
+pub use workspace_validation::*;
 
 #[cfg(test)]
 #[path = "../conversation_script_catalog_tests.rs"]
