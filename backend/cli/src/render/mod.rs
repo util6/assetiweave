@@ -11,7 +11,6 @@ mod views;
 pub use core::{CommandOutput, OutputRenderer};
 
 use crate::args::OutputFormat;
-use crate::view_models::{OverviewViewModel, VersionViewModel};
 use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor, Tenant};
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
 use serde::Serialize;
@@ -38,74 +37,6 @@ pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
         }
         OutputFormat::Table => {
             println!("{}", serde_json::to_string_pretty(val).unwrap_or_default());
-        }
-    }
-}
-
-pub fn render_version(model: &VersionViewModel, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(model);
-        }
-        OutputFormat::Table => {
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Component").fg(Color::Cyan),
-                Cell::new("Version / Status").fg(Color::Cyan),
-            ]);
-            table.add_row(vec![
-                Cell::new("CLI Native Binary"),
-                Cell::new(&model.cli_version),
-            ]);
-            table.add_row(vec![
-                Cell::new("Backend Core"),
-                Cell::new(&model.engine_version),
-            ]);
-            table.add_row(vec![
-                Cell::new("Runtime Compatibility"),
-                if model.compatible {
-                    Cell::new("OK (In-Process)").fg(Color::Green)
-                } else {
-                    Cell::new("Incompatible").fg(Color::Red)
-                },
-            ]);
-            println!("{table}");
-        }
-    }
-}
-
-pub fn render_overview(model: &OverviewViewModel, format: OutputFormat) {
-    match format {
-        OutputFormat::Json => {
-            render_ok_json(model);
-        }
-        OutputFormat::Table => {
-            let mut table = Table::new();
-            table.load_preset(UTF8_FULL);
-            table.set_content_arrangement(ContentArrangement::Dynamic);
-            table.set_header(vec![
-                Cell::new("Metric").fg(Color::Cyan),
-                Cell::new("Count / State").fg(Color::Cyan),
-            ]);
-            table.add_row(vec![
-                Cell::new("Registered Sources"),
-                Cell::new(model.source_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Indexed Assets"),
-                Cell::new(model.asset_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Target Profiles"),
-                Cell::new(model.profile_count.to_string()),
-            ]);
-            table.add_row(vec![
-                Cell::new("Last Scan Status"),
-                Cell::new(&model.last_scan_status),
-            ]);
-            println!("{table}");
         }
     }
 }
@@ -403,32 +334,6 @@ pub fn render_harvester_templates(
                 ]);
             }
             println!("{table}");
-        }
-    }
-}
-
-pub fn render_error(err: &anyhow::Error, format: OutputFormat) {
-    let cli_err = crate::error::CliError::from_anyhow(err);
-    match format {
-        OutputFormat::Json => {
-            let envelope = serde_json::json!({
-                "ok": false,
-                "error": cli_err
-            });
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&envelope).unwrap_or_default()
-            );
-        }
-        OutputFormat::Table => {
-            eprintln!("Error: {}", cli_err.message);
-            if let Some(hint) = &cli_err.hint {
-                if hint.starts_with("run ") {
-                    eprintln!("Hint: {}", hint);
-                } else {
-                    eprintln!("Hint: run '{}'", hint);
-                }
-            }
         }
     }
 }
