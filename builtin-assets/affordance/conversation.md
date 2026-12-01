@@ -242,6 +242,8 @@ Audit and repair normalized conversation data.
 - Auditing conversation database integrity and derived search indexes (`data audit`).
 - Repairing broken references, normalizing legacy formats, or clearing corrupt entries (`data repair`).
 - Rolling back from a previous maintenance backup (`data rollback`).
+- Previewing which sessions are cleanup candidates before any destructive action (`data candidates`).
+- Deleting selected sessions or a whole candidate category with cascade cleanup (`data cleanup`).
 
 ### Avoid when
 - Performing normal queries or daily exploration (use `list`, `search`, `outline`).
@@ -253,9 +255,85 @@ Audit and repair normalized conversation data.
 - `aiwc conversation data repair --dry-run`
 - `aiwc conversation data repair --yes`
 - `aiwc conversation data rollback --backup-path <PATH>`
+- `aiwc conversation data candidates --format json`
+- `aiwc conversation data cleanup --session <SHORT_ID>`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-web-conversation-repair`
 
 ### Risk
-High: `repair` and `rollback` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`.
+High: `repair`, `rollback` and `cleanup --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
+
+## data candidates
+
+List read-only cleanup candidates across three categories: migration residue (`missing_migrated`), stale missing sessions (`missing_stale`), and low-value probe conversations (`low_value_noise`).
+
+### Use this when
+- Inspecting which old native UUID sessions were taken over by `t3code:<threadId>` threads before cleaning them up.
+- Finding `missing` zombie sessions that exceeded the retention grace period.
+- Spotting low-value single-turn probe conversations without tool execution, file changes, or subagent derivation, whose estimated size stays below the byte guard (default 4096).
+- Checking whether a candidate is referenced by a project memory topic-tree anchor (`PROTECTED`) before asking a human to confirm cleanup.
+
+### Avoid when
+- Expecting any deletion: this command never writes, never tombstones, never bumps the search revision, and never rewrites or deletes memory `.json` / Markdown files.
+- Needing actual deletion (use `aiwc conversation data cleanup`; this command only previews).
+- Hunting for high-value short conversations: keep `--low-value-max-chars`, `--low-value-max-turns` and `--low-value-max-bytes` conservative and review the first prompt in the preview.
+
+### Examples
+- `aiwc conversation data candidates`
+- `aiwc conversation data candidates --format json --category missing_stale`
+- `aiwc conversation data candidates --claimed-native-id <NATIVE_UUID> --claimed-native-id <NATIVE_UUID>`
+- `aiwc conversation data candidates --stale-grace-days 30 --low-value-max-turns 1 --low-value-max-chars 8 --low-value-max-bytes 4096`
+- `aiwc conversation data candidates --source <SOURCE_ID> --limit 50 --offset 0`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope; `data.items[].category` is one of `missing_migrated`, `missing_stale`, `low_value_noise`.
+- `memory_referenced` and `protected` are true when a project memory topic-tree node anchors the session; protected candidates stay in the list so humans can see why.
+- Default rules are conservative: 14-day missing grace, at most 1 turn, probe keyword whitelist or first prompt shorter than 8 characters, no tool/file-change/subagent activity, and estimated size below 4096 bytes.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+- `aiwc skill builtin read assetiweave-memory`
+
+### Risk
+Read-only: no session rows, tombstones, or search revisions change. Use `--format json` for scripting.
+
+## data cleanup
+
+Controlled cascade cleanup: delete explicit sessions (`--session`) or every session of a candidate category (`--category`). **Dry-run by default** — nothing is written without `--yes`.
+
+### Use this when
+- Removing old native UUID sessions already taken over by `t3code:<threadId>` (`--category missing_migrated --claimed-native-id ...`).
+- Clearing `missing` zombie sessions that exceeded the retention grace period (`--category missing_stale`).
+- Purging low-value probe conversations after reviewing them in `data candidates` (`--category low_value_noise`).
+- Deleting a specific session by full id or 8-char short id (`--session <ID>`).
+
+### Avoid when
+- You have not reviewed `aiwc conversation data candidates` yet: always preview first.
+- You expect memory-anchored sessions to be deleted: they are skipped as `PROTECTED` unless you add `--force-referenced`.
+- You pass both `--session` and `--category`: they are mutually exclusive and the command errors out.
+- You pass an `external_id` (e.g. `t3code:<threadId>`) to `--session`: it only accepts a full session id or the 8-char short id; read `session_id` from `data candidates --format json` first.
+
+### Examples
+- `aiwc conversation data cleanup --format json --session <ID_OR_SHORT_ID>`
+- `aiwc conversation data cleanup --session <ID_OR_SHORT_ID> --yes`
+- `aiwc conversation data cleanup --category missing_stale --stale-grace-days 30 --yes`
+- `aiwc conversation data cleanup --category low_value_noise --low-value-max-bytes 4096 --yes`
+- `aiwc conversation data cleanup --category missing_migrated --claimed-native-id <NATIVE_UUID> --yes`
+- `aiwc conversation data cleanup --session <ID> --force-referenced --yes`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirm`, `requested`, `resolved_count`, `deleted{sessions,subagent_sessions,turns,parts}`, `targets`, `skipped_protected`, `not_found`, `tombstoned_count`, `search_revision`, `index_status` and `post_check{orphan_turns,orphan_parts}`.
+- Without `--yes` (or with `--dry-run`) the database is untouched: no rows, no tombstones, no search revision bump; `deleted` stays zero and `index_status` is `dry_run`.
+- Cascade deletes every descendant subagent session, turn and part, writes a tombstone per root session so a later full sync will not resurrect it, and bumps the search source revision.
+- Threshold flags (`--stale-grace-days`, `--low-value-max-turns`, `--low-value-max-chars`, `--low-value-max-bytes`, `--low-value-keyword`) are shared with `data candidates` with identical names, meaning and defaults (the byte guard defaults to 4096). `--source` only filters the `--category` path. There is no page limit on `--category`: every matching session is deleted.
+- After `--yes` the index status is reported as `stale_scheduled` (a background rebuild was scheduled, not necessarily finished) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
+- `not_found` identifiers are reported but never fail the command (exit code 0). An empty selection (neither `--session` nor `--category`, or a category that matches nothing) is an error.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+- `aiwc skill builtin read assetiweave-memory`
+
+### Risk
+**Destructive.** `--yes` irreversibly deletes conversation rows and writes cleanup tombstones that block future re-imports. Always run once without `--yes` to inspect the `targets`, `skipped_protected` and `not_found` lists. Memory-anchored sessions are protected by default; `--force-referenced` overrides that protection.
+

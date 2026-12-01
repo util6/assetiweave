@@ -4,6 +4,8 @@ pub mod conversation_adapter_catalog_v2_fetch;
 pub mod conversation_adapter_installer;
 pub mod conversation_adapter_installer_fetch;
 pub mod conversation_adapters;
+pub mod conversation_cleanup;
+pub mod conversation_cleanup_candidates;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub mod conversation_pricing;
@@ -22,6 +24,18 @@ pub mod event_handlers;
 pub mod params;
 pub mod usage_dto;
 
+pub use conversation_cleanup::{
+    ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+    ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+    ConversationCleanupTarget, CONVERSATION_CLEANUP_SCHEMA_VERSION,
+};
+pub use conversation_cleanup_candidates::{
+    ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
+    ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
+    ConversationCleanupCategoryCounts, CONVERSATION_CLEANUP_CANDIDATE_SCHEMA_VERSION,
+    DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
+    DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
+};
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 pub use event_handlers::{SearchIndexAdvanceConsumer, SessionMemoryConsumer};
 pub use usage_dto::{

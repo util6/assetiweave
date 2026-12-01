@@ -313,6 +313,14 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     .await?;
                 render::render_json_value(&res);
             }
+            ConversationDataCommands::Candidates(c) => {
+                let res = service.conversation().list_cleanup_candidates(&c).await?;
+                render::render_conversation_cleanup_candidates(&res, format);
+            }
+            ConversationDataCommands::Cleanup(c) => {
+                let res = service.conversation().cleanup_conversations(&c).await?;
+                render::render_conversation_cleanup(&res, format);
+            }
         },
     }
     Ok(())

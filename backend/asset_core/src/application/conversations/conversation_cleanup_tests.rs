@@ -1,0 +1,600 @@
+use super::*;
+use crate::backend::domain::conversations::conversation_id_fragment;
+use crate::backend::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
+use crate::backend::domain::{
+    stable_id, ConversationSource, ConversationSourceKind, ConversationSyncMode,
+    NormalizedConversationSession, NormalizedConversationTurn,
+};
+use crate::backend::store::import_conversation_sessions_advanced_sqlx;
+use chrono::{Duration, Utc};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+const SOURCE_A: &str = "source-a";
+const CLAIMED_NATIVE_ID: &str = "11111111-1111-1111-1111-111111111111";
+
+struct Fixture {
+    service: AppService,
+    db_path: PathBuf,
+    root: PathBuf,
+    tenant_id: String,
+    source: ConversationSource,
+    ids: FixtureIds,
+}
+
+#[derive(Default)]
+struct FixtureIds {
+    parent: String,
+    child: String,
+    noise: String,
+    memory: String,
+    zombie: String,
+    migrated: String,
+}
+
+impl Fixture {
+    async fn open() -> Self {
+        let root = std::env::temp_dir().join(format!("assetiweave-cleanup-{}", Uuid::new_v4()));
+        let db_path = root.join("db").join("app.db");
+        std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let service = AppService::open_with_db_path(db_path.clone())
+            .await
+            .expect("open app service");
+        let tenant_id = service.tenant_id().to_string();
+        let source = build_source();
+        let mut fixture = Self {
+            service,
+            db_path,
+            root,
+            tenant_id,
+            source,
+            ids: FixtureIds::default(),
+        };
+        fixture.seed().await;
+        fixture
+    }
+
+    fn pool(&self) -> &sqlx::SqlitePool {
+        self.service.pool()
+    }
+
+    async fn seed_source(&self) {
+        crate::backend::store::upsert_conversation_source_sqlx(
+            self.pool(),
+            &self.tenant_id,
+            &self.source,
+        )
+        .await
+        .expect("seed source");
+    }
+
+    async fn seed(&mut self) {
+        self.seed_source().await;
+        let now = Utc::now();
+        let recent = now.to_rfc3339();
+        let stale = (now - Duration::seconds(30 * 86_400)).to_rfc3339();
+
+        self.ids.parent = session_id(SOURCE_A, "parent");
+        self.ids.child = session_id(SOURCE_A, "parent:subagent:child");
+        self.ids.noise = session_id(SOURCE_A, "noise-hi");
+        self.ids.memory = session_id(SOURCE_A, "memory-noise");
+        self.ids.zombie = session_id(SOURCE_A, "zombie");
+        self.ids.migrated = session_id(SOURCE_A, CLAIMED_NATIVE_ID);
+
+        self.insert_session("parent", "parent session", false, &recent, "user", None)
+            .await;
+        self.insert_session(
+            "parent:subagent:child",
+            "child subagent",
+            false,
+            &recent,
+            "subagent",
+            Some(json!({ "parent_session_id": self.ids.parent })),
+        )
+        .await;
+        self.insert_session("noise-hi", "noise hi", false, &recent, "user", None)
+            .await;
+        self.insert_session("memory-noise", "memory noise", false, &recent, "user", None)
+            .await;
+        self.insert_session("zombie", "stale missing", true, &stale, "user", None)
+            .await;
+        self.insert_session(CLAIMED_NATIVE_ID, "migrated", true, &recent, "user", None)
+            .await;
+
+        self.insert_turn(&self.ids.parent, 0, "refactor the parser module")
+            .await;
+        self.insert_turn(&self.ids.parent, 1, "now add more tests")
+            .await;
+        self.insert_turn(&self.ids.child, 0, "child work").await;
+        self.insert_turn(&self.ids.noise, 0, "hi").await;
+        self.insert_turn(&self.ids.memory, 0, "ping").await;
+        self.insert_turn(&self.ids.zombie, 0, "old question").await;
+        self.insert_turn(&self.ids.migrated, 0, "old native question")
+            .await;
+
+        self.insert_part(&self.ids.parent, 0, "tool").await;
+        self.insert_part(&self.ids.child, 0, "tool").await;
+
+        let mut state = ProjectMemoryState::new("demo-project");
+        let mut tree = TopicTree::new("topic-1", "Demo topic");
+        tree.insert_node(
+            MemoryTreeNode {
+                id: format!("{}#T0", conversation_id_fragment(&self.ids.memory)),
+                parent_id: None,
+                topic_id: "topic-1".to_string(),
+                summary: "remembered ping".to_string(),
+                status: NodeStatus::Completed,
+                source_session_id: self.ids.memory.clone(),
+                turn_index: 0,
+                turn_started_at: None,
+                created_at: recent.clone(),
+                updated_at: recent,
+            },
+            true,
+        );
+        state.topic_trees.insert("topic-1".to_string(), tree);
+        self.service
+            .memory_storage()
+            .write_project_state_atomic("demo-project", &state)
+            .expect("write memory state");
+    }
+
+    async fn insert_session(
+        &self,
+        external_id: &str,
+        title: &str,
+        missing: bool,
+        imported_at: &str,
+        execution_origin: &str,
+        execution_purpose: Option<serde_json::Value>,
+    ) {
+        let session_id = session_id(SOURCE_A, external_id);
+        let user_visible = i64::from(execution_origin != "subagent");
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_sessions (
+                tenant_id, id, source_id, adapter_id, external_id, title, missing,
+                created_at, imported_at, execution_origin, execution_purpose,
+                user_visible, updated_at
+            ) VALUES (?1, ?2, ?3, 'codex', ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?7)
+            "#,
+        )
+        .bind(&self.tenant_id)
+        .bind(&session_id)
+        .bind(SOURCE_A)
+        .bind(external_id)
+        .bind(title)
+        .bind(i64::from(missing))
+        .bind(imported_at)
+        .bind(execution_origin)
+        .bind(execution_purpose.map(|value| value.to_string()))
+        .bind(user_visible)
+        .execute(self.pool())
+        .await
+        .expect("insert session");
+    }
+
+    async fn insert_turn(&self, session_id: &str, turn_index: i64, prompt: &str) {
+        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+            "#,
+        )
+        .bind(&self.tenant_id)
+        .bind(&turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(prompt)
+        .bind(Utc::now().to_rfc3339())
+        .execute(self.pool())
+        .await
+        .expect("insert turn");
+    }
+
+    async fn insert_part(&self, session_id: &str, turn_index: i64, kind: &str) {
+        let turn_id = stable_id("conversation-turn", &[session_id, &turn_index.to_string()]);
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_parts (
+                tenant_id, turn_id, part_index, id_key, kind, content
+            ) VALUES (?1, ?2, 0, ?3, ?4, 'tool output')
+            "#,
+        )
+        .bind(&self.tenant_id)
+        .bind(&turn_id)
+        .bind(b"part-key".to_vec())
+        .bind(kind)
+        .execute(self.pool())
+        .await
+        .expect("insert part");
+    }
+
+    async fn cleanup(&self, params: ConversationCleanupParams) -> ConversationCleanupReport {
+        self.service
+            .cleanup_conversations(params)
+            .await
+            .expect("cleanup conversations")
+    }
+
+    async fn session_exists(&self, session_id: &str) -> bool {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT EXISTS(SELECT 1 FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2)",
+        )
+        .bind(&self.tenant_id)
+        .bind(session_id)
+        .fetch_one(self.pool())
+        .await
+        .expect("session exists")
+            == 1
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+        let _ = std::fs::remove_file(self.db_path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(self.db_path.with_extension("sqlite-shm"));
+    }
+}
+
+fn session_id(source_id: &str, external_id: &str) -> String {
+    stable_id("conversation-session", &[source_id, external_id])
+}
+
+fn build_source() -> ConversationSource {
+    let now = Utc::now().to_rfc3339();
+    ConversationSource {
+        id: SOURCE_A.to_string(),
+        adapter_id: "codex".to_string(),
+        name: "cleanup source".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: "/tmp/cleanup-sessions".to_string(),
+        config_json: None,
+        enabled: true,
+        last_synced_at: None,
+        last_sync_status: None,
+        created_at: now.clone(),
+        updated_at: now,
+    }
+}
+
+#[tokio::test]
+async fn dry_run_is_zero_write_and_lists_targets() {
+    let fixture = Fixture::open().await;
+    let before = database_fingerprint(fixture.pool(), &fixture.tenant_id).await;
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.noise.clone()],
+            dry_run: false,
+            confirm: false,
+            ..Default::default()
+        })
+        .await;
+
+    assert!(report.dry_run);
+    assert!(!report.confirm);
+    assert_eq!(report.resolved_count, 1);
+    assert_eq!(report.targets.len(), 1);
+    assert_eq!(report.targets[0].session_id, fixture.ids.noise);
+    assert_eq!(report.deleted, ConversationCleanupDeleted::default());
+    assert_eq!(report.tombstoned_count, 0);
+    assert_eq!(report.index_status, "dry_run");
+    assert!(report.post_check.is_none());
+
+    // 显式 --dry-run 语义即使带 confirm 也零写入。
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.noise.clone()],
+            dry_run: true,
+            confirm: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(report.dry_run);
+
+    let after = database_fingerprint(fixture.pool(), &fixture.tenant_id).await;
+    assert_eq!(
+        before, after,
+        "dry-run must not change sessions, turns, parts, tombstones or search revision"
+    );
+    assert!(fixture.session_exists(&fixture.ids.noise).await);
+}
+
+#[tokio::test]
+async fn confirmed_cleanup_cascades_and_reports_counts() {
+    let fixture = Fixture::open().await;
+    let before_revision = read_revision(fixture.pool(), &fixture.tenant_id).await;
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.parent.clone()],
+            confirm: true,
+            ..Default::default()
+        })
+        .await;
+
+    assert!(!report.dry_run);
+    assert_eq!(report.resolved_count, 1);
+    assert_eq!(report.deleted.sessions, 2);
+    assert_eq!(report.deleted.subagent_sessions, 1);
+    assert_eq!(report.deleted.turns, 3);
+    assert_eq!(report.deleted.parts, 2);
+    assert_eq!(report.tombstoned_count, 1);
+    assert!(report.not_found.is_empty());
+
+    let post_check = report.post_check.expect("post check runs on confirm");
+    assert_eq!(post_check.orphan_turns, 0);
+    assert_eq!(post_check.orphan_parts, 0);
+
+    assert!(!fixture.session_exists(&fixture.ids.parent).await);
+    assert!(
+        !fixture.session_exists(&fixture.ids.child).await,
+        "subagent child must be cascade deleted"
+    );
+
+    let after_revision = read_revision(fixture.pool(), &fixture.tenant_id).await;
+    assert_eq!(after_revision, before_revision + 1);
+    assert_eq!(report.search_revision, Some(after_revision));
+    assert!(matches!(
+        report.index_status.as_str(),
+        "stale_scheduled" | "ready"
+    ));
+
+    let tombstones: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
+    )
+    .bind(&fixture.tenant_id)
+    .fetch_one(fixture.pool())
+    .await
+    .expect("count tombstones");
+    assert_eq!(tombstones, 1);
+}
+
+#[tokio::test]
+async fn memory_anchored_sessions_are_protected_unless_forced() {
+    let fixture = Fixture::open().await;
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.memory.clone()],
+            confirm: true,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(report.resolved_count, 0);
+    assert_eq!(report.skipped_protected.len(), 1);
+    assert_eq!(report.skipped_protected[0].session_id, fixture.ids.memory);
+    assert_eq!(
+        report.skipped_protected[0].reason,
+        "referenced by a project memory topic-tree anchor"
+    );
+    assert!(fixture.session_exists(&fixture.ids.memory).await);
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.memory.clone()],
+            confirm: true,
+            force_referenced: true,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(report.resolved_count, 1);
+    assert!(report.skipped_protected.is_empty());
+    assert!(report.targets[0].memory_referenced);
+    assert!(!fixture.session_exists(&fixture.ids.memory).await);
+}
+
+#[tokio::test]
+async fn category_path_reuses_classification_and_skips_protected() {
+    let fixture = Fixture::open().await;
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            categories: vec!["low_value_noise".to_string()],
+            confirm: false,
+            ..Default::default()
+        })
+        .await;
+    assert!(report.dry_run);
+    // 噪声命中 noise-hi；memory-noise 虽命中但被记忆锚点保护。
+    assert_eq!(report.resolved_count, 1);
+    assert_eq!(report.targets[0].session_id, fixture.ids.noise);
+    assert_eq!(report.skipped_protected.len(), 1);
+    assert_eq!(report.skipped_protected[0].session_id, fixture.ids.memory);
+    assert_eq!(
+        report.targets[0].category.as_deref(),
+        Some("low_value_noise")
+    );
+}
+
+#[tokio::test]
+async fn not_found_identifiers_do_not_fail_the_command() {
+    let fixture = Fixture::open().await;
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![
+                "conversation-session-0000000000000000".to_string(),
+                "deadbeef".to_string(),
+            ],
+            confirm: true,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(report.resolved_count, 0);
+    assert_eq!(report.not_found.len(), 2);
+    assert_eq!(report.index_status, "noop");
+    assert_eq!(report.tombstoned_count, 0);
+}
+
+#[tokio::test]
+async fn short_id_resolves_to_full_session() {
+    let fixture = Fixture::open().await;
+    let short = conversation_id_fragment(&fixture.ids.noise);
+
+    let report = fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![short],
+            confirm: false,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(report.resolved_count, 1);
+    assert_eq!(report.targets[0].session_id, fixture.ids.noise);
+}
+
+#[tokio::test]
+async fn empty_or_conflicting_selection_is_rejected() {
+    let fixture = Fixture::open().await;
+
+    let empty = fixture
+        .service
+        .cleanup_conversations(ConversationCleanupParams::default())
+        .await
+        .expect_err("empty selection must be rejected");
+    assert!(matches!(empty, AppError::Validation(_)), "{empty:?}");
+
+    let both = fixture
+        .service
+        .cleanup_conversations(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.noise.clone()],
+            categories: vec!["low_value_noise".to_string()],
+            ..Default::default()
+        })
+        .await
+        .expect_err("session + category must be rejected");
+    assert!(matches!(both, AppError::Validation(_)), "{both:?}");
+
+    let no_match = fixture
+        .service
+        .cleanup_conversations(ConversationCleanupParams {
+            categories: vec!["missing_stale".to_string()],
+            noise: ConversationNoisePolicyParams {
+                stale_grace_days: Some(0),
+                ..Default::default()
+            },
+            confirm: false,
+            session_ids: vec![],
+            ..Default::default()
+        })
+        .await
+        .expect("cleanup missing_stale");
+    // 宽限 0 时 zombie 与 migrated 都会命中 missing_stale，属于非空选择。
+    assert_eq!(no_match.resolved_count, 2);
+
+    let unknown = fixture
+        .service
+        .cleanup_conversations(ConversationCleanupParams {
+            categories: vec!["not_a_category".to_string()],
+            ..Default::default()
+        })
+        .await
+        .expect_err("unknown category must be rejected");
+    assert!(matches!(unknown, AppError::Validation(_)), "{unknown:?}");
+}
+
+#[tokio::test]
+async fn cleanup_prevents_resurrection_on_full_sync() {
+    let fixture = Fixture::open().await;
+
+    fixture
+        .cleanup(ConversationCleanupParams {
+            session_ids: vec![fixture.ids.noise.clone()],
+            confirm: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(!fixture.session_exists(&fixture.ids.noise).await);
+
+    let normalized = NormalizedConversationSession {
+        external_id: "noise-hi".to_string(),
+        title: Some("noise hi".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            turn_index: 0,
+            prompt: "hi".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let discovered: BTreeSet<String> = ["noise-hi".to_string()].into_iter().collect();
+    let source = fixture.source.clone();
+
+    import_conversation_sessions_advanced_sqlx(
+        fixture.pool(),
+        &fixture.tenant_id,
+        &source,
+        &[normalized],
+        Some(&discovered),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        0,
+        None,
+        ConversationSyncMode::Full,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("full sync import");
+
+    assert!(
+        !fixture.session_exists(&fixture.ids.noise).await,
+        "tombstoned session must not be resurrected by a full sync"
+    );
+}
+
+async fn read_revision(pool: &sqlx::SqlitePool, tenant_id: &str) -> i64 {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT source_revision FROM conversation_search_index_state WHERE tenant_id = ?1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await
+    .expect("read revision")
+    .unwrap_or(0)
+}
+
+async fn database_fingerprint(pool: &sqlx::SqlitePool, tenant_id: &str) -> String {
+    let sessions: Vec<(String, i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, missing, imported_at, updated_at FROM conversation_sessions WHERE tenant_id = ?1 ORDER BY id",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await
+    .expect("snapshot sessions");
+    let turns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, prompt FROM conversation_turns WHERE tenant_id = ?1 ORDER BY id",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await
+    .expect("snapshot turns");
+    let parts: Vec<(String, String)> = sqlx::query_as(
+        "SELECT turn_id, kind FROM conversation_parts WHERE tenant_id = ?1 ORDER BY turn_id, part_index",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await
+    .expect("snapshot parts");
+    let tombstones: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_cleanup_tombstones WHERE tenant_id = ?1",
+    )
+    .bind(tenant_id)
+    .fetch_one(pool)
+    .await
+    .expect("snapshot tombstones");
+    let revision: Option<i64> = sqlx::query_scalar(
+        "SELECT source_revision FROM conversation_search_index_state WHERE tenant_id = ?1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await
+    .expect("snapshot revision");
+    format!("{sessions:?}|{turns:?}|{parts:?}|{tombstones}|{revision:?}")
+}

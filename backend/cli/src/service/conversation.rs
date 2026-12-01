@@ -3,14 +3,16 @@ use std::io::{IsTerminal, Write};
 use anyhow::{Context, Result};
 use asset_core::application::{
     AppService, ConversationAdapterPackageInspectParams, ConversationAdapterWorkspaceUpgradeParams,
-    ConversationCardGetParams, ConversationDataAuditParams, ConversationDataRepairParams,
-    ConversationDataRollbackParams, ConversationOutlineParams, ConversationSyncMode,
-    ConversationSyncParams,
+    ConversationCardGetParams, ConversationCleanupCandidateParams, ConversationDataAuditParams,
+    ConversationDataRepairParams, ConversationDataRollbackParams, ConversationOutlineParams,
+    ConversationSyncMode, ConversationSyncParams,
 };
 use asset_core::domain::conversations::ConversationCardDetail;
 use serde_json::Value;
 
-use crate::args::conversation::ConversationSyncArgs;
+use crate::args::conversation::{
+    ConversationDataCandidatesArgs, ConversationDataCleanupArgs, ConversationSyncArgs,
+};
 
 pub struct ConversationOperations<'a> {
     app_service: &'a AppService,
@@ -171,6 +173,46 @@ impl<'a> ConversationOperations<'a> {
             "health_before": serde_json::to_value(&health)?,
             "report": serde_json::to_value(&report)?,
         }))
+    }
+
+    /// 只读盘点清理候选（三类分类 + 记忆锚点保护标记）。
+    ///
+    /// 命令不写数据库：不写墓碑、不删行、不 bump 检索修订号。
+    pub async fn list_cleanup_candidates(
+        &self,
+        args: &ConversationDataCandidatesArgs,
+    ) -> Result<asset_core::application::ConversationCleanupCandidateReport> {
+        let params = ConversationCleanupCandidateParams {
+            source_id: args.source.clone(),
+            categories: args.category.clone(),
+            noise: args.noise.to_params(),
+            limit: Some(args.limit),
+            offset: Some(args.offset),
+        };
+        self.app_service
+            .list_conversation_cleanup_candidates(params)
+            .await
+            .context("failed to list conversation cleanup candidates")
+    }
+
+    /// 受控级联清理（默认干跑：不带 `--yes` 时零写入）。
+    pub async fn cleanup_conversations(
+        &self,
+        args: &ConversationDataCleanupArgs,
+    ) -> Result<asset_core::application::ConversationCleanupReport> {
+        let params = asset_core::application::ConversationCleanupParams {
+            session_ids: args.session.clone(),
+            categories: args.category.clone(),
+            source_id: args.source.clone(),
+            noise: args.noise.to_params(),
+            dry_run: args.dry_run,
+            confirm: args.yes,
+            force_referenced: args.force_referenced,
+        };
+        self.app_service
+            .cleanup_conversations(params)
+            .await
+            .context("failed to clean up conversation data")
     }
 
     pub async fn repair_data(

@@ -31,6 +31,16 @@ pub use catalog::params::{
 };
 pub use conversations::{
     conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus,
+    conversation_cleanup::{
+        ConversationCleanupDeleted, ConversationCleanupMode, ConversationCleanupPostCheck,
+        ConversationCleanupReport, ConversationCleanupRequest, ConversationCleanupSkipped,
+        ConversationCleanupTarget,
+    },
+    conversation_cleanup_candidates::{
+        ConversationCleanupCandidate, ConversationCleanupCandidateCategory,
+        ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
+        ConversationCleanupCategoryCounts,
+    },
     conversation_script_catalog::{
         ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageChangePreflight,
         ConversationAdapterPackageInspection, ConversationScriptCatalogEntry,
@@ -43,9 +53,10 @@ pub use conversations::{
         ConversationAdapterPackageUpdateCheckParams, ConversationAdapterPackageUpdatePolicyParams,
         ConversationAdapterPackageVersionChangeParams, ConversationAdapterUnregisterParams,
         ConversationAdapterWorkspaceUpgradeParams, ConversationBlockGetParams,
-        ConversationBlockListParams, ConversationCardGetParams, ConversationDataAuditParams,
-        ConversationDataRepairParams, ConversationDataRollbackParams,
-        ConversationIncrementalSearchParams, ConversationOutlineParams,
+        ConversationBlockListParams, ConversationCardGetParams, ConversationCleanupCandidateParams,
+        ConversationCleanupParams, ConversationDataAuditParams, ConversationDataRepairParams,
+        ConversationDataRollbackParams, ConversationIncrementalSearchParams,
+        ConversationNoisePolicyParams, ConversationOutlineParams,
         ConversationPartTranslationUpdateParams, ConversationScriptCatalogParams,
         ConversationScriptInstallParams, ConversationSearchParams, ConversationSearchResult,
         ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,

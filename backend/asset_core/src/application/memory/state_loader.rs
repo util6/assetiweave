@@ -58,6 +58,32 @@ pub(super) fn load_all_project_states(
     Ok(states)
 }
 
+/// 纯读地加载全部项目状态：全程不写盘、不删除、不刷新 Markdown。
+///
+/// 与 [`load_all_project_states`] 的唯一差异是「无副作用」：历史未折叠 slug 的
+/// 合并只在内存中完成，合并后的视图与写入式版本完全一致，因此历史文件里的
+/// 锚点（`source_session_id`）不会因为不落盘而漏检。
+///
+/// 供必须严格只读的调用方（如清理候选盘点的记忆引用装载）使用。
+pub(super) fn load_all_project_states_readonly(
+    storage: &MemoryStorage,
+) -> AppResult<Vec<ProjectMemoryState>> {
+    let dir = storage.state_projects_dir();
+    let mut states = Vec::new();
+    for stem in state_file_stems(&dir)? {
+        match storage.read_project_state_merged_readonly(&stem) {
+            Ok((Some(state), _)) => states.push(state),
+            Ok((None, _)) => {}
+            Err(error) => tracing::warn!(
+                slug = %stem,
+                error = %error,
+                "Skipped unreadable project memory state file (read-only)"
+            ),
+        }
+    }
+    Ok(states)
+}
+
 fn state_file_stems(dir: &std::path::Path) -> AppResult<Vec<String>> {
     if !dir.exists() {
         return Ok(Vec::new());

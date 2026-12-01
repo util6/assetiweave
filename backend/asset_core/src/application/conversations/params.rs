@@ -206,6 +206,79 @@ pub struct ConversationDataRepairParams {
     pub resync: bool,
 }
 
+/// 对话清理候选与受控清理共享的噪声 / 宽限期判定参数。
+///
+/// 两个入口（`data candidates` 与 `data cleanup --category`）的分类判定必须完全
+/// 一致，因此把字段集中在这里，由两个 Params 各嵌一份并用 `#[serde(flatten)]`
+/// 保持 JSON 形状不变。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationNoisePolicyParams {
+    /// 已被 T3 线程认领的原生会话标识集合，用于识别 `missing_migrated`。
+    #[serde(default, alias = "claimedNativeIds")]
+    pub claimed_native_ids: Vec<String>,
+    /// `missing` 保留宽限期（天），默认见 `DEFAULT_STALE_GRACE_DAYS`。
+    #[serde(default, alias = "staleGraceDays")]
+    pub stale_grace_days: Option<u32>,
+    /// 低价值判定允许的最大轮次数。
+    #[serde(default, alias = "lowValueMaxTurns")]
+    pub low_value_max_turns: Option<i64>,
+    /// 低价值判定允许的最大首轮字符数（严格小于才命中）。
+    #[serde(default, alias = "lowValueMaxChars")]
+    pub low_value_max_chars: Option<usize>,
+    /// 低价值判定的产出体积上限（字节）；达到或超过即不判噪声。
+    #[serde(default, alias = "lowValueMaxBytes")]
+    pub low_value_max_bytes: Option<i64>,
+    /// 覆盖内置探活词表；空表示使用默认保守词表。
+    #[serde(default, alias = "lowValueKeywords")]
+    pub low_value_keywords: Vec<String>,
+}
+
+/// 对话清理候选盘点参数（严格只读）。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationCleanupCandidateParams {
+    #[serde(default, alias = "sourceId")]
+    pub source_id: Option<String>,
+    /// 分类筛选；空表示三类全要。未知分类会以校验错误拒绝。
+    #[serde(default)]
+    pub categories: Vec<String>,
+    /// 共享噪声 / 宽限期判定参数（JSON 中仍是扁平字段）。
+    #[serde(flatten)]
+    pub noise: ConversationNoisePolicyParams,
+    /// 返回条数上限；`None` 或 `0` 表示不截断。
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
+/// 受控对话清理参数。
+///
+/// 目标二选一：`session_ids`（完整或短 ID）与 `categories`（复用候选分类判定）。
+/// 写入条件是 `confirm && !dry_run`，其余情况都是只读干跑，零写入（含墓碑与修订号）。
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationCleanupParams {
+    /// 显式点名的会话标识，支持完整 `conversation-session-<hash>` 或 8 位短 ID。
+    #[serde(default, alias = "sessionIds")]
+    pub session_ids: Vec<String>,
+    /// 按候选分类清理；与 `session_ids` 互斥。未知分类会以校验错误拒绝。
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default, alias = "sourceId")]
+    pub source_id: Option<String>,
+    /// 共享噪声 / 宽限期判定参数（与 `data candidates` 完全一致）。
+    #[serde(flatten)]
+    pub noise: ConversationNoisePolicyParams,
+    /// 显式干跑同义词：即使 `confirm` 为真也不写入。
+    #[serde(default, alias = "dryRun")]
+    pub dry_run: bool,
+    /// `--yes` 语义：为假时绝不写入。
+    #[serde(default)]
+    pub confirm: bool,
+    /// 允许删除被记忆锚点引用的会话（默认跳过）。
+    #[serde(default, alias = "forceReferenced")]
+    pub force_referenced: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ConversationDataRollbackParams {
     #[serde(alias = "backupPath")]

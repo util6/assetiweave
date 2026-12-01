@@ -19,7 +19,7 @@ description: 通过 AssetIWeave CLI 整理或接入 AI App 对话记录时使用
 - 把已导入的 turn 和 part 视为源对齐的不可变内容。
 - 不提供也不执行 turn 分组的人工合并或拆分：`turn_id` 由同步管线稳定分配。
 - 只用只读命令（`outline` / `card get`）检查内容。
-- 不删除 session、turn、part 或第三方来源数据。
+- 不擅自删除 session、turn、part 或第三方来源数据。确需清理时，只能引导用户走受控路径：先用 `aiwc conversation data candidates`（只读盘点）复核，再用 `aiwc conversation data cleanup --session <ID>` 或 `--category <category>`（默认干跑，只有显式 `--yes` 才写入），且绝不触碰第三方来源的文件或数据库。
 - 不让 AssetIWeave 调用外部 AI API。推理由当前 agent 完成。
 - 有用的 tool、command、code、subagent 上下文应与所属 turn 一起检查。
 - 把本 Skill 和随软件发布的 adapter 视为 AssetIWeave 产品资产。只有用户明确要求产品开发时，才修改 Rust、Go、前端、内置枚举、默认 source/profile 或生成的 CLI contract。

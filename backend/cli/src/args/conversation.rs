@@ -1,5 +1,71 @@
 use clap::{Args, Subcommand};
 
+use asset_core::application::ConversationNoisePolicyParams;
+
+// `data candidates` 与 `data cleanup --category` 共享的噪声 / 宽限期参数。
+//
+// 两个子命令的分类判定必须完全一致，参数名、含义与默认值也保持一致。
+// 注意：这里刻意用普通注释而不是 `///`，否则 clap 会把该文档当作被 flatten
+// 子命令的 about，覆盖掉各子命令自己的 summary。
+#[derive(Args, Debug, Default, Clone)]
+pub struct ConversationNoisePolicyArgs {
+    #[arg(
+        long = "claimed-native-id",
+        value_name = "ID",
+        help = "native session id already claimed by a T3 thread (repeatable); enables missing_migrated detection"
+    )]
+    pub claimed_native_id: Vec<String>,
+
+    #[arg(
+        long,
+        value_name = "DAYS",
+        help = "grace period for missing sessions before they count as stale (default: 14)"
+    )]
+    pub stale_grace_days: Option<u32>,
+
+    #[arg(
+        long,
+        value_name = "TURNS",
+        help = "maximum turn count for low-value noise detection (default: 1)"
+    )]
+    pub low_value_max_turns: Option<i64>,
+
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "first-prompt character threshold; shorter prompts are low-value (default: 8)"
+    )]
+    pub low_value_max_chars: Option<usize>,
+
+    #[arg(
+        long = "low-value-max-bytes",
+        value_name = "BYTES",
+        help = "estimated byte-size ceiling for low-value noise; candidates at or above it are never flagged (default: 4096)"
+    )]
+    pub low_value_max_bytes: Option<i64>,
+
+    #[arg(
+        long = "low-value-keyword",
+        value_name = "KEYWORD",
+        help = "override the built-in probe keyword list (repeatable); omit to use the conservative defaults"
+    )]
+    pub low_value_keyword: Vec<String>,
+}
+
+impl ConversationNoisePolicyArgs {
+    /// 转成应用层参数；JSON 契约仍是扁平字段（应用层用 `#[serde(flatten)]`）。
+    pub fn to_params(&self) -> ConversationNoisePolicyParams {
+        ConversationNoisePolicyParams {
+            claimed_native_ids: self.claimed_native_id.clone(),
+            stale_grace_days: self.stale_grace_days,
+            low_value_max_turns: self.low_value_max_turns,
+            low_value_max_chars: self.low_value_max_chars,
+            low_value_max_bytes: self.low_value_max_bytes,
+            low_value_keywords: self.low_value_keyword.clone(),
+        }
+    }
+}
+
 #[derive(Args, Debug)]
 #[command(
     about = "Manage normalized conversation records",
@@ -390,6 +456,81 @@ pub enum ConversationDataCommands {
 
     #[command(about = "Inspect or reclaim SQLite main-database space (freelist / auto_vacuum)")]
     Compact(ConversationDataCompactArgs),
+
+    #[command(
+        about = "List read-only conversation cleanup candidates with memory protection flags",
+        after_long_help = crate::affordance::conversation::help("data candidates")
+    )]
+    Candidates(ConversationDataCandidatesArgs),
+
+    #[command(
+        about = "Controlled cascade cleanup of conversation sessions (dry-run unless --yes)",
+        after_long_help = crate::affordance::conversation::help("data cleanup")
+    )]
+    Cleanup(ConversationDataCleanupArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataCleanupArgs {
+    #[arg(
+        long = "session",
+        value_name = "ID",
+        help = "session to delete (repeatable): full id or 8-char short id; mutually exclusive with --category"
+    )]
+    pub session: Vec<String>,
+
+    #[arg(
+        long = "category",
+        value_name = "CATEGORY",
+        help = "delete all sessions of a candidate category (repeatable): missing_migrated, missing_stale, low_value_noise; mutually exclusive with --session"
+    )]
+    pub category: Vec<String>,
+
+    #[arg(long, help = "source id filter for the category path")]
+    pub source: Option<String>,
+
+    #[command(flatten)]
+    pub noise: ConversationNoisePolicyArgs,
+
+    #[arg(
+        long,
+        help = "explicit dry-run synonym; without --yes nothing is ever written"
+    )]
+    pub dry_run: bool,
+
+    #[arg(
+        long,
+        help = "confirm the destructive cleanup (writes tombstones, deletes rows, bumps the search revision)"
+    )]
+    pub yes: bool,
+
+    #[arg(
+        long,
+        help = "also delete sessions referenced by a project memory anchor (default: protected and skipped)"
+    )]
+    pub force_referenced: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationDataCandidatesArgs {
+    #[arg(long, help = "source id filter")]
+    pub source: Option<String>,
+
+    #[arg(
+        long = "category",
+        value_name = "CATEGORY",
+        help = "candidate category filter (repeatable): missing_migrated, missing_stale, low_value_noise"
+    )]
+    pub category: Vec<String>,
+
+    #[command(flatten)]
+    pub noise: ConversationNoisePolicyArgs,
+
+    #[arg(long, default_value_t = 100, help = "maximum candidates to return")]
+    pub limit: usize,
+
+    #[arg(long, default_value_t = 0, help = "candidate offset for pagination")]
+    pub offset: usize,
 }
 
 #[derive(Args, Debug)]
