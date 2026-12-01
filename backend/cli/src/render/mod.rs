@@ -1,3 +1,15 @@
+//! 输出层：`core` 双模式契约 + `kit` 通用终端构建件 + `legacy` 过渡适配层。
+//!
+//! `views` 承载已迁入新契约的命令视图；本文件内其余散装 `render_*` 函数属于
+//! 尚未迁移的存量命令，由现有 CLI 集成测试逐字节守护，分批清偿。
+
+pub mod core;
+pub mod kit;
+pub mod legacy;
+mod views;
+
+pub use core::{CommandOutput, OutputRenderer};
+
 use crate::args::OutputFormat;
 use crate::view_models::{OverviewViewModel, VersionViewModel};
 use asset_core::domain::{CatalogAsset, Source, TargetProfileDescriptor, Tenant};
