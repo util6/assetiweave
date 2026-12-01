@@ -7,6 +7,9 @@ mod account_cli_tests;
 #[path = "conversation_cleanup_cli_tests.rs"]
 mod conversation_cleanup_cli_tests;
 
+#[path = "help_all_cli_tests.rs"]
+mod help_all_cli_tests;
+
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.

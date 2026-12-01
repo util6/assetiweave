@@ -1,0 +1,287 @@
+//! 语法事实层的守卫测试：命令树遍历、别名、参数分栏与派生风险画像。
+
+use clap::{Command, CommandFactory};
+
+use super::spec::{collect, json_only_flags, CommandSpec, JsonOnlyFlag};
+use crate::affordance;
+use crate::args::CliArgs;
+
+fn root_command() -> Command {
+    CliArgs::command()
+}
+
+fn find<'a>(root: &'a Command, path: &[&str]) -> &'a Command {
+    let mut current = root;
+    for segment in path {
+        current = current
+            .get_subcommands()
+            .find(|sub| sub.get_name() == *segment)
+            .unwrap_or_else(|| panic!("missing subcommand `{segment}`"));
+    }
+    current
+}
+
+fn collect_domain(domain: &str) -> CommandSpec {
+    let root = root_command();
+    let registry = affordance::domain_registry(domain);
+    let command = find(&root, &[domain]);
+    collect(
+        command,
+        &[domain.to_string()],
+        registry,
+        json_only_flags(),
+        None,
+    )
+}
+
+#[test]
+fn test_collect_subtree_paths_aliases_and_flags() {
+    let domain = collect_domain("conversation");
+    assert_eq!(domain.path, "conversation");
+    assert!(domain.aliases.contains(&"c".to_string()));
+    assert!(domain.aliases.contains(&"conv".to_string()));
+
+    let paths = domain
+        .flatten()
+        .iter()
+        .map(|node| node.path.clone())
+        .collect::<Vec<_>>();
+    for expected in [
+        "conversation adapter",
+        "conversation adapter upgrade",
+        "conversation adapter unregister",
+        "conversation data candidates",
+        "conversation card get",
+    ] {
+        assert!(
+            paths.contains(&expected.to_string()),
+            "missing path `{expected}` in collected tree: {paths:?}"
+        );
+    }
+
+    let upgrade = domain
+        .flatten()
+        .into_iter()
+        .find(|node| node.path == "conversation adapter upgrade")
+        .expect("adapter upgrade node");
+    assert!(upgrade.aliases.contains(&"up".to_string()));
+    assert_eq!(upgrade.positionals.len(), 1);
+    assert_eq!(upgrade.positionals[0].id, "package_dir");
+    assert_eq!(upgrade.positionals[0].label(), "[PACKAGE_DIR]");
+    assert!(!upgrade.positionals[0].required);
+
+    let developer = upgrade
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--developer"))
+        .expect("--developer option");
+    assert_eq!(developer.short.as_deref(), Some("-d"));
+    assert!(!developer.help.as_deref().unwrap_or_default().is_empty());
+}
+
+#[test]
+fn test_collect_derives_risk_profile() {
+    let domain = collect_domain("conversation");
+    let by_path = |path: &str| {
+        domain
+            .flatten()
+            .into_iter()
+            .find(|node| node.path == path)
+            .unwrap_or_else(|| panic!("missing {path}"))
+    };
+
+    let upgrade = by_path("conversation adapter upgrade");
+    assert!(upgrade.risk.supports_dry_run);
+    assert!(!upgrade.risk.requires_confirmation);
+    assert!(upgrade.risk.mutates_state);
+
+    let unregister = by_path("conversation adapter unregister");
+    assert!(unregister.risk.requires_confirmation);
+    assert!(unregister.risk.mutates_state);
+
+    let candidates = by_path("conversation data candidates");
+    assert!(!candidates.risk.supports_dry_run);
+    assert!(!candidates.risk.requires_confirmation);
+    assert!(!candidates.risk.mutates_state);
+
+    let list = by_path("conversation list");
+    assert!(!list.risk.mutates_state);
+}
+
+#[test]
+fn test_collect_classifies_hidden_and_conflicting_args() {
+    let domain = collect_domain("memory");
+    let recent_get = domain
+        .flatten()
+        .into_iter()
+        .find(|node| node.path == "memory recent get")
+        .expect("memory recent get node");
+
+    assert!(
+        recent_get
+            .hidden_options
+            .iter()
+            .any(|arg| arg.id == "date" && arg.hidden),
+        "`--date` must land in the hidden bucket"
+    );
+    assert!(
+        !recent_get.options.iter().any(|arg| arg.id == "date"),
+        "hidden `--date` must not leak into visible options"
+    );
+
+    let window = recent_get
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--window"))
+        .expect("--window option");
+    assert!(window.conflicts_with.contains(&"--all".to_string()));
+    assert!(window.conflicts_with.contains(&"--since".to_string()));
+    assert!(window.conflicts_with.contains(&"--until".to_string()));
+}
+
+#[test]
+fn test_collect_reads_defaults_possible_values_and_multiple() {
+    let root = root_command();
+    let root_spec = collect(&root, &[], None, json_only_flags(), Some(1));
+    let format = root_spec
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--format"))
+        .expect("global --format option");
+    assert_eq!(
+        format.possible_values,
+        vec!["table".to_string(), "json".to_string()]
+    );
+    assert_eq!(format.defaults, vec!["table".to_string()]);
+    assert!(!format.multiple);
+
+    let memory = collect_domain("memory");
+    let by_path = |path: &str| {
+        memory
+            .flatten()
+            .into_iter()
+            .find(|node| node.path == path)
+            .unwrap_or_else(|| panic!("missing {path}"))
+    };
+
+    let commit = by_path("memory commit");
+    let status = commit
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--status"))
+        .expect("--status option");
+    assert_eq!(status.defaults, vec!["completed".to_string()]);
+
+    let unexplored = commit
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--unexplored"))
+        .expect("--unexplored option");
+    assert!(unexplored.multiple, "Vec<String> option must be multiple");
+
+    // 布尔默认值 `false` 不进入事实层，避免噪声。
+    let state_get = by_path("memory state get");
+    let raw = state_get
+        .options
+        .iter()
+        .find(|arg| arg.long.as_deref() == Some("--raw"))
+        .expect("--raw option");
+    assert!(raw.defaults.is_empty());
+}
+
+#[test]
+fn test_json_only_flags_provider_is_empty_until_323_lands() {
+    assert!(
+        json_only_flags().is_empty(),
+        "#323 的 JSON 扩展参数注册表尚未合入，provider 必须保持空切片"
+    );
+
+    // 注入式契约：注册表一旦提供条目，参数就切换到 JSON 分栏。
+    let root = root_command();
+    let unregister = find(&root, &["conversation", "adapter", "unregister"]);
+    let rules: &[JsonOnlyFlag] = &[("conversation adapter unregister", "dry_run", "--dry-run")];
+    let spec = collect(
+        unregister,
+        &[
+            "conversation".to_string(),
+            "adapter".to_string(),
+            "unregister".to_string(),
+        ],
+        None,
+        rules,
+        None,
+    );
+
+    assert!(spec
+        .json_only_options
+        .iter()
+        .any(|arg| arg.long.as_deref() == Some("--dry-run") && arg.json_only));
+    assert!(!spec
+        .options
+        .iter()
+        .any(|arg| arg.long.as_deref() == Some("--dry-run")));
+    assert!(spec
+        .options
+        .iter()
+        .any(|arg| arg.long.as_deref() == Some("--yes")));
+}
+
+#[test]
+fn test_collect_merges_domain_affordance() {
+    let domain = collect_domain("conversation");
+    let root_node = domain.clone();
+    assert!(root_node.affordance.is_some());
+
+    let card_get = domain
+        .flatten()
+        .into_iter()
+        .find(|node| node.path == "conversation card get")
+        .expect("card get node");
+    let affordance = card_get.affordance.as_ref().expect("card get affordance");
+    assert!(affordance.use_this_when.contains("card"));
+    assert!(!affordance.related_skills.is_empty());
+
+    let memory = collect_domain("memory");
+    let recent_get = memory
+        .flatten()
+        .into_iter()
+        .find(|node| node.path == "memory recent get")
+        .expect("memory recent get node");
+    let affordance = recent_get.affordance.as_ref().expect("memory affordance");
+    assert!(
+        !affordance.output.trim().is_empty(),
+        "memory.md 必须为 recent get 声明 ### Output 契约"
+    );
+}
+
+#[test]
+fn test_collect_depth_semantics() {
+    let root = root_command();
+
+    let shallow = collect(&root, &[], None, json_only_flags(), Some(0));
+    assert!(shallow.options.is_empty());
+    assert!(shallow.subcommands.is_empty());
+
+    let one_level = collect(&root, &[], None, json_only_flags(), Some(1));
+    assert!(!one_level.options.is_empty(), "根节点参数必须被提取");
+    assert!(!one_level.subcommands.is_empty(), "顶层域必须出现");
+    assert!(
+        one_level
+            .subcommands
+            .iter()
+            .all(|domain| domain.subcommands.is_empty() && domain.options.is_empty()),
+        "Some(1) 下子命令只保留名称 / 别名 / 简介"
+    );
+
+    let two_levels = collect(&root, &[], None, json_only_flags(), Some(2));
+    let conversation = two_levels
+        .subcommands
+        .iter()
+        .find(|domain| domain.name == "conversation")
+        .expect("conversation domain");
+    assert!(!conversation.subcommands.is_empty());
+    assert!(conversation
+        .subcommands
+        .iter()
+        .all(|sub| sub.subcommands.is_empty()));
+}
