@@ -1,5 +1,7 @@
 pub mod account;
 pub use account::*;
+pub mod adapter_upgrade;
+pub use adapter_upgrade::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

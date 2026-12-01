@@ -24,7 +24,7 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
         Some(Commands::Tenant(args)) => tenant::handle_tenant(args, format).await?,
         Some(Commands::Profile(args)) => system::handle_profile(args, format).await?,
         Some(Commands::Conversation(args)) => {
-            conversation::handle_conversation(args, format).await?
+            conversation::handle_conversation(args, renderer).await?
         }
         Some(Commands::Memory(args)) => memory::handle_memory(args, format).await?,
         Some(Commands::Account(args)) => account::handle_account(args, format).await?,

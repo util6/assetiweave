@@ -2,13 +2,14 @@ use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
     ConversationDataCommands, ConversationSourceCommands,
 };
-use crate::args::OutputFormat;
 use crate::error::CliError;
-use crate::render;
+use crate::render::{self, CommandOutput, OutputRenderer};
 use crate::service::CliService;
+use crate::view_models::AdapterUpgradeViewModel;
 use anyhow::Result;
 
-pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
+    let format = renderer.format();
     let service = CliService::bootstrap().await?;
     match args.command {
         ConversationCommands::Search(s) => {
@@ -182,53 +183,18 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     package_dir: u.package_dir,
                     developer: u.developer,
                     dry_run: u.dry_run,
-                    // #325 会把 `--yes` 接成真正的命令行开关；这里先保持
-                    // 既有语义（用户模式首次导入仍需 #325 的确认门禁）。
-                    yes: false,
+                    yes: u.yes,
                 };
-                let res = service
+                let res = match service
                     .conversation()
                     .upgrade_adapter_workspace(params)
-                    .await?;
-                render::render_json_value(&res);
-            }
-            ConversationAdapterCommands::Register(r) => {
-                if !r.dry_run && !r.yes {
-                    return Err(CliError::new_with_hint(
-                        "CONFIRMATION_REQUIRED",
-                        "conversation adapter register requires --yes or --dry-run",
-                        "pass --yes to confirm trusting this adapter or --dry-run to preview",
-                    )
-                    .into());
-                }
-                let res = if r.developer || r.dev {
-                    service
-                        .conversation()
-                        .register_adapter_dev(r.target, r.developer, r.dry_run, r.yes)
-                        .await?
-                } else {
-                    let target = r.target.ok_or_else(|| {
-                        CliError::new_with_hint(
-                            "INVALID_PARAMETER",
-                            "missing adapter manifest path",
-                            "pass <manifest> or use --dev <package-dir> to promote a local package, or --developer to sync this repository",
-                        )
-                    })?;
-                    let expanded = asset_core::infrastructure::path_utils::expand_path(&target)?;
-                    let manifest_path = if expanded.is_dir() {
-                        expanded
-                            .join("conversation-adapter.json")
-                            .to_string_lossy()
-                            .to_string()
-                    } else {
-                        target
-                    };
-                    service
-                        .conversation()
-                        .register_adapter(manifest_path, r.dry_run, r.yes)
-                        .await?
+                    .await
+                {
+                    Ok(res) => res,
+                    Err(err) => return Err(CliError::from_anyhow(&err).into()),
                 };
-                render::render_json_value(&res);
+                let model = AdapterUpgradeViewModel::from_value(&res);
+                renderer.emit(CommandOutput::structured(model))?;
             }
             ConversationAdapterCommands::Unregister(u) => {
                 if !u.dry_run && !u.yes {

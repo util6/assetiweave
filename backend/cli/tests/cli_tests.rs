@@ -3187,7 +3187,7 @@ fn test_conversation_outline_layer_cli() {
 }
 
 #[test]
-fn cli_conversation_adapter_register_dev_and_unregister() {
+fn cli_conversation_adapter_upgrade_import_and_unregister() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("app.db");
     let pkg_dir = dir.path().join("custom-dev-adapter");
@@ -3237,35 +3237,41 @@ fn cli_conversation_adapter_register_dev_and_unregister() {
         std::fs::set_permissions(&script_path, perms).unwrap();
     }
 
-    // 1. Register without --yes or --dry-run must fail cleanly
+    // 1. Importing a brand-new adapter without --yes or --dry-run must fail cleanly.
     aiwc_command()
         .env("ASSETIWEAVE_DB_PATH", &db_path)
         .args([
             "conversation",
             "adapter",
-            "register",
-            "--dev",
+            "upgrade",
             pkg_dir.to_str().unwrap(),
+            "--format",
+            "json",
         ])
         .assert()
         .failure();
 
-    // 2. Register a local package with --yes: it is promoted into a managed snapshot
+    // 2. Import a local package with --yes: it is promoted into a managed snapshot.
     let reg_assert = aiwc_command()
         .env("ASSETIWEAVE_DB_PATH", &db_path)
         .args([
             "conversation",
             "adapter",
-            "register",
-            "--dev",
+            "upgrade",
             pkg_dir.to_str().unwrap(),
             "--yes",
+            "--format",
+            "json",
         ])
         .assert()
         .success();
     let reg_json: Value = serde_json::from_slice(&reg_assert.get_output().stdout).unwrap();
     assert_eq!(reg_json["ok"], true);
-    assert_eq!(reg_json["data"]["origin"], "local_directory");
+    let imported = reg_json["data"]["upgraded"].as_array().unwrap();
+    assert_eq!(imported.len(), 1, "应当只有一个条目：{reg_json}");
+    assert_eq!(imported[0]["adapter_id"], "custom-dev");
+    assert_eq!(imported[0]["installed"], true);
+    assert_eq!(imported[0]["status"], "installed");
 
     // 3. Inspect shows the promoted local origin
     let inspect_assert = aiwc_command()
@@ -3429,7 +3435,8 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .expect("acme-dev listed");
     assert_eq!(adapter["version"], "0.1.0");
 
-    // 3. Tampering with the managed workspace produces a new <version>-<hash12> snapshot.
+    // 3. Tampering with the managed workspace without bumping the version must be
+    //    rejected outright (#322)：内容变了但两份清单版本没动。
     let managed_script = managed.join("acme-dev").join("adapter.sh");
     std::fs::write(
         &managed_script,
@@ -3453,16 +3460,76 @@ fn cli_conversation_adapter_developer_sync_promotion() {
             "json",
         ])
         .assert()
+        .failure();
+    let rejected: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(rejected["ok"], false);
+    assert_eq!(
+        rejected["error"]["code"], "VERSION_BUMP_REQUIRED",
+        "未升版本的内容修改必须被拦截：{rejected}"
+    );
+    let modified = rejected["error"]["details"]["file_diff"]["modified"]
+        .as_array()
+        .expect("阻断错误必须携带结构化文件差异");
+    assert!(
+        modified.iter().any(|entry| entry["path"] == "adapter.sh"),
+        "差异清单必须列出被改动的 adapter.sh：{rejected}"
+    );
+    assert!(
+        std::path::Path::new(&first_snapshot).exists(),
+        "被拒绝的升级不得清理旧快照"
+    );
+
+    // 4. 递增两份清单的 version 后，同样的内容才能落成新的 <version>-<hash12> 快照。
+    //    这里改的是仓库工作区：`-d` 会把仓库同步进受管目录再晋升，从而保证两边版本一致。
+    let repo_adapter = repo
+        .join("builtin-assets")
+        .join("adapters")
+        .join("acme-dev");
+    std::fs::write(
+        repo_adapter.join("adapter.sh"),
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = repo_adapter.join("adapter.sh");
+        let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&script, permissions).unwrap();
+    }
+    for manifest in [
+        repo_adapter.join("conversation-adapter-package.json"),
+        repo_adapter.join("conversation-adapter.json"),
+    ] {
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, text.replace("\"0.1.0\"", "\"0.1.1\"")).unwrap();
+    }
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--format",
+            "json",
+        ])
+        .assert()
         .success();
     let tampered: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
-    let item = &tampered["data"]["upgraded"][0];
-    assert_eq!(item["activated_version"], "0.1.0");
+    let item = tampered["data"]["upgraded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["adapter_id"] == "acme-dev")
+        .expect("acme-dev upgraded");
+    assert_eq!(item["activated_version"], "0.1.1");
     let second_hash = item["activated_hash"].as_str().unwrap();
     assert_ne!(second_hash, first_hash);
     assert_ne!(item["snapshot_path"].as_str().unwrap(), first_snapshot);
     assert!(!std::path::Path::new(&first_snapshot).exists());
 
-    // 4. Reserved managed directories are never promoted as workspaces.
+    // 5. Reserved managed directories are never promoted as workspaces.
     let runtime_dir = managed.join("runtime");
     std::fs::create_dir_all(&runtime_dir).unwrap();
     std::fs::write(runtime_dir.join("conversation-adapter-package.json"), "{}").unwrap();
@@ -3505,7 +3572,14 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .expect("beta-dev preview");
     assert!(preview_item["snapshot_path"].as_str().is_some());
     assert_eq!(preview_item["content_hash"].as_str().unwrap().len(), 64);
-    assert!(preview_item["preflight"].is_object());
+    // #325：JSON 契约刻意剥离 `preflight` / `package` / `adapter` / `validation`
+    // 四个巨型对象，dry-run 预览同样只保留规范字段。
+    for giant in ["preflight", "package", "adapter", "validation"] {
+        assert!(
+            preview_item.get(giant).is_none(),
+            "dry-run 条目不得携带 `{giant}`：{preview_item}"
+        );
+    }
     assert!(!managed.join("beta-dev").exists());
     assert!(!managed
         .join("packages")
@@ -3513,17 +3587,13 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .exists());
 
     // 6. register still requires --yes; developer register then syncs and promotes.
-    isolated_aiwc(&home, &repo)
-        .args(["conversation", "adapter", "register", "-d"])
-        .assert()
-        .failure();
+    // 6. 开发模式是受信任路径：`-d` 直接把仓库同步进受管目录并晋升，不需要 `--yes`。
     let assert = isolated_aiwc(&home, &repo)
         .args([
             "conversation",
             "adapter",
-            "register",
+            "upgrade",
             "-d",
-            "--yes",
             "--format",
             "json",
         ])
@@ -3561,7 +3631,7 @@ fn cli_conversation_adapter_developer_sync_promotion() {
     let targeted: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     let targeted_items = targeted["data"]["upgraded"].as_array().unwrap();
     assert_eq!(targeted_items.len(), 1);
-    assert_eq!(targeted_items[0]["package"]["adapter_id"], "acme-dev");
+    assert_eq!(targeted_items[0]["adapter_id"], "acme-dev");
     assert_eq!(targeted_items[0]["activated_version"], "0.2.0");
     let assert = isolated_aiwc(&home, &repo)
         .args(["conversation", "adapter", "list", "--format", "json"])

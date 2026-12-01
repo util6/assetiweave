@@ -202,14 +202,14 @@ Manage conversation adapters.
 - `aiwc conversation adapter list`
 - `aiwc conversation adapter inspect codex`
 - `aiwc conversation adapter upgrade --developer`
-- `aiwc conversation adapter register --developer --dev --yes`
+- `aiwc conversation adapter upgrade ~/my-codex-v2 --yes`
 - `aiwc conversation adapter unregister <ADAPTER_ID> --yes`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Low to Medium: `list` and `inspect` are read-only; `upgrade`, `register`, and `unregister` update active adapter registrations.
+Low to Medium: `list` and `inspect` are read-only; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first import needs `--yes` (or `--dry-run` first).
 
 ## source
 

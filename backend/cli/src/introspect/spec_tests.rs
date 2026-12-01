@@ -86,7 +86,9 @@ fn test_collect_derives_risk_profile() {
 
     let upgrade = by_path("conversation adapter upgrade");
     assert!(upgrade.risk.supports_dry_run);
-    assert!(!upgrade.risk.requires_confirmation);
+    // #325：`upgrade` 收口了首次导入新适配器的路径，因此新增 `--yes`，
+    // 风险画像随之从「无需确认」变为「需要确认」。
+    assert!(upgrade.risk.requires_confirmation);
     assert!(upgrade.risk.mutates_state);
 
     let unregister = by_path("conversation adapter unregister");

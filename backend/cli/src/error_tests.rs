@@ -1,5 +1,69 @@
 use super::*;
 
+fn domain_error(code: &str, message: &str, details: Option<serde_json::Value>) -> anyhow::Error {
+    let app = asset_core::application::AppError::Domain {
+        code: code.to_string(),
+        message: message.to_string(),
+        retryable: false,
+        details: details.map(Box::new),
+    };
+    // 加上与真实调用一致的 context 包装，验证沿 source 链下钻仍能命中 AppError。
+    anyhow::Error::new(app).context("failed to upgrade conversation adapter workspace")
+}
+
+#[test]
+fn test_from_anyhow_maps_adapter_package_invalid() {
+    let err = domain_error("conversation_adapter_package_invalid", "bad package", None);
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "INVALID_ADAPTER_PACKAGE");
+    assert_eq!(mapped.message, "bad package");
+    assert!(mapped.hint.unwrap().contains("adapter upgrade"));
+}
+
+#[test]
+fn test_from_anyhow_maps_version_bump_required_with_details() {
+    let err = domain_error(
+        "conversation_adapter_version_not_incremented",
+        "bump the version",
+        Some(serde_json::json!({ "file_diff": { "added_count": 1 } })),
+    );
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "VERSION_BUMP_REQUIRED");
+    assert!(mapped.hint.unwrap().contains("conversation-adapter.json"));
+    assert_eq!(
+        mapped.details.unwrap()["file_diff"]["added_count"],
+        serde_json::json!(1)
+    );
+}
+
+#[test]
+fn test_from_anyhow_maps_version_downgrade() {
+    let err = domain_error("conversation_adapter_version_downgrade", "too low", None);
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "VERSION_DOWNGRADE_REJECTED");
+    assert!(mapped.hint.unwrap().contains("unregister"));
+}
+
+#[test]
+fn test_from_anyhow_maps_confirmation_required() {
+    let err = domain_error(
+        "conversation_adapter_confirmation_required",
+        "pass --yes",
+        Some(serde_json::json!({ "adapter_id": "alpha" })),
+    );
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "CONFIRMATION_REQUIRED");
+    assert!(mapped.hint.unwrap().contains("--dry-run"));
+    assert_eq!(mapped.details.unwrap()["adapter_id"], "alpha");
+}
+
+#[test]
+fn test_from_anyhow_passes_through_unmapped_domain_codes() {
+    let err = domain_error("some_other_domain_code", "unmapped", None);
+    let mapped = CliError::from_anyhow(&err);
+    assert_eq!(mapped.code, "COMMAND_FAILED");
+}
+
 #[test]
 fn test_cli_error_constructors() {
     let err = CliError::new("TEST_CODE", "An error occurred");

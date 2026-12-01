@@ -325,40 +325,8 @@ pub enum ConversationAdapterCommands {
     )]
     Upgrade(ConversationAdapterUpgradeArgs),
 
-    #[command(
-        about = "Register an external adapter manifest or promote a local package directory into a managed snapshot"
-    )]
-    Register(ConversationAdapterRegisterArgs),
-
     #[command(about = "Unregister a conversation adapter")]
     Unregister(ConversationAdapterUnregisterArgs),
-}
-
-#[derive(Args, Debug)]
-pub struct ConversationAdapterRegisterArgs {
-    #[arg(
-        help = "Adapter manifest path (conversation-adapter.json) or package directory with --dev"
-    )]
-    pub target: Option<String>,
-
-    #[arg(
-        long,
-        help = "Register a local adapter package directory by promoting it into a managed runtime snapshot"
-    )]
-    pub dev: bool,
-
-    #[arg(
-        short = 'd',
-        long,
-        help = "Sync repository builtin-assets/adapters packages (all or the specified target) and common scripts into the managed user directory, then validate and promote them"
-    )]
-    pub developer: bool,
-
-    #[arg(long, help = "Preview without registering")]
-    pub dry_run: bool,
-
-    #[arg(long, help = "Confirm trusting and registering this adapter")]
-    pub yes: bool,
 }
 
 #[derive(Args, Debug)]
@@ -393,6 +361,12 @@ pub struct ConversationAdapterUpgradeArgs {
 
     #[arg(long, help = "validate and preview without promoting runtime packages")]
     pub dry_run: bool,
+
+    #[arg(
+        long,
+        help = "Confirm installing a brand-new adapter in user mode (first import); developer mode and --dry-run never need it"
+    )]
+    pub yes: bool,
 }
 
 #[derive(Args, Debug)]
