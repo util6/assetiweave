@@ -30,7 +30,7 @@ const USAGE_TEXT = `用法:
   --adapter <id>     指定待验证的 adapter ID（可重复或逗号分隔）
   --all              验证 builtin-assets/adapters/ 下全部非 common 适配器
   --thread-id <id>   覆盖 T3 线程 ID（默认读取环境变量 T3CODE_THREAD_ID）
-  --dry-run          向 aiwc register/sync 透传 --dry-run，不改动运行时与数据库
+  --dry-run          向 aiwc conversation adapter upgrade / conversation sync 透传 --dry-run，不改动运行时与数据库
   --require-t3       强制校验当前 T3 线程是否存在于同步/可读会话中
   --no-t3-check      跳过当前 T3 线程存在性校验
   -h, --help         显示帮助信息`;
@@ -343,18 +343,55 @@ export function createAiwcRunner({ aiwcBin, cwd, env = process.env }) {
   };
 }
 
-function findRegisteredEntry(registeredList, adapterId) {
-  return (
-    registeredList.find((item) => item?.adapter_id === adapterId) ??
-    registeredList.find(
-      (item) => typeof item?.package_id === "string" && item.package_id.includes(adapterId),
-    ) ??
-    (registeredList.length === 1 ? registeredList[0] : null)
-  );
+/** sha256 哈希的字面形态：64 位十六进制。 */
+const CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/i;
+
+/** 正式执行时允许的升级条目状态。 */
+const UPGRADE_APPLIED_STATUSES = new Set(["installed", "upgraded", "unchanged"]);
+
+/** dry-run 时允许的条目状态：`preview` 覆盖会写盘的判定，`unchanged` 保留原状。 */
+const UPGRADE_DRY_RUN_STATUSES = new Set(["preview", "unchanged"]);
+
+function findUpgradeEntry(items, adapterId) {
+  return items.find((item) => item?.adapter_id === adapterId) ?? null;
 }
 
 /**
- * 执行两步真机验收（开发态注册 -> 增量同步 -> 当前 T3 会话校验）。
+ * 校验本次目标适配器的升级条目，任何不符合契约的情况都直接抛错（不降级为 warning）。
+ * @param {unknown} entry
+ * @param {string} adapterId
+ * @param {boolean} dryRun
+ */
+function assertUpgradeEntry(entry, adapterId, dryRun) {
+  const allowed = dryRun ? UPGRADE_DRY_RUN_STATUSES : UPGRADE_APPLIED_STATUSES;
+  const status = entry?.status;
+  if (typeof status !== "string" || !allowed.has(status)) {
+    throw new Error(
+      `[${adapterId}] adapter upgrade 状态异常: 期望 ${[...allowed].join("/")}，实际为 ${JSON.stringify(status)}`,
+    );
+  }
+
+  // dry-run 只预览、尚未激活，用候选内容哈希；正式执行则以激活哈希为准。
+  const hashField = dryRun ? "content_hash" : "activated_hash";
+  const hash = entry?.[hashField];
+  if (typeof hash !== "string" || !CONTENT_HASH_PATTERN.test(hash)) {
+    throw new Error(
+      `[${adapterId}] adapter upgrade 未返回合法的 ${hashField}（需 64 位十六进制），实际为 ${JSON.stringify(hash)}`,
+    );
+  }
+
+  const identical = entry?.file_diff?.identical;
+  if (status === "unchanged" && identical === false) {
+    throw new Error(
+      `[${adapterId}] adapter upgrade 结果自相矛盾: status=unchanged 但 file_diff.identical=false`,
+    );
+  }
+
+  return hash;
+}
+
+/**
+ * 执行三步真机验收（开发态升级 -> 增量同步 -> 当前 T3 会话校验）。
  */
 export function verifyAdaptersLive({
   adapters,
@@ -377,29 +414,40 @@ export function verifyAdaptersLive({
   const summaries = [];
 
   for (const adapterId of adapters) {
-    // 第 1 步：开发态注册/提升新脚本
-    const registerArgs = [
+    // 第 1 步：开发态升级（#325 起 register 已移除，upgrade 是唯一入口）
+    const upgradeArgs = [
       "conversation",
       "adapter",
-      "register",
+      "upgrade",
       "--developer",
       adapterId,
-      ...(dryRun ? ["--dry-run"] : ["--yes"]),
+      ...(dryRun ? ["--dry-run"] : []),
       "--format",
       "json",
     ];
-    const registerRes = runAiwc(registerArgs);
-    if (registerRes?.ok !== true) {
-      throw new Error(`[${adapterId}] adapter register 返回失败`);
+    const upgradeRes = runAiwc(upgradeArgs);
+    if (upgradeRes?.ok !== true) {
+      throw new Error(`[${adapterId}] adapter upgrade 返回失败`);
     }
-    const registeredList = registerRes.data?.registered;
-    if (!Array.isArray(registeredList) || registeredList.length === 0) {
-      throw new Error(`[${adapterId}] adapter register 未返回 registered 条目`);
+    const upgradeData = upgradeRes.data;
+    if (!upgradeData || typeof upgradeData !== "object") {
+      throw new Error(`[${adapterId}] adapter upgrade 未返回 data 对象`);
     }
-    const registeredEntry = findRegisteredEntry(registeredList, adapterId);
-    if (!registeredEntry) {
-      throw new Error(`[${adapterId}] adapter register 结果中未找到对应条目`);
+    const upgradeItems = upgradeData.upgraded;
+    if (!Array.isArray(upgradeItems) || upgradeItems.length === 0) {
+      throw new Error(
+        `[${adapterId}] adapter upgrade 未返回 data.upgraded 条目: ${JSON.stringify(upgradeData).slice(0, 500)}`,
+      );
     }
+    const upgradeEntry = findUpgradeEntry(upgradeItems, adapterId);
+    if (!upgradeEntry) {
+      throw new Error(
+        `[${adapterId}] adapter upgrade 未找到 adapter_id="${adapterId}" 的条目，实际包含: [${upgradeItems
+          .map((item) => item?.adapter_id ?? "<unknown>")
+          .join(", ")}]`,
+      );
+    }
+    const activatedHash = assertUpgradeEntry(upgradeEntry, adapterId, dryRun);
 
     let inspectInfo = null;
     if (!dryRun) {
@@ -427,13 +475,9 @@ export function verifyAdaptersLive({
           `[${adapterId}] 期望 package.runtime_ready=true，实际为 ${JSON.stringify(runtimeReady)}`,
         );
       }
-      if (
-        registeredEntry.content_hash &&
-        installedHash &&
-        registeredEntry.content_hash !== installedHash
-      ) {
+      if (installedHash && installedHash !== activatedHash) {
         throw new Error(
-          `[${adapterId}] 运行时激活哈希不一致: register=${registeredEntry.content_hash}, inspect=${installedHash}`,
+          `[${adapterId}] 运行时激活哈希不一致: upgrade=${activatedHash}, inspect=${installedHash}`,
         );
       }
       inspectInfo = {
@@ -606,11 +650,14 @@ export function verifyAdaptersLive({
     const summary = {
       adapterId,
       dryRun,
-      register: {
-        version: registeredEntry.version ?? null,
-        contentHash: registeredEntry.content_hash ?? null,
-        snapshotPath: registeredEntry.snapshot_path ?? registeredEntry.install_dir ?? null,
-        upgraded: registeredEntry.upgraded ?? null,
+      upgrade: {
+        status: upgradeEntry.status ?? null,
+        version: upgradeEntry.version ?? null,
+        previousVersion: upgradeEntry.previous_version ?? null,
+        contentHash: upgradeEntry.content_hash ?? null,
+        activatedHash,
+        snapshotPath: upgradeEntry.snapshot_path ?? null,
+        upgraded: upgradeEntry.upgraded ?? null,
       },
       inspect: inspectInfo,
       sync: {
@@ -624,7 +671,7 @@ export function verifyAdaptersLive({
     };
     summaries.push(summary);
 
-    const hashPrefix = (summary.register.contentHash ?? "unknown").slice(0, 12);
+    const hashPrefix = (activatedHash ?? "unknown").slice(0, 12);
     const t3Desc =
       t3Check.status === "verified"
         ? `verified (session=${t3Check.matchedOutline.sessionId}, turns=${t3Check.matchedOutline.totalTurns}, syncedInThisRun=${t3Check.syncedInThisRun})`
@@ -634,7 +681,7 @@ export function verifyAdaptersLive({
 
     logger.log(
       `[verify-adapter-live] ${adapterId}${dryRun ? " (dry-run)" : ""}: ` +
-        `register v${summary.register.version ?? "?"}@${hashPrefix}, ` +
+        `upgrade ${summary.upgrade.status} v${summary.upgrade.version ?? "?"}@${hashPrefix}, ` +
         `sync sources=[${sourceIds.join(",")}] discovered=${totalDiscovered} changed=${totalChanged} skipped=${totalSkipped}, ` +
         `t3=${t3Desc}`,
     );
