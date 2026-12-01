@@ -6,26 +6,28 @@ use crate::args::schema::SchemaArgs;
 use crate::args::settings::{SettingsArgs, SettingsCommand};
 use crate::args::update::UpdateArgs;
 use crate::args::{completion::CompletionArgs, OutputFormat, VersionArgs};
-use crate::render;
+use crate::render::{self, legacy::LegacyJsonOutput, CommandOutput, OutputRenderer};
 use crate::service::CliService;
 use anyhow::Result;
 
-pub async fn handle_version(args: VersionArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_version(args: VersionArgs, renderer: &OutputRenderer) -> Result<()> {
     if args.check_updates {
         let service = CliService::bootstrap().await?;
         let update_info = service.system().check_update(true, false);
-        render::render_generic(&update_info, format);
+        renderer.emit(CommandOutput::structured(LegacyJsonOutput::new(
+            update_info,
+        )))?;
     } else {
         let model = CliService::get_version_static();
-        render::render_version(&model, format);
+        renderer.emit(CommandOutput::structured(model))?;
     }
     Ok(())
 }
 
-pub async fn handle_overview(format: OutputFormat) -> Result<()> {
+pub async fn handle_overview(renderer: &OutputRenderer) -> Result<()> {
     let service = CliService::bootstrap().await?;
     let model = service.get_overview().await?;
-    render::render_overview(&model, format);
+    renderer.emit(CommandOutput::structured(model))?;
     Ok(())
 }
 

@@ -7,6 +7,7 @@ pub mod config;
 pub mod conversation;
 pub mod doctor;
 pub mod harvester;
+pub mod json_only;
 pub mod memory;
 pub mod profile;
 pub mod schema;
@@ -14,6 +15,7 @@ pub mod settings;
 pub mod skill;
 pub mod source;
 pub mod tenant;
+pub mod time_filter;
 pub mod update;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -23,7 +25,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
     name = "aiwc",
     about = "AssetIWeave native terminal workspace client",
     version,
-    propagate_version = true
+    propagate_version = true,
+    after_help = "AI agents: run `aiwc <domain> --help-all` for a one-shot self-describing command map."
 )]
 pub struct CliArgs {
     #[arg(
@@ -34,6 +37,13 @@ pub struct CliArgs {
         help = "Output presentation format"
     )]
     pub format: OutputFormat,
+
+    #[arg(
+        long = "help-all",
+        global = true,
+        help = "Print a one-shot self-describing command map (no side effects)"
+    )]
+    pub help_all: bool,
 
     #[command(subcommand)]
     pub command: Option<Commands>,

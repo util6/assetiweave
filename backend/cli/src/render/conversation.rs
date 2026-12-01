@@ -210,7 +210,7 @@ pub fn render_conversation_sessions(
                     "\nShowing latest {} sessions (sorted by recent activity)",
                     view_models.len()
                 );
-                println!("Hint: use --window 24h to see delta activity, or aiwc conversation outline <SHORT_ID> to inspect");
+                println!("Hint: use --time 24h to see delta activity, or aiwc conversation outline <SHORT_ID> to inspect");
             }
         }
     }

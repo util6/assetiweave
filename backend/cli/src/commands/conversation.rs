@@ -16,14 +16,19 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 Some(ref q) if !q.trim().is_empty() => q.trim().to_string(),
                 _ => return Err(CliError::search_query_required().into()),
             };
+            let since = s
+                .time
+                .resolve()
+                .map_err(|err| *err)?
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
             let res = service
                 .search_conversations(crate::service::ConversationSearchCliRequest {
                     query,
                     kinds: s.kinds,
                     limit: s.limit,
                     offset: s.offset,
-                    since: s.since,
-                    until: s.until,
+                    since,
+                    until: None,
                     timeline: s.timeline,
                 })
                 .await
@@ -37,34 +42,12 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
             render::render_conversation_search(&res, format);
         }
         ConversationCommands::List(l) => {
-            let (since, until, window_desc) = if !l.time.is_empty() {
-                let time_strs: Vec<&str> = l.time.iter().map(String::as_str).collect();
-                let (s, u, desc) = asset_core::application::resolve_unified_time(&time_strs)?;
-                (s, u, desc)
-            } else {
-                let desc = if let Some(r) = l.range.as_deref() {
-                    Some(format!("in range {r}"))
-                } else if let (Some(s), Some(u)) = (l.since.as_deref(), l.until.as_deref()) {
-                    Some(format!("between {s} and {u}"))
-                } else if let Some(s) = l.since.as_deref() {
-                    if s.contains("..") || s.contains(" - ") || s.contains(" to ") {
-                        Some(format!("in range {s}"))
-                    } else {
-                        Some(format!("since {s}"))
-                    }
-                } else if let Some(u) = l.until.as_deref() {
-                    Some(format!("until {u}"))
-                } else {
-                    l.window.as_deref().map(|w| format!("in past {w}"))
-                };
-                (l.since.clone(), l.until.clone(), desc)
-            };
-            let mut list_args = l;
-            if since.is_some() || until.is_some() {
-                list_args.since = since;
-                list_args.until = until;
-            }
-            let sessions = service.list_conversation_sessions(&list_args).await?;
+            let window = l.time.resolve().map_err(|err| *err)?;
+            let since = window
+                .as_ref()
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
+            let window_desc = window.as_ref().map(|window| window.describe());
+            let sessions = service.list_conversation_sessions(&l, since).await?;
             let watermarks = service.memory_session_watermark_index().await?;
             render::render_conversation_sessions(
                 &sessions,
