@@ -15,7 +15,25 @@ import type { ConversationNavigationTarget } from "./navigationTargets";
 import { AppRouter } from "./AppRouter";
 
 const saveNavigationModelMock = vi.hoisted(() => vi.fn());
+const createAppRouterSpy = vi.hoisted(() => vi.fn());
 const memoryMountCount = vi.hoisted(() => ({ value: 0 }));
+
+vi.mock("./createAppRouter", async () => {
+  const actual =
+    await vi.importActual<typeof import("./createAppRouter")>(
+      "./createAppRouter",
+    );
+  return {
+    ...actual,
+    createAppRouter: (
+      initialPath?: string,
+      context?: Parameters<typeof actual.createAppRouter>[1],
+    ) => {
+      createAppRouterSpy(initialPath, context);
+      return actual.createAppRouter(initialPath, context);
+    },
+  };
+});
 
 vi.mock("../hooks/catalog/useCatalogController", async () => {
   const React = await vi.importActual<typeof import("react")>("react");
@@ -187,6 +205,27 @@ afterEach(() => {
   cleanup();
   testQueryClient?.clear();
   vi.clearAllMocks();
+});
+
+describe("AppRouter hover preheat wiring", () => {
+  it("injects the query client and a live scope accessor into the router context", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+    await screen.findByRole("button", { name: "Open web evidence" });
+
+    const calls = createAppRouterSpy.mock.calls;
+    const [, context] = (calls[calls.length - 1] ?? []) as [
+      string,
+      { getQueryScope: () => unknown; queryClient: QueryClient } | undefined,
+    ];
+    expect(context?.queryClient).toBe(testQueryClient);
+    expect(typeof context?.getQueryScope).toBe("function");
+    // 没有 QueryScopeProvider 时（测试子集）作用域为 null，loader 会安全跳过预热。
+    expect(context?.getQueryScope()).toBeNull();
+  });
 });
 
 describe("AppRouter Memory evidence navigation", () => {

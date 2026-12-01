@@ -240,7 +240,6 @@ export function ConversationsPage({
   const {
     activeSearchTarget,
     appSettings,
-    browserScrollTop,
     clearModelTagFilters,
     clearSessionDetail: clearConversationSelection,
     closeSession,
@@ -255,6 +254,7 @@ export function ConversationsPage({
     detachedSessionId,
     ensureContentVisibility,
     exportDialog,
+    getBrowserScrollTop,
     exportVisibility,
     exporting,
     focusSearchTarget,
@@ -1730,7 +1730,7 @@ export function ConversationsPage({
             columnMinWidth={appSettings.columnMinWidth}
             completedAdapterIds={completedAdapterIds}
             groups={appGroups}
-            initialScrollTop={browserScrollTop}
+            initialScrollTop={getBrowserScrollTop()}
             onAppSelect={selectApp}
             onProjectSelect={selectProject}
             onScrollTopChange={setBrowserScrollTop}

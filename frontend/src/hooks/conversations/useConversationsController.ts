@@ -69,7 +69,6 @@ export function useConversationsController({
    * 页面级选中项/筛选条件/详情视图全部落在按 recordKind 分槽的 UI Store 里，
    * 路由卸载不再清空，切回会话页可原样恢复上次浏览上下文。
    */
-  const slice = useConversationUiStore((state) => state.slices[recordKind]);
   const updateSlice = useConversationUiStore((state) => state.updateSlice);
   const patchSlice = useCallback(
     (
@@ -78,6 +77,45 @@ export function useConversationsController({
       ) => ConversationRecordUiSlice,
     ) => updateSlice(recordKind, updater),
     [recordKind, updateSlice],
+  );
+
+  // 逐字段订阅而不是订阅整块 slice：滚动位置每像素都在改 slice，
+  // 订阅整块会让整页在滚动时反复重渲染。
+  const contentVisibility = useConversationUiStore(
+    (state) => state.slices[recordKind].contentVisibility,
+  );
+  const detachedSessionId = useConversationUiStore(
+    (state) => state.slices[recordKind].detachedSessionId,
+  );
+  const query = useConversationUiStore(
+    (state) => state.slices[recordKind].query,
+  );
+  const selectedAppId = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedAppId,
+  );
+  const selectedProjectKey = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedProjectKey,
+  );
+  const selectedSessionId = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedSessionId,
+  );
+  const selectedTurnId = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedQuestionId,
+  );
+  const sessionSortBy = useConversationUiStore(
+    (state) => state.slices[recordKind].sessionSortBy,
+  );
+  const sessionSortDirection = useConversationUiStore(
+    (state) => state.slices[recordKind].sessionSortDirection,
+  );
+  const sessionView = useConversationUiStore(
+    (state) => state.slices[recordKind].sessionView,
+  );
+
+  /** 只在挂载时读一次滚动基线，避免逐像素滚动把整页重新渲染。 */
+  const getBrowserScrollTop = useCallback(
+    () => useConversationUiStore.getState().slices[recordKind].browserScrollTop,
+    [recordKind],
   );
 
   const setBrowserScrollTop = useCallback(
@@ -122,20 +160,6 @@ export function useConversationsController({
     useState(false);
   const [activeSearchTarget, setActiveSearchTarget] =
     useState<ConversationSearchTarget | null>(null);
-
-  const {
-    browserScrollTop,
-    contentVisibility,
-    detachedSessionId,
-    query,
-    selectedAppId,
-    selectedProjectKey,
-    selectedQuestionId: selectedTurnId,
-    selectedSessionId,
-    sessionSortBy,
-    sessionSortDirection,
-    sessionView,
-  } = slice;
 
   const setSelectedAppId = useCallback(
     (value: string | null) =>
@@ -438,7 +462,7 @@ export function useConversationsController({
     if (previousRecordKindRef.current === recordKind) return;
     previousRecordKindRef.current = recordKind;
     setSelectedModelTagIds([]);
-    clearSessionDetail();
+    setSelectedTurnIds(new Set());
     setContentQuery("");
     setContentSearchAdapterId(null);
     setContentSearchCardKinds([]);
@@ -455,12 +479,11 @@ export function useConversationsController({
         ? "~/Desktop/assetiweave-web-records"
         : "~/Desktop/assetiweave-conversations",
     );
-  }, [clearSessionDetail, recordKind]);
+  }, [recordKind]);
 
   return {
     activeSearchTarget,
     appSettings,
-    browserScrollTop,
     clearModelTagFilters,
     clearSessionDetail,
     closeSession,
@@ -477,6 +500,7 @@ export function useConversationsController({
     detachedSessionId,
     ensureContentVisibility,
     exportDialog,
+    getBrowserScrollTop,
     exportVisibility,
     exporting,
     importDialogOpen,

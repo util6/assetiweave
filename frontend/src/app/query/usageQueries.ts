@@ -14,7 +14,7 @@ export const usageKeys = {
     [
       ...usageKeys.root(scope),
       "dashboard",
-      filter.timeRange ?? null,
+      filter.timeRange,
       filter.startDate ?? null,
       filter.endDate ?? null,
       filter.sourceId ?? null,

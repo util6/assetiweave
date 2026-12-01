@@ -28,6 +28,7 @@ import {
 } from "../../app/query/memoryQueries";
 import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import type { QueryScope } from "../../app/query/catalogQueries";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   emptyMemoryScope,
@@ -429,11 +430,13 @@ export function MemoryRecentWorkspace({
     restoredScrollRef.current = true;
   }, [stateView]);
 
+  const reportPrimaryScrollTop = useRafScrollReporter(setRecentScrollTop);
+
   const handlePrimaryScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
-      setRecentScrollTop(event.currentTarget.scrollTop);
+      reportPrimaryScrollTop(event.currentTarget.scrollTop);
     },
-    [setRecentScrollTop],
+    [reportPrimaryScrollTop],
   );
 
   const viewTabs: PillTabItem<RecentViewMode>[] = useMemo(

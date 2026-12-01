@@ -17,6 +17,7 @@ import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import { DEFAULT_COLUMN_MIN_WIDTH } from "../../store/settings/settingsSchema";
 import type { Translator } from "../../i18n/I18nProvider";
 import { abbreviateHomePath } from "../../utils/path";
@@ -90,6 +91,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   t: Translator;
 }) {
   const collapsible = useCollapsibleHeader();
+  const reportScrollTop = useRafScrollReporter(onScrollTopChange);
   const sessionListScrollRef = useRef<HTMLDivElement>(null);
   const wasActiveRef = useRef(active);
   const restoredScrollTopRef = useRef(false);
@@ -248,9 +250,7 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
         </header>
         <RenderSafeScrollSurface
           className="min-h-0 flex-1 p-4"
-          onScroll={(event) =>
-            onScrollTopChange?.(event.currentTarget.scrollTop)
-          }
+          onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
           ref={sessionListScrollRef}
         >
           {!selectedGroup ? (
