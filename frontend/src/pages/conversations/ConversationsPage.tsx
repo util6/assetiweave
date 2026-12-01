@@ -3030,6 +3030,7 @@ export function TurnPreview({
           <div className="render-safe-scroll-content px-5 py-5">
             {presentation ? (
               <ConversationTurn
+                key={turnDetail.turn.id}
                 activeBlockId={activeBlockId}
                 colors={contentCardColors}
                 controller={contentController}
