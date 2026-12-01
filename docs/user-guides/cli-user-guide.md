@@ -451,7 +451,7 @@ aiwc c list --format json --parent 8f3a1c2b
 ```
 
 > [!NOTE]
-> 时间只认 `--time <N>h` / `--time <N>d`。绝对日期、区间表达式与自然语言时间已移除，详见 [3.5 时间过滤语法](#35-时间过滤语法time-nh--nd)。
+> 时间只认 `--time <N>h` / `--time <N>d`。绝对日期、区间表达式与自然语言时间已移除，详见上文「3.5 时间过滤语法」。
 
 
 #### 4.4.2 三级下钻骨架还原 (`conversation outline`)
