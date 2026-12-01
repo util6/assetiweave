@@ -182,6 +182,9 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     package_dir: u.package_dir,
                     developer: u.developer,
                     dry_run: u.dry_run,
+                    // #325 会把 `--yes` 接成真正的命令行开关；这里先保持
+                    // 既有语义（用户模式首次导入仍需 #325 的确认门禁）。
+                    yes: false,
                 };
                 let res = service
                     .conversation()
