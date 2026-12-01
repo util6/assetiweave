@@ -1,4 +1,3 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Code2, Save } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -25,7 +24,7 @@ import {
 } from "./SkillGroupFormPrimitives";
 import {
   type GroupFormValues,
-  groupFormSchema,
+  groupFormResolver,
   groupValuesToInput,
   parseGroupIconSvgInput,
 } from "./groupFormSchema";
@@ -62,7 +61,7 @@ export function SkillGroupEditDialog({
     setValue,
     watch,
   } = useForm<GroupFormValues>({
-    resolver: zodResolver(groupFormSchema),
+    resolver: groupFormResolver,
     defaultValues: {
       name: detail?.group.name ?? "",
       description: detail?.group.description ?? "",

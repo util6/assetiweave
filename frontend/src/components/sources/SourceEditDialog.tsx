@@ -1,7 +1,6 @@
 import { FolderCog, Save } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { SkillBackupTaskSnapshot } from "../../services/catalog";
 import type { Source } from "../../types";
@@ -20,7 +19,7 @@ import { DialogFrame } from "../foundation/DialogFrame";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { sourceFormSchema, type SourceFormValues } from "./sourceFormSchema";
+import { sourceFormResolver, type SourceFormValues } from "./sourceFormSchema";
 
 export function SourceEditDialog({
   backupAssetIds = [],
@@ -61,7 +60,7 @@ export function SourceEditDialog({
     setValue,
   } = useForm<SourceFormValues>({
     defaultValues: sourceToFormValues(source),
-    resolver: zodResolver(sourceFormSchema),
+    resolver: sourceFormResolver,
   });
 
   useEffect(() => {

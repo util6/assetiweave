@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
+import rootPackageJson from "../../package.json";
 
 const production = import.meta.glob("./**/*.{ts,tsx}", {
   query: "?raw",
@@ -20,14 +21,15 @@ const TAURI_INTERNALS_PROBE = /__TAURI_INTERNALS__/;
 // 既排除 `__TAURI_INTERNALS__` 被误当成裸标记，也避免命中 `__TAURI__PLUGIN__` 这类前缀。
 const TAURI_BARE_GLOBAL_PROBE = /__TAURI__(?![A-Za-z0-9_$])/;
 
-// 守卫#2：生产代码不得重新引用已删除的历史模块。
+// 守卫#2：生产代码不得重新引用已删除的历史模块或已剥离的 Zod 校验依赖。
 // 统一先按引用形态抽出模块说明符（module specifier），再判断是否为历史模块：
-// 静态/再导出 `from "…"`、动态 `import("…")`、CommonJS `require("…")`、以及 `vi.mock("…")`。
+// 静态/再导出 `from "…"`、副作用 `import "…"`、动态 `import("…")`、CommonJS `require("…")`、以及 `vi.mock("…")`。
 // `ui/card` 用 `$` 锚定结尾，避免前缀误配到 `ui/cardXxx`、`ui/card-v2`。
+// `schemas/` 精确匹配路径段，避免误判 `settingsSchema` / `groupFormSchema` / `sourceFormSchema`。
 const MODULE_REFERENCE =
-  /(?:from\s*|import\s*\(\s*|require\s*\(\s*|(?:vi|jest)\.mock\s*\(\s*)["']([^"']+)["']/g;
+  /(?:from\s*|import\s+(?=["'])|import\s*\(\s*|require\s*\(\s*|(?:vi|jest)\.mock\s*\(\s*)["']([^"']+)["']/g;
 const RETIRED_MODULE_SPECIFIER =
-  /(?:^|\/)(?:AppSettingsProvider|RouteTransition|SurfaceButton)(?:\.tsx?)?$|(?:^|\/)ui\/card(?:\.tsx?)?$/;
+  /(?:^|\/)(?:AppSettingsProvider|RouteTransition|SurfaceButton)(?:\.tsx?)?$|(?:^|\/)ui\/card(?:\.tsx?)?$|^zod(?:\/.*)?$|^@hookform\/resolvers(?:\/.*)?$|(?:^|\/)schemas\/[^"']+/;
 
 function isProductionSource(path: string): boolean {
   return !TEST_FILE.test(path);
@@ -87,6 +89,15 @@ describe("ecosystem adoption boundaries", () => {
 
   it("生产代码没有重新导入已删除的历史模块", () => {
     expect(collectRetiredModuleImportOffenders(production)).toEqual([]);
+  });
+
+  it("package.json 不再包含 zod 与 @hookform/resolvers 依赖", () => {
+    const deps = rootPackageJson.dependencies ?? {};
+    const devDeps = rootPackageJson.devDependencies ?? {};
+    expect(deps).not.toHaveProperty("zod");
+    expect(deps).not.toHaveProperty("@hookform/resolvers");
+    expect(devDeps).not.toHaveProperty("zod");
+    expect(devDeps).not.toHaveProperty("@hookform/resolvers");
   });
 });
 
@@ -161,15 +172,24 @@ describe("生态守卫合成样本自检", () => {
         'const { SurfaceButton } = require("../ui/SurfaceButton");\n',
       "./synthetic/viMock.ts": 'vi.mock("../ui/RouteTransition");\n',
       "./synthetic/card.ts": 'import { Card } from "../ui/card";\n',
+      "./synthetic/zodRoot.ts": 'import { z } from "zod";\n',
+      "./synthetic/zodSubpath.ts": 'import { z } from "zod/v4";\n',
+      "./synthetic/hookformResolvers.ts":
+        'import { zodResolver } from "@hookform/resolvers/zod";\n',
+      "./synthetic/schemasDir.ts": 'import { x } from "../schemas/group";\n',
     };
 
     expect(collectRetiredModuleImportOffenders(sources).sort()).toEqual([
       "./synthetic/awaitImport.ts",
       "./synthetic/card.ts",
       "./synthetic/exportFrom.ts",
+      "./synthetic/hookformResolvers.ts",
       "./synthetic/requireCall.ts",
+      "./synthetic/schemasDir.ts",
       "./synthetic/staticFrom.ts",
       "./synthetic/viMock.ts",
+      "./synthetic/zodRoot.ts",
+      "./synthetic/zodSubpath.ts",
     ]);
   });
 
@@ -181,6 +201,12 @@ describe("生态守卫合成样本自检", () => {
         "// 历史模块 AppSettingsProvider 已随 #290 删除\nexport const ok = true;\n",
       "./synthetic/otherModule.ts":
         'import { settings } from "../store/currentSettings";\n',
+      "./synthetic/reactHookForm.ts":
+        'import { useForm } from "react-hook-form";\n',
+      "./synthetic/settingsSchema.ts":
+        'import { settingsSchema } from "../store/settings/settingsSchema";\n',
+      "./synthetic/groupFormSchema.ts":
+        'import { groupFormResolver } from "./groupFormSchema";\n',
     };
 
     expect(collectRetiredModuleImportOffenders(sources)).toEqual([]);

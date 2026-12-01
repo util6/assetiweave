@@ -2,7 +2,6 @@ import clsx from "clsx";
 import { FolderPlus, GitBranch, GitFork, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useI18n } from "../../i18n/I18nProvider";
 import { probeSourcePath } from "../../services/catalog";
 import type { SourceInput, SourceProbeResult } from "../../types";
@@ -20,7 +19,7 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { sourceFormSchema, type SourceFormValues } from "./sourceFormSchema";
+import { sourceFormResolver, type SourceFormValues } from "./sourceFormSchema";
 
 export function SourceImportDialog({
   busy,
@@ -64,7 +63,7 @@ export function SourceImportDialog({
     watch,
   } = useForm<SourceFormValues>({
     defaultValues: createInitialValues(suggestedPriority),
-    resolver: zodResolver(sourceFormSchema),
+    resolver: sourceFormResolver,
   });
 
   const prevOpenRef = useRef(false);

@@ -12,34 +12,6 @@ import {
 } from "../mock/catalog";
 import { normalizeNavigationModelRoutes } from "../router/routes";
 import type { NavigationModel } from "../router/types";
-import {
-  applyAssetGroupMountResultSchema,
-  applySkillGroupExclusiveMountResultSchema,
-  assetGroupDetailListSchema,
-  assetGroupDetailSchema,
-  assetGroupInputSchema,
-  skillGroupExclusiveMountInputSchema,
-  skillGroupExclusiveMountPreviewSchema,
-} from "../schemas/group";
-import {
-  appShortcutListSchema,
-  navigationModelSchema,
-} from "../schemas/navigation";
-import {
-  targetProfileInputSchema,
-  targetProfileListSchema,
-  targetProfileSchema,
-} from "../schemas/profile";
-import {
-  skillAcquireResultSchema,
-  skillRemoteSourceSchema,
-  skillSearchResultSchema,
-} from "../schemas/skillDiscovery";
-import { sourceInputSchema } from "../schemas/source";
-import {
-  parseSchemaOrFallback,
-  parseSchemaOrThrow,
-} from "../schemas/validation";
 import type {
   ApplyAssetGroupMountResult,
   ApplySkillGroupExclusiveMountResult,
@@ -261,13 +233,9 @@ export async function searchSkills(
   }
 
   try {
-    return parseSchemaOrThrow(
-      skillSearchResultSchema,
-      await invoke<SkillSearchResult>("search_skills", {
-        params: { query: trimmedQuery, provider, limit },
-      }),
-      "Invalid skill search result",
-    );
+    return await invoke<SkillSearchResult>("search_skills", {
+      params: { query: trimmedQuery, provider, limit },
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -290,11 +258,7 @@ export async function acquireSkill(params: {
     let task = await startSkillAcquire(params);
     for (;;) {
       if (task.status === "completed" && task.result) {
-        return parseSchemaOrThrow(
-          skillAcquireResultSchema,
-          task.result,
-          "Invalid skill acquire result",
-        );
+        return task.result;
       }
       if (task.status === "failed" || task.status === "cancelled") {
         throw new Error(task.error?.message ?? "Skill acquire task failed");
@@ -384,24 +348,16 @@ function skillAcquirePayload(params: {
 }
 
 export async function listSkillRemoteSources(): Promise<SkillRemoteSource[]> {
-  return parseSchemaOrThrow(
-    skillRemoteSourceSchema.array(),
-    await invoke<SkillRemoteSource[]>("list_skill_remote_sources"),
-    "Invalid skill remote source list",
-  );
+  return await invoke<SkillRemoteSource[]>("list_skill_remote_sources");
 }
 
 export async function checkSkillRemoteSources(
   assetId?: string | null,
 ): Promise<SkillRemoteSource[]> {
   const trimmedAssetId = assetId?.trim();
-  return parseSchemaOrThrow(
-    skillRemoteSourceSchema.array(),
-    await invoke<SkillRemoteSource[]>("check_skill_remote_sources", {
-      params: trimmedAssetId ? { asset_id: trimmedAssetId } : {},
-    }),
-    "Invalid skill remote check result",
-  );
+  return await invoke<SkillRemoteSource[]>("check_skill_remote_sources", {
+    params: trimmedAssetId ? { asset_id: trimmedAssetId } : {},
+  });
 }
 
 export async function updateAssetDescription(
@@ -472,11 +428,24 @@ export async function listSkillSources(): Promise<Source[]> {
 }
 
 export async function createSource(source: SourceInput): Promise<Source> {
-  const parsedSource = parseSchemaOrThrow(
-    sourceInputSchema,
-    source,
-    "Invalid source input",
-  );
+  const trimmedName = source.name.trim();
+  const trimmedRootPath = source.root_path.trim();
+  if (
+    trimmedName.length === 0 ||
+    trimmedRootPath.length === 0 ||
+    !Number.isInteger(source.priority)
+  ) {
+    throw new Error("Invalid source input");
+  }
+
+  const parsedSource = {
+    ...source,
+    name: trimmedName,
+    root_path: trimmedRootPath,
+    scanner_kind: source.scanner_kind ?? "mixed",
+    source_origin: source.source_origin ?? "local_folder",
+    scan_root: source.scan_root?.trim() ?? "",
+  };
 
   try {
     return await invoke<Source>("create_source", { source: parsedSource });
@@ -560,49 +529,62 @@ export async function listProfiles(): Promise<TargetProfile[]> {
 export async function createProfile(
   profile: TargetProfileInput,
 ): Promise<TargetProfile> {
-  const parsedProfile = parseSchemaOrThrow(
-    targetProfileInputSchema,
-    { ...profile, id: profile.id ?? deriveProfileId(profile.name) },
-    "Invalid target profile input",
-  );
+  const id = (profile.id ?? deriveProfileId(profile.name)).trim();
+  const name = profile.name.trim();
+  const targetPaths = (profile.target_paths ?? [])
+    .map((path) => path.trim())
+    .filter(Boolean);
+  if (id.length === 0 || name.length === 0 || targetPaths.length === 0) {
+    throw new Error("Invalid target profile input");
+  }
+  const parsedProfile = targetProfileFromInput({
+    ...profile,
+    id,
+    name,
+    target_paths: targetPaths,
+  });
 
   try {
-    return parseSchemaOrThrow(
-      targetProfileSchema,
-      await invoke<TargetProfile>("create_profile", { input: parsedProfile }),
-      "Invalid target profile",
-    );
+    return await invoke<TargetProfile>("create_profile", {
+      input: parsedProfile,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
     }
 
-    const profile = targetProfileFromInput(parsedProfile);
     const profiles = getStoredFallbackProfiles();
-    if (profiles.some((candidate) => candidate.id === profile.id)) {
-      throw new Error(`profile already exists: ${profile.id}`);
+    if (profiles.some((candidate) => candidate.id === parsedProfile.id)) {
+      throw new Error(`profile already exists: ${parsedProfile.id}`);
     }
-    setStoredFallbackProfiles([...profiles, profile]);
-    upsertStoredFallbackAppShortcut(defaultAppShortcut(profile));
-    return profile;
+    setStoredFallbackProfiles([...profiles, parsedProfile]);
+    upsertStoredFallbackAppShortcut(defaultAppShortcut(parsedProfile));
+    return parsedProfile;
   }
 }
 
 export async function updateProfile(
   profile: TargetProfile,
 ): Promise<TargetProfile> {
-  const parsedProfile = parseSchemaOrThrow(
-    targetProfileSchema,
-    profile,
-    "Invalid target profile",
-  );
+  const id = profile.id.trim();
+  const name = profile.name.trim();
+  const targetPaths = profile.target_paths
+    .map((path) => path.trim())
+    .filter(Boolean);
+  if (id.length === 0 || name.length === 0 || targetPaths.length === 0) {
+    throw new Error("Invalid target profile");
+  }
+  const parsedProfile: TargetProfile = {
+    ...profile,
+    id,
+    name,
+    target_paths: targetPaths,
+  };
 
   try {
-    return parseSchemaOrThrow(
-      targetProfileSchema,
-      await invoke<TargetProfile>("update_profile", { profile: parsedProfile }),
-      "Invalid target profile",
-    );
+    return await invoke<TargetProfile>("update_profile", {
+      profile: parsedProfile,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -836,11 +818,7 @@ export async function setAssetMount(
 
 export async function listSkillGroups(): Promise<AssetGroupDetail[]> {
   try {
-    return parseSchemaOrThrow(
-      assetGroupDetailListSchema,
-      await invoke<AssetGroupDetail[]>("list_skill_groups"),
-      "Invalid skill group list",
-    );
+    return await invoke<AssetGroupDetail[]>("list_skill_groups");
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -852,20 +830,19 @@ export async function listSkillGroups(): Promise<AssetGroupDetail[]> {
 export async function createSkillGroup(
   input: AssetGroupInput,
 ): Promise<AssetGroupDetail> {
-  const parsedInput = parseSchemaOrThrow(
-    assetGroupInputSchema,
-    input,
-    "Invalid skill group input",
-  );
+  const trimmedName = input.name.trim();
+  if (trimmedName.length === 0) {
+    throw new Error("Invalid skill group input");
+  }
+  const parsedInput: AssetGroupInput = {
+    ...input,
+    name: trimmedName,
+  };
 
   try {
-    return parseSchemaOrThrow(
-      assetGroupDetailSchema,
-      await invoke<AssetGroupDetail>("create_skill_group", {
-        input: parsedInput,
-      }),
-      "Invalid skill group",
-    );
+    return await invoke<AssetGroupDetail>("create_skill_group", {
+      input: parsedInput,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -904,11 +881,7 @@ export async function updateSkillGroup(
   group: AssetGroup,
 ): Promise<AssetGroupDetail> {
   try {
-    return parseSchemaOrThrow(
-      assetGroupDetailSchema,
-      await invoke<AssetGroupDetail>("update_skill_group", { group }),
-      "Invalid skill group",
-    );
+    return await invoke<AssetGroupDetail>("update_skill_group", { group });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -946,14 +919,10 @@ export async function setSkillGroupManualMembers(
   assetIds: string[],
 ): Promise<AssetGroupDetail> {
   try {
-    return parseSchemaOrThrow(
-      assetGroupDetailSchema,
-      await invoke<AssetGroupDetail>("set_skill_group_manual_members", {
-        groupId,
-        assetIds,
-      }),
-      "Invalid skill group",
-    );
+    return await invoke<AssetGroupDetail>("set_skill_group_manual_members", {
+      groupId,
+      assetIds,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -980,15 +949,11 @@ export async function applySkillGroupMount(
   enabled: boolean,
 ): Promise<ApplyAssetGroupMountResult> {
   try {
-    return parseSchemaOrThrow(
-      applyAssetGroupMountResultSchema,
-      await invoke<ApplyAssetGroupMountResult>("apply_skill_group_mount", {
-        groupId,
-        profileId,
-        enabled,
-      }),
-      "Invalid skill group mount result",
-    );
+    return await invoke<ApplyAssetGroupMountResult>("apply_skill_group_mount", {
+      groupId,
+      profileId,
+      enabled,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
@@ -1008,23 +973,35 @@ export async function applySkillGroupMount(
   }
 }
 
+function normalizeExclusiveMountInput(
+  input: SkillGroupExclusiveMountInput,
+  dryRun: boolean,
+): SkillGroupExclusiveMountInput {
+  if (
+    input.group_ids.length === 0 ||
+    !input.group_ids.every((id) => id.trim().length > 0) ||
+    input.profile_id.trim().length === 0 ||
+    input.mount_selected !== true
+  ) {
+    throw new Error("Invalid exclusive skill group mount input");
+  }
+  return {
+    ...input,
+    group_ids: input.group_ids.map((id) => id.trim()),
+    profile_id: input.profile_id.trim(),
+    dry_run: dryRun,
+  };
+}
+
 export async function previewSkillGroupExclusiveMount(
   input: SkillGroupExclusiveMountInput,
 ): Promise<SkillGroupExclusiveMountPreview> {
-  const parsedInput = parseSchemaOrThrow(
-    skillGroupExclusiveMountInputSchema,
-    { ...input, dry_run: true },
-    "Invalid exclusive skill group mount input",
-  );
+  const parsedInput = normalizeExclusiveMountInput(input, true);
 
   try {
-    return parseSchemaOrThrow(
-      skillGroupExclusiveMountPreviewSchema,
-      await invoke<SkillGroupExclusiveMountPreview>(
-        "preview_skill_group_exclusive_mount",
-        { input: parsedInput },
-      ),
-      "Invalid exclusive skill group mount preview",
+    return await invoke<SkillGroupExclusiveMountPreview>(
+      "preview_skill_group_exclusive_mount",
+      { input: parsedInput },
     );
   } catch (error) {
     if (isTauriRuntime()) {
@@ -1038,20 +1015,12 @@ export async function previewSkillGroupExclusiveMount(
 export async function applySkillGroupExclusiveMount(
   input: SkillGroupExclusiveMountInput,
 ): Promise<ApplySkillGroupExclusiveMountResult> {
-  const parsedInput = parseSchemaOrThrow(
-    skillGroupExclusiveMountInputSchema,
-    { ...input, dry_run: false },
-    "Invalid exclusive skill group mount input",
-  );
+  const parsedInput = normalizeExclusiveMountInput(input, false);
 
   try {
-    return parseSchemaOrThrow(
-      applySkillGroupExclusiveMountResultSchema,
-      await invoke<ApplySkillGroupExclusiveMountResult>(
-        "apply_skill_group_exclusive_mount",
-        { input: parsedInput },
-      ),
-      "Invalid exclusive skill group mount result",
+    return await invoke<ApplySkillGroupExclusiveMountResult>(
+      "apply_skill_group_exclusive_mount",
+      { input: parsedInput },
     );
   } catch (error) {
     if (isTauriRuntime()) {
@@ -1265,13 +1234,86 @@ const FALLBACK_APP_SHORTCUTS_STORAGE_KEY = "assetiweave.preview.appShortcuts";
 const FALLBACK_MOUNT_STATUSES_STORAGE_KEY = "assetiweave.preview.mountStatuses";
 const FALLBACK_SKILL_GROUPS_STORAGE_KEY = "assetiweave.preview.skillGroups";
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function parseStoredFallback<T>(
+  raw: string,
+  guard: (value: unknown) => value is T,
+  fallback: T,
+): T {
+  const parsed: unknown = JSON.parse(raw);
+  return guard(parsed) ? parsed : fallback;
+}
+
+function isStoredNavigationModel(value: unknown): value is NavigationModel {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.activeRailId === "string" &&
+    typeof value.activeHeaderTabId === "string" &&
+    typeof value.activeSubNavId === "string" &&
+    Array.isArray(value.railItems) &&
+    Array.isArray(value.headerTabs) &&
+    isPlainRecord(value.subNavItems)
+  );
+}
+
+function isStoredTargetProfileList(value: unknown): value is TargetProfile[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isPlainRecord(item) &&
+        isNonEmptyString(item.id) &&
+        isNonEmptyString(item.name) &&
+        isNonEmptyString(item.app_kind) &&
+        Array.isArray(item.target_paths) &&
+        item.target_paths.length > 0 &&
+        item.target_paths.every(isNonEmptyString),
+    )
+  );
+}
+
+function isStoredAppShortcutList(value: unknown): value is AppShortcut[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) => isPlainRecord(item) && isNonEmptyString(item.profileId),
+    )
+  );
+}
+
+function isStoredSkillGroupDetailList(
+  value: unknown,
+): value is AssetGroupDetail[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isPlainRecord(item) &&
+        isPlainRecord(item.group) &&
+        isNonEmptyString(item.group.id) &&
+        isNonEmptyString(item.group.name) &&
+        Array.isArray(item.members) &&
+        Array.isArray(item.manual_asset_ids),
+    )
+  );
+}
+
 function getStoredFallbackNavigationModel(): NavigationModel {
   try {
     const stored = localStorage.getItem(FALLBACK_NAVIGATION_STORAGE_KEY);
     const model = stored
-      ? parseSchemaOrFallback(
-          navigationModelSchema,
-          JSON.parse(stored),
+      ? parseStoredFallback(
+          stored,
+          isStoredNavigationModel,
           fallbackNavigationModel,
         )
       : fallbackNavigationModel;
@@ -1324,11 +1366,7 @@ function getStoredFallbackProfiles(): TargetProfile[] {
   try {
     const stored = localStorage.getItem(FALLBACK_PROFILES_STORAGE_KEY);
     return stored
-      ? parseSchemaOrFallback(
-          targetProfileListSchema,
-          JSON.parse(stored),
-          fallbackProfiles,
-        )
+      ? parseStoredFallback(stored, isStoredTargetProfileList, fallbackProfiles)
       : fallbackProfiles;
   } catch {
     return fallbackProfiles;
@@ -1344,9 +1382,9 @@ function getStoredFallbackAppShortcuts(): AppShortcut[] {
   try {
     const stored = localStorage.getItem(FALLBACK_APP_SHORTCUTS_STORAGE_KEY);
     const shortcuts = stored
-      ? parseSchemaOrFallback(
-          appShortcutListSchema,
-          JSON.parse(stored),
+      ? parseStoredFallback(
+          stored,
+          isStoredAppShortcutList,
           fallbackAppShortcuts,
         )
       : fallbackAppShortcuts;
@@ -1395,9 +1433,9 @@ function getStoredFallbackSkillGroups(): AssetGroupDetail[] {
   try {
     const stored = localStorage.getItem(FALLBACK_SKILL_GROUPS_STORAGE_KEY);
     const groups = stored
-      ? parseSchemaOrFallback(
-          assetGroupDetailListSchema,
-          JSON.parse(stored),
+      ? parseStoredFallback(
+          stored,
+          isStoredSkillGroupDetailList,
           fallbackSkillGroups,
         )
       : fallbackSkillGroups;

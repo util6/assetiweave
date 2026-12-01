@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fallbackNavigationModel } from "../mock/catalog";
+import {
+  fallbackNavigationModel,
+  fallbackProfiles,
+  fallbackSkillGroups,
+} from "../mock/catalog";
 import {
   backupSkills,
   createSource,
@@ -232,6 +236,41 @@ describe("catalog services", () => {
       invokeMock.mockRejectedValueOnce(new Error("tauri error"));
 
       await expect(listSkillGroups()).rejects.toThrow("tauri error");
+    });
+
+    it("falls back to defaults when browser-preview localStorage holds malformed JSON or wrong shapes", async () => {
+      vi.stubGlobal("window", {});
+      const storage = createMockLocalStorage();
+      storage.setItem("assetiweave.preview.navigation", "{not-json");
+      storage.setItem("assetiweave.preview.profiles", JSON.stringify({}));
+      storage.setItem(
+        "assetiweave.preview.appShortcuts",
+        JSON.stringify([{ wrong: true }]),
+      );
+      storage.setItem(
+        "assetiweave.preview.skillGroups",
+        JSON.stringify([{ group: null }]),
+      );
+      vi.stubGlobal("localStorage", storage);
+      invokeMock.mockRejectedValue(new Error("browser preview"));
+
+      const model = await getNavigationModel();
+      expect(model.railItems.length).toBe(
+        fallbackNavigationModel.railItems.length,
+      );
+
+      const profiles = await listProfiles();
+      expect(profiles).toEqual(fallbackProfiles);
+
+      const shortcuts = await listAppShortcutSettings();
+      expect(shortcuts.map((item) => item.profileId)).toEqual(
+        fallbackProfiles.map((item) => item.id),
+      );
+
+      const groups = await listSkillGroups();
+      expect(groups.map((item) => item.group.id)).toEqual(
+        fallbackSkillGroups.map((item) => item.group.id),
+      );
     });
   });
 });
