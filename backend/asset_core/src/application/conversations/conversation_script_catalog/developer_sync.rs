@@ -127,7 +127,7 @@ fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> AppResult<()
 /// The previous revision is parked next to the target first; if the final
 /// rename fails the old directory is restored, so the managed root keeps a
 /// complete workspace either way.
-fn replace_directory(staged_dir: &Path, target: &Path) -> AppResult<()> {
+pub fn replace_directory(staged_dir: &Path, target: &Path) -> AppResult<()> {
     let target_name = target
         .file_name()
         .and_then(|name| name.to_str())
