@@ -11,3 +11,20 @@ export function conversationIdFragment(value: string) {
   const nodeOrder = normalized.match(/-node-(\d+)$/)?.[1];
   return nodeOrder === undefined ? fragment : `${fragment}:n${nodeOrder}`;
 }
+
+/**
+ * 会话应用 id 的规范化：把 `codebuddy` / `code-buddy` / `workbuddy` / `work-buddy`
+ * 这几个历史别名统一收敛到 `codebuddy`，其余 id 原样返回。
+ */
+export function canonicalConversationAppId(adapterId: string): string {
+  const normalized = adapterId.toLowerCase().replace(/_/g, "-");
+  if (
+    normalized === "codebuddy" ||
+    normalized === "code-buddy" ||
+    normalized === "workbuddy" ||
+    normalized === "work-buddy"
+  ) {
+    return "codebuddy";
+  }
+  return adapterId;
+}
