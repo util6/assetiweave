@@ -30,3 +30,7 @@ pub use web_sync_orchestrator::WebSyncTrigger;
 
 #[cfg(test)]
 pub(crate) mod test_support;
+
+#[cfg(test)]
+#[path = "web_site_matrix_tests.rs"]
+mod web_site_matrix_tests;
