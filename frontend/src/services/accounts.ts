@@ -10,7 +10,16 @@ import type {
   AccountVerifyParams,
   AccountVerifyResult,
   AccountView,
+  SystemBrowserProfileView,
+  WebAccountBrowserImportParams,
+  WebAccountBrowserImportResult,
+  WebAccountKeepaliveParams,
+  WebAccountLoginParams,
+  WebAccountManualImportParams,
+  WebAccountManualImportResult,
+  WebAccountsSyncParams,
 } from "../types/accounts";
+import { normalizeTaskView, type TaskView } from "../types/taskCenter";
 import {
   syncConversations,
   type ConversationSyncTaskSnapshot,
@@ -152,6 +161,154 @@ export async function deleteAccount(
   });
 }
 
+export async function listSystemBrowserProfiles(): Promise<
+  SystemBrowserProfileView[]
+> {
+  return invoke<SystemBrowserProfileView[]>("list_system_browser_profiles");
+}
+
+function cleanIdList(values: string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const value of values ?? []) {
+    const trimmed = value.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      cleaned.push(trimmed);
+    }
+  }
+  return cleaned;
+}
+
+function buildBrowserImportPayload(params: WebAccountBrowserImportParams) {
+  const profileId = params.profile_id.trim();
+  if (!profileId) {
+    throw new Error("Browser profile id is required");
+  }
+  const siteIds = cleanIdList(params.site_ids);
+  const siteId = cleanOptional(params.site_id);
+  if (siteId && !siteIds.includes(siteId)) {
+    siteIds.push(siteId);
+  }
+  return {
+    browser_engine: params.browser_engine,
+    profile_id: profileId,
+    site_ids: siteIds,
+    site_id: siteId,
+    keep_alive_enabled: params.keep_alive_enabled ?? false,
+  };
+}
+
+export async function importWebAccountFromBrowserProfile(
+  params: WebAccountBrowserImportParams,
+): Promise<WebAccountBrowserImportResult> {
+  return invoke<WebAccountBrowserImportResult>(
+    "import_web_account_from_browser_profile",
+    { params: buildBrowserImportPayload(params) },
+  );
+}
+
+export async function startWebAccountBrowserImportTask(
+  params: WebAccountBrowserImportParams,
+): Promise<TaskView> {
+  const raw = await invoke<unknown>("start_web_account_browser_import_task", {
+    params: buildBrowserImportPayload(params),
+  });
+  return normalizeTaskView(raw);
+}
+
+export async function importWebAccountFromManualInput(
+  params: WebAccountManualImportParams,
+): Promise<WebAccountManualImportResult> {
+  const siteId = params.site_id.trim();
+  if (!siteId) {
+    throw new Error("Web account site id is required");
+  }
+  const input = params.input.trim();
+  if (!input) {
+    throw new Error("Manual credential input is required");
+  }
+  return invoke<WebAccountManualImportResult>(
+    "import_web_account_from_manual_input",
+    {
+      params: {
+        site_id: siteId,
+        input,
+        format: params.format ?? null,
+        display_name: cleanOptional(params.display_name),
+        keep_alive_enabled: params.keep_alive_enabled ?? false,
+      },
+    },
+  );
+}
+
+export async function startWebAccountLogin(
+  params: WebAccountLoginParams,
+): Promise<TaskView> {
+  const siteId = params.site_id.trim();
+  if (!siteId) {
+    throw new Error("Web account site id is required");
+  }
+  const raw = await invoke<unknown>("start_web_account_login", {
+    params: {
+      site_id: siteId,
+      account_id: cleanOptional(params.account_id),
+      target_url: cleanOptional(params.target_url),
+      display_name: cleanOptional(params.display_name),
+      keep_alive_enabled: params.keep_alive_enabled ?? false,
+    },
+  });
+  return normalizeTaskView(raw);
+}
+
+export async function startWebAccountsSyncTask(
+  params: WebAccountsSyncParams = {},
+): Promise<TaskView> {
+  const raw = await invoke<unknown>("start_web_accounts_sync_task", {
+    params: {
+      account_ids: cleanIdList(params.account_ids),
+      site_id: cleanOptional(params.site_id),
+      mode: params.mode ?? "incremental",
+      allow_interactive: params.allow_interactive ?? null,
+    },
+  });
+  return normalizeTaskView(raw);
+}
+
+export async function setWebAccountKeepalive(
+  params: WebAccountKeepaliveParams,
+): Promise<AccountView> {
+  const accountId = params.account_id.trim();
+  if (!accountId) {
+    throw new Error("Account id is required");
+  }
+  return invoke<AccountView>("set_web_account_keepalive", {
+    params: {
+      account_id: accountId,
+      enabled: params.enabled,
+      interval_hours: params.interval_hours ?? null,
+    },
+  });
+}
+
+export async function startWebAccountVerifyTask(
+  params: AccountVerifyParams,
+): Promise<TaskView> {
+  const accountId = params.account_id.trim();
+  if (!accountId) {
+    throw new Error("Account id is required");
+  }
+  const raw = await invoke<unknown>("start_web_account_verify_task", {
+    params: { account_id: accountId },
+  });
+  return normalizeTaskView(raw);
+}
+
+/**
+ * 单账号同步沿用既有的 source 维度对话同步桥：调用方手里只有
+ * `web_sync.source_id`，尚未持有账号 id，因此保持 `syncConversations` 入口。
+ * 批量同步则统一走 `start_web_accounts_sync_task`，返回任务中心的 `TaskView`。
+ */
 export async function syncWebAccount(params: {
   sourceId: string;
   adapterId?: string | null;
@@ -169,13 +326,6 @@ export async function syncWebAccount(params: {
   });
 }
 
-export async function syncAllWebAccounts(
-  params: { dryRun?: boolean } = {},
-): Promise<ConversationSyncTaskSnapshot> {
-  return syncConversations({
-    source_id: null,
-    adapter_id: null,
-    record_kind: "web",
-    dry_run: params.dryRun ?? false,
-  });
+export async function syncAllWebAccounts(): Promise<TaskView> {
+  return startWebAccountsSyncTask();
 }
