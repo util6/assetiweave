@@ -23,10 +23,7 @@ const baselinePath = path.join(
 const writeSource = (relativePath, lineCount) => {
   const absolutePath = path.join(fixtureRoot, relativePath);
   fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
-  fs.writeFileSync(
-    absolutePath,
-    "export const line = 0;\n".repeat(lineCount),
-  );
+  fs.writeFileSync(absolutePath, "export const line = 0;\n".repeat(lineCount));
   return absolutePath;
 };
 
@@ -121,9 +118,7 @@ try {
   writeSource("frontend/src/services/api.ts", 1200);
   const ratchetShrank = runScript();
   assert.ok(ratchetShrank.includes("frontend line limits passed"));
-  assert.ok(
-    ratchetShrank.includes("1200 lines: frontend/src/services/api.ts"),
-  );
+  assert.ok(ratchetShrank.includes("1200 lines: frontend/src/services/api.ts"));
 
   // 6. 已登记文件行数上涨：失败，并同时输出基线与实际值。
   writeSource("frontend/src/services/api.ts", 1501);
@@ -176,6 +171,53 @@ try {
   const missingFrontend = runScriptFailing();
   assert.equal(missingFrontend.status, 2);
   assert.ok(missingFrontend.stderr.includes("frontend directory not found"));
+
+  // 10. 基线只降不升：真实基线文件必须逐条 ≤ 历史最低水位快照。
+  //
+  // 背景（#271 / G4）：`ConversationsPage.tsx` 曾被 #270 把基线从 3035 精确抬到
+  // 3185，等于把新增的 150 行整体洗白，棘轮对本次改动完全失效。这里把每个已登记
+  // 文件的历史最低水位硬编码下来：允许继续下调，绝不允许抬升。
+  // 新增条目需要先在评审中确认，再补进快照。
+  const LOW_WATER_SNAPSHOT = {
+    "frontend/src/components/conversations/ConversationContentCards.tsx": 2043,
+    "frontend/src/components/settings/AgentSettingsPanel.tsx": 1133,
+    "frontend/src/components/settings/GlobalSettingsDialog.tsx": 3783,
+    "frontend/src/components/tasks/TaskCenterModal.tsx": 1867,
+    "frontend/src/pages/conversations/ConversationsPage.tsx": 3028,
+    "frontend/src/pages/groups/SkillGroupsPage.tsx": 1650,
+    "frontend/src/pages/mounts/SkillMountsPage.tsx": 2063,
+    "frontend/src/pages/prompts/PromptOverviewPage.tsx": 2559,
+    "frontend/src/services/catalog.ts": 1810,
+    "frontend/src/services/conversations.ts": 2800,
+    "frontend/src/store/settings/settingsSchema.ts": 1252,
+  };
+  const realBaseline = JSON.parse(
+    fs.readFileSync(
+      path.resolve("scripts/frontend-line-limits.baseline.json"),
+      "utf8",
+    ),
+  ).files;
+
+  for (const [file, snapshot] of Object.entries(LOW_WATER_SNAPSHOT)) {
+    const current = realBaseline[file];
+    assert.equal(
+      typeof current,
+      "number",
+      `baseline entry removed: ${file}（历史最低水位 ${snapshot}）`,
+    );
+    assert.ok(
+      current <= snapshot,
+      `baseline raised: ${file} ${snapshot} → ${current}；基线只允许下调，` +
+        "不要用抬基线洗白新增行数（先拆分模块再降基线）",
+    );
+  }
+  for (const file of Object.keys(realBaseline)) {
+    assert.ok(
+      file in LOW_WATER_SNAPSHOT,
+      `baseline entry not tracked by low-water snapshot: ${file}；` +
+        "新增基线条目必须先补进 check-frontend-line-limits.test.mjs 的快照",
+    );
+  }
 
   console.log("frontend line limits self-test passed");
 } finally {

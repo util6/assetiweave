@@ -80,10 +80,7 @@ import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagF
 import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
-import { WebAccountSwitcherBar } from "../../components/conversations/WebAccountSwitcherBar";
-import { WebAccountManagerDialog } from "../../components/conversations/webAccounts/WebAccountManagerDialog";
-import { WebAccountReauthBanner } from "../../components/conversations/webAccounts/WebAccountReauthBanner";
-import { WebAccountTakeoverNotice } from "../../components/conversations/webAccounts/WebAccountTakeoverNotice";
+import { WebAccountWorkspace } from "../../components/conversations/webAccounts/WebAccountWorkspace";
 import {
   ConversationLoadingState,
   ConversationPreviewLoadingState,
@@ -121,12 +118,7 @@ import {
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
-import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
-import { isWebAccountTask } from "../../app/backgroundTasks/webAccountTasks";
-import { startWebAccountsSyncTask } from "../../services/accounts";
-import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
-import { useWebAccountTakeover } from "../../hooks/conversations/useWebAccountTakeover";
-import { useWebAccounts } from "../../hooks/conversations/useWebAccounts";
+import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { formatErrorMessage } from "../../utils/error";
@@ -161,7 +153,6 @@ import {
 } from "../../hooks/conversations/useConversationsController";
 import { iconButtonRecipe } from "../../theme/recipes";
 import type {
-  AccountView,
   AppKind,
   AppShortcut,
   ConversationAdapter,
@@ -177,7 +168,10 @@ import type {
   ModelTagDefinition,
 } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import {
+  canonicalConversationAppId,
+  conversationIdFragment,
+} from "../../utils/conversationIds";
 import {
   conversationTurnPreview,
   conversationTurnTitle,
@@ -332,49 +326,16 @@ export function ConversationsPage({
     [],
   );
   const activeScope = queryScope ?? fallbackScope;
-  const taskCenter = useOptionalTaskCenter();
-  const taskCenterTasks = taskCenter?.tasks ?? EMPTY_TASKS;
-  const {
-    accounts: webAccounts,
-    accountsLoading: webAccountsLoading,
-    accountsError: webAccountsError,
-    selectedSourceId: selectedWebSourceId,
-    setSelectedSourceId: setSelectedWebSourceId,
-    syncAccount: syncWebAccountItem,
-    syncAll: syncAllWebAccountsItems,
-  } = useWebAccounts({
+  const conversationSyncRunning =
+    syncTask?.status === "running" || syncTask?.status === "cancelling";
+  const webAccountWorkspace = useWebAccountWorkspace({
     activeScope,
+    conversationSyncRunning,
     enabled: webRecordMode,
-    onError: onNotifyError,
+    onNotifyError,
+    onSelectApp: selectApp,
   });
-  const [manageWebAccountsOpen, setManageWebAccountsOpen] = useState(false);
-
-  const accountTaskRunning = useMemo(
-    () =>
-      taskCenterTasks.some(
-        (task) => isActiveTaskState(task.state) && isWebAccountTask(task),
-      ),
-    [taskCenterTasks],
-  );
-  const {
-    task: takeoverTask,
-    account: takeoverAccount,
-    accountLabel: takeoverAccountLabel,
-    cancel: handleCancelWebAccountTakeover,
-  } = useWebAccountTakeover({
-    tasks: taskCenterTasks,
-    accounts: webAccounts,
-    onCancelError: onNotifyError,
-  });
-  const reauthWebAccounts = useMemo(
-    () =>
-      webRecordMode
-        ? webAccounts.filter(
-            (account) => account.account.status === "needs_reauth",
-          )
-        : [],
-    [webAccounts, webRecordMode],
-  );
+  const selectedWebSourceId = webAccountWorkspace.selectedSourceId;
 
   const adaptersQuery = useQuery(
     conversationAdaptersQueryOptions(activeScope, currentRecordKind),
@@ -476,11 +437,8 @@ export function ConversationsPage({
   );
   const syncedAdapterIdsRef = useRef<Set<string>>(new Set());
   const incrementalRefreshingRef = useRef(false);
-  const conversationSyncRunning =
-    syncTask?.status === "running" || syncTask?.status === "cancelling";
   /** 账号流水线（同步/登录/验证）运行时只禁用与其冲突的同步入口，不牵连脚本市场等无关操作。 */
   const syncRunning = conversationSyncRunning;
-  const accountSyncRunning = conversationSyncRunning || accountTaskRunning;
   const searchIndexRunning = searchIndexTask?.status === "running";
   const notifiedDetailErrorRef = useRef<unknown>(null);
   const sessionSearchLoading = sessionsQuery.isFetching;
@@ -1174,64 +1132,6 @@ export function ConversationsPage({
     }
   }
 
-  const handleSelectWebAccount = useCallback(
-    (account: AccountView | null) => {
-      setSelectedWebSourceId(account?.web_sync?.source_id ?? null);
-      if (account?.web_sync?.site_id) {
-        selectApp(canonicalConversationAppId(account.web_sync.site_id));
-      }
-    },
-    [selectApp, setSelectedWebSourceId],
-  );
-
-  const handleManageWebAccounts = useCallback(() => {
-    setManageWebAccountsOpen(true);
-  }, []);
-
-  /**
-   * 账号变更后只失效账号与当前网页记录的会话缓存，不触发任何对话同步任务；
-   * 同步进行中的状态由任务中心事件驱动。
-   */
-  const handleWebAccountsChanged = useCallback(async () => {
-    await queryClient.invalidateQueries({
-      queryKey: accountKeys.root(activeScope),
-    });
-    await queryClient.invalidateQueries({
-      predicate: (query) => {
-        const key = query.queryKey;
-        if (!Array.isArray(key) || key[0] !== "tenant") return false;
-        if (key[1] !== activeScope.tenantId || key[2] !== activeScope.epoch) {
-          return false;
-        }
-        if (key[3] !== "conversations") return false;
-        if (
-          key[4] !== "adapters" &&
-          key[4] !== "sessions" &&
-          key[4] !== "detail"
-        ) {
-          return false;
-        }
-        return key[5] === "web";
-      },
-    });
-  }, [activeScope, queryClient]);
-
-  const handleVerifyWebAccount = useCallback(
-    async (account: AccountView) => {
-      try {
-        // 接管续跑：允许交互的账号同步会在浏览器中拉起登录窗口完成验证。
-        await startWebAccountsSyncTask({
-          account_ids: [account.account.id],
-          allow_interactive: true,
-        });
-        await handleWebAccountsChanged();
-      } catch (error) {
-        onNotifyError(errorMessage(error));
-      }
-    },
-    [handleWebAccountsChanged, onNotifyError],
-  );
-
   async function handleSearchIndexRebuild() {
     try {
       await rebuildSearchIndex();
@@ -1529,17 +1429,17 @@ export function ConversationsPage({
                 text={t("conversation.scriptMarket.inlineTitle")}
               />
               <ToolbarActionButton
-                disabled={accountSyncRunning}
+                disabled={webAccountWorkspace.syncRunning}
                 icon={<RefreshCw size={17} />}
                 label={
-                  accountSyncRunning
+                  webAccountWorkspace.syncRunning
                     ? t("conversation.toolbar.syncing")
                     : t("conversation.toolbar.sync")
                 }
                 onClick={() => void handleSync()}
                 primary
                 text={
-                  accountSyncRunning
+                  webAccountWorkspace.syncRunning
                     ? t("conversation.toolbar.syncing")
                     : t("conversation.toolbar.sync")
                 }
@@ -1764,54 +1664,13 @@ export function ConversationsPage({
         />
       ) : null}
 
-      {webRecordMode ? (
-        <WebAccountManagerDialog
-          accounts={webAccounts}
-          error={webAccountsError}
-          loading={webAccountsLoading}
-          onAccountsChanged={handleWebAccountsChanged}
-          onClose={() => setManageWebAccountsOpen(false)}
-          onNotify={(message) => onNotify({ message, tone: "success" })}
-          onNotifyError={onNotifyError}
-          open={manageWebAccountsOpen}
-          t={t}
-        />
-      ) : null}
-
-      {takeoverTask && takeoverAccountLabel ? (
-        <WebAccountTakeoverNotice
-          accountLabel={takeoverAccountLabel}
-          browserEngine={takeoverAccount?.web_sync?.browser_engine ?? null}
-          onCancel={handleCancelWebAccountTakeover}
-          t={t}
-        />
-      ) : null}
-
-      {webRecordMode && sessionView === "browser" ? (
-        <>
-          {reauthWebAccounts.length > 0 ? (
-            <WebAccountReauthBanner
-              accounts={reauthWebAccounts}
-              className="mt-4"
-              onManage={handleManageWebAccounts}
-              onVerify={handleVerifyWebAccount}
-              t={t}
-            />
-          ) : null}
-          <WebAccountSwitcherBar
-            accounts={webAccounts}
-            className={reauthWebAccounts.length > 0 ? "mt-3" : "mt-4"}
-            loading={webAccountsLoading}
-            onManageAccounts={handleManageWebAccounts}
-            onSelectAccount={handleSelectWebAccount}
-            onSyncAccount={(account) => void syncWebAccountItem(account)}
-            onSyncAll={() => void syncAllWebAccountsItems()}
-            selectedSourceId={selectedWebSourceId}
-            syncRunning={accountSyncRunning}
-            t={t}
-          />
-        </>
-      ) : null}
+      <WebAccountWorkspace
+        onNotifyError={onNotifyError}
+        onNotifySuccess={(message) => onNotify({ message, tone: "success" })}
+        sessionView={sessionView}
+        t={t}
+        workspace={webAccountWorkspace}
+      />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
         <div
@@ -2055,19 +1914,6 @@ export function conversationContentTypesForTurns(
       ),
     ),
   );
-}
-
-export function canonicalConversationAppId(adapterId: string): string {
-  const normalized = adapterId.toLowerCase().replace(/_/g, "-");
-  if (
-    normalized === "codebuddy" ||
-    normalized === "code-buddy" ||
-    normalized === "workbuddy" ||
-    normalized === "work-buddy"
-  ) {
-    return "codebuddy";
-  }
-  return adapterId;
 }
 
 export function canonicalConversationAppName(
@@ -3170,9 +3016,6 @@ export function preferredConversationTurnId(
 function errorMessage(error: unknown) {
   return formatErrorMessage(error);
 }
-
-/** 任务中心未挂载时的稳定空引用，避免每次渲染都新建数组导致派生状态抖动。 */
-const EMPTY_TASKS: TaskView[] = [];
 
 /** 同步任务的终态：挂载时已处于这些状态的任务视为“历史已完成”，不再触发目录刷新。 */
 function isTerminalConversationSyncStatus(status?: string | null): boolean {
