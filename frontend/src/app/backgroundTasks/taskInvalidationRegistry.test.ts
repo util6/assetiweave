@@ -32,6 +32,41 @@ function makeTask(overrides: Partial<TaskView> = {}): TaskView {
 }
 
 describe("taskInvalidationRegistry account & web sync invalidation", () => {
+  it("invalidates account caches for a future account/web_* category without registering it", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+    queryClient.setQueryData(accountKeys.list(scope, { domain: "web" }), []);
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({
+        kind: "WebAccountFutureThing",
+        category: "account/web_future_thing",
+      }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(accountKeys.list(scope, { domain: "web" }))
+        ?.isInvalidated,
+    ).toBe(true);
+  });
+
+  it("keeps invalidating accounts for legacy web-sync aliases", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+    queryClient.setQueryData(accountKeys.list(scope, { domain: "web" }), []);
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "websync", category: null }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(accountKeys.list(scope, { domain: "web" }))
+        ?.isInvalidated,
+    ).toBe(true);
+  });
+
   it("invalidates account queries and web record queries on terminal account/web-sync tasks without touching local session queries", async () => {
     const queryClient = new QueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");

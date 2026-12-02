@@ -1,36 +1,23 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
-import {
-  WEB_ACCOUNT_TASK_CATEGORIES,
-  WEB_ACCOUNT_TASK_KINDS,
-} from "./webAccountTasks";
+import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
 
 export type InvalidationCallback = (
   task: TaskView,
   queryClient: QueryClient,
 ) => void | Promise<void>;
 
+/** 任务谓词：除精确 key 之外，允许按 kind / 分类的形态匹配（如 `account/web_*` 前缀）。 */
+export type InvalidationMatcher = (task: TaskView) => boolean;
+
+/**
+ * 账号与网页任务：`conversationsync` 会顺带刷新账号口径，
+ * 其余键一律从 `webAccountTasks` 的单一事实源派生。
+ */
 export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
   "conversationsync",
   "conversation/sync",
-  "websync",
-  "web_sync",
-  "web/sync",
-  "webaccountimport",
-  "webaccountkeepalive",
-  "accountverify",
-  "accountsync",
-  "accounts/sync",
-  "accounts/login",
-  "accounts/import",
-  "accounts/verify",
-  "account/sync",
-  "account/login",
-  "account/import",
-  "account/verify",
-  // 账号任务 kind / 分类键统一从 `webAccountTasks` 派生，避免两处维护同一批字符串。
-  ...WEB_ACCOUNT_TASK_KINDS.map((kind) => kind.toLowerCase()),
-  ...WEB_ACCOUNT_TASK_CATEGORIES,
+  ...WEB_ACCOUNT_TASK_MATCH_KEYS,
 ];
 
 /**
@@ -174,6 +161,10 @@ export async function invalidateUsageQueries(
  */
 class TaskInvalidationRegistry {
   private handlers = new Map<string, Set<InvalidationCallback>>();
+  private matchers: Array<{
+    predicate: InvalidationMatcher;
+    callback: InvalidationCallback;
+  }> = [];
 
   /**
    * 注册指定 kind 或 category 的失效回调（大小写不敏感）
@@ -198,7 +189,25 @@ class TaskInvalidationRegistry {
   }
 
   /**
-   * 触发失效回调
+   * 注册按谓词匹配的失效回调（用于 `account/web_*` 这类开放前缀分类）。
+   * 返回注销函数
+   */
+  registerMatcher(
+    predicate: InvalidationMatcher,
+    callback: InvalidationCallback,
+  ): () => void {
+    const entry = { predicate, callback };
+    this.matchers.push(entry);
+    return () => {
+      const index = this.matchers.indexOf(entry);
+      if (index >= 0) {
+        this.matchers.splice(index, 1);
+      }
+    };
+  }
+
+  /**
+   * 触发失效回调：先按 kind / category 精确匹配，再跑谓词匹配。
    */
   async trigger(task: TaskView, queryClient: QueryClient): Promise<void> {
     const keys = [
@@ -213,6 +222,18 @@ class TaskInvalidationRegistry {
         for (const cb of set) {
           callbacks.add(cb);
         }
+      }
+    }
+    for (const { predicate, callback } of this.matchers) {
+      try {
+        if (predicate(task)) {
+          callbacks.add(callback);
+        }
+      } catch (err) {
+        console.error(
+          `[taskInvalidationRegistry] matcher failed for task ${task.id}:`,
+          err,
+        );
       }
     }
 
@@ -234,6 +255,11 @@ export const taskInvalidationRegistry = new TaskInvalidationRegistry();
 for (const key of ACCOUNT_AND_WEB_SYNC_TASK_KEYS) {
   taskInvalidationRegistry.register(key, invalidateAccountsAndWebRecords);
 }
+// 开放分类 `account/web_*` 由谓词天然覆盖，未来新增分类无需再登记。
+taskInvalidationRegistry.registerMatcher(
+  isWebAccountTask,
+  invalidateAccountsAndWebRecords,
+);
 
 for (const key of CONVERSATION_SESSION_SYNC_TASK_KEYS) {
   taskInvalidationRegistry.register(key, invalidateConversationSessionSync);
