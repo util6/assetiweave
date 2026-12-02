@@ -354,6 +354,12 @@ describe("WebAccountManagerDialog", () => {
     expect(screen.getByText("解绑网页账号")).toBeDefined();
     expect(screen.getByText("默认保留本地历史网页记录。")).toBeDefined();
 
+    // 清除历史选项由 Switch 原语承载，默认关闭且带可读标签。
+    const purgeSwitch = screen.getByRole("switch", {
+      name: "同时清除该账号的本地历史网页记录与隔离目录",
+    });
+    expect(purgeSwitch.getAttribute("aria-checked")).toBe("false");
+
     fireEvent.click(screen.getByRole("button", { name: "确认解绑" }));
 
     await waitFor(() => {
@@ -381,7 +387,11 @@ describe("WebAccountManagerDialog", () => {
     );
 
     fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "解绑" }));
-    fireEvent.click(screen.getByRole("checkbox"));
+    const purgeSwitch = screen.getByRole("switch", {
+      name: "同时清除该账号的本地历史网页记录与隔离目录",
+    });
+    fireEvent.click(purgeSwitch);
+    expect(purgeSwitch.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "确认解绑" }));
 
     await waitFor(() => {
