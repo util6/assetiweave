@@ -9,11 +9,18 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TaskCenterProvider } from "../../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider, useI18n } from "../../../i18n/I18nProvider";
+import { defaultSettings } from "../../../store/settings/settingsSchema";
 import type { AccountView, SystemBrowserProfileView } from "../../../types/accounts";
 import type { TaskView } from "../../../types/taskCenter";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
+
+const taskUpdatedListenerRef = vi.hoisted(() => ({
+  callback: null as null | ((task: TaskView) => void),
+}));
 
 vi.mock("../../../services/accounts", () => ({
   importWebAccountFromBrowserProfile: vi.fn(),
@@ -24,8 +31,38 @@ vi.mock("../../../services/accounts", () => ({
 
 vi.mock("../../../services/taskCenterService", () => ({
   cancelPublicTask: vi.fn(),
-  getPublicTask: vi.fn(),
+  clearTerminalTasks: vi.fn(),
+  listPublicTasks: vi.fn(),
+  retryPublicTask: vi.fn(),
+  subscribeTaskUpdated: (callback: (task: TaskView) => void) => {
+    taskUpdatedListenerRef.callback = callback;
+    return Promise.resolve(() => {
+      if (taskUpdatedListenerRef.callback === callback) {
+        taskUpdatedListenerRef.callback = null;
+      }
+    });
+  },
 }));
+
+vi.mock("../../../store/settings/useAppSettings", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../store/settings/useAppSettings")
+  >("../../../store/settings/useAppSettings");
+  return {
+    ...actual,
+    useAppSettings: () => ({
+      resetSettings: vi.fn(),
+      retrySave: vi.fn(),
+      setColumnLayout: vi.fn(),
+      setColumnLayoutAsync: vi.fn(),
+      settings: defaultSettings,
+      settingsError: null,
+      settingsLoaded: true,
+      storageInfo: {},
+      updateSetting: vi.fn(),
+    }),
+  };
+});
 
 import {
   importWebAccountFromBrowserProfile,
@@ -33,13 +70,16 @@ import {
   listSystemBrowserProfiles,
   startWebAccountLogin,
 } from "../../../services/accounts";
-import { cancelPublicTask, getPublicTask } from "../../../services/taskCenterService";
+import {
+  cancelPublicTask,
+  listPublicTasks,
+} from "../../../services/taskCenterService";
 
 const startLoginMock = vi.mocked(startWebAccountLogin);
 const listProfilesMock = vi.mocked(listSystemBrowserProfiles);
 const importBrowserMock = vi.mocked(importWebAccountFromBrowserProfile);
 const importManualMock = vi.mocked(importWebAccountFromManualInput);
-const getTaskMock = vi.mocked(getPublicTask);
+const listTasksMock = vi.mocked(listPublicTasks);
 const cancelTaskMock = vi.mocked(cancelPublicTask);
 
 function makeAccount(id: string): AccountView {
@@ -127,11 +167,17 @@ function Harness({
   );
 }
 
+let queryClient: QueryClient;
+
 function renderWizard(props: Parameters<typeof Harness>[0] = {}) {
   return render(
-    <I18nProvider>
-      <Harness {...props} />
-    </I18nProvider>,
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <TaskCenterProvider>
+          <Harness {...props} />
+        </TaskCenterProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -144,11 +190,17 @@ async function flush() {
 describe("WebAccountAddWizard", () => {
   beforeEach(() => {
     window.localStorage.setItem("assetiweave.locale", "zh");
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0, staleTime: 0 },
+      },
+    });
+    taskUpdatedListenerRef.callback = null;
     startLoginMock.mockReset();
     listProfilesMock.mockReset();
     importBrowserMock.mockReset();
     importManualMock.mockReset();
-    getTaskMock.mockReset();
+    listTasksMock.mockReset().mockResolvedValue([]);
     cancelTaskMock.mockReset();
   });
 
@@ -157,17 +209,9 @@ describe("WebAccountAddWizard", () => {
     vi.useRealTimers();
   });
 
-  it("starts a browser login, polls the task and reports success", async () => {
-    vi.useFakeTimers();
+  it("starts a browser login, follows the task center and reports success once", async () => {
     const onCompleted = vi.fn();
     startLoginMock.mockResolvedValue(makeTask({ id: "task-login" }));
-    getTaskMock.mockResolvedValue(
-      makeTask({
-        id: "task-login",
-        state: "succeeded",
-        result: { account: makeAccount("acc-9"), created: true },
-      }),
-    );
 
     renderWizard({ onCompleted });
 
@@ -180,29 +224,33 @@ describe("WebAccountAddWizard", () => {
     ).toBeDefined();
     expect(onCompleted).not.toHaveBeenCalled();
 
+    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
+    const succeeded = makeTask({
+      id: "task-login",
+      state: "succeeded",
+      result: { account: makeAccount("acc-9"), created: true },
+    });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
+      taskUpdatedListenerRef.callback?.(succeeded);
+    });
+    // 任务中心可能重复推送同一终态快照，结果只处理一次。
+    await act(async () => {
+      taskUpdatedListenerRef.callback?.({ ...succeeded, revision: 2 });
     });
 
-    expect(getTaskMock).toHaveBeenCalledWith("task-login");
     expect(onCompleted).toHaveBeenCalledTimes(1);
     expect(screen.getByText("登录成功，账号已加入列表。")).toBeDefined();
     expect(screen.getByText("acc-9@example.com")).toBeDefined();
   });
 
   it("cancels the running login task", async () => {
-    vi.useFakeTimers();
     startLoginMock.mockResolvedValue(makeTask({ id: "task-login" }));
-    getTaskMock.mockResolvedValue(makeTask({ id: "task-login", state: "running" }));
     cancelTaskMock.mockResolvedValue(makeTask({ state: "canceled" }));
 
     renderWizard();
 
     fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
     await flush();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
 
     fireEvent.click(
       within(screen.getByRole("status")).getByRole("button", { name: "取消" }),
@@ -308,6 +356,38 @@ describe("WebAccountAddWizard", () => {
       site_ids: ["gemini-web"],
       keep_alive_enabled: false,
     });
+  });
+
+  it("shows the authorization hint and permission-denied guidance when import is blocked", async () => {
+    const onNotifyError = vi.fn();
+    listProfilesMock.mockResolvedValue([makeProfile()]);
+    importBrowserMock.mockRejectedValue(
+      new Error("permission denied while reading Chromium cookies (EPERM)"),
+    );
+
+    renderWizard({ onNotifyError });
+
+    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    await flush();
+
+    expect(
+      screen.getByText("导入时可能触发一次系统读取授权，请在系统弹窗中允许。"),
+    ).toBeDefined();
+    expect(importBrowserMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("permission denied while reading Chromium cookies (EPERM)"),
+      ).toBeDefined();
+    });
+    expect(
+      screen.getByText("系统拒绝读取浏览器数据，请在系统设置中授权后重试。"),
+    ).toBeDefined();
+    expect(onNotifyError).toHaveBeenCalledWith(
+      "permission denied while reading Chromium cookies (EPERM)",
+    );
   });
 
   it("rejects masked manual credentials inline without calling the service", async () => {

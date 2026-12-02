@@ -14,10 +14,10 @@ import type {
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { cn } from "../../../lib/utils";
+import { formatErrorMessage } from "../../../utils/error";
 import { Button } from "../../ui/button";
 import {
   browserEngineLabelKey,
-  formatErrorMessage,
   siteLabelKey,
   WEB_ACCOUNT_SITES,
 } from "./webAccountPresentation";
@@ -43,6 +43,9 @@ const ITEM_STATUS_KEY: Record<WebAccountImportItemStatus, TranslationKey> = {
   failed: "conversation.webAccounts.wizard.item.failed",
 };
 
+/** 浏览器数据读取被系统拒绝时的错误特征（EPERM / permission denied 等）。 */
+const PERMISSION_ERROR_PATTERN = /permission|denied|not permitted|EPERM/i;
+
 function profileKey(profile: SystemBrowserProfileView): string {
   return `${profile.browser_engine}:${profile.profile_id}`;
 }
@@ -61,6 +64,7 @@ export function WebAccountBrowserImportTab({
   ]);
   const [importing, setImporting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<WebAccountBrowserImportResult | null>(
     null,
   );
@@ -119,6 +123,7 @@ export function WebAccountBrowserImportTab({
     }
     setImporting(true);
     setFormError(null);
+    setImportError(null);
     try {
       const next = await importWebAccountFromBrowserProfile({
         browser_engine: selectedProfile.browser_engine,
@@ -131,9 +136,13 @@ export function WebAccountBrowserImportTab({
         await onCompleted();
       }
     } catch (cause) {
-      onNotifyError(
-        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+      // 保留脱敏后的原始错误，同时按特征提示系统授权被拒的处置方式。
+      const message = formatErrorMessage(
+        cause,
+        t("conversation.webAccounts.common.actionFailed"),
       );
+      setImportError(message);
+      onNotifyError(message);
     } finally {
       setImporting(false);
     }
@@ -299,6 +308,22 @@ export function WebAccountBrowserImportTab({
             : t("conversation.webAccounts.wizard.importSubmit")}
         </span>
       </Button>
+
+      <p className="text-caption text-on-surface-variant">
+        {t("conversation.webAccounts.wizard.importAuthorizationHint")}
+      </p>
+
+      {importError ? (
+        <div
+          className="grid gap-1 rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove"
+          role="alert"
+        >
+          <span>{importError}</span>
+          {PERMISSION_ERROR_PATTERN.test(importError) ? (
+            <span>{t("conversation.webAccounts.wizard.result.permissionDenied")}</span>
+          ) : null}
+        </div>
+      ) : null}
 
       {result ? (
         <div className="grid gap-2 rounded-xl border border-theme-card-border bg-theme-card/55 p-3">

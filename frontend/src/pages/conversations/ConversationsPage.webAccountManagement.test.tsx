@@ -25,7 +25,6 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const listAccountsMock = vi.hoisted(() => vi.fn());
-const startWebAccountVerifyTaskMock = vi.hoisted(() => vi.fn());
 const startWebAccountsSyncTaskMock = vi.hoisted(() => vi.fn());
 const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
 const listConversationSessionsMock = vi.hoisted(() => vi.fn());
@@ -46,7 +45,6 @@ vi.mock("../../services/accounts", async () => {
     ...actual,
     listAccounts: listAccountsMock,
     startWebAccountsSyncTask: startWebAccountsSyncTaskMock,
-    startWebAccountVerifyTask: startWebAccountVerifyTaskMock,
   };
 });
 
@@ -310,9 +308,6 @@ describe("ConversationsPage web account management wiring", () => {
     listAccountsMock
       .mockReset()
       .mockImplementation(async () => accountsFixture);
-    startWebAccountVerifyTaskMock.mockReset().mockResolvedValue(
-      makeTask({ id: "verify-task-1", kind: "WebAccountVerify" }),
-    );
     startWebAccountsSyncTaskMock.mockReset().mockResolvedValue(
       makeTask({ id: "sync-task-1" }),
     );
@@ -367,7 +362,7 @@ describe("ConversationsPage web account management wiring", () => {
     await waitFor(() => expect(screen.queryByText("网页账号管理")).toBeNull());
   });
 
-  it("renders the reauth banner for needs_reauth accounts and starts a verify task", async () => {
+  it("renders the reauth banner and resumes verification through the interactive sync pipeline", async () => {
     accountsFixture = [chatgptAccount(), geminiAccount("needs_reauth")];
     renderPage();
 
@@ -379,8 +374,9 @@ describe("ConversationsPage web account management wiring", () => {
     );
 
     await waitFor(() =>
-      expect(startWebAccountVerifyTaskMock).toHaveBeenCalledWith({
-        account_id: "acc-gemini",
+      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
+        account_ids: ["acc-gemini"],
+        allow_interactive: true,
       }),
     );
   });

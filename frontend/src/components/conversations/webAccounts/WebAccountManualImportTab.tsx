@@ -4,10 +4,10 @@ import type { Translator } from "../../../i18n/I18nProvider";
 import { importWebAccountFromManualInput } from "../../../services/accounts";
 import { cn } from "../../../lib/utils";
 import { controlRecipe } from "../../../theme/recipes";
+import { formatErrorMessage } from "../../../utils/error";
 import { Button } from "../../ui/button";
 import { SimpleSelect } from "../../ui/select";
 import {
-  formatErrorMessage,
   isWebAccountSiteId,
   siteLabelKey,
   WEB_ACCOUNT_SITES,

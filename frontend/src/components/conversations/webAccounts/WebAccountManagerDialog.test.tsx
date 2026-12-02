@@ -10,7 +10,6 @@ vi.mock("../../../services/accounts", () => ({
   deleteAccount: vi.fn(),
   setAccountEnabled: vi.fn(),
   setWebAccountKeepalive: vi.fn(),
-  startWebAccountVerifyTask: vi.fn(),
   startWebAccountsSyncTask: vi.fn(),
   verifyAccount: vi.fn(),
 }));
@@ -24,14 +23,12 @@ import {
   deleteAccount,
   setAccountEnabled,
   setWebAccountKeepalive,
-  startWebAccountVerifyTask,
   startWebAccountsSyncTask,
   verifyAccount,
 } from "../../../services/accounts";
 
 const verifyAccountMock = vi.mocked(verifyAccount);
 const syncMock = vi.mocked(startWebAccountsSyncTask);
-const verifyTaskMock = vi.mocked(startWebAccountVerifyTask);
 const keepaliveMock = vi.mocked(setWebAccountKeepalive);
 const enableMock = vi.mocked(setAccountEnabled);
 const deleteMock = vi.mocked(deleteAccount);
@@ -48,9 +45,13 @@ function makeWebAccount(
     keepAlive?: boolean;
     metadataJson?: string | null;
     lastErrorMessage?: string | null;
+    syncedSessionCount?: number | null;
   } = {},
 ): AccountView {
   return {
+    ...(overrides.syncedSessionCount !== undefined
+      ? { synced_session_count: overrides.syncedSessionCount }
+      : {}),
     account: {
       id,
       domain: "web",
@@ -129,7 +130,6 @@ describe("WebAccountManagerDialog", () => {
     window.localStorage.setItem("assetiweave.locale", "zh");
     verifyAccountMock.mockReset();
     syncMock.mockReset();
-    verifyTaskMock.mockReset();
     keepaliveMock.mockReset();
     enableMock.mockReset();
     deleteMock.mockReset();
@@ -182,6 +182,18 @@ describe("WebAccountManagerDialog", () => {
     const geminiCard = cardFor("acc-gemini");
     expect(within(geminiCard).getByText("即将过期")).toBeDefined();
     expect(within(geminiCard).getByText("Chrome")).toBeDefined();
+  });
+
+  it("shows the synced session count from the account read model", () => {
+    render(
+      <I18nProvider>
+        <Harness
+          accounts={[makeWebAccount("acc-1", "active", { syncedSessionCount: 42 })]}
+        />
+      </I18nProvider>,
+    );
+
+    expect(within(cardFor("acc-1")).getByText("已同步 42 个会话")).toBeDefined();
   });
 
   it("runs a connection test through verifyAccount and notifies success", async () => {
@@ -250,21 +262,26 @@ describe("WebAccountManagerDialog", () => {
     fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "立即同步" }));
 
     await waitFor(() => {
-      expect(syncMock).toHaveBeenCalledWith({ account_ids: ["acc-1"] });
+      expect(syncMock).toHaveBeenCalledWith({
+        account_ids: ["acc-1"],
+        allow_interactive: false,
+      });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
     expect(onNotify).toHaveBeenCalledWith("已开始同步该账号。");
   });
 
-  it("starts a verify task for the account", async () => {
+  it("resumes a needs_reauth account through the interactive sync pipeline", async () => {
     const onAccountsChanged = vi.fn();
-    verifyTaskMock.mockResolvedValue({ id: "task-verify" } as never);
+    const onNotify = vi.fn();
+    syncMock.mockResolvedValue({ id: "task-verify" } as never);
 
     render(
       <I18nProvider>
         <Harness
           accounts={[makeWebAccount("acc-1", "needs_reauth")]}
           onAccountsChanged={onAccountsChanged}
+          onNotify={onNotify}
         />
       </I18nProvider>,
     );
@@ -272,9 +289,13 @@ describe("WebAccountManagerDialog", () => {
     fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "去验证" }));
 
     await waitFor(() => {
-      expect(verifyTaskMock).toHaveBeenCalledWith({ account_id: "acc-1" });
+      expect(syncMock).toHaveBeenCalledWith({
+        account_ids: ["acc-1"],
+        allow_interactive: true,
+      });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
+    expect(onNotify).toHaveBeenCalledWith("已在浏览器中开始验证。");
   });
 
   it("toggles keepalive with a 24h interval and toggles enabled state", async () => {

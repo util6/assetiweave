@@ -1091,6 +1091,58 @@ async fn count_legacy_conversation_sessions_sqlx(
         .map_err(StoreError::External)
 }
 
+#[tokio::test]
+async fn count_web_record_sessions_groups_by_source() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-web-record-count-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+
+    let mut alpha = fixture_source();
+    alpha.id = "src-alpha".to_string();
+    let mut beta = fixture_source();
+    beta.id = "src-beta".to_string();
+
+    let mut alpha_first = fixture_session();
+    alpha_first.external_id = "alpha-1".to_string();
+    let mut alpha_second = fixture_session();
+    alpha_second.external_id = "alpha-2".to_string();
+    let mut beta_only = fixture_session();
+    beta_only.external_id = "beta-1".to_string();
+
+    for source in [&alpha, &beta] {
+        super::super::conversation_repo::upsert_conversation_source_sqlx(
+            database.pool(),
+            TEST_TENANT_ID,
+            source,
+        )
+        .await
+        .expect("upsert conversation source");
+    }
+
+    import_web_record_sessions_sqlx(
+        database.pool(),
+        TEST_TENANT_ID,
+        &alpha,
+        &[alpha_first, alpha_second],
+        false,
+    )
+    .await
+    .expect("import alpha sessions");
+    import_web_record_sessions_sqlx(database.pool(), TEST_TENANT_ID, &beta, &[beta_only], false)
+        .await
+        .expect("import beta sessions");
+
+    let counts = count_web_record_sessions_by_source_sqlx(database.pool(), TEST_TENANT_ID)
+        .await
+        .expect("count web record sessions by source");
+
+    assert_eq!(counts.get("src-alpha").copied(), Some(2));
+    assert_eq!(counts.get("src-beta").copied(), Some(1));
+    assert_eq!(counts.len(), 2);
+}
+
 fn fixture_source() -> ConversationSource {
     let now = Utc::now().to_rfc3339();
     ConversationSource {

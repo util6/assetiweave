@@ -5,11 +5,11 @@ import {
   deleteAccount,
   setAccountEnabled,
   setWebAccountKeepalive,
-  startWebAccountVerifyTask,
   startWebAccountsSyncTask,
   verifyAccount,
 } from "../../../services/accounts";
 import type { AccountView } from "../../../types/accounts";
+import { formatErrorMessage } from "../../../utils/error";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { DialogFrame } from "../../foundation/DialogFrame";
 import { Badge } from "../../foundation/Badge";
@@ -17,7 +17,6 @@ import { Button } from "../../ui/button";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
 import { WebAccountCard } from "./WebAccountCard";
 import {
-  formatErrorMessage,
   groupWebAccountsBySite,
   siteLabelKey,
 } from "./webAccountPresentation";
@@ -79,7 +78,11 @@ export function WebAccountManagerDialog({
 
   async function handleSync(account: AccountView) {
     try {
-      await startWebAccountsSyncTask({ account_ids: [account.account.id] });
+      // 立即同步是后台静默同步：遇拦截只会把账号标为 needs_reauth，不弹浏览器。
+      await startWebAccountsSyncTask({
+        account_ids: [account.account.id],
+        allow_interactive: false,
+      });
       onNotify?.(t("conversation.webAccounts.action.syncStarted"));
       await onAccountsChanged();
     } catch (cause) {
@@ -89,7 +92,11 @@ export function WebAccountManagerDialog({
 
   async function handleVerify(account: AccountView) {
     try {
-      await startWebAccountVerifyTask({ account_id: account.account.id });
+      // 去验证 = 接管续跑：走账号同步流水线并允许交互，由任务中心弹浏览器完成登录。
+      await startWebAccountsSyncTask({
+        account_ids: [account.account.id],
+        allow_interactive: true,
+      });
       onNotify?.(t("conversation.webAccounts.action.verifyStarted"));
       await onAccountsChanged();
     } catch (cause) {
