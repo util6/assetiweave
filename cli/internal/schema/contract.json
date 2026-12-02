@@ -7162,7 +7162,7 @@
         "additionalProperties": false,
         "required": []
       },
-      "cli": null,
+      "cli": "aiwc account list",
       "since": "0.7.0",
       "deprecated": false
     },
@@ -7239,7 +7239,7 @@
             "enum": [
               "browser_profile",
               "cookie_jar",
-              "o_auth_token",
+              "oauth_token",
               "api_key",
               "config_directory",
               "none"
@@ -7379,7 +7379,7 @@
                 "enum": [
                   "browser_profile",
                   "cookie_jar",
-                  "o_auth_token",
+                  "oauth_token",
                   "api_key",
                   "config_directory",
                   "none"
@@ -7641,7 +7641,7 @@
         },
         "additionalProperties": false
       },
-      "cli": null,
+      "cli": "aiwc account verify <account-id>",
       "since": "0.7.0",
       "deprecated": false
     },
