@@ -159,7 +159,7 @@ xattr -dr com.apple.quarantine "/Applications/AssetIWeave.app"
 
 ## CLI 自动化
 
-CLI 由 Go + Cobra 提供命令入口，通过 Rust JSON-RPC engine 与桌面 App 共用同一套业务规则。安装后可用简写入口 `aiwc`；原有 `assetiweave-cli` 命令保持兼容。
+CLI 是纯 Rust Native 的可执行入口，由 `backend/cli` 以 OneShot In-Process 方式直连统一业务门面 `AppService`，与桌面 App 共用完全一致的业务规则与事务一致性，不再经过任何跨进程 JSON-RPC。主命令名为 `aiwc`，`assetiweave-cli` 作为兼容全名指向同一二进制。
 
 ```bash
 aiwc doc
@@ -224,7 +224,7 @@ aiwc c ad upgrade ./path/to/codex
 ```mermaid
 flowchart TB
     Desktop["Desktop UI<br/>React + TypeScript + Tauri 2"] --> Service["Rust service"]
-    CLI["Go CLI"] --> Engine["Rust JSON-RPC engine"] --> Service
+    CLI["Rust Native CLI (aiwc)"] --> Service
 
     Sources["Local dirs / Git checkouts / App targets"] --> Scanner["Scanner + classifier"]
     Service --> Scanner
@@ -244,7 +244,7 @@ flowchart TB
 | --- | --- |
 | Desktop | React 19、TypeScript、Vite、Tailwind CSS、Tauri 2 |
 | Service / Engine | Rust，统一扫描、存储、挂载、部署计划与文件系统规则 |
-| CLI | Go 1.24 + Cobra，提供友好命令与通用 API 调用 |
+| CLI | Rust Native（clap），以 OneShot In-Process 方式直连 `AppService`，提供友好命令与通用 API 调用 |
 | Storage | SQLite + 本地文件系统 |
 
 开发时的目录职责、文件落点和新旧架构边界见 [仓库目录与架构边界](docs/knowledge/repository-structure.md)。
@@ -256,7 +256,7 @@ flowchart TB
 - Node.js 22
 - pnpm 10
 - Rust stable
-- Go 1.24
+- Go 1.24（仅用于只读归档的 `cli/` 历史客户端，可选）
 - 对应平台的 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ### 启动桌面应用
@@ -287,8 +287,7 @@ pnpm typecheck
 pnpm test
 pnpm conversation-adapters:test
 pnpm build
-go vet -C cli ./...
-go test -C cli ./...
+pnpm cli:test
 cargo test --workspace
 ```
 
