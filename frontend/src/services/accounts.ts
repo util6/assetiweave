@@ -15,6 +15,7 @@ import type {
   WebAccountBrowserImportResult,
   WebAccountKeepaliveParams,
   WebAccountLoginParams,
+  WebAccountLoginResult,
   WebAccountManualImportParams,
   WebAccountManualImportResult,
   WebAccountsSyncParams,
@@ -33,6 +34,63 @@ function requireNonEmpty(value: string, message: string): string {
     throw new Error(message);
   }
   return trimmed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 运行时形状守卫：把任务 `result: unknown` 窄化为 `AccountView`。
+ *
+ * 只校验 UI 后续会下钻的必填字段（账号身份 + 可选的 `web_sync.site_id`），
+ * 任一关键字段缺失或类型不符即返回 `null`，把「契约漂移」挡在渲染之前，
+ * 避免 unchecked cast 演变成运行期 TypeError。
+ */
+function decodeAccountView(raw: unknown): AccountView | null {
+  if (!isRecord(raw) || !isRecord(raw.account)) {
+    return null;
+  }
+  const account = raw.account;
+  const requiredStrings = [
+    "id",
+    "domain",
+    "provider",
+    "auth_type",
+    "display_name",
+    "status",
+    "created_at",
+    "updated_at",
+  ] as const;
+  for (const field of requiredStrings) {
+    if (typeof account[field] !== "string") {
+      return null;
+    }
+  }
+  // `web_sync` 可缺省；一旦存在就必须是带字符串 `site_id` 的对象（组件会读它做站点标签）。
+  if (raw.web_sync !== undefined && raw.web_sync !== null) {
+    if (!isRecord(raw.web_sync) || typeof raw.web_sync.site_id !== "string") {
+      return null;
+    }
+  }
+  return raw as unknown as AccountView;
+}
+
+/**
+ * 网页登录任务结果守卫。合法形状返回窄化后的结果，非法形状返回 `null`，
+ * 调用方据此展示「结果不可识别，请重试」等温和降级提示，而非直接抛错。
+ */
+export function decodeWebAccountLoginResult(
+  raw: unknown,
+): WebAccountLoginResult | null {
+  if (!isRecord(raw) || typeof raw.created !== "boolean") {
+    return null;
+  }
+  const account = decodeAccountView(raw.account);
+  if (!account) {
+    return null;
+  }
+  return { account, created: raw.created };
 }
 
 export async function listAccounts(

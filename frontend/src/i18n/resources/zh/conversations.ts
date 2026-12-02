@@ -83,6 +83,8 @@ export const conversationsZh = {
   "conversation.webAccounts.wizard.cancel": "取消",
   "conversation.webAccounts.wizard.loginSuccess": "登录成功，账号已加入列表。",
   "conversation.webAccounts.wizard.loginFailed": "浏览器登录未完成，请重试。",
+  "conversation.webAccounts.wizard.loginResultUnrecognized":
+    "登录结果不可识别，请重试。",
   "conversation.webAccounts.wizard.enumerating":
     "正在扫描本机 Chrome / Edge Profile…",
   "conversation.webAccounts.wizard.profileLabel": "浏览器 Profile",

@@ -11,7 +11,7 @@ fn load_baseline_commands() -> BTreeSet<&'static str> {
 }
 
 #[test]
-fn baseline_contains_exactly_200_unique_commands() {
+fn baseline_contains_exactly_226_unique_commands() {
     let baseline = load_baseline_commands();
     assert_eq!(
         baseline.len(),

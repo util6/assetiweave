@@ -22,12 +22,19 @@ const taskUpdatedListenerRef = vi.hoisted(() => ({
   callback: null as null | ((task: TaskView) => void),
 }));
 
-vi.mock("../../../services/accounts", () => ({
-  importWebAccountFromBrowserProfile: vi.fn(),
-  importWebAccountFromManualInput: vi.fn(),
-  listSystemBrowserProfiles: vi.fn(),
-  startWebAccountLogin: vi.fn(),
-}));
+vi.mock("../../../services/accounts", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../services/accounts")
+  >("../../../services/accounts");
+  return {
+    importWebAccountFromBrowserProfile: vi.fn(),
+    importWebAccountFromManualInput: vi.fn(),
+    listSystemBrowserProfiles: vi.fn(),
+    startWebAccountLogin: vi.fn(),
+    // 保留真实守卫实现，确保组件用真实窄化逻辑消费任务结果。
+    decodeWebAccountLoginResult: actual.decodeWebAccountLoginResult,
+  };
+});
 
 vi.mock("../../../services/taskCenterService", () => ({
   cancelPublicTask: vi.fn(),
@@ -201,7 +208,7 @@ describe("WebAccountAddWizard", () => {
     importBrowserMock.mockReset();
     importManualMock.mockReset();
     listTasksMock.mockReset().mockResolvedValue([]);
-    cancelTaskMock.mockReset();
+    cancelTaskMock.mockReset().mockResolvedValue(makeTask({ state: "canceled" }));
   });
 
   afterEach(() => {
@@ -241,6 +248,34 @@ describe("WebAccountAddWizard", () => {
     expect(onCompleted).toHaveBeenCalledTimes(1);
     expect(screen.getByText("登录成功，账号已加入列表。")).toBeDefined();
     expect(screen.getByText("acc-9@example.com")).toBeDefined();
+  });
+
+  it("shows a gentle warning when the login task result is unrecognizable", async () => {
+    const onCompleted = vi.fn();
+    startLoginMock.mockResolvedValue(makeTask({ id: "task-login" }));
+
+    renderWizard({ onCompleted });
+
+    fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
+    await flush();
+
+    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
+    const succeededWithBadResult = makeTask({
+      id: "task-login",
+      state: "succeeded",
+      // 契约漂移：account 缺失，旧代码的 unchecked cast 会在此 TypeError。
+      result: { account: null, created: true },
+    });
+    await act(async () => {
+      taskUpdatedListenerRef.callback?.(succeededWithBadResult);
+    });
+
+    await waitFor(() =>
+      expect(screen.getByText("登录结果不可识别，请重试。")).toBeDefined(),
+    );
+    expect(screen.queryByText("登录成功，账号已加入列表。")).toBeNull();
+    // 任务已完成，仍应触发刷新回调。
+    expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
   it("cancels the running login task", async () => {
