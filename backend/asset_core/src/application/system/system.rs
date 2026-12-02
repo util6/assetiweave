@@ -77,7 +77,7 @@ impl AppService {
 
     #[cfg(test)]
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
-        let runtime = AppService::bootstrap_runtime(
+        let runtime = AppService::bootstrap_runtime_isolated(
             db_path,
             crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
         )
@@ -270,9 +270,12 @@ impl AppService {
     pub async fn get_app_settings(
         &self,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        let file =
-            crate::backend::infrastructure::app_settings::get_app_settings_sqlx(self.db.pool())
-                .await?;
+        let home = self.runtime.config().home_dir.clone();
+        let file = crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+            self.db.pool(),
+            Some(&home),
+        )
+        .await?;
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -285,9 +288,11 @@ impl AppService {
         self.validate_agent_capability_assignments(&settings)
             .await?;
         self.validate_memory_settings(&settings).await?;
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_sqlx(
+        let home = self.runtime.config().home_dir.clone();
+        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_home_sqlx(
             self.db.pool(),
             settings,
+            Some(&home),
         )
         .await?;
         self.runtime
@@ -299,11 +304,14 @@ impl AppService {
         &self,
         locale: crate::backend::infrastructure::app_settings::AppLocale,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        let file = crate::backend::infrastructure::app_settings::initialize_app_locale_sqlx(
-            self.db.pool(),
-            locale,
-        )
-        .await?;
+        let home = self.runtime.config().home_dir.clone();
+        let file =
+            crate::backend::infrastructure::app_settings::initialize_app_locale_with_home_sqlx(
+                self.db.pool(),
+                locale,
+                Some(&home),
+            )
+            .await?;
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -383,10 +391,12 @@ impl AppService {
     }
 
     pub async fn run_doctor(&self) -> AppResult<Value> {
+        let home = self.runtime.config().home_dir.clone();
         let backup_root =
-            crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(
+            crate::backend::application::catalog::catalog_ops::skill_backup_root_with_home_sqlx(
                 self.db.pool(),
                 self.tenant_id(),
+                Some(&home),
             )
             .await?;
         let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;

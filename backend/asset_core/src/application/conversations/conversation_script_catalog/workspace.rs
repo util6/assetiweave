@@ -10,8 +10,7 @@ impl AppService {
         &self,
         params: ConversationAdapterWorkspaceUpgradeParams,
     ) -> AppResult<Value> {
-        let managed_root =
-            crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
+        let managed_root = self.runtime.config().conversation_adapter_dir();
         let (source_root, package_dirs) = if params.developer {
             resolve_developer_workspace_dirs(params.package_dir.as_deref())?
         } else if let Some(package_dir) = params.package_dir {
@@ -231,8 +230,7 @@ impl AppService {
 
         // #199: local registration no longer stores the source tree as `install_dir`.
         // It promotes an immutable snapshot and only then trusts its content hash.
-        let managed_root = crate::backend::infrastructure::app_settings::conversation_adapter_dir()
-            .map_err(AppError::external)?;
+        let managed_root = self.runtime.config().conversation_adapter_dir();
         let options = WorkspacePromotionOptions {
             enforce_directory_name: false,
             origin: params.origin,
@@ -320,8 +318,7 @@ impl AppService {
             )));
         }
 
-        let managed_root = crate::backend::infrastructure::app_settings::conversation_adapter_dir()
-            .map_err(AppError::external)?;
+        let managed_root = self.runtime.config().conversation_adapter_dir();
         // #202: `register --developer` and `upgrade --developer` share the same
         // sync-then-promote path. A user-named package directory is promoted
         // as-is; only repository mode copies editable sources into the managed
@@ -426,8 +423,7 @@ impl AppService {
                 .as_ref()
                 .and_then(|inspection| inspection.package.as_ref())
             {
-                let managed_root =
-                    crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
+                let managed_root = self.runtime.config().conversation_adapter_dir();
                 let mut install_dirs = vec![package.install_dir.clone()];
                 install_dirs.extend(
                     self.load_conversation_adapter_package_versions(&package.package_id)

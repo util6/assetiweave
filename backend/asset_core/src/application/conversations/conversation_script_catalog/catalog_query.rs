@@ -8,7 +8,7 @@ impl AppService {
     ) -> AppResult<Vec<ConversationAdapterPackageCatalogEntry>> {
         let mut catalog = load_conversation_script_catalog(params.catalog_url.as_deref())?;
         for item in discover_local_conversation_adapter_packages(
-            &crate::backend::infrastructure::app_settings::conversation_adapter_dir()?,
+            &self.runtime.config().conversation_adapter_dir(),
         )? {
             if let Some(existing) = catalog
                 .items

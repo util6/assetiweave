@@ -3,10 +3,12 @@ use std::path::Path;
 
 #[test]
 fn resolve_agent_execution_workspace_root_respects_env_override() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire_blocking();
     let temp_dir = std::env::temp_dir().join(format!("custom-runs-{}", uuid::Uuid::new_v4()));
-    std::env::set_var(
+    env_guard.set_var(
         "ASSETIWEAVE_AGENT_RUNS_DIR",
-        temp_dir.to_string_lossy().to_string(),
+        temp_dir.to_string_lossy().as_ref(),
     );
 
     let resolved = resolve_agent_execution_workspace_root();
@@ -14,8 +16,6 @@ fn resolve_agent_execution_workspace_root_respects_env_override() {
 
     let stringified = agent_execution_workspace_root(Path::new("/dummy/app.db"));
     assert_eq!(stringified, temp_dir.to_string_lossy().to_string());
-
-    std::env::remove_var("ASSETIWEAVE_AGENT_RUNS_DIR");
 }
 
 #[test]

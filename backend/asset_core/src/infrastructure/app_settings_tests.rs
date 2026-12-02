@@ -162,17 +162,16 @@ fn service_agent_assignments_migrate_from_legacy_runtime_and_preserve_explicit_v
     );
 }
 
-const TEST_HOME_VAR: &str = "ASSETIWEAVE_HOME";
-
 #[tokio::test]
 async fn sqlite_settings_import_is_idempotent_and_legacy_keys_are_removed() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-migration-{}",
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&root).expect("create settings test root");
-    let previous_home = std::env::var_os(TEST_HOME_VAR);
-    std::env::set_var(TEST_HOME_VAR, &root);
+    env_guard.set_assetiweave_home(&root);
     let config = root.join(CONFIG_FILE_NAME);
     std::fs::write(
         &config,
@@ -217,32 +216,28 @@ async fn sqlite_settings_import_is_idempotent_and_legacy_keys_are_removed() {
         .expect("read settings");
     assert_eq!(reopened, imported);
 
-    match previous_home {
-        Some(value) => std::env::set_var(TEST_HOME_VAR, value),
-        None => std::env::remove_var(TEST_HOME_VAR),
-    }
+    drop(database);
+    drop(env_guard);
     std::fs::remove_dir_all(root).ok();
 }
 
 #[tokio::test]
 async fn sqlite_settings_remain_available_when_legacy_file_is_corrupt() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-corrupt-file-{}",
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&root).expect("create settings test root");
-    struct EnvReset(Option<std::ffi::OsString>, std::path::PathBuf);
-    impl Drop for EnvReset {
+    struct DirCleanup(std::path::PathBuf);
+    impl Drop for DirCleanup {
         fn drop(&mut self) {
-            match &self.0 {
-                Some(value) => std::env::set_var(TEST_HOME_VAR, value),
-                None => std::env::remove_var(TEST_HOME_VAR),
-            }
-            std::fs::remove_dir_all(&self.1).ok();
+            std::fs::remove_dir_all(&self.0).ok();
         }
     }
-    let _env_guard = EnvReset(std::env::var_os(TEST_HOME_VAR), root.clone());
-    std::env::set_var(TEST_HOME_VAR, &root);
+    let _dir_cleanup = DirCleanup(root.clone());
+    env_guard.set_assetiweave_home(&root);
     let database =
         crate::backend::store::Database::open_initialized_async(&root.join("settings.db"))
             .await
@@ -262,6 +257,7 @@ async fn sqlite_settings_remain_available_when_legacy_file_is_corrupt() {
         .await
         .expect("read settings from sqlite despite corrupt legacy file");
     assert_eq!(actual, expected);
+    drop(env_guard);
 }
 
 #[test]
@@ -400,11 +396,14 @@ async fn sqlite_v3_to_v4_migration_upgrades_schema_version_and_populates_default
 
 #[tokio::test]
 async fn save_app_settings_preserves_and_returns_persisted_locale() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let temp_dir = std::env::temp_dir().join(format!(
         "assetiweave-settings-test-{}",
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&temp_dir).unwrap();
+    env_guard.set_assetiweave_home(&temp_dir);
     let db_path = temp_dir.join("test.db");
     let db = crate::backend::store::Database::open_initialized_async(&db_path)
         .await
@@ -505,11 +504,14 @@ fn v3_v4_migration_is_idempotent() {
 
 #[tokio::test]
 async fn unknown_top_level_and_nested_fields_survive_load_save_load() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let temp_dir = std::env::temp_dir().join(format!(
         "assetiweave-settings-roundtrip-{}",
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&temp_dir).unwrap();
+    env_guard.set_assetiweave_home(&temp_dir);
     let db_path = temp_dir.join("roundtrip.db");
     let db = crate::backend::store::Database::open_initialized_async(&db_path)
         .await
@@ -542,13 +544,14 @@ async fn unknown_top_level_and_nested_fields_survive_load_save_load() {
 
 #[tokio::test]
 async fn sqlite_settings_ignore_corrupt_legacy_file_after_import() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let root = std::env::temp_dir().join(format!(
         "assetiweave-settings-corrupt-import-{}",
         uuid::Uuid::new_v4()
     ));
     std::fs::create_dir_all(&root).expect("create settings test root");
-    let previous_home = std::env::var_os(TEST_HOME_VAR);
-    std::env::set_var(TEST_HOME_VAR, &root);
+    env_guard.set_assetiweave_home(&root);
 
     let db_path = root.join("app.db");
     let db = crate::backend::store::Database::open_initialized_async(&db_path)
@@ -576,10 +579,7 @@ async fn sqlite_settings_ignore_corrupt_legacy_file_after_import() {
         crate::backend::application::AppService::open_with_db_path(db_path.clone()).await;
 
     let _ = std::fs::remove_file(root.join(CONFIG_FILE_NAME));
-    match previous_home {
-        Some(value) => std::env::set_var(TEST_HOME_VAR, value),
-        None => std::env::remove_var(TEST_HOME_VAR),
-    }
+    drop(env_guard);
 
     let service = service_res.expect("open service despite corrupt legacy file");
 

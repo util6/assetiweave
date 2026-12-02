@@ -116,13 +116,38 @@ impl AppRuntime {
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
     ) -> InfraResult<Arc<Self>> {
+        let config = Arc::new(super::config::RuntimeConfig::from_environment_or_isolated(
+            &db_path,
+        )?);
+        Self::bootstrap_with_config(
+            db_path,
+            pool,
+            target_catalog_dir,
+            target_catalog,
+            builtin_conversation_adapters,
+            config,
+        )
+        .await
+    }
+
+    pub async fn bootstrap_with_config(
+        db_path: PathBuf,
+        pool: sqlx::SqlitePool,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        builtin_conversation_adapters: Vec<ConversationAdapter>,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
         let context = store::load_local_request_context_sqlx(&pool).await?;
         let tenant_id = context.tenant.id.clone();
         let conversation_adapters =
             crate::backend::store::list_conversation_adapters_sqlx(&pool, &tenant_id).await?;
-        let workspace_root =
-            crate::backend::infrastructure::agent_execution::resolve_agent_execution_workspace_root(
-            );
+        let workspace_root = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.home_dir.join("agent-runs"));
         let agent_runtime_manager =
             Arc::new(AgentRuntimeManager::new(pool.clone(), workspace_root));
         let initial_settings =
@@ -142,10 +167,6 @@ impl AppRuntime {
                 conversation_adapters,
             )),
         };
-        let mut config = super::config::RuntimeConfig::from_environment()?;
-        let environment_db_path = std::mem::replace(&mut config.db_path, db_path.clone());
-        config.anchor_isolated_state_roots(&environment_db_path);
-        let config = Arc::new(config);
         let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
             Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
         let browser_runtime = Arc::new(

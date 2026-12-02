@@ -1,7 +1,8 @@
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
+    sync::OnceLock,
 };
 
 use anyhow::Context;
@@ -11,6 +12,151 @@ use crate::backend::infrastructure::{InfraError, InfraResult};
 
 /// 网页账号隔离 Profile 在应用数据目录下的默认子目录名。
 const WEB_PROFILES_DIR_NAME: &str = "web-profiles";
+
+static INITIAL_HOST_HOME_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+pub(crate) fn record_initial_host_home_dir() {
+    let _ = INITIAL_HOST_HOME_DIR
+        .get_or_init(|| RuntimeConfigDefaults::from_dirs().ok().map(|d| d.home_dir));
+}
+
+fn exe_is_in_deps_dir(exe: &Path) -> bool {
+    exe.parent()
+        .and_then(|parent| parent.file_name())
+        .is_some_and(|name| name == "deps")
+}
+
+/// 跨 Crate 检测当前进程是否属于 Rust 测试二进制（单元测试 / 集成测试 / nextest）。
+///
+/// 仅依赖 `cfg!(test)` 在多 Crate  workspace 中会漏掉 `desktop` 与 `cli` 测试对
+/// `asset_core` 的调用；结合可执行文件是否位于 Cargo `deps/` 目录判断，可覆盖
+/// 全仓测试二进制而不误伤 `target/debug/assetiweave`、`target/debug/aiwc` 等正常进程。
+pub(crate) fn is_rust_test_process() -> bool {
+    cfg!(test)
+        || std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| exe_is_in_deps_dir(&exe))
+}
+
+fn env_var_is_non_empty(env: &BTreeMap<String, OsString>, key: &str) -> bool {
+    let Some(raw) = env.get(key) else {
+        return false;
+    };
+    match raw.to_str() {
+        Some(text) => !text.is_empty(),
+        None => !raw.is_empty(),
+    }
+}
+
+fn env_var_is_non_empty_trimmed(env: &BTreeMap<String, OsString>, key: &str) -> bool {
+    let Some(raw) = env.get(key) else {
+        return false;
+    };
+    match raw.to_str() {
+        Some(text) => !text.trim().is_empty(),
+        None => !raw.is_empty(),
+    }
+}
+
+fn normalize_lexical_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(component);
+                }
+            }
+            _ => normalized.push(component),
+        }
+    }
+    normalized
+}
+
+fn canonical_or_lexical_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    if let (Some(parent), Some(file_name)) = (path.parent(), path.file_name()) {
+        if !parent.as_os_str().is_empty() {
+            if let Ok(canonical_parent) = parent.canonicalize() {
+                return canonical_parent.join(file_name);
+            }
+        }
+    }
+    normalize_lexical_path(path)
+}
+
+fn paths_match(left: &Path, right: &Path) -> bool {
+    normalize_lexical_path(left) == normalize_lexical_path(right)
+        || canonical_or_lexical_path(left) == canonical_or_lexical_path(right)
+}
+
+fn is_temp_path(path: &Path) -> bool {
+    let temp_dir = std::env::temp_dir();
+    if path.starts_with(&temp_dir) {
+        return true;
+    }
+    if let (Ok(canon_path), Ok(canon_temp)) = (
+        canonical_or_lexical_path(path)
+            .canonicalize()
+            .or_else(|_| Ok::<_, std::io::Error>(canonical_or_lexical_path(path))),
+        temp_dir.canonicalize(),
+    ) {
+        if canon_path.starts_with(&canon_temp) {
+            return true;
+        }
+    }
+    #[cfg(unix)]
+    {
+        if path.starts_with("/tmp") || path.starts_with("/private/tmp") {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn is_host_production_db_path(
+    db_path: &Path,
+    defaults: Option<&RuntimeConfigDefaults>,
+) -> bool {
+    if let Some(defaults) = defaults {
+        let default_db_path = defaults.home_dir.join(".assetiweave").join("app.db");
+        if paths_match(db_path, &default_db_path) && !is_temp_path(db_path) {
+            return true;
+        }
+    }
+    if let Some(Some(real_home)) = INITIAL_HOST_HOME_DIR.get() {
+        let real_db_path = real_home.join(".assetiweave").join("app.db");
+        if paths_match(db_path, &real_db_path) && !is_temp_path(db_path) {
+            return true;
+        }
+    }
+    false
+}
+
+fn validate_test_runtime_config(
+    env: &BTreeMap<String, OsString>,
+    defaults: &RuntimeConfigDefaults,
+    config: &RuntimeConfig,
+) -> InfraResult<()> {
+    let has_explicit_db_path = env_var_is_non_empty(env, "ASSETIWEAVE_DB_PATH");
+    let has_explicit_home = env_var_is_non_empty_trimmed(env, "ASSETIWEAVE_HOME");
+    if !has_explicit_db_path && !has_explicit_home {
+        return Err(InfraError::Validation(format!(
+            "refusing to resolve RuntimeConfig from environment in test process without explicit ASSETIWEAVE_DB_PATH or ASSETIWEAVE_HOME (would fall back to {})",
+            config.db_path.display()
+        )));
+    }
+    if is_host_production_db_path(&config.db_path, Some(defaults)) {
+        return Err(InfraError::Validation(format!(
+            "refusing to resolve host production database path {} in test process",
+            config.db_path.display()
+        )));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -166,6 +312,7 @@ impl RuntimeConfig {
 
     #[allow(dead_code)]
     pub fn from_environment() -> InfraResult<Self> {
+        record_initial_host_home_dir();
         let defaults = RuntimeConfigDefaults::from_dirs()?;
         let mut env = BTreeMap::new();
         for key in [
@@ -179,7 +326,55 @@ impl RuntimeConfig {
                 env.insert(key.to_string(), value);
             }
         }
-        Self::from_env_map(&env, &defaults)
+        Self::from_environment_with(is_rust_test_process(), &env, &defaults)
+    }
+
+    pub(crate) fn from_environment_with(
+        is_test_process: bool,
+        env: &BTreeMap<String, OsString>,
+        defaults: &RuntimeConfigDefaults,
+    ) -> InfraResult<Self> {
+        let config = Self::from_env_map(env, defaults)?;
+        if is_test_process {
+            validate_test_runtime_config(env, defaults, &config)?;
+        }
+        Ok(config)
+    }
+
+    /// 显式绑定数据库路径时解析运行配置：优先读取环境配置并锚定状态根目录；
+    /// 在测试进程未配置环境变量时，回落到基于显式隔离 `db_path` 的全隔离配置，
+    /// 同时严禁传入真实宿主机生产库路径。
+    pub(crate) fn from_environment_or_isolated(db_path: &Path) -> InfraResult<Self> {
+        record_initial_host_home_dir();
+        let is_test = is_rust_test_process();
+        if is_test {
+            let defaults = RuntimeConfigDefaults::from_dirs().ok();
+            if is_host_production_db_path(db_path, defaults.as_ref()) {
+                return Err(InfraError::Validation(format!(
+                    "refusing to bootstrap host production database path {} in test process",
+                    db_path.display()
+                )));
+            }
+        }
+
+        let has_env_isolation = ["ASSETIWEAVE_DB_PATH", "ASSETIWEAVE_HOME"]
+            .iter()
+            .any(|key| {
+                std::env::var_os(key).is_some_and(|raw| match raw.to_str() {
+                    Some(text) if *key == "ASSETIWEAVE_HOME" => !text.trim().is_empty(),
+                    Some(text) => !text.is_empty(),
+                    None => !raw.is_empty(),
+                })
+            });
+
+        if is_test && !has_env_isolation {
+            return Ok(Self::for_isolated_db(db_path.to_path_buf()));
+        }
+
+        let mut config = Self::from_environment()?;
+        let environment_db_path = std::mem::replace(&mut config.db_path, db_path.to_path_buf());
+        config.anchor_isolated_state_roots(&environment_db_path);
+        Ok(config)
     }
 
     /// 把应用状态根目录锚定到数据库同级的隔离目录。
@@ -202,7 +397,6 @@ impl RuntimeConfig {
     }
 
     /// 测试专用：完全不读取进程环境变量，数据库与全部应用状态根目录都锚定在隔离目录下。
-    #[cfg(test)]
     pub fn for_isolated_db(db_path: PathBuf) -> Self {
         let parent = db_path
             .parent()
@@ -234,6 +428,10 @@ impl RuntimeConfig {
         self.isolated_state_root()
             .join("conversation-adapters")
             .join("common")
+    }
+
+    pub fn conversation_adapter_dir(&self) -> PathBuf {
+        self.home_dir.join("conversation-adapters")
     }
 }
 

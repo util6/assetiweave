@@ -239,3 +239,96 @@ fn isolated_runtime_config_derives_memory_root_beside_database() {
         PathBuf::from("/fixture/tmp/db/web-profiles")
     );
 }
+
+#[test]
+fn test_process_guardrail_blocks_missing_isolated_env() {
+    let defaults = test_defaults();
+    let empty_env = BTreeMap::new();
+    let err = RuntimeConfig::from_environment_with(true, &empty_env, &defaults)
+        .expect_err("test process without ASSETIWEAVE_DB_PATH/ASSETIWEAVE_HOME must fail fast");
+    assert!(
+        err.to_string()
+            .contains("ASSETIWEAVE_DB_PATH or ASSETIWEAVE_HOME"),
+        "unexpected error: {err}"
+    );
+
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire_blocking();
+    env_guard.clear_assetiweave_vars();
+    let temp_home = std::env::temp_dir().join(format!(
+        "assetiweave-guard-home-only-{}",
+        uuid::Uuid::new_v4()
+    ));
+    env_guard.set_var("HOME", &temp_home);
+    let real_err = RuntimeConfig::from_environment()
+        .expect_err("setting HOME alone without ASSETIWEAVE_* must still fail fast in tests");
+    assert!(
+        real_err
+            .to_string()
+            .contains("ASSETIWEAVE_DB_PATH or ASSETIWEAVE_HOME"),
+        "unexpected error: {real_err}"
+    );
+}
+
+#[test]
+fn test_process_guardrail_blocks_host_default_production_db_even_when_explicit() {
+    let defaults = test_defaults();
+    let prod_home_env = BTreeMap::from([(
+        "ASSETIWEAVE_HOME".into(),
+        OsString::from("/fixture/home/.assetiweave"),
+    )]);
+    assert!(
+        RuntimeConfig::from_environment_with(true, &prod_home_env, &defaults).is_err(),
+        "test process targeting host default ~/.assetiweave must fail fast"
+    );
+
+    let prod_db_env = BTreeMap::from([(
+        "ASSETIWEAVE_DB_PATH".into(),
+        OsString::from("/fixture/home/.assetiweave/app.db"),
+    )]);
+    assert!(
+        RuntimeConfig::from_environment_with(true, &prod_db_env, &defaults).is_err(),
+        "test process targeting host default ~/.assetiweave/app.db must fail fast"
+    );
+}
+
+#[test]
+fn test_process_guardrail_allows_isolated_env_and_non_test_binaries() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire_blocking();
+    env_guard.clear_assetiweave_vars();
+    let temp_root = std::env::temp_dir().join(format!(
+        "assetiweave-guard-isolated-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let isolated_db = temp_root.join("app.db");
+    env_guard.set_var("ASSETIWEAVE_DB_PATH", &isolated_db);
+    let via_db = RuntimeConfig::from_environment().expect("isolated db path must succeed");
+    assert_eq!(via_db.db_path, isolated_db);
+
+    env_guard.clear_assetiweave_vars();
+    let isolated_home = temp_root.join("home");
+    env_guard.set_var("HOME", &temp_root);
+    env_guard.set_var("ASSETIWEAVE_HOME", &isolated_home);
+    let via_home = RuntimeConfig::from_environment().expect("isolated home must succeed");
+    assert_eq!(via_home.home_dir, isolated_home);
+    assert_eq!(via_home.db_path, isolated_home.join("app.db"));
+
+    // 正常生产二进制（is_test_process = false）即使无环境变量也正常放行
+    let defaults = test_defaults();
+    let prod = RuntimeConfig::from_environment_with(false, &BTreeMap::new(), &defaults)
+        .expect("non-test binary must resolve host defaults normally");
+    assert_eq!(
+        prod.db_path,
+        PathBuf::from("/fixture/home/.assetiweave/app.db")
+    );
+
+    assert!(exe_is_in_deps_dir(Path::new(
+        "/repo/target/debug/deps/assetiweave-1234abcd"
+    )));
+    assert!(!exe_is_in_deps_dir(Path::new(
+        "/repo/target/debug/assetiweave"
+    )));
+    assert!(!exe_is_in_deps_dir(Path::new("/repo/target/debug/aiwc")));
+    assert!(!exe_is_in_deps_dir(Path::new("/repo/target/release/aiwc")));
+}
