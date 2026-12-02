@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { TranslationKey } from "../../../i18n/messages";
@@ -90,10 +90,14 @@ export function WebAccountBrowserImportTab({
     }
   }, [t]);
 
-  // 仅在首次进入该 Tab 时静默枚举一次；再次进入不重复调用。
+  /**
+   * 仅在首次进入该 Tab 时静默枚举一次；再次进入不重复调用。
+   * 用 ref 固定首次渲染的 `enumerate`，避免把一次性副作用写成依赖豁免。
+   */
+  const initialEnumerateRef = useRef(enumerate);
+  initialEnumerateRef.current = enumerate;
   useEffect(() => {
-    void enumerate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void initialEnumerateRef.current();
   }, []);
 
   const selectedProfile =
