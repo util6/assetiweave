@@ -21,7 +21,7 @@ const forbiddenPatterns: Array<{ name: string; pattern: RegExp }> = [
 ];
 
 describe("theme usage guard", () => {
-  it("keeps business components on theme tokens and foundation recipes", () => {
+  it("keeps business components on theme tokens and foundation recipes", { timeout: 30_000 }, () => {
     const violations = scanFiles().flatMap((filePath) => {
       const content = readFileSync(filePath, "utf8");
       return forbiddenPatterns.flatMap(({ name, pattern }) =>

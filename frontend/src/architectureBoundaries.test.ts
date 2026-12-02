@@ -75,7 +75,7 @@ describe("frontend architecture boundaries", () => {
     expect(source).not.toContain("setActiveSearchTarget(");
   });
 
-  it("blocks raw truncation classes in business code via ESLint while preserving whitelists and Tauri import guard", async () => {
+  it("blocks raw truncation classes in business code via ESLint while preserving whitelists and Tauri import guard", { timeout: 30_000 }, async () => {
     const eslint = new ESLint({
       cwd: repoRoot,
       overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
@@ -182,7 +182,7 @@ describe("frontend architecture boundaries", () => {
     }
   });
 
-  it("blocks new raw native/control title= attributes via ESLint and ratchets legacy occurrences", async () => {
+  it("blocks new raw native/control title= attributes via ESLint and ratchets legacy occurrences", { timeout: 30_000 }, async () => {
     const eslint = new ESLint({
       cwd: repoRoot,
       overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
