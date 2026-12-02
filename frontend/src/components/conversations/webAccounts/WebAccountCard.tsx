@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Clock,
   Loader2,
@@ -131,6 +131,7 @@ export function WebAccountCard({
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [unbindOpen, setUnbindOpen] = useState(false);
   const [purgeHistory, setPurgeHistory] = useState(false);
+  const purgeOptionLabelId = useId();
 
   const siteId = resolveAccountSiteId(account);
   const status = account.account.status;
@@ -407,16 +408,17 @@ export function WebAccountCard({
             <p className="text-body-sm text-on-surface-variant">
               {t("conversation.webAccounts.unbind.keepHistoryDefault")}
             </p>
-            <label className="flex items-start gap-2 rounded-xl border border-theme-card-border bg-theme-card/65 p-3 text-body-sm text-on-surface-variant">
-              <input
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-theme-card-border bg-theme-card/65 p-3 text-body-sm text-on-surface-variant">
+              <span className="min-w-0" id={purgeOptionLabelId}>
+                {t("conversation.webAccounts.unbind.purgeOption")}
+              </span>
+              <Switch
+                aria-labelledby={purgeOptionLabelId}
                 checked={purgeHistory}
-                className="mt-0.5 size-4 rounded border-theme-control-border accent-primary"
                 disabled={pendingAction === "unbind"}
-                onChange={(event) => setPurgeHistory(event.target.checked)}
-                type="checkbox"
+                onCheckedChange={(next) => setPurgeHistory(next)}
               />
-              <span>{t("conversation.webAccounts.unbind.purgeOption")}</span>
-            </label>
+            </div>
           </div>
         </DialogFrame>
       ) : null}

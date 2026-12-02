@@ -226,9 +226,9 @@ describe("WebAccountAddWizard", () => {
     await flush();
 
     expect(startLoginMock).toHaveBeenCalledWith({ site_id: "chatgpt-web" });
-    expect(
-      screen.getByText(/请在弹出的 Chrome 窗口中完成登录/),
-    ).toBeDefined();
+    // 等待态尚不知道锁定内核，文案必须中性、不得写死 Chrome。
+    expect(screen.getByText(/请在弹出的浏览器窗口中完成登录/)).toBeDefined();
+    expect(screen.queryByText(/请在弹出的 Chrome 窗口中完成登录/)).toBeNull();
     expect(onCompleted).not.toHaveBeenCalled();
 
     await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());

@@ -13,7 +13,6 @@ import { Badge } from "../../foundation/Badge";
 import { Button } from "../../ui/button";
 import { SimpleSelect } from "../../ui/select";
 import {
-  browserEngineLabelKey,
   isWebAccountSiteId,
   siteLabelKey,
   WEB_ACCOUNT_SITES,
@@ -175,9 +174,8 @@ export function WebAccountLoginTab({
           <span className="flex min-w-0 items-center gap-2 text-body-sm text-on-surface-variant">
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
             <span>
-              {t("conversation.webAccounts.wizard.waiting", {
-                browser: t(browserEngineLabelKey("chrome")),
-              })}
+              {/* 登录任务在返回前不暴露锁定内核，等待态使用中性文案避免误报 Chrome。 */}
+              {t("conversation.webAccounts.wizard.waitingNeutral")}
             </span>
           </span>
           <Button
