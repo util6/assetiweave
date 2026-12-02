@@ -15,6 +15,8 @@ export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
   "webaccountsync",
   "webaccountlogin",
   "webaccountimport",
+  "webaccountverify",
+  "webaccountkeepalive",
   "accountverify",
   "accountsync",
   "accounts/sync",
@@ -25,6 +27,13 @@ export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
   "account/login",
   "account/import",
   "account/verify",
+  // 后端 `TaskKind::default_category_string()` 的真实分类取值：
+  // `account/web_login`、`account/web_import`、`account/web_verify`、`account/web_sync`、`account/web_keepalive`。
+  "account/web_login",
+  "account/web_import",
+  "account/web_verify",
+  "account/web_sync",
+  "account/web_keepalive",
 ] as const;
 
 /**
