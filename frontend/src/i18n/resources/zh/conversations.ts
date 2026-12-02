@@ -80,6 +80,8 @@ export const conversationsZh = {
   "conversation.webAccounts.wizard.startLogin": "启动登录",
   "conversation.webAccounts.wizard.waiting":
     "请在弹出的 {{browser}} 窗口中完成登录，完成后会自动继续。",
+  "conversation.webAccounts.wizard.waitingNeutral":
+    "请在弹出的浏览器窗口中完成登录，完成后会自动继续。",
   "conversation.webAccounts.wizard.cancel": "取消",
   "conversation.webAccounts.wizard.loginSuccess": "登录成功，账号已加入列表。",
   "conversation.webAccounts.wizard.loginFailed": "浏览器登录未完成，请重试。",

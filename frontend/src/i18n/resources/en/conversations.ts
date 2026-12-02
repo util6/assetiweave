@@ -84,6 +84,8 @@ export const conversationsEn = {
   "conversation.webAccounts.wizard.startLogin": "Start login",
   "conversation.webAccounts.wizard.waiting":
     "Finish signing in inside the {{browser}} window; the wizard continues automatically.",
+  "conversation.webAccounts.wizard.waitingNeutral":
+    "Finish signing in inside the browser window; the wizard continues automatically.",
   "conversation.webAccounts.wizard.cancel": "Cancel",
   "conversation.webAccounts.wizard.loginSuccess":
     "Login succeeded and the account was added.",
