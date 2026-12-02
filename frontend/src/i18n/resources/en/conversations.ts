@@ -87,6 +87,8 @@ export const conversationsEn = {
   "conversation.webAccounts.wizard.cancel": "Cancel",
   "conversation.webAccounts.wizard.loginSuccess":
     "Login succeeded and the account was added.",
+  "conversation.webAccounts.wizard.loginFailed":
+    "Browser login did not finish; try again.",
   "conversation.webAccounts.wizard.enumerating":
     "Scanning local Chrome / Edge profiles…",
   "conversation.webAccounts.wizard.profileLabel": "Browser profile",
@@ -122,6 +124,37 @@ export const conversationsEn = {
   "conversation.webAccounts.common.retry": "Retry",
   "conversation.webAccounts.common.refresh": "Refresh",
   "conversation.webAccounts.common.viewDetails": "View details",
+  "conversation.webAccounts.common.actionFailed":
+    "The action failed; try again shortly.",
+  "conversation.webAccounts.manage.addAccount": "Add account",
+  "conversation.webAccounts.site.chatgpt-web": "ChatGPT",
+  "conversation.webAccounts.site.gemini-web": "Gemini",
+  "conversation.webAccounts.site.qwen-web": "Qwen",
+  "conversation.webAccounts.action.testSuccess": "Connection test passed.",
+  "conversation.webAccounts.action.testFailed": "Connection test failed.",
+  "conversation.webAccounts.action.syncStarted": "Sync started for this account.",
+  "conversation.webAccounts.action.verifyStarted":
+    "Verification started in the browser.",
+  "conversation.webAccounts.wizard.siteSelectAria": "Select target site",
+  "conversation.webAccounts.wizard.profileDefault": "Default browser",
+  "conversation.webAccounts.wizard.profileLastUsed": "Last used",
+  "conversation.webAccounts.wizard.profileSelectAria":
+    "Select browser profile {{name}}",
+  "conversation.webAccounts.wizard.profileEmpty":
+    "No importable browser profiles found.",
+  "conversation.webAccounts.wizard.profileRequired":
+    "Select a browser profile.",
+  "conversation.webAccounts.wizard.importSites": "Target sites",
+  "conversation.webAccounts.wizard.importSiteRequired":
+    "Select at least one site.",
+  "conversation.webAccounts.wizard.importRetryFailed": "Retry failed sites",
+  "conversation.webAccounts.wizard.result.title": "Import result",
+  "conversation.webAccounts.wizard.item.created": "Created",
+  "conversation.webAccounts.wizard.item.merged": "Merged",
+  "conversation.webAccounts.wizard.item.failed": "Failed",
+  "conversation.webAccounts.banner.listAria": "Web accounts needing verification",
+  "conversation.webAccounts.banner.nameSeparator": ", ",
+  "conversation.webAccounts.banner.verifyNowNamed": "Verify account {{name}}",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
   "conversation.scriptMarket.inlineDescription":
     "Register a parser from the market (download and install); uninstall stops future sync while retaining package files and history.",
