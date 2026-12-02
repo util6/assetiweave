@@ -81,6 +81,10 @@ import { SessionTurnSidebarTagFilter } from "../../components/conversations/Sess
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
 import { WebAccountSwitcherBar } from "../../components/conversations/WebAccountSwitcherBar";
+import { WebAccountManagerDialog } from "../../components/conversations/webAccounts/WebAccountManagerDialog";
+import { WebAccountReauthBanner } from "../../components/conversations/webAccounts/WebAccountReauthBanner";
+import { WebAccountTakeoverNotice } from "../../components/conversations/webAccounts/WebAccountTakeoverNotice";
+import { accountPrimaryLabel } from "../../components/conversations/webAccounts/webAccountPresentation";
 import {
   ConversationLoadingState,
   ConversationPreviewLoadingState,
@@ -118,6 +122,14 @@ import {
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
+import { cancelPublicTask } from "../../services/taskCenterService";
+import { startWebAccountVerifyTask } from "../../services/accounts";
+import {
+  isActiveTaskState,
+  type TaskStageView,
+  type TaskView,
+} from "../../types/taskCenter";
 import { useWebAccounts } from "../../hooks/conversations/useWebAccounts";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
@@ -324,27 +336,12 @@ export function ConversationsPage({
     [],
   );
   const activeScope = queryScope ?? fallbackScope;
-  const handleStartWebSync = useCallback(
-    async ({
-      sourceId,
-      adapterId,
-    }: {
-      sourceId: string | null;
-      adapterId?: string | null;
-    }) => {
-      handledSyncTaskIdRef.current = null;
-      await startSync({
-        dry_run: false,
-        record_kind: "web",
-        source_id: sourceId,
-        ...(adapterId ? { adapter_id: adapterId } : {}),
-      });
-    },
-    [startSync],
-  );
+  const taskCenter = useOptionalTaskCenter();
+  const taskCenterTasks = taskCenter?.tasks ?? EMPTY_TASKS;
   const {
     accounts: webAccounts,
     accountsLoading: webAccountsLoading,
+    accountsError: webAccountsError,
     selectedSourceId: selectedWebSourceId,
     setSelectedSourceId: setSelectedWebSourceId,
     syncAccount: syncWebAccountItem,
@@ -353,8 +350,60 @@ export function ConversationsPage({
     activeScope,
     enabled: webRecordMode,
     onError: onNotifyError,
-    onStartWebSync: handleStartWebSync,
   });
+  const [manageWebAccountsOpen, setManageWebAccountsOpen] = useState(false);
+  const [dismissedTakeoverTaskIds, setDismissedTakeoverTaskIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+
+  const accountTaskRunning = useMemo(
+    () =>
+      taskCenterTasks.some(
+        (task) => isActiveTaskState(task.state) && isWebAccountTask(task),
+      ),
+    [taskCenterTasks],
+  );
+  const takeoverTask = useMemo(
+    () =>
+      taskCenterTasks.find(
+        (task) =>
+          isActiveTaskState(task.state) &&
+          isWebAccountTask(task) &&
+          !dismissedTakeoverTaskIds.has(task.id) &&
+          findWaitingInteractiveStage(task) !== null,
+      ) ?? null,
+    [dismissedTakeoverTaskIds, taskCenterTasks],
+  );
+  const takeoverStage = useMemo(
+    () => (takeoverTask ? findWaitingInteractiveStage(takeoverTask) : null),
+    [takeoverTask],
+  );
+  const takeoverMetadata = takeoverStage?.metadata ?? null;
+  const takeoverAccount = useMemo(() => {
+    const accountId = readMetadataString(takeoverMetadata, "account_id");
+    if (!accountId) return null;
+    return (
+      webAccounts.find((item) => item.account.id === accountId) ?? null
+    );
+  }, [takeoverMetadata, webAccounts]);
+  const takeoverAccountLabel = useMemo(() => {
+    if (takeoverAccount) return accountPrimaryLabel(takeoverAccount);
+    return (
+      readMetadataString(takeoverMetadata, "site_id") ??
+      readMetadataString(takeoverMetadata, "account_id") ??
+      takeoverTask?.title ??
+      ""
+    );
+  }, [takeoverAccount, takeoverMetadata, takeoverTask?.title]);
+  const reauthWebAccounts = useMemo(
+    () =>
+      webRecordMode
+        ? webAccounts.filter(
+            (account) => account.account.status === "needs_reauth",
+          )
+        : [],
+    [webAccounts, webRecordMode],
+  );
 
   const adaptersQuery = useQuery(
     conversationAdaptersQueryOptions(activeScope, currentRecordKind),
@@ -456,8 +505,10 @@ export function ConversationsPage({
   );
   const syncedAdapterIdsRef = useRef<Set<string>>(new Set());
   const incrementalRefreshingRef = useRef(false);
-  const syncRunning =
+  const conversationSyncRunning =
     syncTask?.status === "running" || syncTask?.status === "cancelling";
+  /** 账号流水线（同步/登录/验证）运行时同样禁用冲突的同步按钮。 */
+  const syncRunning = conversationSyncRunning || accountTaskRunning;
   const searchIndexRunning = searchIndexTask?.status === "running";
   const notifiedDetailErrorRef = useRef<unknown>(null);
   const sessionSearchLoading = sessionsQuery.isFetching;
@@ -1162,11 +1213,65 @@ export function ConversationsPage({
   );
 
   const handleManageWebAccounts = useCallback(() => {
-    onNotify({
-      messageKey: "conversation.webAccounts.managePending",
-      tone: "info",
+    setManageWebAccountsOpen(true);
+  }, []);
+
+  /**
+   * 账号变更后只失效账号与当前网页记录的会话缓存，不触发任何对话同步任务；
+   * 同步进行中的状态由任务中心事件驱动。
+   */
+  const handleWebAccountsChanged = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: accountKeys.root(activeScope),
     });
-  }, [onNotify]);
+    await queryClient.invalidateQueries({
+      predicate: (query) => {
+        const key = query.queryKey;
+        if (!Array.isArray(key) || key[0] !== "tenant") return false;
+        if (key[1] !== activeScope.tenantId || key[2] !== activeScope.epoch) {
+          return false;
+        }
+        if (key[3] !== "conversations") return false;
+        if (
+          key[4] !== "adapters" &&
+          key[4] !== "sessions" &&
+          key[4] !== "detail"
+        ) {
+          return false;
+        }
+        return key[5] === "web";
+      },
+    });
+  }, [activeScope, queryClient]);
+
+  const handleVerifyWebAccount = useCallback(
+    async (account: AccountView) => {
+      try {
+        await startWebAccountVerifyTask({ account_id: account.account.id });
+        await handleWebAccountsChanged();
+      } catch (error) {
+        onNotifyError(errorMessage(error));
+      }
+    },
+    [handleWebAccountsChanged, onNotifyError],
+  );
+
+  const handleCancelWebAccountTakeover = useCallback(async () => {
+    const taskId = takeoverTask?.id;
+    if (!taskId) return;
+    // 先记下已取消的任务，避免取消请求往返期间重复弹窗。
+    setDismissedTakeoverTaskIds((current) => {
+      if (current.has(taskId)) return current;
+      const next = new Set(current);
+      next.add(taskId);
+      return next;
+    });
+    try {
+      await cancelPublicTask(taskId);
+    } catch (error) {
+      onNotifyError(errorMessage(error));
+    }
+  }, [onNotifyError, takeoverTask?.id]);
 
   async function handleSearchIndexRebuild() {
     try {
@@ -1700,19 +1805,53 @@ export function ConversationsPage({
         />
       ) : null}
 
-      {webRecordMode && sessionView === "browser" ? (
-        <WebAccountSwitcherBar
+      {webRecordMode ? (
+        <WebAccountManagerDialog
           accounts={webAccounts}
-          className="mt-4"
+          error={webAccountsError}
           loading={webAccountsLoading}
-          onManageAccounts={handleManageWebAccounts}
-          onSelectAccount={handleSelectWebAccount}
-          onSyncAccount={(account) => void syncWebAccountItem(account)}
-          onSyncAll={() => void syncAllWebAccountsItems()}
-          selectedSourceId={selectedWebSourceId}
-          syncRunning={syncRunning}
+          onAccountsChanged={handleWebAccountsChanged}
+          onClose={() => setManageWebAccountsOpen(false)}
+          onNotify={(message) => onNotify({ message, tone: "success" })}
+          onNotifyError={onNotifyError}
+          open={manageWebAccountsOpen}
           t={t}
         />
+      ) : null}
+
+      {takeoverTask && takeoverAccountLabel ? (
+        <WebAccountTakeoverNotice
+          accountLabel={takeoverAccountLabel}
+          browserEngine={takeoverAccount?.web_sync?.browser_engine ?? null}
+          onCancel={handleCancelWebAccountTakeover}
+          t={t}
+        />
+      ) : null}
+
+      {webRecordMode && sessionView === "browser" ? (
+        <>
+          {reauthWebAccounts.length > 0 ? (
+            <WebAccountReauthBanner
+              accounts={reauthWebAccounts}
+              className="mt-4"
+              onManage={handleManageWebAccounts}
+              onVerify={handleVerifyWebAccount}
+              t={t}
+            />
+          ) : null}
+          <WebAccountSwitcherBar
+            accounts={webAccounts}
+            className={reauthWebAccounts.length > 0 ? "mt-3" : "mt-4"}
+            loading={webAccountsLoading}
+            onManageAccounts={handleManageWebAccounts}
+            onSelectAccount={handleSelectWebAccount}
+            onSyncAccount={(account) => void syncWebAccountItem(account)}
+            onSyncAll={() => void syncAllWebAccountsItems()}
+            selectedSourceId={selectedWebSourceId}
+            syncRunning={syncRunning}
+            t={t}
+          />
+        </>
       ) : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
@@ -3071,6 +3210,50 @@ export function preferredConversationTurnId(
 
 function errorMessage(error: unknown) {
   return formatErrorMessage(error);
+}
+
+/** 任务中心未挂载时的稳定空引用，避免每次渲染都新建数组导致派生状态抖动。 */
+const EMPTY_TASKS: TaskView[] = [];
+
+/** 后端 TaskKind 采用 PascalCase；分类键为 `account/web_*`。 */
+const WEB_ACCOUNT_TASK_KINDS = new Set([
+  "webaccountsync",
+  "webaccountlogin",
+  "webaccountverify",
+]);
+
+function isWebAccountTask(task: TaskView): boolean {
+  const kind = (task.kind ?? "").trim().toLowerCase();
+  if (WEB_ACCOUNT_TASK_KINDS.has(kind)) return true;
+  const category = (task.category ?? "").trim().toLowerCase();
+  return category.startsWith("account/web_");
+}
+
+/**
+ * 接管等待阶段：阶段本身是 `waiting_interactive`，或该阶段记录了同名操作步骤
+ * （浏览器窗口内等待用户确认时两种投影都可能出现）。
+ */
+function findWaitingInteractiveStage(task: TaskView): TaskStageView | null {
+  for (const stage of task.stages ?? []) {
+    const waitingStage =
+      stage.id === "waiting_interactive" &&
+      (stage.status === "running" || stage.status === "pending");
+    const waitingStep = (stage.steps ?? []).some(
+      (step) => step.operation === "waiting_interactive",
+    );
+    if (waitingStage || waitingStep) return stage;
+  }
+  return null;
+}
+
+function readMetadataString(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+): string | null {
+  const value = metadata?.[key];
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** 同步任务的终态：挂载时已处于这些状态的任务视为“历史已完成”，不再触发目录刷新。 */

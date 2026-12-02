@@ -24,6 +24,7 @@ import type {
 import { ConversationsPage } from "./ConversationsPage";
 
 const listAccountsMock = vi.hoisted(() => vi.fn());
+const startWebAccountsSyncTaskMock = vi.hoisted(() => vi.fn());
 const listConversationAdaptersMock = vi.hoisted(() => vi.fn());
 const listConversationSessionsMock = vi.hoisted(() => vi.fn());
 const listWebRecordSessionsMock = vi.hoisted(() => vi.fn());
@@ -44,6 +45,7 @@ vi.mock("../../services/accounts", async () => {
   return {
     ...actual,
     listAccounts: listAccountsMock,
+    startWebAccountsSyncTask: startWebAccountsSyncTaskMock,
   };
 });
 
@@ -302,6 +304,9 @@ describe("ConversationsPage web account switcher integration", () => {
     );
     listPublicTasksMock.mockReset().mockResolvedValue([]);
     listAccountsMock.mockReset().mockResolvedValue(webAccountsFixture);
+    startWebAccountsSyncTaskMock
+      .mockReset()
+      .mockResolvedValue({ id: "sync-web-task-1", state: "running" });
     listConversationAdaptersMock.mockReset().mockResolvedValue(webAdapters);
     listConversationSessionsMock.mockReset().mockResolvedValue([]);
     getWebRecordSessionMock
@@ -348,7 +353,7 @@ describe("ConversationsPage web account switcher integration", () => {
     await screen.findByText("ChatGPT Session");
 
     fireEvent.click(
-      screen.getByRole("button", { name: /personal@gmail\.com/i }),
+      screen.getByRole("button", { name: /· personal@gmail\.com/i }),
     );
 
     await waitFor(() =>
@@ -363,11 +368,9 @@ describe("ConversationsPage web account switcher integration", () => {
       screen.getByRole("button", { name: /Sync account personal@gmail\.com/i }),
     );
     await waitFor(() =>
-      expect(startSyncMock).toHaveBeenCalledWith({
-        dry_run: false,
-        record_kind: "web",
-        source_id: "src-gemini-1",
-        adapter_id: "gemini-web",
+      expect(startWebAccountsSyncTaskMock).toHaveBeenCalledWith({
+        account_ids: ["acc-gemini"],
+        allow_interactive: true,
       }),
     );
 
