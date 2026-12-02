@@ -14,8 +14,6 @@ import {
   startWebAccountLogin,
   startWebAccountVerifyTask,
   startWebAccountsSyncTask,
-  syncAllWebAccounts,
-  syncWebAccount,
   updateAccount,
   verifyAccount,
 } from "./accounts";
@@ -27,14 +25,9 @@ import type {
 } from "../types/accounts";
 
 const invokeMock = vi.hoisted(() => vi.fn());
-const syncConversationsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: invokeMock,
-}));
-
-vi.mock("./conversations", () => ({
-  syncConversations: syncConversationsMock,
 }));
 
 function makeAccountView(overrides: Partial<AccountView> = {}): AccountView {
@@ -107,7 +100,6 @@ function makeBrowserProfile(
 describe("account services", () => {
   beforeEach(() => {
     invokeMock.mockReset();
-    syncConversationsMock.mockReset();
     if (typeof window !== "undefined") {
       Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
       Reflect.deleteProperty(window, "__TAURI__");
@@ -240,61 +232,16 @@ describe("account services", () => {
     });
   });
 
-  it("routes single-account sync through the conversations bridge", async () => {
-    const taskSnapshot = {
-      id: "sync-task-1",
-      status: "running",
-    };
-    syncConversationsMock.mockResolvedValue(taskSnapshot);
-
-    await expect(
-      syncWebAccount({ sourceId: " src-chatgpt-1 ", adapterId: "chatgpt-web" }),
-    ).resolves.toEqual(taskSnapshot);
-    expect(syncConversationsMock).toHaveBeenLastCalledWith({
-      source_id: "src-chatgpt-1",
-      adapter_id: "chatgpt-web",
-      record_kind: "web",
-      dry_run: false,
-    });
-    expect(invokeMock).not.toHaveBeenCalled();
-  });
-
-  it("routes batch sync through the unified task command", async () => {
-    invokeMock.mockResolvedValue(rawTaskView({ kind: "webaccountsync" }));
-
-    const task = await syncAllWebAccounts();
-
-    expect(task.id).toBe("task-1");
-    expect(task.kind).toBe("webaccountsync");
-    expect(invokeMock).toHaveBeenLastCalledWith(
-      "start_web_accounts_sync_task",
-      {
-        params: {
-          account_ids: [],
-          site_id: null,
-          mode: "incremental",
-          allow_interactive: null,
-        },
-      },
-    );
-    expect(syncConversationsMock).not.toHaveBeenCalled();
-  });
-
   it("validates required inputs before calling invoke", async () => {
     await expect(getAccount(" ")).rejects.toThrow("Account id is required");
     await expect(verifyAccount(" ")).rejects.toThrow("Account id is required");
-    await expect(syncWebAccount({ sourceId: " " })).rejects.toThrow(
-      "Web account source id is required",
-    );
     expect(invokeMock).not.toHaveBeenCalled();
-    expect(syncConversationsMock).not.toHaveBeenCalled();
   });
 });
 
 describe("web account command wrappers", () => {
   beforeEach(() => {
     invokeMock.mockReset();
-    syncConversationsMock.mockReset();
     if (typeof window !== "undefined") {
       Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
       Reflect.deleteProperty(window, "__TAURI__");

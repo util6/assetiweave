@@ -130,10 +130,14 @@ export function formatAccountTimestamp(
 }
 
 /**
- * `web_sync` 尚未暴露会话计数，先兼容读取 `metadata_json` 里的
- * `synced_sessions` / `session_count`；取不到时返回 null。
+ * 已同步会话数：优先读读模型直接字段 `synced_session_count`；
+ * 旧数据缺失时回退到 `metadata_json` 里的 `synced_sessions` / `session_count`。
  */
 export function parseSyncedSessionCount(account: AccountView): number | null {
+  const direct = account.synced_session_count;
+  if (typeof direct === "number" && Number.isFinite(direct) && direct >= 0) {
+    return Math.trunc(direct);
+  }
   const raw = account.account.metadata_json;
   if (!raw) {
     return null;
@@ -169,18 +173,4 @@ export function isAccountKeepaliveEnabled(account: AccountView): boolean {
 
 export function isAccountEnabled(account: AccountView): boolean {
   return account.account.status !== "disabled";
-}
-
-/** 把任意异常收敛成可展示的单行文案（服务层报错可能是 Error 或字符串）。 */
-export function formatErrorMessage(
-  error: unknown,
-  fallback: string,
-): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  if (typeof error === "string" && error.trim()) {
-    return error.trim();
-  }
-  return fallback;
 }

@@ -87,6 +87,8 @@ export const conversationsZh = {
     "正在扫描本机 Chrome / Edge Profile…",
   "conversation.webAccounts.wizard.profileLabel": "浏览器 Profile",
   "conversation.webAccounts.wizard.importSubmit": "开始导入",
+  "conversation.webAccounts.wizard.importAuthorizationHint":
+    "导入时可能触发一次系统读取授权，请在系统弹窗中允许。",
   "conversation.webAccounts.wizard.importRunning": "正在导入…",
   "conversation.webAccounts.wizard.result.created": "新建 {{count}} 个账号",
   "conversation.webAccounts.wizard.result.merged": "合并 {{count}} 个账号",

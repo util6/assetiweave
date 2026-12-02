@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, LogIn, ShieldCheck } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
-import {
-  cancelPublicTask,
-  getPublicTask,
-} from "../../../services/taskCenterService";
+import { useOptionalTaskCenter } from "../../../app/backgroundTasks/TaskCenterProvider";
+import { cancelPublicTask } from "../../../services/taskCenterService";
 import { startWebAccountLogin } from "../../../services/accounts";
 import type { WebAccountLoginResult } from "../../../types/accounts";
+import { formatErrorMessage } from "../../../utils/error";
 import { Badge } from "../../foundation/Badge";
 import { Button } from "../../ui/button";
 import { SimpleSelect } from "../../ui/select";
 import {
   browserEngineLabelKey,
-  formatErrorMessage,
   isWebAccountSiteId,
   siteLabelKey,
   WEB_ACCOUNT_SITES,
@@ -47,6 +45,8 @@ export function WebAccountLoginTab({
   const [phase, setPhase] = useState<LoginPhase>("idle");
   const [result, setResult] = useState<WebAccountLoginResult | null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
+  /** 同一任务的终态只处理一次，避免任务中心多次快照导致重复上报。 */
+  const handledTaskIdRef = useRef<string | null>(null);
   const onCompletedRef = useRef(onCompleted);
   const onNotifyErrorRef = useRef(onNotifyError);
   const tRef = useRef(t);
@@ -54,64 +54,67 @@ export function WebAccountLoginTab({
   onNotifyErrorRef.current = onNotifyError;
   tRef.current = t;
 
+  // 统一任务中心按 `taskId` 读取状态；未挂 Provider（仅单测）时不追踪也不报错。
+  const taskCenter = useOptionalTaskCenter();
+  const trackedTask = taskId
+    ? (taskCenter?.tasks.find((item) => item.id === taskId) ?? null)
+    : null;
+
   useEffect(() => {
-    if (!taskId) {
+    if (!taskId || !trackedTask) {
       return;
     }
-    const timer = window.setInterval(() => {
-      void (async () => {
-        let task;
-        try {
-          task = await getPublicTask(taskId);
-        } catch {
-          return;
-        }
-        if (!task) {
-          return;
-        }
-        if (task.state === "succeeded") {
-          const payload = (task.result ?? null) as WebAccountLoginResult | null;
-          activeTaskIdRef.current = null;
-          setTaskId(null);
-          setResult(payload);
-          setPhase("succeeded");
-          await onCompletedRef.current();
-          return;
-        }
-        if (task.state === "failed" || task.state === "canceled") {
-          activeTaskIdRef.current = null;
-          setTaskId(null);
-          setPhase("idle");
-          if (task.state === "failed") {
-            onNotifyErrorRef.current(
-              task.error_summary?.trim() ||
-                task.errorSummary?.trim() ||
-                tRef.current("conversation.webAccounts.wizard.loginFailed"),
-            );
-          }
-        }
-      })();
-    }, 1000);
+    if (handledTaskIdRef.current === taskId) {
+      return;
+    }
+    if (trackedTask.state === "succeeded") {
+      handledTaskIdRef.current = taskId;
+      activeTaskIdRef.current = null;
+      setTaskId(null);
+      setResult((trackedTask.result ?? null) as WebAccountLoginResult | null);
+      setPhase("succeeded");
+      void onCompletedRef.current();
+      return;
+    }
+    if (trackedTask.state === "failed" || trackedTask.state === "canceled") {
+      handledTaskIdRef.current = taskId;
+      activeTaskIdRef.current = null;
+      setTaskId(null);
+      setPhase("idle");
+      if (trackedTask.state === "failed") {
+        onNotifyErrorRef.current(
+          trackedTask.error_summary?.trim() ||
+            trackedTask.errorSummary?.trim() ||
+            tRef.current("conversation.webAccounts.wizard.loginFailed"),
+        );
+      }
+    }
+  }, [taskId, trackedTask]);
 
+  // 卸载时仍处于运行态的任务尽力取消，避免遗留后台登录窗口。
+  useEffect(() => {
     return () => {
-      window.clearInterval(timer);
-      if (activeTaskIdRef.current === taskId) {
+      const activeTaskId = activeTaskIdRef.current;
+      if (activeTaskId) {
         activeTaskIdRef.current = null;
-        void cancelPublicTask(taskId).catch(() => undefined);
+        void cancelPublicTask(activeTaskId).catch(() => undefined);
       }
     };
-  }, [taskId]);
+  }, []);
 
   async function handleStart() {
     setResult(null);
     setPhase("idle");
     try {
       const task = await startWebAccountLogin({ site_id: siteId });
+      handledTaskIdRef.current = null;
       activeTaskIdRef.current = task.id;
       setTaskId(task.id);
       setPhase("waiting");
     } catch (cause) {
-      onNotifyError(formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")));
+      onNotifyError(
+        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+      );
     }
   }
 

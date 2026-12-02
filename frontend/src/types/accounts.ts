@@ -48,6 +48,8 @@ export interface WebSyncAccountConfig {
 export interface AccountView {
   account: Account;
   web_sync?: WebSyncAccountConfig | null;
+  /** 该账号来源已导入的网页会话数；后端只读统计，未关联来源时缺省。 */
+  synced_session_count?: number | null;
 }
 
 export interface AccountDeleteResult {

@@ -93,6 +93,8 @@ export const conversationsEn = {
     "Scanning local Chrome / Edge profiles…",
   "conversation.webAccounts.wizard.profileLabel": "Browser profile",
   "conversation.webAccounts.wizard.importSubmit": "Import now",
+  "conversation.webAccounts.wizard.importAuthorizationHint":
+    "Importing may trigger a one-time system read permission prompt; allow it in the system dialog.",
   "conversation.webAccounts.wizard.importRunning": "Importing…",
   "conversation.webAccounts.wizard.result.created": "{{count}} created",
   "conversation.webAccounts.wizard.result.merged": "{{count}} merged",
