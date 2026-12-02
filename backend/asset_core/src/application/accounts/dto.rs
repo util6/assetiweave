@@ -12,11 +12,24 @@ pub struct AccountView {
     pub account: Account,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_sync: Option<WebSyncAccountConfig>,
+    /// 该账号来源已导入的网页会话数（只读统计，非持久化字段）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_session_count: Option<u64>,
 }
 
 impl AccountView {
     pub fn new(account: Account, web_sync: Option<WebSyncAccountConfig>) -> Self {
-        Self { account, web_sync }
+        Self {
+            account,
+            web_sync,
+            synced_session_count: None,
+        }
+    }
+
+    /// 补齐已同步会话数；未关联网页来源时保持 `None`。
+    pub fn with_synced_session_count(mut self, count: Option<u64>) -> Self {
+        self.synced_session_count = count;
+        self
     }
 }
 

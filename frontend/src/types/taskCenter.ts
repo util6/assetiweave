@@ -105,6 +105,8 @@ export interface TaskStageView {
   agentSessionRef?: AgentSessionRef | null;
   agent_session_ref?: AgentSessionRef | null;
   steps?: TaskStageStepView[];
+  /** 阶段级结构化元数据（如 `waiting_interactive` 的账号、站点与浏览器信息）。 */
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface TaskStageStepView {
@@ -291,6 +293,10 @@ export function normalizeTaskView(raw: unknown): TaskView {
           total: typeof step.total === "number" ? step.total : null,
         };
       }),
+      metadata:
+        st.metadata && typeof st.metadata === "object"
+          ? (st.metadata as Record<string, unknown>)
+          : null,
     };
   });
 

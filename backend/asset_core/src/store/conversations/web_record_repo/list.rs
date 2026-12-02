@@ -417,3 +417,24 @@ pub async fn update_web_record_part_translation_sqlx(
 
     Ok(())
 }
+
+/// 按来源聚合已导入的网页会话数量：`web_sync.source_id` -> 会话数。
+///
+/// 只读统计，供账号读模型补齐「已同步会话数」而无需新增迁移。
+pub async fn count_web_record_sessions_by_source_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> StoreResult<std::collections::HashMap<String, u64>> {
+    let rows = sqlx::query_as::<_, (String, i64)>(
+        "SELECT source_id, COUNT(*) FROM web_record_sessions WHERE tenant_id = ?1 GROUP BY source_id",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(source_id, count)| (source_id, count.max(0) as u64))
+        .collect())
+}

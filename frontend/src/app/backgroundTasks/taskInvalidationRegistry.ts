@@ -1,5 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
+import {
+  WEB_ACCOUNT_TASK_CATEGORIES,
+  WEB_ACCOUNT_TASK_KINDS,
+} from "./webAccountTasks";
 
 export type InvalidationCallback = (
   task: TaskView,
@@ -12,9 +16,8 @@ export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
   "websync",
   "web_sync",
   "web/sync",
-  "webaccountsync",
-  "webaccountlogin",
   "webaccountimport",
+  "webaccountkeepalive",
   "accountverify",
   "accountsync",
   "accounts/sync",
@@ -25,7 +28,10 @@ export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
   "account/login",
   "account/import",
   "account/verify",
-] as const;
+  // 账号任务 kind / 分类键统一从 `webAccountTasks` 派生，避免两处维护同一批字符串。
+  ...WEB_ACCOUNT_TASK_KINDS.map((kind) => kind.toLowerCase()),
+  ...WEB_ACCOUNT_TASK_CATEGORIES,
+];
 
 /**
  * 本地会话同步 / 会话数据维护：会话目录、详情、适配器与用量口径都要重新读。

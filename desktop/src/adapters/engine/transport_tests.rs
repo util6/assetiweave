@@ -1398,6 +1398,10 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "import_web_account_from_browser_profile",
         "start_web_account_browser_import_task",
         "import_web_account_from_manual_input",
+        "start_web_accounts_sync_task",
+        "start_web_account_login",
+        "set_web_account_keepalive",
+        "start_web_account_verify_task",
     ])
 }
 
