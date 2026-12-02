@@ -218,19 +218,22 @@ Go CLI
 
 ## 6. 生成文件与契约
 
-`cli/internal/schema/contract.json` 是生成后提交的契约文件：
+`cli/internal/schema/contract.json` 是生成后提交的契约快照：
 
 ```text
-src-tauri/src/adapters/engine/registry.rs
-  -> pnpm cli:contract
+desktop/src/adapters/engine/registry/          # CommandSpec 注册表（唯一真相源）
+  -> pnpm engine:build && pnpm cli:contract
+  -> scripts/generate-cli-contract.js 调用 assetiweave-engine 的 system.contract
   -> cli/internal/schema/contract.json
-  -> Go generated App commands
 ```
 
 规则：
 
-- 修改 Engine command、参数 DTO、风险或 exposure 后必须运行 `pnpm cli:contract`。
+- 契约的真相源是 Rust 侧 `CommandSpec` 注册表（方法名、`canonical_method`、`risk`、`exposure`、CLI verb 与参数 schema）。Rust `aiwc` 通过 OneShot In-Process `AppService` 直接消费同一门面，并不读该 JSON；快照的职责是「生成后提交、可 diff 审计」。
+- `cli/` 下的 Go 客户端已归档脱钩（不参与日常编译与 CI），`contract.json` 保留在原路径以维持 ADR-0004 的既有引用。
+- 修改 Engine command、参数 DTO、风险、exposure 或 CLI verb 后必须运行 `pnpm cli:contract` 并一并提交差异。
 - 不手工修改 `contract.json` 来“修复”CLI。
+- 注册表 ↔ Tauri 命令 ↔ CLI 表面的映射由 `pnpm check:surface-matrix` 校验（产物为 `agent-docs/generated/surface-matrix.md`）。
 - 生成文件必须能由单一命令重建。
 - `dist/`、`target/` 和 `node_modules/` 不提交，也不作为代码审查依据。
 
