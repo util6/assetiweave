@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createAccount,
+  decodeWebAccountLoginResult,
   deleteAccount,
   getAccount,
   importWebAccountFromBrowserProfile,
@@ -96,6 +97,52 @@ function makeBrowserProfile(
     ...overrides,
   };
 }
+
+describe("decodeWebAccountLoginResult", () => {
+  it("narrows a well-formed login task result", () => {
+    const view = makeAccountView();
+    const raw = { account: view, created: true };
+    expect(decodeWebAccountLoginResult(raw)).toEqual({
+      account: view,
+      created: true,
+    });
+    // web_sync 可缺省（非 web 账号）。
+    expect(
+      decodeWebAccountLoginResult({
+        account: { account: view.account, web_sync: null },
+        created: false,
+      }),
+    ).toEqual({
+      account: { account: view.account, web_sync: null },
+      created: false,
+    });
+  });
+
+  it("returns null for unrecognizable shapes instead of throwing", () => {
+    const view = makeAccountView();
+    const invalid: unknown[] = [
+      null,
+      undefined,
+      "result",
+      [],
+      {},
+      { created: true }, // 缺 account
+      { account: view, created: "yes" }, // created 非布尔
+      { account: { account: null }, created: true }, // account.account 为空
+      {
+        account: { account: { ...view.account, display_name: undefined } },
+        created: true,
+      }, // 关键字符串缺失
+      {
+        account: { account: view.account, web_sync: { site_id: 42 } },
+        created: true,
+      }, // web_sync.site_id 非字符串
+    ];
+    for (const raw of invalid) {
+      expect(decodeWebAccountLoginResult(raw)).toBeNull();
+    }
+  });
+});
 
 describe("account services", () => {
   beforeEach(() => {

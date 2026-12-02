@@ -3,7 +3,10 @@ import { Loader2, LogIn, ShieldCheck } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { useOptionalTaskCenter } from "../../../app/backgroundTasks/TaskCenterProvider";
 import { cancelPublicTask } from "../../../services/taskCenterService";
-import { startWebAccountLogin } from "../../../services/accounts";
+import {
+  decodeWebAccountLoginResult,
+  startWebAccountLogin,
+} from "../../../services/accounts";
 import type { WebAccountLoginResult } from "../../../types/accounts";
 import { formatErrorMessage } from "../../../utils/error";
 import { Badge } from "../../foundation/Badge";
@@ -71,7 +74,8 @@ export function WebAccountLoginTab({
       handledTaskIdRef.current = taskId;
       activeTaskIdRef.current = null;
       setTaskId(null);
-      setResult((trackedTask.result ?? null) as WebAccountLoginResult | null);
+      // 契约漂移时 `result` 可能是任意形状，经守卫窄化；非法时返回 null 走降级提示。
+      setResult(decodeWebAccountLoginResult(trackedTask.result));
       setPhase("succeeded");
       void onCompletedRef.current();
       return;
@@ -188,15 +192,15 @@ export function WebAccountLoginTab({
       )}
 
       {phase === "succeeded" ? (
-        <div
-          className="grid gap-1.5 rounded-xl border border-status-create/35 bg-status-create/10 px-3 py-2.5"
-          role="status"
-        >
-          <span className="flex items-center gap-2 text-body-sm font-semibold text-status-create">
-            <ShieldCheck aria-hidden="true" className="size-4" />
-            <span>{t("conversation.webAccounts.wizard.loginSuccess")}</span>
-          </span>
-          {result ? (
+        result ? (
+          <div
+            className="grid gap-1.5 rounded-xl border border-status-create/35 bg-status-create/10 px-3 py-2.5"
+            role="status"
+          >
+            <span className="flex items-center gap-2 text-body-sm font-semibold text-status-create">
+              <ShieldCheck aria-hidden="true" className="size-4" />
+              <span>{t("conversation.webAccounts.wizard.loginSuccess")}</span>
+            </span>
             <span className="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant">
               <Badge className="px-2 py-0.5 normal-case" tone="neutral">
                 {t(siteLabelKey(result.account.web_sync?.site_id ?? siteId))}
@@ -206,8 +210,15 @@ export function WebAccountLoginTab({
                   result.account.account.display_name}
               </span>
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : (
+          <div
+            className="rounded-xl border border-status-warning/35 bg-status-warning/10 px-3 py-2.5 text-body-sm text-status-warning"
+            role="status"
+          >
+            {t("conversation.webAccounts.wizard.loginResultUnrecognized")}
+          </div>
+        )
       ) : null}
     </div>
   );

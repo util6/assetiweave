@@ -89,6 +89,8 @@ export const conversationsEn = {
     "Login succeeded and the account was added.",
   "conversation.webAccounts.wizard.loginFailed":
     "Browser login did not finish; try again.",
+  "conversation.webAccounts.wizard.loginResultUnrecognized":
+    "The login result could not be recognized; please try again.",
   "conversation.webAccounts.wizard.enumerating":
     "Scanning local Chrome / Edge profiles…",
   "conversation.webAccounts.wizard.profileLabel": "Browser profile",

@@ -94,6 +94,10 @@ export interface AccountCreateParams {
   avatar_url?: string | null;
   metadata_json?: string | null;
   web?: WebAccountCreateParams | null;
+  // 后端 `AccountCreateParams.credentials`（application/accounts/params.rs）刻意不在
+  // 前端镜像：UI 从不创建 acp 凭据账号（网页账号走导入/登录，acp 账号由 CLI 创建），
+  // `createAccount` 目前无 UI 消费方。若将来 UI 需要创建 acp 账号，再补 `credentials`
+  // 快照类型；在此显式声明，避免被误判为契约遗漏。
 }
 
 export interface AccountUpdateParams {
