@@ -123,7 +123,7 @@ aiwc m recent get --time 24h
 
 `pnpm cli:run -- <args>` 会运行 `scripts/run.js`，该脚本会自动定位本地 `assetiweave-cli` 二进制，并在本地 Engine 二进制可用时自动注入 `ASSETIWEAVE_ENGINE`。
 
-`pnpm cli:contract` 会将 Rust 命令注册表导出到 `cli/internal/schema/contract.json`。Go CLI 会内嵌此文件以生成 App 领域命令层。若提交的代码契约与 Rust 注册表发生漂移，Rust 单元测试将会报错失败。
+`pnpm cli:contract` 会将 Rust 命令注册表导出到 `cli/internal/schema/contract.json`。Rust Native 的 `aiwc` 直接由该命令注册表派生命令表面与 App 领域命令层；若提交的契约快照与 Rust 注册表发生漂移，Rust 单元测试将会报错失败。
 
 命令契约 v2 会从绑定到每个已注册方法的 Rust 请求 DTO 中自动推导参数类型、必填字段、枚举值和嵌套对象 Schema。注册表仅叠加命令风险等级、说明文案、CLI 暴露状态、允许的别名以及可执行的 Handler。相同的 `command!` 宏声明同时驱动 Schema 生成、预检参数校验和类型化 Handler 反序列化。Engine 分发不再进行基于字符串的二次方法匹配，从而防止注册的 Schema 被静默路由到其他 Handler 或请求类型。
 
@@ -147,7 +147,7 @@ Engine 对每个注册的方法应用统一的集中式运行时处理管道：
 
 无论是成功还是错误响应信封，均会完整保留 Engine 元数据。`meta.invocation` 包含请求方法、规范方法名、风险等级、暴露状态、执行结果、应用的运行时 Hook 以及耗时时长。这使得被拒绝和无效的请求在无需打开数据库或进入业务分发前即可被准确观测。
 
-Go CLI 还具备一套类 Lark CLI 的插件扩展平台：
+归档的 Go 客户端另有一套类 Lark CLI 的插件扩展平台；当前 Rust Native CLI 仅保留 `config plugins show` 诊断占位（返回空的插件清单）。以下为历史实现结构，仅供参考：
 
 ```text
 已注册的插件
@@ -162,7 +162,7 @@ Shell 自动补全通过轻量级的引导路径运行。`completion`、`__compl
 
 单 Profile 构建版本可设置 `ASSETIWEAVE_CLI_HIDE_PROFILES=1`，从帮助信息和 Shell 补全中隐藏 `profile` 命令组，同时依然保留如 `assetiweave-cli profile list` 等显式命令的可执行性，以便进行诊断和自动化脚本调用。
 
-CLI 语法解析错误采用与 Engine 和插件错误完全相同的类型化 JSON 错误契约。输入错误的嵌套命令不再静默以 exit 0 打印帮助信息，Cobra 解析错误也不会被包装为内部故障。错误详情中包含 `command_path`、未识别的 Token、可用的命令或 Flag 列表，以及基于编辑距离排序的匹配建议。
+CLI 语法解析错误采用与 Engine 和插件错误完全相同的类型化 JSON 错误契约。输入错误的嵌套命令不再静默以 exit 0 打印帮助信息，命令解析错误也不会被包装为内部故障。错误详情中包含 `command_path`、未识别的 Token、可用的命令或 Flag 列表，以及基于编辑距离排序的匹配建议。
 
 插件需声明其失败策略。安装失败的 `FailOpen` 插件会被跳过并打印警告；`FailClosed` 插件则会中断启动并抛出结构化的 `plugin_install` 错误。任何提供了 `Registrar.Restrict` 规则的插件必须显式声明 `Capabilities.Restricts=true` 且策略为 `FailClosed`；配置不一致将默认 fail-closed，以防止策略插件缺失导致安全边界被静默移除。外部插件可以直接实现 `platform.Plugin` 接口，也可以使用 `platform.NewPlugin(...).Observer(...).Wrap(...).On(...).Restrict(...).Build()` 链式构建。插件还可以声明 `Capabilities.RequiredCLIVersion` 或 `Builder.RequireCLI`；未满足版本约束时遵循插件失败策略，格式错误的约束则直接作为无效插件能力报错。
 
@@ -190,7 +190,7 @@ assetiweave-cli config plugins show
 
 公开的配置 API 暴露了复制后的原始 JSON，并提供强类型的 `String`、`Bool` 和 `Int` 辅助读取方法。`config plugins show` 仅报告已配置的 Key 名称，绝不输出具体数值。若插件配置文件损坏，将在安装任何已注册插件前 fail-closed 报错；若没有注册任何插件，该文件将被忽略，内置 CLI 命令正常运行。
 
-`Restrict` 限制规则针对由 Rust 命令契约生成的 Cobra 命令元数据进行评估。友好命令和自动生成的 App 命令继承契约中的风险等级；底层的 `api call` 则被统一视为 `high-risk-write`，因为具体调用的 Engine 方法只有在运行时才能获知。被拒绝的命令会在调用 Engine 之前直接返回 `command_denied`。Observer 仍可监听到被拒绝的调用尝试，但 Wrapper 会在被拒绝的命令上自动绕过，以防止插件篡改或压制拒绝判定。如果父级命令组下的所有可运行命令均被拒绝，则父命令组也会被标记为 `all_children_denied` 拒绝；这避免了在帮助输出和 Shell 补全中展示空命令组。
+`Restrict` 限制规则针对由 Rust 命令契约生成的命令元数据进行评估。友好命令和自动生成的 App 命令继承契约中的风险等级；底层的 `api call` 则被统一视为 `high-risk-write`，因为具体调用的 Engine 方法只有在运行时才能获知。被拒绝的命令会在调用 Engine 之前直接返回 `command_denied`。Observer 仍可监听到被拒绝的调用尝试，但 Wrapper 会在被拒绝的命令上自动绕过，以防止插件篡改或压制拒绝判定。如果父级命令组下的所有可运行命令均被拒绝，则父命令组也会被标记为 `all_children_denied` 拒绝；这避免了在帮助输出和 Shell 补全中展示空命令组。
 
 此 Go 层策略仅作为增量约束使用。它可以使特定构建二进制或嵌入环境下的 CLI 更加严格，但绝无法越权放行会被 Rust 策略、确认门禁或参数校验所拒绝的 Engine 方法。
 

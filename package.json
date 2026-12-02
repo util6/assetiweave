@@ -38,7 +38,7 @@
     "cli:release-audit": "node scripts/release-audit.js",
     "cli:run": "node scripts/run.js",
     "precli:test": "pnpm artifacts:guard",
-    "cli:test": "cargo test -p cli --test cli_tests",
+    "cli:test": "cargo test -p cli",
     "cli:test:rust": "cargo test -p cli --test cli_tests",
     "postcli:test": "pnpm artifacts:check",
     "cli:test:e2e": "cargo test -p cli --test cli_tests",
