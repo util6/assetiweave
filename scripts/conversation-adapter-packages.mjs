@@ -11,7 +11,13 @@ const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
 const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
-const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
+const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {
+  // The bundled Web Plugin v2 SDK deliberately exceeds the warning threshold; it
+  // is a vendored, self-contained runtime module, not adapter-owned logic.
+  "chatgpt-web": new Set(["web-plugin-sdk.cjs"]),
+  "gemini-web": new Set(["web-plugin-sdk.cjs"]),
+  "qwen-web": new Set(["web-plugin-sdk.cjs"]),
+};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const PAYLOAD_POLICY_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
@@ -19,6 +25,7 @@ const PAYLOAD_POLICY_ADAPTERS = [
 const T3CODE_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode",
 ];
+const WEB_ADAPTERS = ["chatgpt-web", "gemini-web", "qwen-web"];
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -26,6 +33,10 @@ const generatedCopies = [
   ].map((adapterId) => [
     "builtin-assets/adapters/common/shell-projector.cjs",
     `builtin-assets/adapters/${adapterId}/shell-projector.cjs`,
+  ]),
+  ...WEB_ADAPTERS.map((adapterId) => [
+    "builtin-assets/adapters/common/web-plugin-sdk.cjs",
+    `builtin-assets/adapters/${adapterId}/web-plugin-sdk.cjs`,
   ]),
   ...PAYLOAD_POLICY_ADAPTERS.flatMap((adapterId) => [
     [
@@ -41,11 +52,12 @@ const generatedCopies = [
     "builtin-assets/adapters/common/t3code-alignment.mjs",
     `builtin-assets/adapters/${adapterId}/t3code-alignment.mjs`,
   ]),
-  ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) =>
+  ...WEB_ADAPTERS.flatMap((adapterId) =>
     [
       "adapter.js",
       "conversation-adapter.json",
       "shell-projector.cjs",
+      "web-plugin-sdk.cjs",
       "web-plugin.cjs",
       "lib",
       "plugin.js",
@@ -190,9 +202,7 @@ export function runCli(argv = process.argv) {
 }
 
 export function extractModuleSpecifiers(sourceText) {
-  const withoutComments = String(sourceText ?? "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  const withoutComments = stripComments(sourceText);
   const specifiers = [];
   const staticImportRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/g;
   const dynamicCallRe = /(?:^|[^\w$.])(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -204,6 +214,36 @@ export function extractModuleSpecifiers(sourceText) {
     specifiers.push(match[1]);
   }
   return specifiers;
+}
+
+/**
+ * Finds `require(...)` / `import(...)` calls whose argument is not a plain string
+ * literal. These cannot be statically verified to stay inside the package, which
+ * is exactly how the Web adapters used to reach an out-of-package SDK via
+ * `process.env.ASSETIWEAVE_WEB_PLUGIN_SDK`. The architecture guard fails closed
+ * on any such call so the escape hatch cannot be reintroduced silently.
+ */
+export function findDynamicModuleCalls(sourceText) {
+  const withoutComments = stripComments(sourceText);
+  const envNames = [...withoutComments.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*process\.env\b/g)]
+    .map((match) => match[1]);
+  const calls = [];
+  const dynamicRe = /(?:^|[^\w$.])(?:require|import)\s*\(\s*([^)]*?)\s*\)/g;
+  let match;
+  while ((match = dynamicRe.exec(withoutComments)) !== null) {
+    const argument = match[1].trim();
+    if (/^['"][^'"]*['"]$/.test(argument)) continue;
+    const viaEnv = /process\.env/.test(argument)
+      || envNames.some((name) => new RegExp(`\\b${name.replace(/[$]/g, "\\$")}\\b`).test(argument));
+    calls.push({ argument, viaEnv });
+  }
+  return calls;
+}
+
+function stripComments(sourceText) {
+  return String(sourceText ?? "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
 }
 
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
@@ -246,6 +286,13 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
         }
       }
     }
+
+    for (const { argument, viaEnv } of findDynamicModuleCalls(text)) {
+      if (viaEnv) {
+        throw new Error(`[${adapterId}] ${relative} resolves a module via process.env (external SDK lookup is not allowed): ${argument}`);
+      }
+      throw new Error(`[${adapterId}] ${relative} resolves a module dynamically, so it cannot be verified as in-package: ${argument}`);
+    }
   }
 
   return { guarded: true, checkedFiles, warnings };
@@ -261,6 +308,24 @@ function adapterDirectoryFromHistory(history) {
   const directory = path.join(root, relative);
   assert(fs.statSync(directory).isDirectory(), `adapter directory does not exist: ${directory}`);
   return directory;
+}
+
+/** Resolves every catalog package to its adapter directory and active release. */
+export function collectPackageAdapters() {
+  const index = readJson(indexPath);
+  return index.packages.map((packageIndex) => {
+    const history = readJson(resolveCatalogPath(packageIndex.history_url));
+    const release = history.releases.find(
+      (candidate) => candidate.version === packageIndex.stable_version || candidate.version === packageIndex.beta_version,
+    ) ?? history.releases[0];
+    return {
+      packageId: history.package_id,
+      adapterId: history.adapter_id,
+      adapterDir: adapterDirectoryFromHistory(history),
+      version: release.version,
+      artifactName: `${history.package_id}-${release.version}-universal.zip`,
+    };
+  });
 }
 
 function assertCanonicalAssetLayout() {
@@ -381,7 +446,7 @@ export function selfTestGeneratedCopyDriftDetection() {
   }
 }
 
-function buildZip(directory, artifactPath) {
+export function buildZip(directory, artifactPath) {
   fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
   fs.rmSync(artifactPath, { force: true });
   const files = listFiles(directory).map((file) => path.relative(directory, file).split(path.sep).join("/"));

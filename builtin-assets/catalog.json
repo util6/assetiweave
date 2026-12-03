@@ -103,7 +103,7 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "e2b0575e2981c6e57d1a4cf4298e36657248caa9678b8616d347b680bad2ad96",
+      "expected_package_hash": "90d9be69e968e7dae5fe0523886d310fcba4b5ba8ff200431cb31eaefb056810",
       "expected_content_hash": "15e7afa09a0e3fff521fb8d777432b53de202a896a656c29f8f2de2569a99616",
       "source": {
         "type": "github",
@@ -125,7 +125,7 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "34bece19daa3bb8312ed1daf1f504aa26f8857fbc30e71016ed3ddffddae91e1",
+      "expected_package_hash": "0bb127301c1aef3281f642bf9db4f38fa33a7f531ce7079bac67db3e1b7a2a62",
       "expected_content_hash": "6aa2c5751520eda3feb490a65dded572b043b35c5d896f1dcd3c11e99bf55ac9",
       "source": {
         "type": "github",
@@ -147,7 +147,7 @@
         "node",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "c5dce808ef961ef9b56e75182b8f4f629750ff506e20028dc2120cdabcd21aad",
+      "expected_package_hash": "74a014e7b044c0a87675d71886fb5e039db3405dd7fcc82323af882c7361e3b2",
       "expected_content_hash": "e5cb5ce64d0ef850ad4cf62414b26020d73200d82b67eb839cd014219a4b64cc",
       "source": {
         "type": "github",

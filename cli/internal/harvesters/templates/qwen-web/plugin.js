@@ -9,13 +9,25 @@
  */
 "use strict";
 
-const sdkPath = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;
-if (!sdkPath) {
-  process.stderr.write("ASSETIWEAVE_WEB_PLUGIN_SDK is required for qwen-web plugin\n");
+const fs = require("node:fs");
+const path = require("node:path");
+const { createRequire } = require("node:module");
+
+// The packaged SDK copy is authoritative so the released .zip is self-contained.
+// ASSETIWEAVE_WEB_PLUGIN_SDK remains a compatibility fallback for unpackaged hosts.
+function loadWebPluginSdk() {
+  if (fs.existsSync(path.join(__dirname, "web-plugin-sdk.cjs"))) {
+    return require("./web-plugin-sdk.cjs");
+  }
+  const legacy = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;
+  if (legacy && legacy.trim()) {
+    return createRequire(__filename)(legacy.trim());
+  }
+  process.stderr.write("web-plugin-sdk.cjs is missing from the qwen-web package; set ASSETIWEAVE_WEB_PLUGIN_SDK for unpackaged use\n");
   process.exit(1);
 }
 
-const sdk = require(sdkPath);
+const sdk = loadWebPluginSdk();
 const identity = require("./qwen-identity.cjs");
 const protocol = require("./qwen-protocol.cjs");
 const sync = require("./qwen-sync.cjs");

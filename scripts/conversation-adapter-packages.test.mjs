@@ -110,6 +110,51 @@ test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exe
   }
 });
 
+test("Package guard: rejects external SDK lookups via process.env require", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-envsdk-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "chatgpt-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // Literal env lookup inside require(): the classic out-of-package SDK escape.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);\nmodule.exports = sdk;\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /process\.env/,
+    );
+
+    // Variable-indirection form: const p = process.env.X; require(p)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdkPath = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;\nconst sdk = require(sdkPath);\nmodule.exports = sdk;\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /process\.env/,
+    );
+
+    // Any non-literal require cannot be verified as in-package and must fail closed.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const specifier = "./lib/helper.cjs";\nconst sdk = require(specifier);\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /dynamically/,
+    );
+
+    // The bundled literal copy is accepted.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require("./web-plugin-sdk.cjs");\nmodule.exports = sdk;\n'
+    );
+    assert.doesNotThrow(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
 test("Package guard: blocks package-boundary escape inside payload-policy/ subdirectory", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-policydir-"));
   try {
