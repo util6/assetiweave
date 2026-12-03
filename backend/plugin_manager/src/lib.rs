@@ -43,21 +43,28 @@
 //! when it names a file, that file is read. Local sources perform no HTTP
 //! request and write no cache entry.
 
+pub mod brand_id;
 pub mod cache;
 pub mod client;
 pub mod document;
 pub mod error;
 mod namespace;
+mod redact;
 
 #[cfg(test)]
 pub mod test_support;
 
+pub use brand_id::{
+    is_legacy_brand_id, normalize_plugin_id, BRAND_ID_PREFIX, BRAND_ID_ROOT, LEGACY_ID_PREFIX,
+    LEGACY_ID_ROOT,
+};
 pub use cache::{RegistryCache, RegistryCacheEntry, RegistryCacheMeta};
 pub use client::{
     is_remote_source, RegistryClient, RegistryClientConfig, LOCAL_SOURCE_DOCUMENT_FILE,
 };
 pub use document::{RegistryDocument, RegistryDocumentOrigin};
-pub use error::RegistryError;
+pub use error::{PluginError, PluginErrorKind, RegistryError};
+pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
