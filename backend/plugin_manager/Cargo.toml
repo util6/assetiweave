@@ -3,19 +3,23 @@ name = "plugin_manager"
 version = "0.7.0"
 edition = "2021"
 rust-version = "1.96.0"
-description = "Database-free plugin registry substrate: async catalog fetch with on-disk ETag caching"
+description = "Database-free plugin substrate: async registry fetch with ETag caching and verified artifact installation"
 license = "MIT"
 publish = false
 
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
+flate2 = "1"
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = { version = "1", features = ["serde"] }
+sha2 = "0.10"
+tar = "0.4"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3"

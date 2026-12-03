@@ -69,6 +69,90 @@ pub enum RegistryError {
     /// The HTTP client could not be constructed from the supplied configuration.
     #[error("plugin registry HTTP client could not be built: {message}")]
     ClientBuild { message: String },
+
+    // -- artifact installation -------------------------------------------------
+    /// No SHA-256 was supplied for an artifact.
+    ///
+    /// Installation is never allowed to proceed unverified: an artifact without
+    /// a digest could have been swapped by a compromised mirror.
+    #[error("artifact installation requires a sha256 digest")]
+    ArtifactHashMissing,
+
+    /// The supplied SHA-256 is not a 64 character hexadecimal digest.
+    #[error("artifact sha256 `{value}` is not a 64 character hexadecimal digest")]
+    ArtifactHashInvalid { value: String },
+
+    /// The bytes on disk do not hash to the expected digest.
+    #[error("artifact sha256 mismatch: expected {expected}, downloaded {actual}")]
+    ArtifactHashMismatch { expected: String, actual: String },
+
+    /// The artifact URL uses plaintext HTTP to a non-loopback host.
+    ///
+    /// Loopback is exempt so local developer mirrors and the in-process mock
+    /// registry used by tests stay usable.
+    #[error("artifact URL must use HTTPS (plaintext HTTP is only allowed on loopback): {url}")]
+    ArtifactInsecureSource { url: String },
+
+    /// A locally referenced artifact does not exist.
+    #[error("artifact source does not exist: {}", path.display())]
+    ArtifactSourceNotFound { path: PathBuf },
+
+    /// The artifact download never produced a usable response.
+    #[error("artifact request to {url} failed: {message}")]
+    ArtifactTransport { url: String, message: String },
+
+    /// The artifact server answered with a non-success status.
+    #[error("artifact request to {url} returned HTTP {status}")]
+    ArtifactHttpStatus { url: String, status: u16 },
+
+    /// The download exceeded the configured byte cap and was abandoned.
+    #[error("artifact download exceeded the {limit} byte cap after {actual} bytes")]
+    ArtifactDownloadTooLarge { actual: u64, limit: u64 },
+
+    /// The unpacked payload exceeded the configured byte cap.
+    #[error("artifact expands beyond the {limit} byte cap")]
+    ArtifactExtractedTooLarge { limit: u64 },
+
+    /// The archive declares more entries than the configured cap.
+    #[error("artifact contains more than {limit} entries")]
+    ArtifactTooManyEntries { limit: usize },
+
+    /// An archive entry would escape the staging root or is not portable.
+    ///
+    /// `reason` distinguishes traversal, reserved Windows device names,
+    /// absolute paths and symlink/hardlink entries.
+    #[error("artifact entry `{entry}` is not installable: {reason}")]
+    ArtifactUnsafeEntry { entry: String, reason: String },
+
+    /// Two archive entries map to the same path on a case-insensitive filesystem.
+    #[error("artifact contains colliding paths: `{first}` and `{second}`")]
+    ArtifactPathCollision { first: String, second: String },
+
+    /// The archive could not be parsed (truncated, wrong format, bad deflate).
+    #[error("artifact archive is corrupt: {reason}")]
+    ArtifactCorrupt { reason: String },
+
+    /// A caller-supplied verifier rejected the staged payload.
+    #[error("artifact verification failed: {reason}")]
+    ArtifactVerificationFailed { reason: String },
+
+    /// The destination directory is not a safe installation target.
+    #[error("artifact install target is unsafe: {} ({reason})", path.display())]
+    ArtifactTargetUnsafe { path: PathBuf, reason: String },
+
+    /// The staged payload could not be promoted to the target directory.
+    ///
+    /// `rolled_back` reports whether the previous version was restored and is
+    /// therefore still runnable.
+    #[error(
+        "artifact install into {} failed: {reason} (previous version restored: {rolled_back})",
+        path.display()
+    )]
+    ArtifactSwapFailed {
+        path: PathBuf,
+        reason: String,
+        rolled_back: bool,
+    },
 }
 
 impl RegistryError {
@@ -86,6 +170,22 @@ impl RegistryError {
             Self::Io { .. } => "io_error",
             Self::Serialization { .. } => "serialization_error",
             Self::ClientBuild { .. } => "plugin_registry_client_build_error",
+            Self::ArtifactHashMissing => "plugin_artifact_hash_missing",
+            Self::ArtifactHashInvalid { .. } => "plugin_artifact_hash_invalid",
+            Self::ArtifactHashMismatch { .. } => "plugin_artifact_hash_mismatch",
+            Self::ArtifactInsecureSource { .. } => "plugin_artifact_insecure_source",
+            Self::ArtifactSourceNotFound { .. } => "plugin_artifact_source_not_found",
+            Self::ArtifactTransport { .. } => "plugin_artifact_transport_error",
+            Self::ArtifactHttpStatus { .. } => "plugin_artifact_http_status",
+            Self::ArtifactDownloadTooLarge { .. } => "plugin_artifact_download_too_large",
+            Self::ArtifactExtractedTooLarge { .. } => "plugin_artifact_extracted_too_large",
+            Self::ArtifactTooManyEntries { .. } => "plugin_artifact_too_many_entries",
+            Self::ArtifactUnsafeEntry { .. } => "plugin_artifact_unsafe_entry",
+            Self::ArtifactPathCollision { .. } => "plugin_artifact_path_collision",
+            Self::ArtifactCorrupt { .. } => "plugin_artifact_corrupt",
+            Self::ArtifactVerificationFailed { .. } => "plugin_artifact_verification_failed",
+            Self::ArtifactTargetUnsafe { .. } => "plugin_artifact_target_unsafe",
+            Self::ArtifactSwapFailed { .. } => "plugin_artifact_swap_failed",
         }
     }
 
@@ -382,6 +482,53 @@ impl From<RegistryError> for PluginError {
             RegistryError::Io { path, source } => Self::disk_io(path, source.to_string()),
             RegistryError::Serialization { path, message } => Self::corrupt_state(path, message),
             RegistryError::ClientBuild { message } => Self::invalid_input("http_client", message),
+            RegistryError::ArtifactHashMissing => {
+                Self::invalid_input("sha256", "artifact installation requires a sha256 digest")
+            }
+            RegistryError::ArtifactHashInvalid { value } => Self::invalid_input(
+                "sha256",
+                format!("`{value}` is not a 64 character hexadecimal digest"),
+            ),
+            RegistryError::ArtifactHashMismatch { expected, actual } => {
+                Self::checksum_mismatch(expected, actual)
+            }
+            RegistryError::ArtifactInsecureSource { url } => Self::invalid_input(
+                "artifact_url",
+                format!("`{url}` must use HTTPS outside loopback"),
+            ),
+            RegistryError::ArtifactSourceNotFound { path } => {
+                Self::disk_io(path, "artifact source does not exist")
+            }
+            RegistryError::ArtifactTransport { url, message } => {
+                Self::network(format!("{url}: {message}"))
+            }
+            RegistryError::ArtifactHttpStatus { url, status } => Self::http_status(status, url),
+            RegistryError::ArtifactDownloadTooLarge { limit, .. } => {
+                Self::response_too_large(usize::try_from(limit).unwrap_or(usize::MAX))
+            }
+            RegistryError::ArtifactExtractedTooLarge { limit } => {
+                Self::response_too_large(usize::try_from(limit).unwrap_or(usize::MAX))
+            }
+            RegistryError::ArtifactTooManyEntries { limit } => Self::response_too_large(limit),
+            RegistryError::ArtifactUnsafeEntry { entry, reason } => {
+                Self::path_traversal_denied(format!("{entry} ({reason})"))
+            }
+            RegistryError::ArtifactPathCollision { first, second } => {
+                Self::corrupt_archive(format!("colliding paths `{first}` and `{second}`"))
+            }
+            RegistryError::ArtifactCorrupt { reason } => Self::corrupt_archive(reason),
+            RegistryError::ArtifactVerificationFailed { reason } => Self::protocol(reason),
+            RegistryError::ArtifactTargetUnsafe { path, reason } => {
+                Self::path_traversal_denied(format!("{} ({reason})", path.display()))
+            }
+            RegistryError::ArtifactSwapFailed {
+                path,
+                reason,
+                rolled_back,
+            } => Self::disk_io(
+                path,
+                format!("{reason} (previous version restored: {rolled_back})"),
+            ),
         }
     }
 }
