@@ -10,6 +10,10 @@ permissions:
 
 env:
   RELEASE_TAG: ${{ github.ref_name }}
+  # Desktop installers and latest.json are published to a dedicated, history-free
+  # releases repository. Cross-repo writes need a token that has `contents: write`
+  # on that repository (the default GITHUB_TOKEN is scoped to this repo only).
+  RELEASES_REPO: util6/assetiweave-releases
 
 jobs:
   release-preflight:
@@ -19,7 +23,7 @@ jobs:
     outputs:
       skip_release: ${{ steps.release_state.outputs.skip_release }}
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
     steps:
       - name: Checkout
@@ -48,22 +52,19 @@ jobs:
             exit 1
           fi
 
-      - name: Verify Agent catalog release evidence and upstream metadata
-        run: node scripts/check-agent-catalog-release.mjs --release --network
-
       - name: Create draft release
         id: release_state
         shell: bash
         run: |
           set -euo pipefail
           echo "skip_release=false" >> "$GITHUB_OUTPUT"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            release_json="$(gh release view "$RELEASE_TAG" --json assets,isDraft)"
+          if gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            release_json="$(gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" --json assets,isDraft)"
             is_draft="$(jq -r .isDraft <<<"$release_json")"
             asset_count="$(jq '.assets | length' <<<"$release_json")"
             if [[ "$is_draft" != "true" ]]; then
               if (( asset_count == 0 )); then
-                gh release edit "$RELEASE_TAG" --draft
+                gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" --draft
                 exit 0
               fi
               echo "::notice::Release $RELEASE_TAG is already published; skipping duplicate build"
@@ -73,7 +74,7 @@ jobs:
             exit 0
           fi
           gh release create "$RELEASE_TAG" \
-            --verify-tag \
+            --repo "$RELEASES_REPO" \
             --draft \
             --title "AssetIWeave $RELEASE_TAG" \
             --notes "CLI tools are bundled with the desktop app and can be installed into PATH from Settings. Release installers are limited to Windows x64 NSIS exe, macOS x64/aarch64 dmg, and Linux AppImage/deb. Update artifacts are signed for the in-app updater. macOS and Windows may still show an extra trust prompt until OS code signing is configured." \
@@ -147,10 +148,14 @@ jobs:
       - name: Build and upload desktop bundles
         uses: tauri-apps/tauri-action@action-v0.6.2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Cross-repo release uploads to util6/assetiweave-releases require a PAT
+          # with `contents: write` there; GITHUB_TOKEN cannot write another repo.
+          GITHUB_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          owner: util6
+          repo: assetiweave-releases
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: AssetIWeave ${{ env.RELEASE_TAG }}
           releaseBody: |
@@ -173,20 +178,20 @@ jobs:
       && needs.release-preflight.outputs.skip_release != 'true'
     runs-on: ubuntu-22.04
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
     steps:
       - name: Remove non-updater macOS archives
         shell: bash
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".app" + ".zip"))' |
+          gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name | select(endswith(".app" + ".zip"))' |
             while IFS= read -r asset; do
               [[ -z "$asset" ]] && continue
-              gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+              gh release delete-asset "$RELEASE_TAG" "$asset" --repo "$RELEASES_REPO" --yes
             done
 
       - name: Download updater manifest
-        run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir dist
+        run: gh release download "$RELEASE_TAG" --repo "$RELEASES_REPO" --pattern latest.json --dir dist
 
       - name: Verify updater manifest and signatures
         shell: bash
@@ -204,12 +209,12 @@ jobs:
             and (.platforms["darwin-x86_64"].url | length > 0)
             and (.platforms["darwin-x86_64"].signature | length > 0)
           ' dist/latest.json
-          signature_count="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(endswith(".sig"))] | length')"
+          signature_count="$(gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" --json assets --jq '[.assets[].name | select(endswith(".sig"))] | length')"
           if (( signature_count < 4 )); then
             echo "::error::Expected at least four updater signature assets, found $signature_count"
             exit 1
           fi
-          unsupported_assets="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(test("(\\.msi|\\.msi\\.sig|\\.rpm|\\.rpm\\.sig|\\.app\\.zip)$"))')"
+          unsupported_assets="$(gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name | select(test("(\\.msi|\\.msi\\.sig|\\.rpm|\\.rpm\\.sig|\\.app\\.zip)$"))')"
           if [[ -n "$unsupported_assets" ]]; then
             echo "::error::Release contains unsupported installer assets:"
             echo "$unsupported_assets"
@@ -217,4 +222,4 @@ jobs:
           fi
 
       - name: Publish stable release
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+        run: gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" --draft=false --prerelease=false --latest

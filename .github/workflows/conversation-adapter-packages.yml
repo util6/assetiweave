@@ -60,10 +60,14 @@ jobs:
           fi
       - name: Publish immutable adapter packages
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Adapter packages are distributed from the public, history-free
+          # plugin repository, not from this authoring repository. A PAT with
+          # `contents: write` on util6/assetiweave-plugins is required.
+          GH_TOKEN: ${{ secrets.PLUGINS_REPO_TOKEN }}
+          PLUGINS_REPO: util6/assetiweave-plugins
         run: |
-          if gh release view conversation-adapter-packages-main >/dev/null 2>&1; then
-            existing_assets="$(gh release view conversation-adapter-packages-main --json assets --jq '.assets[].name')"
+          if gh release view conversation-adapter-packages-main --repo "$PLUGINS_REPO" >/dev/null 2>&1; then
+            existing_assets="$(gh release view conversation-adapter-packages-main --repo "$PLUGINS_REPO" --json assets --jq '.assets[].name')"
             to_upload=()
             while IFS= read -r artifact; do
               name="$(basename "$artifact")"
@@ -75,12 +79,13 @@ jobs:
               fi
             done < <(find target/conversation-adapter-packages -type f -name '*.zip' -print)
             if [ ${#to_upload[@]} -gt 0 ]; then
-              gh release upload conversation-adapter-packages-main "${to_upload[@]}"
+              gh release upload conversation-adapter-packages-main "${to_upload[@]}" --repo "$PLUGINS_REPO"
             else
               echo "All adapter packages already published in conversation-adapter-packages-main."
             fi
           else
             gh release create conversation-adapter-packages-main \
+              --repo "$PLUGINS_REPO" \
               --title "Conversation adapter packages" \
               --notes "Rolling immutable conversation adapter package artifacts." \
               target/conversation-adapter-packages/*.zip
