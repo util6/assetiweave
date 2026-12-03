@@ -3,7 +3,7 @@
 - **状态**: Accepted (Wave 0 Foundation)
 - **日期**: 2026-11-26
 - **关联 Issue**: [#274](https://github.com/util6/assetiweave/issues/274)
-- **关联 Spec**: `agent-docs/feature-plans/t3-control-plane/01-spec-agent-contracts-and-seam.md`
+- **关联 Spec**: 详见 [Issue #274](https://github.com/util6/assetiweave/issues/274)（原本地草稿 `01-spec-agent-contracts-and-seam.md` 已归档至该 Issue）
 - **关系说明**:
   - 替代 [ADR-0011: Agent Market](./0011-agent-market-runtime.md)（待 Wave 1/2 迁移与退场计划完成后正式下线旧 `agent_market` 实现）。
   - 替代 [ADR-0019](./0019-extension-kernel-architecture.md) 中 `capability_kind = 'agent'` 的 Agent 运行时与扩展管理职责；**完整保留 ADR-0019 的三表体系用于 `conversation.adapter`**。

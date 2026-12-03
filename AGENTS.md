@@ -103,7 +103,5 @@
 
 ### 活跃专项执行路由 (Active Feature Routers)
 
-- **Memory 架构重写 (Issue #20)**：涉及 Recent Work、Session/Project/Global Memory、Context Resolver、Recall Agent 或旧版 Memory 切换时，先读取 `agent-docs/feature-plans/memory-rewrite/00-execution-router.md`。
-- **后端基础设施收口 (Issue #24)**：涉及 Database Runtime、Event Dispatcher、HostProcess、后端 Settings、tracing、路径契约或 SQLx row 收口时，先读取 `agent-docs/feature-plans/backend-infrastructure-convergence-v2/00-execution-router.md`。
-- **统一任务中心与并发同步 (Issue #33)**：涉及 Task Center、TaskRuntime 阶段/活动/保留、Conversation Adapter 分组并发、Adapter 结构化进度、气泡通知或任务设置时，先读取 `agent-docs/feature-plans/task-center-and-sync/00-execution-router.md`。
-- **共享 Agent Session 与 AionUi 聊天工作区 (Issue #31)**：涉及 Agent Session View、Team 聊天/并行成员、Thinking/Tool Steps、Memory Agent 执行现场或旧 Team Session 呈现收缩时，先读取 `agent-docs/feature-plans/agent-session-workspace/00-execution-router.md`。
+- **新规格与进行中工单**：统一以 GitHub Issues 为准（`gh issue list --state open`），不再在 `agent-docs/feature-plans/` 长期堆积已留档 Spec。
+- **T3 控制面并行执行总图 (Issues #274–#284)**：推进 Wave 2–4（`#279`–`#284`）时，先读取 [00-parallel-execution-map.md](agent-docs/feature-plans/t3-control-plane/00-parallel-execution-map.md)，并结合对应 Issue（`gh issue view <n> --comments`）执行。

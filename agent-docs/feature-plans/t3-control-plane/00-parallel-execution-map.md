@@ -64,19 +64,19 @@ flowchart TD
 
 ## 二、全量工单总表、文件互斥边界与参考源码地图
 
-| 编号 | Issue | Wave | 依赖 (`blocked_by`) | 推荐模型 | 独占可写目录（严禁越界） | 本地精准参考源码（给模型直读） | 本地 Spec 文档 |
+| 编号 | Issue | Wave | 依赖 (`blocked_by`) | 推荐模型 | 独占可写目录（严禁越界） | 本地精准参考源码（给模型直读） | Spec 来源（GitHub Issue） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **S01** | [#274](https://github.com/util6/assetiweave/issues/274) | Wave 0 | 无 | **Pro** | `backend/agent_contracts/`、`Cargo.toml`、`agent-docs/adr/0024-*.md`、`backend/asset_core/src/infrastructure/agent_execution/` | `~/fork-code/t3code/docs/internals/{01_architecture,03_providers,05_remote}.md`、`packages/contracts/src/`、`packages/provider-core/src/server/` | [01-spec-agent-contracts-and-seam.md](./01-spec-agent-contracts-and-seam.md) |
-| **S02** | [#275](https://github.com/util6/assetiweave/issues/275) | Wave 1 | `#274` | **Pro / Flash** | `backend/agent_engine/src/{core,acp,sandbox,drivers/generic_acp}/` | `~/fork-code/t3code/packages/{provider-core,effect-acp,provider-acp,provider-acp-registry}/src/` | [02-spec-agent-engine-core-and-acp.md](./02-spec-agent-engine-core-and-acp.md) |
-| **S03** | [#276](https://github.com/util6/assetiweave/issues/276) | Wave 1 | `#274` | **Flash** | `backend/agent_engine/src/drivers/antigravity/` | `~/fork-code/t3code/apps/server/src/provider/{Antigravity*,antigravity*,Drivers/Antigravity*}`、`~/fork-code/cockpit-tools/src-tauri/src/modules/t3code_antigravity_identity.rs` | [03-spec-antigravity-driver.md](./03-spec-antigravity-driver.md) |
-| **S04** | [#277](https://github.com/util6/assetiweave/issues/277) | Wave 1 | `#274` | **Flash** | `backend/agent_engine/src/drivers/{codex,claude}/` | `~/fork-code/t3code/apps/server/src/provider/{Codex*,codex*,Claude*,claude*,Drivers/Codex*,Drivers/Claude*}`、`orchestration-v2/Adapters/{CodexAdapterV2,ClaudeAdapterV2}.ts` | [04-spec-codex-and-claude-drivers.md](./04-spec-codex-and-claude-drivers.md) |
-| **S05** | [#278](https://github.com/util6/assetiweave/issues/278) | Wave 1 | `#274` | **Pro / Flash** | `backend/agent_providers/` | `~/fork-code/t3code/apps/server/src/provider/{ProviderAuthService,ProviderCredentialStore,providerStatusCache,providerMaintenanceRunner,ModelManifest,model-manifest.json}`、`usage/`、`~/fork-code/cockpit-tools/src-tauri/src/modules/t3code_provider_*.rs` | [05-spec-agent-providers-and-storage.md](./05-spec-agent-providers-and-storage.md) |
-| **S06** | [#279](https://github.com/util6/assetiweave/issues/279) | Wave 2 | `#275,#276,#277,#278` | **Flash** | `backend/asset_core/`（仅清理旧 B 类与 1 条瘦身迁移）、`desktop/src/adapters/tauri/`、`backend/cli/src/`、`frontend/src/{services/controlPlane,components/settings/providers}/` | `~/fork-code/t3code/apps/web/` 设置 Providers 交互 + 本仓 `agent-docs/governance/frontend-design-system.md` & `ADR-0017` | [06-spec-providers-ui-and-legacy-purge.md](./06-spec-providers-ui-and-legacy-purge.md) |
-| **S07** | [#280](https://github.com/util6/assetiweave/issues/280) | Wave 2 | `#275,#278` | **Pro** | `backend/agent_orchestrator/` | `~/fork-code/t3code/apps/server/src/orchestration-v2/{Orchestrator,EventSink,EventStore,EffectWorker,EffectOutbox,CommandReceiptStore,ContextHandoffService,ContextHandoffBudget,CheckpointService,CheckpointRollbackService}.ts`、`persistence/Migrations/`、`vcs/` | [07-spec-agent-orchestrator-core.md](./07-spec-agent-orchestrator-core.md) |
-| **S08** | [#281](https://github.com/util6/assetiweave/issues/281) | Wave 3 | `#279,#280` | **Pro / Flash** | `desktop/src/adapters/tauri/commands/orchestration/`、`frontend/src/{services/controlPlane,components/agent-workspace,pages/agent-workspace}/` | `~/fork-code/t3code/packages/client-runtime/src/`、`apps/web/src/` 聊天工作台与 Composer 交互 + 本仓 `frontend-design-system.md` | [08-spec-desktop-agent-workspace-ui.md](./08-spec-desktop-agent-workspace-ui.md) |
-| **S09** | [#282](https://github.com/util6/assetiweave/issues/282) | Wave 3 | `#278,#280` | **Flash** | `backend/remote-control/`、`backend/cli/src/commands/serve.rs`、`desktop/src/adapters/tauri/commands/remote.rs` | `~/fork-code/t3code/docs/internals/{04_environment-auth,05_remote}.md`、`apps/server/src/{http.ts,ws.ts,auth/,environment/,persistence/Auth*}` | [09-spec-remote-control-server.md](./09-spec-remote-control-server.md) |
-| **S10** | [#283](https://github.com/util6/assetiweave/issues/283) | Wave 4 | `#281,#282` | **Flash** | `frontend/src/services/controlPlane/wsTransport*`、`frontend/src/components/settings/remote/`、`frontend/public/`（PWA）与工作台移动端响应式适配 | `~/fork-code/t3code/apps/web/src/hostedPairing.ts`、`docs/internals/{09_connection-runtime,11_mobile-layout,12_mobile-navigation}.md`、`docs/user/remote-access.md` | [10-spec-remote-pwa-and-ws-transport.md](./10-spec-remote-pwa-and-ws-transport.md) |
-| **S11** | [#284](https://github.com/util6/assetiweave/issues/284) | Wave 4 | `#280,#281` | **Pro** | `backend/agent_orchestrator/src/{failover,team,archive_projector}/`、`frontend/src/components/{settings/providers/failover,agent-workspace/team}/` | 本仓 S07 `ContextHandoffService` & `EventProjector` 接缝 + 历史蓝图需求（自动限流移交池 + 多账号 Team 成员槽位） | [11-spec-failover-pool-and-team-slots.md](./11-spec-failover-pool-and-team-slots.md) |
+| **S01** | [#274](https://github.com/util6/assetiweave/issues/274) | Wave 0 | 无 | **Pro** | `backend/agent_contracts/`、`Cargo.toml`、`agent-docs/adr/0024-*.md`、`backend/asset_core/src/infrastructure/agent_execution/` | `~/fork-code/t3code/docs/internals/{01_architecture,03_providers,05_remote}.md`、`packages/contracts/src/`、`packages/provider-core/src/server/` | 已归档至 Issue #274 |
+| **S02** | [#275](https://github.com/util6/assetiweave/issues/275) | Wave 1 | `#274` | **Pro / Flash** | `backend/agent_engine/src/{core,acp,sandbox,drivers/generic_acp}/` | `~/fork-code/t3code/packages/{provider-core,effect-acp,provider-acp,provider-acp-registry}/src/` | 已归档至 Issue #275 |
+| **S03** | [#276](https://github.com/util6/assetiweave/issues/276) | Wave 1 | `#274` | **Flash** | `backend/agent_engine/src/drivers/antigravity/` | `~/fork-code/t3code/apps/server/src/provider/{Antigravity*,antigravity*,Drivers/Antigravity*}`、`~/fork-code/cockpit-tools/src-tauri/src/modules/t3code_antigravity_identity.rs` | 已归档至 Issue #276 |
+| **S04** | [#277](https://github.com/util6/assetiweave/issues/277) | Wave 1 | `#274` | **Flash** | `backend/agent_engine/src/drivers/{codex,claude}/` | `~/fork-code/t3code/apps/server/src/provider/{Codex*,codex*,Claude*,claude*,Drivers/Codex*,Drivers/Claude*}`、`orchestration-v2/Adapters/{CodexAdapterV2,ClaudeAdapterV2}.ts` | 已归档至 Issue #277 |
+| **S05** | [#278](https://github.com/util6/assetiweave/issues/278) | Wave 1 | `#274` | **Pro / Flash** | `backend/agent_providers/` | `~/fork-code/t3code/apps/server/src/provider/{ProviderAuthService,ProviderCredentialStore,providerStatusCache,providerMaintenanceRunner,ModelManifest,model-manifest.json}`、`usage/`、`~/fork-code/cockpit-tools/src-tauri/src/modules/t3code_provider_*.rs` | 已归档至 Issue #278 |
+| **S06** | [#279](https://github.com/util6/assetiweave/issues/279) | Wave 2 | `#275,#276,#277,#278` | **Flash** | `backend/asset_core/`（仅清理旧 B 类与 1 条瘦身迁移）、`desktop/src/adapters/tauri/`、`backend/cli/src/`、`frontend/src/{services/controlPlane,components/settings/providers}/` | `~/fork-code/t3code/apps/web/` 设置 Providers 交互 + 本仓 `agent-docs/governance/frontend-design-system.md` & `ADR-0017` | 已归档至 Issue #279 |
+| **S07** | [#280](https://github.com/util6/assetiweave/issues/280) | Wave 2 | `#275,#278` | **Pro** | `backend/agent_orchestrator/` | `~/fork-code/t3code/apps/server/src/orchestration-v2/{Orchestrator,EventSink,EventStore,EffectWorker,EffectOutbox,CommandReceiptStore,ContextHandoffService,ContextHandoffBudget,CheckpointService,CheckpointRollbackService}.ts`、`persistence/Migrations/`、`vcs/` | 已归档至 Issue #280 |
+| **S08** | [#281](https://github.com/util6/assetiweave/issues/281) | Wave 3 | `#279,#280` | **Pro / Flash** | `desktop/src/adapters/tauri/commands/orchestration/`、`frontend/src/{services/controlPlane,components/agent-workspace,pages/agent-workspace}/` | `~/fork-code/t3code/packages/client-runtime/src/`、`apps/web/src/` 聊天工作台与 Composer 交互 + 本仓 `frontend-design-system.md` | 已归档至 Issue #281 |
+| **S09** | [#282](https://github.com/util6/assetiweave/issues/282) | Wave 3 | `#278,#280` | **Flash** | `backend/remote-control/`、`backend/cli/src/commands/serve.rs`、`desktop/src/adapters/tauri/commands/remote.rs` | `~/fork-code/t3code/docs/internals/{04_environment-auth,05_remote}.md`、`apps/server/src/{http.ts,ws.ts,auth/,environment/,persistence/Auth*}` | 已归档至 Issue #282 |
+| **S10** | [#283](https://github.com/util6/assetiweave/issues/283) | Wave 4 | `#281,#282` | **Flash** | `frontend/src/services/controlPlane/wsTransport*`、`frontend/src/components/settings/remote/`、`frontend/public/`（PWA）与工作台移动端响应式适配 | `~/fork-code/t3code/apps/web/src/hostedPairing.ts`、`docs/internals/{09_connection-runtime,11_mobile-layout,12_mobile-navigation}.md`、`docs/user/remote-access.md` | 已归档至 Issue #283 |
+| **S11** | [#284](https://github.com/util6/assetiweave/issues/284) | Wave 4 | `#280,#281` | **Pro** | `backend/agent_orchestrator/src/{failover,team,archive_projector}/`、`frontend/src/components/{settings/providers/failover,agent-workspace/team}/` | 本仓 S07 `ContextHandoffService` & `EventProjector` 接缝 + 历史蓝图需求（自动限流移交池 + 多账号 Team 成员槽位） | 已归档至 Issue #284 |
 
 ---
 
@@ -109,7 +109,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W0-1 · 推荐模型：Pro（工单 `#274` / S01）
 
 ```text
-请在本工作区严格按 GitHub Issue #274 与本地 Spec `agent-docs/feature-plans/t3-control-plane/01-spec-agent-contracts-and-seam.md` 完成 Wave 0 地基任务。
+请在本工作区严格按 GitHub Issue #274 （`gh issue view 274 --comments`）完成 Wave 0 地基任务。
 
 【执行步骤与核心要求】
 1. 先运行 `gh issue view 274 --comments` 并阅读 `AGENTS.md`、`CONTEXT.md` 及上述 Spec，再快速核对 `~/fork-code/t3code/docs/internals/{01_architecture,03_providers,05_remote}.md` 中的核心契约边界。
@@ -131,7 +131,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W1-A · 推荐模型：Pro 或 Flash（工单 `#275` / S02 · Worktree `feat/275-agent-engine-acp`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #275 与本地 Spec `agent-docs/feature-plans/t3-control-plane/02-spec-agent-engine-core-and-acp.md` 实施，1:1 复刻 T3 Code 的 `provider-core` 与 `provider-acp` 核心设计。
+请在本独立 Worktree 中严格按 GitHub Issue #275 （`gh issue view 275 --comments`）实施，1:1 复刻 T3 Code 的 `provider-core` 与 `provider-acp` 核心设计。
 
 【精准参考源码（直接对照翻译，严禁盲搜无关目录）】
 - `~/fork-code/t3code/docs/internals/03_providers.md`
@@ -154,7 +154,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W1-B · 推荐模型：Flash（工单 `#276` / S03 · Worktree `feat/276-antigravity-driver`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #276 与本地 Spec `agent-docs/feature-plans/t3-control-plane/03-spec-antigravity-driver.md` 实施，1:1 复刻 T3 Code 的 Antigravity 一等 ACP Flavor 驱动并参考 Cockpit Tools 的 Rust 身份逻辑。
+请在本独立 Worktree 中严格按 GitHub Issue #276 （`gh issue view 276 --comments`）实施，1:1 复刻 T3 Code 的 Antigravity 一等 ACP Flavor 驱动并参考 Cockpit Tools 的 Rust 身份逻辑。
 
 【精准参考源码（直接对照翻译，严禁盲搜无关目录）】
 - `~/fork-code/t3code/docs/user/providers-antigravity.md`
@@ -184,7 +184,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W1-C · 推荐模型：Flash（工单 `#277` / S04 · Worktree `feat/277-codex-claude-drivers`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #277 与本地 Spec `agent-docs/feature-plans/t3-control-plane/04-spec-codex-and-claude-drivers.md` 实施，1:1 复刻 T3 Code 的 Codex 与 Claude Code 一等原生驱动。
+请在本独立 Worktree 中严格按 GitHub Issue #277 （`gh issue view 277 --comments`）实施，1:1 复刻 T3 Code 的 Codex 与 Claude Code 一等原生驱动。
 
 【精准参考源码（直接对照翻译，严禁盲搜无关目录）】
 - Codex：`~/fork-code/t3code/docs/user/providers-codex.md`、`apps/server/src/provider/Drivers/{CodexDriver.ts,CodexHomeLayout.ts,codexUsage.ts}`、`apps/server/src/provider/{CodexProvider.ts,codexUsageLimits.ts,CodexToolPresentation.ts,CodexTurnTokenUsage.ts,CodexThreadRevert.ts}`、`apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`
@@ -205,7 +205,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W1-D · 推荐模型：Pro 或 Flash（工单 `#278` / S05 · Worktree `feat/278-agent-providers`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #278 与本地 Spec `agent-docs/feature-plans/t3-control-plane/05-spec-agent-providers-and-storage.md` 新建独立 Crate `backend/agent_providers`。
+请在本独立 Worktree 中严格按 GitHub Issue #278 （`gh issue view 278 --comments`）新建独立 Crate `backend/agent_providers`。
 
 【精准参考源码（直接对照翻译，严禁盲搜无关目录）】
 - T3 Code：`~/fork-code/t3code/apps/server/src/provider/{ProviderAuthService.ts,ProviderCredentialStore.ts,providerStatusCache.ts,providerMaintenanceRunner.ts,providerMaintenanceCommandCoordinator.ts,ModelManifest.ts,model-manifest.json,providerInstallation.ts}`、`docs/user/usage.md`
@@ -232,7 +232,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W2-A · 推荐模型：Flash（工单 `#279` / S06 · Worktree `feat/279-providers-ui-and-purge`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #279 与本地 Spec `agent-docs/feature-plans/t3-control-plane/06-spec-providers-ui-and-legacy-purge.md` 完成 Phase 1 桌面/CLI/前端接线与旧 B 类整包清理。
+请在本独立 Worktree 中严格按 GitHub Issue #279 （`gh issue view 279 --comments`）完成 Phase 1 桌面/CLI/前端接线与旧 B 类整包清理。
 
 【必读规范】
 - `AGENTS.md`（ADR-0009 前端视觉红线、ADR-0017 统一后台任务流水线、命令基线守卫）
@@ -256,7 +256,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W2-B · 推荐模型：Pro（工单 `#280` / S07 · Worktree `feat/280-agent-orchestrator`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #280 与本地 Spec `agent-docs/feature-plans/t3-control-plane/07-spec-agent-orchestrator-core.md` 新建独立 Crate `backend/agent_orchestrator`，1:1 复刻 T3 Code `orchestration-v2` 核心状态机。
+请在本独立 Worktree 中严格按 GitHub Issue #280 （`gh issue view 280 --comments`）新建独立 Crate `backend/agent_orchestrator`，1:1 复刻 T3 Code `orchestration-v2` 核心状态机。
 
 【精准参考源码（直接对照翻译）】
 - `~/fork-code/t3code/docs/internals/01_architecture.md`
@@ -284,7 +284,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W3-A · 推荐模型：Pro 或 Flash（工单 `#281` / S08 · Worktree `feat/281-desktop-agent-workspace`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #281 与本地 Spec `agent-docs/feature-plans/t3-control-plane/08-spec-desktop-agent-workspace-ui.md` 落地桌面交互式 Agent 工作台。
+请在本独立 Worktree 中严格按 GitHub Issue #281 （`gh issue view 281 --comments`）落地桌面交互式 Agent 工作台。
 
 【精准参考与必读规范】
 - `~/fork-code/t3code/packages/client-runtime/src/`、`~/fork-code/t3code/docs/internals/{09_connection-runtime,10_web-ui}.md`、`docs/user/{composer,thread-sidebar,source-control,permission-modes}.md`
@@ -304,7 +304,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W3-B · 推荐模型：Flash（工单 `#282` / S09 · Worktree `feat/282-remote-control-server`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #282 与本地 Spec `agent-docs/feature-plans/t3-control-plane/09-spec-remote-control-server.md` 新建独立 Crate `backend/remote-control`（全仓唯一引入 `axum` HTTP/WS 的 Crate）。
+请在本独立 Worktree 中严格按 GitHub Issue #282 （`gh issue view 282 --comments`）新建独立 Crate `backend/remote-control`（全仓唯一引入 `axum` HTTP/WS 的 Crate）。
 
 【精准参考源码】
 - `~/fork-code/t3code/docs/internals/{04_environment-auth,05_remote}.md`
@@ -330,7 +330,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W4-A · 推荐模型：Flash（工单 `#283` / S10 · Worktree `feat/283-remote-pwa-ws`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #283 与本地 Spec `agent-docs/feature-plans/t3-control-plane/10-spec-remote-pwa-and-ws-transport.md` 落地前端 `WebSocketTransport`、桌面远程访问设置页与移动端响应式 PWA 闭环。
+请在本独立 Worktree 中严格按 GitHub Issue #283 （`gh issue view 283 --comments`）落地前端 `WebSocketTransport`、桌面远程访问设置页与移动端响应式 PWA 闭环。
 
 【精准参考源码与规范】
 - `~/fork-code/t3code/apps/web/src/hostedPairing.ts`、`docs/internals/{09_connection-runtime,11_mobile-layout,12_mobile-navigation}.md`、`docs/user/remote-access.md`
@@ -350,7 +350,7 @@ git worktree add ../assetiweave-wt-s05 -b feat/278-agent-providers main
 #### Session W4-B · 推荐模型：Pro（工单 `#284` / S11 · Worktree `feat/284-failover-and-team`）
 
 ```text
-请在本独立 Worktree 中严格按 GitHub Issue #284 与本地 Spec `agent-docs/feature-plans/t3-control-plane/11-spec-failover-pool-and-team-slots.md` 落地 AssetIWeave 独有三大超车项：限流自动移交池、多账号 Team 成员槽位与原生会话沉淀投影器。
+请在本独立 Worktree 中严格按 GitHub Issue #284 （`gh issue view 284 --comments`）落地 AssetIWeave 独有三大超车项：限流自动移交池、多账号 Team 成员槽位与原生会话沉淀投影器。
 
 【核心交付与测试】
 1. 在独立 `control_plane.sqlite` 新增 14 位 Migration M004：`failover_pools`、`failover_pool_members`、`team_workspaces`、`team_member_slots`。

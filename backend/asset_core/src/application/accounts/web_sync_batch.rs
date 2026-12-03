@@ -27,8 +27,7 @@ use tokio::sync::Semaphore;
 
 /// 批量同步 phase 1（L1 HTTP → L2 Headless）的分组并发门。
 ///
-/// 口径沿用任务中心「分组并发」约定（`agent-docs/feature-plans/task-center-and-sync/00-execution-router.md`
-/// 与 `03-ticket-map.md` 的 T07：最多 4 组并发、组内串行），
+/// 口径沿用任务中心「分组并发」约定（Issue #33 / ADR-0017：最多 4 组并发、组内串行），
 /// 这里每个待同步账号即一组，故并发上限固定为 4，不随账号数量放大。
 const BATCH_SYNC_CONCURRENCY: usize = 4;
 
