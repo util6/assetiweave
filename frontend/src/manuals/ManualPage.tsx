@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { DebouncedToolbarSearch } from "../components/common/DataToolbar";
 import { PageHeader } from "../components/foundation/PageHeader";
+import { ResizableColumns } from "../components/layout/ResizableColumns";
 import { useI18n } from "../i18n/I18nProvider";
 import { getManualContent, getManualDocument } from "./registry";
 import type { ManualSection } from "./types";
@@ -184,8 +185,19 @@ export function ManualPage({
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="rounded-xl border border-theme-card-border bg-theme-card/72 p-4 lg:sticky lg:top-20 lg:self-start">
+      <ResizableColumns
+        className="w-full"
+        columns={[
+          { defaultWeight: 0.26, maxSize: 420, minSize: 200 },
+          { defaultWeight: 0.74, minSize: 360 },
+        ]}
+        handleClassName="max-lg:hidden"
+        responsiveClassName="max-lg:!grid max-lg:!w-full max-lg:grid-cols-1 max-lg:gap-4"
+        scrollBarMode="auto"
+        separatorVariant="gap"
+        storageKey="assetiweave.manualColumns.v1"
+      >
+        <aside className="rounded-xl border border-theme-card-border bg-theme-card/72 p-4">
           <div className="flex items-center gap-2 text-primary">
             <ListChecks size={17} />
             <h2 className="text-title-sm text-on-surface">{overviewLabel}</h2>
@@ -311,7 +323,7 @@ export function ManualPage({
             })
           )}
         </div>
-      </div>
+      </ResizableColumns>
     </article>
   );
 }

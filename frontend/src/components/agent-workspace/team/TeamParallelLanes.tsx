@@ -1,8 +1,11 @@
+import { useMemo } from "react";
 import { Crown, User, Sparkles, Cpu, Bot } from "lucide-react";
 import { AgentSessionWorkspace } from "../../agent-session/AgentSessionWorkspace";
 import { AccountPill } from "../../common/AccountPill";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
+import { ResizableColumns } from "../../layout/ResizableColumns";
+import { useAppSettings } from "../../../store/settings/useAppSettings";
 import { SUPPORTED_AGENTS } from "../../../services/agentTeamService";
 import type {
   TeamMemberConfig,
@@ -34,8 +37,24 @@ export function TeamParallelLanes({
   onLaneDraftChange,
   onUpdateMemberAccount,
 }: TeamParallelLanesProps) {
+  const { settings } = useAppSettings();
+  const laneColumns = useMemo(
+    () => members.map(() => ({ defaultWeight: 1 })),
+    [members.length],
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 overflow-x-auto divide-x divide-theme-border/60 bg-theme-background">
+    <ResizableColumns
+      className="min-h-0 flex-1 bg-theme-background"
+      columns={laneColumns}
+      minimumWidth={settings.columnMinWidth}
+      scrollBarMode="auto"
+      storageKey={
+        members.length >= 2
+          ? `assetiweave.teamParallelLanes.${members.length}cols.v1`
+          : undefined
+      }
+    >
       {members.map((member) => {
         const session = laneSessions[member.memberId] ?? {
           memberId: member.memberId,
@@ -53,7 +72,7 @@ export function TeamParallelLanes({
         return (
           <div
             key={member.memberId}
-            className="flex min-w-[340px] max-w-[480px] flex-1 flex-col bg-theme-panel/15"
+            className="flex h-full min-h-0 flex-col bg-theme-panel/15"
           >
             {/* Lane Header */}
             <div className="flex h-11 items-center justify-between border-b border-theme-border/50 bg-theme-panel/40 px-3 py-1.5 backdrop-blur-xs">
@@ -118,6 +137,6 @@ export function TeamParallelLanes({
           </div>
         );
       })}
-    </div>
+    </ResizableColumns>
   );
 }

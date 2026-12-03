@@ -134,6 +134,14 @@ vi.mock("../../services/agentRuntime", () => ({
 
 describe("GlobalSettingsDialog", () => {
   beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
     conversationSyncState.tasks = [];
     resetSettingsMock.mockReset();
     updateSettingMock.mockReset();
@@ -152,7 +160,10 @@ describe("GlobalSettingsDialog", () => {
     });
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("exposes the Agent settings panel through the settings navigation", async () => {
     render(

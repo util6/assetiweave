@@ -118,7 +118,7 @@ export const fontFamilyOptions: FontFamilyOption[] = [
   },
 ];
 
-export const COLUMN_MIN_WIDTH_MIN = 220;
+export const COLUMN_MIN_WIDTH_MIN = 160;
 export const COLUMN_MIN_WIDTH_MAX = 480;
 export const COLUMN_MIN_WIDTH_STEP = 20;
 export const DEFAULT_COLUMN_MIN_WIDTH = 280;

@@ -59,6 +59,7 @@ import { EmptyState } from "../foundation/EmptyState";
 import { Panel } from "../foundation/Panel";
 import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
 import { RecentTopicTree, parseNodeAnchor } from "./RecentTopicTree";
 import { MemoryDateRailView } from "./recent/MemoryDateRailView";
@@ -896,7 +897,18 @@ export function MemoryRecentWorkspace({
             title={t("memory.recent.filteredEmptyTitle")}
           />
         ) : (
-          <div className="grid h-full min-h-0 grid-cols-1 gap-3.5 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+          <ResizableColumns
+            className="h-full min-h-0 flex-1"
+            columns={[
+              { defaultWeight: 0.24, maxSize: 440, minSize: 200 },
+              { defaultWeight: 0.76, minSize: 360 },
+            ]}
+            handleClassName="max-lg:hidden"
+            responsiveClassName="max-lg:!grid max-lg:!w-full max-lg:grid-cols-1 max-lg:gap-3.5"
+            scrollBarMode="auto"
+            separatorVariant="gap"
+            storageKey="assetiweave.memoryRecentColumns.v1"
+          >
             {/* Left Navigation Pane */}
             <MemoryRecentSidebar
               dateGroups={dateGroups}
@@ -915,7 +927,7 @@ export function MemoryRecentWorkspace({
 
             {/* Right Main List Stage */}
             <Panel
-              className="flex min-h-0 flex-col overflow-hidden"
+              className="flex h-full min-h-0 flex-col overflow-hidden"
               padding="none"
               variant="default"
             >
@@ -1002,7 +1014,7 @@ export function MemoryRecentWorkspace({
                 )}
               </div>
             </Panel>
-          </div>
+          </ResizableColumns>
         )}
       </div>
     </div>

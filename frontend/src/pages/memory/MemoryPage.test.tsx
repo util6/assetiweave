@@ -110,10 +110,19 @@ describe("MemoryPage", () => {
     cleanup();
     testQueryClient.clear();
     resetWorkspaceUiStores();
+    vi.unstubAllGlobals();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
     resetWorkspaceUiStores();
     testQueryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

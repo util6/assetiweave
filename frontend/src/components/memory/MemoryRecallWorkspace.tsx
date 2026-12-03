@@ -35,6 +35,7 @@ import type {
 import type { Translator } from "../../i18n/I18nProvider";
 import { EmptyState } from "../foundation/EmptyState";
 import { Panel } from "../foundation/Panel";
+import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -228,10 +229,21 @@ export function MemoryRecallWorkspace({
   );
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 overflow-hidden xl:grid-cols-[minmax(20rem,0.75fr)_minmax(32rem,1.65fr)]">
+    <ResizableColumns
+      className="min-h-0 flex-1"
+      columns={[
+        { defaultWeight: 0.75, maxSize: "48%", minSize: 260 },
+        { defaultWeight: 1.65, minSize: 360 },
+      ]}
+      handleClassName="max-xl:hidden"
+      responsiveClassName="max-xl:!grid max-xl:!w-full max-xl:grid-cols-1 max-xl:gap-4"
+      scrollBarMode="auto"
+      separatorVariant="gap"
+      storageKey="assetiweave.memoryRecallColumns.v1"
+    >
       {/* 左栏：会话范围控制面板 */}
       <Panel
-        className="flex min-h-0 flex-col overflow-y-auto p-4"
+        className="flex h-full min-h-0 flex-col overflow-y-auto p-4"
         variant="default"
       >
         <div className="flex items-center gap-2 border-b border-theme-control-border/60 pb-3 text-title-sm font-semibold text-on-surface">
@@ -314,7 +326,7 @@ export function MemoryRecallWorkspace({
 
       {/* 右栏：对话回溯工作区 */}
       <Panel
-        className="flex min-h-0 flex-1 flex-col overflow-hidden p-4"
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden p-4"
         variant="default"
       >
         <div className="flex items-center gap-2 border-b border-theme-control-border/60 pb-3 text-title-sm font-semibold text-on-surface">
@@ -391,7 +403,7 @@ export function MemoryRecallWorkspace({
           </div>
         </div>
       </Panel>
-    </div>
+    </ResizableColumns>
   );
 }
 

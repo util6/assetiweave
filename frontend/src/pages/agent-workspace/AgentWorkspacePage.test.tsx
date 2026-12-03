@@ -28,6 +28,14 @@ function createMockLocalStorage(): Storage {
 describe("AgentWorkspacePage", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", createMockLocalStorage());
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
   });
 
   afterEach(() => {

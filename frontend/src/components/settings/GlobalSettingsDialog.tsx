@@ -69,6 +69,7 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FullscreenDialogFrame } from "@/components/foundation/FullscreenDialogFrame";
 import { DialogFrame } from "@/components/foundation/DialogFrame";
+import { ResizableColumns } from "@/components/layout/ResizableColumns";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
 import {
   AppShortcutIcon,
@@ -985,8 +986,16 @@ export function GlobalSettingsDialog({
       onClose={handleDialogClose}
       title={t("settings.title")}
     >
-      <div className="grid h-full w-full grid-cols-[288px_minmax(0,1fr)] overflow-hidden bg-theme-card-header">
-        <aside className="flex min-h-0 flex-col border-r border-theme-card-border bg-theme-nav/95">
+      <ResizableColumns
+        className="h-full w-full bg-theme-card-header"
+        columns={[
+          { defaultWeight: 0.24, maxSize: 420, minSize: 220 },
+          { defaultWeight: 0.76, minSize: 400 },
+        ]}
+        scrollBarMode="auto"
+        storageKey="assetiweave.settingsColumns.v1"
+      >
+        <aside className="flex h-full min-h-0 flex-col bg-theme-nav/95">
           <div className="border-b border-theme-card-border px-6 py-6">
             <div className="flex items-center gap-3">
               <span className="grid size-10 place-items-center rounded-xl border border-theme-nav-active-border bg-theme-nav-active text-theme-nav-active-fg">
@@ -1072,7 +1081,7 @@ export function GlobalSettingsDialog({
           </div>
         </aside>
 
-        <div className="flex min-h-0 min-w-0 flex-col bg-surface">
+        <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
           <header className="flex h-20 shrink-0 items-center justify-between border-b border-theme-card-border bg-theme-toolbar/72 px-8">
             <div className="min-w-0">
               <p className="text-label-caps uppercase text-outline">
@@ -1152,6 +1161,7 @@ export function GlobalSettingsDialog({
                     min={COLUMN_MIN_WIDTH_MIN}
                     onChange={(value) => updateSetting("columnMinWidth", value)}
                     step={COLUMN_MIN_WIDTH_STEP}
+                    unit="px"
                     value={settings.columnMinWidth}
                   />
                 </SettingRow>
@@ -2242,7 +2252,7 @@ export function GlobalSettingsDialog({
             )}
           </div>
         </div>
-      </div>
+      </ResizableColumns>
       {editingShortcutIcon && (
         <ShortcutIconSvgDialog
           draft={iconSvgDraft}

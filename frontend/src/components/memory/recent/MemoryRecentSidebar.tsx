@@ -40,7 +40,7 @@ export function MemoryRecentSidebar({
 }: MemoryRecentSidebarProps) {
   return (
     <Panel
-      className="flex min-h-0 flex-col overflow-hidden"
+      className="flex h-full min-h-0 flex-col overflow-hidden"
       padding="none"
       variant="default"
     >

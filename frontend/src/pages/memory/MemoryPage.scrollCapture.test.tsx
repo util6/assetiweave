@@ -105,10 +105,19 @@ function renderMemoryPage() {
 describe("MemoryPage 页头滚动捕获", () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
   });
 
   it("只由主滚动面板驱动页头，次级面板滚动不影响 data-collapsed", async () => {

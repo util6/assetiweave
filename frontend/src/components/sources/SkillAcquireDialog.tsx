@@ -20,6 +20,7 @@ import { openExternalLink } from "../../utils/externalLinks";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { EmptyState } from "../foundation/EmptyState";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -196,8 +197,18 @@ export function SkillAcquireDialog({
       size="2xl"
       title={t("skillAcquire.dialog.title")}
     >
-      <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.85fr)]">
-        <section className="min-w-0 border-b border-theme-card-border p-5 lg:border-b-0 lg:border-r">
+      <ResizableColumns
+        className="w-full"
+        columns={[
+          { defaultWeight: 1, minSize: 300 },
+          { defaultWeight: 0.85, minSize: 280 },
+        ]}
+        handleClassName="max-lg:hidden"
+        responsiveClassName="max-lg:!grid max-lg:!w-full max-lg:grid-cols-1"
+        scrollBarMode="auto"
+        storageKey="assetiweave.skillAcquireColumns.v1"
+      >
+        <section className="h-full min-w-0 p-5 max-lg:border-b max-lg:border-theme-card-border">
           <form
             className="flex gap-2"
             onSubmit={(event) => void handleSearch(event)}
@@ -273,7 +284,7 @@ export function SkillAcquireDialog({
           </div>
         </section>
 
-        <section className="min-w-0 p-5">
+        <section className="h-full min-w-0 p-5">
           <div className="grid gap-3">
             <Field label={t("skillAcquire.field.url")} required>
               <Input
@@ -339,7 +350,7 @@ export function SkillAcquireDialog({
             <AcquirePlan plan={plan} />
           </div>
         </section>
-      </div>
+      </ResizableColumns>
     </DialogFrame>
   );
 }

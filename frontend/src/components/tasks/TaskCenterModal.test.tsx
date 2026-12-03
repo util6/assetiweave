@@ -570,11 +570,16 @@ describe("TaskCenterModal", () => {
       </I18nProvider>,
     );
 
-    const separator = screen.getByRole("separator", { name: "调整分栏宽度" });
+    const separator = screen.getByRole("separator", { name: /调整分栏宽度/ });
     expect(separator).toBeTruthy();
-    expect(separator.getAttribute("id")).toBe("task-center-separator");
-    expect(document.querySelector("#task-center-left-panel")).toBeTruthy();
-    expect(document.querySelector("#task-center-right-panel")).toBeTruthy();
+    expect(separator.getAttribute("id")).toBe("separator-1");
+    expect(document.querySelector("#column-0")).toBeTruthy();
+    expect(document.querySelector("#column-1")).toBeTruthy();
+    expect(
+      document.querySelector(
+        "#resizable-group-assetiweave\\.taskCenterColumns\\.v1",
+      ),
+    ).toBeTruthy();
   });
 
   it("当 Stage 包含 failures 异常时内联渲染阶段报错面板、错误码与路径", async () => {
