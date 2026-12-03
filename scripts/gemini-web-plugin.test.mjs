@@ -11,7 +11,6 @@ const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterDir = path.join(repositoryRoot, "builtin-assets", "adapters", "gemini-web");
 const pluginPath = path.join(adapterDir, "web-plugin.cjs");
 const adapterPath = path.join(adapterDir, "adapter.js");
-const sdkPath = path.join(repositoryRoot, "builtin-assets", "adapters", "common", "web-plugin-sdk.cjs");
 
 function parseNdjson(stdout) {
   return stdout
@@ -26,7 +25,6 @@ function runPluginAsync(payload) {
     const child = spawn(process.execPath, [pluginPath], {
       env: {
         ...process.env,
-        ASSETIWEAVE_WEB_PLUGIN_SDK: sdkPath,
         ASSETIWEAVE_HARVESTER_DIR: payload.work_dir,
       },
       stdio: ["pipe", "pipe", "pipe"],
