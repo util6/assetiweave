@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.antigravity-session",
+  "package_id": "com.assetiweave.antigravity-session",
   "name": "Antigravity Session Parser",
   "version": "1.9.0",
   "min_core_version": "0.5.2",
