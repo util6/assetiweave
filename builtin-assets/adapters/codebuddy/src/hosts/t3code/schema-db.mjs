@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { listTables, queryAll, tableColumns } from "../../lib/sqlite.mjs";
+import { sortProviderTurns } from "./prompt-unwrap.mjs";
 
 const THREADS = "orchestration_v2_projection_threads";
 const PROVIDER_THREADS = "orchestration_v2_projection_provider_threads";
@@ -259,6 +260,7 @@ export function readThreadSummaries(dbPath, options = {}) {
       }
     }
     if (acpTurns.length === 0 && acpProviderThreads.length === 0) continue;
+    acpTurns = sortProviderTurns(acpTurns);
 
     threads.push({
       threadId: row.thread_id,

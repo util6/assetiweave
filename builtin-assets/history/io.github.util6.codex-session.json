@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.4",
+      "channel": "stable",
+      "released_at": "2026-12-03T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.codex-session-1.9.4-universal.zip",
+      "artifact_size": 313429,
+      "artifact_sha256": "ae408712ec2acf1331d72f3ac01a7388d31004cc4dbf839e323edb83c56a7e58",
+      "changelog_markdown": "## 1.9.4\n\n- Adopt shared T3 Code runOrdinal ordering, timestamp-based turnMeta alignment without turnMeta[0] fallback, single-use clean prompt backfilling, and tightened payload-policy outcome/result filtering.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.3",
       "channel": "stable",
       "released_at": "2026-12-01T00:00:00Z",

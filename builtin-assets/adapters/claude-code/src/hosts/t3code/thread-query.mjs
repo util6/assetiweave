@@ -4,6 +4,7 @@
 import { existsSync, statSync } from "node:fs";
 import { extractNativeSessionId, normalizeNativeSessionId } from "./ids.mjs";
 import { listTables, queryAll, tableColumns } from "../../lib/sqlite.mjs";
+import { compareProviderTurns } from "./prompt-unwrap.mjs";
 
 const THREADS = "orchestration_v2_projection_threads";
 const PROVIDER_THREADS = "orchestration_v2_projection_provider_threads";
@@ -266,7 +267,7 @@ export function readClaudeThreads(dbPath, { threadId = null } = {}) {
         });
       }
     }
-    claudeTurns.sort((a, b) => a.ordinal - b.ordinal);
+    claudeTurns.sort(compareProviderTurns);
 
     const nativeIds = new Set();
     for (const pt of providerThreadList) {

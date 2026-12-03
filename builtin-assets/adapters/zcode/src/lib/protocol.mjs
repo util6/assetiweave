@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export const CONTENT_CARD_SCHEMA_VERSION = "zcode-content-cards-v7";
+export const CONTENT_CARD_SCHEMA_VERSION = "zcode-content-cards-v8";
 
 export function sanitizeSessionShortTitle(text, maxLength = 36) {
   if (!text) return null;

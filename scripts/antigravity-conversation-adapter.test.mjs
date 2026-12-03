@@ -2982,3 +2982,314 @@ test("Antigravity pairs ask_question options with user answers and formats exit_
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Antigravity emits antigravity.reasoning from thinking, fixes parallel GENERIC write/edit diffs, and isolates failed write retries", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-thinking-diff-"));
+  try {
+    const transcriptPath = path.join(fixtureRoot, "transcript_full.jsonl");
+    const okFile = "/app/src/new-mod.ts";
+    const retryFile = "/app/src/retry-mod.ts";
+    const bigBody = `export const payload = "${"x".repeat(520)}";`;
+    writeFileSync(transcriptPath, [
+      JSON.stringify({
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-03T01:00:00Z",
+        content: "<USER_REQUEST>Create module and run test</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-03T01:00:01Z",
+        thinking: "First create new-mod.ts cleanly, try retry-mod.ts, and verify with echo.",
+        content: "Creating files now.",
+        tool_calls: [
+          { id: "call-cmd-1", name: "run_command", args: { CommandLine: "cargo check", Cwd: "/app" } },
+          { id: "call-write-1", name: "write_file", args: { TargetFile: okFile, CodeContent: "export const a = 1;\n", Overwrite: true } },
+          { id: "call-write-fail", name: "write_file", args: { TargetFile: retryFile, CodeContent: bigBody, Overwrite: true } },
+        ],
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T01:00:02Z",
+        content: "Created At: 2026-12-03T01:00:01Z\nCompleted At: 2026-12-03T01:00:02Z\n\nCommand exited with code 0.\n\nNo output from the command.",
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T01:00:02Z",
+        content: "Created file.",
+      }),
+      JSON.stringify({
+        step_index: 4,
+        source: "MODEL",
+        type: "ERROR_MESSAGE",
+        status: "ERROR",
+        created_at: "2026-12-03T01:00:03Z",
+        error: `permission check failed for write_file ${retryFile}`,
+      }),
+      JSON.stringify({
+        step_index: 5,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-03T01:00:04Z",
+        tool_calls: [
+          { id: "call-write-retry-ok", name: "write_file", args: { TargetFile: retryFile, CodeContent: "export const ok = true;\n", Overwrite: true } },
+        ],
+      }),
+      JSON.stringify({
+        step_index: 6,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T01:00:05Z",
+        content: "Created file.",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(transcriptPath);
+    assert.equal(session.turns.length, 1);
+    const parts = session.turns[0].parts;
+
+    const reasoning = parts.filter((p) => p.content_card?.kind === "antigravity.reasoning");
+    assert.equal(reasoning.length, 1);
+    assert.equal(reasoning[0].content_card.semantic_role, "reasoning");
+    assert.equal(reasoning[0].content_card.renderer, "markdown");
+    assert.match(reasoning[0].text, /First create new-mod\.ts/);
+
+    const diffs = parts.filter((p) => p.content_card?.kind === "antigravity.file-change");
+    assert.equal(diffs.length, 2, "both successful writes produce file-change diffs");
+    assert.match(diffs[0].text, /new-mod\.ts[\s\S]*new file mode 100644[\s\S]*\+export const a = 1;/);
+    assert.doesNotMatch(diffs[0].text, /-export const a = 1;/, "knownFileContents must not self-overwrite");
+    assert.match(diffs[1].text, /retry-mod\.ts[\s\S]*new file mode 100644[\s\S]*\+export const ok = true;/);
+    assert.doesNotMatch(diffs[1].text, /-export const payload/, "failed first write must not pollute knownFileContents");
+
+    const failedWriteTool = parts.find((p) => p.content_card?.kind === "antigravity.tool");
+    assert.ok(failedWriteTool, "failed write invocation stays inspectable");
+    assert.match(failedWriteTool.text, /\.\.\. \[truncated \d+ chars\]/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity keeps mid-turn SYSTEM_MESSAGE in active turn, drops unsupported MCP/task tools, and handles read_file SKILL.md", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-whitelist-sys-"));
+  try {
+    const transcriptPath = path.join(fixtureRoot, "transcript_full.jsonl");
+    const skillPath = "/Users/test/.gemini/skills/sample/SKILL.md";
+    writeFileSync(transcriptPath, [
+      JSON.stringify({
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-03T02:00:00Z",
+        content: "<USER_REQUEST>Check issue and read sample skill</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        created_at: "2026-12-03T02:00:00Z",
+        content: "[Notice] All your subagents and background tasks have been stopped due to server restart.",
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:01Z",
+        tool_calls: [
+          { id: "call-mcp-1", name: "mcp_t3-code_list_issues", args: { projectId: "p1" } },
+          { id: "call-task-1", name: "manage_task", args: { Action: "status", TaskId: "t1" } },
+          { id: "call-unknown-1", name: "future_t3_experimental_tool", args: { secret: "drop" } },
+          { id: "call-skill-read", name: "read_file", args: { Path: skillPath } },
+          { id: "call-skill-cont", name: "read_file", args: { Path: skillPath, StartLine: 100, EndLine: 150 } },
+          { id: "call-test-read", name: "read_file", args: { Path: "/app/tests/sample.test.mjs", StartLine: 1, EndLine: 30 } },
+          { id: "call-cmd-ok", name: "run_command", args: { CommandLine: "pnpm check", Cwd: "/app" } },
+        ],
+      }),
+      JSON.stringify({
+        step_index: 3,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:02Z",
+        content: "The tool's output was truncated due to being too long. You can find the full output in a file at file:///tmp/out.txt.\n\nHere is a preview with the middle of the output truncated:\n{\"issues\":[{\"id\":1}]}",
+      }),
+      JSON.stringify({
+        step_index: 4,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:02Z",
+        content: "Task: 11111111-1111-4111-8111-111111111111/task-1 Status: RUNNING",
+      }),
+      JSON.stringify({
+        step_index: 5,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:02Z",
+        content: "{\"custom\":true}",
+      }),
+      JSON.stringify({
+        step_index: 6,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:03Z",
+        content: "Showing lines 1-5 of 150\n1: ---\n2: name: sample\n3: ---\n4: # Body",
+      }),
+      JSON.stringify({
+        step_index: 7,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:03Z",
+        content: "Showing lines 100-150 of 150\n100: ## Section 2",
+      }),
+      JSON.stringify({
+        step_index: 8,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:03Z",
+        content: "Showing lines 1-30 of 30\n1: test('demo', () => {\n2:   const s = 'The command exited with code 1.';\n3: });",
+      }),
+      JSON.stringify({
+        step_index: 9,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:04Z",
+        content: "Command exited with code 0.\n\nNo output from the command.",
+      }),
+      JSON.stringify({
+        step_index: 10,
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        created_at: "2026-12-03T02:00:04Z",
+        content: "[Message] Task id \"task-2\" finished.",
+      }),
+      JSON.stringify({
+        step_index: 11,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-03T02:00:05Z",
+        content: "All checks completed.",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(transcriptPath);
+    assert.equal(session.turns.length, 1, "mid-turn SYSTEM_MESSAGE injections must stay inside turn 0");
+    assert.equal(session.turns[0].user_text, "Check issue and read sample skill");
+
+    const parts = session.turns[0].parts;
+    assert.equal(parts.some((p) => p.content_card?.kind === "antigravity.result"), false, "no leaked MCP, task, unknown, or read_file result cards");
+    assert.equal(parts.some((p) => /mcp_t3-code|manage_task|future_t3_experimental_tool/.test(String(p.text ?? ""))), false);
+    assert.equal(parts.filter((p) => p.content_card?.kind === "antigravity.skill-content").length, 1);
+    assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.ambient" && p.text.includes("SKILL.md#L100-150")));
+    assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.command" && p.command === "pnpm check" && p.exit_code === 0));
+    assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.answer" && p.text === "All checks completed."));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity SQLite .db parser decodes step_type 15 thinking and step_type 132 write_file/run_command/error results", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-sqlite-132-"));
+  try {
+    const convDir = path.join(fixtureRoot, "antigravity-acp", "conversations");
+    mkdirSync(convDir, { recursive: true });
+    const dbPath = path.join(convDir, "44444444-4444-4444-8444-444444444444.db");
+
+    const varint = (value) => {
+      let n = BigInt(value);
+      const bytes = [];
+      do {
+        let byte = Number(n & 0x7fn);
+        n >>= 7n;
+        if (n > 0n) byte |= 0x80;
+        bytes.push(byte);
+      } while (n > 0n);
+      return Buffer.from(bytes);
+    };
+    const fieldBytes = (fieldNum, bufOrStr) => {
+      const payload = Buffer.isBuffer(bufOrStr) ? bufOrStr : Buffer.from(String(bufOrStr), "utf8");
+      return Buffer.concat([varint((fieldNum << 3) | 2), varint(payload.length), payload]);
+    };
+    const fieldVarint = (fieldNum, value) => Buffer.concat([varint(fieldNum << 3), varint(value)]);
+
+    const step14 = fieldBytes(19, fieldBytes(2, "Write sqlite diff and run command"));
+    const tcWrite = Buffer.concat([
+      fieldBytes(1, "call-db-write"),
+      fieldBytes(2, "write_file"),
+      fieldBytes(3, JSON.stringify({ TargetFile: "/app/db-out.ts", CodeContent: "export const db = 1;\n" })),
+    ]);
+    const tcMcp = Buffer.concat([
+      fieldBytes(1, "call-db-mcp"),
+      fieldBytes(2, "mcp_t3-code_read_issue"),
+      fieldBytes(3, JSON.stringify({ key: "1" })),
+    ]);
+    const tcReadMissing = Buffer.concat([
+      fieldBytes(1, "call-db-err"),
+      fieldBytes(2, "read_file"),
+      fieldBytes(3, JSON.stringify({ Path: "/app/missing.ts" })),
+    ]);
+    const step15 = fieldBytes(20, Buffer.concat([
+      fieldBytes(1, "Done checking."),
+      fieldBytes(3, "Inspecting SQLite proto thinking field."),
+      fieldBytes(7, tcWrite),
+      fieldBytes(7, tcMcp),
+      fieldBytes(7, tcReadMissing),
+    ]));
+    const build132 = ({ statusVal = 3, callId, toolName, output = "", errorMsg = "" }) => {
+      const parts = [
+        fieldVarint(4, statusVal),
+        fieldBytes(5, fieldBytes(4, Buffer.concat([fieldBytes(1, callId), fieldBytes(2, toolName)]))),
+      ];
+      if (output) parts.push(fieldBytes(140, fieldBytes(2, fieldBytes(1, output))));
+      if (errorMsg) parts.push(fieldBytes(31, fieldBytes(2, errorMsg)));
+      return Buffer.concat(parts);
+    };
+
+    const sWrite = build132({ callId: "call-db-write", toolName: "write_file", output: "Created file." });
+    const sMcp = build132({ callId: "call-db-mcp", toolName: "mcp_t3-code_read_issue", output: "{\"issue\":1}" });
+    const sReadErr = build132({ statusVal: 7, callId: "call-db-err", toolName: "read_file", errorMsg: "file does not exist" });
+
+    spawnSync("sqlite3", [
+      dbPath,
+      `CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB);
+       INSERT INTO steps VALUES (0, 14, X'${step14.toString("hex")}');
+       INSERT INTO steps VALUES (1, 15, X'${step15.toString("hex")}');
+       INSERT INTO steps VALUES (2, 132, X'${sWrite.toString("hex")}');
+       INSERT INTO steps VALUES (3, 132, X'${sMcp.toString("hex")}');
+       INSERT INTO steps VALUES (4, 132, X'${sReadErr.toString("hex")}');`,
+    ]);
+
+    const res = runFixtureAdapter({
+      method: "read_session",
+      source: { location: dbPath },
+      params: { session_id: "44444444-4444-4444-8444-444444444444" },
+    });
+    const session = res.sessions[0];
+    assert.ok(session);
+    const parts = session.turns[0].parts;
+    assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.reasoning" && p.text.includes("SQLite proto thinking")));
+    assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.file-change" && p.text.includes("+export const db = 1;")));
+    assert.equal(parts.some((p) => /mcp_t3-code_read_issue|\{"issue":1\}/.test(String(p.text ?? ""))), false);
+    assert.ok(parts.some((p) => p.status === "error" && String(p.text ?? "").includes("file does not exist")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

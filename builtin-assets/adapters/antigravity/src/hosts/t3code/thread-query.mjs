@@ -1,6 +1,7 @@
 import { isUuidDir } from "../../lib/paths.mjs";
 import { firstNonEmptyString } from "../../lib/protocol.mjs";
 import { listTables, queryAll, tableColumns } from "../../lib/sqlite.mjs";
+import { sortProviderTurns } from "./prompt-unwrap.mjs";
 
 const DRIVER = "antigravity";
 const MIRROR_NAMESPACE = "thread:subagent:";
@@ -340,6 +341,7 @@ export function loadAntigravityThreads(dbPath, options = {}) {
       }
     }
     if (threadTurns.length === 0) continue;
+    const sortedTurns = sortProviderTurns(threadTurns);
 
     threads.push({
       threadId: row.thread_id,
@@ -349,7 +351,7 @@ export function loadAntigravityThreads(dbPath, options = {}) {
       providerInstanceId: firstNonEmptyString(
         row.provider_instance_id,
         row.payload_instance_id,
-        threadTurns[0]?.providerInstanceId,
+        sortedTurns[0]?.providerInstanceId,
         providerThreadList[0]?.providerInstanceId,
       ) ?? DRIVER,
       worktreePath: firstNonEmptyString(row.payload_worktree_path),
@@ -360,7 +362,7 @@ export function loadAntigravityThreads(dbPath, options = {}) {
       createdAt: row.created_at ?? row.payload_created_at ?? null,
       updatedAt: row.updated_at ?? row.payload_updated_at ?? null,
       archivedAt: row.archived_at ?? row.payload_archived_at ?? null,
-      antigravityTurns: threadTurns,
+      antigravityTurns: sortedTurns,
       delegation: buildDelegation(row),
     });
   }

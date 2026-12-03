@@ -10,7 +10,7 @@ import {
   sessionRowsById,
 } from "../opencode/sqlite-sessions.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
-import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import { isImportThread, readOpencodeThreads, readOpencodeUserMessages } from "./schema-db.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
 
@@ -96,7 +96,7 @@ function threadSegments(thread) {
 }
 
 function groupSegments(segments) {
-  const ordered = [...segments].sort((a, b) => a.ordinal - b.ordinal);
+  const ordered = sortProviderTurns(segments);
   const groups = [];
   for (const segment of ordered) {
     const prev = groups.at(-1);
@@ -329,9 +329,10 @@ export function createT3CodeHost() {
       if (!bundle.length) continue;
       resolvedCount += 1;
       const segTurns = sliceSegmentTurns(bundle[0].turns, segment, usageCount, consumed);
+      const alignedMeta = matchSegmentTurnMeta(segTurns, segment.turnMeta);
       for (let idx = 0; idx < segTurns.length; idx += 1) {
         stitchedTurns.push(segTurns[idx]);
-        stitchedMeta.push(segment.turnMeta[idx] ?? segment.turnMeta[0] ?? null);
+        stitchedMeta.push(alignedMeta[idx]);
       }
       inferredProjectPath ??= bundle[0].project_path ?? null;
       for (const child of bundle.slice(1)) {
@@ -356,7 +357,7 @@ export function createT3CodeHost() {
     }
     const matched = alignCleanUserMessages(stitchedTurns, stitchedMeta, dbMessages);
     stitchedTurns.forEach((turn, idx) => {
-      if (!matched.has(idx)) {
+      if (!matched.has(idx) && turn?.prompt_kind !== "system") {
         const unwrapped = unwrapT3CodePromptText(turn.user_text);
         if (unwrapped) turn.user_text = unwrapped;
       }

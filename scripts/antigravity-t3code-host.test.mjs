@@ -902,3 +902,101 @@ test("T3 Code host: corrupt orchestration database degrades silently without blo
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("T3 Code host: orders multi-account turns by global runOrdinal and aligns mid-turn steer without duplicating prompts or overwriting system turns", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-run-ordinal-steer-"));
+  try {
+    const stateDir = path.join(sandbox, "t3-state");
+    mkdirSync(stateDir, { recursive: true });
+    const dbPath = path.join(stateDir, "statev2.sqlite");
+    const db = createT3CodeDb(dbPath);
+
+    const tid = "d4d4d4d4-4444-4444-8444-d4d4d4d4d4d4";
+    const nativeA = "e4e4e4e4-4444-4444-8444-e4e4e4e4e4e4";
+    const nativeB = "f4f4f4f4-4444-4444-8444-f4f4f4f4f4f4";
+
+    db.prepare("INSERT INTO projection_projects (project_id, title, workspace_root, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .run("proj-1", "repo", path.join(sandbox, "repos", "repo"), "2026-12-03T01:00:00Z", "2026-12-03T02:00:00Z");
+
+    insertThread(db, { tid, title: "Multi Account Switch + Steer" });
+    insertProviderThread(db, { tid, ptId: "pt-acct-1", nativeId: nativeA, providerInstanceId: "acct-1" });
+    insertProviderThread(db, { tid, ptId: "pt-acct-2", nativeId: nativeB, providerInstanceId: "acct-2" });
+
+    // Both provider threads restart ordinal at 1, while global order lives in runId `:ordinal:1..4`
+    insertTurn(db, {
+      tid, ptId: "pt-acct-1", nativeId: nativeA, ordinal: 1,
+      nodeId: `node:run:run:thread:${tid}:ordinal:1`,
+      runId: `run:thread:${tid}:ordinal:1`,
+      startedAt: "2026-12-03T01:00:00Z", completedAt: "2026-12-03T01:00:10Z",
+    });
+    insertTurn(db, {
+      tid, ptId: "pt-acct-2", nativeId: nativeB, ordinal: 1,
+      nodeId: `node:run:run:thread:${tid}:ordinal:2`,
+      runId: `run:thread:${tid}:ordinal:2`,
+      startedAt: "2026-12-03T01:02:00Z", completedAt: "2026-12-03T01:02:20Z",
+    });
+    insertTurn(db, {
+      tid, ptId: "pt-acct-2", nativeId: nativeB, ordinal: 2,
+      nodeId: `node:run:run:thread:${tid}:ordinal:3`,
+      runId: `run:thread:${tid}:ordinal:3`,
+      startedAt: "2026-12-03T01:05:00Z", completedAt: "2026-12-03T01:05:10Z",
+    });
+
+    insertMessage(db, {
+      messageId: "m-1", tid, text: "First prompt on acct-1",
+      runId: `run:thread:${tid}:ordinal:1`, nodeId: `node:run:run:thread:${tid}:ordinal:1`,
+      createdAt: "2026-12-03T01:00:00Z",
+    });
+    insertMessage(db, {
+      messageId: "m-2", tid, text: "Second prompt on acct-2",
+      runId: `run:thread:${tid}:ordinal:2`, nodeId: `node:run:run:thread:${tid}:ordinal:2`,
+      createdAt: "2026-12-03T01:02:00Z",
+    });
+    insertMessage(db, {
+      messageId: "m-2-steer", tid, text: "Steer mid-turn instruction",
+      runId: `run:thread:${tid}:ordinal:2`, nodeId: `node:run:run:thread:${tid}:ordinal:2`,
+      createdAt: "2026-12-03T01:03:00Z",
+    });
+    insertMessage(db, {
+      messageId: "m-3", tid, text: "Third prompt on acct-2",
+      runId: `run:thread:${tid}:ordinal:3`, nodeId: `node:run:run:thread:${tid}:ordinal:3`,
+      createdAt: "2026-12-03T01:05:00Z",
+    });
+    db.close();
+
+    writeTranscript(acpRootFor(stateDir, "acct-1"), nativeA, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:00:00Z", content: "<USER_REQUEST>Raw 1</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:00:05Z", content: "Answer 1." },
+    ]);
+    writeTranscript(acpRootFor(stateDir, "acct-2"), nativeB, [
+      { source: "SYSTEM", type: "SYSTEM_MESSAGE", created_at: "2026-12-03T01:01:50Z", content: "<task-notification><summary>Resumed on acct-2</summary></task-notification>" },
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:02:00Z", content: "<USER_REQUEST>Raw 2</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:02:10Z", content: "Working." },
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:03:00Z", content: "<USER_REQUEST>Steer mid-turn instruction</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:03:10Z", content: "Advising only." },
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:05:00Z", content: "<USER_REQUEST>Raw 3</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:05:05Z", content: "Answer 3." },
+    ]);
+
+    const readEvents = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: `t3code:${tid}` },
+    }, { homeDir: sandbox });
+    const sessions = readEvents.filter((ev) => ev.type === "item" && ev.item?.kind === "session").map((ev) => ev.item.session);
+    assert.equal(sessions.length, 1);
+    const turns = sessions[0].turns;
+    assert.deepEqual(
+      turns.map((t) => ({ kind: t.prompt_kind ?? "user", text: t.user_text })),
+      [
+        { kind: "user", text: "First prompt on acct-1" },
+        { kind: "system", text: "<task-notification><summary>Resumed on acct-2</summary></task-notification>" },
+        { kind: "user", text: "Second prompt on acct-2" },
+        { kind: "user", text: "Steer mid-turn instruction" },
+        { kind: "user", text: "Third prompt on acct-2" },
+      ],
+    );
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

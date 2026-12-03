@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "antigravity",
   "name": "Antigravity",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -75,6 +75,17 @@
       "allowed_renderers": [
         "diff"
       ]
+    },
+    {
+      "id": "antigravity.reasoning",
+      "semantic_role": "reasoning",
+      "label": "Reasoning",
+      "default_renderer": "markdown",
+      "allowed_renderers": [
+        "markdown",
+        "plain"
+      ],
+      "icon_hint": "brain"
     },
     {
       "id": "antigravity.skill-content",

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 
 export const ADAPTER_ID = "codebuddy";
-export const CONTENT_CARD_SCHEMA_VERSION = "codebuddy-content-cards-v1";
+export const CONTENT_CARD_SCHEMA_VERSION = "codebuddy-content-cards-v2";
 
 export function sanitizeSessionShortTitle(text, maxLength = 36) {
   if (!text) return null;

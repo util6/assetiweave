@@ -1012,3 +1012,90 @@ test("reprojectStoredSession protects prompt_envelope and collapses legacy piped
   ]);
   assert.equal(JSON.parse(parts[1].metadata_json).batch_count, 2);
 });
+
+test("payload policy never flips read or search output containing exit code text into failed status", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          text: "Tool: read_file\nPath: /tmp/project/tests/exit.test.ts",
+          source_execution_id: "read-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { tool_name: "read_file", execution_kind: "read", signal: "ambient" },
+        }),
+        part({
+          text: "Showing lines 1-5 of 10\n1: test('exit code', () => {\n2:   const s = 'Process exited with code 1.';\n3:   throw 'error: failed';\n4: });",
+          source_execution_id: "read-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { tool_name: "read_file", execution_kind: "read", signal: "ambient" },
+        }),
+        part({
+          text: 'Search "exit code" @ /tmp/project',
+          source_execution_id: "search-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { tool_name: "grep_search", execution_kind: "search", signal: "ambient" },
+        }),
+        part({
+          text: "src/app.log:42:ELIFECYCLE Command failed with exit code 100",
+          source_execution_id: "search-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { tool_name: "grep_search", execution_kind: "search", signal: "ambient" },
+        }),
+      ],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+
+  const resultParts = session.turns[0].parts.filter((p) => p.content_card?.kind === "antigravity.result");
+  assert.equal(resultParts.length, 2);
+  assert.equal(resultParts[0].status, "completed");
+  assert.equal(resultParts[0].exit_code, 0);
+  assert.equal(resultParts[0].text, null);
+  assert.equal(resultParts[1].status, "completed");
+  assert.equal(resultParts[1].exit_code, 0);
+  assert.equal(resultParts[1].text, null);
+});
+
+test("payload policy parses bare Command exited with code 0 and drops paired successful unclassified results", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          kind: "command",
+          command: "cargo check",
+          source_execution_id: "cmd-bare-0",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+          metadata: { type: "command", tool_name: "run_command", source_execution_id: "cmd-bare-0" },
+        }),
+        part({
+          text: "Command exited with code 0.\n\nNo output from the command.",
+          source_execution_id: "cmd-bare-0",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { type: "result", tool_name: "run_command", source_execution_id: "cmd-bare-0" },
+        }),
+        part({
+          text: "Tool: custom_paired_tool",
+          source_execution_id: "unclassified-paired",
+          content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "plain" },
+          metadata: { type: "tool", tool_name: "custom_paired_tool", source_execution_id: "unclassified-paired" },
+        }),
+        part({
+          text: "{\"huge\":\"json payload that should be cleared\"}",
+          status: "success",
+          exit_code: 0,
+          source_execution_id: "unclassified-paired",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { type: "result", tool_name: "custom_paired_tool", source_execution_id: "unclassified-paired" },
+        }),
+      ],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+
+  assert.equal(session.turns[0].parts.length, 2, "both shell and paired unclassified empty results are dropped");
+  assert.equal(session.turns[0].parts[0].status, "completed");
+  assert.equal(session.turns[0].parts[0].exit_code, 0);
+  assert.equal(session.turns[0].parts[1].text, "Tool: custom_paired_tool");
+});

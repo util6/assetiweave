@@ -108,6 +108,7 @@ export function parseSqliteSteps(dbPath) {
       const sub20 = decodeProto(f20.buf);
       const textBuf = sub20[1]?.[0]?.buf || sub20[8]?.[0]?.buf;
       const responseText = textBuf ? textBuf.toString("utf8") : "";
+      const thinkingText = sub20[3]?.[0]?.buf ? sub20[3][0].buf.toString("utf8") : "";
       const toolCalls = [];
       const tcList = sub20[7] || [];
       for (const tc of tcList) {
@@ -125,11 +126,12 @@ export function parseSqliteSteps(dbPath) {
           function: { name: toolName, arguments: argsRaw },
         });
       }
-      if (responseText || toolCalls.length > 0) {
+      if (responseText || thinkingText || toolCalls.length > 0) {
         steps.push({
           source: "MODEL",
           type: "PLANNER_RESPONSE",
           content: responseText,
+          thinking: thinkingText,
           tool_calls: toolCalls,
           created_at: ts,
         });
@@ -193,6 +195,40 @@ export function parseSqliteSteps(dbPath) {
         type: "GREP_SEARCH",
         content: lines.join("\n"),
         status: "DONE",
+        created_at: ts,
+      });
+    } else if (r.step_type === 132) {
+      const statusVal = top[4]?.[0]?.val;
+      const f5 = top[5]?.[0] ? decodeProto(top[5][0].buf) : {};
+      const f5Sub4 = f5[4]?.[0] ? decodeProto(f5[4][0].buf) : {};
+      const callId = f5Sub4[1]?.[0]?.buf?.toString("utf8") || "";
+      const toolName = f5Sub4[2]?.[0]?.buf?.toString("utf8") || "";
+      const f31 = top[31]?.[0] ? decodeProto(top[31][0].buf) : {};
+      const errorMsg = (
+        f31[2]?.[0]?.buf
+        || f31[3]?.[0]?.buf
+        || f31[1]?.[0]?.buf
+      )?.toString("utf8") || "";
+      const f140 = top[140]?.[0] ? decodeProto(top[140][0].buf) : {};
+      const f140Sub2 = f140[2]?.[0] ? decodeProto(f140[2][0].buf) : {};
+      const output = f140Sub2[1]?.[0]?.buf?.toString("utf8") || "";
+      const isError = Boolean(errorMsg) || (statusVal != null && statusVal !== 3n && statusVal !== 4n);
+      const status = isError ? "ERROR" : (statusVal === 4n ? "CANCELLED" : "DONE");
+      let type = "GENERIC";
+      if (isError) type = "ERROR_MESSAGE";
+      else if (toolName === "run_command") type = "RUN_COMMAND";
+      else if (toolName === "read_file" || toolName === "view_file") type = "VIEW_FILE";
+      else if (toolName === "grep_search") type = "GREP_SEARCH";
+      else if (toolName === "list_dir" || toolName === "list_directory") type = "LIST_DIRECTORY";
+      else if (/write|replace|edit|patch|delete_file|move_file/i.test(toolName)) type = "CODE_ACTION";
+      steps.push({
+        source: "MODEL",
+        type,
+        call_id: callId || null,
+        tool_name: toolName || null,
+        content: output || errorMsg,
+        ...(errorMsg ? { error: errorMsg } : {}),
+        status,
         created_at: ts,
       });
     } else if (r.step_type === 17) {

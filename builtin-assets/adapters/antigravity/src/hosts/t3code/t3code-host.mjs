@@ -8,7 +8,7 @@ import { inferProjectPath } from "../../domain/project-path.mjs";
 import { isSyntheticWorkOrderText } from "../../domain/work-orders.mjs";
 import { buildSessionTree, materializeSessionTree } from "../native/session-tree.mjs";
 import { createAcpLocator } from "./acp-locator.mjs";
-import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import {
   detectT3CodeSchemaDialect,
   resolveDefaultT3CodeSource,
@@ -67,8 +67,9 @@ export function parseT3CodeLocator(locator) {
 }
 
 function groupNativeSegments(antigravityTurns) {
+  const ordered = sortProviderTurns(antigravityTurns);
   const segments = [];
-  for (const turn of antigravityTurns) {
+  for (const turn of ordered) {
     const prev = segments.at(-1);
     if (prev && prev.nativeSessionId === turn.nativeSessionId) {
       prev.turnMeta.push(turn);
@@ -257,10 +258,11 @@ export function createT3CodeHost() {
         if (!tree) continue;
 
         const segTurns = sliceSegmentTurns(tree.session.turns, seg, segmentUsageCount, segmentConsumedTurns);
+        const alignedMeta = matchSegmentTurnMeta(segTurns, seg.turnMeta);
 
         for (let idx = 0; idx < segTurns.length; idx += 1) {
           stitchedTurns.push(segTurns[idx]);
-          stitchedTurnMeta.push(seg.turnMeta[idx] ?? seg.turnMeta[0] ?? null);
+          stitchedTurnMeta.push(alignedMeta[idx]);
         }
         inferredProjectFromSegments ??= tree.session.project_path;
         allChildren.push(...tree.children);
@@ -275,9 +277,10 @@ export function createT3CodeHost() {
           segmentUsageCount,
           segmentConsumedTurns,
         );
+        const alignedMeta = matchSegmentTurnMeta(segTurns, seg.turnMeta);
         for (let idx = 0; idx < segTurns.length; idx += 1) {
           stitchedTurns.push(segTurns[idx]);
-          stitchedTurnMeta.push(seg.turnMeta[idx] ?? seg.turnMeta[0] ?? null);
+          stitchedTurnMeta.push(alignedMeta[idx]);
         }
         inferredProjectFromSegments ??= toPortableProjectPath(parsed.projectPath);
       }

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "io.github.util6.antigravity-session",
   "name": "Antigravity Session Parser",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,15 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.0",
+      "date": "2026-12-03",
+      "notes": [
+        "Emit antigravity.reasoning cards from PLANNER_RESPONSE.thinking and decode SQLite step_type 15 thinking & step_type 132 tool results.",
+        "Fix GENERIC write_file/edit_file/run_command result matching, bind pendingFileOperations by executionId, fix SKILL.md read_file extraction, and strictly drop unsupported ACP/MCP tools.",
+        "Keep mid-turn SYSTEM_MESSAGE/CONTEXT_SUMMARY injections inside the active turn and adopt shared T3 Code runOrdinal ordering & safe turnMeta alignment."
+      ]
+    },
     {
       "version": "1.8.1",
       "date": "2026-12-01",

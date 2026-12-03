@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.0",
+      "channel": "stable",
+      "released_at": "2026-12-03T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/io.github.util6.antigravity-session-1.9.0-universal.zip",
+      "artifact_size": 331223,
+      "artifact_sha256": "6ae664afe9c1486b12f7447f44a36799478261ed1d76299cedc12d053c36c1a7",
+      "changelog_markdown": "## 1.9.0\n\n- Emit antigravity.reasoning cards from PLANNER_RESPONSE.thinking and decode SQLite step_type 15 thinking & step_type 132 tool results.\n- Fix GENERIC write_file/edit_file/run_command result matching, bind pendingFileOperations by executionId, fix SKILL.md read_file extraction, and strictly drop unsupported ACP/MCP tools.\n- Keep mid-turn SYSTEM_MESSAGE/CONTEXT_SUMMARY injections inside the active turn and adopt shared T3 Code runOrdinal ordering & safe turnMeta alignment.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.8.1",
       "channel": "stable",
       "released_at": "2026-12-01T00:00:00Z",

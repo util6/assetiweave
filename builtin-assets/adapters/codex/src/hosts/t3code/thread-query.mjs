@@ -1,4 +1,5 @@
 import { columnOrNull, jsonAt, listTables, queryAll, tableColumns } from "./t3-sqlite.mjs";
+import { sortProviderTurns } from "./prompt-unwrap.mjs";
 
 const DRIVER = "codex";
 const MIRROR_NAMESPACE = "thread:subagent:";
@@ -360,6 +361,7 @@ export function loadCodexThreads(dbPath, options = {}) {
       }
     }
     if (threadTurns.length === 0) continue;
+    const sortedTurns = sortProviderTurns(threadTurns);
 
     const importBase = importBaseOf(row.thread_id);
     threads.push({
@@ -369,7 +371,7 @@ export function loadCodexThreads(dbPath, options = {}) {
       providerInstanceId: firstString(
         row.provider_instance_id,
         row.payload_instance_id,
-        threadTurns[0]?.providerInstanceId,
+        sortedTurns[0]?.providerInstanceId,
         providerThreadList[0]?.providerInstanceId,
       ) ?? DRIVER,
       worktreePath: firstString(row.payload_worktree_path),
@@ -379,7 +381,7 @@ export function loadCodexThreads(dbPath, options = {}) {
       archivedAt: row.archived_at ?? row.payload_archived_at ?? null,
       isImport: Boolean(importBase) || firstString(row.payload_history_origin) === "v1_import",
       importBase,
-      nativeTurns: threadTurns,
+      nativeTurns: sortedTurns,
       delegation: buildDelegation(row),
     });
   }

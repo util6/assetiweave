@@ -1,10 +1,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { emitWarning, firstNonEmptyString, collapseWhitespace } from "../lib/protocol.mjs";
-import { displayTurns, extractUserRequestText, sanitizeSessionShortTitle, textPart } from "../lib/text-budget.mjs";
+import { displayTurns, extractUserRequestText, reasoningPart, sanitizeSessionShortTitle, textPart } from "../lib/text-budget.mjs";
 import { inferProjectPathFromToolCalls, inferProjectPathFromTranscriptSteps } from "../domain/project-path.mjs";
-import { fileOperationFromToolCall, matchPendingFileOperation, operationFromMatchedCall } from "../domain/file-diff.mjs";
+import {
+  commitFileOperationCache,
+  fileOperationFromToolCall,
+  matchPendingFileOperation,
+  operationFromMatchedCall,
+} from "../domain/file-diff.mjs";
 import { isSubagentCall, resolveTurnForStep, subagentAnchorPart, subagentItemsFromCall, subagentStatusFromRegistryState } from "../domain/subagents.mjs";
+import {
+  findMatchingToolCallIndex,
+  isCodeActionFailureText,
+  isSupportedAntigravityTool,
+} from "../domain/tool-matching.mjs";
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
 import {
@@ -173,11 +183,12 @@ export function buildTurnsFromSteps(steps, options = {}) {
 
     if (Number.isInteger(step.step_index) && current) stepIndexTurns.set(step.step_index, current);
 
-    // 纯系统触发步：<SYSTEM_MESSAGE>/<CONTEXT_SUMMARY> 整条注入，不承载真人正文。
+    // 纯系统触发步：仅当位于会话首部、尚无活跃用户轮次时创建 system Turn；
+    // 轮次中途注入的重启通知、后台任务回报、Plan 模式切换等 SYSTEM_MESSAGE 并入当前轮次，不再劈裂 Turn。
     if (source === "SYSTEM" && (type === "SYSTEM_MESSAGE" || type === "CONTEXT_SUMMARY")) {
+      if (current) continue;
       const content = String(step.content ?? "").trim();
       if (content) {
-        if (current) turns.push(current);
         const classification = classifyPromptText(content);
         current = {
           external_id: `turn-${turns.length}`,
@@ -245,6 +256,12 @@ export function buildTurnsFromSteps(steps, options = {}) {
     }
 
     if (type === "PLANNER_RESPONSE" && source === "MODEL") {
+      const thinkingText = String(step.thinking ?? "").trim();
+      if (thinkingText) {
+        const thinkingPart = reasoningPart(thinkingText);
+        if (thinkingPart) current.parts.push(thinkingPart);
+      }
+
       const responseText = String(step.content ?? "").trim();
       const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
       const subagentCalls = toolCalls.filter(isSubagentCall);
@@ -256,17 +273,28 @@ export function buildTurnsFromSteps(steps, options = {}) {
       }
 
       if (otherCalls.length > 0) {
-        pendingFileOperations.push(
-          ...otherCalls.map((call) => fileOperationFromToolCall(call, knownFileContents)).filter(Boolean),
-        );
+        const supportedCalls = [];
         for (let idx = 0; idx < otherCalls.length; idx += 1) {
           const call = otherCalls[idx];
           if (!call?.name) continue;
-          call.execution_id = toolCallExecutionId(call, current.external_id, current.parts.length + idx + 1);
-          pendingToolCalls.push({ executionId: call.execution_id, name: call.name, args: call.args });
+          const executionId = toolCallExecutionId(call, current.external_id, current.parts.length + idx + 1);
+          call.execution_id = executionId;
+          const ignored = !isSupportedAntigravityTool(call.name);
+          pendingToolCalls.push({ executionId, name: call.name, args: call.args, ignored });
+          if (!ignored) supportedCalls.push(call);
         }
-        current.parts.push(...toolCallParts(otherCalls, current.external_id));
-        projectPath ??= inferProjectPathFromToolCalls(otherCalls);
+        if (supportedCalls.length > 0) {
+          pendingFileOperations.push(
+            ...supportedCalls
+              .map((call) => fileOperationFromToolCall(call, knownFileContents, {
+                mutateCache: false,
+                executionId: call.execution_id,
+              }))
+              .filter(Boolean),
+          );
+          current.parts.push(...toolCallParts(supportedCalls, current.external_id));
+          projectPath ??= inferProjectPathFromToolCalls(supportedCalls);
+        }
       }
 
       if (subagentCalls.length > 0) {
@@ -293,31 +321,14 @@ export function buildTurnsFromSteps(steps, options = {}) {
         "GREP_SEARCH", "LIST_DIRECTORY", "ERROR_MESSAGE", "GENERIC",
       ];
       if (resultTypes.includes(type)) {
-        const strippedContent = type === "GENERIC" ? stripEnvelopeText(step.content) : "";
-        let matchedIndex = -1;
-        if (type === "RUN_COMMAND" || (type === "GENERIC" && /(?:The command|Process)\s+exited\s+with\s+code/i.test(step.content))) {
-          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "run_command");
-        } else if (type === "VIEW_FILE" || (type === "GENERIC" && /(?:File Path:\s*`|Showing lines\s+\d+)/i.test(step.content))) {
-          matchedIndex = pendingToolCalls.findIndex((c) => /view_file|read_file|read_url/i.test(c.name));
-        } else if (type === "GENERIC" && /^A\d+:/m.test(strippedContent)) {
-          matchedIndex = pendingToolCalls.findIndex((c) => isAskQuestionTool(c.name));
-        } else if (type === "GENERIC" && /^(?:ok|done|success|steps updated\.?)$/i.test(strippedContent)) {
-          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "update_steps");
-        } else if (type === "GENERIC" && /^Plan mode is (?:on|off)\.?$/i.test(strippedContent)) {
-          matchedIndex = pendingToolCalls.findIndex((c) => c.name === "exit_plan_mode" || c.name === "enter_plan_mode");
-        } else if (type === "GREP_SEARCH" || (type === "GENERIC" && /grep|search|find/i.test(step.content))) {
-          matchedIndex = pendingToolCalls.findIndex((c) => /grep|search|find/i.test(c.name));
-        } else if (type === "LIST_DIRECTORY") {
-          matchedIndex = pendingToolCalls.findIndex((c) => /list_dir|list_directory/i.test(c.name));
-        } else if (type === "CODE_ACTION") {
-          matchedIndex = pendingToolCalls.findIndex((c) => /write|replace|edit|patch/i.test(c.name));
-        }
-        if (matchedIndex < 0 && pendingToolCalls.length > 0) {
-          matchedIndex = 0;
-        }
+        const matchedIndex = findMatchingToolCallIndex(pendingToolCalls, step, stripEnvelopeText);
         const matchedCall = matchedIndex >= 0 ? pendingToolCalls.splice(matchedIndex, 1)[0] : null;
         const sourceExecutionId = matchedCall?.executionId ?? null;
 
+        if (matchedCall?.ignored || (!matchedCall && step.tool_name && !isSupportedAntigravityTool(step.tool_name))) {
+          current.ended_at = timestamp;
+          continue;
+        }
         if (matchedCall?.isSubagentDispatch || (matchedCall && isSubagentCall(matchedCall))) {
           current.ended_at = timestamp;
           continue;
@@ -335,11 +346,28 @@ export function buildTurnsFromSteps(steps, options = {}) {
         }
 
         const isCodeAction = type === "CODE_ACTION" || (matchedCall && /write|replace|edit|patch/i.test(matchedCall.name));
-        const fileOperation = isCodeAction
-          ? (matchPendingFileOperation(pendingFileOperations, step.content) || operationFromMatchedCall(matchedCall, knownFileContents))
+        const consumedFileOperation = isCodeAction
+          ? (matchPendingFileOperation(pendingFileOperations, step.content, sourceExecutionId)
+            || operationFromMatchedCall(matchedCall, knownFileContents, {
+              mutateCache: false,
+              executionId: sourceExecutionId,
+            }))
           : null;
+        const failedCodeAction = isCodeAction && (
+          type === "ERROR_MESSAGE"
+          || step.status === "ERROR"
+          || step.status === "CANCELLED"
+          || isCodeActionFailureText(step.content)
+        );
+        const fileOperation = failedCodeAction ? null : consumedFileOperation;
+        const effectiveStep = failedCodeAction && step.status !== "ERROR"
+          ? { ...step, status: "ERROR", error: step.error ?? stripEnvelopeText(step.content) }
+          : step;
+        if (fileOperation) {
+          commitFileOperationCache(fileOperation, knownFileContents);
+        }
 
-        current.parts.push(...toolResultPart(step, fileOperation, sourceExecutionId, matchedCall));
+        current.parts.push(...toolResultPart(effectiveStep, fileOperation, sourceExecutionId, matchedCall));
         current.ended_at = timestamp;
       }
     }

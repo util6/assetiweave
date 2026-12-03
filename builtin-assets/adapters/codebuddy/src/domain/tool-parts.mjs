@@ -2,12 +2,48 @@ import { ADAPTER_ID, compactObject } from "../lib/protocol.mjs";
 import { createUnifiedNewFileDiff, createUnifiedReplaceDiff } from "./file-diff.mjs";
 import { formatAmbientToolAction } from "../../payload-policy.mjs";
 
-export const READ_TOOLS = ["Read", "present_files", "show_widget", "widget_guidelines"];
+export const READ_TOOLS = ["Read", "LS", "List", "WebFetch", "present_files", "show_widget", "widget_guidelines"];
 export const SEARCH_TOOLS = ["Grep", "Glob", "WebSearch"];
 
+const SUPPORTED_CODEBUDDY_TOOLS = new Set([
+  "bash",
+  "write",
+  "edit",
+  "multiedit",
+  "notebookedit",
+  "read",
+  "grep",
+  "glob",
+  "webfetch",
+  "websearch",
+  "ls",
+  "list",
+  "todowrite",
+  "updateplan",
+  "agent",
+  "present_files",
+  "show_widget",
+  "widget_guidelines",
+]);
+
+export function isSupportedCodebuddyTool(toolName) {
+  return SUPPORTED_CODEBUDDY_TOOLS.has(String(toolName ?? "").trim().toLowerCase());
+}
+
+export function resolveFilePathArg(args) {
+  if (!args || typeof args !== "object") return null;
+  for (const key of ["path", "file_path", "filePath"]) {
+    if (typeof args[key] === "string" && args[key].trim()) {
+      return args[key].trim();
+    }
+  }
+  return null;
+}
+
 export function executionKindForTool(toolName) {
-  if (READ_TOOLS.includes(toolName)) return "read";
-  if (SEARCH_TOOLS.includes(toolName)) return "search";
+  const lower = String(toolName ?? "").trim().toLowerCase();
+  if (READ_TOOLS.some((t) => t.toLowerCase() === lower)) return "read";
+  if (SEARCH_TOOLS.some((t) => t.toLowerCase() === lower)) return "search";
   return null;
 }
 
@@ -23,7 +59,8 @@ export function extractBashOutput(text) {
 }
 
 export function buildWriteFileChangePart({ toolName, callId, args, cwd }) {
-  const diffText = createUnifiedNewFileDiff(args.path, args.content);
+  const targetPath = resolveFilePathArg(args);
+  const diffText = createUnifiedNewFileDiff(targetPath, args.content);
   return {
     role: "tool",
     kind: "file_change",
@@ -34,7 +71,7 @@ export function buildWriteFileChangePart({ toolName, callId, args, cwd }) {
     status: "success",
     exit_code: 0,
     source_execution_id: callId,
-    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: args.path }),
+    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: targetPath }),
     content_card: {
       schema_version: 1,
       kind: `${ADAPTER_ID}.file-change`,
@@ -45,7 +82,8 @@ export function buildWriteFileChangePart({ toolName, callId, args, cwd }) {
 }
 
 export function buildEditFileChangePart({ toolName, callId, args, cwd }) {
-  const diffText = createUnifiedReplaceDiff(args.path, args.old_string, args.new_string);
+  const targetPath = resolveFilePathArg(args);
+  const diffText = createUnifiedReplaceDiff(targetPath, args.old_string, args.new_string);
   return {
     role: "tool",
     kind: "file_change",
@@ -56,7 +94,7 @@ export function buildEditFileChangePart({ toolName, callId, args, cwd }) {
     status: "success",
     exit_code: 0,
     source_execution_id: callId,
-    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: args.path }),
+    metadata_json: JSON.stringify({ tool_name: toolName, execution_kind: "file_change", file_path: targetPath }),
     content_card: {
       schema_version: 1,
       kind: `${ADAPTER_ID}.file-change`,
@@ -137,7 +175,7 @@ export function buildToolCallPart({ toolName, callId, args, cwd }) {
       tool_name: toolName,
       execution_kind: executionKind,
       signal,
-      file_path: args?.path,
+      file_path: resolveFilePathArg(args) ?? undefined,
       command_label: commandLabel,
     }),
     content_card: {
@@ -181,7 +219,7 @@ export function buildToolResultPart({ matchedTool, matchedCall, callId, entry, o
       exit_code: exitCode,
       execution_kind: executionKind,
       signal,
-      file_path: matchedCall?.args?.path,
+      file_path: resolveFilePathArg(matchedCall?.args) ?? undefined,
       tool_name: matchedTool,
     }),
     content_card: {

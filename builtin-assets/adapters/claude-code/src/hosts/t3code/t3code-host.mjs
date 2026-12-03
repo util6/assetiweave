@@ -10,7 +10,7 @@ import { linkChildrenToAnchors } from "../claude-code/session-builder.mjs";
 import { aggregateNativeRoots, discoverClaudeInstances } from "./instances.mjs";
 import { normalizeNativeSessionId } from "./ids.mjs";
 import { collectSubagentFiles, createNativeLocator, statOrNull } from "./native-locator.mjs";
-import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
 import { readClaudeThreads, readClaudeUserMessages } from "./thread-query.mjs";
 
@@ -90,7 +90,7 @@ function selectThreadTurns(thread) {
 }
 
 function buildSegments(turns) {
-  const ordered = [...turns].sort((a, b) => a.ordinal - b.ordinal);
+  const ordered = sortProviderTurns(turns);
   const segments = [];
   for (const turn of ordered) {
     const prev = segments.at(-1);
@@ -228,9 +228,10 @@ export function createT3CodeHost() {
       if (!built.length) continue;
       resolvedCount += 1;
       const segmentTurns = sliceSegmentTurns(built[0].turns, segment, usageCount, consumed);
+      const alignedMeta = matchSegmentTurnMeta(segmentTurns, segment.turnMeta);
       for (let index = 0; index < segmentTurns.length; index += 1) {
         stitchedTurns.push(segmentTurns[index]);
-        stitchedMeta.push(segment.turnMeta[index] ?? null);
+        stitchedMeta.push(alignedMeta[index]);
       }
       inferredProjectPath ??= built[0].project_path ?? null;
       for (const child of built.slice(1)) {
@@ -248,7 +249,7 @@ export function createT3CodeHost() {
     const messages = readClaudeUserMessages(state.source.dbPath, thread.threadId);
     const matched = alignCleanUserMessages(stitchedTurns, stitchedMeta, messages);
     stitchedTurns.forEach((turn, index) => {
-      if (!matched.has(index)) {
+      if (!matched.has(index) && turn?.prompt_kind !== "system") {
         const unwrapped = unwrapT3CodePromptText(turn.user_text);
         if (unwrapped) turn.user_text = unwrapped;
       }
