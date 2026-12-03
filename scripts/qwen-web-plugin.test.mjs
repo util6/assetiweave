@@ -10,7 +10,6 @@ import test from "node:test";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const pluginPath = path.join(repositoryRoot, "builtin-assets/adapters/qwen-web/plugin.js");
-const sdkPath = path.join(repositoryRoot, "builtin-assets/adapters/common/web-plugin-sdk.cjs");
 const adapterDir = path.join(repositoryRoot, "builtin-assets/adapters/qwen-web");
 
 test("qwen-web manifest declares the v2 plugin protocol and drops legacy probe scripts", () => {
@@ -449,7 +448,6 @@ function runQwenPlugin(baseUrl, overrides) {
     const child = spawn(process.execPath, [pluginPath], {
       env: {
         ...process.env,
-        ASSETIWEAVE_WEB_PLUGIN_SDK: sdkPath,
         ASSETIWEAVE_QWEN_API_BASE: baseUrl,
         ASSETIWEAVE_QWEN_PROBE_BASE: baseUrl,
         ASSETIWEAVE_QWEN_SITE_URL: "https://www.qianwen.com/",

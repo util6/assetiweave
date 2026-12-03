@@ -11,7 +11,6 @@ import test from "node:test";
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterDir = path.join(repositoryRoot, "builtin-assets", "adapters", "chatgpt-web");
 const pluginPath = path.join(adapterDir, "web-plugin.cjs");
-const sdkPath = path.join(repositoryRoot, "builtin-assets", "adapters", "common", "web-plugin-sdk.cjs");
 
 const SESSION_COOKIE = {
   name: "sid",
@@ -25,7 +24,7 @@ const SESSION_COOKIE = {
 function runPlugin(input) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [pluginPath], {
-      env: { ...process.env, ASSETIWEAVE_WEB_PLUGIN_SDK: sdkPath },
+      env: { ...process.env },
     });
     let stdout = "";
     let stderr = "";
