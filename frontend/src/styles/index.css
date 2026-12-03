@@ -464,7 +464,9 @@
   }
 
   .conversation-surface .ui-resize-handle:hover::before,
-  .conversation-surface .ui-resize-handle:focus-visible::before {
+  .conversation-surface .ui-resize-handle:focus-visible::before,
+  .conversation-surface .ui-resize-handle[data-separator="hover"]::before,
+  .conversation-surface .ui-resize-handle[data-separator="active"]::before {
     background: linear-gradient(
       180deg,
       transparent,
@@ -755,13 +757,17 @@
   }
 
   .ui-resize-handle:hover,
-  .ui-resize-handle:focus-visible {
+  .ui-resize-handle:focus-visible,
+  .ui-resize-handle[data-separator="hover"],
+  .ui-resize-handle[data-separator="active"] {
     background: rgb(var(--theme-glow) / 0.08);
     box-shadow: 0 0 18px rgb(var(--theme-glow) / 0.16);
   }
 
   .ui-resize-handle:hover::after,
-  .ui-resize-handle:focus-visible::after {
+  .ui-resize-handle:focus-visible::after,
+  .ui-resize-handle[data-separator="hover"]::after,
+  .ui-resize-handle[data-separator="active"]::after {
     background: linear-gradient(
       180deg,
       rgb(var(--color-primary) / 0.96),
@@ -1823,7 +1829,9 @@
   }
 
   .ui-workbench-surface .ui-resize-handle:hover::before,
-  .ui-workbench-surface .ui-resize-handle:focus-visible::before {
+  .ui-workbench-surface .ui-resize-handle:focus-visible::before,
+  .ui-workbench-surface .ui-resize-handle[data-separator="hover"]::before,
+  .ui-workbench-surface .ui-resize-handle[data-separator="active"]::before {
     background: linear-gradient(
       180deg,
       transparent,
