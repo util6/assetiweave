@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -211,5 +211,43 @@ test("Package guard: detects directory-level drift, orphan/missing files, and sy
     assert.equal(pathsEqual(sourceDir, targetDir), false);
   } finally {
     rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+// Brand contract: every packaged adapter publishes a `com.assetiweave.*` package
+// id, and no shipped catalog artifact (index / legacy catalog / history /
+// package manifest) may still carry the legacy `io.github.util6.` prefix. This
+// guards the one-time brand migration from silently reintroducing dual naming.
+test("Brand: shipped adapter catalogs and manifests use only the com.assetiweave.* namespace", () => {
+  const catalogRoot = path.join(repositoryRoot, "builtin-assets");
+  const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+  const brandPattern = /^com\.assetiweave\.[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+  const index = readJson(path.join(catalogRoot, "index.json"));
+  const legacyCatalog = readJson(path.join(catalogRoot, "catalog.json"));
+  assert.equal(index.packages.length, 9, "expected exactly nine packaged adapters");
+
+  const indexIds = new Set(index.packages.map((entry) => entry.package_id));
+  for (const entry of index.packages) {
+    assert.match(entry.package_id, brandPattern, `legacy or malformed package id: ${entry.package_id}`);
+    assert.equal(entry.history_url, `history/${entry.package_id}.json`, `history_url must mirror package id: ${entry.package_id}`);
+    const historyPath = path.join(catalogRoot, entry.history_url);
+    const history = readJson(historyPath);
+    assert.equal(history.package_id, entry.package_id, `history package id mismatch for ${entry.package_id}`);
+    const serializedHistory = JSON.stringify(history);
+    assert.ok(!serializedHistory.includes("io.github.util6."), `legacy package id remains inside ${entry.history_url}`);
+  }
+
+  const catalogIds = new Set(legacyCatalog.items.map((item) => item.id));
+  for (const id of catalogIds) {
+    assert.match(id, brandPattern, `legacy or malformed legacy-catalog id: ${id}`);
+  }
+  assert.deepEqual([...catalogIds].sort(), [...indexIds].sort(), "legacy catalog ids must match the v2 index");
+
+  const adapterDirs = ["antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex", "gemini-web", "opencode", "qwen-web", "zcode"];
+  for (const adapterId of adapterDirs) {
+    const manifest = readJson(path.join(catalogRoot, "adapters", adapterId, "conversation-adapter-package.json"));
+    assert.match(manifest.package_id, brandPattern, `manifest package id not rebranded: ${adapterId}`);
+    assert.ok(!JSON.stringify(manifest).includes("io.github.util6."), `legacy package id remains in ${adapterId} manifest`);
   }
 });

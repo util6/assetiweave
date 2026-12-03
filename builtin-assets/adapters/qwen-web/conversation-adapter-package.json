@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.qwen-web",
+  "package_id": "com.assetiweave.qwen-web",
   "name": "Qwen Web Harvester",
   "version": "0.6.1",
   "min_core_version": "0.5.2",

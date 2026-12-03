@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.opencode-session",
+  "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
   "version": "1.7.2",
   "min_core_version": "0.5.2",
