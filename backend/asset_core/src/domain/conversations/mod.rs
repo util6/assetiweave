@@ -94,6 +94,47 @@ pub enum ConversationAdapterPackageOrigin {
     DevOverride,
 }
 
+/// 插件安装来源三态（#339）。
+///
+/// 前端此前只能从 `local_directory` / `dev_override` 之类的安装记录里猜「这是不是
+/// 开发者来源」。三态把这个判断固化在后端：市场读路径直接给出结果，前端不再推导。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallSourceKind {
+    /// 从市场（发布目录）安装的正式包。
+    Registry,
+    /// 开发者工作区来源：本地目录注册 / 开发态升级 / 历史 dev_override 行。
+    Developer,
+    /// 外部本地导入：Git 跟踪的目录与 legacy 外部包。
+    Custom,
+}
+
+impl InstallSourceKind {
+    /// 由安装记录里的 origin 推导三态。
+    ///
+    /// 这是唯一映射点：`managed_release` 与内置包属于市场侧，`local_directory`
+    /// 与 `dev_override` 属于开发者工作区，`git_ref` 与 `legacy_external` 属于
+    /// 外部导入的三类来源。
+    pub fn from_origin(origin: ConversationAdapterPackageOrigin) -> Self {
+        match origin {
+            ConversationAdapterPackageOrigin::ManagedRelease
+            | ConversationAdapterPackageOrigin::BuiltIn => Self::Registry,
+            ConversationAdapterPackageOrigin::LocalDirectory
+            | ConversationAdapterPackageOrigin::DevOverride => Self::Developer,
+            ConversationAdapterPackageOrigin::GitRef
+            | ConversationAdapterPackageOrigin::LegacyExternal => Self::Custom,
+        }
+    }
+
+    /// 该来源的「上游」是否为受管工作区。
+    ///
+    /// 只有这类来源的待晋升本地内容才构成用户动作；市场安装的包以发布目录为准，
+    /// 受管目录里残留的同 id 副本不得凭空造出更新。
+    pub fn promotes_from_workspace(self) -> bool {
+        matches!(self, Self::Developer)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationAdapterRuntimeGateStatus {
@@ -322,6 +363,15 @@ pub struct ConversationAdapterCatalogRelease {
     pub source_json: Option<String>,
     pub etag: Option<String>,
     pub fetched_at: String,
+    /// #339：该包在此次读取时的四态判定。
+    ///
+    /// 由市场读路径填充（唯一实现为 `decide_market_update`），不进入数据库：
+    /// 同一份发布记录在不同安装状态下会有不同的判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_status: Option<plugin_manager::UpdateStatus>,
+    /// #339：该包当前安装来源三态；未安装时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_source: Option<InstallSourceKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

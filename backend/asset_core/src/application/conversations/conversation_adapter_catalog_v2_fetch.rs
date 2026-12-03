@@ -131,6 +131,9 @@ impl CatalogV2Release {
                 .map_err(|error| AppError::Validation(error.to_string()))?,
             etag,
             fetched_at: fetched_at.to_string(),
+            // #339：四态与来源由市场读路径在返回前填充。
+            update_status: None,
+            install_source: None,
         })
     }
 }

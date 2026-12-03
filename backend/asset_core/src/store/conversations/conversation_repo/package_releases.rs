@@ -94,5 +94,8 @@ pub(super) fn map_sqlx_conversation_adapter_catalog_release(
         source_json: meta.source_json,
         etag: meta.etag,
         fetched_at,
+        // #339 的判定与来源是读路径的运行时视图，不属于持久化状态。
+        update_status: None,
+        install_source: None,
     })
 }
