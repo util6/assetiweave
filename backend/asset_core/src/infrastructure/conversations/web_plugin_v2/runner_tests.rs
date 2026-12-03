@@ -380,3 +380,30 @@ sdk.runPlugin(async () => ({
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// #337：宿主不再内嵌也不再自动释放 `web-plugin-sdk.cjs`。
+///
+/// 包已自包含（#335），`ASSETIWEAVE_WEB_PLUGIN_SDK` 只是覆盖项：只有用户/测试
+/// 真的把文件放进 `common/` 时才转发，绝不凭空指向一个不存在的路径。
+#[test]
+fn sdk_override_is_forwarded_only_when_the_file_exists() {
+    let root = temp_dir("sdk-override");
+    let empty = root.join("empty-common");
+    std::fs::create_dir_all(&empty).expect("create empty common");
+    assert!(
+        sdk_override_path(&empty).is_none(),
+        "an empty common/ must not claim to provide an SDK"
+    );
+
+    let populated = root.join("populated-common");
+    std::fs::create_dir_all(&populated).expect("create populated common");
+    let sdk = populated.join(WEB_PLUGIN_SDK_FILE_NAME);
+    std::fs::write(&sdk, "module.exports = {};\n").expect("write sdk override");
+    assert_eq!(
+        sdk_override_path(&populated),
+        Some(sdk),
+        "an explicit override must be forwarded"
+    );
+
+    let _ = std::fs::remove_dir_all(root);
+}
