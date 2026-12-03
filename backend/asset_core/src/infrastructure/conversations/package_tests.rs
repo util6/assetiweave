@@ -139,7 +139,7 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
     );
     assert_eq!(
         inspected.identity.package_id,
-        "io.github.util6.codex-session"
+        "com.assetiweave.codex-session"
     );
     assert_eq!(
         inspected.identity.version,

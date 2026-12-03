@@ -330,7 +330,7 @@ async fn exact_compatible_release_can_be_selected_for_install_preview() {
         .install_conversation_adapter_package(ConversationAdapterPackageInstallParams {
             catalog_url: Some(index_path.to_string_lossy().to_string()),
             source_dir: None,
-            package_id: "io.github.util6.codex-session".to_string(),
+            package_id: "com.assetiweave.codex-session".to_string(),
             version: Some("1.0.1".to_string()),
             dry_run: true,
             yes: false,
@@ -338,7 +338,7 @@ async fn exact_compatible_release_can_be_selected_for_install_preview() {
         .await
         .expect("preview exact release install");
 
-    assert_eq!(preview["package_id"], "io.github.util6.codex-session");
+    assert_eq!(preview["package_id"], "com.assetiweave.codex-session");
     assert!(preview["install_path"].as_str().is_some_and(|path| {
         let normalized = path.replace('\\', "/");
         normalized.ends_with("/versions/1.0.1")
@@ -539,8 +539,8 @@ fn legacy_catalog_lists_every_adapter_directory_package() {
     );
 
     for (package_id, adapter_id) in [
-        ("io.github.util6.antigravity-session", "antigravity"),
-        ("io.github.util6.codebuddy-session", "codebuddy"),
+        ("com.assetiweave.antigravity-session", "antigravity"),
+        ("com.assetiweave.codebuddy-session", "codebuddy"),
     ] {
         let entry = entries
             .iter()
