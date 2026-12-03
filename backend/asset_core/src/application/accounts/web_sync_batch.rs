@@ -25,6 +25,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
+/// 批量同步 phase 1（L1 HTTP → L2 Headless）的分组并发门。
+///
+/// 口径沿用任务中心「分组并发」约定（`agent-docs/feature-plans/task-center-and-sync/00-execution-router.md`
+/// 与 `03-ticket-map.md` 的 T07：最多 4 组并发、组内串行），
+/// 这里每个待同步账号即一组，故并发上限固定为 4，不随账号数量放大。
+const BATCH_SYNC_CONCURRENCY: usize = 4;
+
 struct BatchAccountTarget {
     account: Account,
     web_sync: WebSyncAccountConfig,
@@ -110,7 +117,7 @@ impl AppService {
         // 遇到 need_interactive 的账号在释放无头锁后进入串行队列，不阻塞其它账号。
         let auth_guard = task_ctx.map(|ctx| ctx.enter_stage(stages::AUTH_VERIFY));
         let harvest_guard = task_ctx.map(|ctx| ctx.enter_stage(stages::HARVEST));
-        let semaphore = Arc::new(Semaphore::new(4));
+        let semaphore = Arc::new(Semaphore::new(BATCH_SYNC_CONCURRENCY));
         let mut futures = Vec::with_capacity(targets.len());
         for (index, target) in targets.into_iter().enumerate() {
             let sem = Arc::clone(&semaphore);
@@ -213,6 +220,11 @@ impl AppService {
         }
         drop(wait_guard);
 
+        // 收尾两阶段是「成对发事件」的登记仪式，不承载异步载荷：
+        // 每账号的写入发生在 phase 1 的 `persist_v2_sync_sessions_and_state`
+        // 与 phase 2 的接管续跑里（见 `run_phase_one_account` / `run_phase_two_takeover`），
+        // 这里 enter 后立即 drop 只为把 import / finalize 从 pending 收口为 succeeded，
+        // 与 `web_login.rs` / `web_import.rs` 的 FINALIZE 收尾标记保持同一 ADR-0017 口径。
         let _import_guard = task_ctx.map(|ctx| ctx.enter_stage(stages::IMPORT));
         let _finalize_guard = task_ctx.map(|ctx| ctx.enter_stage(stages::FINALIZE));
         Ok(summarize_batch_result(items, takeover_queue_order))

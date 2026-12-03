@@ -617,3 +617,106 @@ async fn reusing_a_source_from_another_site_is_rejected() {
     drop(service);
     fs::remove_dir_all(&root).ok();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn account_views_expose_synced_session_count_per_source() {
+    let root = fixture_root("synced-count");
+    let service = open_service(&root).await;
+    seed_web_adapter(&service, "chatgpt-web").await;
+
+    let view = service
+        .create_account(web_create("chatgpt-web", "Work ChatGPT"))
+        .await
+        .expect("create web account");
+    let source_id = view.web_sync.as_ref().expect("web sync").source_id.clone();
+
+    // 全新账号还没有导入任何会话。
+    let listed = service
+        .list_accounts(AccountListParams::default())
+        .await
+        .expect("list accounts");
+    let fresh = listed
+        .iter()
+        .find(|account| account.account.id == view.account.id)
+        .expect("created account listed");
+    assert_eq!(fresh.synced_session_count, None);
+
+    insert_web_record(&service, &source_id, "chatgpt-web", "sess-1").await;
+    insert_web_record(&service, &source_id, "chatgpt-web", "sess-2").await;
+
+    let listed = service
+        .list_accounts(AccountListParams::default())
+        .await
+        .expect("list accounts");
+    let with_counts = listed
+        .iter()
+        .find(|account| account.account.id == view.account.id)
+        .expect("created account listed");
+    assert_eq!(with_counts.synced_session_count, Some(2));
+
+    let fetched = service
+        .get_account(&view.account.id)
+        .await
+        .expect("get account");
+    assert_eq!(fetched.synced_session_count, Some(2));
+
+    drop(service);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn update_and_toggle_preserve_synced_session_count() {
+    let root = fixture_root("synced-count-mutate");
+    let service = open_service(&root).await;
+    seed_web_adapter(&service, "chatgpt-web").await;
+
+    let view = service
+        .create_account(web_create("chatgpt-web", "Work ChatGPT"))
+        .await
+        .expect("create web account");
+    let source_id = view.web_sync.as_ref().expect("web sync").source_id.clone();
+    insert_web_record(&service, &source_id, "chatgpt-web", "sess-1").await;
+    insert_web_record(&service, &source_id, "chatgpt-web", "sess-2").await;
+
+    // 改名后必须仍返回相同的已同步会话数，否则前端会短暂显示为 0/缺失。
+    let updated = service
+        .update_account(AccountUpdateParams {
+            account_id: view.account.id.clone(),
+            display_name: Some("Renamed".to_string()),
+            account_identifier: None,
+            avatar_url: None,
+            metadata_json: None,
+        })
+        .await
+        .expect("update account");
+    assert_eq!(updated.synced_session_count, Some(2));
+
+    // 停用 / 重新启用同样要填充该字段（会话记录本身不因启停被清理）。
+    let disabled = service
+        .set_account_enabled(AccountSetEnabledParams {
+            account_id: view.account.id.clone(),
+            enabled: false,
+        })
+        .await
+        .expect("disable account");
+    assert_eq!(disabled.synced_session_count, Some(2));
+
+    let reenabled = service
+        .set_account_enabled(AccountSetEnabledParams {
+            account_id: view.account.id.clone(),
+            enabled: true,
+        })
+        .await
+        .expect("enable account");
+    assert_eq!(reenabled.synced_session_count, Some(2));
+
+    // 与 get_account 保持单一真相源。
+    let fetched = service
+        .get_account(&view.account.id)
+        .await
+        .expect("get account");
+    assert_eq!(fetched.synced_session_count, Some(2));
+
+    drop(service);
+    fs::remove_dir_all(&root).ok();
+}

@@ -61,6 +61,64 @@ fn test_help_all_json_envelope_alias_path_and_no_db() {
 }
 
 #[test]
+fn test_help_all_account_domain_renders_list_and_verify_leaves() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["account", "--help-all"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+
+    assert!(stdout.contains("# aiwc account"));
+    assert!(
+        stdout.contains("## `aiwc account list`"),
+        "account 域级 --help-all 必须展开 list 叶子"
+    );
+    assert!(
+        stdout.contains("## `aiwc account verify`"),
+        "account 域级 --help-all 必须展开 verify 叶子"
+    );
+    assert!(
+        stdout.contains("`<ACCOUNT_ID>`"),
+        "verify 的位置参数必须在 help 中可见"
+    );
+    assert!(
+        stdout.contains("`--domain <DOMAIN>`"),
+        "list 的过滤参数必须在 help 中可见"
+    );
+    assert!(
+        !db.exists(),
+        "--help-all 绝不允许创建 SQLite 数据库文件：{}",
+        db.display()
+    );
+}
+
+#[test]
+fn test_help_all_account_alias_path_resolves_to_account_list() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("app.db");
+    let mut cmd = Command::cargo_bin("aiwc").expect("aiwc binary");
+    let assert = isolated(&mut cmd, temp.path(), &db)
+        .args(["acc", "ls", "--help-all", "--format", "json"])
+        .assert()
+        .success();
+    let stdout = assert.get_output().stdout.clone();
+    let json: Value = serde_json::from_slice(&stdout).expect("json envelope");
+
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["scope"], "subtree");
+    assert_eq!(json["data"]["path"], "account list");
+    assert_eq!(json["data"]["command"]["aliases"][0], "ls");
+    assert!(
+        !db.exists(),
+        "--help-all 绝不允许创建 SQLite 数据库文件：{}",
+        db.display()
+    );
+}
+
+#[test]
 fn test_help_all_unknown_path_fails_with_nonzero_exit() {
     let temp = tempfile::tempdir().unwrap();
     let db = temp.path().join("app.db");

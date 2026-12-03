@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn account_auth_type_serializes_to_the_same_wire_value_as_storage() {
+    // 守卫：serde 线上取值必须与 `as_str()`（数据库落盘 + 前端 TS 约定）逐字一致。
+    // 之前 `OAuthToken` 因 `rename_all = "snake_case"` 序列化为 `o_auth_token`，
+    // 而落盘/TS 是 `oauth_token`，这里逐 variant 卡死，防止再次分叉。
+    for auth_type in AccountAuthType::ALL {
+        let wire = serde_json::to_value(auth_type).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!(auth_type.as_str()),
+            "serde wire value for {auth_type:?} must equal as_str()"
+        );
+        let round_tripped: AccountAuthType = serde_json::from_value(wire).unwrap();
+        assert_eq!(round_tripped, *auth_type);
+        assert_eq!(AccountAuthType::parse(auth_type.as_str()), Some(*auth_type));
+    }
+}
+
+#[test]
 fn account_enums_round_trip_through_storage_strings() {
     for domain in [AccountDomain::Web, AccountDomain::Acp] {
         assert_eq!(AccountDomain::parse(domain.as_str()), Some(domain));

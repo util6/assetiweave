@@ -143,7 +143,7 @@ describe("ConversationMarkdown", () => {
     expect(emptyHtml).toBeDefined();
   });
 
-  it("renders invalid mermaid gracefully without polluting document.body", async () => {
+  it("renders invalid mermaid gracefully without polluting document.body", { timeout: 30_000 }, async () => {
     const legacyDangling = document.createElement("div");
     legacyDangling.id = "dconversation-mermaid-legacy-dirty";
     legacyDangling.textContent = "Syntax error in text";

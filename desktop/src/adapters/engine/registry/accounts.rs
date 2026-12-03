@@ -19,7 +19,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("site_id", "Optional web site identifier filter", ["siteId"]),
             param!("status", "Optional account status filter")
         ],
-        None,
+        Some("aiwc account list"),
         since: "0.7.0", deprecated: false
     ),
     command!(
@@ -103,7 +103,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::accounts::AccountVerifyParams,
         ServiceAsync => |service, params| service.verify_account(params).await,
         &[param!("account_id", "Unified account identifier", ["accountId"])],
-        None,
+        Some("aiwc account verify <account-id>"),
         since: "0.7.0", deprecated: false
     ),
     command!(

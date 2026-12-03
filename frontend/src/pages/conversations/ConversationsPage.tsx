@@ -80,7 +80,7 @@ import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagF
 import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
-import { WebAccountSwitcherBar } from "../../components/conversations/WebAccountSwitcherBar";
+import { WebAccountWorkspace } from "../../components/conversations/webAccounts/WebAccountWorkspace";
 import {
   ConversationLoadingState,
   ConversationPreviewLoadingState,
@@ -118,7 +118,7 @@ import {
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
-import { useWebAccounts } from "../../hooks/conversations/useWebAccounts";
+import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { formatErrorMessage } from "../../utils/error";
@@ -153,7 +153,6 @@ import {
 } from "../../hooks/conversations/useConversationsController";
 import { iconButtonRecipe } from "../../theme/recipes";
 import type {
-  AccountView,
   AppKind,
   AppShortcut,
   ConversationAdapter,
@@ -169,7 +168,10 @@ import type {
   ModelTagDefinition,
 } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import {
+  canonicalConversationAppId,
+  conversationIdFragment,
+} from "../../utils/conversationIds";
 import {
   conversationTurnPreview,
   conversationTurnTitle,
@@ -324,37 +326,16 @@ export function ConversationsPage({
     [],
   );
   const activeScope = queryScope ?? fallbackScope;
-  const handleStartWebSync = useCallback(
-    async ({
-      sourceId,
-      adapterId,
-    }: {
-      sourceId: string | null;
-      adapterId?: string | null;
-    }) => {
-      handledSyncTaskIdRef.current = null;
-      await startSync({
-        dry_run: false,
-        record_kind: "web",
-        source_id: sourceId,
-        ...(adapterId ? { adapter_id: adapterId } : {}),
-      });
-    },
-    [startSync],
-  );
-  const {
-    accounts: webAccounts,
-    accountsLoading: webAccountsLoading,
-    selectedSourceId: selectedWebSourceId,
-    setSelectedSourceId: setSelectedWebSourceId,
-    syncAccount: syncWebAccountItem,
-    syncAll: syncAllWebAccountsItems,
-  } = useWebAccounts({
+  const conversationSyncRunning =
+    syncTask?.status === "running" || syncTask?.status === "cancelling";
+  const webAccountWorkspace = useWebAccountWorkspace({
     activeScope,
+    conversationSyncRunning,
     enabled: webRecordMode,
-    onError: onNotifyError,
-    onStartWebSync: handleStartWebSync,
+    onNotifyError,
+    onSelectApp: selectApp,
   });
+  const selectedWebSourceId = webAccountWorkspace.selectedSourceId;
 
   const adaptersQuery = useQuery(
     conversationAdaptersQueryOptions(activeScope, currentRecordKind),
@@ -456,8 +437,8 @@ export function ConversationsPage({
   );
   const syncedAdapterIdsRef = useRef<Set<string>>(new Set());
   const incrementalRefreshingRef = useRef(false);
-  const syncRunning =
-    syncTask?.status === "running" || syncTask?.status === "cancelling";
+  /** 账号流水线（同步/登录/验证）运行时只禁用与其冲突的同步入口，不牵连脚本市场等无关操作。 */
+  const syncRunning = conversationSyncRunning;
   const searchIndexRunning = searchIndexTask?.status === "running";
   const notifiedDetailErrorRef = useRef<unknown>(null);
   const sessionSearchLoading = sessionsQuery.isFetching;
@@ -1151,23 +1132,6 @@ export function ConversationsPage({
     }
   }
 
-  const handleSelectWebAccount = useCallback(
-    (account: AccountView | null) => {
-      setSelectedWebSourceId(account?.web_sync?.source_id ?? null);
-      if (account?.web_sync?.site_id) {
-        selectApp(canonicalConversationAppId(account.web_sync.site_id));
-      }
-    },
-    [selectApp, setSelectedWebSourceId],
-  );
-
-  const handleManageWebAccounts = useCallback(() => {
-    onNotify({
-      messageKey: "conversation.webAccounts.managePending",
-      tone: "info",
-    });
-  }, [onNotify]);
-
   async function handleSearchIndexRebuild() {
     try {
       await rebuildSearchIndex();
@@ -1465,17 +1429,17 @@ export function ConversationsPage({
                 text={t("conversation.scriptMarket.inlineTitle")}
               />
               <ToolbarActionButton
-                disabled={syncRunning}
+                disabled={webAccountWorkspace.syncRunning}
                 icon={<RefreshCw size={17} />}
                 label={
-                  syncRunning
+                  webAccountWorkspace.syncRunning
                     ? t("conversation.toolbar.syncing")
                     : t("conversation.toolbar.sync")
                 }
                 onClick={() => void handleSync()}
                 primary
                 text={
-                  syncRunning
+                  webAccountWorkspace.syncRunning
                     ? t("conversation.toolbar.syncing")
                     : t("conversation.toolbar.sync")
                 }
@@ -1700,20 +1664,13 @@ export function ConversationsPage({
         />
       ) : null}
 
-      {webRecordMode && sessionView === "browser" ? (
-        <WebAccountSwitcherBar
-          accounts={webAccounts}
-          className="mt-4"
-          loading={webAccountsLoading}
-          onManageAccounts={handleManageWebAccounts}
-          onSelectAccount={handleSelectWebAccount}
-          onSyncAccount={(account) => void syncWebAccountItem(account)}
-          onSyncAll={() => void syncAllWebAccountsItems()}
-          selectedSourceId={selectedWebSourceId}
-          syncRunning={syncRunning}
-          t={t}
-        />
-      ) : null}
+      <WebAccountWorkspace
+        onNotifyError={onNotifyError}
+        onNotifySuccess={(message) => onNotify({ message, tone: "success" })}
+        sessionView={sessionView}
+        t={t}
+        workspace={webAccountWorkspace}
+      />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
         <div
@@ -1957,19 +1914,6 @@ export function conversationContentTypesForTurns(
       ),
     ),
   );
-}
-
-export function canonicalConversationAppId(adapterId: string): string {
-  const normalized = adapterId.toLowerCase().replace(/_/g, "-");
-  if (
-    normalized === "codebuddy" ||
-    normalized === "code-buddy" ||
-    normalized === "workbuddy" ||
-    normalized === "work-buddy"
-  ) {
-    return "codebuddy";
-  }
-  return adapterId;
 }
 
 export function canonicalConversationAppName(

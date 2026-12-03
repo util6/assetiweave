@@ -30,6 +30,137 @@ export const conversationsEn = {
   "conversation.webAccounts.status.error": "Error",
   "conversation.webAccounts.accountLabel":
     "{{provider}} · {{name}} ({{status}})",
+  "conversation.webAccounts.manage.title": "Manage Web Accounts",
+  "conversation.webAccounts.manage.description":
+    "Review bound web accounts per site and manage their login state, keepalive, and sync.",
+  "conversation.webAccounts.manage.close": "Close account manager",
+  "conversation.webAccounts.manage.loading": "Loading web accounts…",
+  "conversation.webAccounts.manage.loadFailed":
+    "Failed to load web accounts: {{message}}",
+  "conversation.webAccounts.manage.empty": "No web accounts bound yet.",
+  "conversation.webAccounts.manage.groupEmpty":
+    "No accounts bound to this site yet.",
+  "conversation.webAccounts.authType.browser_profile": "Browser Profile",
+  "conversation.webAccounts.authType.cookie_jar": "Cookie",
+  "conversation.webAccounts.authType.oauth_token": "OAuth Token",
+  "conversation.webAccounts.authType.api_key": "API Key",
+  "conversation.webAccounts.authType.config_directory": "Config Directory",
+  "conversation.webAccounts.authType.none": "No credentials",
+  "conversation.webAccounts.browserEngine.chrome": "Chrome",
+  "conversation.webAccounts.browserEngine.edge": "Edge",
+  "conversation.webAccounts.card.syncedSessions": "{{count}} sessions synced",
+  "conversation.webAccounts.card.lastSynced": "Last synced: {{time}}",
+  "conversation.webAccounts.card.lastVerified": "Last verified: {{time}}",
+  "conversation.webAccounts.card.neverSynced": "Never synced",
+  "conversation.webAccounts.card.neverVerified": "Never verified",
+  "conversation.webAccounts.card.failureDiagnostic":
+    "Failure diagnostic: {{message}}",
+  "conversation.webAccounts.action.test": "Test connection",
+  "conversation.webAccounts.action.testing": "Testing…",
+  "conversation.webAccounts.action.syncNow": "Sync now",
+  "conversation.webAccounts.action.verify": "Verify",
+  "conversation.webAccounts.action.unbind": "Unbind",
+  "conversation.webAccounts.action.enable": "Enable",
+  "conversation.webAccounts.action.disable": "Disable",
+  "conversation.webAccounts.action.keepalive": "24h keepalive",
+  "conversation.webAccounts.action.keepaliveHint":
+    "Silently refreshes the login state once a day to prevent sync from being blocked.",
+  "conversation.webAccounts.unbind.title": "Unbind Web Account",
+  "conversation.webAccounts.unbind.description":
+    "Once unbound, the account stops syncing and its stored credentials are removed.",
+  "conversation.webAccounts.unbind.keepHistoryDefault":
+    "Local web history is kept by default.",
+  "conversation.webAccounts.unbind.purgeOption":
+    "Also purge this account's local web history and isolated directory",
+  "conversation.webAccounts.unbind.confirm": "Unbind account",
+  "conversation.webAccounts.unbind.cancel": "Cancel",
+  "conversation.webAccounts.unbind.success": "Unbound account {{name}}.",
+  "conversation.webAccounts.wizard.title": "Add Web Account",
+  "conversation.webAccounts.wizard.close": "Close add-account wizard",
+  "conversation.webAccounts.wizard.tab.login": "Browser login (recommended)",
+  "conversation.webAccounts.wizard.tab.import": "Import from Chrome or Edge",
+  "conversation.webAccounts.wizard.tab.manual": "Paste Cookie or cURL",
+  "conversation.webAccounts.wizard.siteLabel": "Target site",
+  "conversation.webAccounts.wizard.startLogin": "Start login",
+  "conversation.webAccounts.wizard.waiting":
+    "Finish signing in inside the {{browser}} window; the wizard continues automatically.",
+  "conversation.webAccounts.wizard.waitingNeutral":
+    "Finish signing in inside the browser window; the wizard continues automatically.",
+  "conversation.webAccounts.wizard.cancel": "Cancel",
+  "conversation.webAccounts.wizard.loginSuccess":
+    "Login succeeded and the account was added.",
+  "conversation.webAccounts.wizard.loginFailed":
+    "Browser login did not finish; try again.",
+  "conversation.webAccounts.wizard.loginResultUnrecognized":
+    "The login result could not be recognized; please try again.",
+  "conversation.webAccounts.wizard.enumerating":
+    "Scanning local Chrome / Edge profiles…",
+  "conversation.webAccounts.wizard.profileLabel": "Browser profile",
+  "conversation.webAccounts.wizard.importSubmit": "Import now",
+  "conversation.webAccounts.wizard.importAuthorizationHint":
+    "Importing may trigger a one-time system read permission prompt; allow it in the system dialog.",
+  "conversation.webAccounts.wizard.importRunning": "Importing…",
+  "conversation.webAccounts.wizard.result.created": "{{count}} created",
+  "conversation.webAccounts.wizard.result.merged": "{{count}} merged",
+  "conversation.webAccounts.wizard.result.failed": "{{count}} failed",
+  "conversation.webAccounts.wizard.result.partial":
+    "Some sites failed to import; retry the failed sites.",
+  "conversation.webAccounts.wizard.result.permissionDenied":
+    "The system denied browser data access. Grant permission in system settings and try again.",
+  "conversation.webAccounts.wizard.manualPlaceholder":
+    "Paste a Cookie header or cURL command…",
+  "conversation.webAccounts.wizard.manualFormatUnknown":
+    "Unrecognized input format; paste a valid Cookie or cURL.",
+  "conversation.webAccounts.wizard.manualMasked":
+    "The input is masked; paste the original credential.",
+  "conversation.webAccounts.wizard.manualSubmit": "Import account",
+  "conversation.webAccounts.wizard.manualSuccess": "Imported account {{name}}.",
+  "conversation.webAccounts.takeover.title": "Waiting for you in the browser",
+  "conversation.webAccounts.takeover.description":
+    "AssetIWeave opened a login window in {{browser}}. Complete the verification there to continue.",
+  "conversation.webAccounts.takeover.cancel": "Cancel",
+  "conversation.webAccounts.takeover.skip": "Skip",
+  "conversation.webAccounts.banner.needsReauthTitle":
+    "{{count}} accounts need re-verification",
+  "conversation.webAccounts.banner.needsReauthDescription":
+    "The login state of {{names}} has expired; verify to resume syncing.",
+  "conversation.webAccounts.banner.verifyNow": "Verify now",
+  "conversation.webAccounts.banner.collapse": "Collapse",
+  "conversation.webAccounts.banner.expand": "Expand",
+  "conversation.webAccounts.common.retry": "Retry",
+  "conversation.webAccounts.common.refresh": "Refresh",
+  "conversation.webAccounts.common.viewDetails": "View details",
+  "conversation.webAccounts.common.actionFailed":
+    "The action failed; try again shortly.",
+  "conversation.webAccounts.manage.addAccount": "Add account",
+  "conversation.webAccounts.site.chatgpt-web": "ChatGPT",
+  "conversation.webAccounts.site.gemini-web": "Gemini",
+  "conversation.webAccounts.site.qwen-web": "Qwen",
+  "conversation.webAccounts.action.testSuccess": "Connection test passed.",
+  "conversation.webAccounts.action.testFailed": "Connection test failed.",
+  "conversation.webAccounts.action.syncStarted": "Sync started for this account.",
+  "conversation.webAccounts.action.verifyStarted":
+    "Verification started in the browser.",
+  "conversation.webAccounts.wizard.siteSelectAria": "Select target site",
+  "conversation.webAccounts.wizard.profileDefault": "Default browser",
+  "conversation.webAccounts.wizard.profileLastUsed": "Last used",
+  "conversation.webAccounts.wizard.profileSelectAria":
+    "Select browser profile {{name}}",
+  "conversation.webAccounts.wizard.profileEmpty":
+    "No importable browser profiles found.",
+  "conversation.webAccounts.wizard.profileRequired":
+    "Select a browser profile.",
+  "conversation.webAccounts.wizard.importSites": "Target sites",
+  "conversation.webAccounts.wizard.importSiteRequired":
+    "Select at least one site.",
+  "conversation.webAccounts.wizard.importRetryFailed": "Retry failed sites",
+  "conversation.webAccounts.wizard.result.title": "Import result",
+  "conversation.webAccounts.wizard.item.created": "Created",
+  "conversation.webAccounts.wizard.item.merged": "Merged",
+  "conversation.webAccounts.wizard.item.failed": "Failed",
+  "conversation.webAccounts.banner.listAria": "Web accounts needing verification",
+  "conversation.webAccounts.banner.nameSeparator": ", ",
+  "conversation.webAccounts.banner.verifyNowNamed": "Verify account {{name}}",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
   "conversation.scriptMarket.inlineDescription":
     "Register a parser from the market (download and install); uninstall stops future sync while retaining package files and history.",
@@ -324,7 +455,8 @@ export const conversationsEn = {
   "conversation.session.emptyForApp": "This app has no sessions yet.",
   "conversation.session.emptyForProject":
     "This project folder has no sessions yet.",
-  "conversation.session.modelTagTooltip": "{{tag}} · {{count}} turns ({{models}})",
+  "conversation.session.modelTagTooltip":
+    "{{tag}} · {{count}} turns ({{models}})",
   "conversation.session.moreModelTags": "+{{count}}",
   "conversation.turn.select": "Preview turn {{title}}",
   "conversation.turn.selectForExport": "Select turn {{title}} for batch export",

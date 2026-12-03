@@ -52,6 +52,9 @@ impl AccountDomain {
 pub enum AccountAuthType {
     BrowserProfile,
     CookieJar,
+    // 显式 rename：`rename_all = "snake_case"` 会把 `OAuthToken` 拆成 `o_auth_token`，
+    // 与 `as_str()`/数据库落盘/前端 TS 的 `oauth_token` 分叉。这里锁定为 `oauth_token`。
+    #[serde(rename = "oauth_token")]
     OAuthToken,
     ApiKey,
     ConfigDirectory,
@@ -59,6 +62,16 @@ pub enum AccountAuthType {
 }
 
 impl AccountAuthType {
+    /// 全部取值。新增 variant 时同步补齐，`as_str`/`parse` 的穷尽 `match` 亦会强制更新。
+    pub const ALL: &'static [Self] = &[
+        Self::BrowserProfile,
+        Self::CookieJar,
+        Self::OAuthToken,
+        Self::ApiKey,
+        Self::ConfigDirectory,
+        Self::None,
+    ];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::BrowserProfile => "browser_profile",

@@ -26,6 +26,15 @@ async fn open_service(root: &Path) -> AppService {
 }
 
 async fn seed_adapter(service: &AppService, adapter_id: &str, capabilities: &[&str]) {
+    seed_adapter_in(service, TENANT, adapter_id, capabilities).await;
+}
+
+async fn seed_adapter_in(
+    service: &AppService,
+    tenant_id: &str,
+    adapter_id: &str,
+    capabilities: &[&str],
+) {
     let now = Utc::now().to_rfc3339();
     let adapter = ConversationAdapter {
         id: adapter_id.to_string(),
@@ -48,13 +57,24 @@ async fn seed_adapter(service: &AppService, adapter_id: &str, capabilities: &[&s
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), TENANT, &adapter)
+    crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("seed adapter");
 }
 
 async fn seed_source(
     service: &AppService,
+    source_id: &str,
+    adapter_id: &str,
+    location: &str,
+    enabled: bool,
+) {
+    seed_source_in(service, TENANT, source_id, adapter_id, location, enabled).await;
+}
+
+async fn seed_source_in(
+    service: &AppService,
+    tenant_id: &str,
     source_id: &str,
     adapter_id: &str,
     location: &str,
@@ -74,7 +94,7 @@ async fn seed_source(
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), TENANT, &source)
+    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("seed conversation source");
 }
@@ -329,4 +349,194 @@ fn legacy_account_ids_are_stable_and_path_safe() {
     assert!(first
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '-'));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn harvester_only_third_party_source_is_adopted_without_conversation_adapter_manifest() {
+    let root = fixture_root("harvester-only");
+    let db_path = root.join("app.db");
+    let service = open_service(&root).await;
+
+    // 旧版第三方网页来源只带 harvester.json，没有 conversation-adapter.json，
+    // 甚至没有注册过的适配器行——纳管路径必须靠 `-web` 后缀语义兜住。
+    let location = root.join("thirdparty-web");
+    fs::create_dir_all(&location).expect("create legacy dir");
+    let harvester = serde_json::json!({
+        "schema_version": 1,
+        "id": "thirdparty-web-harvester",
+        "entrypoint": ["harvest.cjs"]
+    })
+    .to_string();
+    fs::write(location.join("harvester.json"), &harvester).expect("write harvester.json");
+    fs::write(
+        location.join("harvest.cjs"),
+        r#"// third-party legacy harvester placeholder
+"#,
+    )
+    .expect("write harvest.cjs");
+    seed_source(
+        &service,
+        "thirdparty-web-source",
+        "thirdparty-web",
+        &location.to_string_lossy(),
+        true,
+    )
+    .await;
+    drop(service);
+
+    let reopened = AppService::open_with_db_path(db_path)
+        .await
+        .expect("reopen");
+    let accounts = reopened
+        .list_accounts(AccountListParams::default())
+        .await
+        .expect("list accounts");
+    assert_eq!(
+        accounts.len(),
+        1,
+        "harvester.json-only web source must still be adopted"
+    );
+    let account = &accounts[0];
+    assert_eq!(account.account.domain, AccountDomain::Web);
+    assert_eq!(account.account.status, AccountStatus::NeedsReauth);
+    assert_eq!(account.account.provider, "thirdparty-web");
+    let web = account.web_sync.as_ref().expect("web sync config");
+    assert_eq!(web.site_id, "thirdparty-web");
+    assert_eq!(web.source_id, "thirdparty-web-source");
+    assert_eq!(
+        web.last_synced_at.as_deref(),
+        Some("2026-11-01T00:00:00Z"),
+        "legacy last_synced_at must carry over"
+    );
+    assert!(
+        !location.join("conversation-adapter.json").exists(),
+        "fixture must stay manifest-free to keep the regression meaningful"
+    );
+    assert_eq!(
+        fs::read_to_string(location.join("harvester.json")).unwrap(),
+        harvester,
+        "adoption must not rewrite the legacy harvester manifest"
+    );
+
+    drop(reopened);
+    fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_adoption_lands_accounts_inside_non_default_tenant_only() {
+    let root = fixture_root("tenant-scope");
+    let db_path = root.join("app.db");
+    let service = open_service(&root).await;
+
+    let principal_id = service.request_context().principal.id.clone();
+    let tenant = crate::backend::store::create_local_tenant_sqlx(
+        service.db.pool(),
+        &principal_id,
+        "Team B",
+        Some("team-b"),
+    )
+    .await
+    .expect("create team-b tenant");
+    assert_eq!(tenant.id, "team-b");
+
+    let location = root.join("legacy-gemini");
+    seed_adapter_in(&service, "team-b", "gemini-web", &["web_records"]).await;
+    seed_source_in(
+        &service,
+        "team-b",
+        "team-b-gemini-source",
+        "gemini-web",
+        &location.to_string_lossy(),
+        true,
+    )
+    .await;
+    // 默认租户里也放一个来源，验证租户隔离：默认租户纳管不应看到 team-b 的来源。
+    let default_location = root.join("default-chatgpt");
+    seed_adapter(&service, "chatgpt-web", &["web_records"]).await;
+    seed_source(
+        &service,
+        "default-chatgpt-source",
+        "chatgpt-web",
+        &default_location.to_string_lossy(),
+        true,
+    )
+    .await;
+
+    let team_service = service.for_tenant("team-b").await.expect("switch tenant");
+    let adopted = team_service
+        .adopt_legacy_web_sources()
+        .await
+        .expect("adopt in team-b");
+    assert_eq!(adopted, 1, "only the team-b source is visible in team-b");
+
+    let team_accounts = team_service
+        .list_accounts(AccountListParams::default())
+        .await
+        .expect("list team-b accounts");
+    assert_eq!(team_accounts.len(), 1);
+    assert_eq!(team_accounts[0].account.provider, "google");
+    let web = team_accounts[0].web_sync.as_ref().expect("web sync config");
+    assert_eq!(web.site_id, "gemini-web");
+    assert_eq!(web.source_id, "team-b-gemini-source");
+    let profile = expand_path(&web.profile_stored_path).expect("expand profile");
+    assert!(profile.starts_with(&team_service.runtime.config().web_profiles_root));
+
+    // 幂等：同一租户再次纳管零新增。
+    assert_eq!(
+        team_service
+            .adopt_legacy_web_sources()
+            .await
+            .expect("idempotent adopt"),
+        0
+    );
+
+    // 默认租户只应纳管自己的来源，且看不到 team-b 的账号。
+    let default_service = service.for_tenant("default").await.expect("default tenant");
+    assert_eq!(
+        default_service
+            .adopt_legacy_web_sources()
+            .await
+            .expect("adopt in default"),
+        1
+    );
+    let default_accounts = default_service
+        .list_accounts(AccountListParams::default())
+        .await
+        .expect("list default accounts");
+    assert_eq!(default_accounts.len(), 1);
+    assert_eq!(
+        default_accounts[0].web_sync.as_ref().unwrap().source_id,
+        "default-chatgpt-source"
+    );
+    let team_ids: Vec<String> = team_accounts
+        .iter()
+        .map(|view| view.account.id.clone())
+        .collect();
+    assert!(
+        !default_accounts
+            .iter()
+            .any(|view| team_ids.contains(&view.account.id)),
+        "tenant accounts must never leak into the default tenant"
+    );
+
+    // 重开服务后按租户重放仍幂等。
+    drop(default_service);
+    drop(team_service);
+    drop(service);
+    let reopened = AppService::open_with_db_path(db_path)
+        .await
+        .expect("reopen");
+    assert_eq!(
+        reopened
+            .for_tenant("team-b")
+            .await
+            .expect("switch tenant")
+            .adopt_legacy_web_sources()
+            .await
+            .expect("replay adopt"),
+        0
+    );
+
+    drop(reopened);
+    fs::remove_dir_all(&root).ok();
 }

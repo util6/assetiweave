@@ -17,10 +17,11 @@ use crate::backend::domain::{
 use crate::backend::infrastructure::account_credentials::AccountCredentialStore;
 use crate::backend::infrastructure::path_utils::expand_path;
 use crate::backend::store::{
-    begin_immediate, delete_account_sqlx_tx, insert_account_sqlx_tx,
-    insert_web_sync_config_sqlx_tx, list_accounts_sqlx, list_web_sync_configs_sqlx,
-    load_account_sqlx, load_web_sync_config_sqlx, set_conversation_source_enabled_sqlx_tx,
-    update_account_sqlx_tx, upsert_conversation_source_sqlx_tx,
+    begin_immediate, count_web_record_sessions_by_source_sqlx, delete_account_sqlx_tx,
+    insert_account_sqlx_tx, insert_web_sync_config_sqlx_tx, list_accounts_sqlx,
+    list_web_sync_configs_sqlx, load_account_sqlx, load_web_sync_config_sqlx,
+    set_conversation_source_enabled_sqlx_tx, update_account_sqlx_tx,
+    upsert_conversation_source_sqlx_tx,
 };
 use chrono::Utc;
 use std::collections::HashMap;
@@ -45,11 +46,17 @@ impl AppService {
                 .into_iter()
                 .map(|config| (config.account_id.clone(), config))
                 .collect();
+        let synced_session_counts = count_web_record_sessions_by_source_sqlx(pool, tenant_id)
+            .await
+            .map_err(AppError::Store)?;
         Ok(accounts
             .into_iter()
             .map(|account| {
                 let web_sync = configs.remove(&account.id);
-                AccountView::new(account, web_sync)
+                let synced_session_count = web_sync
+                    .as_ref()
+                    .and_then(|config| synced_session_counts.get(&config.source_id).copied());
+                AccountView::new(account, web_sync).with_synced_session_count(synced_session_count)
             })
             .collect())
     }
@@ -57,7 +64,7 @@ impl AppService {
     pub async fn get_account(&self, account_id: &str) -> AppResult<AccountView> {
         let account = self.require_account(account_id).await?;
         let web_sync = self.load_web_sync_optional(&account).await?;
-        Ok(AccountView::new(account, web_sync))
+        self.view_with_synced_count(account, web_sync).await
     }
 
     pub async fn create_account(&self, params: AccountCreateParams) -> AppResult<AccountView> {
@@ -215,7 +222,7 @@ impl AppService {
             .map_err(AppError::Store)?;
         }
         tx.commit().await.map_err(AppError::Db)?;
-        Ok(AccountView::new(account, web_sync))
+        self.view_with_synced_count(account, web_sync).await
     }
 
     pub async fn update_account_health(
@@ -392,6 +399,29 @@ impl AppService {
             .read(&account.id)
             .map_err(AppError::Infra)?;
         super::acp_projection::project_acp_account(&account, credentials.as_ref())
+    }
+
+    /// 统一构造 `AccountView` 并补齐 `synced_session_count`。
+    ///
+    /// 单一真相源入口：`get_account` / `set_account_enabled` / `update_account`
+    /// （后者转调 `get_account`）都经此，避免某些返回点漏填导致前端会话数短暂消失。
+    /// `list_accounts` 走批量聚合查询，语义等同但避免 N+1。
+    async fn view_with_synced_count(
+        &self,
+        account: Account,
+        web_sync: Option<WebSyncAccountConfig>,
+    ) -> AppResult<AccountView> {
+        let synced_session_count = match web_sync.as_ref() {
+            Some(config) => {
+                count_web_record_sessions_by_source_sqlx(self.db.pool(), self.tenant_id())
+                    .await
+                    .map_err(AppError::Store)?
+                    .get(&config.source_id)
+                    .copied()
+            }
+            None => None,
+        };
+        Ok(AccountView::new(account, web_sync).with_synced_session_count(synced_session_count))
     }
 
     /// 网页账号的扩展配置；非 web 账号恒为 `None`。
