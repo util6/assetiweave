@@ -209,7 +209,7 @@ impl AppService {
         let adapters = self.list_conversation_adapters()?;
         let local_candidates =
             super::conversation_script_catalog::discover_local_conversation_adapter_packages(
-                &crate::backend::infrastructure::app_settings::conversation_adapter_dir()?,
+                &self.runtime.config().conversation_adapter_dir(),
             )?;
         let mut packages = self.load_conversation_adapter_packages().await?;
         let now = Utc::now().to_rfc3339();

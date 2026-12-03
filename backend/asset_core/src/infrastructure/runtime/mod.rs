@@ -11,4 +11,7 @@ pub use config::RuntimeConfig;
 pub use session_streams::*;
 
 #[cfg(test)]
+pub(crate) mod test_env;
+
+#[cfg(test)]
 mod tests;

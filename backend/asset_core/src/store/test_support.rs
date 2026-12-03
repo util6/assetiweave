@@ -21,9 +21,11 @@ impl super::Database {
             .map_err(StoreError::external)?
             .contains(db_path);
         if !already_initialized {
-            crate::backend::application::system::test_support::init_test_database(&pool)
-                .await
-                .map_err(StoreError::external)?;
+            crate::backend::application::system::test_support::init_test_database_at(
+                &pool, db_path,
+            )
+            .await
+            .map_err(StoreError::external)?;
             initialized_db_paths()
                 .lock()
                 .map_err(StoreError::external)?

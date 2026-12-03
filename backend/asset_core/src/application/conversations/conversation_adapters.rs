@@ -254,8 +254,11 @@ impl AppService {
             }
         }
 
+        let common_dir = self.runtime.config().common_runtime_dir();
         let core_projector =
-            crate::backend::infrastructure::conversations::ensure_shell_command_projector()?;
+            crate::backend::infrastructure::conversations::ensure_shell_command_projector_at(
+                &common_dir,
+            )?;
         crate::backend::infrastructure::conversations::project_external_adapter_command_parts_with_settings(
             &core_projector,
             &params.parts,

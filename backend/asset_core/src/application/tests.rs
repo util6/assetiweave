@@ -1069,13 +1069,30 @@ async fn conversation_data_rollback_previews_requires_confirmation_and_restores_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let root = std::env::temp_dir().join(format!("assetiweave-tenant-root-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create temp dir");
+    env_guard.set_var("HOME", &root);
+    env_guard.set_var("USERPROFILE", &root);
+    env_guard.set_assetiweave_home(&root.join(".assetiweave"));
+    crate::backend::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
+        "codex",
+        &root
+            .join(".assetiweave")
+            .join("conversation-adapters")
+            .join("codex"),
+    )
+    .expect("stage codex adapter fixture");
     let db_path = root.join("app.db");
 
-    let service = AppService::open_with_db_path(db_path.clone())
-        .await
-        .expect("open application service");
+    let runtime = AppService::bootstrap_runtime(
+        db_path.clone(),
+        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+    )
+    .await
+    .expect("bootstrap application runtime");
+    let service = AppService::from_runtime(&runtime);
     let tenant = service
         .create_tenant(TenantCreateParams {
             name: "Client A".to_string(),
@@ -1091,10 +1108,15 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         "client-a"
     );
     drop(service);
+    drop(runtime);
 
-    let tenant_service = AppService::open_with_db_path(db_path)
-        .await
-        .expect("open service for active tenant");
+    let tenant_runtime = AppService::bootstrap_runtime(
+        db_path,
+        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+    )
+    .await
+    .expect("bootstrap runtime for active tenant");
+    let tenant_service = AppService::from_runtime(&tenant_runtime);
     assert_eq!(tenant_service.tenant_id(), "client-a");
 
     let settings = tenant_service
@@ -1358,6 +1380,14 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
 async fn doctor_reports_conversation_adapter_runtime_statuses() {
     let root = std::env::temp_dir().join(format!("assetiweave-doctor-runtime-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create temp dir");
+    crate::backend::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
+        "codex",
+        &root
+            .join("home")
+            .join("conversation-adapters")
+            .join("codex"),
+    )
+    .expect("stage codex adapter fixture");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");

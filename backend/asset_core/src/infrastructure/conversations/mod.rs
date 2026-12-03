@@ -56,7 +56,8 @@ pub use official::{
 };
 pub use official_runtime::{
     common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector, ensure_web_plugin_sdk,
+    ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    ensure_shell_command_projector_at, ensure_web_plugin_sdk,
     materialize_common_runtime_scripts_at, run_reproject_runner, COMMON_RUNTIME_DIR_NAME,
     COMMON_RUNTIME_FILES, WEB_PLUGIN_SDK_FILE_NAME,
 };

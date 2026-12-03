@@ -21,7 +21,7 @@ pub async fn promote_pending_local_workspace(
     if package_id.is_empty() {
         return Ok(None);
     }
-    let managed_root = crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
+    let managed_root = service.runtime.config().conversation_adapter_dir();
     let Some(candidate) =
         find_pending_local_workspace(service, &managed_root, package_id, action).await?
     else {

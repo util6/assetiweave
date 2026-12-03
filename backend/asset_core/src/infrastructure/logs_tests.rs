@@ -78,6 +78,11 @@ fn ordinary_logs_no_longer_open_file_for_each_event() {
 
 #[test]
 fn resolve_managed_log_file_rejects_path_escape_and_missing_file() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire_blocking();
+    let root = std::env::temp_dir().join(format!("assetiweave-logs-test-{}", uuid::Uuid::new_v4()));
+    env_guard.set_assetiweave_home(&root);
+    env_guard.set_var("ASSETIWEAVE_LOG_DIR", root.join("logs"));
     let _ = ensure_default_log_file();
 
     let escape_err = resolve_managed_log_file(Some("../../etc/passwd")).unwrap_err();
@@ -88,6 +93,9 @@ fn resolve_managed_log_file_rejects_path_escape_and_missing_file() {
 
     let not_found_err = resolve_managed_log_file(Some("non_existent_file_xyz.log")).unwrap_err();
     assert!(matches!(not_found_err, LogAccessError::FileNotFound(_)));
+
+    drop(env_guard);
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

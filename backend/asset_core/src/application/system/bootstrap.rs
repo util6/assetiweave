@@ -3,8 +3,9 @@
 use crate::backend::{
     application::{AppError, AppResult, AppService},
     domain::{ConversationAdapter, ConversationAdapterKind},
-    infrastructure::runtime::{AppRuntime, RuntimeRole},
-    infrastructure::{path_utils::ensure_app_library_dirs, target_catalog::TargetCatalog},
+    infrastructure::app_settings::CONVERSATION_ADAPTER_DIR_NAME,
+    infrastructure::runtime::{AppRuntime, RuntimeConfig, RuntimeRole},
+    infrastructure::{path_utils::ensure_app_library_dirs_at, target_catalog::TargetCatalog},
     store,
 };
 use sqlx::SqlitePool;
@@ -18,9 +19,32 @@ impl AppService {
         db_path: PathBuf,
         role: RuntimeRole,
     ) -> AppResult<std::sync::Arc<AppRuntime>> {
-        let managed_root = crate::backend::infrastructure::app_settings::conversation_adapter_dir()
-            .map_err(AppError::external)?;
-        Self::bootstrap_runtime_with_managed_root(db_path, role, managed_root).await
+        let config = RuntimeConfig::from_environment_or_isolated(&db_path)?;
+        let managed_root = config.home_dir.join(CONVERSATION_ADAPTER_DIR_NAME);
+        Self::bootstrap_runtime_with_config(db_path, role, managed_root, config).await
+    }
+
+    /// 仅基于显式传入的隔离数据库路径引导运行时，不读取进程环境变量。
+    #[cfg(test)]
+    pub(crate) async fn bootstrap_runtime_isolated(
+        db_path: PathBuf,
+        role: RuntimeRole,
+    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let defaults =
+            crate::backend::infrastructure::runtime::config::RuntimeConfigDefaults::from_dirs()
+                .ok();
+        if crate::backend::infrastructure::runtime::config::is_host_production_db_path(
+            &db_path,
+            defaults.as_ref(),
+        ) {
+            return Err(AppError::Validation(format!(
+                "refusing to bootstrap host production database path {} in test process",
+                db_path.display()
+            )));
+        }
+        let config = RuntimeConfig::for_isolated_db(db_path.clone());
+        let managed_root = config.conversation_adapter_dir();
+        Self::bootstrap_runtime_with_config(db_path, role, managed_root, config).await
     }
 
     /// Bootstrap against an explicit managed adapter directory.
@@ -28,10 +52,21 @@ impl AppService {
     /// Production always resolves the directory from `ASSETIWEAVE_HOME`;
     /// the parameter exists so callers can drive startup against a scoped
     /// directory without mutating process-wide environment state.
+    #[cfg(test)]
     pub(crate) async fn bootstrap_runtime_with_managed_root(
         db_path: PathBuf,
         role: RuntimeRole,
         managed_root: PathBuf,
+    ) -> AppResult<std::sync::Arc<AppRuntime>> {
+        let runtime_config = RuntimeConfig::from_environment_or_isolated(&db_path)?;
+        Self::bootstrap_runtime_with_config(db_path, role, managed_root, runtime_config).await
+    }
+
+    async fn bootstrap_runtime_with_config(
+        db_path: PathBuf,
+        role: RuntimeRole,
+        managed_root: PathBuf,
+        runtime_config: RuntimeConfig,
     ) -> AppResult<std::sync::Arc<AppRuntime>> {
         if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(AppError::external)?;
@@ -42,7 +77,12 @@ impl AppService {
         }
         let _ = crate::backend::infrastructure::agent_market::purge_legacy_agent_market_cache_disk_files();
         let pool = store::open_migrated_pool(&db_path).await?;
-        ensure_app_library_dirs()?;
+        ensure_app_library_dirs_at(&runtime_config.home_dir)?;
+        let _ = crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+            &pool,
+            Some(&runtime_config.home_dir),
+        )
+        .await?;
         let target_catalog_dir = db_path
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."))
@@ -89,12 +129,13 @@ impl AppService {
             }
         }
 
-        let runtime = AppRuntime::bootstrap(
+        let runtime = AppRuntime::bootstrap_with_config(
             db_path.clone(),
             pool,
             target_catalog_dir,
             target_catalog,
             managed_conversation_adapters,
+            std::sync::Arc::new(runtime_config),
         )
         .await?;
         crate::backend::application::agents::agent_market::prepare_startup_runtime(

@@ -227,6 +227,12 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     crate::backend::application::system::test_support::seed_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
+    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+        &pool,
+        Some(&database_dir),
+    )
+    .await
+    .expect("seed app settings");
 
     let manifest_path = read_only_dir.join("conversation-adapter.json");
     let executable_path = read_only_dir.join("adapter.mjs");
@@ -295,6 +301,12 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
     crate::backend::application::system::test_support::seed_defaults_sqlx(&pool)
         .await
         .expect("seed generic defaults");
+    crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
+        &pool,
+        Some(&fixture_root),
+    )
+    .await
+    .expect("seed app settings");
 
     let invalid = ConversationAdapter {
         id: "invalid-prepared-fixture".to_string(),

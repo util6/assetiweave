@@ -36,8 +36,13 @@ pub fn app_db_path() -> InfraResult<PathBuf> {
 }
 
 pub fn ensure_app_library_dirs() -> InfraResult<()> {
-    fs::create_dir_all(default_skill_backup_root()?)?;
-    fs::create_dir_all(default_database_backup_root()?)?;
+    let home = app_home_dir()?;
+    ensure_app_library_dirs_at(&home)
+}
+
+pub fn ensure_app_library_dirs_at(home: &Path) -> InfraResult<()> {
+    fs::create_dir_all(home.join("skills"))?;
+    fs::create_dir_all(home.join("library").join("database-backups"))?;
     Ok(())
 }
 
@@ -53,16 +58,19 @@ pub fn default_skill_backup_root() -> InfraResult<PathBuf> {
     default_skill_backup_root_for_tenant("default")
 }
 
+pub fn default_skill_backup_root_at(home: &Path, tenant_id: &str) -> PathBuf {
+    if tenant_id == "default" {
+        home.join("skills")
+    } else {
+        home.join("tenants")
+            .join(safe_tenant_path_segment(tenant_id))
+            .join("skills")
+    }
+}
+
 pub fn default_skill_backup_root_for_tenant(tenant_id: &str) -> InfraResult<PathBuf> {
     let home = app_home_dir()?;
-    if tenant_id == "default" {
-        Ok(home.join("skills"))
-    } else {
-        Ok(home
-            .join("tenants")
-            .join(safe_tenant_path_segment(tenant_id))
-            .join("skills"))
-    }
+    Ok(default_skill_backup_root_at(&home, tenant_id))
 }
 
 pub fn legacy_skill_backup_root() -> InfraResult<PathBuf> {

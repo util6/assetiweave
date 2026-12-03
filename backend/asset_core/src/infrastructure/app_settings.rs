@@ -322,9 +322,19 @@ impl BackendSettings {
 }
 
 pub async fn get_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    get_app_settings_with_home_sqlx(pool, None).await
+}
+
+pub async fn get_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
-    let settings = read_app_settings_value_sqlx(pool).await?;
+    let settings = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     Ok(paths.into_file(settings))
 }
 
@@ -332,7 +342,18 @@ pub async fn save_app_settings_sqlx(
     pool: &sqlx::SqlitePool,
     settings: Value,
 ) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    save_app_settings_with_home_sqlx(pool, settings, None).await
+}
+
+pub async fn save_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
     let settings = canonicalize_settings(settings)?;
     // Validate known typed slices
@@ -342,7 +363,7 @@ pub async fn save_app_settings_sqlx(
     let merged = typed.merge_into_document(document)?;
 
     store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?;
-    let persisted = read_app_settings_value_sqlx(pool).await?;
+    let persisted = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let canonical = canonicalize_settings(persisted)?;
     Ok(paths.into_file(canonical))
 }
@@ -351,9 +372,20 @@ pub async fn initialize_app_locale_sqlx(
     pool: &sqlx::SqlitePool,
     locale: AppLocale,
 ) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    initialize_app_locale_with_home_sqlx(pool, locale, None).await
+}
+
+pub async fn initialize_app_locale_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    locale: AppLocale,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
-    let _ = read_app_settings_value_sqlx(pool).await?;
+    let _ = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let settings = store::initialize_app_locale_sqlx(pool, locale.as_str()).await?;
     let canonical = canonicalize_settings(settings)?;
     Ok(paths.into_file(canonical))
@@ -366,6 +398,13 @@ pub async fn read_app_settings_value_sqlx(pool: &sqlx::SqlitePool) -> InfraResul
 /// Load the authoritative SQLite settings row. The legacy JSON document is
 /// consulted exactly once, only when the row does not exist yet.
 pub async fn load_or_import_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<Value> {
+    load_or_import_app_settings_with_home_sqlx(pool, None).await
+}
+
+pub async fn load_or_import_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<Value> {
     if let Some((schema_version, stored)) = store::load_app_settings_sqlx(pool).await? {
         if schema_version > SETTINGS_SCHEMA_VERSION {
             return Err(InfraError::Validation(format!(
@@ -379,7 +418,10 @@ pub async fn load_or_import_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraR
         return Ok(settings);
     }
 
-    let paths = app_settings_paths()?;
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
     let document = match read_settings_document(&paths.config_path) {
         Ok(doc) => doc,

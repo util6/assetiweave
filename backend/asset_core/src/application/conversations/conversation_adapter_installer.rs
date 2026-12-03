@@ -21,7 +21,8 @@ pub async fn install_conversation_adapter_package_from_spec(
     dry_run: bool,
     catalog_url: Option<&str>,
 ) -> AppResult<Value> {
-    let version_dir = conversation_adapter_package_version_dir(spec)?;
+    let managed_root = service.runtime.config().conversation_adapter_dir();
+    let version_dir = conversation_adapter_package_version_dir(&managed_root, spec)?;
     let package_manifest_path = version_dir.join(
         spec.package_manifest_file_name()
             .map_err(AppError::external)?,
@@ -65,22 +66,23 @@ pub async fn install_conversation_adapter_package_from_spec(
     let previous_package = service
         .load_conversation_adapter_package(spec.package_id())
         .await?;
-    let installed = match install_conversation_adapter_package_files(spec, &version_dir).await {
-        Ok(installed) => installed,
-        Err(error) => {
-            if previous_package.is_none() {
-                let error_message = error.to_string();
-                persist_failed_conversation_adapter_package(
-                    service,
-                    spec,
-                    &version_dir,
-                    &error_message,
-                )
-                .await?;
+    let installed =
+        match install_conversation_adapter_package_files(&managed_root, spec, &version_dir).await {
+            Ok(installed) => installed,
+            Err(error) => {
+                if previous_package.is_none() {
+                    let error_message = error.to_string();
+                    persist_failed_conversation_adapter_package(
+                        service,
+                        spec,
+                        &version_dir,
+                        &error_message,
+                    )
+                    .await?;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-    };
+        };
 
     let settings = service.app_settings_value();
     let preview =
@@ -334,19 +336,17 @@ fn validate_installed_manifest_for_spec(
 }
 
 fn conversation_adapter_package_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(
-        crate::backend::infrastructure::app_settings::conversation_adapter_dir()?
-            .join("packages")
-            .join(spec.package_id()),
-    )
+) -> PathBuf {
+    managed_root.join("packages").join(spec.package_id())
 }
 
 fn conversation_adapter_package_version_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
 ) -> AppResult<PathBuf> {
-    Ok(conversation_adapter_package_dir(spec)?
+    Ok(conversation_adapter_package_dir(managed_root, spec)
         .join("versions")
         .join(validated_package_version(&spec.version)?))
 }
@@ -362,25 +362,23 @@ fn validated_package_version(value: &str) -> AppResult<String> {
 }
 
 pub fn conversation_adapter_package_prepared_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(conversation_adapter_package_dir(spec)?
+) -> PathBuf {
+    conversation_adapter_package_dir(managed_root, spec)
         .join("prepared")
-        .join(short_uuid()))
+        .join(short_uuid())
 }
 
 pub fn conversation_script_staging_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(
-        crate::backend::infrastructure::app_settings::conversation_adapter_dir()?
-            .join("staging")
-            .join(format!(
-                "{}-{}",
-                slug_path_segment(spec.package_id()),
-                short_uuid()
-            )),
-    )
+) -> PathBuf {
+    managed_root.join("staging").join(format!(
+        "{}-{}",
+        slug_path_segment(spec.package_id()),
+        short_uuid()
+    ))
 }
 
 pub fn clean_non_empty_string(value: &str) -> Option<String> {

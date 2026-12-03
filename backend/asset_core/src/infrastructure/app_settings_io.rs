@@ -43,13 +43,17 @@ impl AppSettingsPaths {
     }
 }
 
-pub fn app_settings_paths() -> InfraResult<AppSettingsPaths> {
-    let config_dir = app_config_dir()?;
-    Ok(AppSettingsPaths {
+pub fn app_settings_paths_at(config_dir: &Path) -> AppSettingsPaths {
+    AppSettingsPaths {
         config_path: config_dir.join(CONFIG_FILE_NAME),
         conversation_adapter_dir: config_dir.join(CONVERSATION_ADAPTER_DIR_NAME),
-        config_dir,
-    })
+        config_dir: config_dir.to_path_buf(),
+    }
+}
+
+pub fn app_settings_paths() -> InfraResult<AppSettingsPaths> {
+    let config_dir = app_config_dir()?;
+    Ok(app_settings_paths_at(&config_dir))
 }
 
 pub fn app_config_dir() -> InfraResult<PathBuf> {

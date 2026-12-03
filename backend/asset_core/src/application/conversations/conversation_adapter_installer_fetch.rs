@@ -41,11 +41,12 @@ pub struct InstalledConversationAdapterPackage {
 }
 
 pub async fn install_conversation_adapter_package_files(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
     version_dir: &Path,
 ) -> AppResult<InstalledConversationAdapterPackage> {
-    let staging_dir = conversation_script_staging_dir(spec)?;
-    let prepared_dir = conversation_adapter_package_prepared_dir(spec)?;
+    let staging_dir = conversation_script_staging_dir(managed_root, spec);
+    let prepared_dir = conversation_adapter_package_prepared_dir(managed_root, spec);
     let install_result: AppResult<InstalledConversationAdapterPackage> = async {
         let source_dir = match spec.source.kind {
             ConversationAdapterPackageInstallSourceKind::Github => {

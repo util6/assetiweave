@@ -108,8 +108,7 @@ impl AppService {
         };
         let delete_package =
             package.version == version && !runtime_registered && remaining_versions.is_empty();
-        let managed_root =
-            crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
+        let managed_root = self.runtime.config().conversation_adapter_dir();
         let target_install_dir =
             crate::backend::infrastructure::path_utils::expand_path(&target.install_dir)?;
         let version_dir = validate_managed_package_version_delete_target(

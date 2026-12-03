@@ -143,6 +143,12 @@ pub fn ensure_shell_command_projector() -> InfraResult<ConversationAdapter> {
     validate_common_shell_projector(&root)
 }
 
+/// Same as [`ensure_shell_command_projector`] against an explicit `common/` directory.
+pub fn ensure_shell_command_projector_at(root: &Path) -> InfraResult<ConversationAdapter> {
+    let root = ensure_common_runtime_scripts_at(root)?;
+    validate_common_shell_projector(&root)
+}
+
 pub async fn run_reproject_runner(
     runner_path: &Path,
     node_program: &Path,

@@ -12,14 +12,25 @@ use crate::backend::domain::catalog::{
 };
 use crate::backend::infrastructure::filesystem::same_path_or_text;
 use crate::backend::infrastructure::path_utils::{
-    default_skill_backup_root_for_tenant, display_path, expand_path, find_git_root,
-    git_browser_url, git_repository_for_path, normalize_path_for_storage,
+    default_skill_backup_root_at, default_skill_backup_root_for_tenant, display_path, expand_path,
+    find_git_root, git_browser_url, git_repository_for_path, normalize_path_for_storage,
 };
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";
 
 pub fn assetiweave_library_source_for_tenant(tenant_id: &str) -> Source {
-    let root_path = default_skill_backup_root_for_tenant(tenant_id)
+    assetiweave_library_source_for_tenant_at(tenant_id, None)
+}
+
+pub fn assetiweave_library_source_for_tenant_at(
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> Source {
+    let default_root = match explicit_home {
+        Some(home) => Ok(default_skill_backup_root_at(home, tenant_id)),
+        None => default_skill_backup_root_for_tenant(tenant_id),
+    };
+    let root_path = default_root
         .and_then(|path| normalize_path_for_storage(&path.to_string_lossy()))
         .unwrap_or_else(|_| {
             if tenant_id == "default" {
@@ -60,8 +71,16 @@ pub fn assetiweave_library_source_with_root(root_path: String) -> Source {
 }
 
 pub async fn skill_backup_root_sqlx(pool: &SqlitePool, tenant_id: &str) -> AppResult<PathBuf> {
+    skill_backup_root_with_home_sqlx(pool, tenant_id, None).await
+}
+
+pub async fn skill_backup_root_with_home_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> AppResult<PathBuf> {
     let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
-    let root_path = skill_backup_root_path(tenant_id, sources);
+    let root_path = skill_backup_root_path(tenant_id, sources, explicit_home);
     let root = expand_path(&root_path)?;
     fs::create_dir_all(&root).map_err(AppError::external)?;
     Ok(root)
@@ -71,17 +90,33 @@ pub async fn skill_backup_settings_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
 ) -> AppResult<SkillBackupSettings> {
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
-    build_skill_backup_settings(tenant_id, sources)
+    skill_backup_settings_with_home_sqlx(pool, tenant_id, None).await
 }
 
-fn skill_backup_root_path(tenant_id: &str, sources: Vec<Source>) -> String {
+pub async fn skill_backup_settings_with_home_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> AppResult<SkillBackupSettings> {
+    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    build_skill_backup_settings(tenant_id, sources, explicit_home)
+}
+
+fn skill_backup_root_path(
+    tenant_id: &str,
+    sources: Vec<Source>,
+    explicit_home: Option<&Path>,
+) -> String {
     sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
         .map(|source| source.root_path)
         .unwrap_or_else(|| {
-            default_skill_backup_root_for_tenant(tenant_id)
+            let default_root = match explicit_home {
+                Some(home) => Ok(default_skill_backup_root_at(home, tenant_id)),
+                None => default_skill_backup_root_for_tenant(tenant_id),
+            };
+            default_root
                 .and_then(|path| normalize_path_for_storage(&path.to_string_lossy()))
                 .unwrap_or_else(|_| {
                     if tenant_id == "default" {
@@ -96,12 +131,16 @@ fn skill_backup_root_path(tenant_id: &str, sources: Vec<Source>) -> String {
 fn build_skill_backup_settings(
     tenant_id: &str,
     sources: Vec<Source>,
+    explicit_home: Option<&Path>,
 ) -> AppResult<SkillBackupSettings> {
-    let default_root = default_skill_backup_root_for_tenant(tenant_id)?;
+    let default_root = match explicit_home {
+        Some(home) => default_skill_backup_root_at(home, tenant_id),
+        None => default_skill_backup_root_for_tenant(tenant_id)?,
+    };
     let source = sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
-        .unwrap_or_else(|| assetiweave_library_source_for_tenant(tenant_id));
+        .unwrap_or_else(|| assetiweave_library_source_for_tenant_at(tenant_id, explicit_home));
     let expanded_root = expand_path(&source.root_path)?;
     let default_root_path = normalize_path_for_storage(&default_root.to_string_lossy())?;
     Ok(SkillBackupSettings {
