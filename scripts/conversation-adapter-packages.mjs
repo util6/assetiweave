@@ -216,18 +216,49 @@ export function extractModuleSpecifiers(sourceText) {
   return specifiers;
 }
 
+// Matches `createRequire(<arg>)` optionally followed by the actual load call,
+// tolerating one level of nested parentheses such as `(path.trim())`.
+const CREATE_REQUIRE_CALL_RE = /\bcreateRequire\b\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\((?:[^()]|\([^()]*\))*\))?/;
+
 /**
- * Finds `require(...)` / `import(...)` calls whose argument is not a plain string
- * literal. These cannot be statically verified to stay inside the package, which
- * is exactly how the Web adapters used to reach an out-of-package SDK via
- * `process.env.ASSETIWEAVE_WEB_PLUGIN_SDK`. The architecture guard fails closed
- * on any such call so the escape hatch cannot be reintroduced silently.
+ * Finds every module resolution that cannot be verified statically:
+ *
+ * - `require(...)` / `import(...)` with a non-literal argument, including the
+ *   `const p = process.env.X; require(p)` indirection;
+ * - any `createRequire` usage at all, because `createRequire(__filename)(p)` is a
+ *   call-expression loader that resolves whatever the outer call returns. That
+ *   also covers member-access (`module.createRequire(...)`) and destructured or
+ *   renamed bindings (`const { createRequire: load } = require("node:module")`),
+ *   which a detector keyed on the callee name `require` alone cannot see.
+ *
+ * The architecture guard fails closed on every entry so an out-of-package SDK
+ * escape hatch (previously `process.env.ASSETIWEAVE_WEB_PLUGIN_SDK`) cannot be
+ * reintroduced silently.
  */
 export function findDynamicModuleCalls(sourceText) {
   const withoutComments = stripComments(sourceText);
   const envNames = [...withoutComments.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*process\.env\b/g)]
     .map((match) => match[1]);
   const calls = [];
+  // Strings are intentionally not stripped: a `createRequire` mention inside a
+  // literal is a false positive we accept to keep the check bypass-proof.
+  const createRequireFindings = [];
+  for (const line of withoutComments.split(/\r?\n/)) {
+    if (!/\bcreateRequire\b/.test(line)) continue;
+    const call = line.match(CREATE_REQUIRE_CALL_RE)?.[0].trim();
+    createRequireFindings.push({
+      expression: call ?? line.trim(),
+      isCall: Boolean(call),
+      viaEnv: /process\.env/.test(line),
+    });
+  }
+  // Report the loader call itself rather than the import line that binds it.
+  const reported = createRequireFindings.some((finding) => finding.isCall)
+    ? createRequireFindings.filter((finding) => finding.isCall)
+    : createRequireFindings;
+  for (const { expression, viaEnv } of reported) {
+    calls.push({ argument: expression, viaEnv, kind: "createRequire" });
+  }
   const dynamicRe = /(?:^|[^\w$.])(?:require|import)\s*\(\s*([^)]*?)\s*\)/g;
   let match;
   while ((match = dynamicRe.exec(withoutComments)) !== null) {
@@ -235,7 +266,7 @@ export function findDynamicModuleCalls(sourceText) {
     if (/^['"][^'"]*['"]$/.test(argument)) continue;
     const viaEnv = /process\.env/.test(argument)
       || envNames.some((name) => new RegExp(`\\b${name.replace(/[$]/g, "\\$")}\\b`).test(argument));
-    calls.push({ argument, viaEnv });
+    calls.push({ argument, viaEnv, kind: "require" });
   }
   return calls;
 }
@@ -287,7 +318,11 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
       }
     }
 
-    for (const { argument, viaEnv } of findDynamicModuleCalls(text)) {
+    for (const { argument, viaEnv, kind } of findDynamicModuleCalls(text)) {
+      if (kind === "createRequire") {
+        const envHint = viaEnv ? " (reads process.env)" : "";
+        throw new Error(`[${adapterId}] ${relative} loads a module through createRequire${envHint}, so it cannot be verified as in-package: ${argument}`);
+      }
       if (viaEnv) {
         throw new Error(`[${adapterId}] ${relative} resolves a module via process.env (external SDK lookup is not allowed): ${argument}`);
       }

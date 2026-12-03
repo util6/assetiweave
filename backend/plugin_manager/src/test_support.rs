@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -284,4 +285,141 @@ impl Default for RequestCounter {
     fn default() -> Self {
         Self::new()
     }
+}
+
+// -- archive building ---------------------------------------------------------
+
+/// One entry intended for a synthetic `.zip` or `.tar.gz`.
+#[derive(Debug, Clone)]
+pub struct ArchiveEntry {
+    /// Path inside the archive, verbatim (may be hostile on purpose).
+    pub name: String,
+    /// File body; for links this is the link target.
+    pub bytes: Vec<u8>,
+    /// Unix mode, when the test cares about it.
+    pub unix_mode: Option<u32>,
+    /// Whether the entry is a directory.
+    pub is_dir: bool,
+    /// Whether the entry is a symlink.
+    pub is_symlink: bool,
+}
+
+impl ArchiveEntry {
+    /// A regular file at the default mode.
+    pub fn file(name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        Self {
+            name: name.into(),
+            bytes: bytes.into(),
+            unix_mode: None,
+            is_dir: false,
+            is_symlink: false,
+        }
+    }
+
+    /// A regular file with the executable bit set.
+    pub fn executable(name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        Self {
+            unix_mode: Some(0o100755),
+            ..Self::file(name, bytes)
+        }
+    }
+
+    /// A directory entry.
+    pub fn dir(name: impl Into<String>) -> Self {
+        Self {
+            is_dir: true,
+            ..Self::file(name, Vec::new())
+        }
+    }
+
+    /// A symlink pointing at `target`.
+    pub fn symlink(name: impl Into<String>, target: impl Into<String>) -> Self {
+        Self {
+            is_symlink: true,
+            unix_mode: Some(0o120777),
+            ..Self::file(name, target.into().into_bytes())
+        }
+    }
+}
+
+/// Lowercase hexadecimal SHA-256 of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Builds an in-memory zip archive, hostile entries included.
+pub fn zip_archive(entries: &[ArchiveEntry]) -> Vec<u8> {
+    use std::io::Write;
+
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for entry in entries {
+        let mode = entry
+            .unix_mode
+            .unwrap_or(if entry.is_dir { 0o040755 } else { 0o100644 });
+        let options = zip::write::SimpleFileOptions::default().unix_permissions(mode);
+        if entry.is_symlink {
+            writer
+                .add_symlink(
+                    &entry.name,
+                    String::from_utf8_lossy(&entry.bytes).as_ref(),
+                    options,
+                )
+                .expect("add zip symlink");
+            continue;
+        }
+        if entry.is_dir {
+            writer
+                .add_directory(entry.name.trim_end_matches('/'), options)
+                .expect("add zip directory");
+            continue;
+        }
+        writer
+            .start_file(&entry.name, options)
+            .expect("start zip entry");
+        writer.write_all(&entry.bytes).expect("write zip entry");
+    }
+    writer.finish().expect("finish zip").into_inner()
+}
+
+/// Builds an in-memory gzip-compressed tar archive.
+pub fn tar_gz_archive(entries: &[ArchiveEntry]) -> Vec<u8> {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    let encoder = GzEncoder::new(Vec::new(), Compression::default());
+    let mut builder = tar::Builder::new(encoder);
+    for entry in entries {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(entry.bytes.len() as u64);
+        header.set_mode(
+            entry
+                .unix_mode
+                .map_or(if entry.is_dir { 0o755 } else { 0o644 }, |mode| {
+                    mode & 0o7777
+                }),
+        );
+        let entry_type = if entry.is_symlink {
+            tar::EntryType::Symlink
+        } else if entry.is_dir {
+            tar::EntryType::Directory
+        } else {
+            tar::EntryType::Regular
+        };
+        header.set_entry_type(entry_type);
+        // `Header::set_path` refuses hostile paths, which is exactly what the
+        // archive under test must contain, so the raw GNU name field is used.
+        if let Some(gnu) = header.as_gnu_mut() {
+            let raw = entry.name.as_bytes();
+            let len = raw.len().min(gnu.name.len());
+            gnu.name[..len].copy_from_slice(&raw[..len]);
+        }
+        let body: &[u8] = if entry.is_symlink { &[] } else { &entry.bytes };
+        header.set_cksum();
+        builder.append(&header, body).expect("append tar entry");
+    }
+    builder
+        .into_inner()
+        .expect("finish tar")
+        .finish()
+        .expect("finish gzip")
 }

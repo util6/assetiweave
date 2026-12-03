@@ -155,6 +155,71 @@ test("Package guard: rejects external SDK lookups via process.env require", () =
   }
 });
 
+test("Package guard: rejects createRequire call-expression indirection used by the web adapters", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-createrequire-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "chatgpt-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // The exact shape the web adapters used: createRequire(__filename)(variable)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const { createRequire } = require("node:module");\n'
+      + 'const legacy = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;\n'
+      + 'const sdk = createRequire(__filename)(legacy.trim());\n'
+      + "module.exports = sdk;\n"
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message)
+        && /web-plugin\.cjs/.test(error.message)
+        && error.message.includes("createRequire(__filename)(legacy.trim())"),
+    );
+
+    // Member-access form: module.createRequire(...)(...)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const m = require("node:module");\n'
+      + 'const sdkPath = "./sdk.cjs";\n'
+      + 'const sdk = m.createRequire(__filename)(sdkPath);\n'
+      + "module.exports = sdk;\n"
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message) && /web-plugin\.cjs/.test(error.message),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("Package guard: rejects aliased createRequire loaders even when the specifier is a literal", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-createrequire-alias-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "gemini-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // Renamed binding, so a detector keyed on the call name alone would miss it.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const { createRequire: makeLoader } = require("node:module");\n'
+      + "const loader = makeLoader(__filename);\n"
+      + 'module.exports = loader("./web-plugin-sdk.cjs");\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("gemini-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message) && /web-plugin\.cjs/.test(error.message),
+    );
+
+    // Literal in-package require stays allowed once createRequire is gone.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require("./web-plugin-sdk.cjs");\nmodule.exports = sdk;\n'
+    );
+    assert.doesNotThrow(
+      () => assertGuardedAdapterArchitecture("gemini-web", adapterDir, { warn: () => {} }),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
 test("Package guard: blocks package-boundary escape inside payload-policy/ subdirectory", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-policydir-"));
   try {
