@@ -1045,32 +1045,6 @@ fn conversation_script_catalog_uses_reqwest_not_ureq() {
     assert!(!source.contains(concat!("ur", "eq::")));
 }
 
-#[test]
-fn conversation_script_catalog_fetch_text_loopback() {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0u8; 4096];
-        let _ = stream.read(&mut request);
-        let body = "test catalog text";
-        let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-        let _ = stream.write_all(response.as_bytes());
-    });
-    let result = fetch_catalog_text(&format!("http://{address}/catalog.txt")).unwrap();
-    assert_eq!(result, "test catalog text");
-    server.join().unwrap();
-}
-
 #[tokio::test]
 async fn list_conversation_adapter_packages_is_resilient_to_individual_package_refresh_failure() {
     let root =

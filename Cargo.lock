@@ -312,6 +312,7 @@ dependencies = [
  "libc",
  "pbkdf2",
  "plist",
+ "plugin_manager",
  "process-wrap",
  "regex",
  "reqwest",

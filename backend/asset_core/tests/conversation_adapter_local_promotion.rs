@@ -166,6 +166,7 @@ fn update_params(
 ) -> ConversationAdapterPackageInstallParams {
     ConversationAdapterPackageInstallParams {
         catalog_url: Some(temp.missing_catalog_url()),
+        source_dir: None,
         package_id: PACKAGE_ID.to_string(),
         version: version.map(str::to_string),
         dry_run: false,

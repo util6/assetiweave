@@ -6,11 +6,25 @@ use crate::backend::domain::{
 use chrono::Duration;
 use semver::{Version, VersionReq};
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
+/// Published Catalog v2 index.
+///
+/// The plugin registry is its own repository; the core binary ships **no**
+/// catalog document. Everything the market shows comes from this URL, from the
+/// on-disk ETag cache, or from an explicitly supplied local source directory.
 pub const DEFAULT_CATALOG_V2_URL: &str =
-    "https://raw.githubusercontent.com/util6/assetiweave/main/builtin-assets/index.json";
+    "https://raw.githubusercontent.com/util6/assetiweave-plugins/main/index.json";
+
+/// Environment override for the catalog URL (highest-priority non-explicit source).
+pub const CATALOG_URL_ENV: &str = "ASSETIWEAVE_PLUGIN_CATALOG_URL";
+
+/// Environment override pointing at a local plugin source directory.
+pub const CATALOG_SOURCE_DIR_ENV: &str = "ASSETIWEAVE_PLUGIN_SOURCE_DIR";
+
+/// Registry document read from a local source directory.
+pub const LOCAL_CATALOG_INDEX_FILE: &str = plugin_manager::LOCAL_SOURCE_DOCUMENT_FILE;
+
 pub const CATALOG_CACHE_MAX_AGE_HOURS: i64 = 24;
 
 #[derive(Debug, Deserialize)]
@@ -121,73 +135,86 @@ impl CatalogV2Release {
     }
 }
 
-pub enum CatalogFetchResult {
-    NotModified,
-    Text { text: String, etag: Option<String> },
-}
-
-pub fn fetch_catalog_document(url: &str, etag: Option<&str>) -> AppResult<CatalogFetchResult> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        let path = crate::backend::infrastructure::path_utils::expand_path(url)?;
-        return fs::read_to_string(&path)
-            .map(|text| CatalogFetchResult::Text { text, etag: None })
-            .map_err(|error| {
-                AppError::Storage(format!(
-                    "read conversation adapter Catalog v2 failed: {error}"
-                ))
-            });
-    }
-    let client = crate::backend::infrastructure::http_client::shared_http_client()?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::USER_AGENT,
-        reqwest::header::HeaderValue::from_static(
-            "AssetIWeave/0.5 conversation-adapter-catalog-v2",
-        ),
-    );
-    if let Some(etag) = etag {
-        headers.insert(
-            reqwest::header::IF_NONE_MATCH,
-            reqwest::header::HeaderValue::from_str(etag).map_err(AppError::external)?,
-        );
-    }
-    let response = crate::backend::infrastructure::http_client::get_with_redirects(
-        &client,
-        url,
-        headers,
-        std::time::Duration::from_secs(15),
-    )
-    .map_err(|error| {
-        AppError::External(format!(
-            "conversation adapter Catalog v2 request failed: {error}"
-        ))
-    })?;
-    if response.status() == reqwest::StatusCode::NOT_MODIFIED {
-        return Ok(CatalogFetchResult::NotModified);
-    }
-    let response = response.error_for_status().map_err(|error| {
-        AppError::External(format!(
-            "conversation adapter Catalog v2 request failed: {error}"
-        ))
-    })?;
-    let etag = response
-        .headers()
-        .get(reqwest::header::ETAG)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let text = crate::backend::infrastructure::http_client::read_response_text_with_limit(
-        response,
-        crate::backend::infrastructure::http_client::DEFAULT_MAX_TEXT_RESPONSE_BYTES,
-    )?;
-    Ok(CatalogFetchResult::Text { text, etag })
-}
-
+/// Explicit catalog URL, or [`DEFAULT_CATALOG_V2_URL`] when none was supplied.
+///
+/// This normalizes a *setting* value; it deliberately ignores the environment so
+/// callers that compare against the default keep a stable answer. Use
+/// [`resolve_catalog_v2_source`] for the full precedence chain.
 pub fn normalized_catalog_v2_url(value: Option<&str>) -> String {
     value
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or(DEFAULT_CATALOG_V2_URL)
         .to_string()
+}
+
+/// Resolves which document the catalog should be read from.
+///
+/// Precedence, highest first:
+///
+/// 1. an explicit `catalog_url` (CLI flag, settings row, request parameter),
+/// 2. an explicit `source_dir` — developer mode pointing at a checked-out
+///    plugin repository,
+/// 3. [`CATALOG_URL_ENV`],
+/// 4. [`CATALOG_SOURCE_DIR_ENV`],
+/// 5. [`DEFAULT_CATALOG_V2_URL`].
+///
+/// A source directory is expanded (including `~`) and normalized to the
+/// `index.json` inside it, so the index and its relative history URLs resolve
+/// against the directory rather than its parent.
+pub fn resolve_catalog_v2_source(
+    catalog_url: Option<&str>,
+    source_dir: Option<&str>,
+) -> AppResult<String> {
+    resolve_catalog_v2_source_with_env(catalog_url, source_dir, &process_env)
+}
+
+fn trim_non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn process_env(key: &str) -> Option<String> {
+    std::env::var(key).ok()
+}
+
+fn resolve_catalog_v2_source_with_env(
+    catalog_url: Option<&str>,
+    source_dir: Option<&str>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> AppResult<String> {
+    if let Some(url) = trim_non_empty(catalog_url) {
+        return Ok(url.to_string());
+    }
+    if let Some(dir) = trim_non_empty(source_dir) {
+        return catalog_source_in_directory(dir);
+    }
+    if let Some(url) = env(CATALOG_URL_ENV)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        return Ok(url);
+    }
+    if let Some(dir) = env(CATALOG_SOURCE_DIR_ENV)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        return catalog_source_in_directory(&dir);
+    }
+    Ok(DEFAULT_CATALOG_V2_URL.to_string())
+}
+
+fn catalog_source_in_directory(raw: &str) -> AppResult<String> {
+    let path = crate::backend::infrastructure::path_utils::expand_path(raw)?;
+    if !path.is_dir() {
+        return Err(AppError::Validation(format!(
+            "conversation adapter catalog source directory was not found: {}",
+            path.display()
+        )));
+    }
+    Ok(path
+        .join(LOCAL_CATALOG_INDEX_FILE)
+        .to_string_lossy()
+        .to_string())
 }
 
 pub fn resolve_catalog_document_url(index_url: &str, history_url: &str) -> AppResult<String> {
@@ -382,38 +409,4 @@ pub fn default_package_manifest_file() -> String {
 
 pub fn default_adapter_manifest_file() -> String {
     "conversation-adapter.json".to_string()
-}
-
-pub fn bundled_catalog_document(path: &str) -> Option<&'static str> {
-    match path {
-        "index.json" => Some(include_str!("../../../../../builtin-assets/index.json")),
-        "history/io.github.util6.codex-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.codex-session.json"
-        )),
-        "history/io.github.util6.opencode-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.opencode-session.json"
-        )),
-        "history/io.github.util6.claude-code-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.claude-code-session.json"
-        )),
-        "history/io.github.util6.zcode-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.zcode-session.json"
-        )),
-        "history/io.github.util6.chatgpt-web.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.chatgpt-web.json"
-        )),
-        "history/io.github.util6.qwen-web.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.qwen-web.json"
-        )),
-        "history/io.github.util6.gemini-web.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.gemini-web.json"
-        )),
-        "history/io.github.util6.antigravity-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.antigravity-session.json"
-        )),
-        "history/io.github.util6.codebuddy-session.json" => Some(include_str!(
-            "../../../../../builtin-assets/history/io.github.util6.codebuddy-session.json"
-        )),
-        _ => None,
-    }
 }

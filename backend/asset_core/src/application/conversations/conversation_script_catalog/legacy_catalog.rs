@@ -2,31 +2,37 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::ConversationAdapterPackageRecordKind;
 
-const DEFAULT_CONVERSATION_SCRIPT_CATALOG_URL: &str =
-    "https://raw.githubusercontent.com/util6/assetiweave/main/builtin-assets/catalog.json";
-const LOCAL_DEFAULT_CONVERSATION_SCRIPT_CATALOG: &str =
-    include_str!("../../../../../../builtin-assets/catalog.json");
-
+/// Loads the **legacy** Catalog v1 document.
+///
+/// Catalog v1 is retired: it is no longer embedded in the binary, no longer
+/// fetched over HTTP, and the plugin repository publishes only Catalog v2. What
+/// remains is an explicitly supplied local file plus every adapter the caller
+/// discovers itself (installed packages, managed workspace candidates, trusted
+/// adapters) — see [`resolve_conversation_adapter_package_catalog_entries`].
+///
+/// With no `catalog_url` the legacy catalog is therefore *empty*, never a
+/// fabricated built-in listing. Callers that need a marketplace use
+/// `refresh_conversation_adapter_catalogs` (Catalog v2).
 pub fn load_conversation_script_catalog(
     catalog_url: Option<&str>,
 ) -> AppResult<ConversationScriptCatalog> {
-    let text = match catalog_url.and_then(clean_non_empty_string) {
-        None => read_local_default_catalog()?,
-        Some(url) if url == DEFAULT_CONVERSATION_SCRIPT_CATALOG_URL => {
-            read_local_default_catalog()?
-        }
-        Some(url) if url.starts_with("https://") || url.starts_with("http://") => {
-            fetch_catalog_text(&url)?
-        }
-        Some(url) => {
-            let path = crate::backend::infrastructure::path_utils::expand_path(&url)?;
-            fs::read_to_string(&path)
-                .map_err(|error| {
-                    format!("read conversation adapter package catalog failed: {error}")
-                })
-                .map_err(AppError::external)?
-        }
+    let Some(url) = catalog_url.and_then(clean_non_empty_string) else {
+        return Ok(ConversationScriptCatalog {
+            schema_version: 1,
+            updated_at: None,
+            items: Vec::new(),
+        });
     };
+    if url.starts_with("https://") || url.starts_with("http://") {
+        return Err(AppError::Validation(format!(
+            "legacy conversation adapter Catalog v1 no longer supports remote URLs ({url}); \
+             use the Catalog v2 market instead"
+        )));
+    }
+    let path = crate::backend::infrastructure::path_utils::expand_path(&url)?;
+    let text = fs::read_to_string(&path)
+        .map_err(|error| format!("read conversation adapter package catalog failed: {error}"))
+        .map_err(AppError::external)?;
     let catalog: ConversationScriptCatalog = serde_json::from_str(&text)
         .map_err(|error| {
             format!("conversation adapter package catalog was not valid JSON: {error}")
@@ -34,43 +40,6 @@ pub fn load_conversation_script_catalog(
         .map_err(AppError::external)?;
     validate_conversation_script_catalog(&catalog)?;
     Ok(catalog)
-}
-
-pub fn fetch_catalog_text(url: &str) -> AppResult<String> {
-    let client = crate::backend::infrastructure::http_client::shared_http_client()?;
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::USER_AGENT,
-        reqwest::header::HeaderValue::from_static(
-            "AssetIWeave/0.5 conversation-adapter-package-catalog",
-        ),
-    );
-    let response = crate::backend::infrastructure::http_client::get_with_redirects(
-        &client,
-        url,
-        headers,
-        std::time::Duration::from_secs(15),
-    )
-    .map_err(|error| {
-        AppError::External(format!(
-            "conversation adapter package catalog request failed: {error}"
-        ))
-    })?;
-    let response = response.error_for_status().map_err(|error| {
-        AppError::External(format!(
-            "conversation adapter package catalog request failed: {error}"
-        ))
-    })?;
-    Ok(
-        crate::backend::infrastructure::http_client::read_response_text_with_limit(
-            response,
-            crate::backend::infrastructure::http_client::DEFAULT_MAX_TEXT_RESPONSE_BYTES,
-        )?,
-    )
-}
-
-pub fn read_local_default_catalog() -> AppResult<String> {
-    Ok(LOCAL_DEFAULT_CONVERSATION_SCRIPT_CATALOG.to_string())
 }
 
 pub fn validate_conversation_script_catalog(catalog: &ConversationScriptCatalog) -> AppResult<()> {

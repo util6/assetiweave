@@ -218,6 +218,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let upgraded = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: true,
             dry_run: false,
             yes: true,
@@ -307,6 +308,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let tampered = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("acme-dev".to_string()),
+            source_dir: None,
             developer: false,
             dry_run: false,
             yes: true,
@@ -350,6 +352,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let scanned = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: false,
             dry_run: false,
             yes: true,
@@ -387,6 +390,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let scanned_snapshot = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: false,
             dry_run: false,
             yes: true,
@@ -411,6 +415,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let error = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some(snapshot_dir.to_string_lossy().to_string()),
+            source_dir: None,
             developer: false,
             dry_run: false,
             yes: true,
@@ -440,6 +445,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let dry_run = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("gamma-dev".to_string()),
+            source_dir: None,
             developer: true,
             dry_run: true,
             yes: true,
@@ -547,6 +553,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let single_upgrade = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: Some("acme-dev".to_string()),
+            source_dir: None,
             developer: true,
             dry_run: false,
             yes: true,
@@ -578,6 +585,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: true,
             dry_run: false,
             yes: true,
@@ -593,6 +601,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     let smart_upgrade = service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: true,
             dry_run: false,
             yes: true,
@@ -641,6 +650,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     service
         .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
             package_dir: None,
+            source_dir: None,
             developer: true,
             dry_run: false,
             yes: true,

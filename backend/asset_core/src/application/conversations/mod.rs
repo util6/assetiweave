@@ -1,6 +1,7 @@
 pub mod card_translation;
 pub mod conversation_adapter_catalog_v2;
 pub mod conversation_adapter_catalog_v2_fetch;
+pub mod conversation_adapter_catalog_v2_registry;
 pub mod conversation_adapter_installer;
 pub mod conversation_adapter_installer_fetch;
 pub mod conversation_adapters;

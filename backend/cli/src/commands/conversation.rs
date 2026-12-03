@@ -181,6 +181,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             ConversationAdapterCommands::Upgrade(u) => {
                 let params = asset_core::application::ConversationAdapterWorkspaceUpgradeParams {
                     package_dir: u.package_dir,
+                    source_dir: u.source_dir,
                     developer: u.developer,
                     dry_run: u.dry_run,
                     yes: u.yes,
