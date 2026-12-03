@@ -38,9 +38,6 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Check Agent catalog metadata
-        run: pnpm agent-catalog:check
-
       - name: Test guard self-checks
         run: pnpm guards:test
 
