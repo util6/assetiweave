@@ -1,8 +1,8 @@
 //! Database-free plugin substrate for AssetIWeave.
 //!
 //! `plugin_manager` is the lowest layer every plugin surface (conversation
-//! adapter market today, ACP providers tomorrow) builds on. It owns three
-//! concerns:
+//! adapter market today, ACP providers tomorrow) builds on. It owns four
+//! concerns and nothing else:
 //!
 //! 1. **Fetching a registry document** — async HTTP only, with byte caps,
 //!    timeouts and redirect handling folded into [`RegistryClient`].
@@ -11,6 +11,9 @@
 //!    with conditional revalidation and offline reuse.
 //! 3. **Judging versions** — [`UpdateStatus`] is the single strict-SemVer
 //!    authority, so no surface compares version strings by hand.
+//! 4. **Declaring enablement** — [`EnabledPluginsStore`] owns
+//!    `$ASSETIWEAVE_HOME/plugins.json`, and [`normalize_plugin_id`] is the one
+//!    legacy-id rewrite shared by SQL, disk renames and that file.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -49,6 +52,7 @@ pub mod brand_id;
 pub mod cache;
 pub mod client;
 pub mod document;
+pub mod enabled_store;
 pub mod error;
 mod namespace;
 mod redact;
@@ -66,6 +70,9 @@ pub use client::{
     is_remote_source, RegistryClient, RegistryClientConfig, LOCAL_SOURCE_DOCUMENT_FILE,
 };
 pub use document::{RegistryDocument, RegistryDocumentOrigin};
+pub use enabled_store::{
+    EnabledPlugins, EnabledPluginsStore, ENABLED_PLUGINS_SCHEMA_VERSION, PLUGINS_FILE_NAME,
+};
 pub use error::{PluginError, PluginErrorKind, RegistryError};
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 pub use semver::Version;
