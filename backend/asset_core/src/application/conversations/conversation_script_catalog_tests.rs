@@ -49,7 +49,7 @@ fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalog
 
 #[test]
 fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
-    let mut item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let mut item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     item.expected_package_hash = Some("package-hash".to_string());
     item.expected_artifact_hash = Some("artifact-hash".to_string());
     item.artifact_size = Some(42);
@@ -74,7 +74,7 @@ fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
 
 #[test]
 fn native_install_spec_github_source_preserves_tree_location() {
-    let item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     let spec = item.to_install_spec();
 
     let location =
@@ -301,7 +301,7 @@ fn package_version(
     installed_at: &str,
 ) -> crate::backend::domain::ConversationAdapterPackageVersion {
     crate::backend::domain::ConversationAdapterPackageVersion {
-        package_id: "io.github.util6.test".to_string(),
+        package_id: "com.assetiweave.test".to_string(),
         version: version.to_string(),
         install_dir: format!("/tmp/versions/{version}"),
         artifact_hash: None,
@@ -324,7 +324,7 @@ fn artifact_zip_rejects_path_traversal() {
         .expect("start unsafe zip entry");
     writer.write_all(b"escape").expect("write unsafe zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.escape-test", Some("escape-test"));
+    let mut item = catalog_item("com.assetiweave.escape-test", Some("escape-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
@@ -350,7 +350,7 @@ fn artifact_zip_rejects_windows_reserved_file_names() {
         .expect("start reserved zip entry");
     writer.write_all(b"reserved").expect("write zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.reserved-test", Some("reserved-test"));
+    let mut item = catalog_item("com.assetiweave.reserved-test", Some("reserved-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
@@ -378,7 +378,7 @@ fn artifact_zip_rejects_case_insensitive_path_collisions() {
         writer.write_all(b"entry").expect("write zip entry");
     }
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.collision-test", Some("collision-test"));
+    let mut item = catalog_item("com.assetiweave.collision-test", Some("collision-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
