@@ -1,7 +1,7 @@
 //! Database-free plugin substrate for AssetIWeave.
 //!
 //! `plugin_manager` is the lowest layer every plugin surface (conversation
-//! adapter market today, ACP providers tomorrow) builds on. It owns exactly two
+//! adapter market today, ACP providers tomorrow) builds on. It owns three
 //! concerns:
 //!
 //! 1. **Fetching a registry document** — async HTTP only, with byte caps,
@@ -9,6 +9,8 @@
 //! 2. **Caching that document on disk** — raw bytes plus ETag and fetch
 //!    timestamp under `$ASSETIWEAVE_HOME/cache/plugin-registry/<namespace>/`,
 //!    with conditional revalidation and offline reuse.
+//! 3. **Judging versions** — [`UpdateStatus`] is the single strict-SemVer
+//!    authority, so no surface compares version strings by hand.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -50,6 +52,7 @@ pub mod document;
 pub mod error;
 mod namespace;
 mod redact;
+pub mod update_status;
 
 #[cfg(test)]
 pub mod test_support;
@@ -65,6 +68,8 @@ pub use client::{
 pub use document::{RegistryDocument, RegistryDocumentOrigin};
 pub use error::{PluginError, PluginErrorKind, RegistryError};
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
+pub use semver::Version;
+pub use update_status::UpdateStatus;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
