@@ -114,3 +114,12 @@ fn write_if_missing_never_touches_an_existing_file() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// #337：SDK 属于插件侧，不属于宿主 `common/` 共享运行时。
+#[test]
+fn web_plugin_sdk_is_not_host_owned_glue() {
+    assert!(
+        !COMMON_RUNTIME_FILES.contains(&WEB_PLUGIN_SDK_FILE_NAME),
+        "the plugin-side SDK must not be released as host glue"
+    );
+}

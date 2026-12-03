@@ -196,6 +196,7 @@ impl AppService {
     ) -> AppResult<Value> {
         self.install_conversation_adapter_package(ConversationAdapterPackageInstallParams {
             catalog_url: params.catalog_url,
+            source_dir: None,
             package_id: params.item_id,
             version: None,
             dry_run: params.dry_run,

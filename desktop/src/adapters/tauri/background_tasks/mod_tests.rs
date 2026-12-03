@@ -309,6 +309,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
     let (adapter, adapter_should_start) = registry
         .begin_conversation_adapter_package_install(&ConversationAdapterPackageInstallParams {
             catalog_url: None,
+            source_dir: None,
             package_id: "shared-kernel-agent".to_string(),
             version: Some("1.0.0".to_string()),
             dry_run: false,
@@ -1135,6 +1136,7 @@ fn application_owned_conversation_script_tasks_conflict_across_tenants() {
     let registry = BackgroundTaskRegistry::default();
     let params = ConversationAdapterPackageInstallParams {
         catalog_url: None,
+        source_dir: None,
         package_id: "fixture-package".to_string(),
         version: Some("1.0.0".to_string()),
         dry_run: false,

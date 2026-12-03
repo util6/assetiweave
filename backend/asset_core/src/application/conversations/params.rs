@@ -58,6 +58,10 @@ pub struct ConversationAdapterPackageCatalogParams {
 pub struct ConversationAdapterPackageInstallParams {
     #[serde(default, alias = "catalogUrl")]
     pub catalog_url: Option<String>,
+    /// 开发态本地插件源码目录：作为目录源优先于 `catalog_url` 的环境变量兜底，
+    /// 内含 `index.json` 与相对 `history_url`（#337）。
+    #[serde(default, alias = "sourceDir")]
+    pub source_dir: Option<String>,
     #[serde(alias = "packageId", alias = "itemId")]
     pub package_id: String,
     #[serde(default)]
@@ -94,6 +98,10 @@ pub struct ConversationAdapterPackageVersionChangeParams {
 pub struct ConversationAdapterPackageReleaseListParams {
     #[serde(default, alias = "catalogUrl")]
     pub catalog_url: Option<String>,
+    /// 开发态本地插件源码目录：作为目录源优先于 `catalog_url` 的环境变量兜底，
+    /// 内含 `index.json` 与相对 `history_url`（#337）。
+    #[serde(default, alias = "sourceDir")]
+    pub source_dir: Option<String>,
     #[serde(alias = "packageId")]
     pub package_id: String,
     #[serde(default)]
@@ -104,6 +112,10 @@ pub struct ConversationAdapterPackageReleaseListParams {
 pub struct ConversationAdapterCatalogRefreshParams {
     #[serde(default, alias = "catalogUrl")]
     pub catalog_url: Option<String>,
+    /// 开发态本地插件源码目录：作为目录源优先于 `catalog_url` 的环境变量兜底，
+    /// 内含 `index.json` 与相对 `history_url`（#337）。
+    #[serde(default, alias = "sourceDir")]
+    pub source_dir: Option<String>,
     #[serde(default)]
     pub force: bool,
 }
@@ -112,6 +124,10 @@ pub struct ConversationAdapterCatalogRefreshParams {
 pub struct ConversationAdapterPackageUpdateCheckParams {
     #[serde(default, alias = "catalogUrl")]
     pub catalog_url: Option<String>,
+    /// 开发态本地插件源码目录：作为目录源优先于 `catalog_url` 的环境变量兜底，
+    /// 内含 `index.json` 与相对 `history_url`（#337）。
+    #[serde(default, alias = "sourceDir")]
+    pub source_dir: Option<String>,
     #[serde(default)]
     pub force: bool,
 }
@@ -161,6 +177,14 @@ pub struct ConversationAdapterLocalRegisterParams {
 pub struct ConversationAdapterWorkspaceUpgradeParams {
     #[serde(default, alias = "packageDir")]
     pub package_dir: Option<String>,
+    /// 显式指定的插件源码根目录（#337）。
+    ///
+    /// 接受三种形态：仓库根（含 `builtin-assets/adapters`）、`builtin-assets`
+    /// 目录（含 `adapters`）、或 `adapters` 目录本身。设置后**优先于**从当前
+    /// 工作目录逐级 `ancestors()` 探测，开发者因此可以在任意目录下对任意
+    /// checkout 执行升级与市场浏览。
+    #[serde(default, alias = "sourceDir")]
+    pub source_dir: Option<String>,
     #[serde(default)]
     pub developer: bool,
     #[serde(default, alias = "dryRun")]

@@ -207,6 +207,7 @@ fn upgrade_params(
 ) -> ConversationAdapterWorkspaceUpgradeParams {
     ConversationAdapterWorkspaceUpgradeParams {
         package_dir: package_dir.map(|path| path.to_string_lossy().to_string()),
+        source_dir: None,
         developer,
         dry_run,
         yes,
@@ -597,5 +598,88 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
         "failing developer batch must leave database untouched"
     );
 
+    drop(service);
+}
+
+/// #337：显式 `source_dir` 优先于「从当前工作目录逐级向上找 builtin-assets/adapters」。
+///
+/// 开发者可能在任意目录下（CI、脚本、别的 checkout）执行升级，因此源目录必须
+/// 可以被显式锚定，而不是只能靠 cwd 祖先探测。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_source_dir_replaces_the_ancestor_probe() {
+    let home = TempHome::new("source-dir");
+    let service = home.service().await;
+
+    // 一个与当前工作目录完全无关的 checkout。
+    let checkout = home.root.join("checkout");
+    let adapters_root = checkout.join("builtin-assets").join("adapters");
+    fs::create_dir_all(adapters_root.join("common")).expect("create checkout common");
+    write_package(
+        &adapters_root.join("alpha"),
+        "com.example.alpha",
+        "alpha",
+        "1.0.0",
+        &probe_script(1),
+    );
+
+    let elsewhere = home.root.join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("create unrelated cwd");
+    let previous_cwd = std::env::current_dir().expect("read cwd");
+    std::env::set_current_dir(&elsewhere).expect("move to unrelated cwd");
+
+    // 仅靠 ancestors 探测：找不到，必须明确失败而不是去猜。
+    let probe_error = service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: None,
+            source_dir: None,
+            developer: true,
+            dry_run: true,
+            yes: true,
+        })
+        .await
+        .expect_err("developer mode without a source dir has nothing to probe");
+    assert_eq!(probe_error.code(), "not_found");
+
+    // 显式源目录：跳过探测，按该 checkout 的全部适配器升级。
+    let upgraded = service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: None,
+            source_dir: Some(checkout.to_string_lossy().to_string()),
+            developer: true,
+            dry_run: false,
+            yes: true,
+        })
+        .await
+        .expect("explicit source dir must drive the upgrade");
+    assert_eq!(
+        upgraded["source_root"],
+        Value::String(adapters_root.to_string_lossy().to_string())
+    );
+    assert_eq!(upgraded["developer"], Value::Bool(true));
+    assert_eq!(upgraded["upgraded"][0]["package_id"], "com.example.alpha");
+    assert!(
+        home.package_root("com.example.alpha")
+            .join("versions")
+            .is_dir(),
+        "the package must land in the managed adapter directory"
+    );
+
+    // 源目录不存在时给出可理解的校验错误，而不是静默回退到探测。
+    let missing = service
+        .upgrade_conversation_adapter_workspace(ConversationAdapterWorkspaceUpgradeParams {
+            package_dir: None,
+            source_dir: Some(home.root.join("nope").to_string_lossy().to_string()),
+            developer: true,
+            dry_run: true,
+            yes: true,
+        })
+        .await
+        .expect_err("a missing source dir must fail");
+    assert_eq!(missing.code(), "validation_error");
+    assert!(missing
+        .to_string()
+        .contains("source directory was not found"));
+
+    std::env::set_current_dir(&previous_cwd).expect("restore cwd");
     drop(service);
 }

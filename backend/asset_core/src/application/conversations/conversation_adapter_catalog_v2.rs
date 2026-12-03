@@ -1,4 +1,5 @@
 pub use super::conversation_adapter_catalog_v2_fetch::*;
+use crate::backend::application::conversations::conversation_adapter_catalog_v2_registry;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::ConversationAdapterCatalogRelease;
 use crate::backend::infrastructure::conversations::{
@@ -27,11 +28,13 @@ impl AppService {
                 "conversation adapter package release version must be SemVer: {error}"
             ))
         })?;
-        let catalog_url = normalized_catalog_v2_url(params.catalog_url.as_deref());
+        let catalog_url =
+            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
         let releases = self
             .list_conversation_adapter_package_releases(
                 ConversationAdapterPackageReleaseListParams {
                     catalog_url: Some(catalog_url.clone()),
+                    source_dir: None,
                     package_id: params.package_id.clone(),
                     refresh: false,
                 },
@@ -89,7 +92,8 @@ impl AppService {
         &self,
         params: ConversationAdapterPackageReleaseListParams,
     ) -> AppResult<Vec<ConversationAdapterCatalogRelease>> {
-        let catalog_url = normalized_catalog_v2_url(params.catalog_url.as_deref());
+        let catalog_url =
+            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
         let package_id = params.package_id.trim();
         if package_id.is_empty() {
             return Err(AppError::Validation(
@@ -102,6 +106,7 @@ impl AppService {
         if params.refresh || releases.is_empty() || catalog_cache_is_stale(&releases) {
             self.refresh_conversation_adapter_catalogs(ConversationAdapterCatalogRefreshParams {
                 catalog_url: Some(catalog_url.clone()),
+                source_dir: None,
                 force: params.refresh,
             })
             .await?;
@@ -117,59 +122,55 @@ impl AppService {
         &self,
         params: ConversationAdapterCatalogRefreshParams,
     ) -> AppResult<Vec<ConversationAdapterCatalogRelease>> {
-        let catalog_url = normalized_catalog_v2_url(params.catalog_url.as_deref());
+        let catalog_url =
+            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
         let cached = self
             .load_cached_conversation_adapter_catalog_releases(&catalog_url, None)
             .await?;
         if !params.force && !cached.is_empty() && !catalog_cache_is_stale(&cached) {
             return Ok(cached);
         }
-        let etag = cached.first().and_then(|release| release.etag.as_deref());
-        let (index_text, response_etag) = match fetch_catalog_document(&catalog_url, etag) {
-            Ok(CatalogFetchResult::NotModified) => return Ok(cached),
-            Ok(CatalogFetchResult::Text { text, etag }) => (text, etag),
-            Err(error) if catalog_url == DEFAULT_CATALOG_V2_URL => (
-                bundled_catalog_document("index.json")
-                    .ok_or_else(|| {
-                        AppError::External(format!("{error}; bundled Catalog v2 index is missing"))
-                    })?
-                    .to_string(),
-                None,
+        // #337：目录只能来自远端、磁盘缓存或显式本地目录，绝不回退到内嵌文档。
+        //
+        // 传输走 `plugin_manager::RegistryClient`（异步 + ETag 磁盘缓存），
+        // 解析与校验仍留在 Core（schema / package_id / SemVer / Core 兼容性）。
+        let client = conversation_adapter_catalog_v2_registry::registry_client(
+            &self.runtime.config().home_dir,
+        )?;
+        let index_document = conversation_adapter_catalog_v2_registry::fetch_catalog_document(
+            &client,
+            &conversation_adapter_catalog_v2_registry::catalog_namespace(
+                conversation_adapter_catalog_v2_registry::INDEX_NAMESPACE,
+                &catalog_url,
             ),
-            Err(error) => return Err(error),
-        };
-        let index: CatalogV2Index = serde_json::from_str(&index_text).map_err(|error| {
-            AppError::Validation(format!(
-                "conversation adapter Catalog v2 index is invalid: {error}"
-            ))
-        })?;
+            &catalog_url,
+        )
+        .await?;
+        let response_etag = index_document.etag.clone();
+        let fetched_at = index_document.fetched_at.to_rfc3339();
+        let index: CatalogV2Index =
+            serde_json::from_str(&index_document.text).map_err(|error| {
+                AppError::Validation(format!(
+                    "conversation adapter Catalog v2 index is invalid: {error}"
+                ))
+            })?;
         validate_catalog_v2_index(&index)?;
 
-        let fetched_at = Utc::now().to_rfc3339();
         let mut releases = Vec::new();
         for package in index.packages {
             let history_url = resolve_catalog_document_url(&catalog_url, &package.history_url)?;
-            let history_text = match fetch_catalog_document(&history_url, None) {
-                Ok(CatalogFetchResult::Text { text, .. }) => text,
-                Ok(CatalogFetchResult::NotModified) => {
-                    return Err(AppError::External(
-                        "unexpected 304 for uncached Catalog v2 history".to_string(),
-                    ));
-                }
-                Err(error) if catalog_url == DEFAULT_CATALOG_V2_URL => {
-                    let bundled_path = format!("history/{}.json", package.package_id);
-                    bundled_catalog_document(&bundled_path)
-                        .ok_or_else(|| {
-                            AppError::External(format!(
-                                "{error}; bundled Catalog v2 history is missing: {bundled_path}"
-                            ))
-                        })?
-                        .to_string()
-                }
-                Err(error) => return Err(error),
-            };
+            let history_document =
+                conversation_adapter_catalog_v2_registry::fetch_catalog_document(
+                    &client,
+                    &conversation_adapter_catalog_v2_registry::catalog_namespace(
+                        conversation_adapter_catalog_v2_registry::HISTORY_NAMESPACE,
+                        &history_url,
+                    ),
+                    &history_url,
+                )
+                .await?;
             let history: CatalogV2History =
-                serde_json::from_str(&history_text).map_err(|error| {
+                serde_json::from_str(&history_document.text).map_err(|error| {
                     AppError::Validation(format!(
                         "conversation adapter Catalog v2 history is invalid ({}): {error}",
                         package.package_id
@@ -199,10 +200,12 @@ impl AppService {
         &self,
         params: ConversationAdapterPackageUpdateCheckParams,
     ) -> AppResult<Vec<ConversationAdapterPackageUpdateStatus>> {
-        let catalog_url = normalized_catalog_v2_url(params.catalog_url.as_deref());
+        let catalog_url =
+            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
         let releases = self
             .refresh_conversation_adapter_catalogs(ConversationAdapterCatalogRefreshParams {
                 catalog_url: Some(catalog_url),
+                source_dir: None,
                 force: params.force,
             })
             .await?;
