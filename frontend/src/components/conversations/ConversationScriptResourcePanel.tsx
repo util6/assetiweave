@@ -294,6 +294,8 @@ export function ConversationScriptResourcePanel({
   const viewCounts = useMemo(
     () => ({
       connected: recordEntries.filter((entry) => entry.installed).length,
+      // 与四态同口径：只有 updateAvailable / repair 才计入，离线与开发领先一律不计，
+      // 避免出现「有徽标但没有可执行项」的标签页。
       updates: countUpdateOrRepairEntries(recordEntries),
       discover: recordEntries.filter((entry) => !entry.installed).length,
     }),
@@ -302,6 +304,7 @@ export function ConversationScriptResourcePanel({
   const visibleEntries = useMemo(() => {
     switch (activeView) {
       case "updates":
+        // 同一判定函数供计数与列表使用，两者不可能各自漂移。
         return recordEntries.filter(isUpdateOrRepairEntry);
       case "discover":
         return recordEntries.filter((entry) => !entry.installed);

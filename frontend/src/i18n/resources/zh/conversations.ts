@@ -164,6 +164,19 @@ export const conversationsZh = {
   "conversation.scriptMarket.uninstalled": "已卸载（保留文件与记录）",
   "conversation.scriptMarket.updateAvailable": "可更新",
   "conversation.scriptMarket.aheadOfRelease": "领先最新版",
+  "conversation.scriptMarket.updateToVersion": "更新到 v{{version}}",
+  "conversation.scriptMarket.updateState.upToDate": "已最新",
+  "conversation.scriptMarket.updateState.updateAvailable": "可更新",
+  "conversation.scriptMarket.updateState.aheadOfRemote": "开发领先",
+  "conversation.scriptMarket.updateState.offline": "离线",
+  "conversation.scriptMarket.updateState.aheadOfRemoteDetail":
+    "开发领先（本地 v{{local}} > 远端 v{{remote}}）",
+  "conversation.scriptMarket.updateState.offlineDetail":
+    "离线（目录缓存于 {{cachedAt}}）",
+  "conversation.scriptMarket.updateState.offlineCachedAtUnknown":
+    "离线（使用目录缓存，缓存时间未知）",
+  "conversation.scriptMarket.updateState.offlineBrowseHint":
+    "仍可浏览并切换本地已安装版本。",
   "conversation.scriptMarket.runtimeMissing": "环境缺失",
   "conversation.scriptMarket.verificationFailed": "校验失败",
   "conversation.scriptMarket.installing": "正在后台安装脚本",

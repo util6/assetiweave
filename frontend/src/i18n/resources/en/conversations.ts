@@ -176,6 +176,19 @@ export const conversationsEn = {
     "Uninstalled (files and records retained)",
   "conversation.scriptMarket.updateAvailable": "Update",
   "conversation.scriptMarket.aheadOfRelease": "Ahead",
+  "conversation.scriptMarket.updateToVersion": "Update to v{{version}}",
+  "conversation.scriptMarket.updateState.upToDate": "Already latest",
+  "conversation.scriptMarket.updateState.updateAvailable": "Update available",
+  "conversation.scriptMarket.updateState.aheadOfRemote": "Ahead of remote",
+  "conversation.scriptMarket.updateState.offline": "Offline",
+  "conversation.scriptMarket.updateState.aheadOfRemoteDetail":
+    "Ahead of remote (local v{{local}} > remote v{{remote}})",
+  "conversation.scriptMarket.updateState.offlineDetail":
+    "Offline (catalog cached at {{cachedAt}})",
+  "conversation.scriptMarket.updateState.offlineCachedAtUnknown":
+    "Offline (using the cached catalog; cache time unknown)",
+  "conversation.scriptMarket.updateState.offlineBrowseHint":
+    "Installed versions can still be browsed and switched.",
   "conversation.scriptMarket.runtimeMissing": "Runtime Missing",
   "conversation.scriptMarket.verificationFailed": "Verification failed",
   "conversation.scriptMarket.installing": "Installing script in the background",
