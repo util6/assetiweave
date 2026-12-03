@@ -125,9 +125,28 @@ function cardFor(id: string): HTMLElement {
   return node;
 }
 
+function createMockLocalStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    getItem: (key: string) => values.get(key) ?? null,
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+  };
+}
+
 describe("WebAccountManagerDialog", () => {
   beforeEach(() => {
-    window.localStorage.setItem("assetiweave.locale", "zh");
+    vi.stubGlobal("localStorage", createMockLocalStorage());
+    localStorage.setItem("assetiweave.locale", "zh");
     verifyAccountMock.mockReset();
     syncMock.mockReset();
     keepaliveMock.mockReset();
@@ -137,6 +156,7 @@ describe("WebAccountManagerDialog", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("groups cards by site with needs_reauth first and labels status and browser engine", () => {

@@ -194,9 +194,28 @@ async function flush() {
   });
 }
 
+function createMockLocalStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    getItem: (key: string) => values.get(key) ?? null,
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+  };
+}
+
 describe("WebAccountAddWizard", () => {
   beforeEach(() => {
-    window.localStorage.setItem("assetiweave.locale", "zh");
+    vi.stubGlobal("localStorage", createMockLocalStorage());
+    localStorage.setItem("assetiweave.locale", "zh");
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false, gcTime: 0, staleTime: 0 },
@@ -214,6 +233,7 @@ describe("WebAccountAddWizard", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("starts a browser login, follows the task center and reports success once", async () => {

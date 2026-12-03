@@ -23,13 +23,33 @@ function Harness({
   );
 }
 
+function createMockLocalStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    getItem: (key: string) => values.get(key) ?? null,
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+  };
+}
+
 describe("WebAccountTakeoverNotice", () => {
   beforeEach(() => {
-    window.localStorage.setItem("assetiweave.locale", "zh");
+    vi.stubGlobal("localStorage", createMockLocalStorage());
+    localStorage.setItem("assetiweave.locale", "zh");
   });
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("renders title and description with the browser engine", () => {
