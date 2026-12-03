@@ -1,0 +1,24 @@
+[package]
+name = "plugin_manager"
+version = "0.7.0"
+edition = "2021"
+rust-version = "1.96.0"
+description = "Database-free plugin registry substrate: async catalog fetch with on-disk ETag caching"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true
