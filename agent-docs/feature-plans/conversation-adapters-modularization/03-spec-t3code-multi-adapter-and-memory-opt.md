@@ -111,7 +111,7 @@
 ## Out of Scope
 
 - 不在本次 Spec 中对 `zcode` 或三个网页对话适配器做 T3 Code 适配（`zcode` 在当前 T3 Code 中无内置驱动）。
-- 不抽取跨插件的共享 T3 Code 框架或编译期共享副本（严格执行各插件独立手写策略）。
+- 不抽取跨插件的共享 T3 Code 框架或编译期共享副本（严格执行各插件独立手写策略）。**2026-12-03 修订**：该策略终止——允许以 `adapters/common/t3code-alignment.mjs` 作为 T3 宿主对齐与提示词去壳的唯一真相源，经 `scripts/conversation-adapter-packages.mjs` 分发为各包内副本（沿用 `payload-policy` 既有分发链路）；各适配器包仍保持目录自包含（拷出即跑），但不再各自手写重复实现。修订理由与对应提交见 Further Notes。
 - 同步适配器绝不对第三方宿主磁盘上的 `.jsonl` 文件或外部 SQLite 数据库执行任何物理删除或写操作；已删 T3 线程的磁盘孤儿文件、低价值唤醒会话及历史数据库 `missing` / 旧 UUID 迁移残留的交互式清理统一归属后续 Spec 04。
 - 不在前端 UI 中新增跨数据源串联同一 `t3code:<threadId>` 的展示聚合功能，也不对同源 `delegate_task` 子线程实施隐藏折叠（留待后续按实际高频使用情况再评估）。
 
@@ -120,3 +120,4 @@
 - **前置基础**：本 Spec 建立在已完成并合入主线的 `#272`（Antigravity 模块化与 T3 Code 样板）和 `#273`（剩余 JS 适配器模块化治理与全仓守卫）之上，所有五个适配器均已具备清晰垂直分层，可直接落入各自的宿主编排层。
 - **与 Spec 04 的衔接**：对于此前已按原生 UUID 同步进 AssetIWeave、升级后切换为 `t3code:<threadId>` 缝合形态的少量存量会话，全量同步后旧原生 UUID 将转为 `missing` 态；该类迁移残留行与 T3 磁盘孤儿文件均交由 Spec 04 的安全清理 CLI 与交互式清理 Skill 统一收口清理。
 - **本机只读冒烟验证建议**：批次 A 完成后，建议直接以只读方式对本机 T3 生产目录下的真实 WorkBuddy 活跃与已删除线程、以及真实 Antigravity 会话执行一次端到端冒烟对拍，确认多账号聚合、已删过滤与版本令牌稳定性无误后再发版注册。
+- **#285 后续修订（2026-12-03，`0a757447`）**：五份 `prompt-unwrap` 各重复约 76 行去壳与干净原话回填逻辑，任一处修正在其余四处漂移，本次收敛到 `adapters/common/t3code-alignment.mjs`；同时收紧 tool/result 白名单（thinking、plan、command、label、diff、file_change 保留，未登记工具直接丢弃，不做猜测性识别）。分发复用 `common/payload-policy` 既有机制，各包仍自包含。
