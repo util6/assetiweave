@@ -1,7 +1,7 @@
 //! Database-free plugin substrate for AssetIWeave.
 //!
 //! `plugin_manager` is the lowest layer every plugin surface (conversation
-//! adapter market today, ACP providers tomorrow) builds on. It owns exactly two
+//! adapter market today, ACP providers tomorrow) builds on. It owns exactly three
 //! concerns:
 //!
 //! 1. **Fetching a registry document** — async HTTP only, with byte caps,
@@ -9,6 +9,11 @@
 //! 2. **Caching that document on disk** — raw bytes plus ETag and fetch
 //!    timestamp under `$ASSETIWEAVE_HOME/cache/plugin-registry/<namespace>/`,
 //!    with conditional revalidation and offline reuse.
+//! 3. **Installing an artifact** — [`ArtifactInstaller`] streams a `.zip`,
+//!    `.tar.gz` or single binary, enforces a mandatory SHA-256 plus byte and
+//!    entry caps, screens every entry (zip-slip, symlinks, case collisions) and
+//!    promotes the result with an atomic swap that rolls back to the previous
+//!    version on failure.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -42,7 +47,43 @@
 //! directory, [`LOCAL_SOURCE_DOCUMENT_FILE`] (`index.json`) inside it is read;
 //! when it names a file, that file is read. Local sources perform no HTTP
 //! request and write no cache entry.
+//!
+//! ## Install layout
+//!
+//! ```text
+//! <packages>/<id>/versions/
+//! ├── .plugin-install-staging/<pid>-<nanos>/   # scratch, removed on every exit path
+//! │   ├── artifact                              # downloaded bytes
+//! │   └── payload/                              # unpacked, verified payload
+//! └── <version>/                               # target, replaced atomically
+//! ```
+//!
+//! ```no_run
+//! use std::path::Path;
+//! use plugin_manager::{ArtifactFormat, ArtifactInstaller, ArtifactSource, ArtifactSpec, ProgressReporter};
+//!
+//! # async fn run() -> Result<(), plugin_manager::RegistryError> {
+//! let installer = ArtifactInstaller::with_defaults()?;
+//! let spec = ArtifactSpec::new(
+//!     ArtifactSource::remote("https://example.test/adapter-1.2.0.tar.gz"),
+//!     ArtifactFormat::TarGz,
+//!     "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+//! );
+//! let progress = ProgressReporter::from_fn(|tick| {
+//!     // bridge into an ADR-0017 task pipeline here
+//!     let _ = (tick.phase, tick.fraction());
+//! });
+//! installer
+//!     .install(&spec, Path::new("/tmp/demo/versions/1.2.0"), progress)
+//!     .await?;
+//! # Ok(())
+//! # }
+//! ```
 
+pub mod artifact;
+mod artifact_download;
+mod artifact_extract;
+mod artifact_swap;
 pub mod cache;
 pub mod client;
 pub mod document;
@@ -52,6 +93,12 @@ mod namespace;
 #[cfg(test)]
 pub mod test_support;
 
+pub use artifact::{
+    ArtifactFormat, ArtifactInstallOptions, ArtifactInstaller, ArtifactPhase, ArtifactProgress,
+    ArtifactSource, ArtifactSpec, ArtifactVerifier, InstalledArtifact, ProgressReporter,
+    DEFAULT_DOWNLOAD_TIMEOUT, DEFAULT_MAX_DOWNLOAD_BYTES, DEFAULT_MAX_ENTRIES,
+    DEFAULT_MAX_EXTRACTED_BYTES,
+};
 pub use cache::{RegistryCache, RegistryCacheEntry, RegistryCacheMeta};
 pub use client::{
     is_remote_source, RegistryClient, RegistryClientConfig, LOCAL_SOURCE_DOCUMENT_FILE,
