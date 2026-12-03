@@ -6,7 +6,7 @@ import { linkChildrenToAnchors } from "../../domain/subagents.mjs";
 import { findSubagentsForSession } from "../../raw/subagent-files.mjs";
 import { buildSessionsFromFile } from "../codebuddy/codebuddy-host.mjs";
 import { createNativeSessionLocator, discoverInstances, statOrNull } from "./instances.mjs";
-import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import { readThreadMessages, readThreadSummaries } from "./schema-db.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
 
@@ -69,7 +69,7 @@ function isDelegatedThread(thread) {
 }
 
 function buildSegments(turns) {
-  const ordered = [...turns].sort((a, b) => a.ordinal - b.ordinal);
+  const ordered = sortProviderTurns(turns);
   const segments = [];
   for (const turn of ordered) {
     const prev = segments.at(-1);
@@ -226,9 +226,10 @@ export function createT3CodeHost() {
       if (!built.length) continue;
       resolvedCount += 1;
       const segTurns = sliceSegmentTurns(built[0].turns, segment, usageCount, consumed);
+      const alignedMeta = matchSegmentTurnMeta(segTurns, segment.turnMeta);
       for (let idx = 0; idx < segTurns.length; idx += 1) {
         stitchedTurns.push(segTurns[idx]);
-        stitchedMeta.push(segment.turnMeta[idx] ?? segment.turnMeta[0] ?? null);
+        stitchedMeta.push(alignedMeta[idx]);
       }
       inferredProjectPath ??= built[0].project_path ?? null;
       for (const child of built.slice(1)) {
@@ -246,7 +247,7 @@ export function createT3CodeHost() {
     }
     const matched = alignCleanUserMessages(stitchedTurns, stitchedMeta, dbMessages);
     stitchedTurns.forEach((turn, idx) => {
-      if (!matched.has(idx)) {
+      if (!matched.has(idx) && turn?.prompt_kind !== "system") {
         const unwrapped = unwrapT3CodePromptText(turn.user_text);
         if (unwrapped) turn.user_text = unwrapped;
       }

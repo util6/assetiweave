@@ -6,7 +6,7 @@ import { sanitizeSessionShortTitle } from "../../lib/text-budget.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import { resolveRolloutPath, rolloutFilesForSession } from "../../raw/rollout-files.mjs";
 import { buildSessionForest } from "../codex/session-forest.mjs";
-import { alignCleanUserMessages, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
 import { collectDescendantRows } from "./native-index.mjs";
 import { loadCodexThreads } from "./thread-query.mjs";
 
@@ -66,8 +66,9 @@ function rowFiles(entry) {
 }
 
 function groupNativeSegments(nativeTurns) {
+  const ordered = sortProviderTurns(nativeTurns);
   const segments = [];
-  for (const turn of nativeTurns) {
+  for (const turn of ordered) {
     const previous = segments.at(-1);
     if (previous && previous.nativeSessionId === turn.nativeSessionId) {
       previous.turnMeta.push(turn);
@@ -253,9 +254,10 @@ function stitchSegments(thread, index) {
     rootNativeIds.add(rootId);
 
     const segmentTurns = sliceSegmentTurns(rootSession.turns, segment, usageCount, consumedTurns);
+    const alignedMeta = matchSegmentTurnMeta(segmentTurns, segment.turnMeta);
     for (let i = 0; i < segmentTurns.length; i += 1) {
       stitchedTurns.push(segmentTurns[i]);
-      turnMeta.push(segment.turnMeta[i] ?? segment.turnMeta[0] ?? null);
+      turnMeta.push(alignedMeta[i]);
     }
     inferredProject ??= rootSession.project_path;
 
@@ -279,6 +281,7 @@ function finalizeMainSession(thread, stitched, index, source) {
   }
 
   for (const turn of stitchedTurns) {
+    if (turn?.prompt_kind === "system") continue;
     const cleaned = unwrapT3CodePromptText(turn.user_text);
     if (cleaned) turn.user_text = cleaned;
   }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export const CONTENT_CARD_SCHEMA_VERSION = "antigravity-content-cards-v9";
+export const CONTENT_CARD_SCHEMA_VERSION = "antigravity-content-cards-v10";
 
 export function emit(type, payload = {}) {
   process.stdout.write(`${JSON.stringify({ type, ...payload })}\n`);

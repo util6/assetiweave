@@ -1,6 +1,8 @@
 import { firstString } from "../lib/protocol.mjs";
 
-export function fileOperationFromToolCall(call, knownFileContents) {
+export function fileOperationFromToolCall(call, knownFileContents, options = {}) {
+  const mutateCache = options.mutateCache !== false;
+  const executionId = options.executionId ?? call?.execution_id ?? null;
   const name = String(call?.name ?? "").toLowerCase();
   const args = call?.args;
   if (!args || typeof args !== "object") return null;
@@ -16,6 +18,7 @@ export function fileOperationFromToolCall(call, knownFileContents) {
     args.TargetFile, args.targetFile,
     args.Path, args.path,
     args.AbsolutePath, args.absolutePath,
+    args.file_path, args.FilePath,
   );
   if (!targetFile) return null;
 
@@ -24,6 +27,7 @@ export function fileOperationFromToolCall(call, knownFileContents) {
     const replacement = firstString(args.Replacement, args.replacement) ?? "";
     return {
       name: "edit_file",
+      executionId,
       targetFile,
       target,
       replacement,
@@ -33,15 +37,18 @@ export function fileOperationFromToolCall(call, knownFileContents) {
   if (name === "write_file") {
     const content = firstString(args.Content, args.content, args.CodeContent, args.codeContent);
     const isAppend = args.Append === true || args.Append === "true" || args.append === true;
-    const previous = knownFileContents.get(targetFile);
+    const previous = knownFileContents?.get(targetFile);
     let finalContent = content;
     const oldContent = previous;
     if (isAppend && content != null) {
       finalContent = (previous ?? "") + content;
     }
-    if (finalContent != null) knownFileContents.set(targetFile, finalContent);
+    if (mutateCache && knownFileContents && finalContent != null) {
+      knownFileContents.set(targetFile, finalContent);
+    }
     return {
       name: "write_file",
+      executionId,
       targetFile,
       content: finalContent,
       oldContent,
@@ -53,20 +60,34 @@ export function fileOperationFromToolCall(call, knownFileContents) {
   const oldContent = firstString(
     args.TargetContent,
     args.targetContent,
-    name === "write_to_file" ? knownFileContents.get(targetFile) : null,
+    name === "write_to_file" ? knownFileContents?.get(targetFile) : null,
   );
   const operation = {
     name,
+    executionId,
     targetFile,
     content,
     oldContent,
   };
-  if (name === "write_to_file" && content != null) knownFileContents.set(targetFile, content);
+  if (mutateCache && knownFileContents && name === "write_to_file" && content != null) {
+    knownFileContents.set(targetFile, content);
+  }
   return operation;
 }
 
-export function matchPendingFileOperation(operations, resultText) {
+export function commitFileOperationCache(operation, knownFileContents) {
+  if (!operation || !knownFileContents) return;
+  if ((operation.name === "write_file" || operation.name === "write_to_file") && operation.content != null) {
+    knownFileContents.set(operation.targetFile, operation.content);
+  }
+}
+
+export function matchPendingFileOperation(operations, resultText, executionId = null) {
   if (operations.length === 0) return null;
+  if (executionId) {
+    const exactIndex = operations.findIndex((operation) => operation.executionId === executionId);
+    if (exactIndex >= 0) return operations.splice(exactIndex, 1)[0] ?? null;
+  }
   const normalizedResult = String(resultText ?? "").toLowerCase();
   const matchIndex = operations.findIndex((operation) => {
     const target = operation.targetFile.toLowerCase();
@@ -175,7 +196,10 @@ export function replaceFileDiff(targetFile, oldContent, newContent) {
   ].join("\n");
 }
 
-export function operationFromMatchedCall(call, knownFileContents) {
+export function operationFromMatchedCall(call, knownFileContents, options = {}) {
   if (!call || !call.args) return null;
-  return fileOperationFromToolCall(call, knownFileContents);
+  return fileOperationFromToolCall(call, knownFileContents, {
+    mutateCache: options.mutateCache ?? false,
+    executionId: options.executionId ?? call.execution_id ?? call.executionId ?? null,
+  });
 }

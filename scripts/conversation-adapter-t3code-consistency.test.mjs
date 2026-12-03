@@ -11,6 +11,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import {
+  alignCleanUserMessages,
+  matchSegmentTurnMeta,
+  sortProviderTurns,
+} from "../builtin-assets/adapters/common/t3code-alignment.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const ADAPTER_PATHS = {
@@ -649,4 +654,43 @@ test("子代理仍折叠在父会话下：镜像行过滤不影响原生子代�
     const child = parentSessions.find((session) => session.external_id === childId);
     assert.equal(child.user_visible, false, `${key}: 折叠的原生子代理不得顶层可见`);
   }
+});
+
+test("T3 共享对齐契约：全局 runOrdinal 排序、禁回落 turnMeta[0]、系统轮免覆写与 DB 原话单次消费", () => {
+  const sorted = sortProviderTurns([
+    { ordinal: 1, runId: "run:thread:t1:ordinal:3", startedAt: "2026-12-03T01:03:00Z", nativeSessionId: "seg-b" },
+    { ordinal: 1, runId: "run:thread:t1:ordinal:1", startedAt: "2026-12-03T01:01:00Z", nativeSessionId: "seg-a" },
+    { ordinal: 2, runId: "run:thread:t1:ordinal:2", startedAt: "2026-12-03T01:02:00Z", nativeSessionId: "seg-a" },
+  ]);
+  assert.deepEqual(sorted.map((t) => t.runId), [
+    "run:thread:t1:ordinal:1",
+    "run:thread:t1:ordinal:2",
+    "run:thread:t1:ordinal:3",
+  ]);
+
+  const turns = [
+    { prompt_kind: "system", user_text: "<task-notification>bg</task-notification>", started_at: "2026-12-03T01:00:30Z" },
+    { user_text: "raw-0", started_at: "2026-12-03T01:01:00Z" },
+    { user_text: "<user_request>Steer inline</user_request>", started_at: "2026-12-03T01:01:30Z" },
+    { user_text: "raw-extra-unmatched", started_at: "2026-12-03T01:02:00Z" },
+  ];
+  const metas = [
+    { runId: "run:1", nodeId: "node:1", startedAt: "2026-12-03T01:01:00Z" },
+    { runId: "run:2", nodeId: "node:2", startedAt: "2026-12-03T01:02:00Z" },
+  ];
+  const alignedMeta = matchSegmentTurnMeta(turns, metas);
+  assert.equal(alignedMeta[0], null, "system turn must never bind provider_turn meta");
+  assert.equal(alignedMeta[1]?.runId, "run:1");
+  assert.equal(alignedMeta[2], null, "steer turn must not inherit turnMeta[0] or shift next turn");
+  assert.equal(alignedMeta[3]?.runId, "run:2");
+
+  const matched = alignCleanUserMessages(turns, alignedMeta, [
+    { runId: "run:1", nodeId: "node:1", text: "Clean prompt 1" },
+    { runId: "run:1", nodeId: "node:1", text: "Steer inline" },
+  ]);
+  assert.equal(turns[0].user_text, "<task-notification>bg</task-notification>");
+  assert.equal(turns[1].user_text, "Clean prompt 1");
+  assert.equal(turns[2].user_text, "Steer inline");
+  assert.equal(turns[3].user_text, "raw-extra-unmatched", "consumed DB message must never duplicate onto extra turn");
+  assert.deepEqual([...matched].sort((a, b) => a - b), [1, 2]);
 });

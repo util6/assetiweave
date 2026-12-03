@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export const CONTENT_CARD_SCHEMA_VERSION = "opencode-content-cards-v7";
+export const CONTENT_CARD_SCHEMA_VERSION = "opencode-content-cards-v8";
 
 export function emit(type, payload = {}) {
   process.stdout.write(`${JSON.stringify({ type, ...payload })}\n`);

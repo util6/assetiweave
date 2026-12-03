@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "codex",
   "name": "Codex",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "protocol_version": 1,
   "runtime": {
     "type": "node",

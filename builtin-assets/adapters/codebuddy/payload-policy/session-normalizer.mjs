@@ -106,7 +106,7 @@ export function normalizeSessionPayload(session) {
         if (part.text) setFileChangeCard(part, metadata);
         else setEmptyFileChangeResultCard(part, metadata);
       } else if (executionKind === "read" || executionKind === "search" || (
-        executionKind !== "unclassified" && isSuccessful(part)
+        (executionKind !== "unclassified" || invocation != null) && isSuccessful(part)
       )) {
         part.text = null;
         clearPayloadBudgetMetadata(metadata);
@@ -123,7 +123,7 @@ export function normalizeSessionPayload(session) {
 
     const shouldFilterEmpty = parts.some((p) => {
       const k = p?.content_card?.kind ?? "";
-      return typeof k === "string" && (k.startsWith("codex.") || k.startsWith("antigravity."));
+      return typeof k === "string" && (k.startsWith("codex.") || k.startsWith("antigravity.") || k.startsWith("codebuddy."));
     });
     const splitParts = splitFileChangeParts(parts);
     turn.parts = shouldFilterEmpty ? splitParts.filter((part) => !isEmptyResultPayload(part)) : splitParts;
@@ -245,9 +245,12 @@ export function classifyExecution(part, metadata = {}, peer = null, peerMetadata
 function inferOutcome(command, result, executionKind) {
   const resultText = cleanText(result?.text);
   const explicitExit = integer(result?.exit_code) ?? integer(command?.exit_code);
-  const textExit = exitCodeFromText(resultText);
-  const exitCode = explicitExit ?? textExit;
   const status = String(result?.status ?? command?.status ?? "").toLowerCase();
+  const skipTextInference = executionKind === "read" || executionKind === "search";
+  const textExit = (explicitExit == null && !SUCCESS_STATUSES.has(status) && !skipTextInference)
+    ? exitCodeFromText(resultText)
+    : null;
+  const exitCode = explicitExit ?? textExit;
 
   if ((exitCode != null && exitCode !== 0) || FAILURE_STATUS.test(status)) {
     return { status: result?.status ?? command?.status ?? "failed", exitCode: exitCode ?? 1 };
@@ -255,7 +258,7 @@ function inferOutcome(command, result, executionKind) {
   if (exitCode === 0 || SUCCESS_STATUSES.has(status)) {
     return { status: result?.status ?? command?.status ?? "completed", exitCode: 0 };
   }
-  if (failureText(resultText)) {
+  if (!skipTextInference && failureText(resultText)) {
     return { status: "failed", exitCode: exitCode ?? 1 };
   }
   if (command && result && (resultText || ["read", "search", "file_change"].includes(executionKind))) {
@@ -271,12 +274,14 @@ function applyOutcome(part, outcome) {
 }
 
 function failureText(value) {
-  return /(?:process exited with code|exit code|exited with status)\s*[:=]?\s*[1-9]\d*\b/i.test(value)
+  return /(?:(?:^|\n)\s*(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code|process exited with code|exit code|exited with status)\s*[:=]?\s*[1-9]\d*\b/i.test(value)
     || /(?:^|\n)(?:error|failed|failure):\s+/i.test(value);
 }
 
 function exitCodeFromText(value) {
-  const match = String(value ?? "").match(/(?:process exited with code|exit code|exited with status)\s*[:=]?\s*(-?\d+)\b/i);
+  const match = String(value ?? "").match(
+    /(?:(?:^|\n)\s*(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code|process exited with code|exit code|exited with status)\s*[:=]?\s*(-?\d+)\b/i,
+  );
   return match ? Number(match[1]) : null;
 }
 

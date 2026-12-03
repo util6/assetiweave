@@ -16,6 +16,9 @@ const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"])
 const PAYLOAD_POLICY_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
 ];
+const T3CODE_ADAPTERS = [
+  "antigravity", "claude-code", "codebuddy", "codex", "opencode",
+];
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -33,6 +36,10 @@ const generatedCopies = [
       "builtin-assets/adapters/common/payload-policy",
       `builtin-assets/adapters/${adapterId}/payload-policy`,
     ],
+  ]),
+  ...T3CODE_ADAPTERS.map((adapterId) => [
+    "builtin-assets/adapters/common/t3code-alignment.mjs",
+    `builtin-assets/adapters/${adapterId}/t3code-alignment.mjs`,
   ]),
   ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) =>
     [

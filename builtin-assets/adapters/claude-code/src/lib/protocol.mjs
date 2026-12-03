@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 
-export const CONTENT_CARD_SCHEMA_VERSION = "claude-code-content-cards-v8";
+export const CONTENT_CARD_SCHEMA_VERSION = "claude-code-content-cards-v9";
 
 export function emit(type, payload = {}) {
   process.stdout.write(`${JSON.stringify({ type, ...payload })}\n`);

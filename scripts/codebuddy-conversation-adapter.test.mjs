@@ -1737,3 +1737,137 @@ test("CodeBuddy compacts consecutive Read, Grep, and safe piped Bash into one am
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy supports file_path on Write/Edit, reverts optimistic diff on failure, merges compaction, and drops unsupported tools", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-filepath-compact-"));
+  try {
+    const sessionFile = path.join(fixtureRoot, "session-workbuddy.jsonl");
+    writeFileSync(sessionFile, [
+      JSON.stringify({
+        id: "u1",
+        timestamp: 1791000000000,
+        type: "message",
+        role: "user",
+        content: "Implement changes with WorkBuddy fields",
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fc-toolsearch",
+        timestamp: 1791000001000,
+        type: "function_call",
+        name: "ToolSearch",
+        callId: "call_ts_1",
+        arguments: { query: "select:mcp__t3-code__read_issue" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fr-toolsearch",
+        timestamp: 1791000001500,
+        type: "function_call_result",
+        name: "ToolSearch",
+        callId: "call_ts_1",
+        status: "completed",
+        output: { type: "text", text: "## mcp__t3-code__read_issue ..." },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fc-write",
+        timestamp: 1791000002000,
+        type: "function_call",
+        name: "Write",
+        callId: "call_w_1",
+        arguments: { file_path: "/project/src/added.ts", content: "export const added = true;\n" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fr-write",
+        timestamp: 1791000002500,
+        type: "function_call_result",
+        name: "Write",
+        callId: "call_w_1",
+        status: "completed",
+        output: { type: "text", text: "File written" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fc-edit-ok",
+        timestamp: 1791000003000,
+        type: "function_call",
+        name: "Edit",
+        callId: "call_e_ok",
+        arguments: { file_path: "/project/src/mod.ts", old_string: "const v = 1;", new_string: "const v = 2;" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fr-edit-ok",
+        timestamp: 1791000003500,
+        type: "function_call_result",
+        name: "Edit",
+        callId: "call_e_ok",
+        status: "completed",
+        output: { type: "text", text: "Edited" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fc-edit-fail",
+        timestamp: 1791000004000,
+        type: "function_call",
+        name: "Edit",
+        callId: "call_e_fail",
+        arguments: { file_path: "/project/src/bad.ts", old_string: "missing", new_string: "fixed" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "fr-edit-fail",
+        timestamp: 1791000004500,
+        type: "function_call_result",
+        name: "Edit",
+        callId: "call_e_fail",
+        status: "failed",
+        output: { type: "text", text: "old_string not found" },
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "u-compact-summary",
+        timestamp: 1791000005000,
+        type: "message",
+        role: "user",
+        content: "<conversation_history_summary>Summary of work so far</conversation_history_summary>",
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "u-compact-continue",
+        timestamp: 1791000005100,
+        type: "message",
+        role: "user",
+        content: "Please continue with the conversation based on the summarized context above. Maintain the same level of detail.",
+        cwd: "/project",
+      }),
+      JSON.stringify({
+        id: "a-done",
+        timestamp: 1791000006000,
+        type: "message",
+        role: "assistant",
+        content: "Done implementing changes.",
+        cwd: "/project",
+      }),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1, "auto-compaction continuation must stay merged into active turn");
+    const parts = session.turns[0].parts;
+    assert.equal(parts.some((p) => p.content_card?.kind === "codebuddy.tool"), false);
+    const diffs = parts.filter((p) => p.content_card?.kind === "codebuddy.file-change");
+    assert.equal(diffs.length, 2, "only succeeded Write and Edit remain as file-change diffs");
+    assert.match(diffs[0].text, /added\.ts[\s\S]*\+export const added = true;/);
+    assert.match(diffs[1].text, /mod\.ts[\s\S]*-const v = 1;[\s\S]*\+const v = 2;/);
+
+    const failedEditResult = parts.find((p) => p.source_execution_id === "call_e_fail");
+    assert.ok(failedEditResult);
+    assert.equal(failedEditResult.content_card?.kind, "codebuddy.result");
+    assert.equal(failedEditResult.status, "failed");
+    assert.match(failedEditResult.text, /old_string not found/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

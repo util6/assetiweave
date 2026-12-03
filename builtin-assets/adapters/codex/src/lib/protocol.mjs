@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 
 /** 标识当前 Codex 内容卡片的 Schema 版本号，用于增量 Token 生成与缓存失效判定 */
-export const CONTENT_CARD_SCHEMA_VERSION = "codex-content-cards-v19";
+export const CONTENT_CARD_SCHEMA_VERSION = "codex-content-cards-v20";
 
 /**
  * 向标准输出 (stdout) 逐行写出 JSON 格式的 IPC 通信事件，供 Rust 父进程读取

@@ -30,6 +30,7 @@ const SYSTEM_ROOT_TAGS = new Set([
   "local-command-caveat",
   "system_message",
   "context_summary",
+  "conversation_history_summary",
   "environment_context",
 ]);
 

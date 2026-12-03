@@ -1,5 +1,6 @@
 import { sqliteJson, tableColumns } from "../../lib/sqlite.mjs";
 import { detectT3CodeSchemaDialect } from "./source-resolve.mjs";
+import { sortProviderTurns } from "./prompt-unwrap.mjs";
 
 const THREADS = "orchestration_v2_projection_threads";
 const PROVIDER_THREADS = "orchestration_v2_projection_provider_threads";
@@ -327,6 +328,7 @@ export function readOpencodeThreads(dbPath, options = {}) {
       }
     }
     if (threadTurns.length === 0) continue;
+    const sortedTurns = sortProviderTurns(threadTurns);
 
     threads.push({
       threadId: row.thread_id,
@@ -335,7 +337,7 @@ export function readOpencodeThreads(dbPath, options = {}) {
       providerInstanceId: firstNonEmpty(
         row.provider_instance_id,
         row.payload_instance_id,
-        threadTurns[0]?.providerInstanceId,
+        sortedTurns[0]?.providerInstanceId,
         providerThreadList[0]?.providerInstanceId,
         DRIVER,
       ),
@@ -348,7 +350,7 @@ export function readOpencodeThreads(dbPath, options = {}) {
       historyOrigin: firstNonEmpty(row.payload_history_origin),
       creationSource: firstNonEmpty(row.payload_creation_source),
       relationshipToParent: firstNonEmpty(row.payload_relationship),
-      segments: threadTurns,
+      segments: sortedTurns,
       delegation: buildDelegation(row),
     });
   }

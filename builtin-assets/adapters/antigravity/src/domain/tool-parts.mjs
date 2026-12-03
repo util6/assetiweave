@@ -2,6 +2,11 @@ import { compactObject, firstString, metadata } from "../lib/protocol.mjs";
 import { hasConcreteDiff, materializeFileChangeText } from "./file-diff.mjs";
 import { normalizeTerminalText, stripExecutionEnvelope } from "./content-cards.mjs";
 import {
+  COMMAND_EXITED_RE,
+  isSupportedAntigravityTool,
+  stripTruncationBanner,
+} from "./tool-matching.mjs";
+import {
   formatAmbientToolLine,
   skillContentFromViewFile,
   viewFilePath,
@@ -14,6 +19,16 @@ import {
 } from "./plan-and-question.mjs";
 
 export { formatAmbientToolLine, skillContentFromViewFile, viewFileBody, viewFilePath } from "./tool-formatting.mjs";
+
+const EDIT_LARGE_ARG_KEYS = new Set([
+  "content",
+  "codecontent",
+  "target",
+  "replacement",
+  "targetcontent",
+  "replacementcontent",
+]);
+const MAX_EDIT_ARG_PREVIEW_CHARS = 400;
 
 export function toolCallExecutionId(call, turnId, toolIndex) {
   for (const key of ["id", "call_id", "callId", "execution_id", "executionId"]) {
@@ -30,7 +45,7 @@ export function toolCallParts(toolCalls, turnId) {
   let toolIndex = 0;
   for (const call of toolCalls) {
     const toolName = call?.name;
-    if (!toolName) continue;
+    if (!toolName || !isSupportedAntigravityTool(toolName)) continue;
     toolIndex += 1;
     const executionId = call.execution_id ?? toolCallExecutionId(call, turnId, toolIndex);
     const args = call?.args;
@@ -98,7 +113,7 @@ export function toolCallParts(toolCalls, turnId) {
     const toolLabel = summary || action || null;
     const displayName = toolLabel || toolName;
 
-    const isRead = /^(view_file|read_file|view_file_outline|view_code_item|read_url_content|list_dir|list_directory|read_dir|read_resource)$/i.test(toolName);
+    const isRead = /^(view_file|read_file|view_file_outline|view_code_item|read_url_content|list_dir|list_directory|read_dir|read_resource|list_resources)$/i.test(toolName);
     const isSearch = /^(grep_search|search_web|search_docs|find_by_name|find_files)$/i.test(toolName);
     const executionKind = isRead ? "read" : isSearch ? "search" : null;
     const isSkillFileCall = argsObj?.IsSkillFile === true
@@ -121,8 +136,12 @@ export function toolCallParts(toolCalls, turnId) {
       targetLocation = targetLocation.replace(/^"|"$/g, "");
     }
 
-    const isSkillTarget = isSkillFileCall
-      || /(?:^|[\\/])skill\.md$/i.test(String(targetLocation || argsObj?.AbsolutePath || argsObj?.TargetFile || argsObj?.Path || argsObj?.path || argsObj?.SearchPath || ""));
+    const explicitStart = Number(argsObj?.StartLine ?? argsObj?.startLine ?? argsObj?.start_line);
+    const isContinuationRead = Number.isInteger(explicitStart) && explicitStart > 1;
+    const isSkillTarget = !isContinuationRead && (
+      isSkillFileCall
+      || /(?:^|[\\/])skill\.md$/i.test(String(targetLocation || argsObj?.AbsolutePath || argsObj?.TargetFile || argsObj?.Path || argsObj?.path || argsObj?.SearchPath || ""))
+    );
     if (!isSkillTarget && executionKind) {
       const ambientLine = formatAmbientToolLine(toolName, argsObj, targetLocation);
       parts.push({
@@ -167,7 +186,13 @@ export function toolCallParts(toolCalls, turnId) {
       ? Object.entries(argsObj)
           .filter(([k]) => !["toolAction", "toolSummary"].includes(k))
           .map(([k, v]) => {
-            if (typeof v === "string") return `${k}: ${v.replace(/^"|"$/g, "")}`;
+            if (typeof v === "string") {
+              const cleaned = v.replace(/^"|"$/g, "");
+              if (EDIT_LARGE_ARG_KEYS.has(k.toLowerCase()) && cleaned.length > MAX_EDIT_ARG_PREVIEW_CHARS) {
+                return `${k}: ${cleaned.slice(0, MAX_EDIT_ARG_PREVIEW_CHARS).trimEnd()}... [truncated ${cleaned.length} chars]`;
+              }
+              return `${k}: ${cleaned}`;
+            }
             if (v != null && typeof v === "object") {
               try {
                 return `${k}: ${JSON.stringify(v)}`;
@@ -250,13 +275,14 @@ export function toolResultPart(step, fileOperation = null, sourceExecutionId = n
     }];
   }
 
+  const resultBodyForRunCheck = stripTruncationBanner(content);
   const isRunCommand = type === "RUN_COMMAND"
     || toolName === "run_command"
-    || /(?:The command|Process)\s+exited\s+with\s+code/i.test(content);
+    || (!toolName && type === "GENERIC" && COMMAND_EXITED_RE.test(resultBodyForRunCheck));
 
   if (isRunCommand) {
     let exitCode = null;
-    const exitMatch = content.match(/(?:The command|Process)\s+exited\s+with\s+code\s+(-?\d+)/i);
+    const exitMatch = resultBodyForRunCheck.match(COMMAND_EXITED_RE);
     if (exitMatch) {
       exitCode = parseInt(exitMatch[1], 10);
     }
@@ -264,7 +290,7 @@ export function toolResultPart(step, fileOperation = null, sourceExecutionId = n
       ? (exitCode === 0 ? "success" : "failed")
       : (step.status === "ERROR" ? "error" : "success");
 
-    const cleanText = normalizeTerminalText(stripExecutionEnvelope(content));
+    const cleanText = normalizeTerminalText(stripExecutionEnvelope(resultBodyForRunCheck));
     if (derivedStatus === "success" && !cleanText.trim()) {
       return [];
     }
@@ -272,7 +298,7 @@ export function toolResultPart(step, fileOperation = null, sourceExecutionId = n
     return [{
       role: "tool",
       kind: "tool",
-      text: cleanText || content,
+      text: cleanText || content || errorContent,
       language: null,
       command: null,
       cwd: null,

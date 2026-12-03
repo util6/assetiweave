@@ -45,6 +45,10 @@ export function formatAmbientToolLine(toolName, argsObj, targetLocation) {
   if (name === "read_resource") {
     return target ? `Read ${target}` : "Read resource";
   }
+  if (name === "list_resources") {
+    const server = cleanScalarArg(argsObj?.ServerName);
+    return server ? `List ${server} resources` : "List resources";
+  }
   if (name === "grep_search") {
     const query = cleanScalarArg(argsObj?.Query ?? argsObj?.query ?? argsObj?.Pattern ?? argsObj?.pattern);
     const scope = cleanScalarArg(argsObj?.SearchPath ?? argsObj?.SearchDirectory ?? argsObj?.Path ?? argsObj?.path ?? target);
@@ -91,9 +95,19 @@ export function viewFileBody(content) {
 }
 
 export function skillContentFromViewFile(step, content, matchedCall = null) {
-  const isView = step.type === "VIEW_FILE" || matchedCall?.name === "view_file" || /File Path:\s*`.*?SKILL\.md`/i.test(content);
+  const callName = String(matchedCall?.name ?? "").toLowerCase();
+  const isView = step.type === "VIEW_FILE"
+    || callName === "view_file"
+    || callName === "read_file"
+    || /File Path:\s*`.*?SKILL\.md`/i.test(content);
   if (!isView) return null;
-  const filePath = viewFilePath(content) || firstString(matchedCall?.args?.AbsolutePath, matchedCall?.args?.TargetFile, matchedCall?.args?.Path, matchedCall?.args?.path);
+  const filePath = viewFilePath(content) || firstString(
+    matchedCall?.args?.AbsolutePath,
+    matchedCall?.args?.TargetFile,
+    matchedCall?.args?.Path,
+    matchedCall?.args?.path,
+    matchedCall?.args?.file_path,
+  );
   if (!filePath || !/\/SKILL\.md$/i.test(filePath)) return null;
   const body = viewFileBody(content);
   if (!body || !/^---\s*$/m.test(body)) return null;

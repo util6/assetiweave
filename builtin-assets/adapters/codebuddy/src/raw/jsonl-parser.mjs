@@ -14,6 +14,8 @@ import {
   buildToolCallPart,
   buildToolResultPart,
   buildWriteFileChangePart,
+  isSupportedCodebuddyTool,
+  resolveFilePathArg,
 } from "../domain/tool-parts.mjs";
 import {
   extractReasoningText,
@@ -114,6 +116,11 @@ export function handleToolCall({
   if (typeof args === "string") {
     try { args = JSON.parse(args); } catch {}
   }
+  if (!isSupportedCodebuddyTool(toolName)) {
+    pendingToolCalls.set(callId, { toolName, args, ignored: true });
+    return subagentIndex;
+  }
+
   pendingToolCalls.set(callId, { toolName, args });
 
   if (toolName === "Agent") {
@@ -132,13 +139,14 @@ export function handleToolCall({
     });
   }
 
-  if (toolName === "Write" && args?.path && args?.content != null) {
+  const targetPath = resolveFilePathArg(args);
+  if (toolName === "Write" && targetPath && args?.content != null) {
     currentTurn.parts.push(buildWriteFileChangePart({ toolName, callId, args, cwd: entry.cwd }));
     if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
     return subagentIndex;
   }
 
-  if (toolName === "Edit" && args?.path && args?.old_string != null && args?.new_string != null) {
+  if (toolName === "Edit" && targetPath && args?.old_string != null && args?.new_string != null) {
     currentTurn.parts.push(buildEditFileChangePart({ toolName, callId, args, cwd: entry.cwd }));
     if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
     return subagentIndex;
@@ -154,9 +162,20 @@ export function handleToolResult({ entry, currentTurn, pendingToolCalls }) {
   const matchedCall = pendingToolCalls.get(callId);
   const matchedTool = matchedCall?.toolName;
 
-  if (matchedTool === "Write" || matchedTool === "Edit") {
+  if (matchedCall?.ignored || (!matchedCall && entry.name && !isSupportedCodebuddyTool(entry.name))) {
     if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
     return;
+  }
+
+  if (matchedTool === "Write" || matchedTool === "Edit") {
+    if (entry.status !== "failed") {
+      if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+      return;
+    }
+    // 写入或编辑明确失败时撤销预先写入的 file_change，回落发射错误诊断。
+    currentTurn.parts = currentTurn.parts.filter(
+      (part) => !(part.source_execution_id === callId && part.kind === "file_change"),
+    );
   }
 
   // 子代理派发结果只用于回填锚点摘要；不切轮、不内联、不造续接伪轮次。
@@ -208,6 +227,15 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
       const classification = classifyPromptText(rawText);
       const prompt = classification.prompt.trim();
       if (!prompt) continue;
+
+      const isCompactionContinuation = currentTurn && (
+        classification.promptTag === "conversation_history_summary"
+        || /^Please continue with the conversation based on the summarized context above\b/i.test(prompt)
+      );
+      if (isCompactionContinuation) {
+        if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+        continue;
+      }
 
       if (currentTurn && (currentTurn.parts.length > 0 || currentTurn.prompt_kind === "system")) {
         turns.push(currentTurn);

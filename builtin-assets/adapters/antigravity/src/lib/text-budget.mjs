@@ -208,6 +208,29 @@ export function textPart(role, text) {
   };
 }
 
+export function reasoningPart(text) {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return null;
+  return {
+    role: "assistant",
+    kind: "text",
+    text: trimmed,
+    language: null,
+    command: null,
+    cwd: null,
+    status: null,
+    exit_code: null,
+    source_execution_id: null,
+    metadata_json: metadata({ type: "reasoning", format: "markdown" }, { source_type: "thinking" }),
+    content_card: {
+      schema_version: 1,
+      kind: "antigravity.reasoning",
+      semantic_role: "reasoning",
+      renderer: "markdown",
+    },
+  };
+}
+
 export function displayTurns(turns) {
   const lastIndex = turns.length - 1;
   const kept = turns.filter(
