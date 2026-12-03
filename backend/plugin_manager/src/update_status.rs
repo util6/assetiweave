@@ -29,13 +29,14 @@
 //! ```
 
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::error::PluginError;
 
 /// Verdict for comparing an installed plugin version against its registry entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum UpdateStatus {
     /// The installed version *is* the published version.

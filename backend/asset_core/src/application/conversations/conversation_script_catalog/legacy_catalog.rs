@@ -1,6 +1,6 @@
 use super::*;
 use crate::backend::application::prelude::*;
-use crate::backend::domain::ConversationAdapterPackageRecordKind;
+use crate::backend::domain::{ConversationAdapterPackageRecordKind, InstallSourceKind};
 
 /// Loads the **legacy** Catalog v1 document.
 ///
@@ -149,29 +149,25 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
                 .map(|p| &p.version)
                 .or_else(|| installed_adapter.as_ref().map(|a| &a.version));
 
-            let (version_update_available, ahead_of_release) =
-                if let Some(installed_ver) = installed_version {
-                    if let (Ok(installed_semver), Ok(item_semver)) = (
-                        semver::Version::parse(installed_ver),
-                        semver::Version::parse(&item.version),
-                    ) {
-                        (
-                            item_semver > installed_semver,
-                            installed_semver > item_semver,
-                        )
-                    } else {
-                        (installed_ver != &item.version, false)
-                    }
-                } else {
-                    (false, false)
-                };
-            // 受管目录候选包与已受信任记录双重比对：SemVer 更高或同版本内容变化都算待晋升更新。
-            let update_available = version_update_available
-                || local_candidate_is_pending_update(
-                    &item,
-                    installed_package.as_ref(),
-                    installed_adapter.as_ref(),
-                );
+            // #339：待晋升内容变化是与版本无关的独立信号，由受管工作区候选判定。
+            let pending_local_change = local_candidate_is_pending_update(
+                &item,
+                installed_package.as_ref(),
+                installed_adapter.as_ref(),
+            );
+            let install_source = install_source_for_package(
+                installed_package.as_ref().map(|package| package.origin),
+                &item,
+            );
+            // 唯一判定：目录条目的版本即远端版本，比较与四态归一见 market_status。
+            let market = decide_market_update(MarketUpdateInput {
+                install_source,
+                installed_version: installed_version.map(String::as_str),
+                remote: RemoteCatalog::Latest(item.version.as_str()),
+                pending_local_change,
+            });
+            let update_available = market.update_available;
+            let ahead_of_release = market.ahead_of_remote;
             let runtime_ready = installed_package
                 .as_ref()
                 .map(|package| package.runtime_ready)
@@ -211,6 +207,8 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
                 ahead_of_release,
                 runtime_ready,
                 status,
+                install_source,
+                update_status: market.status,
                 installed_package,
                 installed_adapter,
                 install_path,
@@ -254,11 +252,21 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
             .latest_version
             .clone()
             .unwrap_or_else(|| package.version.clone());
-        let (update_available, ahead_of_release) = semver::Version::parse(&latest_version)
-            .ok()
-            .zip(semver::Version::parse(&package.version).ok())
-            .map(|(latest, current)| (latest > current, current > latest))
-            .unwrap_or((false, false));
+        // #339：只有检查更新真正读到过远端版本时才做四态比较；否则不给判定，
+        // 绝不用「自己的版本」冒充远端（那会让状态永远等于已最新）。
+        let install_source = InstallSourceKind::from_origin(package.origin);
+        let market = decide_market_update(MarketUpdateInput {
+            install_source,
+            installed_version: Some(package.version.as_str()),
+            remote: package
+                .latest_version
+                .as_deref()
+                .map(RemoteCatalog::Latest)
+                .unwrap_or(RemoteCatalog::Unavailable),
+            pending_local_change: false,
+        });
+        let update_available = market.update_available;
+        let ahead_of_release = market.ahead_of_remote;
         let item = ConversationScriptCatalogItem {
             id: package.package_id.clone(),
             name: package.name.clone(),
@@ -316,6 +324,8 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
             update_available,
             ahead_of_release,
             runtime_ready: package.runtime_ready,
+            install_source,
+            update_status: market.status,
             install_path: Some(package.install_dir.clone()),
             display_install_path: Some(
                 crate::backend::infrastructure::path_utils::display_path_or_original(
@@ -401,6 +411,17 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
             update_available: false,
             ahead_of_release: false,
             runtime_ready: adapter.enabled && adapter_has_runtime_trust(adapter),
+            // 没有受管包记录的外部投影：来源由信任状态给出，远端不可比较。
+            install_source: InstallSourceKind::from_origin(
+                if adapter.trust_state
+                    == crate::backend::domain::ConversationAdapterTrustState::BuiltIn
+                {
+                    crate::backend::domain::ConversationAdapterPackageOrigin::BuiltIn
+                } else {
+                    crate::backend::domain::ConversationAdapterPackageOrigin::LegacyExternal
+                },
+            ),
+            update_status: plugin_manager::UpdateStatus::UpToDate,
             status: conversation_adapter_package_status(
                 true,
                 None,
