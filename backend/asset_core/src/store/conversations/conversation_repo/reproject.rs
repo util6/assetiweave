@@ -386,6 +386,7 @@ pub async fn reproject_conversation_session_sqlx(
         &mut tx,
         tenant_id,
         &source.id,
+        &source.adapter_id,
         adapter_content_hash,
         card_contract_version,
         payload_policy_version,
