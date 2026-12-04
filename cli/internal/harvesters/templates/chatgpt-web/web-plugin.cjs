@@ -8,21 +8,12 @@
  */
 "use strict";
 
-const fs = require("node:fs");
-const path = require("node:path");
-
-// 打包内的 SDK 副本是唯一来源，发布出的 .zip 完全自包含。
-// The bundled SDK copy is the only accepted source: the released .zip is
-// self-contained and never resolves a module from outside the package.
-function loadWebPluginSdk() {
-  if (!fs.existsSync(path.join(__dirname, "web-plugin-sdk.cjs"))) {
-    process.stderr.write("web-plugin-sdk.cjs is missing from the chatgpt-web package; the package is incomplete, reinstall it\n");
-    process.exit(1);
-  }
-  return require("./web-plugin-sdk.cjs");
+const sdkPath = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;
+if (!sdkPath) {
+  process.stderr.write("ASSETIWEAVE_WEB_PLUGIN_SDK is required for chatgpt-web plugin\n");
+  process.exit(1);
 }
-
-const sdk = loadWebPluginSdk();
+const sdk = require(sdkPath);
 const site = require("./lib/site.cjs");
 const http = require("./lib/http.cjs");
 const cdp = require("./lib/cdp.cjs");
