@@ -195,10 +195,6 @@
     "conversation.adapter.enable",
     "conversation.adapter.disable",
     "conversation.adapter.try-run",
-    "conversation.source.list",
-    "conversation.source.add",
-    "conversation.source.update",
-    "conversation.source.disable",
     "conversation.script.catalog",
     "conversation.script.install",
     "list_conversation_adapters",
@@ -210,9 +206,6 @@
     "try_run_conversation_adapter",
     "enable_conversation_adapter",
     "disable_conversation_adapter",
-    "list_conversation_sources",
-    "upsert_conversation_source",
-    "disable_conversation_source",
     "list_conversation_script_catalog",
     "register_conversation_adapter_local",
     "refresh_conversation_adapter_catalogs",
@@ -7590,7 +7583,7 @@
       "contract_version": 3,
       "method": "set_account_enabled",
       "canonical_method": "account.enabled.set",
-      "description": "Enable or disable a unified account and its bound conversation source",
+      "description": "Enable or disable a unified account",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
@@ -9532,249 +9525,6 @@
     },
     {
       "contract_version": 3,
-      "method": "conversation.source.list",
-      "canonical_method": "conversation.source.list",
-      "description": "List conversation sources",
-      "risk": "read",
-      "confirmation_required": false,
-      "exposure": "friendly",
-      "supports_dry_run": false,
-      "params_schema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [],
-        "properties": {}
-      },
-      "cli": "aiwc conversation source list",
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "conversation.source.add",
-      "canonical_method": "conversation.source.add",
-      "description": "Create or update a conversation source",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "friendly",
-      "supports_dry_run": true,
-      "params_schema": {
-        "required": [
-          "source"
-        ],
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "adapter_id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "live",
-                  "file",
-                  "directory",
-                  "sqlite",
-                  "custom"
-                ]
-              },
-              "location": {
-                "type": "string"
-              },
-              "config_json": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "last_synced_at": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "last_sync_status": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "updated_at": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "adapter_id",
-              "name",
-              "kind",
-              "location",
-              "enabled",
-              "created_at",
-              "updated_at"
-            ],
-            "description": "Conversation source record"
-          },
-          "dry_run": {
-            "type": "boolean",
-            "default": false,
-            "description": "Preview without persisting",
-            "aliases": [
-              "dryRun"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": "aiwc conversation source add --source-json <json>",
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "conversation.source.update",
-      "canonical_method": "conversation.source.update",
-      "description": "Update a conversation source",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "friendly",
-      "supports_dry_run": true,
-      "params_schema": {
-        "required": [
-          "source"
-        ],
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "adapter_id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "live",
-                  "file",
-                  "directory",
-                  "sqlite",
-                  "custom"
-                ]
-              },
-              "location": {
-                "type": "string"
-              },
-              "config_json": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "last_synced_at": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "last_sync_status": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "updated_at": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "adapter_id",
-              "name",
-              "kind",
-              "location",
-              "enabled",
-              "created_at",
-              "updated_at"
-            ],
-            "description": "Conversation source record"
-          },
-          "dry_run": {
-            "type": "boolean",
-            "default": false,
-            "description": "Preview without persisting",
-            "aliases": [
-              "dryRun"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": "aiwc conversation source update --source-json <json>",
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "conversation.source.disable",
-      "canonical_method": "conversation.source.disable",
-      "description": "Disable a conversation source",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "friendly",
-      "supports_dry_run": true,
-      "params_schema": {
-        "required": [
-          "id"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Conversation source identifier"
-          },
-          "dry_run": {
-            "type": "boolean",
-            "default": false,
-            "description": "Preview without disabling",
-            "aliases": [
-              "dryRun"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": "aiwc conversation source disable <source-id>",
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
       "method": "conversation.script.catalog",
       "canonical_method": "conversation.script.catalog",
       "description": "List downloadable conversation parser scripts from a catalog",
@@ -10208,154 +9958,6 @@
     },
     {
       "contract_version": 3,
-      "method": "list_conversation_sources",
-      "canonical_method": "conversation.source.list",
-      "description": "List conversation sources",
-      "risk": "read",
-      "confirmation_required": false,
-      "exposure": "app",
-      "supports_dry_run": false,
-      "params_schema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [],
-        "properties": {}
-      },
-      "cli": null,
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "upsert_conversation_source",
-      "canonical_method": "conversation.source.add",
-      "description": "Create or update a conversation source",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "app",
-      "supports_dry_run": false,
-      "params_schema": {
-        "required": [
-          "source"
-        ],
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "adapter_id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "live",
-                  "file",
-                  "directory",
-                  "sqlite",
-                  "custom"
-                ]
-              },
-              "location": {
-                "type": "string"
-              },
-              "config_json": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "enabled": {
-                "type": "boolean"
-              },
-              "last_synced_at": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "last_sync_status": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "updated_at": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "adapter_id",
-              "name",
-              "kind",
-              "location",
-              "enabled",
-              "created_at",
-              "updated_at"
-            ],
-            "description": "Conversation source record"
-          },
-          "dry_run": {
-            "type": "boolean",
-            "default": false,
-            "description": "Preview without persisting",
-            "aliases": [
-              "dryRun"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": null,
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
-      "method": "disable_conversation_source",
-      "canonical_method": "conversation.source.disable",
-      "description": "Disable a conversation source",
-      "risk": "write",
-      "confirmation_required": false,
-      "exposure": "app",
-      "supports_dry_run": false,
-      "params_schema": {
-        "required": [
-          "id"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Conversation source identifier"
-          },
-          "dry_run": {
-            "type": "boolean",
-            "default": false,
-            "description": "Preview without disabling",
-            "aliases": [
-              "dryRun"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "cli": null,
-      "since": "0.1.0",
-      "deprecated": false
-    },
-    {
-      "contract_version": 3,
       "method": "list_conversation_script_catalog",
       "canonical_method": "conversation.script.catalog",
       "description": "List downloadable conversation parser scripts from a catalog",
@@ -10574,7 +10176,7 @@
       "contract_version": 3,
       "method": "conversation.sync",
       "canonical_method": "conversation.sync",
-      "description": "Synchronize conversation sources",
+      "description": "Synchronize conversations from installed adapters",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "friendly",
@@ -11642,7 +11244,7 @@
       "contract_version": 3,
       "method": "sync_conversations",
       "canonical_method": "conversation.sync",
-      "description": "Synchronize conversation sources",
+      "description": "Synchronize conversations from installed adapters",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
