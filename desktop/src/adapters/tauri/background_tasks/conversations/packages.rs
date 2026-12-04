@@ -36,6 +36,37 @@ pub(crate) struct ConversationScriptInstallTaskSnapshot {
     pub(crate) error: Option<AppErrorView>,
 }
 
+impl ConversationScriptInstallTaskSnapshot {
+    /// #340：适配器安装/升级改走 ADR-0017 流水线后，命令只需返回一个与旧结构体
+    /// 兼容的「已受理」投影；真实阶段进度由统一 `task-updated` 事件推送。
+    pub(crate) fn pipeline_started(
+        task_id: &str,
+        params: &ConversationAdapterPackageInstallParams,
+        action: &str,
+    ) -> Self {
+        let package_id = params.package_id.trim().to_string();
+        Self {
+            id: task_id.to_string(),
+            status: BackgroundTaskStatus::Running,
+            item_id: package_id.clone(),
+            package_id,
+            action: action.to_string(),
+            version: params.version.clone(),
+            catalog_url: params.catalog_url.clone(),
+            dry_run: params.dry_run,
+            phase: Some(if action == "update" {
+                "updating".to_string()
+            } else {
+                "installing".to_string()
+            }),
+            started_at: Utc::now().to_rfc3339(),
+            finished_at: None,
+            result: None,
+            error: None,
+        }
+    }
+}
+
 impl BackgroundTaskRegistry {
     fn begin_conversation_script_projection(
         &self,
@@ -89,6 +120,9 @@ impl BackgroundTaskRegistry {
         )
     }
 
+    // #340 之后安装/升级走 ADR-0017 流水线，这两个 begin 壳仅保留给
+    // 生命周期租户隔离单测使用（生产命令不再走外部注册轨道）。
+    #[allow(dead_code)]
     pub(crate) fn begin_conversation_adapter_package_install(
         &self,
         params: &ConversationAdapterPackageInstallParams,
@@ -96,6 +130,7 @@ impl BackgroundTaskRegistry {
         self.begin_conversation_adapter_package_change(params, "install", "installing")
     }
 
+    #[allow(dead_code)]
     pub(crate) fn begin_conversation_adapter_package_update(
         &self,
         params: &ConversationAdapterPackageInstallParams,

@@ -1,3 +1,5 @@
+use plugin_manager::ProgressReporter;
+
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
@@ -20,6 +22,25 @@ pub async fn install_conversation_adapter_package_from_spec(
     spec: &ConversationAdapterPackageInstallSpec,
     dry_run: bool,
     catalog_url: Option<&str>,
+) -> AppResult<Value> {
+    install_conversation_adapter_package_from_spec_with_progress(
+        service,
+        spec,
+        dry_run,
+        catalog_url,
+        ProgressReporter::none(),
+    )
+    .await
+}
+
+/// 与 [`install_conversation_adapter_package_from_spec`] 相同，但把
+/// `plugin_manager::ArtifactInstaller` 的字节级进度桥接给调用方（任务流水线）。
+pub async fn install_conversation_adapter_package_from_spec_with_progress(
+    service: &AppService,
+    spec: &ConversationAdapterPackageInstallSpec,
+    dry_run: bool,
+    catalog_url: Option<&str>,
+    progress: ProgressReporter,
 ) -> AppResult<Value> {
     let managed_root = service.runtime.config().conversation_adapter_dir();
     let version_dir = conversation_adapter_package_version_dir(&managed_root, spec)?;
@@ -66,23 +87,29 @@ pub async fn install_conversation_adapter_package_from_spec(
     let previous_package = service
         .load_conversation_adapter_package(spec.package_id())
         .await?;
-    let installed =
-        match install_conversation_adapter_package_files(&managed_root, spec, &version_dir).await {
-            Ok(installed) => installed,
-            Err(error) => {
-                if previous_package.is_none() {
-                    let error_message = error.to_string();
-                    persist_failed_conversation_adapter_package(
-                        service,
-                        spec,
-                        &version_dir,
-                        &error_message,
-                    )
-                    .await?;
-                }
-                return Err(error);
+    let installed = match install_conversation_adapter_package_files(
+        &managed_root,
+        spec,
+        &version_dir,
+        progress,
+    )
+    .await
+    {
+        Ok(installed) => installed,
+        Err(error) => {
+            if previous_package.is_none() {
+                let error_message = error.to_string();
+                persist_failed_conversation_adapter_package(
+                    service,
+                    spec,
+                    &version_dir,
+                    &error_message,
+                )
+                .await?;
             }
-        };
+            return Err(error);
+        }
+    };
 
     let settings = service.app_settings_value();
     let preview =

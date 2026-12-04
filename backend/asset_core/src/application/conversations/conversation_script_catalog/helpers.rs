@@ -142,12 +142,30 @@ pub async fn install_conversation_adapter_package_from_item(
     dry_run: bool,
     catalog_url: Option<&str>,
 ) -> AppResult<Value> {
+    install_conversation_adapter_package_from_item_with_progress(
+        service,
+        item,
+        dry_run,
+        catalog_url,
+        plugin_manager::ProgressReporter::none(),
+    )
+    .await
+}
+
+pub async fn install_conversation_adapter_package_from_item_with_progress(
+    service: &AppService,
+    item: &ConversationScriptCatalogItem,
+    dry_run: bool,
+    catalog_url: Option<&str>,
+    progress: plugin_manager::ProgressReporter,
+) -> AppResult<Value> {
     let spec = item.to_install_spec();
-    conversation_adapter_installer::install_conversation_adapter_package_from_spec(
+    conversation_adapter_installer::install_conversation_adapter_package_from_spec_with_progress(
         service,
         &spec,
         dry_run,
         catalog_url,
+        progress,
     )
     .await
 }
