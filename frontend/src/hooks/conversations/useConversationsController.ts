@@ -57,7 +57,14 @@ export interface ConversationOpenTarget {
 }
 
 export interface ConversationReturnOriginOptions {
+  /** 本次打开动作要写入返回栈的来源；缺省时不改动栈。 */
   returnOrigin?: ConversationReturnOrigin;
+  /**
+   * 写入方式：
+   * - `"replace"`（默认）：把整个栈替换为 `[origin]`，对应「记忆页 / 搜索命中」等一次性入口；
+   * - `"push"`：在当前栈末尾追加（空栈先补底 `{kind:"browser"}`），对应「父会话下钻子代理」，
+   *   保留底层 memory / search-dialog / browser 来源供逐级回退。
+   */
   returnOriginMode?: "replace" | "push";
 }
 
@@ -139,30 +146,21 @@ export function useConversationsController({
     [recordKind],
   );
 
-  const pushReturnOrigin = useCallback(
-    (origin: ConversationReturnOrigin) =>
-      useConversationUiStore.getState().pushReturnOrigin(recordKind, origin),
-    [recordKind],
-  );
-
   const popReturnOrigin = useCallback(
     () => useConversationUiStore.getState().popReturnOrigin(recordKind),
     [recordKind],
   );
 
-  /** 按入口语义更新返回来源栈：默认替换，push 模式下压入并兜底 browser 地板。 */
+  /**
+   * 按入口语义更新返回来源栈：默认替换，push 模式委托给 Store 的
+   * `pushReturnOrigin`（唯一压栈实现，空栈自动补底 browser）。
+   */
   const applyReturnOrigin = useCallback(
     (options?: ConversationReturnOriginOptions) => {
       const origin = options?.returnOrigin;
       if (!origin) return;
       if (options?.returnOriginMode === "push") {
-        const current =
-          useConversationUiStore.getState().slices[recordKind].returnStack;
-        const next: ConversationReturnOrigin[] =
-          current.length === 0
-            ? [{ kind: "browser" }, origin]
-            : [...current, origin];
-        useConversationUiStore.getState().setReturnStack(recordKind, next);
+        useConversationUiStore.getState().pushReturnOrigin(recordKind, origin);
         return;
       }
       useConversationUiStore.getState().setReturnStack(recordKind, [origin]);
@@ -280,6 +278,11 @@ export function useConversationsController({
     setReturnStack,
   ]);
 
+  /**
+   * 打开会话详情。正常情况下把返回栈重置为 `[{kind:"browser"}]`（从列表进入）；
+   * `preserveReturnStack` 是为「子会话返回父会话」准备的例外：父会话切换属于同一条
+   * 回退链内部的一步，必须保留底层 memory / search-dialog 来源，等下一次返回继续消费。
+   */
   const openSession = useCallback(
     (sessionId: string, options?: { preserveReturnStack?: boolean }) => {
       clearSessionDetail();
@@ -583,7 +586,6 @@ export function useConversationsController({
     openSession,
     outputRoot,
     pruneModelTagFilters,
-    pushReturnOrigin,
     popReturnOrigin,
     query,
     returnStack,

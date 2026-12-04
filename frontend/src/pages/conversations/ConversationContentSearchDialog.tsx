@@ -34,7 +34,7 @@ export function ConversationContentSearchDialog({
   onOpenHit,
   onPromptToggle,
   onQueryChange,
-  onSearchCommitted,
+  onSearchEdited,
   onSemanticRoleToggle,
   onShowAllCardTypes,
   open,
@@ -68,8 +68,11 @@ export function ConversationContentSearchDialog({
   onOpenHit: (hit: ConversationSearchHit) => void;
   onPromptToggle?: () => void;
   onQueryChange: (query: string) => void;
-  /** 提交新搜索时回调（用于清空一次性的命中恢复状态）。 */
-  onSearchCommitted?: () => void;
+  /**
+   * 用户编辑搜索词或提交新搜索时回调（每次按键都会触发）：用于清空一次性的
+   * 「恢复上次命中高亮」状态，保证重新打开的弹窗不会继续沿用旧命中。
+   */
+  onSearchEdited?: () => void;
   onSemanticRoleToggle?: (role: string) => void;
   onShowAllCardTypes?: () => void;
   open: boolean;
@@ -109,7 +112,7 @@ export function ConversationContentSearchDialog({
       }
       onOpenHit={onOpenHit}
       onQueryChange={(next) => {
-        onSearchCommitted?.();
+        onSearchEdited?.();
         onQueryChange(next);
       }}
       onPromptToggle={onPromptToggle}
@@ -118,7 +121,7 @@ export function ConversationContentSearchDialog({
       onSubmitSearch={
         globalSearch
           ? (nextQuery, filters) => {
-              onSearchCommitted?.();
+              onSearchEdited?.();
               void globalSearch.submitSearch({
                 adapterId: filters.adapterId,
                 cardKinds: filters.cardKinds,

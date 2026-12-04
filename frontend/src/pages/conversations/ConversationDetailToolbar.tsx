@@ -2,7 +2,6 @@ import { ArrowLeft, Download, LayoutList } from "lucide-react";
 
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
 import { ToolbarActionButton } from "../../components/common/DataToolbar";
-import type { TranslationKey } from "../../i18n/messages";
 import type { Translator } from "../../i18n/I18nProvider";
 import type {
   ConversationContentType,
@@ -16,7 +15,7 @@ import type { ConversationContentCardColorSettings } from "../../store/settings/
  */
 export function ConversationDetailToolbar({
   availableContentTypes,
-  backLabelKey,
+  backLabel,
   backText,
   contentCardColors,
   contentVisibility,
@@ -28,7 +27,9 @@ export function ConversationDetailToolbar({
   t,
 }: {
   availableContentTypes: readonly ConversationContentType[];
-  backLabelKey: TranslationKey;
+  /** 已翻译的语义化返回文案，用于 aria-label / tooltip。 */
+  backLabel: string;
+  /** 可见的短返回文案。 */
   backText: string;
   contentCardColors: ConversationContentCardColorSettings;
   contentVisibility: ConversationContentVisibility;
@@ -50,7 +51,7 @@ export function ConversationDetailToolbar({
       >
         <ToolbarActionButton
           icon={<ArrowLeft size={16} />}
-          label={t(backLabelKey)}
+          label={backLabel}
           onClick={onBack}
           text={backText}
         />

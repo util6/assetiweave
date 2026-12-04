@@ -133,16 +133,23 @@ export const useConversationUiStore: UseBoundStore<
         [recordKind]: { ...state.slices[recordKind], returnStack: stack },
       },
     })),
+  /**
+   * 返回栈唯一的「压栈」实现（对应 Spec 2.3 的父会话下钻）。
+   *
+   * 压入新来源；**若此时栈为空，先补底 `{kind:"browser"}` 再压入**，
+   * 保证逐级回退最终总能落到会话列表，而不是停在空栈上无路可退。
+   */
   pushReturnOrigin: (recordKind, origin) =>
     set((state) => {
       const current = state.slices[recordKind];
+      const returnStack =
+        current.returnStack.length === 0
+          ? [{ kind: "browser" } as const, origin]
+          : [...current.returnStack, origin];
       return {
         slices: {
           ...state.slices,
-          [recordKind]: {
-            ...current,
-            returnStack: [...current.returnStack, origin],
-          },
+          [recordKind]: { ...current, returnStack },
         },
       };
     }),

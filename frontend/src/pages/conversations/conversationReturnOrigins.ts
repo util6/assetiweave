@@ -1,7 +1,9 @@
 import type { TranslationKey } from "../../i18n/messages";
 import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
-import type { ParentSessionBreadcrumb } from "../../components/conversations/conversationSubagents";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import {
+  parentBreadcrumbFor,
+  type ParentSessionBreadcrumb,
+} from "../../components/conversations/conversationSubagents";
 
 /**
  * 栈顶返回来源决定主返回按钮的语义文案：
@@ -44,15 +46,11 @@ export function parentBreadcrumbFromOrigin(
   origin: ConversationReturnOrigin | null,
 ): ParentSessionBreadcrumb | null {
   if (!origin || origin.kind !== "parent-session") return null;
-  const parentTurnIndex = origin.parentTurnIndex ?? undefined;
-  return {
+  return parentBreadcrumbFor({
     agentRole: origin.agentRole,
     parentSessionId: origin.parentSessionId,
-    parentShortId: conversationIdFragment(origin.parentSessionId),
-    parentTurnIndex,
-    parentTurnNumber:
-      parentTurnIndex === undefined ? undefined : parentTurnIndex + 1,
-  };
+    parentTurnIndex: origin.parentTurnIndex,
+  });
 }
 
 export interface BackShortcutEvent {
@@ -63,10 +61,10 @@ export interface BackShortcutEvent {
 }
 
 /**
- * 桌面端返回快捷键：`Alt+ArrowLeft` 或 `⌘/Ctrl+[`（与全局 ⌘K 一致地同时接受 ctrl）。
+ * 桌面端返回快捷键：`Alt+ArrowLeft` 或 `⌘+[`（与 Spec 完全一致，不接受 Ctrl 变体）。
  */
 export function isBackShortcut(event: BackShortcutEvent): boolean {
   if (event.altKey && event.key === "ArrowLeft") return true;
-  if ((event.metaKey || event.ctrlKey) && event.key === "[") return true;
+  if (event.metaKey && event.key === "[") return true;
   return false;
 }

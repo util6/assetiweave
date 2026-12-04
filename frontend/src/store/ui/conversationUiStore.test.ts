@@ -48,13 +48,21 @@ describe("conversationUiStore", () => {
   it("pushes and pops return origins in LIFO order, nulling the empty stack", () => {
     const store = useConversationUiStore.getState();
 
-    store.pushReturnOrigin("session", { kind: "browser" });
     store.pushReturnOrigin("session", { kind: "memory", subNavId: "recent" });
+    store.pushReturnOrigin("session", {
+      kind: "parent-session",
+      parentSessionId: "parent-1",
+    });
 
+    expect(store.popReturnOrigin("session")).toEqual({
+      kind: "parent-session",
+      parentSessionId: "parent-1",
+    });
     expect(store.popReturnOrigin("session")).toEqual({
       kind: "memory",
       subNavId: "recent",
     });
+    // 空栈压入会自动补底 browser，因此逐级弹完后仍有地板可回。
     expect(store.popReturnOrigin("session")).toEqual({ kind: "browser" });
     expect(store.popReturnOrigin("session")).toBeNull();
     expect(store.popReturnOrigin("session")).toBeNull();
@@ -85,13 +93,14 @@ describe("conversationUiStore", () => {
   it("keeps return stacks isolated per record kind", () => {
     const store = useConversationUiStore.getState();
 
-    store.pushReturnOrigin("web", { kind: "browser" });
+    store.pushReturnOrigin("web", { kind: "memory", subNavId: "recall" });
 
     expect(
       useConversationUiStore.getState().slices.session.returnStack,
     ).toEqual([]);
     expect(useConversationUiStore.getState().slices.web.returnStack).toEqual([
       { kind: "browser" },
+      { kind: "memory", subNavId: "recall" },
     ]);
   });
 

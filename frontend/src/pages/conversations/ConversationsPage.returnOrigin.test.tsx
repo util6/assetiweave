@@ -349,6 +349,74 @@ describe("ConversationsPage return origin stack", () => {
       container.querySelector('button[aria-label="Back to apps / sessions"]'),
     ).toBeNull();
   });
+
+  it("triggers the same back path via Meta+[ and ignores the un-specced Ctrl+[", async () => {
+    const { container } = renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 02" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+
+    // Ctrl+[ 不在 Spec 范围内（只允许 Alt+ArrowLeft / Meta+[），不应生效。
+    fireEvent.keyDown(window, { key: "[", ctrlKey: true });
+    expect(
+      container.querySelector('button[aria-label="Back to apps / sessions"]'),
+    ).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: "[", metaKey: true });
+    expect(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    ).toBeTruthy();
+    expect(
+      container.querySelector('button[aria-label="Back to apps / sessions"]'),
+    ).toBeNull();
+  });
+
+  it("ignores Alt+ArrowLeft while the caret sits in a text field", async () => {
+    const { container } = renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open session Alpha 02" }),
+    );
+    await screen.findByRole("button", { name: "Back to apps / sessions" });
+
+    const textarea = document.createElement("textarea");
+    document.body.appendChild(textarea);
+
+    // 焦点在输入框/文本域时，浏览器自带的「按词移动」优先，不应触发返回。
+    fireEvent.keyDown(textarea, { key: "ArrowLeft", altKey: true });
+    expect(
+      container.querySelector('button[aria-label="Back to apps / sessions"]'),
+    ).not.toBeNull();
+
+    // 同一次按键派发在 body 上（无输入焦点）就必须生效。
+    fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+    expect(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    ).toBeTruthy();
+    textarea.remove();
+  });
+
+  it("returns to Memory Recall when the deep link came from recall", async () => {
+    renderPage({
+      navigationTarget: {
+        nonce: "mem-recall",
+        recordKind: "session",
+        sessionId: OTHER_SESSION_ID,
+        returnOrigin: { kind: "memory", subNavId: "recall" },
+      },
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Back to Memory Recall" }),
+    );
+
+    await waitFor(() =>
+      expect(onReturnToMemory).toHaveBeenCalledWith("recall"),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Open session Alpha 01" }),
+    ).toBeTruthy();
+  });
 });
 
 function renderPage(
