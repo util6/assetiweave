@@ -192,6 +192,8 @@
     "conversation.adapter.runtime-status",
     "conversation.adapter.register",
     "conversation.adapter.unregister",
+    "conversation.adapter.enable",
+    "conversation.adapter.disable",
     "conversation.adapter.try-run",
     "conversation.source.list",
     "conversation.source.add",
@@ -206,6 +208,8 @@
     "register_conversation_adapter",
     "unregister_conversation_adapter",
     "try_run_conversation_adapter",
+    "enable_conversation_adapter",
+    "disable_conversation_adapter",
     "list_conversation_sources",
     "upsert_conversation_source",
     "disable_conversation_source",
@@ -9413,6 +9417,64 @@
     },
     {
       "contract_version": 3,
+      "method": "conversation.adapter.enable",
+      "canonical_method": "conversation.adapter.enable",
+      "description": "Enable a conversation adapter in plugins.json",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "adapter_id"
+        ],
+        "type": "object",
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "description": "Adapter identifier",
+            "aliases": [
+              "adapterId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": "aiwc conversation adapter enable <adapter-id>",
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "conversation.adapter.disable",
+      "canonical_method": "conversation.adapter.disable",
+      "description": "Disable a conversation adapter in plugins.json",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "adapter_id"
+        ],
+        "type": "object",
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "description": "Adapter identifier",
+            "aliases": [
+              "adapterId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": "aiwc conversation adapter disable <adapter-id>",
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
       "method": "conversation.adapter.try-run",
       "canonical_method": "conversation.adapter.try-run",
       "description": "Run a conversation adapter manifest once and validate its NDJSON output",
@@ -10078,6 +10140,64 @@
             "type": "boolean",
             "default": false,
             "description": "Confirm executing this adapter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "enable_conversation_adapter",
+      "canonical_method": "conversation.adapter.enable",
+      "description": "Enable a conversation adapter in plugins.json",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "adapter_id"
+        ],
+        "type": "object",
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "description": "Adapter identifier",
+            "aliases": [
+              "adapterId"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "disable_conversation_adapter",
+      "canonical_method": "conversation.adapter.disable",
+      "description": "Disable a conversation adapter in plugins.json",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "adapter_id"
+        ],
+        "type": "object",
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "description": "Adapter identifier",
+            "aliases": [
+              "adapterId"
+            ]
           }
         },
         "additionalProperties": false

@@ -30,6 +30,8 @@
 | `apply_skill_group_exclusive_mount` | `apply_skill_group_exclusive_mount` | — | — | `high-risk-write` | `true` |
 | `apply_skill_group_mount` | `apply_skill_group_mount` | — | — | `high-risk-write` | `true` |
 | `asset.list` | `asset.list`<br>`list_assets` | `aiwc asset list` | `list_assets` | `read` | `false` |
+| `conversation.adapter.disable` | `conversation.adapter.disable`<br>`disable_conversation_adapter` | `aiwc conversation adapter disable <adapter-id>` | `disable_conversation_adapter` | `write` | `false` |
+| `conversation.adapter.enable` | `conversation.adapter.enable`<br>`enable_conversation_adapter` | `aiwc conversation adapter enable <adapter-id>` | `enable_conversation_adapter` | `write` | `false` |
 | `conversation.adapter.list` | `conversation.adapter.list`<br>`list_conversation_adapters` | — | `list_conversation_adapters` | `read` | `false` |
 | `conversation.adapter.register` | `conversation.adapter.register`<br>`register_conversation_adapter` | — | `register_conversation_adapter` | `high-risk-write` | `true` |
 | `conversation.adapter.runtime-status` | `conversation.adapter.runtime-status`<br>`list_conversation_adapter_runtime_statuses` | — | `list_conversation_adapter_runtime_statuses` | `read` | `false` |

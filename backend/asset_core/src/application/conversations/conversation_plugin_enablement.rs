@@ -290,7 +290,7 @@ impl AppService {
         // not in a store transaction, so nothing else would raise the doorbell.
         let mut tx = self.db.pool().begin().await.map_err(AppError::Db)?;
         crate::backend::store::bump_state_revision_sqlx(
-            &mut *tx,
+            &mut tx,
             self.tenant_id(),
             StateDomain::Adapters,
         )
