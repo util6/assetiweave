@@ -13,12 +13,6 @@ impl AppService {
         )
         .await?
         .ok_or_else(|| AppError::Conflict(format!("tenant membership not found: {tenant_id}")))?;
-        let adapters =
-            crate::backend::application::conversations::conversation_storage::list_adapters(
-                self.db.pool(),
-                tenant_id,
-            )
-            .await?;
         let mut context = self.context.clone();
         context.tenant = tenant;
         context.membership = membership;
@@ -30,9 +24,6 @@ impl AppService {
             agent_runtime_manager: self.agent_runtime_manager.clone(),
             agent_runtime: self.agent_runtime.clone(),
             agent_execution_port: self.agent_execution_port.clone(),
-            conversation_adapter_catalog: std::sync::Arc::new(
-                crate::backend::domain::conversations::ConversationAdapterCatalog::new(adapters),
-            ),
             browser_runtime: self.browser_runtime.clone(),
             system_browser_reader: self.system_browser_reader.clone(),
         })
@@ -65,7 +56,6 @@ impl AppService {
             agent_runtime_manager: snapshot.agent_runtime_manager.clone(),
             agent_runtime: snapshot.agent_runtime.clone(),
             agent_execution_port: snapshot.agent_execution_port.clone(),
-            conversation_adapter_catalog: snapshot.conversation_adapter_catalog.clone(),
             browser_runtime: runtime.browser_runtime(),
             system_browser_reader: runtime.system_browser_reader(),
         }
@@ -109,7 +99,6 @@ impl AppService {
             agent_runtime_manager: service.agent_runtime_manager,
             agent_execution_port: runtime.agent_execution_port(),
             agent_runtime,
-            conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
             browser_runtime: runtime.browser_runtime(),
             system_browser_reader: runtime.system_browser_reader(),
         })
@@ -139,7 +128,6 @@ impl AppService {
             agent_runtime_manager: service.agent_runtime_manager,
             agent_runtime: service.agent_runtime,
             agent_execution_port,
-            conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
             browser_runtime: runtime.browser_runtime(),
             system_browser_reader: runtime.system_browser_reader(),
         })

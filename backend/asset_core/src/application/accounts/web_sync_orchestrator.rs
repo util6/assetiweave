@@ -370,6 +370,34 @@ impl AppService {
         else {
             return Ok(None);
         };
+        // #346: web sync requires the site's plugin to be declared enabled in
+        // `plugins.json`. The source rows still exist (they are removed by #351),
+        // but participation follows the declaration read from disk on every call.
+        if !self
+            .load_plugin_enablement()
+            .await?
+            .is_adapter_enabled(&web_sync.site_id)
+        {
+            tracing::info!(
+                action = "web_account.sync.skipped",
+                site_id = %web_sync.site_id,
+                account_id = %web_sync.account_id,
+                reason = "plugin_disabled",
+                "web account sync skipped because the plugin is not enabled in plugins.json"
+            );
+            return Ok(None);
+        }
+        let account = self.require_account(&web_sync.account_id).await?;
+        if account.status != AccountStatus::Active {
+            tracing::info!(
+                action = "web_account.sync.skipped",
+                site_id = %web_sync.site_id,
+                account_id = %account.id,
+                status = %account.status.as_str(),
+                "web account sync skipped because the account is not Active"
+            );
+            return Ok(None);
+        }
         let work_dir = self.resolve_source_work_dir(&web_sync).await;
         let Some(manifest) = self
             .resolve_web_plugin_for_site(&web_sync.site_id, work_dir.as_deref())
@@ -383,7 +411,6 @@ impl AppService {
             ));
         }
 
-        let account = self.require_account(&web_sync.account_id).await?;
         let work_dir =
             work_dir.unwrap_or_else(|| self.web_account_work_dir(&web_sync.site_id, &account.id));
         let cursor = if matches!(mode, ConversationSyncMode::Full) {

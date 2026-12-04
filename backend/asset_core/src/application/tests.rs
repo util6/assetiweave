@@ -92,11 +92,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -171,11 +167,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -1152,6 +1144,7 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         .is_empty());
     let seeded_adapters = tenant_service
         .list_conversation_adapters()
+        .await
         .expect("list tenant conversation adapters");
     let seeded_adapter_ids = seeded_adapters
         .iter()
@@ -1292,6 +1285,7 @@ async fn switching_tenant_rebinds_tenant_scoped_runtime_catalogs() {
     let next_request = AppService::from_runtime(&service.runtime);
     assert!(next_request
         .list_conversation_adapters()
+        .await
         .expect("list tenant B adapters")
         .iter()
         .any(|adapter| adapter.id == "tenant-b-only-adapter"));
@@ -1388,6 +1382,12 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
             .join("codex"),
     )
     .expect("stage codex adapter fixture");
+    // #346: doctor derives runtime requirements from declared/enabled plugins.
+    fs::write(
+        root.join("home").join("plugins.json"),
+        r#"{"schemaVersion":1,"enabledPlugins":["codex"]}"#,
+    )
+    .expect("declare codex plugin enabled");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
@@ -1655,6 +1655,10 @@ async fn upsert_conversation_export_fixture(
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .expect("declare fixture adapter enabled");
     crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
         .await
         .map_err(AppError::external)
@@ -2313,6 +2317,10 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
     crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
@@ -2523,6 +2531,10 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
     crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
@@ -2677,6 +2689,10 @@ esac
     let pool = service.db.pool();
     let tenant_id = service.tenant_id();
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
         .await
         .unwrap();
     crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)

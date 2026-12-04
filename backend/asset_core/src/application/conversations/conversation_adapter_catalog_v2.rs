@@ -256,7 +256,7 @@ impl AppService {
                 force: params.force,
             })
             .await?;
-        let adapters = self.list_conversation_adapters()?;
+        let adapters = self.list_conversation_adapters().await?;
         let local_candidates =
             super::conversation_script_catalog::discover_local_conversation_adapter_packages(
                 &self.runtime.config().conversation_adapter_dir(),

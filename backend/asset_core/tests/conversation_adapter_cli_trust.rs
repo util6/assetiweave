@@ -277,7 +277,10 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         "a developer sync must not overwrite managed packages outside the synced set"
     );
 
-    let adapters = service.list_conversation_adapters().expect("list adapters");
+    let adapters = service
+        .list_conversation_adapters()
+        .await
+        .expect("list adapters");
     for id in ["acme-dev", "beta-dev"] {
         let adapter = adapters
             .iter()
@@ -429,6 +432,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     assert!(
         !service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .iter()
             .any(|adapter| adapter.id == "snapshot-dev"),
@@ -507,6 +511,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
     assert!(
         service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .iter()
             .all(|adapter| adapter.id != "gamma-dev"),
@@ -536,7 +541,10 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         .expect("developer register with --yes");
     assert_eq!(registered["developer_synced"], true);
     assert!(adapter_root.join("gamma-dev").join("adapter.sh").is_file());
-    let adapters = service.list_conversation_adapters().expect("list adapters");
+    let adapters = service
+        .list_conversation_adapters()
+        .await
+        .expect("list adapters");
     assert!(
         adapters.iter().any(|adapter| adapter.id == "gamma-dev"),
         "register -d must promote the synchronized adapter"

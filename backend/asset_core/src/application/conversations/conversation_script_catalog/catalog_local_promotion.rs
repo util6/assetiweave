@@ -59,7 +59,7 @@ async fn find_pending_local_workspace(
     if !managed_root.is_dir() {
         return Ok(None);
     }
-    let adapters = service.list_conversation_adapters()?;
+    let adapters = service.list_conversation_adapters().await?;
     let package = service
         .load_conversation_adapter_package(package_id)
         .await?;

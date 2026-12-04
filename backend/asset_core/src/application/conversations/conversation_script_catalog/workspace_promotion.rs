@@ -417,10 +417,16 @@ pub async fn prepare_workspace_promotion(
     }
 
     if decision == AdapterUpgradeDecision::Unchanged {
-        let active_adapter = service
-            .list_conversation_adapters()?
-            .into_iter()
-            .find(|adapter| adapter.id == adapter_id);
+        // Trust checks read the persisted adapter row, not the effective
+        // `plugins.json` enablement: an undeclared plugin is still installed and
+        // trusted, it simply does not participate in sync (#346).
+        let active_adapter =
+            crate::backend::application::conversations::conversation_storage::load_adapter(
+                service.db.pool(),
+                service.tenant_id(),
+                &adapter_id,
+            )
+            .await?;
         if active_runtime_trusts_snapshot(
             active_package.as_ref(),
             active_adapter.as_ref(),

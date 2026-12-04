@@ -14,7 +14,7 @@ use std::{
 
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
-    domain::{ConversationAdapter, ConversationAdapterCatalog, RequestContext, Tenant},
+    domain::{ConversationAdapter, RequestContext, Tenant},
     infrastructure::agent_execution::{execution_port_from_runtime, AgentExecutionRuntime},
     infrastructure::agent_market::AgentRuntimeManager,
     infrastructure::events::{EventDispatcher, EventDispatcherHandle},
@@ -40,7 +40,6 @@ pub struct RequestContextSnapshot {
     pub agent_runtime_manager: Arc<AgentRuntimeManager>,
     pub agent_runtime: Arc<dyn AgentExecutionRuntime>,
     pub agent_execution_port: Arc<dyn AgentExecutionPort>,
-    pub conversation_adapter_catalog: Arc<ConversationAdapterCatalog>,
 }
 
 const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
@@ -139,9 +138,6 @@ impl AppRuntime {
         config: Arc<super::config::RuntimeConfig>,
     ) -> InfraResult<Arc<Self>> {
         let context = store::load_local_request_context_sqlx(&pool).await?;
-        let tenant_id = context.tenant.id.clone();
-        let conversation_adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(&pool, &tenant_id).await?;
         let workspace_root = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR")
             .ok()
             .map(|value| value.trim().to_string())
@@ -163,9 +159,6 @@ impl AppRuntime {
             agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
             agent_runtime,
             agent_runtime_manager,
-            conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(
-                conversation_adapters,
-            )),
         };
         let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
             Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
@@ -289,7 +282,6 @@ impl AppRuntime {
                 agent_runtime_manager,
                 agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
                 agent_runtime,
-                conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(adapters)),
             }),
             task_runtime: TaskRuntime::new(),
             context_update_gate: tokio::sync::Mutex::new(()),
@@ -540,26 +532,8 @@ impl AppRuntime {
         self.target_catalog.load()
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn conversation_adapter_catalog(&self) -> Arc<ConversationAdapterCatalog> {
-        self.context().conversation_adapter_catalog.clone()
-    }
-
     pub fn builtin_conversation_adapters(&self) -> Arc<Vec<ConversationAdapter>> {
         self.builtin_conversation_adapters.clone()
-    }
-
-    pub async fn refresh_conversation_adapter_catalog(&self) -> InfraResult<()> {
-        let _update_guard = self.context_update_gate.lock().await;
-        let current = self.context();
-        let tenant_id = current.tenant.id.clone();
-        let pool = self.pool().clone();
-        let adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(&pool, &tenant_id).await?;
-        let mut next = (*current).clone();
-        next.conversation_adapter_catalog = Arc::new(ConversationAdapterCatalog::new(adapters));
-        self.context.store(Arc::new(next));
-        Ok(())
     }
 
     pub fn notify_domain_events(&self) {

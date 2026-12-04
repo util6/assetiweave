@@ -283,6 +283,10 @@ fs.writeFileSync(path.join(outDir, "harvester-ran.txt"), process.env.ASSETIWEAVE
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), TENANT, &adapter)
         .await
         .unwrap();
+    service
+        .declare_adapter_plugin_enabled("legacy-web")
+        .await
+        .unwrap();
     let source = ConversationSource {
         id: "legacy-web-source".to_string(),
         adapter_id: "legacy-web".to_string(),

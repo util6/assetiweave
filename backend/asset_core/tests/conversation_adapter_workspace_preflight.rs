@@ -495,6 +495,7 @@ async fn new_adapters_need_confirmation_and_dry_runs_stay_read_only() {
     assert!(snapshot.is_dir(), "an immutable snapshot must exist");
     assert!(service
         .list_conversation_adapters()
+        .await
         .expect("list adapters")
         .iter()
         .any(|adapter| adapter.id == "fresh"));
