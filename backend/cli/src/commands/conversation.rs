@@ -152,7 +152,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
         }
         ConversationCommands::Adapter(a) => match a.command {
             ConversationAdapterCommands::List => {
-                let adapters = service.list_conversation_adapters()?;
+                let adapters = service.list_conversation_adapters().await?;
                 render::render_conversation_adapters(&adapters, format);
             }
             ConversationAdapterCommands::Inspect(i) => {
