@@ -3902,17 +3902,14 @@ fn source_fixture(
     adapter_id: &str,
     kind: ConversationSourceKind,
     location: &str,
-) -> ConversationSource {
-    ConversationSource {
+) -> ConversationStream {
+    ConversationStream {
         id: format!("{adapter_id}-fixture"),
         adapter_id: adapter_id.to_string(),
         name: format!("{adapter_id} fixture"),
         kind,
         location: location.to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

@@ -167,6 +167,10 @@ import type {
 } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { useConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
+import {
+  conversationSyncNotice,
+  readConversationSyncDiagnostics,
+} from "../../app/backgroundTasks/conversationSyncDiagnostics";
 import { useMemoryTasks } from "../../app/backgroundTasks/MemoryTaskProvider";
 import {
   duplicateMemoryGenerationSkill,
@@ -942,12 +946,23 @@ export function GlobalSettingsDialog({
       .sort((left, right) =>
         right.started_at.localeCompare(left.started_at),
       )[0] ?? null;
+  const fullSyncDiagnostics = readConversationSyncDiagnostics(
+    fullConversationSyncTask?.result,
+  );
+  const fullSyncNotice = fullSyncDiagnostics
+    ? conversationSyncNotice(fullSyncDiagnostics)
+    : null;
   const fullConversationSyncStatus =
     fullConversationSyncTask?.status === "running" ||
     fullConversationSyncTask?.status === "cancelling"
       ? t("settings.conversation.fullSyncRunning")
       : fullConversationSyncTask?.status === "completed"
-        ? t("settings.conversation.fullSyncCompleted")
+        ? // Ticket 352: an empty run is never "completed" without a reason—surface the
+          // concrete diagnosis (no plugins installed / enabled / available) or the
+          // skipped-plugin count instead of a generic "completed".
+          fullSyncNotice
+          ? t(fullSyncNotice.summaryKey, fullSyncNotice.summaryParams)
+          : t("settings.conversation.fullSyncCompleted")
         : fullConversationSyncTask?.status === "failed"
           ? fullConversationSyncTask.error?.message ||
             t("settings.conversation.fullSyncFailed")

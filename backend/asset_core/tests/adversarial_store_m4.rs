@@ -871,9 +871,9 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
     // Add a source referencing this adapter
     sqlx::query(
         r#"
-        INSERT INTO conversation_sources (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
-        ) VALUES ('default', 'src-1', ?1, 'Test Source', 'directory', '/tmp/src', 1, '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z')
+        INSERT INTO conversation_streams (
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('default', 'src-1', ?1, 'Test Source', 'directory', '/tmp/src', '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z')
         "#,
     )
     .bind(adapter_id)
@@ -916,15 +916,15 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
         "conversation_adapters row must be deleted on deactivate"
     );
 
-    // b) conversation_sources enabled was set to 0
-    let source_enabled: i64 =
-        sqlx::query_scalar("SELECT enabled FROM conversation_sources WHERE id = 'src-1'")
+    // b) #351：数据流不再有 enabled；停用只影响适配器/包，历史数据流行保留。
+    let source_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_streams WHERE id = 'src-1'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(
-        source_enabled, 0,
-        "conversation_sources must be disabled on deactivate"
+        source_count, 1,
+        "conversation_streams row must be retained on deactivate"
     );
 
     // c) app_extensions updated to broken / failed / runtime_missing

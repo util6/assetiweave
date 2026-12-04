@@ -138,7 +138,7 @@ async fn seed_builtin_sources_for_all_tenants(pool: &SqlitePool) {
 /// 单租户版本的补齐入口，供只操作当前租户的注册路径复用。
 pub(super) async fn seed_builtin_sources_for_tenant(pool: &SqlitePool, tenant_id: &str) {
     if let Err(error) =
-        crate::backend::store::seed_builtin_conversation_sources_sqlx(pool, tenant_id).await
+        crate::backend::store::seed_builtin_conversation_streams_sqlx(pool, tenant_id).await
     {
         tracing::warn!(
             target: "assetiweave.operation",

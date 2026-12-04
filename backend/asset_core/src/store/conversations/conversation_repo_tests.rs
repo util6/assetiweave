@@ -29,7 +29,7 @@ async fn sqlx_sync_import_reports_progress_and_rolls_back_cancelled_batch() {
         upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
             .await
             .unwrap();
-        upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+        upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
             .await
             .unwrap();
         let mut session = fixture_session("v1");
@@ -176,7 +176,6 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
         loaded_adapter,
         sources,
         loaded_source,
-        disabled_source,
         disabled_builtin,
         deleted_adapter,
         source_after_adapter_delete,
@@ -185,18 +184,16 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter).await?;
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &external_adapter)
             .await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
 
         let adapters = list_conversation_adapters_sqlx(database.pool(), TEST_TENANT_ID).await?;
         let loaded_adapter =
             load_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &external_adapter.id)
                 .await?;
-        let sources = list_conversation_sources_sqlx(database.pool(), TEST_TENANT_ID).await?;
+        let sources = list_conversation_streams_sqlx(database.pool(), TEST_TENANT_ID).await?;
         let loaded_source =
-            load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await?;
-        let disabled_source =
-            disable_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+            load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         let disabled_builtin =
             delete_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
                 .await?;
@@ -204,7 +201,7 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
             delete_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &external_adapter.id)
                 .await?;
         let source_after_adapter_delete =
-            load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
+            load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
                 .await?
                 .expect("source is retained after adapter delete");
         let missing_adapter =
@@ -216,7 +213,6 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
             loaded_adapter,
             sources,
             loaded_source,
-            disabled_source,
             disabled_builtin,
             deleted_adapter,
             source_after_adapter_delete,
@@ -230,13 +226,11 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
     assert_eq!(loaded_adapter.as_ref(), Some(&external_adapter));
     assert!(sources.iter().any(|candidate| candidate == &source));
     assert_eq!(loaded_source.as_ref(), Some(&source));
-    assert_eq!(disabled_source.id, source.id);
-    assert!(!disabled_source.enabled);
     assert_eq!(disabled_builtin.id, builtin_adapter.id);
     assert!(!disabled_builtin.enabled);
     assert_eq!(deleted_adapter, external_adapter);
     assert_eq!(source_after_adapter_delete.id, source.id);
-    assert!(!source_after_adapter_delete.enabled);
+    assert_eq!(source_after_adapter_delete.id, source.id);
     assert!(missing_adapter.is_none());
 
     drop(database);
@@ -448,8 +442,8 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
             load_conversation_adapter_sqlx(database.pool(), "tenant-b", &adapter.id)
                 .await?
                 .expect("application package projects into every existing tenant");
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
-        upsert_conversation_source_sqlx(database.pool(), "tenant-b", &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), "tenant-b", &source).await?;
         let uninstalled = deactivate_conversation_adapter_package_sqlx(
             database.pool(),
             &package.package_id,
@@ -460,11 +454,11 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
             list_conversation_adapter_package_versions_sqlx(database.pool(), &package.package_id)
                 .await?;
         let retained_source =
-            load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
+            load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
                 .await?
                 .expect("source remains after uninstall");
         let retained_source_after_switch =
-            load_conversation_source_sqlx(database.pool(), "tenant-b", &source.id)
+            load_conversation_stream_sqlx(database.pool(), "tenant-b", &source.id)
                 .await?
                 .expect("other tenant source remains after uninstall");
         let missing_adapter =
@@ -491,8 +485,8 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
     );
     assert_eq!(remaining_versions, vec![version]);
     assert_eq!(projected_adapter_after_switch.id, adapter.id);
-    assert!(!retained_source.enabled);
-    assert!(!retained_source_after_switch.enabled);
+    assert_eq!(retained_source.id, source.id);
+    assert_eq!(retained_source_after_switch.id, source.id);
     assert!(missing_adapter.is_none());
     assert!(missing_adapter_after_switch.is_none());
 
@@ -511,7 +505,7 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
             list_conversation_adapter_package_versions_sqlx(database.pool(), &package.package_id)
                 .await?;
         let source_after_delete =
-            load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
+            load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
                 .await?
                 .expect("source remains after deleting package files");
         Ok::<_, StoreError>((
@@ -526,7 +520,7 @@ async fn managed_package_uninstall_disables_runtime_but_preserves_package_versio
     assert!(deleted_version);
     assert!(missing_package.is_none());
     assert!(versions_after_delete.is_empty());
-    assert!(!source_after_delete.enabled);
+    assert_eq!(source_after_delete.id, source.id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -753,7 +747,7 @@ async fn disabling_builtin_adapter_disables_runtime_and_sources() {
     let source = test_conversation_source(&builtin_adapter.id);
     let (adapter, source) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         disable_builtin_conversation_adapter_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -764,7 +758,7 @@ async fn disabling_builtin_adapter_disables_runtime_and_sources() {
             load_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
                 .await?
                 .expect("built-in adapter retained");
-        let source = load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
+        let source = load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
             .await?
             .expect("source retained");
         Ok::<_, StoreError>((adapter, source))
@@ -773,7 +767,7 @@ async fn disabling_builtin_adapter_disables_runtime_and_sources() {
     .expect("disable built-in adapter");
 
     assert!(!adapter.enabled);
-    assert!(!source.enabled);
+    assert_eq!(source.adapter_id, builtin_adapter.id);
 
     drop(database);
     cleanup_database(&db_path);
@@ -797,7 +791,7 @@ async fn sqlx_import_leaves_turn_question_id_unwritten_and_zero_write_dependency
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
 
@@ -867,7 +861,7 @@ async fn sqlx_full_repeat_and_equivalent_incremental_imports_converge() {
 
     let (full_snapshot, repeated_snapshot) = async {
         upsert_conversation_adapter_sqlx(full_database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(full_database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(full_database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             full_database.pool(),
             TEST_TENANT_ID,
@@ -905,7 +899,7 @@ async fn sqlx_full_repeat_and_equivalent_incremental_imports_converge() {
     let incremental_snapshot = async {
         upsert_conversation_adapter_sqlx(incremental_database.pool(), TEST_TENANT_ID, &adapter)
             .await?;
-        upsert_conversation_source_sqlx(incremental_database.pool(), TEST_TENANT_ID, &source)
+        upsert_conversation_stream_sqlx(incremental_database.pool(), TEST_TENANT_ID, &source)
             .await?;
         import_incremental_conversation_sessions_sqlx(
             incremental_database.pool(),
@@ -962,7 +956,7 @@ async fn sqlx_question_detail_projects_from_question_turn_membership_and_turn_fa
 
     let detail = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1010,7 +1004,7 @@ async fn sqlx_import_skips_unchanged_fingerprinted_sessions() {
 
     let imported_at = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1082,7 +1076,7 @@ async fn sqlx_import_gates_snapshot_replacement_on_session_version() {
         part_ids_after,
     ) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1237,7 +1231,7 @@ async fn sqlx_import_prunes_turns_removed_by_external_adapter() {
 
     let (detail, stale_parts) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1305,7 +1299,7 @@ async fn sqlx_import_marks_sessions_missing_when_external_adapter_omits_them() {
 
     let (listed, missing_count) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1376,7 +1370,7 @@ async fn sqlx_incremental_import_preserves_and_recovers_discovered_sessions() {
 
     let listed = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1465,7 +1459,7 @@ async fn sqlx_conversation_reads_and_filters_questions() {
 
     let (sessions, detail, filtered_questions, question) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1565,7 +1559,7 @@ async fn sqlx_conversation_lists_sessions_by_display_id_fragment() {
 
     let (fragment_matches, direct_fragment_matches, full_matches) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1654,7 +1648,7 @@ async fn sqlx_dynamic_projection_groups_follow_ups_and_counts_turns_consistently
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
 
@@ -1737,8 +1731,8 @@ async fn sqlx_searches_session_and_web_conversation_cards() {
     let (session_page, web_page, fragment_page, fragment_session_ids) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &session_adapter).await?;
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &web_adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &session_source).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &web_source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &session_source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &web_source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -1890,7 +1884,7 @@ async fn sqlx_search_and_aggregates_only_declared_content_cards() {
 
     let (detail, undeclared_list, undeclared_page, declared_page) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -2016,7 +2010,7 @@ async fn sqlx_conversation_records_are_isolated_by_tenant() {
     let (session_id, alpha_detail, beta_detail, alpha_page, beta_page) = async {
         for tenant_id in [tenant_alpha, tenant_beta] {
             upsert_conversation_adapter_sqlx(database.pool(), tenant_id, &adapter).await?;
-            upsert_conversation_source_sqlx(database.pool(), tenant_id, &source).await?;
+            upsert_conversation_stream_sqlx(database.pool(), tenant_id, &source).await?;
         }
         import_conversation_sessions_sqlx(
             database.pool(),
@@ -2169,7 +2163,7 @@ async fn sqlx_round_trips_structured_cards_and_clears_translation_on_snapshot_re
 
     let (stored_adapter, part_id, detail) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -2250,7 +2244,7 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
     upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
 
@@ -2264,6 +2258,7 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
         database.pool(),
         TEST_TENANT_ID,
         "source-1",
+        &source.adapter_id,
         Some("adapter-hash-v1"),
         Some(1),
         crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
@@ -2393,7 +2388,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
     upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
 
@@ -2414,6 +2409,7 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
         database.pool(),
         TEST_TENANT_ID,
         &source.id,
+        &source.adapter_id,
         None,
         None,
         crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
@@ -2491,7 +2487,7 @@ async fn sqlx_failed_session_leaves_incremental_baseline_until_reparsed() {
     upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
 
@@ -2515,6 +2511,7 @@ async fn sqlx_failed_session_leaves_incremental_baseline_until_reparsed() {
         database.pool(),
         TEST_TENANT_ID,
         &source.id,
+        &source.adapter_id,
         None,
         None,
         crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
@@ -2610,7 +2607,7 @@ async fn sqlx_payload_policy_state_requests_one_reparse_for_existing_records() {
 
     let (required_before, required_after) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -2651,13 +2648,13 @@ async fn sqlx_payload_policy_state_requests_one_reparse_for_existing_records() {
 
 /// 子代理 Turn 建模（Issue #148）发布前所使用的载荷策略版本。
 ///
-/// 存量数据库里 `conversation_sources.synced_payload_policy_version` 与
+/// 存量数据库里 `conversation_streams.synced_payload_policy_version` 与
 /// `conversation_payload_policy_state.applied_version` 都停留在该值。
 const PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION: u32 = 10;
 
 async fn open_conversation_reparse_fixture(
     name: &str,
-) -> (Database, std::path::PathBuf, ConversationSource) {
+) -> (Database, std::path::PathBuf, ConversationStream) {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-conversation-{name}-{}.sqlite",
         Uuid::new_v4()
@@ -2673,7 +2670,7 @@ async fn open_conversation_reparse_fixture(
     upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter)
         .await
         .expect("upsert adapter");
-    upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
     (database, db_path, source)
@@ -2741,6 +2738,7 @@ async fn sqlx_payload_policy_upgrade_reparses_sessions_synced_by_previous_releas
         pool,
         TEST_TENANT_ID,
         &source.id,
+        &source.adapter_id,
         Some("adapter-hash-v1"),
         Some(1),
         PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION,
@@ -2853,6 +2851,7 @@ async fn sqlx_matching_payload_policy_version_reuses_session_fingerprints() {
         pool,
         TEST_TENANT_ID,
         &source.id,
+        &source.adapter_id,
         None,
         None,
         policy_version,
@@ -3259,17 +3258,14 @@ fn test_conversation_adapter(
     }
 }
 
-fn test_conversation_source(adapter_id: &str) -> ConversationSource {
-    ConversationSource {
+fn test_conversation_source(adapter_id: &str) -> ConversationStream {
+    ConversationStream {
         id: format!("{adapter_id}-source"),
         adapter_id: adapter_id.to_string(),
         name: format!("{adapter_id} source"),
         kind: ConversationSourceKind::Directory,
         location: format!("/tmp/{adapter_id}/sessions"),
         config_json: Some("{\"mode\":\"test\"}".to_string()),
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-06-19T00:00:00Z".to_string(),
         updated_at: "2026-06-19T00:00:00Z".to_string(),
     }
@@ -3292,8 +3288,8 @@ async fn conversation_source_repo_preserves_location_without_host_normalization(
         .to_string();
 
     let loaded = async {
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
-        load_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await
     }
     .await
     .expect("round trip conversation source")
@@ -3395,7 +3391,7 @@ pub async fn delete_conversation_adapter_package_sqlx(
 pub async fn import_incremental_conversation_sessions_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: &BTreeSet<String>,
     dry_run: bool,
@@ -3427,7 +3423,7 @@ async fn subagent_session_hidden_from_main_list_but_readable_by_id() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -3527,7 +3523,7 @@ async fn import_conversation_sessions_drops_internal_agent_execution_workspaces(
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -3609,7 +3605,7 @@ async fn sqlx_session_list_counts_question_groups_from_turn_columns() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .expect("insert adapter");
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .expect("insert source");
     seed_grouped_turns_without_question_rows(pool, &source.id).await;
@@ -3743,12 +3739,12 @@ async fn drop_legacy_grouping_rows(_pool: &SqlitePool) {}
 async fn import_read_path_fixture(
     pool: &SqlitePool,
     adapter: &crate::backend::domain::ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
 ) -> (String, String, String) {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, source)
         .await
         .unwrap();
     import_conversation_sessions_sqlx(
@@ -4078,7 +4074,7 @@ async fn sqlx_session_search_follows_the_high_signal_corpus() {
         missing_hits,
     ) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -4152,7 +4148,7 @@ async fn sqlx_session_search_falls_back_to_committed_facts_without_any_index() {
 
     let (body_hits, title_hits, missing_hits) = async {
         upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &adapter).await?;
-        upsert_conversation_source_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
+        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
         import_conversation_sessions_sqlx(
             database.pool(),
             TEST_TENANT_ID,
@@ -4263,7 +4259,7 @@ async fn test_subagent_turns_save_and_load_persistence_intact() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -4460,7 +4456,7 @@ async fn test_subagent_turn_response_survives_trailing_command() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -4566,7 +4562,7 @@ async fn sqlx_payload_policy_bump_reparses_unchanged_sessions_in_the_same_run() 
 
     // 回落到上一发行版写入的源级策略版本，模拟升级前的库状态。
     sqlx::query(
-        "UPDATE conversation_sources SET synced_payload_policy_version = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE conversation_sync_cursors SET synced_payload_policy_version = ?1 WHERE tenant_id = ?2 AND stream_key = ?3",
     )
     .bind(i64::from(PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION))
     .bind(TEST_TENANT_ID)
@@ -4643,7 +4639,7 @@ async fn imported_session_paths_are_folded_to_portable_anchors() {
     upsert_conversation_adapter_sqlx(&pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(&pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(&pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -4769,7 +4765,7 @@ async fn process_item_cwds_are_folded_independently() {
     upsert_conversation_adapter_sqlx(&pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(&pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(&pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -4891,7 +4887,7 @@ async fn plain_turn_process_json_stays_sparse_without_prompt_kind() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -4943,7 +4939,7 @@ async fn system_turn_prompt_kind_roundtrips_through_process_json() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -5013,7 +5009,7 @@ async fn prompt_envelope_part_projects_to_collapsed_system_metadata_card() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 
@@ -5104,7 +5100,7 @@ async fn orphan_prompt_tag_without_prompt_kind_is_not_persisted() {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
 

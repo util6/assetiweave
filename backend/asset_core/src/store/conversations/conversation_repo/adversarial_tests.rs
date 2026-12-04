@@ -9,7 +9,7 @@ use crate::backend::application::{
 };
 use crate::backend::domain::{
     ConversationCardRenderer, ConversationContentCardDescriptor, ConversationPartKind,
-    ConversationPartRole, ConversationRecordKind, ConversationSource, ConversationSourceKind,
+    ConversationPartRole, ConversationRecordKind, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::{
@@ -54,7 +54,7 @@ async fn seed_source_and_adapter(
     adapter_id: &str,
     source_id: &str,
     card_kinds_json: &str,
-) -> ConversationSource {
+) -> ConversationStream {
     let now = "2026-10-24T12:00:00Z";
     sqlx::query(
         r#"
@@ -72,24 +72,21 @@ async fn seed_source_and_adapter(
     .await
     .unwrap();
 
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: source_id.to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.to_string(),
         updated_at: now.to_string(),
     };
     sqlx::query(
         r#"
-        INSERT OR REPLACE INTO conversation_sources (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
-        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', 1, ?3, ?3)
+        INSERT OR REPLACE INTO conversation_streams (
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', ?3, ?3)
         "#,
     )
     .bind(source_id)

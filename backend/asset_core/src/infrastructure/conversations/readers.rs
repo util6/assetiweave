@@ -21,7 +21,7 @@ pub struct ConversationSourceReadResult {
 #[cfg_attr(not(test), allow(dead_code))]
 pub async fn read_source_sessions_with_adapter_with_settings(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     settings: &Value,
 ) -> InfraResult<Vec<NormalizedConversationSession>> {
     let adapter = adapter.ok_or_else(|| {
@@ -37,7 +37,7 @@ pub async fn read_source_sessions_with_adapter_with_settings(
 
 pub async fn read_source_sessions_incrementally_with_adapter_with_settings(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     known_versions: &BTreeMap<String, String>,
     settings: &Value,
 ) -> InfraResult<ConversationSourceReadResult> {
@@ -54,7 +54,7 @@ pub async fn read_source_sessions_incrementally_with_adapter_with_settings(
 
 pub async fn read_source_sessions_with_control(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     known_versions: &BTreeMap<String, String>,
     settings: &Value,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
@@ -74,7 +74,7 @@ pub async fn read_source_sessions_with_control(
 
 pub async fn read_source_sessions_with_progress_listener(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     known_versions: &BTreeMap<String, String>,
     settings: &Value,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
@@ -235,7 +235,7 @@ pub async fn read_source_sessions_with_progress_listener(
 #[cfg(test)]
 pub async fn read_source_sessions_with_adapter(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
 ) -> InfraResult<Vec<NormalizedConversationSession>> {
     read_source_sessions_with_adapter_with_settings(adapter, source, &serde_json::json!({})).await
 }
@@ -243,7 +243,7 @@ pub async fn read_source_sessions_with_adapter(
 #[cfg(test)]
 pub async fn read_source_sessions_incrementally_with_adapter(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     known_versions: &BTreeMap<String, String>,
 ) -> InfraResult<ConversationSourceReadResult> {
     read_source_sessions_incrementally_with_adapter_with_settings(

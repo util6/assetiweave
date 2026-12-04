@@ -33,7 +33,10 @@ const USAGE_TEXT = `用法:
   --dry-run          向 aiwc conversation adapter upgrade / conversation sync 透传 --dry-run，不改动运行时与数据库
   --require-t3       强制校验当前 T3 线程是否存在于同步/可读会话中
   --no-t3-check      跳过当前 T3 线程存在性校验
-  -h, --help         显示帮助信息`;
+  -h, --help         显示帮助信息
+
+非 dry-run 运行时额外核验 #348 的对称开关：disable -> list 断言未启用 -> enable 恢复，
+因此会临时改写 $ASSETIWEAVE_HOME/plugins.json（结束时恢复为启用）。`;
 
 /**
  * 解析命令行参数。
@@ -388,6 +391,117 @@ function assertUpgradeEntry(entry, adapterId, dryRun) {
   }
 
   return hash;
+}
+
+const TOGGLE_PAYLOAD_KEYS = ["adapterId", "enabled", "pluginsFile", "source"];
+
+/**
+ * 断言 `conversation adapter enable|disable` 的 JSON 负载稳定且无幽灵字段。
+ * @param {unknown} data
+ * @param {string} adapterId
+ * @param {boolean} enabled
+ */
+function assertTogglePayload(data, adapterId, enabled) {
+  if (!data || typeof data !== "object") {
+    throw new Error(`[${adapterId}] adapter toggle 未返回 data 对象: ${JSON.stringify(data)}`);
+  }
+  const keys = Object.keys(data).sort();
+  if (keys.join(",") !== TOGGLE_PAYLOAD_KEYS.join(",")) {
+    throw new Error(
+      `[${adapterId}] adapter toggle JSON 字段不稳定: 期望 [${TOGGLE_PAYLOAD_KEYS.join(", ")}]，实际 [${keys.join(", ")}]`,
+    );
+  }
+  if (data.adapterId !== adapterId) {
+    throw new Error(
+      `[${adapterId}] adapter toggle 回传的 adapterId 不一致: ${JSON.stringify(data.adapterId)}`,
+    );
+  }
+  if (data.enabled !== enabled) {
+    throw new Error(
+      `[${adapterId}] adapter toggle 期望 enabled=${enabled}，实际 ${JSON.stringify(data.enabled)}`,
+    );
+  }
+  if (data.source !== "plugins.json") {
+    throw new Error(
+      `[${adapterId}] adapter toggle 的 source 必须是单一真相源 plugins.json，实际 ${JSON.stringify(data.source)}`,
+    );
+  }
+  if (typeof data.pluginsFile !== "string" || !data.pluginsFile.endsWith("plugins.json")) {
+    throw new Error(
+      `[${adapterId}] adapter toggle 未指出 plugins.json 路径: ${JSON.stringify(data.pluginsFile)}`,
+    );
+  }
+}
+
+/**
+ * #348：真机核验 `conversation adapter disable|enable` 的对称开关。
+ *
+ * 顺序为 disable -> list 断言未启用 -> enable 恢复；恢复放在 finally 中，
+ * 任何断言失败都不会把用户的适配器留在停用态，也不会影响紧随其后的同步。
+ *
+ * @param {{ adapterId: string, runAiwc: Function, logger?: Console }} options
+ */
+export function verifyAdapterToggleContract({ adapterId, runAiwc, logger = console }) {
+  const disableRes = runAiwc([
+    "conversation",
+    "adapter",
+    "disable",
+    adapterId,
+    "--format",
+    "json",
+  ]);
+  if (disableRes?.ok !== true) {
+    throw new Error(
+      `[${adapterId}] adapter disable 返回失败: ${JSON.stringify(disableRes?.error ?? disableRes)}`,
+    );
+  }
+  assertTogglePayload(disableRes.data, adapterId, false);
+
+  let disabledSeenInList = false;
+  try {
+    const listRes = runAiwc(["conversation", "adapter", "list", "--format", "json"]);
+    if (listRes?.ok !== true || !Array.isArray(listRes.data)) {
+      throw new Error(
+        `[${adapterId}] adapter list 返回失败: ${JSON.stringify(listRes?.error ?? listRes)}`,
+      );
+    }
+    const listed = listRes.data.find((item) => item?.id === adapterId);
+    if (!listed) {
+      throw new Error(
+        `[${adapterId}] adapter list 未列出该适配器，实际包含: [${listRes.data
+          .map((item) => item?.id ?? "<unknown>")
+          .join(", ")}]`,
+      );
+    }
+    if (listed.enabled !== false) {
+      throw new Error(
+        `[${adapterId}] disable 之后 adapter list 仍报告 enabled=${JSON.stringify(listed.enabled)}`,
+      );
+    }
+    disabledSeenInList = true;
+  } finally {
+    // 恢复启用：即使上面的 list 断言失败也要写回，避免把用户适配器留在停用态。
+    const enableRes = runAiwc([
+      "conversation",
+      "adapter",
+      "enable",
+      adapterId,
+      "--format",
+      "json",
+    ]);
+    if (enableRes?.ok !== true) {
+      throw new Error(
+        `[${adapterId}] adapter enable 恢复失败: ${JSON.stringify(enableRes?.error ?? enableRes)}`,
+      );
+    }
+    assertTogglePayload(enableRes.data, adapterId, true);
+  }
+
+  const pluginsFile = disableRes.data.pluginsFile;
+  logger.log(
+    `[verify-adapter-live] ${adapterId}: toggle disable->list(false)->enable ok (${pluginsFile})`,
+  );
+  return { adapterId, disabledSeenInList, pluginsFile };
 }
 
 /**
@@ -755,6 +869,13 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     runtimeAdapter,
     runAiwc,
   });
+
+  // #348：真机核验 plugins.json 对称开关（dry-run 不写文件，故跳过）。
+  if (!parsed.dryRun) {
+    for (const adapterId of targetAdapters) {
+      verifyAdapterToggleContract({ adapterId, runAiwc });
+    }
+  }
 
   return 0;
 }

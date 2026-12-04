@@ -101,7 +101,6 @@ async fn persisted_acp_probe_uses_a_process_capable_runtime_after_restart() {
         agent_runtime_manager: manager,
         agent_execution_port: app_runtime.agent_execution_port(),
         agent_runtime,
-        conversation_adapter_catalog: app_runtime.conversation_adapter_catalog(),
         browser_runtime: app_runtime.browser_runtime(),
         system_browser_reader: app_runtime.system_browser_reader(),
     };
@@ -401,7 +400,6 @@ async fn acp_service_fixture() -> (
         agent_runtime_manager: manager,
         agent_execution_port: app_runtime.agent_execution_port(),
         agent_runtime,
-        conversation_adapter_catalog: app_runtime.conversation_adapter_catalog(),
         browser_runtime: app_runtime.browser_runtime(),
         system_browser_reader: app_runtime.system_browser_reader(),
     };

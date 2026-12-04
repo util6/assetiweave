@@ -39,7 +39,7 @@ impl AppService {
     #[allow(clippy::too_many_arguments)]
     pub async fn sync_single_conversation_source(
         &self,
-        source: &ConversationSource,
+        source: &ConversationStream,
         params: &ConversationSyncParams,
         record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
         settings: &Value,
@@ -196,6 +196,7 @@ impl AppService {
                     pool,
                     tenant_id,
                     &source.id,
+                    &source.adapter_id,
                     source_record_kind,
                     &read,
                     params.dry_run,
@@ -254,6 +255,7 @@ impl AppService {
                     pool,
                     tenant_id,
                     &source.id,
+                    &source.adapter_id,
                     source_record_kind,
                     &read,
                     params.dry_run,
@@ -296,10 +298,12 @@ struct SourceContractStamp<'a> {
 ///
 /// 会话级版本指纹已随会话记录一同落库，这里不再逐条写水位行；
 /// 源级契约只占一行，记录本轮同步所依据的适配器契约版本。
+#[allow(clippy::too_many_arguments)]
 async fn stamp_source_contract_after_sync(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
     source_id: &str,
+    adapter_id: &str,
     record_kind: crate::backend::domain::conversations::ConversationRecordKind,
     read: &crate::backend::infrastructure::conversations::ConversationSourceReadResult,
     dry_run: bool,
@@ -333,6 +337,7 @@ async fn stamp_source_contract_after_sync(
         pool,
         tenant_id,
         source_id,
+        adapter_id,
         adapter_content_hash,
         card_contract_version,
         payload_policy_version,

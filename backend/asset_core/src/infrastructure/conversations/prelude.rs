@@ -10,7 +10,7 @@ pub(super) use crate::backend::domain::{
     validate_conversation_adapter_entry_path, ConversationAdapter,
     ConversationAdapterEntryPathError, ConversationAdapterKind,
     ConversationAdapterPackageRecordKind, ConversationAdapterTrustState,
-    ConversationCardKindDefinition, ConversationSource, ConversationSourceKind,
+    ConversationCardKindDefinition, ConversationSourceKind, ConversationStream,
     NormalizedConversationSession,
 };
 pub(super) use crate::backend::infrastructure::{InfraError, InfraResult};

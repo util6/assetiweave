@@ -1,11 +1,11 @@
 use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
-    ConversationDataCommands, ConversationSourceCommands,
+    ConversationDataCommands,
 };
 use crate::error::CliError;
 use crate::render::{self, CommandOutput, OutputRenderer};
 use crate::service::CliService;
-use crate::view_models::AdapterUpgradeViewModel;
+use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
 
 pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
@@ -148,11 +148,11 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                     .into());
                 }
             };
-            render::render_json_value(&res);
+            render::render_conversation_sync(&res, format);
         }
         ConversationCommands::Adapter(a) => match a.command {
             ConversationAdapterCommands::List => {
-                let adapters = service.list_conversation_adapters()?;
+                let adapters = service.list_conversation_adapters().await?;
                 render::render_conversation_adapters(&adapters, format);
             }
             ConversationAdapterCommands::Inspect(i) => {
@@ -212,29 +212,11 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                     .await?;
                 render::render_json_value(&res);
             }
-        },
-        ConversationCommands::Source(s) => match s.command {
-            ConversationSourceCommands::List => {
-                let res = service.conversation().list_sources().await?;
-                render::render_json_value(&res);
+            ConversationAdapterCommands::Enable(e) => {
+                render_adapter_toggle(&service, e.adapter_id, true, renderer).await?;
             }
-            ConversationSourceCommands::Sync(sc) => {
-                let res = match service
-                    .conversation()
-                    .sync_source(sc.source_id.clone(), sc.full)
-                    .await
-                {
-                    Ok(res) => res,
-                    Err(err) => {
-                        let full_err = format!("{err:#}");
-                        if full_err.contains("not found") || full_err.contains("NotFound") {
-                            return Err(CliError::source_not_found(&sc.source_id).into());
-                        } else {
-                            return Err(err);
-                        }
-                    }
-                };
-                render::render_json_value(&res);
+            ConversationAdapterCommands::Disable(d) => {
+                render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
             }
         },
         ConversationCommands::Data(d) => match d.command {
@@ -276,5 +258,24 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             }
         },
     }
+    Ok(())
+}
+
+/// Enable/disable share one path: flip `plugins.json`, then render the exact
+/// state the backend persisted (never an optimistic local guess).
+async fn render_adapter_toggle(
+    service: &CliService,
+    adapter_id: String,
+    enabled: bool,
+    renderer: &OutputRenderer,
+) -> Result<()> {
+    let state = service
+        .conversation()
+        .set_adapter_enabled(adapter_id, enabled)
+        .await
+        .map_err(|err| CliError::from_anyhow(&err))?;
+    renderer.emit(CommandOutput::structured(
+        AdapterToggleViewModel::from_enablement(state),
+    ))?;
     Ok(())
 }

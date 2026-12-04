@@ -6,7 +6,7 @@
 use super::params::WebAccountCreateParams;
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
-    Account, ConversationSource, ConversationSourceKind, WebSyncAccountConfig,
+    Account, ConversationSourceKind, ConversationStream, WebSyncAccountConfig,
     DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
 };
 use crate::backend::infrastructure::path_utils::{
@@ -14,7 +14,7 @@ use crate::backend::infrastructure::path_utils::{
 };
 
 pub(crate) struct WebBindingPlan {
-    pub source: ConversationSource,
+    pub source: ConversationStream,
     /// 来源是否由本次创建（决定事务内是否写入来源行）。
     pub source_is_new: bool,
     pub config: WebSyncAccountConfig,
@@ -67,7 +67,7 @@ impl AppService {
             Some(source_id) if !source_id.trim().is_empty() => {
                 let source_id = source_id.trim();
                 let source =
-                    crate::backend::application::conversations::conversation_sources::load_source(
+                    crate::backend::application::conversations::conversation_streams::load_source(
                         pool, tenant_id, source_id,
                     )
                     .await?
@@ -103,7 +103,7 @@ impl AppService {
                             .join(&account.id),
                     )?,
                 };
-                let source = ConversationSource {
+                let source = ConversationStream {
                     id: format!("{site_id}-{}", account.id),
                     adapter_id: site_id.clone(),
                     name: params
@@ -116,9 +116,6 @@ impl AppService {
                     kind: ConversationSourceKind::Directory,
                     location,
                     config_json: None,
-                    enabled: true,
-                    last_synced_at: None,
-                    last_sync_status: None,
                     created_at: now.clone(),
                     updated_at: now.clone(),
                 };

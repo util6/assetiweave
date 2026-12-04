@@ -375,16 +375,13 @@ pub struct ConversationAdapterCatalogRelease {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationSource {
+pub struct ConversationStream {
     pub id: String,
     pub adapter_id: String,
     pub name: String,
     pub kind: ConversationSourceKind,
     pub location: String,
     pub config_json: Option<String>,
-    pub enabled: bool,
-    pub last_synced_at: Option<String>,
-    pub last_sync_status: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

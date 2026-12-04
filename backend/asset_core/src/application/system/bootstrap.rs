@@ -121,6 +121,15 @@ impl AppService {
             seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
                 .await?;
         }
+        // #346: `plugins.json` is the single enablement authority. Seed it exactly
+        // once from the legacy "installed and valid and enabled" state, then never
+        // regenerate it. The step writes a marker so deleting the file on purpose
+        // does not resurrect old adapters on the next start.
+        crate::backend::application::system::conversation_adapters::initialize_plugins_json_once_on_startup(
+            &pool,
+            &runtime_config.home_dir,
+        )
+        .await;
         // #254：历史台账 / 定价底座的一次性收敛（auto 补齐 + 重算、脏文本定价行合并）。
         // 由 `model_pricing_metadata` 标记短路，每个租户只真正执行一次；纯 SQLite 小表
         // 整理，不扫目录、不触网，故不属于 ADR-0017 关注的长耗时启动任务。失败只 warn，
@@ -158,7 +167,6 @@ impl AppService {
         runtime.refresh_app_settings().await;
         let tenant_id = runtime.context().tenant.id.clone();
         migrate_legacy_adapter_hashes(runtime.db().pool(), &tenant_id).await?;
-        runtime.refresh_conversation_adapter_catalog().await?;
         // #260：把存量网页对话来源幂等纳管为初始 `web` 账号槽位。收敛失败只告警，
         // 不阻断启动——下一次启动会重跑，历史网页记录在任何情况下都不会被动到。
         adopt_legacy_accounts(&runtime, &tenant_ids).await;

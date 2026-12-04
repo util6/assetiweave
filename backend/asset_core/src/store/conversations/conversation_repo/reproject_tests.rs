@@ -25,21 +25,18 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         .await
         .unwrap();
 
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "source-reproject".to_string(),
         adapter_id: "codex".to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::File,
         location: "/tmp/test.jsonl".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
 
-    upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -273,20 +270,17 @@ async fn test_apply_reprojected_sessions_preserves_qa_missing_flag_and_translati
         .await
         .unwrap();
 
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "source-legacy-reproject".to_string(),
         adapter_id: "antigravity".to_string(),
         name: "Antigravity".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/nonexistent".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 

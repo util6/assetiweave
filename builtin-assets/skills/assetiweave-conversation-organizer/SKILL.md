@@ -97,26 +97,15 @@ aiwc conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
 aiwc conversation adapter validate <manifest>
 aiwc conversation adapter try-run <manifest> --method read_session --location <source> --yes
 aiwc conversation adapter upgrade <manifest> --yes
-aiwc conversation source add \
-  --id <source-id> \
-  --adapter <adapter-id> \
-  --name "<source-name>" \
-  --kind <sqlite|file|directory|custom> \
-  --location <source> \
-  --dry-run
-aiwc conversation source add \
-  --id <source-id> \
-  --adapter <adapter-id> \
-  --name "<source-name>" \
-  --kind <sqlite|file|directory|custom> \
-  --location <source>
-aiwc conversation sync --source <source-id> --dry-run
-aiwc conversation sync --source <source-id>
+aiwc conversation sync --adapter <adapter-id> --dry-run
+aiwc conversation sync --adapter <adapter-id>
 ```
 
 外部 adapter 是可信可执行脚本。注册前检查 manifest 路径、命令和 hash。不要承诺操作系统级沙箱。
 
 `conversation adapter upgrade` 是唯一的提升入口（已无独立的注册子命令）：它既能刷新已安装适配器，也能首次导入新包。用户模式首次导入需要显式 `--yes`；`-d` / `--developer` 开发模式与 `--dry-run` 预览都不需要。完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
+
+临时停用/恢复某个已安装 adapter 用 `aiwc conversation adapter disable <id>` / `aiwc conversation adapter enable <id>`：两者只写 `$ASSETIWEAVE_HOME/plugins.json`（唯一启停真相源），不碰 SQLite，也不重启进程即可生效；桌面端同名开关读到的是同一份状态。`--format json` 稳定返回 `adapterId` / `enabled` / `pluginsFile` / `source` 四个字段。
 
 
 ## 完成检查

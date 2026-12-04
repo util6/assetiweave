@@ -3,7 +3,7 @@ use super::*;
 pub async fn import_web_record_sessions_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     dry_run: bool,
 ) -> StoreResult<ConversationImportResult> {
@@ -79,19 +79,15 @@ pub async fn import_web_record_sessions_sqlx(
     }
 
     let mut tx = crate::backend::store::begin_immediate(pool).await?;
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = 'completed', updated_at = ?1
-        WHERE tenant_id = ?2 AND id = ?3
-        "#,
+    crate::backend::store::record_conversation_sync_watermark_sqlx_tx(
+        &mut tx,
+        tenant_id,
+        &source.id,
+        &source.adapter_id,
+        &now,
+        "completed",
     )
-    .bind(&now)
-    .bind(tenant_id)
-    .bind(&source.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
+    .await?;
     tx.commit().await.map_err(StoreError::external)?;
 
     Ok(ConversationImportResult {

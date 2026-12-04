@@ -23,7 +23,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - `aiwc skill builtin read assetiweave-memory`
 
 ### Risk
-Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync`, `source sync`, and `data repair`.
+Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync` and `data repair`.
 
 ## search
 
@@ -197,6 +197,7 @@ Manage conversation adapters.
 ### Use this when
 - Inspecting installed conversation adapters (e.g. Codex, OpenCode, Claude Code, Antigravity).
 - Checking adapter runtime paths, enabled status, and environment health.
+- Enabling or disabling an adapter without uninstalling it, so the change reaches both the desktop switch and the CLI without a restart.
 - Promoting an edited adapter package after changing its scripts (fingerprint re-hash) or installing a brand-new adapter package for the first time.
 
 ### Avoid when
@@ -206,6 +207,8 @@ Manage conversation adapters.
 ### Examples
 - `aiwc conversation adapter list`
 - `aiwc conversation adapter inspect codex`
+- `aiwc conversation adapter disable claude-code`
+- `aiwc conversation adapter enable claude-code --format json`
 - `aiwc conversation adapter upgrade --developer`
 - `aiwc conversation adapter upgrade -d codebuddy`
 - `aiwc conversation adapter upgrade ~/my-codex-v2 --dry-run`
@@ -213,38 +216,69 @@ Manage conversation adapters.
 - `aiwc conversation adapter unregister <ADAPTER_ID> --yes`
 
 ### Output notes
+- `enable` / `disable` are the symmetric switch: both write `$ASSETIWEAVE_HOME/plugins.json`, the single enablement truth source, and bump the `adapters` state revision so any process sees the change without a restart. They never write the SQLite `enabled` column.
 - `upgrade` is the only promotion entry point; there is no separate `register` subcommand. The same command refreshes an already-installed adapter and imports a brand-new one.
 - Developer mode (`-d` / `--developer`) syncs `builtin-assets/adapters` (all, or only the named target) and never needs `--yes`; user mode needs `--yes` for a first import because the package is being trusted for the first time. `--dry-run` always takes precedence and never needs `--yes`.
 - JSON mode emits `dry_run`, `developer`, `developer_synced`, `summary{total,upgraded,installed,unchanged,skipped,actionable}` and `upgraded[]` with the four bulky `package` / `adapter` / `validation` / `preflight` objects stripped down to canonical fields plus a structured `file_diff`. Human mode prints a one-line summary, then a compact table for changed / warned items only and folds unchanged items into a single line.
+- `adapter enable/disable` JSON mode emits exactly `adapterId`, `enabled`, `pluginsFile`, `source`; human mode prints one confirmation line plus an actionable next step.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Low to Medium: `list` and `inspect` are read-only; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first user-mode import needs `--yes` (or `--dry-run` first).
+Low to Medium: `list`, `inspect` and `adapter enable/disable` are reversible; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first user-mode import needs `--yes` (or `--dry-run` first).
 
-## source
+## adapter enable
 
-Inspect and sync conversation sources.
+Enable a conversation adapter in `plugins.json`.
 
 ### Use this when
-- Inspecting registered conversation data sources (file system paths, workspace roots, web harvester exports).
-- Triggering synchronization or full reparsing for a specific source ID.
+- Restoring an adapter you previously disabled without reinstalling its package.
+- Making an installed adapter participate in `aiwc conversation sync` again.
 
 ### Avoid when
-- Performing standard incremental synchronization across all active adapters (use `aiwc conversation sync`).
-- Auditing database integrity across all sources (use `aiwc conversation data audit`).
+- The adapter package is missing or untrusted; repair or reinstall it with `aiwc conversation adapter upgrade` instead.
+- You want to remove the adapter entirely (use `aiwc conversation adapter unregister <ADAPTER_ID> --yes`).
 
 ### Examples
-- `aiwc conversation source list`
-- `aiwc conversation source sync <SOURCE_ID>`
-- `aiwc conversation source sync <SOURCE_ID> --full`
+- `aiwc conversation adapter enable claude-code`
+- `aiwc conversation adapter enable claude-code --format json`
+
+### Output notes
+- Writes `$ASSETIWEAVE_HOME/plugins.json` atomically and bumps the `adapters` revision; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation sync --adapter <id>`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Low: Synchronizes conversations from a specific source path into the AssetIWeave store.
+Low: Reversible declaration change only; conversation records are untouched.
+
+## adapter disable
+
+Disable a conversation adapter in `plugins.json`.
+
+### Use this when
+- Pausing an adapter's participation in sync while keeping its package and conversation history.
+- Silencing an adapter that keeps failing without uninstalling it.
+
+### Avoid when
+- You need to delete the adapter and its managed files (use `aiwc conversation adapter unregister <ADAPTER_ID> --yes`).
+- The adapter is already disabled; the command is idempotent but changes nothing.
+
+### Examples
+- `aiwc conversation adapter disable claude-code`
+- `aiwc conversation adapter disable claude-code --format json`
+
+### Output notes
+- Removes the id from `$ASSETIWEAVE_HOME/plugins.json` and bumps the `adapters` revision; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation adapter inspect <id>`.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+
+### Risk
+Low: Reversible declaration change only; existing conversation records are preserved.
 
 ## data
 

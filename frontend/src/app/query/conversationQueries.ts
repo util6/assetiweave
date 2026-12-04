@@ -38,8 +38,10 @@ function normalizeModelTagIds(modelTagIds: readonly string[] = []): string[] {
 export const conversationKeys = {
   root: (scope: QueryScope) =>
     ["tenant", scope.tenantId, scope.epoch, "conversations"] as const,
+  adaptersPrefix: (scope: QueryScope) =>
+    [...conversationKeys.root(scope), "adapters"] as const,
   adapters: (scope: QueryScope, recordKind: ConversationRecordKind) =>
-    [...conversationKeys.root(scope), "adapters", recordKind] as const,
+    [...conversationKeys.adaptersPrefix(scope), recordKind] as const,
   modelTags: (scope: QueryScope) =>
     [...conversationKeys.root(scope), "model-tags"] as const,
   sessions: (

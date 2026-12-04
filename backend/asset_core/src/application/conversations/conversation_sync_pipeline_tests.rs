@@ -1,7 +1,7 @@
 use super::*;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSource, ConversationSourceKind, ConversationSyncMode,
+    ConversationSourceKind, ConversationStream, ConversationSyncMode,
 };
 use crate::backend::infrastructure::tasks::{
     ExternalRegistrationOutcome, StageStatus, TaskKind, TaskOutcome, TaskSpec,
@@ -116,16 +116,13 @@ esac
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Sync failure dedup source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -135,7 +132,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 

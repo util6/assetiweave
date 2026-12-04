@@ -405,6 +405,18 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     .map_err(StoreError::external)?
     .rows_affected();
 
+    // #345: one cascade delete batch → exactly one `conversations` bump, and
+    // only when rows actually disappeared.
+    if sessions_deleted > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut *tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
+
     let search_source_revision =
         super::super::search_index_repo::bump_conversation_search_source_revision_sqlx_tx(
             &mut *tx, tenant_id,

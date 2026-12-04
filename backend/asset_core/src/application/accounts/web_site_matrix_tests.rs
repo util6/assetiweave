@@ -34,7 +34,7 @@ use crate::backend::infrastructure::browser_host::test_support::FakeBrowserHost;
 use crate::backend::infrastructure::browser_host::BrowserLaunchMode;
 use crate::backend::infrastructure::path_utils::expand_path;
 use crate::backend::infrastructure::tasks::{stages, StageStatus, TaskKind, TaskState};
-use crate::backend::store::load_conversation_source_sqlx;
+use crate::backend::store::load_conversation_stream_sqlx;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -586,7 +586,7 @@ fn stored_cookie_values(service: &AppService, account_id: &str) -> Vec<(String, 
 }
 
 async fn source_cursor(service: &AppService, source_id: &str) -> Option<serde_json::Value> {
-    let source = load_conversation_source_sqlx(service.db.pool(), TENANT, source_id)
+    let source = load_conversation_stream_sqlx(service.db.pool(), TENANT, source_id)
         .await
         .expect("load source")
         .expect("source present");

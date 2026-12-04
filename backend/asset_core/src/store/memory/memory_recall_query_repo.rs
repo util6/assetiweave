@@ -19,13 +19,12 @@ const RECALL_UNITS_SQL: &str = r#"
            ) AS turn_time
     FROM conversation_turns t
     JOIN conversation_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id
-    JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id
-    WHERE t.tenant_id=?1 AND source.adapter_id <> 'assetiweave-memory-recall'
+    WHERE t.tenant_id=?1 AND s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
       AND s.user_visible = 1 AND s.execution_origin != 'internal_memory'
       AND (?2 IS NULL OR s.adapter_id=?2)
       AND (?3 IS NULL OR s.source_id=?3) AND (?4 IS NULL OR s.project_path=?4)
-      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR (s.missing=0 AND source.enabled=1))
+      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR s.missing=0)
     UNION ALL
     SELECT 'web', s.source_id, s.id, s.title, NULL, t.id AS turn_id,
            t.turn_index,
@@ -35,12 +34,11 @@ const RECALL_UNITS_SQL: &str = r#"
            )
     FROM web_record_turns t
     JOIN web_record_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id
-    JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id
-    WHERE t.tenant_id=?1 AND source.adapter_id <> 'assetiweave-memory-recall'
+    WHERE t.tenant_id=?1 AND s.adapter_id <> 'assetiweave-memory-recall'
       AND t.id <> ''
       AND (?2 IS NULL OR s.adapter_id=?2)
       AND (?3 IS NULL OR s.source_id=?3) AND ?4 IS NULL
-      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR (s.missing=0 AND source.enabled=1))
+      AND (?5 IS NULL OR s.id=?5) AND (?6=1 OR s.missing=0)
   ),
   ranked_turns AS (
     SELECT *,
@@ -167,11 +165,9 @@ pub async fn filter_valid_recall_sessions_sqlx(
         r#"
         SELECT s.id
         FROM {sessions_table} s
-        JOIN conversation_sources source ON source.tenant_id = s.tenant_id AND source.id = s.source_id
         WHERE s.tenant_id = ?1
           AND s.missing = 0
-          AND source.enabled = 1
-          AND source.adapter_id <> 'assetiweave-memory-recall'
+          AND s.adapter_id <> 'assetiweave-memory-recall'
           {extra_filter}
           AND s.id IN (SELECT value FROM json_each(?2))
         "#

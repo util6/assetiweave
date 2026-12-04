@@ -7,7 +7,7 @@ use super::web_takeover::to_web_browser_engine;
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
     provider_for_site_id, Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain,
-    AccountStatus, ConversationSource, ConversationSourceKind, CredentialCookie,
+    AccountStatus, ConversationSourceKind, ConversationStream, CredentialCookie,
     CredentialCookieJar, WebSyncAccountConfig, DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
 };
 use crate::backend::infrastructure::browser_host::{BrowserEngine, BrowserProfileLayout};
@@ -21,9 +21,8 @@ use crate::backend::infrastructure::system_browser::{
 };
 use crate::backend::store::{
     begin_immediate, find_web_account_by_identifier_sqlx, insert_account_sqlx_tx,
-    insert_web_sync_config_sqlx_tx, load_web_sync_config_sqlx,
-    set_conversation_source_enabled_sqlx_tx, update_account_sqlx_tx,
-    update_web_sync_config_sqlx_tx, upsert_conversation_source_sqlx_tx,
+    insert_web_sync_config_sqlx_tx, load_web_sync_config_sqlx, update_account_sqlx_tx,
+    update_web_sync_config_sqlx_tx, upsert_conversation_stream_sqlx_tx,
 };
 use chrono::Utc;
 use std::path::{Path, PathBuf};
@@ -135,15 +134,6 @@ impl AppService {
             update_web_sync_config_sqlx_tx(&mut tx, tenant_id, &config)
                 .await
                 .map_err(AppError::Store)?;
-            set_conversation_source_enabled_sqlx_tx(
-                &mut tx,
-                tenant_id,
-                &config.source_id,
-                true,
-                &now,
-            )
-            .await
-            .map_err(AppError::Store)?;
             tx.commit().await.map_err(AppError::Db)?;
             Ok::<(), AppError>(())
         }
@@ -210,16 +200,13 @@ impl AppService {
 
         let source_location =
             normalize_std_path_for_storage(&self.web_account_work_dir(spec.site_id, &account.id))?;
-        let source = ConversationSource {
+        let source = ConversationStream {
             id: format!("{}-{}", spec.site_id, account.id),
             adapter_id: spec.site_id.to_string(),
             name: format!("{display_name} · {}", spec.site_id),
             kind: ConversationSourceKind::Directory,
             location: source_location,
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -249,7 +236,7 @@ impl AppService {
             insert_account_sqlx_tx(&mut tx, self.tenant_id(), &account)
                 .await
                 .map_err(AppError::Store)?;
-            upsert_conversation_source_sqlx_tx(&mut tx, self.tenant_id(), &source)
+            upsert_conversation_stream_sqlx_tx(&mut tx, self.tenant_id(), &source)
                 .await
                 .map_err(AppError::Store)?;
             insert_web_sync_config_sqlx_tx(&mut tx, self.tenant_id(), &config)

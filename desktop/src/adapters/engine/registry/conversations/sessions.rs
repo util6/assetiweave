@@ -7,7 +7,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "conversation.sync",
         "conversation.sync",
-        "Synchronize conversation sources",
+        "Synchronize conversations from installed adapters",
         Write,
         Friendly,
         true,
@@ -309,7 +309,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "sync_conversations",
         "conversation.sync",
-        "Synchronize conversation sources",
+        "Synchronize conversations from installed adapters",
         Write,
         App,
         false,

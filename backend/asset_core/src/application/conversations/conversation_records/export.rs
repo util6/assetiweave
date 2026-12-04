@@ -2,7 +2,7 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::conversations::{
-    ConversationAdapter, ConversationExportFormat, ConversationSource,
+    ConversationAdapter, ConversationExportFormat, ConversationStream,
 };
 use serde_json::{json, Value};
 impl AppService {
@@ -97,8 +97,8 @@ pub async fn load_export_source_for_detail(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-) -> AppResult<ConversationSource> {
-    super::super::conversation_sources::load_source(pool, tenant_id, &detail.session.source_id)
+) -> AppResult<ConversationStream> {
+    super::super::conversation_streams::load_source(pool, tenant_id, &detail.session.source_id)
         .await
         .map_err(AppError::external)?
         .ok_or_else(|| {
@@ -112,7 +112,7 @@ pub async fn load_export_source_for_detail(
 pub async fn export_loaded_conversation_markdown(
     detail: crate::backend::domain::conversations::ConversationSessionDetail,
     adapter: ConversationAdapter,
-    source: ConversationSource,
+    source: ConversationStream,
     params: ConversationSessionExportParams,
     record_kind: &str,
     fallback_project_segment: &str,

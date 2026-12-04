@@ -16,6 +16,7 @@ import type { ConversationAdapterPackageCatalogEntry } from "../../services/conv
 import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import {
   actionLabelKey,
   deriveScriptUpdateView,
@@ -32,17 +33,24 @@ import {
 export function ConversationScriptResourceRow({
   changeDisabled,
   disabled,
+  enabled,
   entry,
   onInstall,
   onInspect,
   onLifecycle,
+  onToggleEnabled,
+  togglingEnabled = false,
 }: {
   changeDisabled: boolean;
   disabled: boolean;
+  /** Effective enablement from `plugins.json`; absent for uninstalled items. */
+  enabled?: boolean;
   entry: ConversationAdapterPackageCatalogEntry;
   onInstall: () => void;
   onInspect: () => void;
   onLifecycle: () => void;
+  onToggleEnabled?: (enabled: boolean) => void;
+  togglingEnabled?: boolean;
 }) {
   const { t } = useI18n();
   const manifestDisplayPath = manifestDisplayPathForEntry(entry);
@@ -155,6 +163,25 @@ export function ConversationScriptResourceRow({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
+        {entry.installed_adapter && onToggleEnabled ? (
+          <div className="flex items-center gap-2">
+            <Badge tone={enabled ? "create" : "neutral"}>
+              {t(
+                enabled
+                  ? "conversation.scriptMarket.adapterEnabled"
+                  : "conversation.scriptMarket.adapterDisabled",
+              )}
+            </Badge>
+            <Switch
+              aria-label={t("conversation.scriptMarket.adapterToggleAria", {
+                name: entry.item.name,
+              })}
+              checked={Boolean(enabled)}
+              disabled={disabled || changeDisabled || togglingEnabled}
+              onCheckedChange={(next) => onToggleEnabled(next)}
+            />
+          </div>
+        ) : null}
         <Button
           aria-label={t("conversation.scriptMarket.details")}
           className="inline-flex h-9 items-center gap-2 px-3 text-body-sm"

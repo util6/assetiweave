@@ -24,6 +24,7 @@ import {
   refreshConversationAdapterCatalogs,
   registerConversationAdapter,
   rollbackConversationAdapterPackageVersion,
+  setConversationAdapterEnabled,
   setConversationAdapterPackageUpdatePolicy,
   switchConversationAdapterPackageVersion,
   subscribeConversationScriptInstallTask,
@@ -137,6 +138,12 @@ export function ConversationScriptResourcePanel({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string>("");
   const [versionMutation, setVersionMutation] = useState<string | null>(null);
+  // T15: enablement always reflects the backend's `plugins.json` result, so we
+  // only record the latest returned state — never an optimistic local flip.
+  const [adapterEnabled, setAdapterEnabled] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [adapterToggling, setAdapterToggling] = useState<string | null>(null);
   const [pendingVersionDeletion, setPendingVersionDeletion] = useState<
     string | null
   >(null);
@@ -358,6 +365,40 @@ export function ConversationScriptResourcePanel({
   const installRunning = installTask?.status === "running";
   const isInitialLoading = loading && entries.length === 0;
   const isValidating = (loading || refreshing) && entries.length > 0;
+
+  function effectiveAdapterEnabled(
+    entry: ConversationAdapterPackageCatalogEntry,
+  ) {
+    const adapterId = entry.installed_adapter?.id;
+    if (!adapterId) {
+      return false;
+    }
+    return (
+      adapterEnabled[adapterId] ?? entry.installed_adapter?.enabled ?? false
+    );
+  }
+
+  async function toggleAdapterEnabled(
+    entry: ConversationAdapterPackageCatalogEntry,
+    next: boolean,
+  ) {
+    const adapterId = entry.installed_adapter?.id;
+    if (!adapterId || adapterToggling) {
+      return;
+    }
+    setAdapterToggling(adapterId);
+    try {
+      const result = await setConversationAdapterEnabled(adapterId, next);
+      setAdapterEnabled((current) => ({
+        ...current,
+        [result.adapterId]: result.enabled,
+      }));
+    } catch (error) {
+      notifyError(errorMessage(error));
+    } finally {
+      setAdapterToggling(null);
+    }
+  }
 
   async function handleInstall(entry: ConversationAdapterPackageCatalogEntry) {
     const action = packageActionForEntry(entry);
@@ -761,6 +802,7 @@ export function ConversationScriptResourcePanel({
                 <ConversationScriptResourceRow
                   changeDisabled={disabled || installRunning}
                   disabled={disabled}
+                  enabled={effectiveAdapterEnabled(entry)}
                   entry={entry}
                   key={entry.item.id}
                   onInstall={() => void handleInstall(entry)}
@@ -771,6 +813,13 @@ export function ConversationScriptResourcePanel({
                       void beginPackageChange(entry, action);
                     }
                   }}
+                  onToggleEnabled={(next) =>
+                    void toggleAdapterEnabled(entry, next)
+                  }
+                  togglingEnabled={
+                    Boolean(entry.installed_adapter?.id) &&
+                    adapterToggling === entry.installed_adapter?.id
+                  }
                 />
               ))}
             </div>
@@ -833,7 +882,7 @@ export function ConversationScriptResourcePanel({
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4">
                   {pendingChange.preflight.affected_sources.map((source) => (
-                    <li key={source.id}>{source.name}</li>
+                    <li key={source.id}>{source.name} · {source.adapter_id}</li>
                   ))}
                 </ul>
               </div>

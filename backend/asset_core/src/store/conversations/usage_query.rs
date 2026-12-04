@@ -324,7 +324,7 @@ pub async fn query_usage_dashboard_sqlx(
     .await?;
 
     let sources_meta_rows =
-        sqlx::query("SELECT id, name, adapter_id FROM conversation_sources WHERE tenant_id = ?")
+        sqlx::query("SELECT id, name, adapter_id FROM conversation_streams WHERE tenant_id = ?")
             .bind(tenant_id)
             .fetch_all(pool)
             .await

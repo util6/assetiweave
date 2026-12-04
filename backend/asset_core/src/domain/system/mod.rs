@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 pub mod database_space;
 pub mod error;
 pub mod navigation;
+pub mod state_revisions;
 
 pub use database_space::*;
 pub use error::*;
 pub use navigation::*;
+pub use state_revisions::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

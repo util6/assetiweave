@@ -19,7 +19,7 @@ async fn sqlx_web_records_use_independent_tables_and_remove_legacy_session_rows(
     let source = fixture_source();
 
     let (legacy_count_before_import, legacy_count_after_import, sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -139,7 +139,7 @@ async fn sqlx_web_record_details_derive_execution_pairs_from_parts() {
     ];
 
     let detail = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -210,7 +210,7 @@ async fn sqlx_web_record_sessions_do_not_store_project_paths() {
     session.project_path = Some("/tmp/web-project".to_string());
 
     let (columns, sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -273,7 +273,7 @@ async fn sqlx_web_record_legacy_cleanup_is_tenant_scoped() {
 
     let (beta_before, beta_after, alpha_legacy_count) = async {
         for tenant_id in [tenant_alpha, tenant_beta] {
-            super::super::conversation_repo::upsert_conversation_source_sqlx(
+            super::super::conversation_repo::upsert_conversation_stream_sqlx(
                 database.pool(),
                 tenant_id,
                 &source,
@@ -366,7 +366,7 @@ async fn sqlx_web_record_import_skips_unchanged_fingerprinted_sessions() {
     session.source_fingerprint = Some("unchanged".to_string());
 
     let imported_at = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -429,7 +429,7 @@ async fn conversation_incremental_web_import_retains_sessions_omitted_by_source(
     archived_session.title = Some("Archived web fixture".to_string());
 
     let (listed, retained_detail) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -499,7 +499,7 @@ async fn sqlx_web_record_import_rewrites_when_normalized_parts_change() {
     refreshed_session.turns[0].parts[0].text = Some("refreshed body".to_string());
 
     let (result, imported_at, refreshed_content) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -582,7 +582,7 @@ async fn sqlx_web_record_reads_filter_detail() {
     second.turns[0].parts[0].text = Some("Loaded through SQLx answer".to_string());
 
     let (sessions, detail) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -640,7 +640,7 @@ async fn sqlx_web_record_lists_sessions_by_display_id_fragment() {
     let source = fixture_source();
 
     let (fragment_matches, direct_fragment_matches, full_matches) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -738,7 +738,7 @@ async fn sqlx_web_record_aggregates_only_declared_content_cards() {
     });
 
     let detail = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -808,7 +808,7 @@ async fn sqlx_web_records_are_isolated_by_tenant() {
 
     let (session_id, alpha_detail, beta_detail, alpha_page, beta_page) = async {
         for tenant_id in [tenant_alpha, tenant_beta] {
-            super::super::conversation_repo::upsert_conversation_source_sqlx(
+            super::super::conversation_repo::upsert_conversation_stream_sqlx(
                 database.pool(),
                 tenant_id,
                 &source,
@@ -937,7 +937,7 @@ async fn sqlx_web_records_round_trip_structured_cards_and_clear_translation() {
     second.turns[0].parts[0].content_card.as_mut().unwrap().kind = "qwen-web.analysis".to_string();
 
     let (part_id, detail) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -1004,7 +1004,7 @@ async fn sqlx_web_record_block_reads_use_turn_columns_after_legacy_rows_are_drop
     ];
     let pool = database.pool();
 
-    super::super::conversation_repo::upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    super::super::conversation_repo::upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .expect("upsert source");
     import_web_record_sessions_sqlx(pool, TEST_TENANT_ID, &source, &[session], false)
@@ -1112,7 +1112,7 @@ async fn count_web_record_sessions_groups_by_source() {
     beta_only.external_id = "beta-1".to_string();
 
     for source in [&alpha, &beta] {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             source,
@@ -1143,18 +1143,15 @@ async fn count_web_record_sessions_groups_by_source() {
     assert_eq!(counts.len(), 2);
 }
 
-fn fixture_source() -> ConversationSource {
+fn fixture_source() -> ConversationStream {
     let now = Utc::now().to_rfc3339();
-    ConversationSource {
+    ConversationStream {
         id: "qwen-web-export".to_string(),
         adapter_id: "qwen-web".to_string(),
         name: "Qwen Web".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/qwen".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     }
@@ -1215,7 +1212,7 @@ async fn sqlx_web_record_unchanged_session_keeps_part_index_rows() {
     session.source_fingerprint = Some("same-source".to_string());
 
     let (skipped_session_count, stored_prompt) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -1285,7 +1282,7 @@ async fn sqlx_web_record_search_follows_the_high_signal_corpus() {
     });
 
     let (tool_hits, answer_hits, prompt_hits, missing_hits) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,
@@ -1350,7 +1347,7 @@ async fn sqlx_web_record_search_falls_back_to_committed_facts_without_any_index(
     let source = fixture_source();
 
     let (body_hits, title_hits, missing_hits) = async {
-        super::super::conversation_repo::upsert_conversation_source_sqlx(
+        super::super::conversation_repo::upsert_conversation_stream_sqlx(
             database.pool(),
             TEST_TENANT_ID,
             &source,

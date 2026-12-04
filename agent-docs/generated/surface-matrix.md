@@ -30,6 +30,8 @@
 | `apply_skill_group_exclusive_mount` | `apply_skill_group_exclusive_mount` | — | — | `high-risk-write` | `true` |
 | `apply_skill_group_mount` | `apply_skill_group_mount` | — | — | `high-risk-write` | `true` |
 | `asset.list` | `asset.list`<br>`list_assets` | `aiwc asset list` | `list_assets` | `read` | `false` |
+| `conversation.adapter.disable` | `conversation.adapter.disable`<br>`disable_conversation_adapter` | `aiwc conversation adapter disable <adapter-id>` | `disable_conversation_adapter` | `write` | `false` |
+| `conversation.adapter.enable` | `conversation.adapter.enable`<br>`enable_conversation_adapter` | `aiwc conversation adapter enable <adapter-id>` | `enable_conversation_adapter` | `write` | `false` |
 | `conversation.adapter.list` | `conversation.adapter.list`<br>`list_conversation_adapters` | — | `list_conversation_adapters` | `read` | `false` |
 | `conversation.adapter.register` | `conversation.adapter.register`<br>`register_conversation_adapter` | — | `register_conversation_adapter` | `high-risk-write` | `true` |
 | `conversation.adapter.runtime-status` | `conversation.adapter.runtime-status`<br>`list_conversation_adapter_runtime_statuses` | — | `list_conversation_adapter_runtime_statuses` | `read` | `false` |
@@ -76,10 +78,6 @@
 | `conversation.session.list` | `conversation.session.list`<br>`list_conversation_sessions` | `aiwc conversation session list` | `list_conversation_sessions` | `read` | `false` |
 | `conversation.session.outline` | `conversation.session.outline`<br>`get_conversation_session_outline` | `aiwc conversation session outline <any-id>` | `get_conversation_session_outline` | `read` | `false` |
 | `conversation.session.reproject` | `replay_conversation_session_projection` | — | `replay_conversation_session_projection` | `write` | `false` |
-| `conversation.source.add` | `conversation.source.add`<br>`upsert_conversation_source` | `aiwc conversation source add --source-json <json>` | `upsert_conversation_source` | `write` | `false` |
-| `conversation.source.disable` | `conversation.source.disable`<br>`disable_conversation_source` | `aiwc conversation source disable <source-id>` | `disable_conversation_source` | `write` | `false` |
-| `conversation.source.list` | `conversation.source.list`<br>`list_conversation_sources` | `aiwc conversation source list` | `list_conversation_sources` | `read` | `false` |
-| `conversation.source.update` | `conversation.source.update` | `aiwc conversation source update --source-json <json>` | — | `write` | `false` |
 | `conversation.sync` | `conversation.sync`<br>`sync_conversations` | `aiwc conversation sync` | `sync_conversations` | `write` | `false` |
 | `conversation.turn.get` | `conversation.turn.get`<br>`get_conversation_turn` | `aiwc conversation outline <turn-id>` | `get_conversation_turn` | `read` | `false` |
 | `conversation.turn.list` | `conversation.turn.list`<br>`list_conversation_turns` | `aiwc conversation outline <session-id>` | `list_conversation_turns` | `read` | `false` |

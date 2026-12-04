@@ -413,7 +413,7 @@ const ADAPTER_PATH_REWRITE_SQL: &str = r#"
 
 /// Rewrite the stored paths of every pair inside one transaction.
 ///
-/// Adapter identity (`conversation_adapters.id`, `conversation_sources.adapter_id`)
+/// Adapter identity (`conversation_adapters.id`, `conversation_streams.adapter_id`)
 /// is never touched — only the file locations inside the package folder move.
 async fn rewrite_registered_paths(
     pool: &SqlitePool,

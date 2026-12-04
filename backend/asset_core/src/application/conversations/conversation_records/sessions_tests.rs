@@ -2,7 +2,7 @@ use super::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use uuid::Uuid;
@@ -49,16 +49,13 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -171,7 +168,7 @@ async fn test_conversation_session_outline_folding_and_universal_resolver() {
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -265,16 +262,13 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -333,7 +327,7 @@ async fn test_conversation_session_get_roles_filter_and_short_id_block_get() {
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -429,18 +423,15 @@ fn read_path_adapter(id: &str) -> ConversationAdapter {
     }
 }
 
-fn read_path_source(adapter_id: &str) -> ConversationSource {
+fn read_path_source(adapter_id: &str) -> ConversationStream {
     let timestamp = "2026-09-28T12:00:00Z";
-    ConversationSource {
+    ConversationStream {
         id: format!("{adapter_id}-source"),
         adapter_id: adapter_id.to_string(),
         name: "Read Path Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/read-path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     }
@@ -504,7 +495,7 @@ async fn import_read_path_session(service: &AppService, adapter_id: &str) -> (St
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     let session = read_path_session("session-read-path");
@@ -638,7 +629,7 @@ async fn import_web_read_path_session(service: &AppService, adapter_id: &str) ->
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert web adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert web source");
     let session = read_path_session("web-session-read-path");
@@ -741,16 +732,13 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
         created_at: fixture_ts.to_string(),
         updated_at: fixture_ts.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Window Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/window".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: fixture_ts.to_string(),
         updated_at: fixture_ts.to_string(),
     };
@@ -803,7 +791,7 @@ async fn test_session_list_window_includes_cross_window_long_running_sessions() 
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(

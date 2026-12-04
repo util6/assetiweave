@@ -29,7 +29,7 @@ pub struct ExistingWebRecordSessionRow {
 }
 
 pub fn web_record_session_from_normalized(
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     now: &str,
 ) -> ConversationSession {

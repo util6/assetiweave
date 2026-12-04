@@ -1,7 +1,7 @@
 use super::prelude::*;
 use crate::backend::domain::{
     AssetFormat, AssetGroupRules, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
     SourceKind,
 };
@@ -92,11 +92,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -171,11 +167,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -311,16 +303,13 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         created_at: now_text.clone(),
         updated_at: now_text.clone(),
     };
-    let conversation_source = ConversationSource {
+    let conversation_source = ConversationStream {
         id: "recent-fixture-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Fixture Conversation Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now_text.clone(),
         updated_at: now_text,
     };
@@ -478,7 +467,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &conversation_source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &conversation_source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -519,7 +508,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, "tenant-a", &adapter)
         .await
         .expect("upsert tenant-a adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, "tenant-a", &conversation_source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, "tenant-a", &conversation_source)
         .await
         .expect("upsert tenant-a source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -1152,6 +1141,7 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         .is_empty());
     let seeded_adapters = tenant_service
         .list_conversation_adapters()
+        .await
         .expect("list tenant conversation adapters");
     let seeded_adapter_ids = seeded_adapters
         .iter()
@@ -1292,6 +1282,7 @@ async fn switching_tenant_rebinds_tenant_scoped_runtime_catalogs() {
     let next_request = AppService::from_runtime(&service.runtime);
     assert!(next_request
         .list_conversation_adapters()
+        .await
         .expect("list tenant B adapters")
         .iter()
         .any(|adapter| adapter.id == "tenant-b-only-adapter"));
@@ -1388,6 +1379,12 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
             .join("codex"),
     )
     .expect("stage codex adapter fixture");
+    // #346: doctor derives runtime requirements from declared/enabled plugins.
+    fs::write(
+        root.join("home").join("plugins.json"),
+        r#"{"schemaVersion":1,"enabledPlugins":["codex"]}"#,
+    )
+    .expect("declare codex plugin enabled");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
@@ -1444,22 +1441,19 @@ async fn runtime_status_includes_harvester_runtime_requirements() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "fixture-harvester-source".to_string(),
         adapter_id: "codex".to_string(),
         name: "Fixture Harvester".to_string(),
         kind: ConversationSourceKind::Directory,
         location: source_dir.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_source_sqlx(&pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
         .await
         .expect("save source");
 
@@ -1600,16 +1594,13 @@ async fn upsert_conversation_export_fixture(
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id,
         adapter_id,
         name: "Fixture export source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -1655,7 +1646,11 @@ async fn upsert_conversation_export_fixture(
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .expect("declare fixture adapter enabled");
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");
@@ -2295,16 +2290,13 @@ esac
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Fixture fault source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -2313,7 +2305,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -2505,16 +2501,13 @@ esac
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Stage fault source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -2523,7 +2516,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -2661,16 +2658,13 @@ esac
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Fixture empty source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -2679,7 +2673,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -2711,7 +2709,7 @@ esac
     );
 
     let synced_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
     )
     .bind(tenant_id)
     .bind(&source_id)
@@ -2765,7 +2763,7 @@ esac
     );
 
     let updated_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
     )
     .bind(tenant_id)
     .bind(&source_id)
@@ -5953,16 +5951,13 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "recent-incremental-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Recent incremental source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -6024,7 +6019,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(&pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");

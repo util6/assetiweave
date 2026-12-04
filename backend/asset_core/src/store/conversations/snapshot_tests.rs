@@ -8,14 +8,14 @@ use uuid::Uuid;
 use crate::backend::domain::{
     derive_conversation_turn_id, ConversationAdapter, ConversationAdapterKind,
     ConversationAdapterTrustState, ConversationContentCardDescriptor, ConversationPartKind,
-    ConversationPartRole, ConversationSource, ConversationSourceKind, NormalizedConversationPart,
+    ConversationPartRole, ConversationSourceKind, ConversationStream, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn, TurnUsage,
 };
 use crate::backend::store::conversations::{
     import_conversation_sessions_advanced_sqlx, import_conversation_sessions_sqlx,
     import_web_record_sessions_sqlx, load_conversation_session_detail_sqlx,
     update_conversation_part_translation_sqlx, upsert_conversation_adapter_sqlx,
-    upsert_conversation_source_sqlx,
+    upsert_conversation_stream_sqlx,
 };
 use crate::backend::store::Database;
 
@@ -45,17 +45,14 @@ fn adapter(id: &str) -> ConversationAdapter {
     }
 }
 
-fn source(adapter_id: &str) -> ConversationSource {
-    ConversationSource {
+fn source(adapter_id: &str) -> ConversationStream {
+    ConversationStream {
         id: format!("{adapter_id}-source"),
         adapter_id: adapter_id.to_string(),
         name: "Fixture source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/fixture".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-11-06T00:00:00Z".to_string(),
         updated_at: "2026-11-06T00:00:00Z".to_string(),
     }
@@ -148,13 +145,13 @@ async fn usage_rows(pool: &sqlx::SqlitePool, session_id: &str) -> Vec<(i64, Opti
         .collect()
 }
 
-async fn prepare_usage_source(pool: &sqlx::SqlitePool, label: &str) -> ConversationSource {
+async fn prepare_usage_source(pool: &sqlx::SqlitePool, label: &str) -> ConversationStream {
     let adapter = adapter(label);
     let source = source(&adapter.id);
     upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, TENANT, &source)
         .await
         .unwrap();
     source
@@ -169,7 +166,7 @@ async fn snapshot_assigns_positional_identity_and_fills_started_at() {
     upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, TENANT, &source)
         .await
         .unwrap();
 
@@ -264,7 +261,7 @@ async fn snapshot_rewind_replaces_turns_parts_and_index_wholesale() {
     upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, TENANT, &source)
         .await
         .unwrap();
 
@@ -422,7 +419,7 @@ async fn web_snapshot_import_matches_session_family_contract() {
     upsert_conversation_adapter_sqlx(pool, TENANT, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TENANT, &source)
+    upsert_conversation_stream_sqlx(pool, TENANT, &source)
         .await
         .unwrap();
 

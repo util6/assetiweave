@@ -1,4 +1,5 @@
 mod adapters;
+mod state_invalidation;
 pub use asset_core as backend;
 
 use crate::{
@@ -283,6 +284,10 @@ pub fn run() {
             "failed to write AssetIWeave startup log"
         );
     }
+    // #350: the window callback only pushes a wake-up into this channel; every
+    // database read happens in the resident state-sync pump, never on the UI thread.
+    let (state_invalidation_focus, state_invalidation_focus_rx) =
+        state_invalidation::focus_signal();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -305,6 +310,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(move |window, event| {
+            // #350: regaining focus is the "read the truth now" trigger. A minimised
+            // window still gets its 2 s ticks skipped; focus is the only event that
+            // can be missed, so it is handled unconditionally.
+            if let tauri::WindowEvent::Focused(true) = event {
+                if window.label() == "main" {
+                    state_invalidation_focus.notify_focus();
+                }
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
                 if state.allow_close.swap(false, Ordering::SeqCst) {
@@ -416,6 +430,13 @@ pub fn run() {
             );
             panic!("error while running AssetIWeave: {error}");
         });
+    // #350: become the cross-process observer. Both channels degrade to a warning
+    // instead of blocking startup, so a missing watch never costs the user a launch.
+    state_invalidation::spawn(
+        app.handle().clone(),
+        runtime.clone(),
+        state_invalidation_focus_rx,
+    );
     let mut task_events = runtime.task_runtime().subscribe();
     let task_event_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {

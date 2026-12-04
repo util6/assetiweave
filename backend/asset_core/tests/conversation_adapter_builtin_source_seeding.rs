@@ -9,7 +9,7 @@
 
 use asset_core::application::{
     AppService, ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams,
-    ConversationSessionListParams, ConversationSourceUpsertParams,
+    ConversationSessionListParams,
 };
 use asset_core::domain::conversations::ConversationAdapterPackageOrigin;
 use asset_core::domain::{
@@ -143,7 +143,7 @@ async fn register_local_package(service: &AppService, package_dir: &Path) {
 
 async fn builtin_source_ids(service: &AppService) -> Vec<String> {
     let mut ids = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources")
         .into_iter()
@@ -226,6 +226,7 @@ async fn empty_managed_directory_seeds_no_builtin_sources() {
     assert!(
         service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .is_empty(),
         "the managed directory is empty, so no adapter can be discovered"
@@ -250,13 +251,12 @@ async fn registering_codex_backfills_only_its_builtin_source() {
         "activation must backfill exactly the source owned by the activated adapter"
     );
     let source = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources")
         .into_iter()
         .find(|source| source.id == "codex-live")
         .expect("codex-live source");
-    assert!(source.enabled, "a freshly backfilled source starts enabled");
     assert_eq!(source.adapter_id, "codex");
 
     drop(service);
@@ -278,19 +278,15 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
 
     // 用户改动：改名并停用。
     let mut customized = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources")
         .into_iter()
         .find(|source| source.id == "codex-live")
         .expect("codex-live source");
     customized.name = "My Codex".to_string();
-    customized.enabled = false;
     service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: customized,
-            dry_run: false,
-        })
+        .save_conversation_stream(&customized)
         .await
         .expect("customize source");
 
@@ -300,7 +296,7 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
     let service = open_service(db_path.clone()).await;
 
     let sources = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources");
     let codex_sources = sources
@@ -309,10 +305,6 @@ async fn repeated_bootstrap_and_registration_keep_sources_idempotent() {
         .collect::<Vec<_>>();
     assert_eq!(codex_sources.len(), 1, "seeding must stay idempotent");
     assert_eq!(codex_sources[0].name, "My Codex");
-    assert!(
-        !codex_sources[0].enabled,
-        "seeding must never re-enable a source the user disabled"
-    );
     assert_eq!(
         builtin_source_ids(&service).await,
         vec!["codex-live".to_string()],
@@ -333,7 +325,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     register_local_package(&service, &package_dir).await;
 
     let source = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources")
         .into_iter()
@@ -369,18 +361,19 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     assert!(
         service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .is_empty(),
         "the unregistered adapter must not come back from the managed directory"
     );
     let disabled = service
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
         .expect("list conversation sources")
         .into_iter()
         .find(|source| source.id == "codex-live")
-        .expect("the historical source row is preserved, just disabled");
-    assert!(!disabled.enabled);
+        .expect("the historical source row is preserved after unregister");
+    assert_eq!(disabled.adapter_id, "codex");
     assert_eq!(
         session_count_for_source(&service, "codex-live").await,
         1,

@@ -494,16 +494,13 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .await
         .expect("open service");
     let adapter = adapter("external-preflight", "1.0.0");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "external-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "External preflight source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
@@ -516,7 +513,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
     .await
     .map_err(AppError::external)
     .expect("seed adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("seed source");
@@ -530,11 +527,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .task_runtime()
         .register_external(spec)
         .expect("seed preflight records");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -569,16 +562,13 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         .expect("open service");
     let current_tenant_id = service.tenant_id().to_string();
     let adapter = adapter("cross-tenant-preflight", "1.0.0");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "cross-tenant-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Cross-tenant preflight source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
@@ -597,7 +587,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &other_tenant.id, &adapter)
         .await
         .expect("seed other tenant adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, &other_tenant.id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &other_tenant.id, &source)
         .await
         .expect("seed other tenant source");
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
@@ -610,11 +600,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         .task_runtime()
         .register_external(spec)
         .expect("seed sync run");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -651,11 +637,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
     )
     .await
     .expect("seed built-in adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -677,6 +659,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
         .expect("disable built-in adapter");
     let retained = service
         .list_conversation_adapters()
+        .await
         .expect("list adapters")
         .into_iter()
         .find(|adapter| adapter.id == "builtin-preflight")

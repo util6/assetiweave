@@ -1,4 +1,4 @@
-use super::render_ok_json;
+use super::{render_json_value, render_ok_json};
 use crate::args::OutputFormat;
 use crate::view_models::ConversationSessionViewModel;
 use comfy_table::{presets::UTF8_FULL, Cell, Color, ContentArrangement, Table};
@@ -216,6 +216,114 @@ pub fn render_conversation_sessions(
     }
 }
 
+/// 会话同步的人机二态渲染（#352）。
+///
+/// JSON 模式原样透出 #349 的结构化诊断（`outcome` / `skippedPlugins` /
+/// `results` / `errors`），脚本可据此判定「空跑」而不是只看退出码；人类模式
+/// 只回答两件事：本次到底发生了什么，以及下一步该敲哪条命令。
+pub fn render_conversation_sync(result: &serde_json::Value, format: OutputFormat) {
+    match format {
+        OutputFormat::Json => {
+            render_json_value(result);
+        }
+        OutputFormat::Table => render_conversation_sync_human(result),
+    }
+}
+
+fn render_conversation_sync_human(result: &serde_json::Value) {
+    let outcome = result
+        .get("outcome")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("ran");
+    let skipped_plugins = result
+        .get("skippedPlugins")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let dry_run = result
+        .get("dry_run")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let mode = result
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("incremental");
+    let source_count = result
+        .get("results")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let error_count = result
+        .get("errors")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+
+    if outcome != "ran" {
+        println!("Nothing was synced: {}.", empty_run_reason(outcome));
+        // 空跑不是失败（退出码仍是 0），但必须有肉眼可见的原因与判定字段。
+        println!("Reason: {outcome}");
+        println!("Progress: 0 sources · sync cursors unchanged");
+        print_plugin_skips(&skipped_plugins);
+        println!("{}", empty_run_hint(outcome));
+        return;
+    }
+
+    let dry_run_marker = if dry_run { "DRY RUN — " } else { "" };
+    println!(
+        "{dry_run_marker}Synced {source_count} source(s) in {mode} mode ({error_count} error(s), {} plugin(s) skipped).",
+        skipped_plugins.len()
+    );
+    print_plugin_skips(&skipped_plugins);
+    if !skipped_plugins.is_empty() {
+        println!(
+            "Hint: run 'aiwc conversation adapter list' to inspect them, or enable a plugin in plugins.json and run 'aiwc conversation sync' again"
+        );
+    }
+}
+
+fn empty_run_reason(outcome: &str) -> &'static str {
+    match outcome {
+        "no_installed_plugins" => "no conversation plugin is installed",
+        "no_enabled_plugins" => "no conversation plugin is enabled in plugins.json",
+        "enabled_plugins_unavailable" => {
+            "every enabled conversation plugin is unavailable (missing or corrupt)"
+        }
+        _ => "no conversation plugin could take part",
+    }
+}
+
+fn empty_run_hint(outcome: &str) -> &'static str {
+    match outcome {
+        "no_installed_plugins" => {
+            "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to install a plugin, then 'aiwc conversation sync'"
+        }
+        "no_enabled_plugins" => {
+            "Hint: run 'aiwc conversation adapter enable <PLUGIN_ID>' (or add the id to \"enabledPlugins\" in $ASSETIWEAVE_HOME/plugins.json), then 'aiwc conversation sync'"
+        }
+        "enabled_plugins_unavailable" => {
+            "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to repair the plugin directory, then 'aiwc conversation sync'"
+        }
+        _ => "Hint: run 'aiwc conversation adapter list' and 'aiwc conversation sync'",
+    }
+}
+
+fn print_plugin_skips(skipped_plugins: &[serde_json::Value]) {
+    if skipped_plugins.is_empty() {
+        return;
+    }
+    println!("Skipped plugins:");
+    for plugin in skipped_plugins {
+        let plugin_id = plugin
+            .get("pluginId")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("-");
+        let reason = plugin
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("-");
+        println!("  - {plugin_id} ({reason})");
+    }
+}
+
 pub fn render_conversation_adapters(
     adapters: &[asset_core::domain::conversations::ConversationAdapter],
     format: OutputFormat,
@@ -237,6 +345,7 @@ pub fn render_conversation_adapters(
                 Cell::new("Name").fg(Color::Cyan),
                 Cell::new("Version").fg(Color::Cyan),
                 Cell::new("Kind").fg(Color::Cyan),
+                Cell::new("Enabled").fg(Color::Cyan),
             ]);
             for a in adapters {
                 table.add_row(vec![
@@ -244,6 +353,10 @@ pub fn render_conversation_adapters(
                     Cell::new(&a.name),
                     Cell::new(&a.version),
                     Cell::new(format!("{:?}", a.kind)),
+                    // #348: enablement is the plugins.json declaration, so the
+                    // list must show it — this is where a disabled adapter is
+                    // visible without a separate status call.
+                    Cell::new(if a.enabled { "yes" } else { "no" }),
                 ]);
             }
             println!("{table}");

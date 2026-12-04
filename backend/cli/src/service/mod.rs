@@ -435,11 +435,12 @@ impl CliService {
             .context("failed to list unprocessed conversation sessions")
     }
 
-    pub fn list_conversation_adapters(
+    pub async fn list_conversation_adapters(
         &self,
     ) -> Result<Vec<asset_core::domain::conversations::ConversationAdapter>> {
         self.app_service
             .list_conversation_adapters()
+            .await
             .context("failed to list conversation adapters")
     }
 

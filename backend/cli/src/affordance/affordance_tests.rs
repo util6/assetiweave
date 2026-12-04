@@ -121,7 +121,8 @@ fn test_conversation_builtin_affordance_integrity() {
         "card get",
         "sync",
         "adapter",
-        "source",
+        "adapter enable",
+        "adapter disable",
         "data",
         "data candidates",
     ];

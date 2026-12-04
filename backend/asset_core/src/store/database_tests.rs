@@ -648,7 +648,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .expect("collect table names");
 
     // 规格 #104 与 ADR-0019 定义的核心表收敛白名单（#239 删除日汇总表后为 17 张，
-    // #305 新增清理墓碑表后为 18 张）
+    // #305 新增清理墓碑表后为 18 张，#347 下沉同步游标表后为 19 张）
     let expected_core_tables = [
         "agent_execution_bindings",
         "app_extension_catalog_releases",
@@ -663,7 +663,8 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
-        "conversation_sources",
+        "conversation_streams",
+        "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -676,7 +677,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（19 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -875,8 +876,8 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     ).expect("insert adapter");
 
     conn.execute(
-        "INSERT INTO conversation_sources (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) 
-         VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', 1, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) 
+         VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [tenant_id],
     ).expect("insert source");
 
@@ -1127,6 +1128,9 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         -- “清理 util6 用量事件”语句需要它，这里补一张最小临时表，断言阶段再移除。
         CREATE TABLE IF NOT EXISTS conversation_usage_events (tenant_id TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS conversation_usage_source_states (tenant_id TEXT NOT NULL);
+        -- #351 之后 conversation_sources 已被 DROP；重放 20261024000001 的 util6 清理
+        -- 语句需要旧表在场，这里补一张最小临时表，断言阶段再移除。
+        CREATE TABLE IF NOT EXISTS conversation_sources (tenant_id TEXT NOT NULL, id TEXT);
         DELETE FROM _sqlx_migrations WHERE version IN (20261024000001, 20261024000002, 20261024000003, 20261024000004, 20261110000001, 20261111000005);
         "#,
     )
@@ -2371,7 +2375,8 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
-        "conversation_sources",
+        "conversation_streams",
+        "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -2383,7 +2388,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 17 core tables"
+        "baseline clean database must match exactly 19 core tables"
     );
 
     // Helper to test oracle rejection
@@ -2439,7 +2444,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             "conversation_payload_policy_state",
             "conversation_search_index_state",
             "conversation_sessions",
-            "conversation_sources",
+            "conversation_streams",
             "conversation_turns",
             "web_record_parts",
             "web_record_sessions",
@@ -2590,10 +2595,10 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
             input_kinds, created_at, updated_at
         ) VALUES ('default', 'legacy-adapter', 'Legacy', 'external', '1.0.0', 1, 'trusted',
                   '[]', '[]', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
-        INSERT OR IGNORE INTO conversation_sources (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
+        INSERT OR IGNORE INTO conversation_streams (
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
         ) VALUES ('default', 'legacy-source', 'legacy-adapter', 'Legacy source', 'directory',
-                  '/tmp/legacy', 1, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
+                  '/tmp/legacy', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT INTO conversation_sessions (
             tenant_id, id, source_id, adapter_id, external_id, title, missing,
             created_at, imported_at

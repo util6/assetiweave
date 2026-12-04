@@ -100,10 +100,6 @@ impl AppService {
             };
             upgraded.push(value);
         }
-        let any_upgraded = upgraded.iter().any(item_changed_workspace);
-        if !params.dry_run && any_upgraded {
-            self.runtime.refresh_conversation_adapter_catalog().await?;
-        }
         Ok(json!({
             "dry_run": params.dry_run,
             "developer": developer,
@@ -149,7 +145,8 @@ impl AppService {
             .or_else(|| adapter_id.clone());
         let adapter = match resolved_adapter_id.as_deref() {
             Some(adapter_id) => self
-                .list_conversation_adapters()?
+                .list_conversation_adapters()
+                .await?
                 .into_iter()
                 .find(|adapter| adapter.id == adapter_id),
             None => None,
@@ -170,7 +167,7 @@ impl AppService {
             .map(|package| package.origin)
             .unwrap_or_else(|| infer_unmanaged_adapter_origin(adapter.as_ref()));
         let affected_sources = if let Some(adapter_id) = resolved_adapter_id.as_deref() {
-            self.list_conversation_sources()
+            self.list_conversation_streams()
                 .await?
                 .into_iter()
                 .filter(|source| source.adapter_id == adapter_id)
@@ -269,8 +266,10 @@ impl AppService {
             object.insert("origin".to_string(), json!(params.origin));
             object.insert("registered".to_string(), json!(!params.dry_run && !skipped));
         }
-        if !params.dry_run && item_changed_workspace(&promoted) {
-            self.runtime.refresh_conversation_adapter_catalog().await?;
+        if !params.dry_run {
+            if let Some(adapter_id) = promoted.get("adapter_id").and_then(Value::as_str) {
+                self.declare_adapter_plugin_enabled(adapter_id).await?;
+            }
         }
         Ok(promoted)
     }
@@ -349,10 +348,6 @@ impl AppService {
                 )
                 .await?,
             );
-        }
-        let any_registered = registered.iter().any(item_changed_workspace);
-        if !dry_run && any_registered {
-            self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(json!({
             "dry_run": dry_run,
