@@ -17,7 +17,7 @@ use crate::backend::application::{
     ConversationAdapterPackageVersionChangeParams, ConversationScriptCatalogParams,
     ConversationScriptInstallParams,
 };
-use crate::backend::domain::AppErrorView;
+use crate::backend::domain::{AppErrorView, ConversationAdapterPackageChangeAction};
 use crate::backend::infrastructure::tasks::TaskContext;
 
 fn emit_conversation_script_install_task(
@@ -239,67 +239,41 @@ pub(crate) async fn set_conversation_adapter_package_update_policy(
 }
 
 #[tauri::command]
-pub(crate) fn install_conversation_adapter_package(
-    app: AppHandle,
+pub(crate) async fn install_conversation_adapter_package(
+    _app: AppHandle,
     state: State<'_, AppState>,
     params: ConversationAdapterPackageInstallParams,
 ) -> RuntimeAppResult<ConversationScriptInstallTaskSnapshot> {
-    let (snapshot, should_start) = state
-        .background_tasks
-        .begin_conversation_adapter_package_install(&params)?;
-    if !should_start {
-        return Ok(snapshot);
-    }
-
-    let runtime = state.runtime.clone();
-    let task_id = snapshot.id.clone();
-    spawn_conversation_lifecycle_task(
-        app,
-        state.background_tasks.clone(),
-        task_id,
-        "conversation.adapter_package.install",
-        move || {
-            tauri::async_runtime::block_on(async {
-                AppService::from_runtime(&runtime)
-                    .install_conversation_adapter_package(params)
-                    .await
-            })
-        },
-    )?;
-
-    Ok(snapshot)
+    // #340：安装/升级走 `AppService::spawn_pipeline_task`（ADR-0017 流水线），
+    // 阶段进度经统一 `task-updated` 事件推送；命令仅返回兼容的已受理快照。
+    let handle = AppService::from_runtime(&state.runtime)
+        .start_conversation_adapter_package_pipeline(
+            params.clone(),
+            ConversationAdapterPackageChangeAction::Install,
+        )?;
+    Ok(ConversationScriptInstallTaskSnapshot::pipeline_started(
+        &handle.task_id,
+        &params,
+        "install",
+    ))
 }
 
 #[tauri::command]
-pub(crate) fn update_conversation_adapter_package(
-    app: AppHandle,
+pub(crate) async fn update_conversation_adapter_package(
+    _app: AppHandle,
     state: State<'_, AppState>,
     params: ConversationAdapterPackageInstallParams,
 ) -> RuntimeAppResult<ConversationScriptInstallTaskSnapshot> {
-    let (snapshot, should_start) = state
-        .background_tasks
-        .begin_conversation_adapter_package_update(&params)?;
-    if !should_start {
-        return Ok(snapshot);
-    }
-
-    let runtime = state.runtime.clone();
-    let task_id = snapshot.id.clone();
-    spawn_conversation_lifecycle_task(
-        app,
-        state.background_tasks.clone(),
-        task_id,
-        "conversation.adapter_package.update",
-        move || {
-            tauri::async_runtime::block_on(async {
-                AppService::from_runtime(&runtime)
-                    .update_conversation_adapter_package(params)
-                    .await
-            })
-        },
-    )?;
-
-    Ok(snapshot)
+    let handle = AppService::from_runtime(&state.runtime)
+        .start_conversation_adapter_package_pipeline(
+            params.clone(),
+            ConversationAdapterPackageChangeAction::Update,
+        )?;
+    Ok(ConversationScriptInstallTaskSnapshot::pipeline_started(
+        &handle.task_id,
+        &params,
+        "update",
+    ))
 }
 
 #[tauri::command]

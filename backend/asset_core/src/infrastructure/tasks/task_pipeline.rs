@@ -32,6 +32,15 @@ pub mod stages {
     pub const AGENT_VERIFY: &str = "verify";
     pub const AGENT_CLEANUP: &str = "cleanup";
 
+    // 插件（conversation.adapter 市场）安装/升级写路径 (#340)
+    //
+    // 统一复用 `plugin_manager::ArtifactInstaller` 的下载/校验/解压/原子替换，
+    // 因此阶段划分停在业务边界：取制品 → 落库激活 → 复核 → 清理暂存。
+    pub const PLUGIN_DOWNLOAD: &str = "plugin_download";
+    pub const PLUGIN_INSTALL: &str = "plugin_install";
+    pub const PLUGIN_VERIFY: &str = "plugin_verify";
+    pub const PLUGIN_CLEANUP: &str = "plugin_cleanup";
+
     // 模型价格同步 (ModelPricingSync)
     pub const FETCH_PRICING: &str = "fetch_pricing";
     pub const PERSIST_CATALOG: &str = "persist_catalog";
