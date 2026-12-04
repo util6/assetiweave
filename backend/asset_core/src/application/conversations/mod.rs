@@ -10,6 +10,7 @@ pub mod conversation_cleanup;
 pub mod conversation_cleanup_candidates;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
+pub(crate) mod conversation_plugin_enablement;
 pub mod conversation_pricing;
 pub(crate) mod conversation_pricing_calibration;
 pub mod conversation_pricing_sync;

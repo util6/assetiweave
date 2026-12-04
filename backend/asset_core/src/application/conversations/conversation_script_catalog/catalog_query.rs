@@ -7,7 +7,7 @@ impl AppService {
         params: ConversationAdapterPackageCatalogParams,
     ) -> AppResult<Vec<ConversationAdapterPackageCatalogEntry>> {
         let mut catalog = load_conversation_script_catalog(params.catalog_url.as_deref())?;
-        let adapters = self.list_conversation_adapters()?;
+        let adapters = self.list_conversation_adapters().await?;
         let mut packages = self.load_conversation_adapter_packages().await?;
         if params.catalog_url.is_none() {
             let catalog_v2_source =

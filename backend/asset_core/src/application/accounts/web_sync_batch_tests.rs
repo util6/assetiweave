@@ -70,6 +70,84 @@ sdk.runPlugin(async (input) => {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn batch_sync_skips_active_account_when_web_plugin_is_not_enabled() {
+    let root = fixture_root("batch-plugin-gate");
+    let dir = TestDir::new("batch-plugin-gate");
+    let (host, exe_path) = locked_fake_host_with_exec(&dir, BrowserEngine::Chrome);
+    let service = open_service_with_fake_browser(&root, host, Some(Duration::from_secs(5))).await;
+    seed_v2_site_adapter(
+        &service,
+        &root,
+        "chatgpt-web",
+        &["http"],
+        batch_stub_plugin_js(),
+    )
+    .await;
+    let view = create_web_account(
+        &service,
+        "chatgpt-web",
+        "Silent HTTP",
+        Some(WebBrowserEngine::Chrome),
+        Some(exe_path.to_string_lossy().to_string()),
+        Some(cookie_credentials("role", "silent_http", "chatgpt.com")),
+        false,
+    )
+    .await;
+    let source_id = view
+        .web_sync
+        .as_ref()
+        .expect("web sync config")
+        .source_id
+        .clone();
+    assert_eq!(view.account.status, AccountStatus::Active);
+
+    // External edit: the site's plugin is removed from the declaration even though
+    // the account is Active. Sync must skip it and write nothing.
+    fs::write(
+        root.join("home").join("plugins.json"),
+        r#"{"schemaVersion":1,"enabledPlugins":[]}"#,
+    )
+    .expect("disable web plugin declaration");
+    let blocked = service
+        .sync_web_accounts_with_context(
+            WebAccountsSyncParams {
+                account_ids: vec![view.account.id.clone()],
+                site_id: None,
+                mode: ConversationSyncMode::Incremental,
+                allow_interactive: Some(false),
+            },
+            WebSyncTrigger::BackgroundSilent,
+            None,
+        )
+        .await
+        .expect("batch completes");
+    assert_eq!(blocked.succeeded_count, 0);
+    assert_eq!(count_web_records(&service, &source_id).await, 0);
+
+    // Put the declaration back: sync resumes without a restart.
+    fs::write(
+        root.join("home").join("plugins.json"),
+        r#"{"schemaVersion":1,"enabledPlugins":["chatgpt-web"]}"#,
+    )
+    .expect("enable web plugin declaration");
+    let resumed = service
+        .sync_web_accounts_with_context(
+            WebAccountsSyncParams {
+                account_ids: vec![view.account.id.clone()],
+                site_id: None,
+                mode: ConversationSyncMode::Incremental,
+                allow_interactive: Some(false),
+            },
+            WebSyncTrigger::BackgroundSilent,
+            None,
+        )
+        .await
+        .expect("batch completes");
+    assert_eq!(resumed.succeeded_count, 1);
+    assert!(count_web_records(&service, &source_id).await > 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn batch_sync_finishes_silent_first_then_serial_takeover_skipping_closed_window() {
     let root = fixture_root("batch-two-phase");
     let dir = TestDir::new("batch-two-phase");

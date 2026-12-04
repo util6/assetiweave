@@ -240,6 +240,9 @@ impl AppService {
                 ..Default::default()
             })
             .await?;
+        // #346: the sync gate is "plugin declared enabled in plugins.json AND
+        // account status Active". The declaration is read once for the batch.
+        let enablement = self.load_plugin_enablement().await?;
         let mut targets = Vec::new();
         for view in views {
             if view.account.status == AccountStatus::Disabled {
@@ -253,6 +256,16 @@ impl AppService {
             let Some(web_sync) = view.web_sync else {
                 continue;
             };
+            if !enablement.is_adapter_enabled(&web_sync.site_id) {
+                tracing::info!(
+                    action = "web_account.sync.skipped",
+                    site_id = %web_sync.site_id,
+                    account_id = %view.account.id,
+                    reason = "plugin_disabled",
+                    "web account batch sync skipped because the plugin is not enabled in plugins.json"
+                );
+                continue;
+            }
             let Some(source) =
                 crate::backend::application::conversations::conversation_sources::load_source(
                     self.db.pool(),

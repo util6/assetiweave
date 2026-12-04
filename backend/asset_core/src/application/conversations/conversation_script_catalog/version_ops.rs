@@ -76,7 +76,8 @@ impl AppService {
             ));
         }
         let runtime_registered = self
-            .list_conversation_adapters()?
+            .list_conversation_adapters()
+            .await?
             .iter()
             .any(|adapter| adapter.id == package.adapter_id);
         if package.version == version && runtime_registered {
@@ -155,7 +156,6 @@ impl AppService {
                 return Err(AppError::from(error));
             }
         }
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(json!({
             "dry_run": false,
             "deleted": true,
@@ -262,7 +262,6 @@ impl AppService {
         )
         .await
         .map_err(AppError::external)?;
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(
             json!({"dry_run": false, "activated": true, "package_id": package_id, "version": version}),
         )
