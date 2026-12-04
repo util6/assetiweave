@@ -1,6 +1,13 @@
 use super::*;
-use crate::backend::domain::{ConversationSource, ConversationSourceKind};
-use crate::backend::store::{upsert_conversation_source_sqlx, Database};
+use crate::backend::domain::conversations::ConversationRecordKind;
+use crate::backend::domain::{
+    ConversationSource, ConversationSourceKind, ConversationSyncMode, NormalizedConversationPart,
+    NormalizedConversationSession, NormalizedConversationTurn,
+};
+use crate::backend::store::{
+    import_conversation_sessions_advanced_sqlx, load_conversation_session_versions_sqlx,
+    upsert_conversation_source_sqlx, Database,
+};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
@@ -64,6 +71,67 @@ fn cursor_source(stream_key: &str, adapter_id: &str) -> ConversationSource {
         created_at: "2026-12-01T00:00:00+00:00".to_string(),
         updated_at: "2026-12-01T00:00:00+00:00".to_string(),
     }
+}
+
+fn session_fixture(external_id: &str) -> NormalizedConversationSession {
+    NormalizedConversationSession {
+        external_id: external_id.to_string(),
+        title: Some("Cursor fixture".to_string()),
+        project_path: Some("/tmp/cursor-fixture-project".to_string()),
+        started_at: None,
+        updated_at: None,
+        source_locator: None,
+        source_fingerprint: Some("fp-1".to_string()),
+        turns: vec![NormalizedConversationTurn {
+            external_id: Some("t1".to_string()),
+            turn_index: 0,
+            prompt: "hello".to_string(),
+            parts: vec![NormalizedConversationPart {
+                role: crate::backend::domain::ConversationPartRole::Assistant,
+                kind: crate::backend::domain::ConversationPartKind::Text,
+                text: Some("hi".to_string()),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+async fn import_once(
+    pool: &SqlitePool,
+    source: &ConversationSource,
+    mode: ConversationSyncMode,
+    projection_version: Option<u32>,
+    adapter_hash: Option<&str>,
+) -> crate::backend::store::ConversationImportResult {
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        TENANT,
+        source,
+        &[session_fixture("session-1")],
+        None,
+        Vec::new(),
+        Vec::new(),
+        adapter_hash,
+        Some(2),
+        4,
+        projection_version,
+        mode,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("import sessions")
 }
 
 async fn seed_source(pool: &SqlitePool, source: &ConversationSource) {
@@ -297,6 +365,249 @@ async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
     assert_eq!(legacy.synced_card_contract_version, Some(2));
     assert_eq!(legacy.synced_payload_policy_version, Some(4));
     assert_eq!(legacy.synced_projection_version, Some(6));
+
+    drop(database);
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[tokio::test]
+async fn incremental_sync_after_migration_imports_no_duplicates_for_both_partition_shapes() {
+    let db_path = temp_db_path("no-duplicates");
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open migrated database");
+    let pool = database.pool();
+
+    for (stream_key, adapter_id) in [
+        ("codex-live", "codex"),
+        ("chatgpt-web-acc-42", "chatgpt-web"),
+    ] {
+        let source = cursor_source(stream_key, adapter_id);
+        seed_source(pool, &source).await;
+
+        let first = import_once(
+            pool,
+            &source,
+            ConversationSyncMode::Incremental,
+            Some(6),
+            Some("hash-a"),
+        )
+        .await;
+        assert_eq!(first.changed_session_count, 1, "{stream_key}: first import");
+        assert_eq!(first.skipped_session_count, 0, "{stream_key}: first import");
+
+        let second = import_once(
+            pool,
+            &source,
+            ConversationSyncMode::Incremental,
+            Some(6),
+            Some("hash-a"),
+        )
+        .await;
+        assert_eq!(
+            second.changed_session_count, 0,
+            "{stream_key}: unchanged source must not re-import"
+        );
+        assert_eq!(
+            second.skipped_session_count, 1,
+            "{stream_key}: unchanged source must be skipped, not reparsed"
+        );
+
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2",
+        )
+        .bind(TENANT)
+        .bind(stream_key)
+        .fetch_one(pool)
+        .await
+        .expect("count sessions");
+        assert_eq!(rows, 1, "{stream_key}: incremental sync duplicates nothing");
+
+        let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, stream_key)
+            .await
+            .expect("load cursor")
+            .expect("sync completed stamps a cursor");
+        assert_eq!(cursor.adapter_id, adapter_id);
+        assert_eq!(cursor.synced_adapter_hash.as_deref(), Some("hash-a"));
+        assert_eq!(cursor.synced_projection_version, Some(6));
+        assert!(cursor.last_synced_at.is_some());
+    }
+
+    drop(database);
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[tokio::test]
+async fn reparse_decisions_are_driven_by_the_cursor_table() {
+    let db_path = temp_db_path("reparse");
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open migrated database");
+    let pool = database.pool();
+    let source = cursor_source("codex-live", "codex");
+    seed_source(pool, &source).await;
+    import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(6),
+        Some("hash-a"),
+    )
+    .await;
+
+    // 1) 仅脚本字节 Hash 变化（未升级语义版本）：不触发重解析，水位保留。
+    let known = load_conversation_session_versions_sqlx(
+        pool,
+        TENANT,
+        "codex-live",
+        ConversationRecordKind::Session,
+        Some("hash-b"),
+        Some(2),
+        4,
+        Some(6),
+    )
+    .await
+    .expect("load known versions");
+    assert_eq!(
+        known.len(),
+        1,
+        "hash-only drift must preserve session watermarks"
+    );
+
+    let hash_drift = import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(6),
+        Some("hash-b"),
+    )
+    .await;
+    assert_eq!(
+        hash_drift.changed_session_count, 0,
+        "hash-only drift must not reparse stored sessions"
+    );
+    assert_eq!(hash_drift.skipped_session_count, 1);
+    let cursor = load_conversation_sync_cursor_sqlx(pool, TENANT, "codex-live")
+        .await
+        .expect("load cursor")
+        .expect("cursor exists");
+    assert_eq!(
+        cursor.synced_adapter_hash.as_deref(),
+        Some("hash-b"),
+        "the audit watermark still advances to the new content hash"
+    );
+
+    // 2) 语义契约版本上移（projection 6 -> 7）：整源重解析。
+    let known = load_conversation_session_versions_sqlx(
+        pool,
+        TENANT,
+        "codex-live",
+        ConversationRecordKind::Session,
+        Some("hash-b"),
+        Some(2),
+        4,
+        Some(7),
+    )
+    .await
+    .expect("load known versions after contract bump");
+    assert!(
+        known.is_empty(),
+        "a semantic contract bump must degrade the diff to a full reparse"
+    );
+
+    let reparse = import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(7),
+        Some("hash-b"),
+    )
+    .await;
+    assert_eq!(
+        reparse.changed_session_count, 1,
+        "a semantic contract bump must reparse the stored session"
+    );
+    assert_eq!(reparse.skipped_session_count, 0);
+
+    drop(database);
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[tokio::test]
+async fn legacy_source_columns_no_longer_drive_sync_decisions() {
+    let db_path = temp_db_path("legacy-ignored");
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open migrated database");
+    let pool = database.pool();
+    let source = cursor_source("codex-live", "codex");
+    seed_source(pool, &source).await;
+    import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(6),
+        Some("hash-a"),
+    )
+    .await;
+
+    // 旧表契约列被人为改成漂移值，但游标表仍然匹配：以游标表为准，不许重解析。
+    sqlx::query(
+        "UPDATE conversation_sources SET synced_projection_version = 999
+         WHERE tenant_id = ?1 AND id = ?2",
+    )
+    .bind(TENANT)
+    .bind("codex-live")
+    .execute(pool)
+    .await
+    .expect("drift legacy columns only");
+
+    let skipped = import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(6),
+        Some("hash-a"),
+    )
+    .await;
+    assert_eq!(
+        skipped.changed_session_count, 0,
+        "matching cursor must win over drifted legacy columns"
+    );
+    assert_eq!(skipped.skipped_session_count, 1);
+
+    // 反向：旧表回归匹配值，游标表漂移。若读路径还在旧表，就会漏判重解析。
+    sqlx::query(
+        "UPDATE conversation_sources SET synced_projection_version = 6
+         WHERE tenant_id = ?1 AND id = ?2",
+    )
+    .bind(TENANT)
+    .bind("codex-live")
+    .execute(pool)
+    .await
+    .expect("restore legacy columns");
+    sqlx::query(
+        "UPDATE conversation_sync_cursors SET synced_projection_version = 999
+         WHERE tenant_id = ?1 AND stream_key = ?2",
+    )
+    .bind(TENANT)
+    .bind("codex-live")
+    .execute(pool)
+    .await
+    .expect("drift cursor");
+
+    let reparsed = import_once(
+        pool,
+        &source,
+        ConversationSyncMode::Incremental,
+        Some(6),
+        Some("hash-a"),
+    )
+    .await;
+    assert_eq!(
+        reparsed.changed_session_count, 1,
+        "a drifted cursor, not the legacy column, must force the reparse"
+    );
 
     drop(database);
     let _ = std::fs::remove_file(&db_path);
