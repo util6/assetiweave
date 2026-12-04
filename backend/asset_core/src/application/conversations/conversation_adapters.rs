@@ -170,6 +170,14 @@ impl AppService {
             )
             .await
             .map_err(conversation_storage_error)?;
+            // #355: `disable_builtin_conversation_adapter_sqlx` still flips the
+            // legacy SQLite `enabled = 0` column, but the read truth for
+            // enablement moved to `plugins.json` (#346). Removing the declaration
+            // here keeps unregister, listing and sync in agreement without a
+            // restart: otherwise the SQLite row says "off" while every list/sync
+            // surface keeps reporting the adapter as enabled (split-brain).
+            self.set_conversation_adapter_enabled(&params.adapter_id, false)
+                .await?;
             return Ok(json!({
                 "dry_run": false,
                 "unregistered": false,
@@ -177,6 +185,12 @@ impl AppService {
                 "adapter": adapter
             }));
         }
+        // #355: remove the declaration before the row/package disappears so the
+        // adapter→package bridge can still resolve the branded plugin id. Disabling
+        // an id that was never declared is a no-op, so this never deletes an entry
+        // the user made elsewhere.
+        self.set_conversation_adapter_enabled(&params.adapter_id, false)
+            .await?;
         let adapter = crate::backend::store::delete_conversation_adapter_registration_sqlx(
             pool,
             tenant_id,

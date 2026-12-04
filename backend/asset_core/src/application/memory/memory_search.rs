@@ -70,7 +70,11 @@ impl AppService {
             }
             lexical_backends.insert(result.backend);
 
-            // Batch validate candidate sessions (missing = 0, source enabled = 1, adapter != assetiweave-memory-recall)
+            // Batch keep only real, recallable sessions: existing (`missing = 0`),
+            // not the recall adapter's own output, and user-visible. History is
+            // returned regardless of whether its adapter is currently enabled in
+            // `plugins.json` (#346): enablement gates new syncs, never the corpus
+            // that has already been imported.
             let session_ids = result
                 .hits
                 .iter()
