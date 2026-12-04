@@ -374,19 +374,26 @@ async fn extract_zip(
     Ok(budget)
 }
 
-async fn extract_tar_gz(
-    artifact_path: &Path,
-    payload_dir: &Path,
+enum TarEvent {
+    Dir {
+        path: PathBuf,
+    },
+    FileStart {
+        path: PathBuf,
+        unix_mode: Option<u32>,
+        declared_total: u64,
+    },
+    FileChunk(Vec<u8>),
+    FileEnd,
+}
+
+fn stream_tar_gz_entries(
+    file: impl Read + Send + 'static,
     options: &ArtifactInstallOptions,
-    progress: &ProgressReporter,
-) -> Result<ExtractOutcome, RegistryError> {
-    let file = open_reader(artifact_path).await?;
+    tx: &tokio::sync::mpsc::Sender<Result<TarEvent, RegistryError>>,
+) -> Result<(), RegistryError> {
     let decoder = flate2::read::GzDecoder::new(file);
     let mut archive = tar::Archive::new(decoder);
-    let mut budget = ExtractOutcome {
-        entries: 0,
-        bytes: 0,
-    };
     let mut seen = HashMap::new();
     let mut entry_count = 0_usize;
     let mut declared_total = 0_u64;
@@ -424,32 +431,150 @@ async fn extract_tar_gz(
                 limit: options.max_extracted_bytes,
             });
         }
-        let destination = payload_dir.join(&path);
-        ensure_inside(payload_dir, &destination)?;
         if entry.header().entry_type().is_dir() {
-            tokio::fs::create_dir_all(&destination)
-                .await
-                .map_err(|source| RegistryError::Io {
-                    path: destination,
-                    source,
-                })?;
+            if tx.blocking_send(Ok(TarEvent::Dir { path })).is_err() {
+                return Ok(());
+            }
             continue;
         }
         let unix_mode = entry.header().mode().ok();
-        write_entry(
-            &destination,
-            &mut entry,
-            unix_mode,
-            &mut budget,
-            options.max_extracted_bytes,
-        )
-        .await?;
-        progress.report(ArtifactProgress::new(
-            ArtifactPhase::Extracting,
-            budget.bytes,
-            declared_total.max(budget.bytes),
-        ));
+        if tx
+            .blocking_send(Ok(TarEvent::FileStart {
+                path,
+                unix_mode,
+                declared_total,
+            }))
+            .is_err()
+        {
+            return Ok(());
+        }
+        let mut buffer = vec![0_u8; CHUNK_BYTES];
+        loop {
+            let read = entry
+                .read(&mut buffer)
+                .map_err(|error| RegistryError::ArtifactCorrupt {
+                    reason: error.to_string(),
+                })?;
+            if read == 0 {
+                break;
+            }
+            if tx
+                .blocking_send(Ok(TarEvent::FileChunk(buffer[..read].to_vec())))
+                .is_err()
+            {
+                return Ok(());
+            }
+        }
+        if tx.blocking_send(Ok(TarEvent::FileEnd)).is_err() {
+            return Ok(());
+        }
     }
+    Ok(())
+}
+
+async fn extract_tar_gz(
+    artifact_path: &Path,
+    payload_dir: &Path,
+    options: &ArtifactInstallOptions,
+    progress: &ProgressReporter,
+) -> Result<ExtractOutcome, RegistryError> {
+    let file = open_reader(artifact_path).await?;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+    let cloned_options = options.clone();
+    let producer = tokio::task::spawn_blocking(move || {
+        if let Err(error) = stream_tar_gz_entries(file, &cloned_options, &tx) {
+            let _ = tx.blocking_send(Err(error));
+        }
+    });
+
+    let mut budget = ExtractOutcome {
+        entries: 0,
+        bytes: 0,
+    };
+    let mut current_file: Option<(PathBuf, tokio::fs::File, Option<u32>, u64)> = None;
+    while let Some(event) = rx.recv().await {
+        match event? {
+            TarEvent::Dir { path } => {
+                let destination = payload_dir.join(&path);
+                ensure_inside(payload_dir, &destination)?;
+                tokio::fs::create_dir_all(&destination)
+                    .await
+                    .map_err(|source| RegistryError::Io {
+                        path: destination,
+                        source,
+                    })?;
+            }
+            TarEvent::FileStart {
+                path,
+                unix_mode,
+                declared_total,
+            } => {
+                let destination = payload_dir.join(&path);
+                ensure_inside(payload_dir, &destination)?;
+                if let Some(parent) = destination.parent() {
+                    tokio::fs::create_dir_all(parent).await.map_err(|source| {
+                        RegistryError::Io {
+                            path: parent.to_path_buf(),
+                            source,
+                        }
+                    })?;
+                }
+                let output = tokio::fs::File::create(&destination)
+                    .await
+                    .map_err(|source| RegistryError::Io {
+                        path: destination.clone(),
+                        source,
+                    })?;
+                current_file = Some((destination, output, unix_mode, declared_total));
+            }
+            TarEvent::FileChunk(chunk) => {
+                let Some((destination, output, _, declared_total)) = current_file.as_mut() else {
+                    continue;
+                };
+                budget.bytes = budget.bytes.saturating_add(chunk.len() as u64);
+                if budget.bytes > options.max_extracted_bytes {
+                    return Err(RegistryError::ArtifactExtractedTooLarge {
+                        limit: options.max_extracted_bytes,
+                    });
+                }
+                output
+                    .write_all(&chunk)
+                    .await
+                    .map_err(|source| RegistryError::Io {
+                        path: destination.clone(),
+                        source,
+                    })?;
+                progress.report(ArtifactProgress::new(
+                    ArtifactPhase::Extracting,
+                    budget.bytes,
+                    (*declared_total).max(budget.bytes),
+                ));
+            }
+            TarEvent::FileEnd => {
+                if let Some((destination, mut output, unix_mode, declared_total)) =
+                    current_file.take()
+                {
+                    output.flush().await.map_err(|source| RegistryError::Io {
+                        path: destination.clone(),
+                        source,
+                    })?;
+                    drop(output);
+                    apply_mode(&destination, unix_mode).await?;
+                    budget.entries += 1;
+                    progress.report(ArtifactProgress::new(
+                        ArtifactPhase::Extracting,
+                        budget.bytes,
+                        declared_total.max(budget.bytes),
+                    ));
+                }
+            }
+        }
+    }
+    producer
+        .await
+        .map_err(|error| RegistryError::ArtifactCorrupt {
+            reason: format!("tar extraction task panicked: {error}"),
+        })?;
     Ok(budget)
 }
 

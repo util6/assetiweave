@@ -171,7 +171,9 @@ async fn install_from_artifact_zip(
         ArtifactFormat::Zip,
         expected_hash,
     )
-    .with_verifier(move |payload: &Path| verify_package_root(payload, &verifier_manifest));
+    .with_verifier(move |payload: &Path| {
+        verify_package_root(payload, &verifier_manifest).map_err(|error| error.to_string())
+    });
     if let Some(size) = spec.artifact_size {
         artifact_spec = artifact_spec.with_size(size);
     }
@@ -186,7 +188,11 @@ async fn install_from_artifact_zip(
             .map_err(AppError::external)?;
         validate_installed_package_for_spec(spec, &existing)?;
         let incoming = incoming_version_dir(version_dir);
-        run_installer_offload(artifact_spec, incoming.clone(), progress).await?;
+        let installer = ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+        installer
+            .install(&artifact_spec, &incoming, progress)
+            .await
+            .map_err(AppError::external)?;
         let staged = normalize_and_validate(spec, &incoming, &manifest_name);
         let _ = fs::remove_dir_all(&incoming);
         let staged = staged?;
@@ -199,7 +205,11 @@ async fn install_from_artifact_zip(
         });
     }
 
-    run_installer_offload(artifact_spec, version_dir.to_path_buf(), progress).await?;
+    let installer = ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+    installer
+        .install(&artifact_spec, version_dir, progress)
+        .await
+        .map_err(AppError::external)?;
     match normalize_and_validate(spec, version_dir, &manifest_name) {
         Ok(validation) => Ok(InstalledConversationAdapterPackage {
             validation,
@@ -230,32 +240,18 @@ fn normalize_and_validate(
     Ok(validation)
 }
 
-/// 在阻塞线程里跑 `ArtifactInstaller::install`。
-///
-/// `install` 的 future 会持有 `tar::Archive`（内含 `Cell`），因此不是 `Send`，无法
-/// 直接放进 `spawn_pipeline_task` 的 `Send` future。这里用一个 current-thread
-/// runtime 把它封在 `spawn_blocking` 内，对外只暴露可 `Send` 的 JoinHandle。
-/// 注意：任务取消无法中断已在阻塞线程内进行的安装，但 `StagingDir` 会清理暂存且旧版本保持可用。
-async fn run_installer_offload(
-    spec: ArtifactSpec,
-    target: PathBuf,
-    progress: ProgressReporter,
-) -> AppResult<plugin_manager::InstalledArtifact> {
-    tokio::task::spawn_blocking(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(AppError::external)?;
-        runtime.block_on(async {
-            let installer = ArtifactInstaller::with_defaults().map_err(AppError::external)?;
-            installer
-                .install(&spec, &target, progress)
-                .await
-                .map_err(AppError::external)
-        })
-    })
-    .await
-    .map_err(AppError::external)?
+/// verifier：提交前确认暂存载荷里存在唯一包根（顶层或单一子目录）。
+fn verify_package_root(payload: &Path, manifest: &str) -> AppResult<()> {
+    if payload.join(manifest).is_file() {
+        return Ok(());
+    }
+    match single_package_root(payload, manifest) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(AppError::Validation(format!(
+            "conversation adapter package artifact must contain {manifest} at its root"
+        ))),
+        Err(reason) => Err(AppError::Validation(reason)),
+    }
 }
 
 /// 校验一个已落盘目录：包清单存在，且内核解析出的 package_id / version 与 spec 一致。
@@ -285,20 +281,6 @@ fn validate_package_layout(
         ));
     }
     Ok(())
-}
-
-/// verifier：提交前确认暂存载荷里存在唯一包根（顶层或单一子目录）。
-fn verify_package_root(payload: &Path, manifest: &str) -> Result<(), String> {
-    if payload.join(manifest).is_file() {
-        return Ok(());
-    }
-    match single_package_root(payload, manifest) {
-        Ok(Some(_)) => Ok(()),
-        Ok(None) => Err(format!(
-            "conversation adapter package artifact must contain {manifest} at its root"
-        )),
-        Err(reason) => Err(reason),
-    }
 }
 
 /// `zip` 制品可能带一层包根目录。提交后若顶层没有清单，就把唯一子包根上提一层。

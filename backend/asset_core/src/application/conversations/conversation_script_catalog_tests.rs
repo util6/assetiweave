@@ -7,7 +7,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-fn extract_install_artifact_bytes(
+async fn extract_install_artifact_bytes(
     spec: &ConversationAdapterPackageInstallSpec,
     bytes: Vec<u8>,
     staging_dir: &Path,
@@ -29,16 +29,13 @@ fn extract_install_artifact_bytes(
     );
     let installer =
         plugin_manager::ArtifactInstaller::with_defaults().map_err(AppError::external)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("build test runtime");
-    runtime
-        .block_on(installer.install(
+    installer
+        .install(
             &artifact_spec,
             &target,
             plugin_manager::ProgressReporter::none(),
-        ))
+        )
+        .await
         .map_err(AppError::external)?;
     Ok(target)
 }
@@ -335,8 +332,8 @@ fn package_version(
     }
 }
 
-#[test]
-fn artifact_zip_rejects_path_traversal() {
+#[tokio::test]
+async fn artifact_zip_rejects_path_traversal() {
     use std::io::Write;
 
     let root =
@@ -352,15 +349,15 @@ fn artifact_zip_rejects_path_traversal() {
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
-    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"));
+    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging")).await;
 
     assert!(result.is_err());
     assert!(!root.join("escape.txt").exists());
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_windows_reserved_file_names() {
+#[tokio::test]
+async fn artifact_zip_rejects_windows_reserved_file_names() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -379,14 +376,15 @@ fn artifact_zip_rejects_windows_reserved_file_names() {
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("reserved Windows name must be rejected");
 
     assert!(error.to_string().contains("reserved on Windows"));
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_case_insensitive_path_collisions() {
+#[tokio::test]
+async fn artifact_zip_rejects_case_insensitive_path_collisions() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -407,6 +405,7 @@ fn artifact_zip_rejects_case_insensitive_path_collisions() {
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("case-insensitive collision must be rejected");
 
     assert!(error.to_string().contains("colliding paths"));
