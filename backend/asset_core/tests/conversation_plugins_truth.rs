@@ -332,6 +332,45 @@ async fn one_time_initialization_seeds_once_and_never_resurrects_deleted_declara
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn unset_home_env_uses_the_isolated_runtime_home_and_never_touches_the_real_user_home() {
+    let temp = TempHome::new("env-unset");
+    let package_dir = temp.root().join("workspace").join("truth-fixture");
+    write_adapter_package(&package_dir);
+    // The isolated runtime must resolve its home from RuntimeConfig, not from the
+    // process environment: in this test `ASSETIWEAVE_HOME` is explicitly absent.
+    std::env::remove_var("ASSETIWEAVE_HOME");
+
+    let real_plugins = dirs::home_dir().map(|home| home.join(".assetiweave").join("plugins.json"));
+    let real_before = real_plugins
+        .as_ref()
+        .and_then(|path| fs::metadata(path).ok())
+        .map(|meta| (meta.len(), meta.modified().ok()));
+
+    let service = open_service(temp.db_path()).await;
+    register_fixture(&service, &package_dir).await;
+
+    assert!(
+        temp.plugins_path().is_file(),
+        "the declaration lives under the isolated RuntimeConfig.home_dir"
+    );
+    assert!(
+        temp.declared_plugins().iter().any(|id| id == PACKAGE_ID),
+        "registration wrote the declaration into the isolated home"
+    );
+
+    let real_after = real_plugins
+        .as_ref()
+        .and_then(|path| fs::metadata(path).ok())
+        .map(|meta| (meta.len(), meta.modified().ok()));
+    assert_eq!(
+        real_before, real_after,
+        "the real user home must never be read/written by an isolated runtime"
+    );
+
+    drop(service);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn corrupt_plugin_directory_is_an_unavailable_skip_without_touching_the_declaration() {
     let temp = TempHome::new("corrupt-plugin");
     let package_dir = temp.root().join("workspace").join("truth-fixture");
