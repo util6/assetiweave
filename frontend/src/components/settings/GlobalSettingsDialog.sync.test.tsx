@@ -621,6 +621,89 @@ describe("GlobalSettingsDialog", () => {
     );
   });
 
+  it("replaces the generic completed status with the empty-run reason and re-enables sync", () => {
+    conversationSyncState.tasks = [
+      {
+        id: "sync-full",
+        status: "completed",
+        source_id: null,
+        adapter_id: null,
+        record_kind: null,
+        mode: "full",
+        dry_run: false,
+        started_at: "2026-07-28T00:00:00Z",
+        finished_at: "2026-07-28T00:00:04Z",
+        result: { outcome: "no_enabled_plugins", skippedPlugins: [] },
+        error: null,
+      },
+    ];
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.sessions"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      screen.getByText("settings.conversation.syncEmptyNoEnabledTitle"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("settings.conversation.fullSyncCompleted"),
+    ).toBeNull();
+    const retryButton = screen.getByRole("button", {
+      name: "settings.conversation.fullSyncAction",
+    }) as HTMLButtonElement;
+    expect(retryButton.disabled).toBe(false);
+  });
+
+  it("summarises skipped plugins when a completed run still executed", () => {
+    conversationSyncState.tasks = [
+      {
+        id: "sync-full",
+        status: "completed",
+        source_id: null,
+        adapter_id: null,
+        record_kind: null,
+        mode: "full",
+        dry_run: false,
+        started_at: "2026-07-28T00:00:00Z",
+        finished_at: "2026-07-28T00:00:04Z",
+        result: {
+          outcome: "ran",
+          skippedPlugins: [
+            {
+              pluginId: "com.assetiweave.broken-session",
+              reason: "plugin_unavailable",
+            },
+          ],
+        },
+        error: null,
+      },
+    ];
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.sessions"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      screen.getByText("settings.conversation.syncSkippedTitle"),
+    ).toBeTruthy();
+  });
+
   it("updates the startup full sync preference from the conversation settings", () => {
     render(
       <GlobalSettingsDialog
@@ -793,9 +876,7 @@ describe("GlobalSettingsDialog", () => {
     ).toBeNull();
 
     // Legacy conversations.pricing normalizes to models.pricing
-    expect(
-      await screen.findByText("参考汇率与在线同步"),
-    ).toBeTruthy();
+    expect(await screen.findByText("参考汇率与在线同步")).toBeTruthy();
 
     fireEvent.click(
       screen.getByRole("button", { name: "settings.section.modelBindings" }),
