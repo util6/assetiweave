@@ -115,6 +115,13 @@ export interface ConversationAdapterValidationResult {
   warnings: string[];
 }
 
+export interface ConversationAdapterEnablement {
+  adapterId: string;
+  enabled: boolean;
+  pluginsFile: string;
+  source: string;
+}
+
 export interface ConversationAdapterRegisterResult {
   dry_run: boolean;
   adapter: ConversationAdapter;
@@ -503,6 +510,18 @@ export async function listConversationAdapters(): Promise<
 
     return fallbackAdapters;
   }
+}
+
+export async function setConversationAdapterEnabled(
+  adapterId: string,
+  enabled: boolean,
+): Promise<ConversationAdapterEnablement> {
+  // `plugins.json` is the single truth source; the switch must render the
+  // backend's effective state, so the response is returned verbatim.
+  return await invoke<ConversationAdapterEnablement>(
+    enabled ? "enable_conversation_adapter" : "disable_conversation_adapter",
+    { params: { adapter_id: adapterId } },
+  );
 }
 
 export async function validateConversationAdapter(

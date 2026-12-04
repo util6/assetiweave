@@ -163,6 +163,10 @@ export const conversationsZh = {
   "conversation.scriptMarket.repair": "修复",
   "conversation.scriptMarket.notInstalled": "未安装",
   "conversation.scriptMarket.installed": "已安装",
+  "conversation.scriptMarket.adapterToggleAria":
+    "启用或停用对话解析器 {{name}}",
+  "conversation.scriptMarket.adapterEnabled": "已启用",
+  "conversation.scriptMarket.adapterDisabled": "已停用",
   "conversation.scriptMarket.uninstalled": "已卸载（保留文件与记录）",
   "conversation.scriptMarket.updateAvailable": "可更新",
   "conversation.scriptMarket.aheadOfRelease": "领先最新版",
