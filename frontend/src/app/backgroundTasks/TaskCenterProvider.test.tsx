@@ -36,6 +36,15 @@ vi.mock("../../store/settings/useAppSettings", () => ({
   }),
 }));
 
+vi.mock("../../i18n/I18nProvider", () => ({
+  useI18n: () => ({
+    locale: "zh",
+    setLocale: vi.fn(),
+    t: (key: string, params?: Record<string, unknown>) =>
+      params && params.count !== undefined ? `${key}#${params.count}` : key,
+  }),
+}));
+
 describe("TaskCenterProvider", () => {
   let queryClient: QueryClient;
 
@@ -161,6 +170,107 @@ describe("TaskCenterProvider", () => {
       "task-notify",
     );
   });
+
+  it("names the empty-run reason and offers the enable entry point", async () => {
+    let notifyCallback: ((task: TaskView) => void) | undefined;
+    subscribeMock.mockImplementation((cb: (task: TaskView) => void) => {
+      notifyCallback = cb;
+      return Promise.resolve(vi.fn());
+    });
+
+    const running: TaskView = {
+      ...createTask("task-sync-empty", "running"),
+      kind: "conversationsync",
+      title: "会话同步",
+    };
+    listMock.mockResolvedValueOnce([running]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TaskCenterProvider>
+          <NotificationHarness />
+        </TaskCenterProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const completed: TaskView = {
+      ...running,
+      state: "succeeded",
+      outcome: "success",
+      result: { outcome: "no_enabled_plugins", skippedPlugins: [] },
+    };
+    await act(async () => {
+      notifyCallback?.(completed);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByTestId("notification-title").textContent).toBe(
+      "settings.conversation.syncEmptyNoEnabledTitle",
+    );
+    expect(screen.getByTestId("notification-message").textContent).toBe(
+      "settings.conversation.syncEmptyNoEnabledBody",
+    );
+    expect(screen.getByTestId("notification-action").textContent).toBe(
+      "settings.conversation.syncGuideEnable",
+    );
+  });
+
+  it("reports the skipped-plugin count and reasons for a run that still executed", async () => {
+    let notifyCallback: ((task: TaskView) => void) | undefined;
+    subscribeMock.mockImplementation((cb: (task: TaskView) => void) => {
+      notifyCallback = cb;
+      return Promise.resolve(vi.fn());
+    });
+
+    const running: TaskView = {
+      ...createTask("task-sync-skip", "running"),
+      kind: "conversationsync",
+      title: "会话同步",
+    };
+    listMock.mockResolvedValueOnce([running]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TaskCenterProvider>
+          <NotificationHarness />
+        </TaskCenterProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const completed: TaskView = {
+      ...running,
+      state: "succeeded",
+      outcome: "success",
+      result: {
+        outcome: "ran",
+        skippedPlugins: [
+          {
+            pluginId: "com.assetiweave.broken-session",
+            reason: "plugin_unavailable",
+          },
+        ],
+      },
+    };
+    await act(async () => {
+      notifyCallback?.(completed);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.getByTestId("notification-title").textContent).toBe(
+      "settings.conversation.syncSkippedTitle#1",
+    );
+    expect(screen.getByTestId("notification-message").textContent).toContain(
+      "com.assetiweave.broken-session — plugin_unavailable",
+    );
+  });
 });
 
 function Harness() {
@@ -198,6 +308,15 @@ function NotificationHarness() {
     <div>
       <span data-testid="notification">
         {currentNotification ? currentNotification.task.id : "none"}
+      </span>
+      <span data-testid="notification-title">
+        {currentNotification?.title ?? ""}
+      </span>
+      <span data-testid="notification-message">
+        {currentNotification?.message ?? ""}
+      </span>
+      <span data-testid="notification-action">
+        {currentNotification?.action?.label ?? ""}
       </span>
       {currentNotification ? (
         <button

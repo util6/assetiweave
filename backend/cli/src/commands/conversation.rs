@@ -148,7 +148,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                     .into());
                 }
             };
-            render::render_json_value(&res);
+            render::render_conversation_sync(&res, format);
         }
         ConversationCommands::Adapter(a) => match a.command {
             ConversationAdapterCommands::List => {
@@ -234,7 +234,7 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                         }
                     }
                 };
-                render::render_json_value(&res);
+                render::render_conversation_sync(&res, format);
             }
         },
         ConversationCommands::Data(d) => match d.command {
