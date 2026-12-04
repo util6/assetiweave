@@ -277,8 +277,11 @@ impl AppService {
             .await?;
         self.validate_memory_settings(&settings).await?;
         let home = self.runtime.config().home_dir.clone();
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_with_home_sqlx(
+        // #345: a settings save bumps this tenant's `settings` revision in the
+        // same transaction as the persisted document.
+        let file = crate::backend::infrastructure::app_settings::save_app_settings_for_tenant_with_home_sqlx(
             self.db.pool(),
+            self.tenant_id(),
             settings,
             Some(&home),
         )

@@ -89,3 +89,4 @@ pub use system::params::{
     LogsWriteOperationParams, SaveAppSettingsParams, TenantCreateParams, UpdateAppShortcutsParams,
     UpdateNavigationModelParams,
 };
+pub use system::state_revisions::StateRevisionsView;

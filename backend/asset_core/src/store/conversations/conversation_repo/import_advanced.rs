@@ -345,6 +345,15 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     .await?;
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
+        // #345: one logical import/sync batch → exactly one `conversations`
+        // revision bump, committed with the rows it describes.
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut final_tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await
+        .map_err(StoreError::external)?;
         let revision =
             super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
                 .await?;

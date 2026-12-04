@@ -104,7 +104,51 @@ pub async fn upsert_conversation_adapter_sqlx(
     tenant_id: &str,
     adapter: &ConversationAdapter,
 ) -> StoreResult<()> {
-    upsert_conversation_adapter_with_executor(pool, tenant_id, adapter).await
+    // #345: registration / enable-disable / install / version change all funnel
+    // through this upsert. Bump `adapters` once per write, in the same
+    // transaction, and only when business-visible fields actually moved so
+    // idempotent startup seeds and path normalization do not ring the bell.
+    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let existing = sqlx::query(LOAD_CONVERSATION_ADAPTER_SQL)
+        .bind(tenant_id)
+        .bind(&adapter.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(StoreError::external)?
+        .as_ref()
+        .map(map_sqlx_conversation_adapter)
+        .transpose()?;
+    upsert_conversation_adapter_with_executor(&mut *tx, tenant_id, adapter).await?;
+    if adapter_business_state_changed(existing.as_ref(), adapter) {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
+    tx.commit().await.map_err(StoreError::external)
+}
+
+/// Fields that a cross-process reader would act on. Timestamps and observation
+/// bookkeeping are deliberately excluded.
+fn adapter_business_state_changed(
+    existing: Option<&ConversationAdapter>,
+    next: &ConversationAdapter,
+) -> bool {
+    let Some(existing) = existing else {
+        return true;
+    };
+    existing.enabled != next.enabled
+        || existing.version != next.version
+        || existing.content_hash != next.content_hash
+        || existing.trust_state != next.trust_state
+        || existing.manifest_path != next.manifest_path
+        || existing.executable_path != next.executable_path
+        || existing.app_kind != next.app_kind
+        || existing.card_contract_version != next.card_contract_version
+        || existing.projection_version != next.projection_version
 }
 
 pub(super) async fn upsert_conversation_adapter_with_executor<'e, E>(
@@ -152,6 +196,15 @@ pub(super) async fn upsert_conversation_adapter_for_all_tenants(
         .map_err(StoreError::external)?;
     for tenant_id in tenant_ids {
         upsert_conversation_adapter_with_executor(&mut **tx, &tenant_id, adapter).await?;
+        // #345: package install / version change is an `adapters` write for
+        // every tenant that carries the projection.
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut *tx,
+            &tenant_id,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await
+        .map_err(StoreError::external)?;
     }
     Ok(())
 }
@@ -183,6 +236,14 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
+    // #345: dropping an adapter projection is an `adapters` write.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Adapters,
+    )
+    .await
+    .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)
 }
 
@@ -252,6 +313,14 @@ pub async fn delete_conversation_adapter_registration_sqlx(
             .await
             .map_err(StoreError::external)?;
     }
+    // #345: unregister / uninstall is an `adapters` write.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Adapters,
+    )
+    .await
+    .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(adapter)
 }
@@ -288,6 +357,14 @@ pub async fn disable_builtin_conversation_adapter_sqlx(
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
+    // #345: enabling/disabling a built-in adapter is an `adapters` write.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Adapters,
+    )
+    .await
+    .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)?;
 
     adapter.enabled = false;

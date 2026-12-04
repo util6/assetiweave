@@ -232,6 +232,12 @@ pub async fn deactivate_conversation_adapter_package_sqlx(
 
     let now = Utc::now().to_rfc3339();
     let mut tx = begin_immediate_with_retry(pool, 8).await?;
+    // #345: uninstall removes the adapter projection; remember every tenant so
+    // each affected `adapters` revision can be bumped in the same transaction.
+    let tenant_ids = sqlx::query_scalar::<_, String>("SELECT id FROM tenants ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(StoreError::external)?;
     sqlx::query("DELETE FROM conversation_adapters WHERE id = ?1")
         .bind(adapter_id)
         .execute(&mut *tx)
@@ -253,6 +259,15 @@ pub async fn deactivate_conversation_adapter_package_sqlx(
     package.updated_at = now;
 
     upsert_conversation_adapter_package_with_executor(&mut *tx, &package).await?;
+    for tenant_id in tenant_ids {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            &tenant_id,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
     tx.commit().await.map_err(StoreError::external)?;
 
     Ok(package)
@@ -425,6 +440,20 @@ pub async fn delete_conversation_adapter_package_version_sqlx(
             .execute(&mut *tx)
             .await
             .map_err(StoreError::external)?;
+    }
+    // #345: package version removal is a package change → `adapters` bump.
+    let tenant_ids = sqlx::query_scalar::<_, String>("SELECT id FROM tenants ORDER BY id")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(StoreError::external)?;
+    for tenant_id in tenant_ids {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            &tenant_id,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await
+        .map_err(StoreError::external)?;
     }
     tx.commit().await.map_err(StoreError::external)?;
     Ok(true)
