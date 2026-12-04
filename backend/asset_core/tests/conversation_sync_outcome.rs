@@ -247,6 +247,18 @@ async fn cursor_rows(service: &AppService, stream_key: &str) -> i64 {
         .expect("count cursor rows")
 }
 
+/// Current `conversations` domain revision (#345). Missing reads as 0.
+async fn conversations_revision(service: &AppService) -> i64 {
+    sqlx::query_scalar(
+        "SELECT revision FROM state_revisions WHERE tenant_id = ?1 AND domain = 'conversations'",
+    )
+    .bind(service.tenant_id())
+    .fetch_optional(service.pool())
+    .await
+    .expect("read conversations revision")
+    .unwrap_or(0)
+}
+
 /// The managed directory the package was installed into (not the source dir).
 async fn installed_dir(service: &AppService, adapter_id: &str) -> PathBuf {
     service
@@ -307,6 +319,7 @@ async fn no_enabled_plugins_when_the_declaration_is_empty() {
     install(&service, &fixture).await;
     // External edit: the installed plugin is no longer declared enabled.
     temp.write_plugins(&[]);
+    let revision_before = conversations_revision(&service).await;
 
     let result = sync_all(&service).await;
 
@@ -316,9 +329,14 @@ async fn no_enabled_plugins_when_the_declaration_is_empty() {
         skipped_plugins(&result),
         vec![(fixture.package_id.clone(), "plugin_disabled".to_string())]
     );
-    // Empty run: no cursor written, no sessions imported.
+    // Empty run: no cursor written, no sessions imported, no revision bump.
     assert_eq!(cursor_rows(&service, &fixture.source_id).await, 0);
     assert_eq!(history_len(&service, &fixture.source_id).await, 0);
+    assert_eq!(
+        conversations_revision(&service).await,
+        revision_before,
+        "empty run must not bump the conversations revision"
+    );
     drop(service);
 }
 
@@ -331,6 +349,7 @@ async fn enabled_plugins_unavailable_when_every_enabled_plugin_is_broken() {
     // Break the installed plugin directory on disk while keeping it declared.
     let installed = installed_dir(&service, &fixture.adapter_id).await;
     fs::remove_dir_all(&installed).expect("remove installed package");
+    let revision_before = conversations_revision(&service).await;
 
     let result = sync_all(&service).await;
 
@@ -342,6 +361,11 @@ async fn enabled_plugins_unavailable_when_every_enabled_plugin_is_broken() {
     );
     assert_eq!(cursor_rows(&service, &fixture.source_id).await, 0);
     assert_eq!(history_len(&service, &fixture.source_id).await, 0);
+    assert_eq!(
+        conversations_revision(&service).await,
+        revision_before,
+        "empty run must not bump the conversations revision"
+    );
     drop(service);
 }
 
@@ -355,6 +379,7 @@ async fn partial_corrupt_plugin_still_ran_and_lists_only_the_broken_plugin() {
     install(&service, &broken).await;
     let broken_installed = installed_dir(&service, &broken.adapter_id).await;
     fs::remove_dir_all(&broken_installed).expect("remove broken installed package");
+    let revision_before = conversations_revision(&service).await;
 
     let result = sync_all(&service).await;
 
@@ -369,10 +394,15 @@ async fn partial_corrupt_plugin_still_ran_and_lists_only_the_broken_plugin() {
         vec![(broken.package_id.clone(), "plugin_unavailable".to_string())],
         "only the broken plugin is listed"
     );
-    // The healthy plugin advanced its own cursor and imported its session.
+    // The healthy plugin advanced its own cursor and imported its session, which
+    // bumps the conversations revision exactly like a normal sync.
     assert_eq!(cursor_rows(&service, &good.source_id).await, 1);
     assert_eq!(history_len(&service, &good.source_id).await, 1);
     assert_eq!(cursor_rows(&service, &broken.source_id).await, 0);
+    assert!(
+        conversations_revision(&service).await > revision_before,
+        "a real (partial) sync bumps the conversations revision"
+    );
     drop(service);
 }
 
