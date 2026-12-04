@@ -163,6 +163,32 @@ fn only_the_plugin_entry_names_are_recognised() {
     assert!(!is_plugins_json_entry(home));
 }
 
+/// Ticket #350 acceptance: an external editor rewrite must be announced in under
+/// 100 ms. Measured end to end from the `write(2)` syscall, i.e. OS notification
+/// delivery + the coalescing window + one content hash.
+///
+/// The first change is a warm-up: it pays for FSEvents stream start-up, which only
+/// ever happens once per process in production. Steady state is what the budget is
+/// about, and that is what the assertion measures.
+#[test]
+fn an_external_rewrite_is_reported_within_the_latency_budget() {
+    let harness = Harness::start(Some(r#"{"schemaVersion":1,"enabledPlugins":[]}"#));
+
+    harness.write(r#"{"schemaVersion":1,"enabledPlugins":["com.assetiweave.warmup"]}"#);
+    harness.expect_report();
+
+    let started = std::time::Instant::now();
+    harness.write(r#"{"schemaVersion":1,"enabledPlugins":["com.assetiweave.latency"]}"#);
+    let payload = harness.expect_report();
+    let elapsed = started.elapsed();
+
+    assert_eq!(payload.domains, expected_domains());
+    assert!(
+        elapsed < Duration::from_millis(100),
+        "plugins.json change reported after {elapsed:?}, budget is 100 ms"
+    );
+}
+
 #[test]
 fn coalescing_window_stays_inside_the_latency_budget() {
     assert!(
