@@ -13,6 +13,7 @@ pub(crate) mod path_convergence;
 pub mod query_helpers;
 pub mod sql;
 pub mod sql_system;
+pub mod state_revisions;
 pub mod system;
 
 pub use accounts::*;
@@ -29,6 +30,7 @@ pub use query_helpers::{
     count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
 };
 pub use sql::*;
+pub use state_revisions::{bump_state_revision_sqlx, load_state_revisions_sqlx};
 pub use system::*;
 
 #[cfg(test)]

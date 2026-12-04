@@ -98,6 +98,18 @@ pub async fn upsert_source_sqlx(
     tenant_id: &str,
     source: &Source,
 ) -> StoreResult<()> {
+    // #345: adding / updating / scanning an asset source is an `asset_sources`
+    // write; bump once, in the same transaction, and only when the row actually
+    // changed so idempotent startup normalization does not ring the doorbell.
+    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    let existing = sqlx::query_as::<_, SourceRow>(sql::LOAD_SOURCE)
+        .bind(tenant_id)
+        .bind(&source.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(StoreError::external)?
+        .map(Source::try_from)
+        .transpose()?;
     sqlx::query(sql::UPSERT_SOURCE)
         .bind(tenant_id)
         .bind(&source.id)
@@ -117,26 +129,44 @@ pub async fn upsert_source_sqlx(
         .bind(source.priority)
         .bind(&source.last_scanned_at)
         .bind(&source.last_scan_status)
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
-    Ok(())
+    if existing.as_ref() != Some(source) {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::AssetSources,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
+    tx.commit().await.map_err(StoreError::external)
 }
 
 pub async fn delete_source_sqlx(pool: &SqlitePool, tenant_id: &str, id: &str) -> StoreResult<()> {
+    let mut tx = pool.begin().await.map_err(StoreError::external)?;
     sqlx::query(sql::DELETE_ASSETS_BY_SOURCE)
         .bind(tenant_id)
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
     sqlx::query(sql::DELETE_SOURCE)
         .bind(tenant_id)
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
-    Ok(())
+    // #345: removing an asset source is an `asset_sources` write.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await.map_err(StoreError::external)
 }
 
 #[cfg(test)]
