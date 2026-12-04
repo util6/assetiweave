@@ -39,6 +39,7 @@ pub use conversation_cleanup_candidates::{
     DEFAULT_LOW_VALUE_KEYWORDS, DEFAULT_LOW_VALUE_MAX_CHARS, DEFAULT_LOW_VALUE_MAX_TURNS,
     DEFAULT_STALE_GRACE_DAYS, FIRST_PROMPT_SUMMARY_CHARS,
 };
+pub use conversation_plugin_enablement::ConversationAdapterEnablement;
 pub use conversation_records::{resolve_time_window_bounds, resolve_unified_time};
 pub use event_handlers::{SearchIndexAdvanceConsumer, SessionMemoryConsumer};
 pub use usage_dto::{

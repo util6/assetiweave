@@ -41,6 +41,7 @@ pub use conversations::{
         ConversationCleanupCandidateReport, ConversationCleanupCandidateSummary,
         ConversationCleanupCategoryCounts,
     },
+    conversation_plugin_enablement::ConversationAdapterEnablement,
     conversation_script_catalog::{
         ConversationAdapterPackageCatalogEntry, ConversationAdapterPackageChangePreflight,
         ConversationAdapterPackageInspection, ConversationScriptCatalogEntry,

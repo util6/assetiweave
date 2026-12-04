@@ -19,8 +19,26 @@
 
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::ConversationAdapter;
-use plugin_manager::{EnabledPlugins, EnabledPluginsStore};
+use crate::backend::domain::{ConversationAdapter, StateDomain};
+use plugin_manager::{EnabledPlugins, EnabledPluginsStore, PluginError, PluginErrorKind};
+
+/// The effective result of flipping one adapter's `plugins.json` declaration.
+///
+/// `enabled` is re-read from the file after the write, so callers render the
+/// persisted truth instead of an optimistic guess. `source` is a stable marker
+/// naming the single authority, so a JSON consumer can assert where the state
+/// came from without inferring it from `plugins_file`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationAdapterEnablement {
+    pub adapter_id: String,
+    pub enabled: bool,
+    pub plugins_file: String,
+    pub source: String,
+}
+
+/// Marker value for [`ConversationAdapterEnablement::source`].
+pub const ENABLEMENT_SOURCE: &str = "plugins.json";
 
 /// Why an otherwise declared plugin cannot take part in sync right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,6 +231,88 @@ impl AppService {
             .await
             .map_err(AppError::external)?;
         Ok(())
+    }
+
+    /// Symmetric enable/disable of one conversation adapter (#348 / T15).
+    ///
+    /// `plugins.json` is the single authority, so this only rewrites that file:
+    /// no SQLite column is touched. The id is normalized and validated first, so
+    /// a traversal or control-character id is rejected before any write. The
+    /// adapter id is resolved to its branded package id through the package
+    /// bridge, matching how every read path derives "enabled".
+    ///
+    /// A file-only toggle does not move any business table, so the `adapters`
+    /// domain revision is bumped **explicitly** in its own transaction. Without
+    /// that forced bump a cross-process reader polling `state_revisions` would
+    /// never learn the switch moved (#345 / T13).
+    pub async fn set_conversation_adapter_enabled(
+        &self,
+        adapter_id: &str,
+        enabled: bool,
+    ) -> AppResult<ConversationAdapterEnablement> {
+        let normalized = validated_plugin_id(adapter_id)?;
+
+        let packages =
+            crate::backend::store::list_conversation_adapter_packages_sqlx(self.db.pool())
+                .await
+                .map_err(AppError::Store)?;
+        let plugin_id = packages
+            .into_iter()
+            .find(|package| package.adapter_id == normalized)
+            .map(|package| package.package_id)
+            .unwrap_or_else(|| normalized.clone());
+
+        let store = EnabledPluginsStore::new(self.runtime.config().home_dir.clone());
+        store
+            .set_enabled(&plugin_id, enabled)
+            .await
+            .map_err(plugin_error_to_app)?;
+
+        // Re-read the file so the returned state is what a fresh process sees.
+        let effective = self
+            .load_plugin_enablement()
+            .await?
+            .is_adapter_enabled(&normalized);
+
+        // Explicit/forced bump: the business write happened in the filesystem,
+        // not in a store transaction, so nothing else would raise the doorbell.
+        let mut tx = self.db.pool().begin().await.map_err(AppError::Db)?;
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut *tx,
+            self.tenant_id(),
+            StateDomain::Adapters,
+        )
+        .await
+        .map_err(AppError::Store)?;
+        tx.commit().await.map_err(AppError::Db)?;
+
+        Ok(ConversationAdapterEnablement {
+            adapter_id: normalized,
+            enabled: effective,
+            plugins_file: store.path().to_string_lossy().to_string(),
+            source: ENABLEMENT_SOURCE.to_string(),
+        })
+    }
+}
+
+/// Normalize `raw` with the plugin substrate's authority, surfacing bad ids as
+/// validation errors instead of leaking a filesystem error later.
+fn validated_plugin_id(raw: &str) -> AppResult<String> {
+    let mut probe = EnabledPlugins::new();
+    probe.enable(raw).map_err(plugin_error_to_app)?;
+    probe
+        .ids()
+        .first()
+        .cloned()
+        .ok_or_else(|| AppError::Validation(format!("plugin id must not be empty: `{raw}`")))
+}
+
+/// A malformed id is a caller error; every other plugin failure is external.
+fn plugin_error_to_app(error: PluginError) -> AppError {
+    if error.kind() == PluginErrorKind::InvalidInput {
+        AppError::Validation(error.to_string())
+    } else {
+        AppError::external(error)
     }
 }
 
