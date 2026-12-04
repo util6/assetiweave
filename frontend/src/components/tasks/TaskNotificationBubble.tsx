@@ -16,6 +16,7 @@ import {
 } from "../../app/backgroundTasks/TaskCenterProvider";
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import { Button } from "../ui/button";
 import { TruncatedText } from "../foundation/TruncatedText";
 
 export function TaskNotificationBubble() {
@@ -45,6 +46,7 @@ function TaskNotificationBubbleContent({
   setSelectedTaskId: (id: string | null) => void;
 }) {
   const setTaskCenterOpen = useAppUiStore((state) => state.setTaskCenterOpen);
+  const openSettings = useAppUiStore((state) => state.openSettings);
   const setConversationSearchDialogOpen = useAppUiStore(
     (state) => state.setConversationSearchDialogOpen,
   );
@@ -55,6 +57,14 @@ function TaskNotificationBubbleContent({
     <NotificationItem
       key={currentNotification.id}
       notification={currentNotification}
+      onAction={
+        currentNotification.action
+          ? () => {
+              dismissNotification(currentNotification.id);
+              openSettings(currentNotification.action!.panel);
+            }
+          : undefined
+      }
       onDismiss={() => dismissNotification(currentNotification.id)}
       onSelect={() => {
         dismissNotification(currentNotification.id);
@@ -86,10 +96,12 @@ function TaskNotificationBubbleContent({
 
 function NotificationItem({
   notification,
+  onAction,
   onDismiss,
   onSelect,
 }: {
   notification: TaskNotificationItem;
+  onAction?: () => void;
   onDismiss: () => void;
   onSelect: () => void;
 }) {
@@ -231,6 +243,22 @@ function NotificationItem({
           </div>
         ) : null}
       </div>
+
+      {notification.action && onAction ? (
+        <div className="flex justify-end pl-6">
+          <Button
+            onClick={(event) => {
+              event.stopPropagation();
+              onAction();
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {notification.action.label}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-between pl-6 pt-1 text-[11px] text-on-surface-variant/60 font-mono">
         <span>点击进入任务中心</span>

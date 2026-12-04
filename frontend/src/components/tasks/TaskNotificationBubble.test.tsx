@@ -135,6 +135,32 @@ describe("TaskNotificationBubble", () => {
     expect(useAppUiStore.getState().taskCenterOpen).toBe(true);
   });
 
+  it("opens the actionable settings panel from the notification action button", () => {
+    useAppUiStore.getState().closeSettings();
+    mockNotification = {
+      ...mockNotification!,
+      title: "当前未启用任何对话插件",
+      message: "已安装对话插件，但均未启用。",
+      action: { label: "前往启用插件", panel: "conversations.adapters" },
+    };
+
+    render(<TaskNotificationBubble />);
+
+    fireEvent.click(screen.getByRole("button", { name: "前往启用插件" }));
+
+    expect(mockDismiss).toHaveBeenCalledWith("notif-1");
+    expect(mockSetSelectedTaskId).not.toHaveBeenCalled();
+    expect(useAppUiStore.getState().settingsPanel).toBe(
+      "conversations.adapters",
+    );
+  });
+
+  it("does not render an action button when the notification has none", () => {
+    render(<TaskNotificationBubble />);
+
+    expect(screen.queryByRole("button", { name: "前往启用插件" })).toBeNull();
+  });
+
   it("does not render when taskCenterOpen is true", () => {
     useAppUiStore.getState().setTaskCenterOpen(true);
     const { container } = render(<TaskNotificationBubble />);
