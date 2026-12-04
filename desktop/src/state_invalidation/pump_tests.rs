@@ -182,6 +182,24 @@ async fn conversation_sync_from_another_process_reports_only_conversations() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_change_committed_right_after_build_is_still_reported() {
+    // No `adopt_baseline()` here on purpose: the constructor must adopt the
+    // baseline itself, otherwise everything committed between build and the first
+    // tick would be swallowed as "initial adoption".
+    let mut harness = Harness::new().await;
+
+    harness
+        .bump(harness.resident_tenant(), StateDomain::Conversations)
+        .await;
+
+    let payload = harness
+        .pump_mut()
+        .check(Trigger::Tick)
+        .expect("a change made just after startup must not be swallowed");
+    assert_eq!(domains(&payload), vec!["conversations"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn window_focus_reads_the_revisions_without_waiting_for_the_tick() {
     let mut harness = Harness::new().await;
     harness.adopt_baseline();

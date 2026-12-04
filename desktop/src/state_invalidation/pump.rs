@@ -65,8 +65,14 @@ pub(crate) struct RevisionPump {
 }
 
 impl RevisionPump {
-    /// Build a pump, seeding the doorbell baseline from the connection's current
-    /// generation so the first tick does not mistake startup for a change.
+    /// Build a pump, seeding **both** baselines up front.
+    ///
+    /// * The doorbell generation is read from the live connection so the first tick
+    ///   does not mistake startup for a change.
+    /// * The revision baseline is adopted from the active tenant immediately. If it
+    ///   were left for the first tick, everything committed between `build()` and
+    ///   that first tick would be diffed against "all zeroes" and silently swallowed
+    ///   as the initial adoption.
     pub(crate) fn new(
         bell: RevisionBell,
         resolve_tenant: Box<dyn Fn() -> String + Send>,
@@ -74,9 +80,14 @@ impl RevisionPump {
         emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
     ) -> rusqlite::Result<Self> {
         let last_data_version = bell.data_version()?;
+        let mut detector = RevisionDetector::new();
+        let tenant_id = resolve_tenant();
+        if let Ok(observed) = bell.read_revisions(&tenant_id) {
+            let _ = detector.observe(&tenant_id, &observed);
+        }
         Ok(Self {
             bell,
-            detector: RevisionDetector::new(),
+            detector,
             last_data_version,
             resolve_tenant,
             is_window_visible,
