@@ -228,11 +228,13 @@ vi.mock("../pages/conversations/ConversationsPage", async () => {
       activeSubNavId,
       navigationTarget,
       onNavigationTargetConsumed,
+      onReturnToMemory,
       recordKind,
     }: {
       activeSubNavId?: string;
       navigationTarget?: ConversationNavigationTarget | null;
       onNavigationTargetConsumed?: (nonce: string) => void;
+      onReturnToMemory?: (subNavId: "recent" | "recall") => void;
       recordKind: "session" | "web";
     }) => {
       const pathname = useRouterState({
@@ -264,6 +266,12 @@ vi.mock("../pages/conversations/ConversationsPage", async () => {
               Consume target
             </button>
           ) : null}
+          <button onClick={() => onReturnToMemory?.("recent")} type="button">
+            Return to memory recent
+          </button>
+          <button onClick={() => onReturnToMemory?.("recall")} type="button">
+            Return to memory recall
+          </button>
         </div>
       );
     },
@@ -484,6 +492,68 @@ describe("AppRouter memory return origin", () => {
         "memory:recall",
       );
     });
+  });
+});
+
+describe("AppRouter memory return navigation", () => {
+  it("returns to /memory/recent and syncs the navigation model", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+    const returnButton = await screen.findByRole("button", {
+      name: "Return to memory recent",
+    });
+    saveNavigationModelMock.mockClear();
+    fireEvent.click(returnButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recent");
+    });
+    expect(saveNavigationModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeHeaderTabId: "memory",
+        activeSubNavId: "recent",
+      }),
+    );
+  });
+
+  it("returns to /memory/recall when the origin was memory recall", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Go memory recall" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recall");
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+    const returnButton = await screen.findByRole("button", {
+      name: "Return to memory recall",
+    });
+    saveNavigationModelMock.mockClear();
+    fireEvent.click(returnButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recall");
+    });
+    expect(saveNavigationModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeHeaderTabId: "memory",
+        activeSubNavId: "recall",
+      }),
+    );
   });
 });
 

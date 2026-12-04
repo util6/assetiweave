@@ -367,9 +367,8 @@ describe("ConversationsPage returning to the browse view", () => {
       name: /^Back to parent .+ · #1$/,
     });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Back to apps / sessions" }),
-    );
+    // 下钻子代理后主返回按钮会先回父会话，这里改用次级「会话列表」直接回浏览视图。
+    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
 
     const returnedCard = await screen.findByRole("button", {
       name: "Open session Alpha 01",
