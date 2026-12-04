@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.2",
+      "channel": "stable",
+      "released_at": "2026-12-04T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.qwen-web-0.6.2-universal.zip",
+      "artifact_size": 106186,
+      "artifact_sha256": "defdb629b780a14df8769d0337571a5ccb81ace3d3edccc5e8191a4ba7a95290",
+      "changelog_markdown": "## 0.6.2\n\n- Unify package_id under the com.assetiweave.* namespace and bundle web-plugin-sdk.cjs for standalone plugin distribution.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
+      }
+    },
+    {
       "version": "0.6.1",
       "channel": "stable",
       "released_at": "2026-12-01T00:00:00Z",

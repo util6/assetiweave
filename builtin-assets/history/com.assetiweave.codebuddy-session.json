@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.8.1",
+      "channel": "stable",
+      "released_at": "2026-12-04T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.8.1-universal.zip",
+      "artifact_size": 216526,
+      "artifact_sha256": "d24c705665ad9e6fd97e0c2e0b051c117872928c98299b4378ee05405d3c6e9e",
+      "changelog_markdown": "## 1.8.1\n\n- Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.8.0",
       "channel": "stable",
       "released_at": "2026-12-03T00:00:00Z",

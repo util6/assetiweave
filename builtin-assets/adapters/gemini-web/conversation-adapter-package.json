@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.gemini-web",
   "name": "Gemini Web Harvester",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "min_core_version": "0.5.2",
   "record_kind": "web",
   "adapter_manifest": "conversation-adapter.json",
@@ -16,6 +16,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.6.2",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace and bundle web-plugin-sdk.cjs for standalone plugin distribution."
+      ]
+    },
     {
       "version": "0.6.1",
       "date": "2026-12-01",
