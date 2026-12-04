@@ -281,13 +281,15 @@ export function useConversationsController({
   ]);
 
   const openSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, options?: { preserveReturnStack?: boolean }) => {
       clearSessionDetail();
       markDetached(null);
       setSelectedSessionId(sessionId);
       setActiveSearchTarget(null);
       setSessionView("detail");
-      setReturnStack([{ kind: "browser" }]);
+      if (!options?.preserveReturnStack) {
+        setReturnStack([{ kind: "browser" }]);
+      }
     },
     [
       clearSessionDetail,

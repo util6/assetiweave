@@ -12,7 +12,6 @@ import {
   ArrowDownWideNarrow,
   ArrowLeft,
   ChevronRight,
-  Download,
   Layers3,
   PackageCheck,
   PanelLeftClose,
@@ -73,7 +72,9 @@ import {
   isRedundantConversationCardKind,
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
-import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
+import { ConversationDetailToolbar } from "./ConversationDetailToolbar";
+import { useConversationReturnNavigation } from "./useConversationReturnNavigation";
+import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
 import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagFilterDropdown";
@@ -202,12 +203,11 @@ type ListConversationSessionPage = (params: {
 }) => Promise<ConversationSessionListItem[]>;
 
 import {
-  ConversationSearchDialog,
   ConversationSearchTrigger,
   ConversationContentSearchResults,
   getHitKey,
-  type ConversationSearchAppChipMeta,
 } from "../../components/conversations/ConversationSearchDialog";
+import { ConversationContentSearchDialog } from "./ConversationContentSearchDialog";
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { buildSearchIndexHeaderMetrics } from "../../app/backgroundTasks/searchIndexStorage";
 
@@ -224,6 +224,7 @@ export function ConversationsPage({
   onNotifyError,
   onOpenSettings,
   onReady,
+  onReturnToMemory,
   recordKind = "session",
 }: {
   activeSubNavId?: string;
@@ -235,6 +236,7 @@ export function ConversationsPage({
   onNotifyError: (message: string) => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
   onReady?: () => void;
+  onReturnToMemory?: (subNavId: "recent" | "recall") => void;
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
@@ -265,12 +267,14 @@ export function ConversationsPage({
     openDetachedSession,
     openSession,
     outputRoot,
+    popReturnOrigin,
     pruneModelTagFilters,
     query,
     reconcileAppSelection,
     reconcileProjectSelection,
     reconcileTurnSelection,
     reconcileSessionSelection,
+    returnStack,
     searchIndex,
     selectApp,
     selectProject,
@@ -301,6 +305,7 @@ export function ConversationsPage({
     setImportDialogOpen,
     setOutputRoot,
     setQuery,
+    setReturnStack,
     setSessionSortBy,
     setSessionSortDirection,
     showAllContentSearchCardTypes,
@@ -386,6 +391,10 @@ export function ConversationsPage({
     turnIndex?: number | null;
   } | null>(null);
   const [contentSearchDialogOpen, setContentSearchDialogOpen] = useState(false);
+  /** 从搜索结果返回时，重新打开弹窗要恢复高亮的命中（一次性）。 */
+  const [reopenSearchHitKey, setReopenSearchHitKey] = useState<string | null>(
+    null,
+  );
   const globalSearch = useOptionalConversationSearch();
   const effectiveContentSearchDialogOpen = globalSearch
     ? globalSearch.dialogOpen
@@ -444,17 +453,6 @@ export function ConversationsPage({
   const sessionSearchLoading = sessionsQuery.isFetching;
 
   const sessionCatalogReady = sessionsQuery.data !== undefined;
-
-  useEffect(() => {
-    function handleGlobalKeyDown(event: globalThis.KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setEffectiveContentSearchDialogOpen((current) => !current);
-      }
-    }
-    window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [setEffectiveContentSearchDialogOpen]);
 
   useEffect(() => {
     if (sessionsQuery.data !== undefined) {
@@ -743,6 +741,7 @@ export function ConversationsPage({
       includePrompts: boolean;
       semanticRoles: string[];
     }) => {
+      setReopenSearchHitKey(null);
       setContentSearchAdapterId(filters.adapterId);
       setContentSearchCardKinds(filters.cardKinds);
       setContentSearchSemanticRoles(filters.semanticRoles);
@@ -878,23 +877,27 @@ export function ConversationsPage({
     }
 
     startedNavigationNonceRef.current = navigationTarget.nonce;
-    openConversationTarget({
-      appId: targetSession.adapter_id,
-      projectKey:
-        currentRecordKind === "web"
-          ? null
-          : (normalizedProjectPath(targetSession) ?? NO_PROJECT_GROUP_KEY),
-      turnId: navigationTarget.turnId ?? null,
-      searchTarget:
-        navigationTarget.blockId && navigationTarget.turnId
-          ? {
-              blockId: navigationTarget.blockId,
-              turnId: navigationTarget.turnId,
-              sessionId: targetSession.id,
-            }
-          : null,
-      sessionId: targetSession.id,
-    });
+    openConversationTarget(
+      {
+        appId: targetSession.adapter_id,
+        projectKey:
+          currentRecordKind === "web"
+            ? null
+            : (normalizedProjectPath(targetSession) ?? NO_PROJECT_GROUP_KEY),
+        turnId: navigationTarget.turnId ?? null,
+        searchTarget:
+          navigationTarget.blockId && navigationTarget.turnId
+            ? {
+                blockId: navigationTarget.blockId,
+                turnId: navigationTarget.turnId,
+                sessionId: targetSession.id,
+              }
+            : null,
+        sessionId: targetSession.id,
+      },
+      // 跨页深链一次性替换返回栈：全新跳转绝不继承上一次的陈旧来源。
+      { returnOrigin: navigationTarget.returnOrigin ?? { kind: "browser" } },
+    );
   }, [
     clearModelTagFilters,
     consumeNavigationTarget,
@@ -1196,7 +1199,16 @@ export function ConversationsPage({
     (target: SubagentSessionTarget) => {
       setSubagentNavigation(target);
       setPendingParentFocus(null);
-      openDetachedSession(target.childSessionId);
+      openDetachedSession(target.childSessionId, {
+        returnOrigin: {
+          kind: "parent-session",
+          parentSessionId: target.parentSessionId,
+          parentTurnIndex: target.parentTurnIndex ?? null,
+          agentRole: target.agentRole ?? undefined,
+        },
+        // push：保留底层 memory / search-dialog / browser 来源供逐级回退。
+        returnOriginMode: "push",
+      });
       refetchOpenSessionDetail(target.childSessionId);
     },
     [openDetachedSession, refetchOpenSessionDetail],
@@ -1208,6 +1220,10 @@ export function ConversationsPage({
   const handleReturnToParentSession = useCallback(
     (breadcrumb: ParentSessionBreadcrumb) => {
       setSubagentNavigation(null);
+      // 只有栈顶确实是 parent-session 才出栈，避免与主返回按钮重复弹栈。
+      if (returnStack[returnStack.length - 1]?.kind === "parent-session") {
+        popReturnOrigin();
+      }
       // 从检索命中的子代理会话返回时，当前 App/项目分组可能还停在别处：
       // 父会话若在目录里，顺手把分组切回它自己的位置，否则会被目录对账立刻关闭。
       const parentSession = sessions.find(
@@ -1225,7 +1241,7 @@ export function ConversationsPage({
           sessionId: parentSession.id,
         });
       } else {
-        openSession(breadcrumb.parentSessionId);
+        openSession(breadcrumb.parentSessionId, { preserveReturnStack: true });
       }
       setPendingParentFocus({
         sessionId: breadcrumb.parentSessionId,
@@ -1237,7 +1253,9 @@ export function ConversationsPage({
       currentRecordKind,
       openConversationTarget,
       openSession,
+      popReturnOrigin,
       refetchOpenSessionDetail,
+      returnStack,
       sessions,
     ],
   );
@@ -1246,15 +1264,27 @@ export function ConversationsPage({
     setPendingParentFocus(null);
   }, []);
 
-  /**
-   * 顶栏返回浏览视图：控制器只清会话选择，页面级子代理溯源状态必须一起清，
-   * 否则下次打开会话时会带着上一次下钻留下的面包屑/定位目标。
-   */
-  const handleCloseSession = useCallback(() => {
-    setSubagentNavigation(null);
-    setPendingParentFocus(null);
-    closeSession();
-  }, [closeSession]);
+  const {
+    backLabelKey,
+    backText,
+    handleNavigateBack,
+    handleReturnToBrowser,
+    showBrowserShortcut,
+  } = useConversationReturnNavigation({
+    closeSession,
+    effectiveContentSearchDialogOpen,
+    handleReturnToParentSession,
+    onReturnToMemory,
+    popReturnOrigin,
+    returnStack,
+    sessionView,
+    setEffectiveContentSearchDialogOpen,
+    setPendingParentFocus,
+    setReopenSearchHitKey,
+    setReturnStack,
+    setSubagentNavigation,
+    t,
+  });
 
   const activeParentBreadcrumb = useMemo<ParentSessionBreadcrumb | null>(() => {
     const current = sessionDetail?.session;
@@ -1280,26 +1310,34 @@ export function ConversationsPage({
 
   const handleOpenSearchHit = useCallback(
     (hit: ConversationSearchHit) => {
+      const returnOrigin: ConversationReturnOrigin = {
+        kind: "search-dialog",
+        recordKind: currentRecordKind,
+        activeHitKey: getHitKey(hit),
+      };
       // 子代理会话默认 user_visible = 0，不在会话目录里，必须走游离会话通道。
       if (hit.session.execution_origin === SUBAGENT_EXECUTION_ORIGIN) {
         setSubagentNavigation(null);
-        openDetachedSession(hit.session.id);
+        openDetachedSession(hit.session.id, { returnOrigin });
       } else {
-        openConversationTarget({
-          appId: hit.session.adapter_id,
-          projectKey:
-            currentRecordKind === "web"
-              ? null
-              : (normalizedProjectPath(hit.session) ?? NO_PROJECT_GROUP_KEY),
-          turnId: hit.turn_id,
-          searchTarget: {
-            blockId: hit.block_id,
-            cardType: hit.card_type,
+        openConversationTarget(
+          {
+            appId: hit.session.adapter_id,
+            projectKey:
+              currentRecordKind === "web"
+                ? null
+                : (normalizedProjectPath(hit.session) ?? NO_PROJECT_GROUP_KEY),
             turnId: hit.turn_id,
+            searchTarget: {
+              blockId: hit.block_id,
+              cardType: hit.card_type,
+              turnId: hit.turn_id,
+              sessionId: hit.session.id,
+            },
             sessionId: hit.session.id,
           },
-          sessionId: hit.session.id,
-        });
+          { returnOrigin },
+        );
       }
       if (hit.card_type !== "prompt") {
         updateContentVisibility(hit.card_type, true);
@@ -1533,95 +1571,55 @@ export function ConversationsPage({
           stickyBleed
         />
       ) : (
-        <div className="sticky top-[calc(var(--app-toolbar-top)+var(--app-notification-offset,0px))] z-10 -mx-[var(--app-page-x)] bg-theme-toolbar/78 shadow-[0_12px_28px_rgb(var(--theme-panel-shadow)/0.18)] backdrop-blur-xl">
-          <section
-            aria-label={t("conversation.content.filterAria")}
-            className="conversation-section-header flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto px-[var(--app-page-x)] py-3"
-          >
-            <ToolbarActionButton
-              icon={<ArrowLeft size={16} />}
-              label={t("conversation.session.backToBrowser")}
-              onClick={handleCloseSession}
-              text={t("conversation.session.back")}
-            />
-            <ConversationContentFilter
-              availableTypes={availableContentTypes}
-              colors={appSettings.conversations.contentCardColors}
-              onChange={(type, checked) =>
-                updateContentVisibility(type, checked)
-              }
-              t={t}
-              visibility={contentVisibility}
-            />
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              <ToolbarActionButton
-                icon={<Download size={16} />}
-                label={t("conversation.session.exportMarkdown")}
-                onClick={() =>
-                  openExportDialog(
-                    selectedTurnIds.size > 0 ? "turns" : "session",
-                    selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
-                  )
-                }
-                text={t("toolbar.export")}
-              />
-            </div>
-          </section>
-        </div>
+        <ConversationDetailToolbar
+          availableContentTypes={availableContentTypes}
+          backLabelKey={backLabelKey}
+          backText={backText}
+          contentCardColors={appSettings.conversations.contentCardColors}
+          contentVisibility={contentVisibility}
+          onBack={handleNavigateBack}
+          onContentVisibilityChange={updateContentVisibility}
+          onExport={() =>
+            openExportDialog(
+              selectedTurnIds.size > 0 ? "turns" : "session",
+              selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
+            )
+          }
+          onReturnToBrowser={handleReturnToBrowser}
+          showBrowserShortcut={showBrowserShortcut}
+          t={t}
+        />
       )}
 
-      <ConversationSearchDialog
-        activeTask={globalSearch?.activeTask ?? null}
+      <ConversationContentSearchDialog
         adapterId={effectiveContentSearchAdapterId}
         appMetaById={appMetaById}
         commitDelayMs={CONTENT_SEARCH_COMMIT_DELAY_MS}
         commitImmediatelyWhen={isConversationShortIdQuery}
         contentCardColors={appSettings.conversations.contentCardColors}
+        currentRecordKind={currentRecordKind}
+        globalSearch={globalSearch}
         includePrompts={effectiveContentSearchIncludesPrompts}
+        loadMoreFallback={handleLoadMoreSearchResults}
         loading={effectiveContentSearchLoading}
         loadingMore={effectiveContentSearchLoadingMore}
         onAdapterChange={setContentSearchAdapterId}
         onApplyFilters={handleApplyContentSearchFilters}
-        onCancelActiveTask={
-          globalSearch
-            ? () => void globalSearch.cancelActiveSearch()
-            : undefined
-        }
         onCardKindToggle={toggleContentSearchCardKind}
-        onClose={() => setEffectiveContentSearchDialogOpen(false)}
-        onConfirmConflictReplace={
-          globalSearch
-            ? () => void globalSearch.confirmConflictReplace()
-            : undefined
-        }
-        onDismissConflictKeepWaiting={globalSearch?.dismissConflictKeepWaiting}
-        onLoadMore={
-          globalSearch
-            ? () => void globalSearch.loadMore()
-            : handleLoadMoreSearchResults
-        }
+        onClose={() => {
+          setEffectiveContentSearchDialogOpen(false);
+          setReopenSearchHitKey(null);
+        }}
         onOpenHit={handleOpenSearchHit}
-        onQueryChange={setContentQuery}
         onPromptToggle={() =>
           setContentSearchIncludesPrompts((current) => !current)
         }
+        onQueryChange={setContentQuery}
+        onSearchCommitted={() => setReopenSearchHitKey(null)}
         onSemanticRoleToggle={toggleContentSearchSemanticRole}
         onShowAllCardTypes={showAllContentSearchCardTypes}
-        onSubmitSearch={
-          globalSearch
-            ? (nextQuery, filters) =>
-                void globalSearch.submitSearch({
-                  query: nextQuery,
-                  recordKind: currentRecordKind,
-                  adapterId: filters.adapterId,
-                  cardKinds: filters.cardKinds,
-                  semanticRoles: filters.semanticRoles,
-                  includePrompts: filters.includePrompts,
-                })
-            : undefined
-        }
         open={effectiveContentSearchDialogOpen}
-        pendingConflict={globalSearch?.pendingConflict ?? null}
+        preferredActiveHitKey={reopenSearchHitKey}
         query={effectiveContentQuery}
         result={effectiveContentSearchResult}
         selectedCardKinds={effectiveContentSearchCardKinds}
