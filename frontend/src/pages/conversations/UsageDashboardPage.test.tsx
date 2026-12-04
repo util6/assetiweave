@@ -366,4 +366,13 @@ describe("UsageDashboardPage", () => {
     expect(screen.queryByText(/已入库/)).toBeNull();
     expect(screen.queryByText(/条事件/)).toBeNull();
   });
+
+  it("传入 onBack 时点击头部「返回」按钮触发回调", async () => {
+    const onBack = vi.fn();
+    render(<UsageDashboardPage onBack={onBack} />);
+    await waitFor(() => expect(dashboardMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });
