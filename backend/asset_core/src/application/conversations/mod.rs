@@ -20,6 +20,7 @@ pub mod conversation_search;
 mod conversation_search_storage;
 pub mod conversation_sources;
 pub mod conversation_storage;
+pub(crate) mod conversation_sync_outcome;
 pub mod conversation_sync_pipeline;
 pub mod conversation_sync_support;
 pub mod conversation_usage;

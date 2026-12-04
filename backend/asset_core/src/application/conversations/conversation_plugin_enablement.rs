@@ -90,6 +90,18 @@ impl PluginEnablement {
         }
     }
 
+    /// The branded `com.assetiweave.*` package id for an adapter, or the adapter
+    /// id itself when no package bridge is known.
+    ///
+    /// #349 surfaces plugin-level skips keyed by the package id, so every
+    /// adapter id must be resolvable back to the declaration namespace.
+    pub(crate) fn plugin_id_for_adapter(&self, adapter_id: &str) -> String {
+        self.plugin_by_adapter
+            .get(adapter_id)
+            .cloned()
+            .unwrap_or_else(|| adapter_id.to_string())
+    }
+
     /// Whether the user declared this adapter's plugin enabled.
     ///
     /// Both spellings are accepted: the branded package id from the declaration
