@@ -1,10 +1,11 @@
 use super::conversation_adapters::conversation_storage_error;
+use super::conversation_sync_outcome::{apply_sync_task_outcome, diagnose_sync};
 use super::conversation_sync_support::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::pricing::canonical_base_model;
 use crate::backend::infrastructure::tasks::{
-    stages, StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
+    stages, StageStatus, TaskActivity, TaskFailure, TaskStage,
 };
 use crate::backend::store::{upsert_auto_bindings_sqlx, AutoBindingInput, AutoBindingWriteMode};
 use serde_json::{json, Value};
@@ -15,6 +16,15 @@ use serde_json::{json, Value};
 /// just "nothing installed yet" and must degrade to a no-op (#196).
 fn has_explicit_target(params: &ConversationSyncParams) -> bool {
     params.source_id.is_some() || params.adapter_id.is_some()
+}
+
+/// Human-readable description of the explicit target for the NotFound message.
+fn describe_explicit_target(params: &ConversationSyncParams) -> String {
+    match (params.adapter_id.as_deref(), params.source_id.as_deref()) {
+        (Some(adapter_id), _) => format!("adapter '{adapter_id}'"),
+        (None, Some(source_id)) => format!("source '{source_id}'"),
+        (None, None) => "the requested target".to_string(),
+    }
 }
 
 /// 从单源同步结果里按记录前缀还原本次真正落库的会话主键。
@@ -111,6 +121,13 @@ impl AppService {
             ));
         }
 
+        // #349: classify the run (ran vs an empty run) and collect plugin-level
+        // skips once the participating sources are known. `adapter_map` still owns
+        // every installed adapter and `skipped` is already complete here, so the
+        // diagnostics never introduce a second enablement/unavailable check.
+        let diagnostics = diagnose_sync(adapter_map.values(), &enablement, &skipped);
+        let empty_run = diagnostics.outcome.is_empty_run();
+
         let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationSource>> =
             std::collections::BTreeMap::new();
         for source in sources {
@@ -179,7 +196,7 @@ impl AppService {
                     metadata: None,
                 });
             }
-            if !params.dry_run {
+            if !params.dry_run && !empty_run {
                 // 收尾的按需查价是同步的最后一个阶段，必须在任务描述符里显式声明，
                 // 否则 Task Center 会在它仍运行时显示全部阶段已完成。
                 stages.push(TaskStage {
@@ -199,7 +216,9 @@ impl AppService {
                     metadata: None,
                 });
             }
-            let _ = task_runtime.set_stages(task_id, stages);
+            if !stages.is_empty() {
+                let _ = task_runtime.set_stages(task_id, stages);
+            }
         }
 
         let total_source_count = adapter_groups.values().map(|g| g.len()).sum::<usize>();
@@ -576,9 +595,13 @@ impl AppService {
             && skipped.is_empty()
             && has_explicit_target(&params)
         {
-            return Err(AppError::NotFound(
-                "no matching conversation sources".to_string(),
-            ));
+            // An explicitly requested source/adapter that matches nothing is a
+            // real, actionable miss — never swallowed by the #349 empty-run
+            // outcome. Name the target so the user can fix it.
+            return Err(AppError::NotFound(format!(
+                "no matching conversation sources for {}; install the plugin or enable it in plugins.json",
+                describe_explicit_target(&params)
+            )));
         }
 
         let total_session_failures = results
@@ -586,49 +609,23 @@ impl AppService {
             .filter_map(|r| r.get("session_failures").and_then(Value::as_array))
             .map(|arr| arr.len())
             .sum::<usize>();
-        let total_failure_count = errors.len() + total_session_failures;
 
         if let Some(task_id) = task_id {
-            if !results.is_empty() && total_failure_count == 0 {
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::Success,
-                    Some(format!("成功同步 {} 个数据源", results.len())),
-                    None,
-                );
-            } else if !results.is_empty() && total_failure_count > 0 {
-                let mut notes = Vec::new();
-                if !errors.is_empty() {
-                    notes.push(format!("{} 个数据源异常", errors.len()));
-                }
-                if total_session_failures > 0 {
-                    notes.push(format!("{} 个会话导入失败", total_session_failures));
-                }
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::PartialSuccess,
-                    Some(format!(
-                        "部分成功：{} 个数据源处理完成，{}",
-                        results.len(),
-                        notes.join("，")
-                    )),
-                    Some(format!("同步过程中出现异常：{}", notes.join("，"))),
-                );
-            } else if results.is_empty() && total_failure_count > 0 {
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::Failure,
-                    None,
-                    Some(format!(
-                        "所有数据源同步均失败（{} 个错误）",
-                        total_failure_count
-                    )),
-                );
-            }
+            // #349: empty runs report the reason instead of a misleading
+            // "成功同步 0 个数据源"; real runs keep the success/partial/failure text.
+            apply_sync_task_outcome(
+                task_runtime,
+                task_id,
+                &diagnostics,
+                results.len(),
+                errors.len(),
+                total_session_failures,
+            );
         }
 
         let mut legacy_reprojection = crate::backend::store::LegacyReprojectionReport::default();
         if !params.dry_run
+            && !empty_run
             && matches!(params.mode, ConversationSyncMode::Full)
             && !matches!(
                 record_kind,
@@ -677,6 +674,7 @@ impl AppService {
         }
 
         if !params.dry_run
+            && !empty_run
             && params.source_id.is_none()
             && params.adapter_id.is_none()
             && record_kind.is_none()
@@ -696,7 +694,7 @@ impl AppService {
             .sum::<u64>();
         // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
         // 拉价失败只记 warn，绝不让同步整体失败，也不阻塞主同步流程。
-        let newly_priced_models = if params.dry_run {
+        let newly_priced_models = if params.dry_run || empty_run {
             0
         } else {
             let task_ctx = task_id.and_then(|tid| task_runtime.task_context(tid).ok());
@@ -741,6 +739,8 @@ impl AppService {
         Ok(json!({
             "dry_run": params.dry_run,
             "mode": params.mode,
+            "outcome": diagnostics.outcome.as_str(),
+            "skippedPlugins": diagnostics.skipped_plugins_value(),
             "record_kind": record_kind.map(|kind| match kind {
                 crate::backend::domain::conversations::ConversationRecordKind::Session => "session",
                 crate::backend::domain::conversations::ConversationRecordKind::Web => "web",
