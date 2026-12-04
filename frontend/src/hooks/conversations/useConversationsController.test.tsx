@@ -69,6 +69,11 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
       <output data-testid="return-stack">
         {JSON.stringify(controller.returnStack)}
       </output>
+      <output data-testid="has-direct-push">
+        {String(
+          Object.prototype.hasOwnProperty.call(controller, "pushReturnOrigin"),
+        )}
+      </output>
       <button onClick={() => controller.openSession("session-1")} type="button">
         Open session
       </button>
@@ -307,5 +312,13 @@ describe("useConversationsController", () => {
     expect(screen.getByTestId("return-stack").textContent).toBe(
       JSON.stringify([]),
     );
+  });
+
+  it("keeps exactly one push path: the controller exposes no direct push", () => {
+    render(<Fixture recordKind="session" />);
+
+    // 只有 openConversationTarget / openDetachedSession + returnOriginMode:"push"
+    // 能压栈，避免再出现一条生产代码从未调用的重复实现。
+    expect(screen.getByTestId("has-direct-push").textContent).toBe("false");
   });
 });

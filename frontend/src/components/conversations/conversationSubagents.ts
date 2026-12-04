@@ -351,6 +351,27 @@ function contentNodeLocator(node: ConversationContentNode): string {
 }
 
 /**
+ * 构造父会话面包屑的唯一实现：短 ID 与 1 基轮次序号都由 `parentTurnIndex` 派生，
+ * 因此「子会话元数据反解」「返回栈来源还原」「页面当前下钻上下文」三处调用方
+ * 不必各自重复拼装同一个对象。
+ */
+export function parentBreadcrumbFor(input: {
+  agentRole?: string;
+  parentSessionId: string;
+  parentTurnIndex?: number | null;
+}): ParentSessionBreadcrumb {
+  const parentTurnIndex = input.parentTurnIndex ?? undefined;
+  return {
+    agentRole: input.agentRole,
+    parentSessionId: input.parentSessionId,
+    parentShortId: conversationIdFragment(input.parentSessionId),
+    parentTurnIndex,
+    parentTurnNumber:
+      parentTurnIndex === undefined ? undefined : parentTurnIndex + 1,
+  };
+}
+
+/**
  * 从子代理会话自身的 `execution_purpose` 反解父会话面包屑。
  *
  * 搜索命中或外部深链直接打开子会话时，没有前端跳转栈可用，
@@ -377,15 +398,12 @@ export function parentSessionBreadcrumb(
     numberField(purpose?.parent_turn) ??
     numberField(spawnAnchor?.turn_index) ??
     numberField(spawnAnchor?.parent_turn_index);
-  return {
+  return parentBreadcrumbFor({
     agentRole:
       stringField(purpose?.agent_role) ?? stringField(spawnAnchor?.agent_role),
     parentSessionId,
-    parentShortId: conversationIdFragment(parentSessionId),
     parentTurnIndex,
-    parentTurnNumber:
-      parentTurnIndex === undefined ? undefined : parentTurnIndex + 1,
-  };
+  });
 }
 
 function parseJsonObject(raw: string | null | undefined): JsonObject | null {

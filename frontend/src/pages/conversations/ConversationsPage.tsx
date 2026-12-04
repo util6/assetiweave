@@ -54,6 +54,7 @@ import { SubagentChipList } from "../../components/conversations/ConversationTur
 import {
   collectSubagentPortals,
   mainConversationTurns,
+  parentBreadcrumbFor,
   parentSessionBreadcrumb,
   SUBAGENT_EXECUTION_ORIGIN,
   type ParentSessionBreadcrumb,
@@ -75,6 +76,7 @@ import {
 import { ConversationDetailToolbar } from "./ConversationDetailToolbar";
 import { useConversationReturnNavigation } from "./useConversationReturnNavigation";
 import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
+import type { MemoryOriginSubNavId } from "../../store/ui/conversationUiStore";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
 import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagFilterDropdown";
@@ -236,7 +238,7 @@ export function ConversationsPage({
   onNotifyError: (message: string) => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
   onReady?: () => void;
-  onReturnToMemory?: (subNavId: "recent" | "recall") => void;
+  onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
@@ -1215,15 +1217,19 @@ export function ConversationsPage({
   );
 
   /**
-   * 子会话顶栏面包屑回跳父会话，并把父轮次作为一次性定位目标。
+   * 子会话回跳父会话，并把父轮次作为一次性定位目标。
+   * `popOrigin` 默认 true（内容区面包屑自行出栈）；顶栏主返回按钮已先出栈，故传 false。
    */
   const handleReturnToParentSession = useCallback(
-    (breadcrumb: ParentSessionBreadcrumb) => {
+    (
+      breadcrumb: ParentSessionBreadcrumb,
+      options?: { popOrigin?: boolean },
+    ) => {
       setSubagentNavigation(null);
-      // 只有栈顶确实是 parent-session 才出栈，避免与主返回按钮重复弹栈。
-      if (returnStack[returnStack.length - 1]?.kind === "parent-session") {
-        popReturnOrigin();
-      }
+      const shouldPop =
+        (options?.popOrigin ?? true) &&
+        returnStack[returnStack.length - 1]?.kind === "parent-session";
+      if (shouldPop) popReturnOrigin();
       // 从检索命中的子代理会话返回时，当前 App/项目分组可能还停在别处：
       // 父会话若在目录里，顺手把分组切回它自己的位置，否则会被目录对账立刻关闭。
       const parentSession = sessions.find(
@@ -1290,15 +1296,11 @@ export function ConversationsPage({
     const current = sessionDetail?.session;
     if (!current) return null;
     if (subagentNavigation?.childSessionId === current.id) {
-      return {
+      return parentBreadcrumbFor({
         agentRole: subagentNavigation.agentRole ?? undefined,
         parentSessionId: subagentNavigation.parentSessionId,
-        parentShortId: conversationIdFragment(
-          subagentNavigation.parentSessionId,
-        ),
         parentTurnIndex: subagentNavigation.parentTurnIndex,
-        parentTurnNumber: subagentNavigation.parentTurnIndex + 1,
-      };
+      });
     }
     return parentSessionBreadcrumb(current);
   }, [sessionDetail?.session, subagentNavigation]);
@@ -1573,7 +1575,7 @@ export function ConversationsPage({
       ) : (
         <ConversationDetailToolbar
           availableContentTypes={availableContentTypes}
-          backLabelKey={backLabelKey}
+          backLabel={t(backLabelKey)}
           backText={backText}
           contentCardColors={appSettings.conversations.contentCardColors}
           contentVisibility={contentVisibility}
@@ -1615,7 +1617,7 @@ export function ConversationsPage({
           setContentSearchIncludesPrompts((current) => !current)
         }
         onQueryChange={setContentQuery}
-        onSearchCommitted={() => setReopenSearchHitKey(null)}
+        onSearchEdited={() => setReopenSearchHitKey(null)}
         onSemanticRoleToggle={toggleContentSearchSemanticRole}
         onShowAllCardTypes={showAllContentSearchCardTypes}
         open={effectiveContentSearchDialogOpen}

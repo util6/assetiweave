@@ -23,7 +23,10 @@ import {
   type ConversationNavigationTarget,
 } from "./navigationTargets";
 import { useAppUiStore } from "../store/ui/appUiStore";
-import { useConversationUiStore } from "../store/ui/conversationUiStore";
+import {
+  useConversationUiStore,
+  type MemoryOriginSubNavId,
+} from "../store/ui/conversationUiStore";
 
 const LogViewerModal = lazy(() =>
   import("../components/logs/LogViewerModal").then((module) => ({
@@ -205,7 +208,7 @@ export function AppRouter() {
   }
 
   function handleMemoryNavigation(memoryTarget: MemoryNavigationTarget) {
-    const originSubNavId: "recent" | "recall" =
+    const originSubNavId: MemoryOriginSubNavId =
       activeSubNavId === "recall" ? "recall" : "recent";
     const target = createConversationNavigationTarget({
       blockId:

@@ -5,6 +5,7 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type {
   ConversationReturnOrigin,
   ConversationSessionView,
+  MemoryOriginSubNavId,
 } from "../../store/ui/conversationUiStore";
 import {
   backLabelKeyForOrigin,
@@ -16,8 +17,11 @@ import {
 export interface UseConversationReturnNavigationOptions {
   closeSession: () => void;
   effectiveContentSearchDialogOpen: boolean;
-  handleReturnToParentSession: (breadcrumb: ParentSessionBreadcrumb) => void;
-  onReturnToMemory?: (subNavId: "recent" | "recall") => void;
+  handleReturnToParentSession: (
+    breadcrumb: ParentSessionBreadcrumb,
+    options?: { popOrigin?: boolean },
+  ) => void;
+  onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
   popReturnOrigin: () => ConversationReturnOrigin | null;
   returnStack: ConversationReturnOrigin[];
   sessionView: ConversationSessionView;
@@ -51,18 +55,18 @@ export function useConversationReturnNavigation({
   t,
 }: UseConversationReturnNavigationOptions) {
   const handleNavigateBack = useCallback(() => {
-    const origin = returnStack[returnStack.length - 1] ?? null;
+    // 出栈即「读栈顶」：唯一来源，且返回值就是本次要消费的来源。
+    const origin = popReturnOrigin();
     if (origin?.kind === "parent-session") {
-      const breadcrumb = parentBreadcrumbFromOrigin(origin);
-      if (breadcrumb) {
-        // 委托给内容区面包屑同一路径：它内部只出栈一次并聚焦原轮次。
-        handleReturnToParentSession(breadcrumb);
-        return;
-      }
+      // 已在此处出栈，委托内容区面包屑同一路径时不再重复弹栈。
+      handleReturnToParentSession(parentBreadcrumbFromOrigin(origin)!, {
+        popOrigin: false,
+      });
+      return;
     }
     setSubagentNavigation(null);
     setPendingParentFocus(null);
-    if (origin) popReturnOrigin();
+    // closeSession() 自身会把返回栈清空，这里不再单独出栈。
     closeSession();
     if (origin?.kind === "memory") {
       // 未传入 onReturnToMemory（孤立单测）时安全降级为仅关闭会话。
@@ -76,7 +80,6 @@ export function useConversationReturnNavigation({
     handleReturnToParentSession,
     onReturnToMemory,
     popReturnOrigin,
-    returnStack,
     setEffectiveContentSearchDialogOpen,
     setPendingParentFocus,
     setReopenSearchHitKey,
