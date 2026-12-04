@@ -7,7 +7,7 @@ use super::web_takeover::{
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
     provider_for_site_id, Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain,
-    AccountStatus, ConversationSource, ConversationSourceKind, WebSyncAccountConfig,
+    AccountStatus, ConversationSourceKind, ConversationStream, WebSyncAccountConfig,
     DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
 };
 use crate::backend::infrastructure::browser_host::BrowserEngine;
@@ -22,7 +22,7 @@ use crate::backend::infrastructure::tasks::{
 use crate::backend::store::{
     begin_immediate, find_web_account_by_identifier_sqlx, insert_account_sqlx_tx,
     insert_web_sync_config_sqlx_tx, load_web_sync_config_sqlx, update_account_sqlx_tx,
-    update_web_sync_config_sqlx_tx, upsert_conversation_source_sqlx_tx,
+    update_web_sync_config_sqlx_tx, upsert_conversation_stream_sqlx_tx,
 };
 use chrono::Utc;
 use std::path::Path;
@@ -377,16 +377,13 @@ impl AppService {
         )?;
         let source_location =
             normalize_std_path_for_storage(&self.web_account_work_dir(site_id, &account.id))?;
-        let source = ConversationSource {
+        let source = ConversationStream {
             id: format!("{site_id}-{}", account.id),
             adapter_id: site_id.to_string(),
             name: format!("{display_name} · {site_id}"),
             kind: ConversationSourceKind::Directory,
             location: source_location,
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -414,7 +411,7 @@ impl AppService {
             insert_account_sqlx_tx(&mut tx, self.tenant_id(), &account)
                 .await
                 .map_err(AppError::Store)?;
-            upsert_conversation_source_sqlx_tx(&mut tx, self.tenant_id(), &source)
+            upsert_conversation_stream_sqlx_tx(&mut tx, self.tenant_id(), &source)
                 .await
                 .map_err(AppError::Store)?;
             insert_web_sync_config_sqlx_tx(&mut tx, self.tenant_id(), &config)

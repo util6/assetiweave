@@ -7,7 +7,7 @@ use crate::backend::application::{
     ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,
     ConversationSourceDisableParams, ConversationSourceUpsertParams,
 };
-use crate::backend::domain::{ConversationAdapter, ConversationSource};
+use crate::backend::domain::{ConversationAdapter, ConversationStream};
 use crate::backend::infrastructure::conversations::{
     ConversationCommandProjection, ConversationCommandProjectionParams,
     ExternalAdapterRegisterParams, ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams,
@@ -113,11 +113,11 @@ pub(crate) async fn project_conversation_command_parts(
 }
 
 #[tauri::command]
-pub(crate) async fn list_conversation_sources(
+pub(crate) async fn list_conversation_streams(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<Vec<ConversationSource>> {
+) -> RuntimeAppResult<Vec<ConversationStream>> {
     AppService::from_runtime(&state.runtime)
-        .list_conversation_sources()
+        .list_conversation_streams()
         .await
 }
 

@@ -13,59 +13,47 @@ pub struct RecentConversationSessionRecord {
 
 /// 内置来源的静态目录（只描述定义，不代表一定落库）。
 ///
-/// 是否物化见 `seed_builtin_conversation_sources_sqlx`：只有对应当前租户已存在
+/// 是否物化见 `seed_builtin_conversation_streams_sqlx`：只有对应当前租户已存在
 /// 适配器的条目才会写成来源行。
-pub(super) fn builtin_sources(now: &str) -> Vec<ConversationSource> {
+pub(super) fn builtin_sources(now: &str) -> Vec<ConversationStream> {
     vec![
-        ConversationSource {
+        ConversationStream {
             id: "codex-live".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.codex".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "claude-code-live".to_string(),
             adapter_id: "claude-code".to_string(),
             name: "Claude Code local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.claude/projects".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "opencode-live".to_string(),
             adapter_id: "opencode".to_string(),
             name: "OpenCode local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.local/share/opencode/opencode.db".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "codebuddy-live".to_string(),
             adapter_id: "codebuddy".to_string(),
             name: "CodeBuddy local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.codebuddy".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
@@ -133,7 +121,7 @@ pub(super) fn is_droppable_internal_session(
 }
 
 pub(super) fn conversation_session_from_normalized(
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     now: &str,
 ) -> ConversationSession {
@@ -189,7 +177,7 @@ pub(super) fn conversation_session_from_normalized(
 /// 这里把两者都落进 `execution_purpose`：`parent_external_id` 供溯源展示，
 /// `parent_session_id` 供父快照整包替换时做孤儿子会话对账。
 fn normalize_execution_purpose(
-    source: &ConversationSource,
+    source: &ConversationStream,
     execution_origin: &str,
     normalized: &NormalizedConversationSession,
 ) -> Option<String> {

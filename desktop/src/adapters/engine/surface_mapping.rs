@@ -392,7 +392,7 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     },
     SurfaceMapping {
         canonical_method: "conversation.source.list",
-        tauri_command: Some("list_conversation_sources"),
+        tauri_command: Some("list_conversation_streams"),
         note: None,
     },
     SurfaceMapping {

@@ -146,7 +146,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
+        ServiceAsync => |service, _params| service.list_conversation_streams().await,
         &[],
         Some("aiwc conversation source list")
     ),
@@ -367,14 +367,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
-        "list_conversation_sources",
+        "list_conversation_streams",
         "conversation.source.list",
         "List conversation sources",
         Read,
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
+        ServiceAsync => |service, _params| service.list_conversation_streams().await,
         &[],
         None
     ),

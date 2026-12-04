@@ -17,7 +17,7 @@ async fn seed(pool: &SqlitePool, statements: &[&str]) {
 
 fn source_fixture(adapter_id: &str) -> String {
     format!(
-        "INSERT INTO conversation_sources (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
          VALUES ('{TENANT}', '{SOURCE}', '{adapter_id}', 'Source', 'fs', '/path', 1, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')"
     )
 }

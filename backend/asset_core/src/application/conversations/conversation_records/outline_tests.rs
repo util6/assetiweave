@@ -3,7 +3,7 @@ use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
-    ConversationSource, ConversationSourceKind, NormalizedConversationPart,
+    ConversationSourceKind, ConversationStream, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use uuid::Uuid;
@@ -52,16 +52,13 @@ async fn test_conversation_outline_and_card_get_full_suite() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -174,7 +171,7 @@ async fn test_conversation_outline_and_card_get_full_suite() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -514,23 +511,20 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "subagent-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Subagent Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/subagent".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .expect("upsert source");
 
@@ -932,16 +926,13 @@ async fn test_answer_summary_and_batch_outline_suite() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "source-batch".to_string(),
         adapter_id: "adapter-batch".to_string(),
         name: "Batch Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/batch".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -949,7 +940,7 @@ async fn test_answer_summary_and_batch_outline_suite() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .expect("upsert source");
 
@@ -1223,16 +1214,13 @@ async fn test_conversation_outline_layer_exploration() {
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -1348,7 +1336,7 @@ async fn test_conversation_outline_layer_exploration() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(

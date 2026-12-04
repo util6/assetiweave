@@ -72,7 +72,7 @@ impl AppService {
         let enablement = self.load_plugin_enablement().await?;
         let mut skipped = Vec::new();
         let mut matched_any_source = false;
-        let sources = super::conversation_sources::list_sources(self.db.pool(), self.tenant_id())
+        let sources = super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
             .await
             .map_err(conversation_storage_error)?
             .into_iter()
@@ -93,7 +93,7 @@ impl AppService {
             .filter_map(|source| {
                 matched_any_source = true;
                 // #346: participation is the user's `plugins.json` declaration,
-                // never the legacy `conversation_sources.enabled` column. A declared
+                // never the legacy `conversation_streams.enabled` column. A declared
                 // plugin whose disk directory is missing/corrupt is reported as an
                 // "unavailable" skip instead of being silently dropped or flipping
                 // the declaration back to 0.
@@ -128,7 +128,7 @@ impl AppService {
         let diagnostics = diagnose_sync(adapter_map.values(), &enablement, &skipped);
         let empty_run = diagnostics.outcome.is_empty_run();
 
-        let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationSource>> =
+        let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationStream>> =
             std::collections::BTreeMap::new();
         for source in sources {
             adapter_groups

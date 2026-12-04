@@ -162,7 +162,7 @@ pub(crate) fn command_handler(
         enable_conversation_adapter,
         disable_conversation_adapter,
         project_conversation_command_parts,
-        list_conversation_sources,
+        list_conversation_streams,
         upsert_conversation_source,
         disable_conversation_source,
         list_conversation_script_catalog,

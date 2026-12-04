@@ -871,7 +871,7 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
     // Add a source referencing this adapter
     sqlx::query(
         r#"
-        INSERT INTO conversation_sources (
+        INSERT INTO conversation_streams (
             tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
         ) VALUES ('default', 'src-1', ?1, 'Test Source', 'directory', '/tmp/src', 1, '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z')
         "#,
@@ -916,15 +916,15 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
         "conversation_adapters row must be deleted on deactivate"
     );
 
-    // b) conversation_sources enabled was set to 0
+    // b) conversation_streams enabled was set to 0
     let source_enabled: i64 =
-        sqlx::query_scalar("SELECT enabled FROM conversation_sources WHERE id = 'src-1'")
+        sqlx::query_scalar("SELECT enabled FROM conversation_streams WHERE id = 'src-1'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(
         source_enabled, 0,
-        "conversation_sources must be disabled on deactivate"
+        "conversation_streams must be disabled on deactivate"
     );
 
     // c) app_extensions updated to broken / failed / runtime_missing

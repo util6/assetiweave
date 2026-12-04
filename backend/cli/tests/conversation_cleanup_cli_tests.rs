@@ -5,12 +5,12 @@ use assert_cmd::Command;
 use asset_core::application::AppService;
 use asset_core::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use asset_core::domain::{
-    stable_id, ConversationSource, ConversationSourceKind, ConversationSyncMode,
+    stable_id, ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use asset_core::infrastructure::runtime::RuntimeRole;
 use asset_core::store::{
-    import_conversation_sessions_advanced_sqlx, upsert_conversation_source_sqlx,
+    import_conversation_sessions_advanced_sqlx, upsert_conversation_stream_sqlx,
 };
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -71,20 +71,17 @@ async fn seed(home: &Path) -> Seeded {
     let service = AppService::from_runtime(&runtime);
     let tenant_id = service.tenant_id().to_string();
     let now = "2026-11-30T00:00:00Z".to_string();
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: SOURCE_ID.to_string(),
         adapter_id: "codex".to_string(),
         name: "cleanup cli source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/cleanup-cli-sessions".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    upsert_conversation_source_sqlx(service.pool(), &tenant_id, &source)
+    upsert_conversation_stream_sqlx(service.pool(), &tenant_id, &source)
         .await
         .expect("seed source");
 

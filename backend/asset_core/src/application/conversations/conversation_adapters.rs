@@ -56,7 +56,7 @@ impl AppService {
         Vec<crate::backend::infrastructure::conversations::ConversationAdapterRuntimeStatus>,
     > {
         let adapters = self.list_conversation_adapters().await?;
-        let sources = self.list_conversation_sources().await?;
+        let sources = self.list_conversation_streams().await?;
         let settings = self.app_settings_value();
         crate::backend::infrastructure::conversations::list_conversation_adapter_runtime_statuses_with_settings(
             &adapters, &sources, &settings,
@@ -113,16 +113,7 @@ impl AppService {
             // Registration is an explicit user action: record the declaration in
             // `plugins.json`, the single enablement authority (#346).
             self.declare_adapter_plugin_enabled(&adapter.id).await?;
-            if reactivating_builtin {
-                crate::backend::store::enable_conversation_sources_by_adapter_sqlx(
-                    pool,
-                    tenant_id,
-                    &adapter.id,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
-            }
-            // 注册是适配器进入系统的另一条入口：内置来源可能因为适配器此前
+            // 注册是适配器进入系统的另一条入口：内置数据流可能因为适配器此前
             // 不存在而从未落库，这里补一次（幂等，不覆盖用户改过的行）。
             super::conversation_storage::seed_builtin_sources_for_tenant(pool, tenant_id).await;
         }
@@ -272,70 +263,22 @@ impl AppService {
         .map_err(conversation_external_error)
     }
 
-    pub async fn list_conversation_sources(&self) -> AppResult<Vec<ConversationSource>> {
-        super::conversation_sources::list_sources(self.db.pool(), self.tenant_id())
+    /// List the persisted conversation data streams.
+    ///
+    /// This is an internal/test-facing accessor, **not** a user surface: the
+    /// `conversation_sources` CLI/Tauri/UI concept was removed (#351). It only
+    /// feeds runtime-status derivation and sync fan-out.
+    pub async fn list_conversation_streams(&self) -> AppResult<Vec<ConversationStream>> {
+        super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
             .await
             .map_err(conversation_storage_error)
     }
 
-    pub async fn upsert_conversation_source(
-        &self,
-        params: ConversationSourceUpsertParams,
-    ) -> AppResult<Value> {
-        let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        if super::conversation_storage::load_adapter(pool, tenant_id, &params.source.adapter_id)
+    /// Persist a single data stream identity (test / internal seeding helper).
+    pub async fn save_conversation_stream(&self, stream: &ConversationStream) -> AppResult<()> {
+        super::conversation_streams::save_source(self.db.pool(), self.tenant_id(), stream)
             .await
-            .map_err(conversation_storage_error)?
-            .is_none()
-        {
-            return Err(AppError::NotFound(format!(
-                "conversation adapter not found: {}",
-                params.source.adapter_id
-            )));
-        }
-        if params.dry_run {
-            return Ok(json!({
-                "dry_run": true,
-                "source": params.source
-            }));
-        }
-        super::conversation_sources::save_source(pool, tenant_id, &params.source)
-            .await
-            .map_err(conversation_storage_error)?;
-        Ok(json!({
-            "dry_run": false,
-            "source": params.source
-        }))
-    }
-
-    pub async fn disable_conversation_source(
-        &self,
-        params: ConversationSourceDisableParams,
-    ) -> AppResult<Value> {
-        let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let source = super::conversation_sources::load_source(pool, tenant_id, &params.id)
-            .await
-            .map_err(conversation_storage_error)?
-            .ok_or_else(|| {
-                AppError::NotFound(format!("conversation source not found: {}", params.id))
-            })?;
-        if params.dry_run {
-            return Ok(json!({
-                "dry_run": true,
-                "disabled": false,
-                "source": source
-            }));
-        }
-        let source = super::conversation_sources::disable_source(pool, tenant_id, &params.id)
-            .await
-            .map_err(conversation_storage_error)?;
-        Ok(json!({
-            "dry_run": false,
-            "disabled": true,
-            "source": source
-        }))
+            .map_err(conversation_storage_error)
     }
 }
 

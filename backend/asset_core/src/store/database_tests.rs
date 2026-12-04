@@ -663,7 +663,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
-        "conversation_sources",
+        "conversation_streams",
         "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
@@ -876,7 +876,7 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     ).expect("insert adapter");
 
     conn.execute(
-        "INSERT INTO conversation_sources (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) 
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) 
          VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', 1, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [tenant_id],
     ).expect("insert source");
@@ -2372,7 +2372,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
-        "conversation_sources",
+        "conversation_streams",
         "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
@@ -2441,7 +2441,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             "conversation_payload_policy_state",
             "conversation_search_index_state",
             "conversation_sessions",
-            "conversation_sources",
+            "conversation_streams",
             "conversation_turns",
             "web_record_parts",
             "web_record_sessions",
@@ -2592,7 +2592,7 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
             input_kinds, created_at, updated_at
         ) VALUES ('default', 'legacy-adapter', 'Legacy', 'external', '1.0.0', 1, 'trusted',
                   '[]', '[]', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
-        INSERT OR IGNORE INTO conversation_sources (
+        INSERT OR IGNORE INTO conversation_streams (
             tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
         ) VALUES ('default', 'legacy-source', 'legacy-adapter', 'Legacy source', 'directory',
                   '/tmp/legacy', 1, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');

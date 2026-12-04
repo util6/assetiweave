@@ -382,16 +382,13 @@ impl AppService {
         turns: &[MemoryRecallTurn],
     ) -> AppResult<()> {
         let now = Utc::now().to_rfc3339();
-        let source = crate::backend::domain::ConversationSource {
+        let source = crate::backend::domain::ConversationStream {
             id: RECALL_SOURCE_ID.to_string(),
             adapter_id: RECALL_ADAPTER_ID.to_string(),
             name: "AssetIWeave Recall sessions".to_string(),
             kind: ConversationSourceKind::Custom,
             location: "app://memory-recall".to_string(),
             config_json: Some(r#"{"readOnly":true,"owner":"assetiweave"}"#.to_string()),
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -462,7 +459,7 @@ impl AppService {
             user_visible: Some(false),
             turns: normalized_turns,
         };
-        crate::backend::application::conversations::conversation_sources::save_source(
+        crate::backend::application::conversations::conversation_streams::save_source(
             self.db.pool(),
             tenant_id,
             &source,

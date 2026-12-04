@@ -196,40 +196,34 @@ pub(super) fn map_sqlx_conversation_adapter_package(
 }
 
 #[derive(Debug, FromRow)]
-pub(super) struct ConversationSourceRow {
+pub(super) struct ConversationStreamRow {
     id: String,
     adapter_id: String,
     name: String,
     kind: String,
     location: String,
     config_json: Option<String>,
-    enabled: i64,
-    last_synced_at: Option<String>,
-    last_sync_status: Option<String>,
     created_at: String,
     updated_at: String,
 }
 
-impl ConversationSourceRow {
-    fn into_domain(self) -> StoreResult<ConversationSource> {
-        Ok(ConversationSource {
+impl ConversationStreamRow {
+    fn into_domain(self) -> StoreResult<ConversationStream> {
+        Ok(ConversationStream {
             id: self.id,
             adapter_id: self.adapter_id,
             name: self.name,
             kind: decode_enum(self.kind)?,
             location: self.location,
             config_json: self.config_json,
-            enabled: self.enabled == 1,
-            last_synced_at: self.last_synced_at,
-            last_sync_status: self.last_sync_status,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
     }
 }
 
-pub(super) fn map_sqlx_conversation_source(row: &SqliteRow) -> StoreResult<ConversationSource> {
-    ConversationSourceRow::from_row(row)
+pub(super) fn map_sqlx_conversation_stream(row: &SqliteRow) -> StoreResult<ConversationStream> {
+    ConversationStreamRow::from_row(row)
         .map_err(StoreError::external)?
         .into_domain()
 }

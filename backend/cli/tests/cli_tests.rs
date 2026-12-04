@@ -1594,16 +1594,13 @@ fn test_conversation_outline_exposes_subagent_semantics() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "codex-source".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -1734,7 +1731,7 @@ fn test_conversation_outline_exposes_subagent_semantics() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
         asset_core::store::import_conversation_sessions_sqlx(
@@ -2354,16 +2351,13 @@ fn test_conversation_search_command_keyword_vfox() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "codex-source".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2371,7 +2365,7 @@ fn test_conversation_search_command_keyword_vfox() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
 
@@ -2523,16 +2517,13 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "test-source-unproc".to_string(),
             adapter_id: "test-adapter-unproc".to_string(),
             name: "Test Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2540,7 +2531,7 @@ fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
 
@@ -2758,16 +2749,13 @@ fn test_conversation_batch_outline_and_prompts_cli() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "test-source-batch".to_string(),
             adapter_id: "test-adapter-batch".to_string(),
             name: "Test Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2775,7 +2763,7 @@ fn test_conversation_batch_outline_and_prompts_cli() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
 
@@ -2949,16 +2937,13 @@ fn test_conversation_outline_layer_cli() {
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "test-source-layer".to_string(),
             adapter_id: "test-adapter-layer".to_string(),
             name: "Test Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -2966,7 +2951,7 @@ fn test_conversation_outline_layer_cli() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
 

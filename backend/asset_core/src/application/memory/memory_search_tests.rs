@@ -2,7 +2,7 @@ use super::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     MemoryRecordKind, MemoryScope, NormalizedConversationPart, NormalizedConversationSession,
     NormalizedConversationTurn,
 };
@@ -29,7 +29,7 @@ async fn insert_test_source_and_session(
     session_title: &str,
     user_query: &str,
     assistant_reply: &str,
-) -> (ConversationSource, String) {
+) -> (ConversationStream, String) {
     let timestamp = "2026-08-30T22:00:00Z";
     let adapter_id = format!("{source_id}-adapter");
     let adapter = ConversationAdapter {
@@ -53,16 +53,13 @@ async fn insert_test_source_and_session(
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id,
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -103,7 +100,7 @@ async fn insert_test_source_and_session(
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -329,7 +326,7 @@ async fn search_memory_recall_excluded_records() {
 
     // (a) Disabled source
     sqlx::query(
-        "UPDATE conversation_sources SET enabled = 0 WHERE tenant_id = 'default' AND id = ?1",
+        "UPDATE conversation_streams SET enabled = 0 WHERE tenant_id = 'default' AND id = ?1",
     )
     .bind(&source.id)
     .execute(service.db.pool())
@@ -342,7 +339,7 @@ async fn search_memory_recall_excluded_records() {
     );
 
     sqlx::query(
-        "UPDATE conversation_sources SET enabled = 1 WHERE tenant_id = 'default' AND id = ?1",
+        "UPDATE conversation_streams SET enabled = 1 WHERE tenant_id = 'default' AND id = ?1",
     )
     .bind(&source.id)
     .execute(service.db.pool())
@@ -366,7 +363,7 @@ async fn search_memory_recall_excluded_records() {
         .expect("unmark session missing");
 
     // (c) assetiweave-memory-recall source
-    sqlx::query("UPDATE conversation_sources SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND id = ?1")
+    sqlx::query("UPDATE conversation_streams SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND id = ?1")
             .bind(&source.id)
             .execute(service.db.pool())
             .await

@@ -2,7 +2,7 @@ use crate::backend::domain::conversations::{
     ConversationRecordKind, ConversationSessionDetail, ConversationSessionListItem,
 };
 use crate::backend::domain::{
-    ConversationPart, ConversationSession, ConversationSource, NormalizedConversationSession,
+    ConversationPart, ConversationSession, ConversationStream, NormalizedConversationSession,
 };
 use crate::backend::store::{StoreError, StoreResult};
 use chrono::Utc;

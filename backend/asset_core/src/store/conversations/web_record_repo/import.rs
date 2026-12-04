@@ -3,7 +3,7 @@ use super::*;
 pub async fn import_web_record_sessions_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     dry_run: bool,
 ) -> StoreResult<ConversationImportResult> {

@@ -121,7 +121,7 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     assert_eq!(output.follow_up_suggestions, vec!["继续缩小时间范围"]);
 
     let source_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM conversation_sources WHERE tenant_id='default' AND id='assetiweave-memory-recall'",
+            "SELECT COUNT(*) FROM conversation_streams WHERE tenant_id='default' AND id='assetiweave-memory-recall'",
         )
         .fetch_one(service.db.pool())
         .await
@@ -304,7 +304,7 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
 
     let project_path = root.to_string_lossy().into_owned();
     sqlx::query(
-        "INSERT INTO conversation_sources (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
          VALUES ('default', 'src-legacy', 'codex', 'Legacy Source', 'directory', '/tmp/legacy', 1, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
     )
     .execute(service.db.pool())

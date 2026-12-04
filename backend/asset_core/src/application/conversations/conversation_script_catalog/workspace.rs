@@ -167,7 +167,7 @@ impl AppService {
             .map(|package| package.origin)
             .unwrap_or_else(|| infer_unmanaged_adapter_origin(adapter.as_ref()));
         let affected_sources = if let Some(adapter_id) = resolved_adapter_id.as_deref() {
-            self.list_conversation_sources()
+            self.list_conversation_streams()
                 .await?
                 .into_iter()
                 .filter(|source| source.adapter_id == adapter_id)

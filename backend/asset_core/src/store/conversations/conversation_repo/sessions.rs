@@ -239,10 +239,6 @@ pub(super) const LIST_RECENT_CONVERSATION_SESSIONS_SQL: &str = r#"
                s.last_cwd AS cwd,
                COALESCE(NULLIF(trim(a.name), ''), s.adapter_id) AS source_agent
         FROM conversation_sessions s
-        JOIN conversation_sources source
-          ON source.tenant_id = s.tenant_id
-         AND source.id = s.source_id
-         AND source.enabled = 1
         LEFT JOIN conversation_adapters a
           ON a.tenant_id = s.tenant_id AND a.id = s.adapter_id
         WHERE s.tenant_id = ?1

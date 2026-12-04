@@ -12,11 +12,11 @@
 //! 5. 全过程不修改任何编译期常量。
 
 use asset_core::application::{
-    AppService, ConversationAdapterLocalRegisterParams, ConversationSourceUpsertParams,
-    ConversationSyncMode, ConversationSyncParams,
+    AppService, ConversationAdapterLocalRegisterParams, ConversationSyncMode,
+    ConversationSyncParams,
 };
 use asset_core::domain::conversations::{
-    ConversationAdapterPackageOrigin, ConversationSource, ConversationSourceKind,
+    ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
 use asset_core::infrastructure::conversations::adapter_runtime_content_hash;
 use asset_core::infrastructure::runtime::RuntimeRole;
@@ -230,21 +230,15 @@ async fn register_fixture(service: &AppService, package_dir: &Path) {
 async fn upsert_source(service: &AppService, source_id: &str, location: &Path) {
     let now = "2026-01-01T00:00:00Z".to_string();
     service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: ConversationSource {
-                id: source_id.to_string(),
-                adapter_id: ADAPTER_ID.to_string(),
-                name: format!("source {source_id}"),
-                kind: ConversationSourceKind::Directory,
-                location: location.to_string_lossy().to_string(),
-                config_json: None,
-                enabled: true,
-                last_synced_at: None,
-                last_sync_status: None,
-                created_at: now.clone(),
-                updated_at: now,
-            },
-            dry_run: false,
+        .save_conversation_stream(&ConversationStream {
+            id: source_id.to_string(),
+            adapter_id: ADAPTER_ID.to_string(),
+            name: format!("source {source_id}"),
+            kind: ConversationSourceKind::Directory,
+            location: location.to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now,
         })
         .await
         .expect("upsert source");
@@ -265,7 +259,7 @@ async fn sync(service: &AppService, source_id: &str, mode: ConversationSyncMode)
 
 async fn synced_adapter_hash(service: &AppService, source_id: &str) -> Option<String> {
     sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
     )
     .bind(service.tenant_id())
     .bind(source_id)

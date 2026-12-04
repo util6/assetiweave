@@ -2,7 +2,7 @@ use super::super::params::AccountListParams;
 use super::*;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSource, ConversationSourceKind,
+    ConversationSourceKind, ConversationStream,
 };
 use crate::backend::infrastructure::path_utils::expand_path;
 use sqlx::AssertSqlSafe;
@@ -78,23 +78,20 @@ async fn seed_source_in(
     source_id: &str,
     adapter_id: &str,
     location: &str,
-    enabled: bool,
+    _enabled: bool,
 ) {
     let now = Utc::now().to_rfc3339();
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: format!("{adapter_id} legacy"),
         kind: ConversationSourceKind::Directory,
         location: location.to_string(),
         config_json: None,
-        enabled,
-        last_synced_at: Some("2026-11-01T00:00:00Z".to_string()),
-        last_sync_status: Some("completed".to_string()),
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("seed conversation source");
 }
@@ -192,7 +189,7 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
         1
     );
     assert_eq!(count_web_records(&third, "legacy-chatgpt-source").await, 2);
-    let source = crate::backend::store::load_conversation_source_sqlx(
+    let _source = crate::backend::store::load_conversation_stream_sqlx(
         third.db.pool(),
         TENANT,
         "legacy-chatgpt-source",
@@ -200,7 +197,6 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
     .await
     .unwrap()
     .expect("source still present");
-    assert!(source.enabled);
 
     drop(third);
     fs::remove_dir_all(&root).ok();

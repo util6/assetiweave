@@ -1,5 +1,5 @@
 use crate::backend::application::prelude::*;
-use crate::backend::domain::conversations::{ConversationExportFormat, ConversationSource};
+use crate::backend::domain::conversations::{ConversationExportFormat, ConversationStream};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ pub struct ConversationRawExport<'a> {
     schema_version: u32,
     format: &'static str,
     record_kind: &'a str,
-    source: &'a ConversationSource,
+    source: &'a ConversationStream,
     pub session: &'a crate::backend::domain::ConversationSession,
     turns: Vec<crate::backend::domain::ConversationTurn>,
     parts: Vec<crate::backend::domain::ConversationPart>,
@@ -23,7 +23,7 @@ pub fn turn_detail_matches_export_selection(
 
 pub fn export_conversation_raw_json(
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-    source: &ConversationSource,
+    source: &ConversationStream,
     turn_ids: &[String],
     record_kind: &str,
 ) -> AppResult<String> {

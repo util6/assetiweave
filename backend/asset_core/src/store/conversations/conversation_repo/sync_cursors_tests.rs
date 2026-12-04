@@ -1,12 +1,12 @@
 use super::*;
 use crate::backend::domain::conversations::ConversationRecordKind;
 use crate::backend::domain::{
-    ConversationSource, ConversationSourceKind, ConversationSyncMode, NormalizedConversationPart,
+    ConversationSourceKind, ConversationStream, ConversationSyncMode, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::{
     import_conversation_sessions_advanced_sqlx, load_conversation_session_versions_sqlx,
-    upsert_conversation_source_sqlx, Database,
+    upsert_conversation_stream_sqlx, Database,
 };
 use sqlx::SqlitePool;
 use uuid::Uuid;
@@ -20,12 +20,12 @@ fn temp_db_path(label: &str) -> std::path::PathBuf {
     ))
 }
 
-/// 拆掉游标表之前的历史 `conversation_sources` 形状（20260627000003 + 20261028000001）。
+/// 拆掉游标表之前的历史 `conversation_streams` 形状（20260627000003 + 20261028000001）。
 ///
 /// 迁移回填用例必须和「升级前的真实库」对齐，所以这里刻意手写一份冻结的旧 DDL，
 /// 而不是去引用当前迁移链——后者一旦继续演进就会让这条用例失去对照意义。
 const LEGACY_SOURCES_DDL: &str = r#"
-CREATE TABLE conversation_sources (
+CREATE TABLE conversation_streams (
     tenant_id TEXT NOT NULL DEFAULT 'default',
     id TEXT NOT NULL,
     adapter_id TEXT NOT NULL,
@@ -57,17 +57,14 @@ async fn open_legacy_fixture_pool(path: &std::path::Path) -> SqlitePool {
         .expect("open legacy fixture pool")
 }
 
-fn cursor_source(stream_key: &str, adapter_id: &str) -> ConversationSource {
-    ConversationSource {
+fn cursor_source(stream_key: &str, adapter_id: &str) -> ConversationStream {
+    ConversationStream {
         id: stream_key.to_string(),
         adapter_id: adapter_id.to_string(),
         name: format!("fixture {stream_key}"),
         kind: ConversationSourceKind::Live,
         location: format!("~/.assetiweave/fixtures/{stream_key}"),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-12-01T00:00:00+00:00".to_string(),
         updated_at: "2026-12-01T00:00:00+00:00".to_string(),
     }
@@ -108,7 +105,7 @@ fn session_fixture(external_id: &str) -> NormalizedConversationSession {
 
 async fn import_once(
     pool: &SqlitePool,
-    source: &ConversationSource,
+    source: &ConversationStream,
     mode: ConversationSyncMode,
     projection_version: Option<u32>,
     adapter_hash: Option<&str>,
@@ -134,8 +131,8 @@ async fn import_once(
     .expect("import sessions")
 }
 
-async fn seed_source(pool: &SqlitePool, source: &ConversationSource) {
-    upsert_conversation_source_sqlx(pool, TENANT, source)
+async fn seed_source(pool: &SqlitePool, source: &ConversationStream) {
+    upsert_conversation_stream_sqlx(pool, TENANT, source)
         .await
         .expect("seed source");
 }
@@ -152,7 +149,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
 
     // 本地适配器分区键：`<adapter_id>-live`，六个游标字段全部有值。
     sqlx::query(
-        "INSERT INTO conversation_sources (
+        "INSERT INTO conversation_streams (
             tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
             last_synced_at, last_sync_status, created_at, updated_at,
             synced_adapter_hash, synced_card_contract_version,
@@ -168,7 +165,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
 
     // 网页账号绑定分区键：`<site_id>-<account_id>`，游标列全空、且 enabled=0。
     sqlx::query(
-        "INSERT INTO conversation_sources (
+        "INSERT INTO conversation_streams (
             tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
             last_synced_at, last_sync_status, created_at, updated_at,
             synced_adapter_hash, synced_card_contract_version,
@@ -349,7 +346,7 @@ async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
         "SELECT last_synced_at, last_sync_status, synced_adapter_hash,
                     synced_card_contract_version, synced_payload_policy_version,
                     synced_projection_version
-             FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
+             FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
     )
     .bind(TENANT)
     .bind("codex-live")
@@ -553,7 +550,7 @@ async fn legacy_source_columns_no_longer_drive_sync_decisions() {
 
     // 旧表契约列被人为改成漂移值，但游标表仍然匹配：以游标表为准，不许重解析。
     sqlx::query(
-        "UPDATE conversation_sources SET synced_projection_version = 999
+        "UPDATE conversation_streams SET synced_projection_version = 999
          WHERE tenant_id = ?1 AND id = ?2",
     )
     .bind(TENANT)
@@ -578,7 +575,7 @@ async fn legacy_source_columns_no_longer_drive_sync_decisions() {
 
     // 反向：旧表回归匹配值，游标表漂移。若读路径还在旧表，就会漏判重解析。
     sqlx::query(
-        "UPDATE conversation_sources SET synced_projection_version = 6
+        "UPDATE conversation_streams SET synced_projection_version = 6
          WHERE tenant_id = ?1 AND id = ?2",
     )
     .bind(TENANT)

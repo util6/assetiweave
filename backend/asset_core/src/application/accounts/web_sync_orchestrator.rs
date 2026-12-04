@@ -7,7 +7,7 @@ use crate::backend::application::conversations::conversation_adapters::conversat
 use crate::backend::application::conversations::conversation_sync_support::conversation_sync_result_value;
 use crate::backend::application::{AppError, AppResult, AppService, ConversationSyncMode};
 use crate::backend::domain::{
-    Account, AccountCredentialSnapshot, AccountStatus, ConversationSource,
+    Account, AccountCredentialSnapshot, AccountStatus, ConversationStream,
     NormalizedConversationSession, WebSyncAccountConfig,
 };
 use crate::backend::infrastructure::browser_host::BrowserSession;
@@ -22,8 +22,8 @@ use crate::backend::infrastructure::path_utils::expand_path;
 use crate::backend::infrastructure::tasks::TaskContext;
 use crate::backend::store::{
     begin_immediate, find_web_sync_config_by_source_sqlx, import_web_record_sessions_sqlx,
-    load_conversation_source_sqlx, load_web_sync_config_sqlx, update_account_sqlx_tx,
-    update_web_sync_config_sqlx_tx, upsert_conversation_source_sqlx_tx,
+    load_conversation_stream_sqlx, load_web_sync_config_sqlx, update_account_sqlx_tx,
+    update_web_sync_config_sqlx_tx, upsert_conversation_stream_sqlx_tx,
 };
 use chrono::Utc;
 use serde_json::Value;
@@ -283,7 +283,7 @@ impl AppService {
     pub(crate) async fn persist_v2_sync_sessions_and_state(
         &self,
         account_id: &str,
-        source: &ConversationSource,
+        source: &ConversationStream,
         mode: ConversationSyncMode,
         dry_run: bool,
         output: &WebPluginV2RunOutput,
@@ -358,7 +358,7 @@ impl AppService {
 
     pub async fn try_sync_web_account_via_v2_source(
         &self,
-        source: &ConversationSource,
+        source: &ConversationStream,
         mode: ConversationSyncMode,
         dry_run: bool,
         cancellation: Option<&tokio_util::sync::CancellationToken>,
@@ -568,7 +568,7 @@ impl AppService {
         &self,
         web_sync: &WebSyncAccountConfig,
     ) -> Option<PathBuf> {
-        let source = crate::backend::application::conversations::conversation_sources::load_source(
+        let source = crate::backend::application::conversations::conversation_streams::load_source(
             self.db.pool(),
             self.tenant_id(),
             &web_sync.source_id,
@@ -589,7 +589,7 @@ impl AppService {
 
     async fn save_source_sync_cursor(&self, source_id: &str, cursor: &Value) -> AppResult<()> {
         let Some(mut updated) =
-            load_conversation_source_sqlx(self.db.pool(), self.tenant_id(), source_id)
+            load_conversation_stream_sqlx(self.db.pool(), self.tenant_id(), source_id)
                 .await
                 .map_err(AppError::Store)?
         else {
@@ -607,7 +607,7 @@ impl AppService {
         let mut tx = begin_immediate(self.db.pool())
             .await
             .map_err(AppError::Store)?;
-        upsert_conversation_source_sqlx_tx(&mut tx, self.tenant_id(), &updated)
+        upsert_conversation_stream_sqlx_tx(&mut tx, self.tenant_id(), &updated)
             .await
             .map_err(AppError::Store)?;
         tx.commit().await.map_err(AppError::Db)?;
@@ -640,7 +640,7 @@ impl AppService {
     }
 }
 
-pub(crate) fn load_source_sync_cursor(source: &ConversationSource) -> Option<Value> {
+pub(crate) fn load_source_sync_cursor(source: &ConversationStream) -> Option<Value> {
     source
         .config_json
         .as_deref()

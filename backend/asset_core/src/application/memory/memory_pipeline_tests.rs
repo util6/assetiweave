@@ -408,16 +408,13 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = crate::backend::domain::ConversationSource {
+    let source = crate::backend::domain::ConversationStream {
         id: "source-pending".to_string(),
         adapter_id: "adapter-pending".to_string(),
         name: "Test Source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
@@ -425,7 +422,7 @@ async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -616,23 +613,20 @@ async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = crate::backend::domain::ConversationSource {
+    let source = crate::backend::domain::ConversationStream {
         id: "source-backlog".to_string(),
         adapter_id: "adapter-backlog".to_string(),
         name: "Backlog Source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
         .await
         .unwrap();
 
@@ -804,23 +798,20 @@ async fn test_unprocessed_session_scan_filters_before_paging() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = crate::backend::domain::ConversationSource {
+    let source = crate::backend::domain::ConversationStream {
         id: "source-scan".to_string(),
         adapter_id: "adapter-scan".to_string(),
         name: "Scan Source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: "/fixture/scan".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
         .await
         .unwrap();
 
@@ -965,23 +956,20 @@ async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = crate::backend::domain::ConversationSource {
+    let source = crate::backend::domain::ConversationStream {
         id: "src-wm-col".to_string(),
         adapter_id: "ad-wm-col".to_string(),
         name: "Local".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: "/tmp".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
         .await
         .unwrap();
 

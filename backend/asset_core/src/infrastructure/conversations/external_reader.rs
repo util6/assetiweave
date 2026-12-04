@@ -13,7 +13,7 @@ pub type ExternalAdapterProgressListener =
 /// Revalidate package contents on each call so mid-sync edits still invalidate trust.
 pub struct ExternalAdapterSourceReader<'a> {
     adapter: &'a ConversationAdapter,
-    source: &'a ConversationSource,
+    source: &'a ConversationStream,
     invocation: AdapterCommandInvocation,
     content_hash: String,
     cached_validation: ExternalAdapterValidationResult,
@@ -29,7 +29,7 @@ pub struct ExternalAdapterSourceReader<'a> {
 impl<'a> ExternalAdapterSourceReader<'a> {
     pub async fn new(
         adapter: &'a ConversationAdapter,
-        source: &'a ConversationSource,
+        source: &'a ConversationStream,
         settings: &Value,
         cancellation: Option<&'a tokio_util::sync::CancellationToken>,
     ) -> InfraResult<Self> {
@@ -38,7 +38,7 @@ impl<'a> ExternalAdapterSourceReader<'a> {
 
     pub async fn new_for_method(
         adapter: &'a ConversationAdapter,
-        source: &'a ConversationSource,
+        source: &'a ConversationStream,
         method: &str,
         settings: &Value,
         cancellation: Option<&'a tokio_util::sync::CancellationToken>,
@@ -194,7 +194,7 @@ pub(super) fn ensure_read_not_cancelled(
 
 pub(super) async fn read_external_adapter_sessions(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
     run_external_adapter_read_session(adapter, source, None, settings).await
@@ -203,7 +203,7 @@ pub(super) async fn read_external_adapter_sessions(
 #[cfg(test)]
 pub(super) async fn discover_external_adapter_sessions(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     settings: &Value,
 ) -> InfraResult<Option<ExternalAdapterRunResult>> {
     if !adapter
