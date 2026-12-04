@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
+import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
 import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
 
 export type InvalidationCallback = (
@@ -71,6 +72,22 @@ function matchesScopedKey(
   return key[3] === domain;
 }
 
+/** 任务轨道：按租户 + 存储域判定，域形状来自 `stateDomains`（任务无 epoch，跨 epoch 生效）。 */
+function ownedStateDomain(
+  key: readonly unknown[],
+  targetTenantId: string | null,
+): StateDomain | null {
+  if (!Array.isArray(key)) return null;
+  if (targetTenantId && key[1] !== targetTenantId) return null;
+  return stateDomainOfQueryKey(key);
+}
+
+/** 会话同步要刷新的会话子资源（不含 `model-tags`，它属于用量口径）。 */
+const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
+  "sessions",
+  "detail",
+]);
+
 export async function invalidateAccountsAndWebRecords(
   task: TaskView,
   queryClient: QueryClient,
@@ -82,20 +99,11 @@ export async function invalidateAccountsAndWebRecords(
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      if (!Array.isArray(key) || key[0] !== "tenant") {
-        return false;
-      }
-      if (targetTenantId && key[1] !== targetTenantId) {
-        return false;
-      }
-      if (key[3] === "accounts") {
-        return true;
-      }
+      const domain = ownedStateDomain(key, targetTenantId);
+      if (domain === "accounts") return true;
+      // 网页账号变更只影响 web recordKind 的会话读数（适配器 / 目录 / 详情）。
       return (
-        key[3] === "conversations" &&
-        (key[4] === "sessions" ||
-          key[4] === "adapters" ||
-          key[4] === "detail") &&
+        (domain === "conversations" || domain === "adapters") &&
         key[5] === "web"
       );
     },
@@ -115,13 +123,12 @@ export async function invalidateConversationSessionSync(
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
-      if (!Array.isArray(key) || key[0] !== "tenant") return false;
-      if (targetTenantId && key[1] !== targetTenantId) return false;
-      if (key[3] === "accounts" || key[3] === "usage") return true;
-      return (
-        key[3] === "conversations" &&
-        (key[4] === "adapters" || key[4] === "sessions" || key[4] === "detail")
-      );
+      const domain = ownedStateDomain(key, targetTenantId);
+      if (domain === "accounts" || domain === "adapters") return true;
+      if (domain === "conversations") {
+        return CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[4]);
+      }
+      return matchesScopedKey(key, targetTenantId, "usage");
     },
   });
 }
