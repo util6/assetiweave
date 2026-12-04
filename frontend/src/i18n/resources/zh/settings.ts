@@ -296,6 +296,22 @@ export const settingsZh = {
   "settings.conversation.fullSyncProgressCount":
     "已完成 {{completed}}/{{total}} 个来源",
   "settings.conversation.fullSyncProgressPercent": "已完成 {{percent}}%",
+  "settings.conversation.syncEmptyNoInstalledTitle": "尚未安装任何对话插件",
+  "settings.conversation.syncEmptyNoInstalledBody":
+    "本次同步未执行，同步水位未推进。请先安装一个对话插件再同步。",
+  "settings.conversation.syncEmptyNoEnabledTitle": "当前未启用任何对话插件",
+  "settings.conversation.syncEmptyNoEnabledBody":
+    "已安装对话插件，但均未启用。本次同步未执行，请先启用至少一个对话插件再同步。",
+  "settings.conversation.syncEmptyUnavailableTitle": "已启用的对话插件均不可用",
+  "settings.conversation.syncEmptyUnavailableBody":
+    "{{count}} 个已启用插件目录缺失或损坏（{{plugins}}）。本次同步未执行，请修复或重新安装后再同步。",
+  "settings.conversation.syncSkippedTitle": "{{count}} 个插件被跳过",
+  "settings.conversation.syncSkippedBody":
+    "本次同步已执行，但有 {{count}} 个插件因未启用或不可用被跳过。",
+  "settings.conversation.syncGuideInstall": "前往安装插件",
+  "settings.conversation.syncGuideEnable": "前往启用插件",
+  "settings.conversation.syncGuideRepair": "前往修复插件",
+  "settings.conversation.syncGuideOpen": "打开插件设置",
   "settings.conversation.sessionBrowserSize": "Session 浏览字号",
   "settings.conversation.contentCardColors": "内容卡片颜色",
   "settings.conversation.addCardKind": "添加历史卡片类型",
