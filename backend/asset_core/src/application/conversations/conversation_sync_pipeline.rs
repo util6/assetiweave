@@ -59,6 +59,9 @@ impl AppService {
             .into_iter()
             .map(|adapter| (adapter.id.clone(), adapter))
             .collect();
+        let enablement = self.load_plugin_enablement().await?;
+        let mut skipped = Vec::new();
+        let mut matched_any_source = false;
         let sources = super::conversation_sources::list_sources(self.db.pool(), self.tenant_id())
             .await
             .map_err(conversation_storage_error)?
@@ -70,7 +73,6 @@ impl AppService {
                     .as_deref()
                     .is_none_or(|id| id == source.adapter_id)
             })
-            .filter(|source| source.enabled)
             .filter(|source| {
                 sync_source_matches_record_kind(
                     adapter_map.get(&source.adapter_id),
@@ -78,8 +80,29 @@ impl AppService {
                     record_kind,
                 )
             })
+            .filter_map(|source| {
+                matched_any_source = true;
+                // #346: participation is the user's `plugins.json` declaration,
+                // never the legacy `conversation_sources.enabled` column. A declared
+                // plugin whose disk directory is missing/corrupt is reported as an
+                // "unavailable" skip instead of being silently dropped or flipping
+                // the declaration back to 0.
+                match enablement
+                    .skip_for_source(&source.adapter_id, adapter_map.get(&source.adapter_id))
+                {
+                    Some(reason) => {
+                        skipped.push(reason.to_value(&source.id, &source.adapter_id));
+                        None
+                    }
+                    None => Some(source),
+                }
+            })
             .collect::<Vec<_>>();
-        if sources.is_empty() && has_explicit_target(&params) {
+        if sources.is_empty()
+            && has_explicit_target(&params)
+            && skipped.is_empty()
+            && matched_any_source
+        {
             // An explicitly requested source/adapter that matches nothing is a real
             // miss. With no filter at all the user simply has no adapter installed
             // yet (#196 stopped shipping built-in adapters), so sync is a no-op.
@@ -548,7 +571,11 @@ impl AppService {
             self.runtime.notify_domain_events();
         }
 
-        if results.is_empty() && errors.is_empty() && has_explicit_target(&params) {
+        if results.is_empty()
+            && errors.is_empty()
+            && skipped.is_empty()
+            && has_explicit_target(&params)
+        {
             return Err(AppError::NotFound(
                 "no matching conversation sources".to_string(),
             ));
@@ -720,6 +747,7 @@ impl AppService {
             }),
             "results": results,
             "errors": errors,
+            "skipped": skipped,
             "legacy_cards_upgraded": legacy_cards_upgraded,
             "reprojected_legacy_sessions": legacy_reprojection.updated_sessions,
             "scanned_legacy_sessions": legacy_reprojection.scanned_sessions,

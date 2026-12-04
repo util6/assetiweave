@@ -20,14 +20,17 @@ impl AppService {
         .map_err(conversation_storage_error)
     }
 
-    pub fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
-        let current = self.runtime.context();
-        let catalog = if current.tenant.id == self.tenant_id() {
-            current.conversation_adapter_catalog.clone()
-        } else {
-            self.conversation_adapter_catalog.clone()
-        };
-        Ok(catalog.adapters.clone())
+    /// List adapters with the effective enablement from `plugins.json`.
+    ///
+    /// Adapter metadata still comes from SQLite; `enabled` is always overwritten
+    /// with the user's declaration read from disk on this call, so an external
+    /// edit is visible without a restart and no cached enabled set exists.
+    pub async fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
+        let mut adapters =
+            super::conversation_storage::list_adapters(self.db.pool(), self.tenant_id()).await?;
+        let enablement = self.load_plugin_enablement().await?;
+        enablement.apply(&mut adapters);
+        Ok(adapters)
     }
 
     pub fn scaffold_conversation_adapter(
@@ -52,7 +55,7 @@ impl AppService {
     ) -> AppResult<
         Vec<crate::backend::infrastructure::conversations::ConversationAdapterRuntimeStatus>,
     > {
-        let adapters = self.list_conversation_adapters()?;
+        let adapters = self.list_conversation_adapters().await?;
         let sources = self.list_conversation_sources().await?;
         let settings = self.app_settings_value();
         crate::backend::infrastructure::conversations::list_conversation_adapter_runtime_statuses_with_settings(
@@ -107,6 +110,9 @@ impl AppService {
             super::conversation_storage::save_adapter(pool, tenant_id, &adapter)
                 .await
                 .map_err(conversation_storage_error)?;
+            // Registration is an explicit user action: record the declaration in
+            // `plugins.json`, the single enablement authority (#346).
+            self.declare_adapter_plugin_enabled(&adapter.id).await?;
             if reactivating_builtin {
                 crate::backend::store::enable_conversation_sources_by_adapter_sqlx(
                     pool,
@@ -119,7 +125,6 @@ impl AppService {
             // 注册是适配器进入系统的另一条入口：内置来源可能因为适配器此前
             // 不存在而从未落库，这里补一次（幂等，不覆盖用户改过的行）。
             super::conversation_storage::seed_builtin_sources_for_tenant(pool, tenant_id).await;
-            self.runtime.refresh_conversation_adapter_catalog().await?;
         }
         Ok(preview)
     }
@@ -174,7 +179,6 @@ impl AppService {
             )
             .await
             .map_err(conversation_storage_error)?;
-            self.runtime.refresh_conversation_adapter_catalog().await?;
             return Ok(json!({
                 "dry_run": false,
                 "unregistered": false,
@@ -196,7 +200,6 @@ impl AppService {
                 params.adapter_id
             ))
         })?;
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(json!({
             "dry_run": false,
             "unregistered": true,
@@ -222,7 +225,8 @@ impl AppService {
     ) -> AppResult<Vec<crate::backend::infrastructure::conversations::ConversationCommandProjection>>
     {
         let adapter = self
-            .list_conversation_adapters()?
+            .list_conversation_adapters()
+            .await?
             .into_iter()
             .find(|adapter| adapter.id == params.adapter_id)
             .ok_or_else(|| {

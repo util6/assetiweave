@@ -41,7 +41,6 @@ impl AppService {
             let result = self
                 .install_conversation_adapter_package_release_with_progress(params, progress)
                 .await?;
-            self.runtime.refresh_conversation_adapter_catalog().await?;
             return Ok(result);
         }
 
@@ -53,9 +52,6 @@ impl AppService {
         )
         .await?
         {
-            if !params.dry_run {
-                self.runtime.refresh_conversation_adapter_catalog().await?;
-            }
             return Ok(result);
         }
 
@@ -77,9 +73,6 @@ impl AppService {
             progress,
         )
         .await?;
-        if !params.dry_run {
-            self.runtime.refresh_conversation_adapter_catalog().await?;
-        }
         Ok(result)
     }
 
@@ -121,7 +114,6 @@ impl AppService {
             let result = self
                 .install_conversation_adapter_package_release_with_progress(params, progress)
                 .await?;
-            self.runtime.refresh_conversation_adapter_catalog().await?;
             return Ok(result);
         }
 
@@ -133,9 +125,6 @@ impl AppService {
         )
         .await?
         {
-            if !params.dry_run {
-                self.runtime.refresh_conversation_adapter_catalog().await?;
-            }
             return Ok(result);
         }
 
@@ -159,9 +148,6 @@ impl AppService {
             progress,
         )
         .await?;
-        if !params.dry_run {
-            self.runtime.refresh_conversation_adapter_catalog().await?;
-        }
         Ok(result)
     }
 
@@ -210,7 +196,6 @@ impl AppService {
         )
         .await
         .map_err(AppError::external)?;
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(json!({
             "dry_run": false,
             "uninstalled": true,
