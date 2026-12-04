@@ -297,7 +297,7 @@ fn empty_run_hint(outcome: &str) -> &'static str {
             "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to install a plugin, then 'aiwc conversation sync'"
         }
         "no_enabled_plugins" => {
-            "Hint: add the plugin id to \"enabledPlugins\" in $ASSETIWEAVE_HOME/plugins.json, then run 'aiwc conversation sync'"
+            "Hint: run 'aiwc conversation adapter enable <PLUGIN_ID>' (or add the id to \"enabledPlugins\" in $ASSETIWEAVE_HOME/plugins.json), then 'aiwc conversation sync'"
         }
         "enabled_plugins_unavailable" => {
             "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to repair the plugin directory, then 'aiwc conversation sync'"
