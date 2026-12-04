@@ -277,6 +277,7 @@ async fn synced_adapter_hash(service: &AppService, source_id: &str) -> Option<St
 async fn current_runtime_hash(service: &AppService) -> String {
     let adapter = service
         .list_conversation_adapters()
+        .await
         .expect("list adapters")
         .into_iter()
         .find(|adapter| adapter.id == ADAPTER_ID)

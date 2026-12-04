@@ -15,10 +15,12 @@ use crate::backend::infrastructure::conversations::{
 };
 
 #[tauri::command]
-pub(crate) fn list_conversation_adapters(
+pub(crate) async fn list_conversation_adapters(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<Vec<ConversationAdapter>> {
-    AppService::from_runtime(&state.runtime).list_conversation_adapters()
+    AppService::from_runtime(&state.runtime)
+        .list_conversation_adapters()
+        .await
 }
 
 #[tauri::command]

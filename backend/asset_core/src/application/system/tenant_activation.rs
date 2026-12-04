@@ -1,8 +1,5 @@
-use std::sync::Arc;
-
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::conversations::ConversationAdapterCatalog;
 use crate::backend::infrastructure::runtime::{AppRuntime, RequestContextSnapshot};
 
 pub async fn activate_tenant(runtime: &AppRuntime, tenant_id: &str) -> AppResult<Tenant> {
@@ -44,7 +41,7 @@ pub async fn activate_tenant_with_fault(
             )
             .await;
         }
-        let adapters =
+        let _adapters =
             crate::backend::store::list_conversation_adapters_sqlx(&pool, &next_context.tenant.id)
                 .await?;
         if fault_point == Some("after_list_adapters") {
@@ -58,7 +55,6 @@ pub async fn activate_tenant_with_fault(
             agent_runtime: previous.agent_runtime.clone(),
             agent_execution_port: previous.agent_execution_port.clone(),
             agent_runtime_manager: previous.agent_runtime_manager.clone(),
-            conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(adapters)),
         };
         AppResult::Ok((tenant, next_snapshot))
     }

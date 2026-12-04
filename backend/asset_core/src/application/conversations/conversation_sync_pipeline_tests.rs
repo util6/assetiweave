@@ -135,6 +135,10 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
     crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();

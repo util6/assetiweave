@@ -206,19 +206,15 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         &now,
     )
     .await?;
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = 'completed', updated_at = ?1
-        WHERE tenant_id = ?2 AND id = ?3
-        "#,
+    record_conversation_sync_watermark_sqlx_tx(
+        &mut tx,
+        tenant_id,
+        &source.id,
+        &source.adapter_id,
+        &now,
+        "completed",
     )
-    .bind(&now)
-    .bind(tenant_id)
-    .bind(&source.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
+    .await?;
     let revision =
         super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
     crate::backend::store::append_outbox_event_sqlx_tx(

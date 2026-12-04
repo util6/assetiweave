@@ -1,9 +1,133 @@
 use crate::backend::{
     application::prelude::{AppError, AppResult},
-    domain::{ConversationAdapter, ConversationAdapterRuntimeGateStatus},
+    domain::{
+        ConversationAdapter, ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
+    },
     store,
 };
+use plugin_manager::{EnabledPlugins, EnabledPluginsStore};
 use sqlx::SqlitePool;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// One-time marker for the `plugins.json` bootstrap seed.
+///
+/// It lives in its own `app_settings` row so it survives deletion of the
+/// declaration file. Without it, a user who deletes `plugins.json` on purpose
+/// would have their old adapters resurrected on the next start.
+pub const PLUGINS_JSON_INIT_MARKER_SETTINGS_ID: &str = "conversation.plugins_json_initialized_v1";
+
+/// Seed `$ASSETIWEAVE_HOME/plugins.json` exactly once.
+///
+/// Before #346 the SQLite `conversation_adapters.enabled` column was the switch.
+/// On the first upgrade after the file appears, the current "installed and valid
+/// and enabled" set is copied into the declaration. After that the program never
+/// regenerates or overwrites the file again — not on startup, not on reconcile,
+/// not on anomaly detection.
+pub async fn initialize_plugins_json_once_on_startup(pool: &SqlitePool, home: &Path) {
+    match initialize_plugins_json_once(pool, home).await {
+        Ok(0) => {}
+        Ok(seeded) => tracing::info!(
+            target: "assetiweave.operation",
+            operation = "app.plugin.enablement_seed",
+            seeded,
+            path = %EnabledPluginsStore::new(home).path().display(),
+            "plugins.json was seeded once from installed conversation adapters"
+        ),
+        Err(error) => tracing::warn!(
+            target: "assetiweave.operation",
+            operation = "app.plugin.enablement_seed",
+            path = %EnabledPluginsStore::new(home).path().display(),
+            error = %error,
+            "plugins.json could not be seeded; it will be retried on the next start"
+        ),
+    }
+}
+
+/// Returns the number of ids written; `0` means "already initialized".
+pub async fn initialize_plugins_json_once(pool: &SqlitePool, home: &Path) -> AppResult<usize> {
+    if plugins_json_marker_present(pool).await? {
+        return Ok(0);
+    }
+    let store = EnabledPluginsStore::new(home);
+    if store.path().exists() {
+        // The file is the user's; the marker only records that we must never seed
+        // again. Do not touch its contents.
+        write_plugins_json_marker(pool, 0).await?;
+        return Ok(0);
+    }
+
+    let plugin_by_adapter: BTreeMap<String, String> = store_adapter_package_bridge(pool).await?;
+    let mut declared = EnabledPlugins::new();
+    let tenant_ids = store::load_all_tenant_ids_sqlx(pool).await?;
+    for tenant_id in tenant_ids {
+        for adapter in store::list_conversation_adapters_sqlx(pool, &tenant_id).await? {
+            if !is_seed_candidate(&adapter) {
+                continue;
+            }
+            let plugin_id = plugin_by_adapter
+                .get(&adapter.id)
+                .cloned()
+                .unwrap_or_else(|| adapter.id.clone());
+            declared.enable(&plugin_id).map_err(AppError::external)?;
+        }
+    }
+    let seeded = declared.ids().len();
+    store.save(&declared).await.map_err(AppError::external)?;
+    write_plugins_json_marker(pool, seeded).await?;
+    Ok(seeded)
+}
+
+fn is_seed_candidate(adapter: &ConversationAdapter) -> bool {
+    if !adapter.enabled {
+        return false;
+    }
+    if !matches!(
+        adapter.trust_state,
+        ConversationAdapterTrustState::Trusted | ConversationAdapterTrustState::BuiltIn
+    ) {
+        return false;
+    }
+    crate::backend::application::conversations::conversation_plugin_enablement::adapter_manifest_unavailable_reason(adapter)
+        .is_none()
+}
+
+async fn store_adapter_package_bridge(pool: &SqlitePool) -> AppResult<BTreeMap<String, String>> {
+    Ok(store::list_conversation_adapter_packages_sqlx(pool)
+        .await?
+        .into_iter()
+        .map(|package| (package.adapter_id, package.package_id))
+        .collect())
+}
+
+async fn plugins_json_marker_present(pool: &SqlitePool) -> AppResult<bool> {
+    let present: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM app_settings WHERE settings_id = ?1 LIMIT 1")
+            .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+            .fetch_optional(pool)
+            .await?;
+    Ok(present.is_some())
+}
+
+async fn write_plugins_json_marker(pool: &SqlitePool, seeded: usize) -> AppResult<()> {
+    let payload = serde_json::json!({
+        "status": "done",
+        "seeded_plugins": seeded,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
+         updated_at = excluded.updated_at",
+    )
+    .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 /// Migrate legacy `dev_override` package rows into immutable managed snapshots.
 ///

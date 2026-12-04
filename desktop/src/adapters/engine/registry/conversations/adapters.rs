@@ -12,7 +12,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        Service => |service, _params| service.list_conversation_adapters(),
+        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
         &[],
         None
     ),
@@ -212,7 +212,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| service.list_conversation_adapters(),
+        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
         &[],
         None
     ),

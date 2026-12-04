@@ -226,6 +226,7 @@ async fn empty_managed_directory_seeds_no_builtin_sources() {
     assert!(
         service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .is_empty(),
         "the managed directory is empty, so no adapter can be discovered"
@@ -369,6 +370,7 @@ async fn unregistered_adapter_source_is_not_reseeded_and_history_survives() {
     assert!(
         service
             .list_conversation_adapters()
+            .await
             .expect("list adapters")
             .is_empty(),
         "the unregistered adapter must not come back from the managed directory"
