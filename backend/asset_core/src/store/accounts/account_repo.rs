@@ -183,6 +183,14 @@ pub async fn insert_account_sqlx_tx(
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
+    // #345: one logical account write → one `accounts` bump, same transaction.
+    crate::backend::store::bump_state_revision_sqlx(
+        tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Accounts,
+    )
+    .await
+    .map_err(StoreError::external)?;
     Ok(())
 }
 
@@ -215,6 +223,14 @@ pub async fn update_account_sqlx_tx(
             account.id
         )));
     }
+    // #345: status / login / logout changes are `accounts` writes.
+    crate::backend::store::bump_state_revision_sqlx(
+        tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Accounts,
+    )
+    .await
+    .map_err(StoreError::external)?;
     Ok(())
 }
 
@@ -224,12 +240,21 @@ pub async fn delete_account_sqlx_tx(
     account_id: &str,
 ) -> StoreResult<()> {
     // 外键级联负责清理 `web_sync_account_configs`，这里不重复删除以保持单一入口。
-    sqlx::query("DELETE FROM accounts WHERE tenant_id = ?1 AND id = ?2")
+    let result = sqlx::query("DELETE FROM accounts WHERE tenant_id = ?1 AND id = ?2")
         .bind(tenant_id)
         .bind(account_id)
         .execute(&mut **tx)
         .await
         .map_err(StoreError::external)?;
+    if result.rows_affected() > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut *tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Accounts,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
     Ok(())
 }
 

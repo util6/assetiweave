@@ -5,9 +5,9 @@ pub mod default_data;
 pub mod defaults;
 pub mod legacy_plugin_ids;
 pub mod params;
+pub mod state_revisions;
 // 保持对外公开的子模块命名路径 `application::system::system` 不变。
 #[allow(clippy::module_inception)]
-pub mod state_revisions;
 pub mod system;
 pub mod task_view;
 pub mod tasks_public;

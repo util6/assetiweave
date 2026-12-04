@@ -137,14 +137,6 @@ async fn sync_source(service: &AppService, source_id: &str, mode: ConversationSy
         .expect("sync conversations");
 }
 
-async fn revision_row_count(service: &AppService) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE tenant_id = ?1")
-        .bind(service.tenant_id())
-        .fetch_one(service.db.pool())
-        .await
-        .expect("count revision rows")
-}
-
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_sync_bumps_only_the_conversations_domain() {
@@ -156,14 +148,22 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
+    // Registering the fixture adapter itself is an `adapters` write, so the
+    // baseline is taken after setup: the sync must move only `conversations`.
     let source_id = seed_sync_source(&service, &root).await;
+    let baseline = service.state_revisions().await.expect("read baseline");
+    assert_eq!(
+        baseline.revision(StateDomain::Adapters),
+        1,
+        "registering the fixture adapter bumps adapters"
+    );
 
     sync_source(&service, &source_id, ConversationSyncMode::Full).await;
 
     let view = service.state_revisions().await.expect("read revisions");
     assert_eq!(
         view.revision(StateDomain::Conversations),
-        1,
+        baseline.revision(StateDomain::Conversations) + 1,
         "one sync run = one logical conversations write"
     );
     for domain in [
@@ -173,19 +173,22 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
         StateDomain::Settings,
         StateDomain::Tenants,
     ] {
-        assert_eq!(view.revision(domain), 0, "domain {domain} must not move");
+        assert_eq!(
+            view.revision(domain),
+            baseline.revision(domain),
+            "domain {domain} must not move"
+        );
     }
-    assert_eq!(
-        revision_row_count(&service).await,
-        1,
-        "only the touched domain holds a row"
-    );
 
     // A second, no-change sync is not a business write: no extra bump.
     sync_source(&service, &source_id, ConversationSyncMode::Incremental).await;
     let view = service.state_revisions().await.expect("read revisions");
     assert_eq!(view.revision(StateDomain::Conversations), 1);
-    assert_eq!(revision_row_count(&service).await, 1);
+    assert_eq!(
+        view.revisions.len(),
+        StateDomain::COUNT,
+        "fixed six domains"
+    );
 
     drop(service);
     fs::remove_dir_all(root).ok();

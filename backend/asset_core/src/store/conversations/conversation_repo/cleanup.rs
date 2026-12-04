@@ -409,7 +409,7 @@ pub async fn delete_conversation_sessions_cascade_sqlx_tx(
     // only when rows actually disappeared.
     if sessions_deleted > 0 {
         crate::backend::store::bump_state_revision_sqlx(
-            &mut **tx,
+            &mut *tx,
             tenant_id,
             crate::backend::domain::StateDomain::Conversations,
         )

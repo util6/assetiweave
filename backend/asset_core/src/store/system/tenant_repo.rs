@@ -109,17 +109,27 @@ pub async fn set_active_tenant_sqlx(
             ))
         })?;
     let now = Utc::now().to_rfc3339();
+    // #345: a tenant switch is a `tenants` write for the tenant being entered;
+    // the bump shares the transaction with the active-tenant update.
+    let mut tx = pool.begin().await?;
     let result = sqlx::query(sql::UPDATE_ACTIVE_TENANT)
         .bind(principal_id)
         .bind(tenant_id)
         .bind(now)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     if result.rows_affected() == 0 {
         return Err(StoreError::NotFound(format!(
             "principal not found: {principal_id}"
         )));
     }
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::Tenants,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(tenant)
 }
 
@@ -155,6 +165,14 @@ pub async fn create_local_tenant_sqlx(
         .bind(&now)
         .execute(&mut *tx)
         .await?;
+    // #345: creating a tenant is a `tenants` write; the bump is transactional
+    // with the tenant row itself.
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        &slug,
+        crate::backend::domain::StateDomain::Tenants,
+    )
+    .await?;
     tx.commit().await?;
 
     load_tenant_sqlx(pool, &slug)

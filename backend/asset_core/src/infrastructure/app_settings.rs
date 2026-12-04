@@ -350,6 +350,28 @@ pub async fn save_app_settings_with_home_sqlx(
     settings: Value,
     explicit_home: Option<&std::path::Path>,
 ) -> InfraResult<AppSettingsFile> {
+    save_app_settings_inner(pool, None, settings, explicit_home).await
+}
+
+/// Settings save that also bumps `tenant_id`'s `settings` revision (#345).
+///
+/// Used by the business boundary (`AppService::save_app_settings`); internal
+/// startup/agent-market writes keep the plain variant and bump nothing.
+pub async fn save_app_settings_for_tenant_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    tenant_id: &str,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    save_app_settings_inner(pool, Some(tenant_id), settings, explicit_home).await
+}
+
+async fn save_app_settings_inner(
+    pool: &sqlx::SqlitePool,
+    tenant_id: Option<&str>,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
     let paths = match explicit_home {
         Some(home) => app_settings_paths_at(home),
         None => app_settings_paths()?,
@@ -362,7 +384,20 @@ pub async fn save_app_settings_with_home_sqlx(
     let document = AppSettingsDocument::new(settings);
     let merged = typed.merge_into_document(document)?;
 
-    store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?;
+    match tenant_id {
+        Some(tenant_id) => {
+            store::save_app_settings_for_tenant_sqlx(
+                pool,
+                tenant_id,
+                SETTINGS_SCHEMA_VERSION,
+                &merged.settings,
+            )
+            .await?
+        }
+        None => {
+            store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?
+        }
+    }
     let persisted = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let canonical = canonicalize_settings(persisted)?;
     Ok(paths.into_file(canonical))

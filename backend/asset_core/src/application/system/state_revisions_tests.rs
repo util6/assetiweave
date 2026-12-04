@@ -26,6 +26,7 @@ async fn revision_row_count(service: &AppService) -> i64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn internal_task_and_outbox_writes_never_bump_any_domain() {
     let (service, root) = open_isolated_service("internal-only").await;
+    let baseline = service.state_revisions().await.expect("read baseline");
 
     // Task center write: a managed pipeline task persists rows in `tasks`.
     let spec = TaskSpec::new(TaskKind::Scan, None).with_admission(TaskAdmission::Managed);
@@ -66,28 +67,108 @@ async fn internal_task_and_outbox_writes_never_bump_any_domain() {
     for domain in StateDomain::ALL {
         assert_eq!(
             view.revision(domain),
-            0,
+            baseline.revision(domain),
             "internal tables must not bump {domain}"
         );
     }
-    assert_eq!(revision_row_count(&service).await, 0, "no domain rows");
 
     drop(service);
     fs::remove_dir_all(root).ok();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_tenant_that_never_wrote_reports_six_zero_revisions() {
+async fn reading_revisions_exposes_all_six_domains_without_writing_anything() {
     let (service, root) = open_isolated_service("fresh").await;
+    let rows_after_bootstrap = revision_row_count(&service).await;
+
+    let first = service.state_revisions().await.expect("read revisions");
+    let second = service
+        .state_revisions()
+        .await
+        .expect("read revisions again");
+
+    assert_eq!(first.tenant_id, service.tenant_id());
+    assert_eq!(
+        first.revisions.len(),
+        StateDomain::COUNT,
+        "every domain is always present"
+    );
+    for domain in StateDomain::ALL {
+        assert!(first.revisions.contains_key(domain.as_str()));
+    }
+    assert_eq!(first, second, "reads are side-effect free");
+    assert_eq!(
+        first.revision(StateDomain::Conversations),
+        0,
+        "nothing imported yet"
+    );
+    assert_eq!(
+        revision_row_count(&service).await,
+        rows_after_bootstrap,
+        "reading never creates rows"
+    );
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saving_settings_bumps_only_the_settings_domain() {
+    let (service, root) = open_isolated_service("settings").await;
+    let baseline = service.state_revisions().await.expect("read baseline");
+
+    service
+        .save_app_settings(serde_json::json!({ "memory": { "generationEnabled": false } }))
+        .await
+        .expect("save app settings");
 
     let view = service.state_revisions().await.expect("read revisions");
-
-    assert_eq!(view.tenant_id, service.tenant_id());
-    assert_eq!(view.revisions.len(), 6, "every domain is always present");
-    for domain in StateDomain::ALL {
-        assert_eq!(view.revision(domain), 0, "domain {domain} starts at zero");
+    assert_eq!(
+        view.revision(StateDomain::Settings),
+        baseline.revision(StateDomain::Settings) + 1
+    );
+    for domain in [
+        StateDomain::Conversations,
+        StateDomain::Adapters,
+        StateDomain::Accounts,
+        StateDomain::AssetSources,
+        StateDomain::Tenants,
+    ] {
+        assert_eq!(
+            view.revision(domain),
+            baseline.revision(domain),
+            "domain {domain} must not move"
+        );
     }
-    assert_eq!(revision_row_count(&service).await, 0, "no rows written");
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creating_a_tenant_bumps_only_that_tenants_tenants_domain() {
+    use crate::backend::application::system::params::TenantCreateParams;
+
+    let (service, root) = open_isolated_service("tenant-create").await;
+
+    let tenant = service
+        .create_tenant(TenantCreateParams {
+            name: "Revision Tenant".to_string(),
+            slug: Some("revision-tenant".to_string()),
+            set_active: false,
+        })
+        .await
+        .expect("create tenant");
+
+    let created = crate::backend::store::load_state_revisions_sqlx(service.db.pool(), &tenant.id)
+        .await
+        .expect("read new tenant revisions");
+    assert_eq!(created.revision(StateDomain::Tenants), 1);
+    assert_eq!(created.revision(StateDomain::Conversations), 0);
+
+    // The pre-existing tenant keeps a zero revision vector.
+    let current = service.state_revisions().await.expect("read revisions");
+    assert_eq!(current.revision(StateDomain::Tenants), 0);
 
     drop(service);
     fs::remove_dir_all(root).ok();
