@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { useConversationUiStore } from "./conversationUiStore";
+import { resetWorkspaceUiStores } from "./resetWorkspaceUiStores";
 
 afterEach(() => useConversationUiStore.getState().reset());
 
@@ -42,6 +43,96 @@ describe("conversationUiStore", () => {
     expect(restored.sessionSortBy).toBe("title");
     expect(restored.sessionSortDirection).toBe("asc");
     expect(restored.browserScrollTop).toBe(512);
+  });
+
+  it("pushes and pops return origins in LIFO order, nulling the empty stack", () => {
+    const store = useConversationUiStore.getState();
+
+    store.pushReturnOrigin("session", { kind: "browser" });
+    store.pushReturnOrigin("session", { kind: "memory", subNavId: "recent" });
+
+    expect(store.popReturnOrigin("session")).toEqual({
+      kind: "memory",
+      subNavId: "recent",
+    });
+    expect(store.popReturnOrigin("session")).toEqual({ kind: "browser" });
+    expect(store.popReturnOrigin("session")).toBeNull();
+    expect(store.popReturnOrigin("session")).toBeNull();
+  });
+
+  it("preserves multi-layer stack order across nested origins", () => {
+    const store = useConversationUiStore.getState();
+
+    store.setReturnStack("session", [{ kind: "memory", subNavId: "recall" }]);
+    store.pushReturnOrigin("session", {
+      kind: "parent-session",
+      parentSessionId: "parent-1",
+      parentTurnIndex: 2,
+    });
+
+    expect(
+      useConversationUiStore.getState().slices.session.returnStack,
+    ).toEqual([
+      { kind: "memory", subNavId: "recall" },
+      {
+        kind: "parent-session",
+        parentSessionId: "parent-1",
+        parentTurnIndex: 2,
+      },
+    ]);
+  });
+
+  it("keeps return stacks isolated per record kind", () => {
+    const store = useConversationUiStore.getState();
+
+    store.pushReturnOrigin("web", { kind: "browser" });
+
+    expect(
+      useConversationUiStore.getState().slices.session.returnStack,
+    ).toEqual([]);
+    expect(useConversationUiStore.getState().slices.web.returnStack).toEqual([
+      { kind: "browser" },
+    ]);
+  });
+
+  it("clears only memory origins from both slots while preserving order", () => {
+    const store = useConversationUiStore.getState();
+    store.setReturnStack("session", [
+      { kind: "memory", subNavId: "recent" },
+      { kind: "browser" },
+      { kind: "memory", subNavId: "recall" },
+      { kind: "parent-session", parentSessionId: "p1" },
+    ]);
+    store.setReturnStack("web", [
+      { kind: "search-dialog", recordKind: "web", activeHitKey: "k" },
+      { kind: "memory", subNavId: "recent" },
+    ]);
+
+    store.clearCrossPageReturnOrigins();
+
+    expect(
+      useConversationUiStore.getState().slices.session.returnStack,
+    ).toEqual([
+      { kind: "browser" },
+      { kind: "parent-session", parentSessionId: "p1" },
+    ]);
+    expect(useConversationUiStore.getState().slices.web.returnStack).toEqual([
+      { kind: "search-dialog", recordKind: "web", activeHitKey: "k" },
+    ]);
+  });
+
+  it("clears return stacks when the workspace UI stores reset for a tenant switch", () => {
+    const store = useConversationUiStore.getState();
+    store.setReturnStack("session", [{ kind: "browser" }]);
+    store.setReturnStack("web", [
+      { kind: "parent-session", parentSessionId: "p1" },
+    ]);
+
+    resetWorkspaceUiStores();
+
+    const { slices } = useConversationUiStore.getState();
+    expect(slices.session.returnStack).toEqual([]);
+    expect(slices.web.returnStack).toEqual([]);
   });
 
   it("resets every slot back to the pristine defaults", () => {

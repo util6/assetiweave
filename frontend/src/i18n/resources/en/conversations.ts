@@ -138,7 +138,8 @@ export const conversationsEn = {
   "conversation.webAccounts.site.qwen-web": "Qwen",
   "conversation.webAccounts.action.testSuccess": "Connection test passed.",
   "conversation.webAccounts.action.testFailed": "Connection test failed.",
-  "conversation.webAccounts.action.syncStarted": "Sync started for this account.",
+  "conversation.webAccounts.action.syncStarted":
+    "Sync started for this account.",
   "conversation.webAccounts.action.verifyStarted":
     "Verification started in the browser.",
   "conversation.webAccounts.wizard.siteSelectAria": "Select target site",
@@ -158,7 +159,8 @@ export const conversationsEn = {
   "conversation.webAccounts.wizard.item.created": "Created",
   "conversation.webAccounts.wizard.item.merged": "Merged",
   "conversation.webAccounts.wizard.item.failed": "Failed",
-  "conversation.webAccounts.banner.listAria": "Web accounts needing verification",
+  "conversation.webAccounts.banner.listAria":
+    "Web accounts needing verification",
   "conversation.webAccounts.banner.nameSeparator": ", ",
   "conversation.webAccounts.banner.verifyNowNamed": "Verify account {{name}}",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
@@ -445,6 +447,11 @@ export const conversationsEn = {
   "conversation.session.open": "Open session {{title}}",
   "conversation.session.back": "Back",
   "conversation.session.backToBrowser": "Back to apps / sessions",
+  "conversation.session.backToMemoryRecent": "Back to Recent Memory",
+  "conversation.session.backToMemoryRecall": "Back to Memory Recall",
+  "conversation.session.backToSearch": "Back to Search Results",
+  "conversation.session.backToParent": "Back to Parent Session",
+  "conversation.session.openBrowser": "Sessions",
   "conversation.session.loading": "Loading session...",
   "conversation.session.noProject": "No project path",
   "conversation.session.outputRoot": "Export root",

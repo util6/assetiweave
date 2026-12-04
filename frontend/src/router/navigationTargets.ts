@@ -4,6 +4,7 @@ export interface ConversationNavigationTarget {
   turnId?: string;
   recordKind: "session" | "web";
   sessionId: string;
+  returnOrigin?: { kind: "memory"; subNavId: "recent" | "recall" };
 }
 
 let conversationNavigationSequence = 0;
