@@ -14,6 +14,13 @@
 //! recompiling the binary. The embedded copies are released only when the
 //! target file is missing; an existing file is never overwritten, so user edits
 //! stay authoritative.
+//!
+//! `web-plugin-sdk.cjs` is deliberately **not** part of this set (#337): it is a
+//! plugin-side SDK, not host glue. Since #335 every web adapter package ships
+//! its own copy and only reads `ASSETIWEAVE_WEB_PLUGIN_SDK` as an override, so
+//! the binary must not carry SDK source nor silently materialize it into
+//! `common/` — that would mix plugin code with host code and let a stale host
+//! copy shadow the SDK a package was tested against.
 
 use crate::backend::infrastructure::app_settings::conversation_adapter_dir;
 use crate::backend::{
@@ -36,13 +43,15 @@ pub const SHELL_PROJECTOR_MANIFEST_FILE_NAME: &str = "projector-manifest.json";
 pub const WEB_PLUGIN_SDK_FILE_NAME: &str = "web-plugin-sdk.cjs";
 
 /// Every host-owned helper that lives in `common/`.
-pub const COMMON_RUNTIME_FILES: [&str; 6] = [
+///
+/// Plugins never appear here: a package carries its own runtime files, and the
+/// only shared code the host owns is its own projection/reprojection pipeline.
+pub const COMMON_RUNTIME_FILES: [&str; 5] = [
     PAYLOAD_POLICY_FILE_NAME,
     REPROJECT_RUNNER_FILE_NAME,
     SHELL_PROJECTOR_FILE_NAME,
     SHELL_PROJECTOR_ADAPTER_FILE_NAME,
     SHELL_PROJECTOR_MANIFEST_FILE_NAME,
-    WEB_PLUGIN_SDK_FILE_NAME,
 ];
 
 const PAYLOAD_POLICY_SCRIPT: &str =
@@ -55,6 +64,14 @@ const SHELL_PROJECTOR_ADAPTER_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-adapter.cjs");
 const SHELL_PROJECTOR_MANIFEST: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-manifest.json");
+
+/// Web Plugin v2 SDK copy used by the **test harness only**.
+///
+/// Production never embeds or releases the SDK (#337): packages are
+/// self-contained (#335). The Node fixtures the unit tests spawn still do
+/// `require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK)`, so test builds release the
+/// repository copy into the temp `common/` directory under `cfg(test)`.
+#[cfg(test)]
 const WEB_PLUGIN_SDK_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/web-plugin-sdk.cjs");
 
@@ -109,6 +126,7 @@ pub fn materialize_common_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf
         &root.join(SHELL_PROJECTOR_MANIFEST_FILE_NAME),
         SHELL_PROJECTOR_MANIFEST.as_bytes(),
     )?;
+    #[cfg(test)]
     write_if_missing(
         &root.join(WEB_PLUGIN_SDK_FILE_NAME),
         WEB_PLUGIN_SDK_SCRIPT.as_bytes(),
@@ -120,13 +138,6 @@ pub fn materialize_common_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf
         make_executable(&root.join(SHELL_PROJECTOR_ADAPTER_FILE_NAME))?;
     }
     Ok(root.to_path_buf())
-}
-
-/// Resolve the shared Web Plugin v2 SDK from `common/`, releasing the fallback
-/// only when the external script is missing.
-pub fn ensure_web_plugin_sdk() -> InfraResult<PathBuf> {
-    let root = ensure_common_runtime_scripts()?;
-    Ok(root.join(WEB_PLUGIN_SDK_FILE_NAME))
 }
 
 /// Resolve the reproject runner from `common/`, releasing the fallback only

@@ -8,7 +8,9 @@ import type {
   ConversationAdapter,
   ConversationAdapterPackage,
   ConversationAdapterRuntimeGateStatus,
+  ConversationInstallSourceKind,
   ConversationPackageUpdatePolicy,
+  ConversationUpdateStatus,
   ConversationSourceKind,
   ConversationRecordKind,
   ConversationSearchCardType,
@@ -25,6 +27,11 @@ import {
   conversationContentNodePresentationKind,
   conversationTurnTitle,
 } from "../utils/conversationProjection";
+
+export type {
+  ConversationInstallSourceKind,
+  ConversationUpdateStatus,
+} from "../types";
 
 export interface ConversationSessionListParams {
   adapter_id?: string | null;
@@ -219,7 +226,12 @@ export interface ConversationAdapterPackageCatalogEntry {
   update_available: boolean;
   ahead_of_release: boolean;
   runtime_ready: boolean;
+  /** 16 种遗留状态字符串，作为四态之外的第二轴保留。 */
   status: ConversationAdapterPackageCatalogStatus;
+  /** 票 339：安装来源三态，由后端推导。 */
+  install_source: ConversationInstallSourceKind;
+  /** 票 339：四态更新判定，唯一真源是后端 `decide_market_update`。 */
+  update_status: ConversationUpdateStatus;
   installed_package?: ConversationAdapterPackage | null;
   installed_adapter?: ConversationAdapter | null;
   install_path?: string | null;
@@ -274,6 +286,10 @@ export interface ConversationAdapterCatalogRelease {
   source_json?: string | null;
   etag?: string | null;
   fetched_at: string;
+  /** 票 339：该发布记录在此次读取时的四态判定，未参与市场读路径时为缺省。 */
+  update_status?: ConversationUpdateStatus | null;
+  /** 票 339：该包当前安装来源三态；未安装时为缺省。 */
+  install_source?: ConversationInstallSourceKind | null;
 }
 
 export interface ConversationAdapterPackageUpdateStatus {
@@ -281,6 +297,10 @@ export interface ConversationAdapterPackageUpdateStatus {
   current_version: string;
   latest_compatible_release?: ConversationAdapterCatalogRelease | null;
   update_available: boolean;
+  /** 票 339：安装来源三态。 */
+  install_source: ConversationInstallSourceKind;
+  /** 票 339：与列表入口共用的四态判定。 */
+  update_status: ConversationUpdateStatus;
 }
 
 export interface ConversationAdapterPackageVersion {
@@ -2337,9 +2357,31 @@ function fallbackConversationAdapterPackageCatalogEntries(): ConversationAdapter
       installed_package: null,
       installed_adapter: entry.installed_adapter ?? null,
       install_path: entry.install_path ?? null,
+      // 非 Tauri 回退目录没有后端四态判定，按同一规则就地推导，形状必须与后端一致。
+      install_source:
+        entry.item.source.type === "local_directory" ? "developer" : "registry",
+      update_status: fallbackUpdateStatus(
+        entry.installed_adapter?.version,
+        entry.item.version,
+        versionState,
+      ),
       error_message: null,
     };
   });
+}
+
+function fallbackUpdateStatus(
+  installedVersion: string | undefined,
+  catalogVersion: string,
+  versionState: { update_available: boolean; ahead_of_release: boolean },
+): ConversationUpdateStatus {
+  if (versionState.ahead_of_release) {
+    return { state: "aheadOfRemote", local: installedVersion ?? catalogVersion };
+  }
+  if (versionState.update_available) {
+    return { state: "updateAvailable", latest: catalogVersion };
+  }
+  return { state: "upToDate" };
 }
 
 function conversationAdapterVersionState(

@@ -312,6 +312,7 @@ dependencies = [
  "libc",
  "pbkdf2",
  "plist",
+ "plugin_manager",
  "process-wrap",
  "regex",
  "reqwest",
@@ -4152,6 +4153,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin_manager"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "dirs 6.0.0",
+ "flate2",
+ "reqwest",
+ "schemars 1.2.1",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "zip",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4842,9 +4863,11 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2b42f36aa1cd011945615b92222f6bf73c599a102a300334cd7f8dbeec726cc"
 dependencies = [
+ "chrono",
  "dyn-clone",
  "ref-cast",
  "schemars_derive 1.2.1",
+ "semver",
  "serde",
  "serde_json",
 ]

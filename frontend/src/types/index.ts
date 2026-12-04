@@ -301,6 +301,24 @@ export type ConversationAdapterPackageOrigin =
   | "git_ref"
   | "legacy_external"
   | "dev_override";
+/**
+ * 插件安装来源三态（票 339）。
+ *
+ * 后端市场读路径直接给出结果，前端不再从 `origin` / `source.type` 自行猜测
+ * 「这是不是开发者来源」。
+ */
+export type ConversationInstallSourceKind = "registry" | "developer" | "custom";
+/**
+ * 四态更新判定（票 339），后端 `plugin_manager::UpdateStatus` 的 tagged envelope。
+ *
+ * 信封自带 `state`，内层字段 camelCase；四种状态之外没有第五种，缺字段时
+ * 对应 `null` 由派生层归一，不做静默兜底。
+ */
+export type ConversationUpdateStatus =
+  | { state: "upToDate" }
+  | { state: "updateAvailable"; latest: string }
+  | { state: "aheadOfRemote"; local: string }
+  | { state: "offline"; cachedAt: string };
 export type ConversationAdapterRuntimeGateStatus =
   | "ready"
   | "runtime_missing"

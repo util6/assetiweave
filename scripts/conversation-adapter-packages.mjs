@@ -11,7 +11,13 @@ const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
 const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
-const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
+const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {
+  // The bundled Web Plugin v2 SDK deliberately exceeds the warning threshold; it
+  // is a vendored, self-contained runtime module, not adapter-owned logic.
+  "chatgpt-web": new Set(["web-plugin-sdk.cjs"]),
+  "gemini-web": new Set(["web-plugin-sdk.cjs"]),
+  "qwen-web": new Set(["web-plugin-sdk.cjs"]),
+};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const PAYLOAD_POLICY_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
@@ -19,6 +25,7 @@ const PAYLOAD_POLICY_ADAPTERS = [
 const T3CODE_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode",
 ];
+const WEB_ADAPTERS = ["chatgpt-web", "gemini-web", "qwen-web"];
 const generatedCopies = [
   ...[
     "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
@@ -26,6 +33,10 @@ const generatedCopies = [
   ].map((adapterId) => [
     "builtin-assets/adapters/common/shell-projector.cjs",
     `builtin-assets/adapters/${adapterId}/shell-projector.cjs`,
+  ]),
+  ...WEB_ADAPTERS.map((adapterId) => [
+    "builtin-assets/adapters/common/web-plugin-sdk.cjs",
+    `builtin-assets/adapters/${adapterId}/web-plugin-sdk.cjs`,
   ]),
   ...PAYLOAD_POLICY_ADAPTERS.flatMap((adapterId) => [
     [
@@ -41,30 +52,6 @@ const generatedCopies = [
     "builtin-assets/adapters/common/t3code-alignment.mjs",
     `builtin-assets/adapters/${adapterId}/t3code-alignment.mjs`,
   ]),
-  ...["chatgpt-web", "gemini-web", "qwen-web"].flatMap((adapterId) =>
-    [
-      "adapter.js",
-      "conversation-adapter.json",
-      "shell-projector.cjs",
-      "web-plugin.cjs",
-      "lib",
-      "plugin.js",
-      "qwen-identity.cjs",
-      "qwen-protocol.cjs",
-      "qwen-sync.cjs",
-      "harvester.json",
-      "web-harvester.json",
-      "requests",
-      "scripts",
-    ]
-      .filter((relative) =>
-        fs.existsSync(path.join(root, "builtin-assets", "adapters", adapterId, relative))
-      )
-      .map((relative) => [
-        `builtin-assets/adapters/${adapterId}/${relative}`,
-        `cli/internal/harvesters/templates/${adapterId}/${relative}`,
-      ])
-  ),
 ];
 const crc32Table = Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -74,11 +61,45 @@ const crc32Table = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
+const DEFAULT_PLUGINS_REPO = "util6/assetiweave-plugins";
+const DEFAULT_RELEASE_TAG = "conversation-adapter-packages-main";
+
+function readFlagValue(argv, name) {
+  const prefix = `${name}=`;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === name) {
+      const next = argv[index + 1];
+      assert(next && !next.startsWith("--"), `missing value for ${name}`);
+      return next;
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return null;
+}
+
+export function buildReleaseArtifactUrl(
+  packageId,
+  version,
+  { repo = DEFAULT_PLUGINS_REPO, tag = DEFAULT_RELEASE_TAG } = {},
+) {
+  return `https://github.com/${repo}/releases/download/${tag}/${packageId}-${version}-universal.zip`;
+}
+
 export function runCli(argv = process.argv) {
   const command = argv[2] ?? "check";
   const update = argv.includes("--update");
+  const rewriteAllUrls = argv.includes("--rewrite-all-urls");
+  const releaseOptions = {
+    repo: readFlagValue(argv, "--repo") ?? process.env.ASSETIWEAVE_PLUGINS_REPO ?? DEFAULT_PLUGINS_REPO,
+    tag: readFlagValue(argv, "--tag") ?? process.env.ASSETIWEAVE_PLUGINS_RELEASE_TAG ?? DEFAULT_RELEASE_TAG,
+  };
   if (!["check", "build"].includes(command)) {
-    throw new Error("usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update]");
+    throw new Error(
+      "usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update] [--repo <owner/repo>] [--tag <tag>] [--rewrite-all-urls]",
+    );
   }
 
   assertCanonicalAssetLayout();
@@ -120,12 +141,18 @@ export function runCli(argv = process.argv) {
 
     let release = history.releases.find((candidate) => candidate.version === packageManifest.version);
     if (!release && update) {
-      release = releaseFromPackageManifest(history, packageManifest);
+      release = releaseFromPackageManifest(history, packageManifest, releaseOptions);
       history.releases.unshift(release);
     }
     assert(release, `history is missing active package version: ${history.package_id}@${packageManifest.version}`);
     if (update) {
       packageIndex.stable_version = release.version;
+      release.artifact_url = buildReleaseArtifactUrl(history.package_id, release.version, releaseOptions);
+      if (rewriteAllUrls) {
+        for (const entry of history.releases) {
+          entry.artifact_url = buildReleaseArtifactUrl(history.package_id, entry.version, releaseOptions);
+        }
+      }
     }
     assert(packageIndex.stable_version === release.version || packageIndex.beta_version === release.version,
       `index does not reference active package version: ${history.package_id}@${release.version}`);
@@ -161,6 +188,9 @@ export function runCli(argv = process.argv) {
     buildZip(adapterDir, artifactPath);
     const artifactBytes = fs.readFileSync(artifactPath);
     const artifactHash = sha256(artifactBytes);
+    if (command === "build") {
+      fs.writeFileSync(`${artifactPath}.sha256`, `${artifactHash}  ${artifactName}\n`);
+    }
     if (update) {
       release.artifact_sha256 = artifactHash;
       release.artifact_size = artifactBytes.length;
@@ -190,9 +220,7 @@ export function runCli(argv = process.argv) {
 }
 
 export function extractModuleSpecifiers(sourceText) {
-  const withoutComments = String(sourceText ?? "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  const withoutComments = stripComments(sourceText);
   const specifiers = [];
   const staticImportRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/g;
   const dynamicCallRe = /(?:^|[^\w$.])(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -204,6 +232,67 @@ export function extractModuleSpecifiers(sourceText) {
     specifiers.push(match[1]);
   }
   return specifiers;
+}
+
+// Matches `createRequire(<arg>)` optionally followed by the actual load call,
+// tolerating one level of nested parentheses such as `(path.trim())`.
+const CREATE_REQUIRE_CALL_RE = /\bcreateRequire\b\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\((?:[^()]|\([^()]*\))*\))?/;
+
+/**
+ * Finds every module resolution that cannot be verified statically:
+ *
+ * - `require(...)` / `import(...)` with a non-literal argument, including the
+ *   `const p = process.env.X; require(p)` indirection;
+ * - any `createRequire` usage at all, because `createRequire(__filename)(p)` is a
+ *   call-expression loader that resolves whatever the outer call returns. That
+ *   also covers member-access (`module.createRequire(...)`) and destructured or
+ *   renamed bindings (`const { createRequire: load } = require("node:module")`),
+ *   which a detector keyed on the callee name `require` alone cannot see.
+ *
+ * The architecture guard fails closed on every entry so an out-of-package SDK
+ * escape hatch (previously `process.env.ASSETIWEAVE_WEB_PLUGIN_SDK`) cannot be
+ * reintroduced silently.
+ */
+export function findDynamicModuleCalls(sourceText) {
+  const withoutComments = stripComments(sourceText);
+  const envNames = [...withoutComments.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*process\.env\b/g)]
+    .map((match) => match[1]);
+  const calls = [];
+  // Strings are intentionally not stripped: a `createRequire` mention inside a
+  // literal is a false positive we accept to keep the check bypass-proof.
+  const createRequireFindings = [];
+  for (const line of withoutComments.split(/\r?\n/)) {
+    if (!/\bcreateRequire\b/.test(line)) continue;
+    const call = line.match(CREATE_REQUIRE_CALL_RE)?.[0].trim();
+    createRequireFindings.push({
+      expression: call ?? line.trim(),
+      isCall: Boolean(call),
+      viaEnv: /process\.env/.test(line),
+    });
+  }
+  // Report the loader call itself rather than the import line that binds it.
+  const reported = createRequireFindings.some((finding) => finding.isCall)
+    ? createRequireFindings.filter((finding) => finding.isCall)
+    : createRequireFindings;
+  for (const { expression, viaEnv } of reported) {
+    calls.push({ argument: expression, viaEnv, kind: "createRequire" });
+  }
+  const dynamicRe = /(?:^|[^\w$.])(?:require|import)\s*\(\s*([^)]*?)\s*\)/g;
+  let match;
+  while ((match = dynamicRe.exec(withoutComments)) !== null) {
+    const argument = match[1].trim();
+    if (/^['"][^'"]*['"]$/.test(argument)) continue;
+    const viaEnv = /process\.env/.test(argument)
+      || envNames.some((name) => new RegExp(`\\b${name.replace(/[$]/g, "\\$")}\\b`).test(argument));
+    calls.push({ argument, viaEnv, kind: "require" });
+  }
+  return calls;
+}
+
+function stripComments(sourceText) {
+  return String(sourceText ?? "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
 }
 
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
@@ -246,6 +335,17 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
         }
       }
     }
+
+    for (const { argument, viaEnv, kind } of findDynamicModuleCalls(text)) {
+      if (kind === "createRequire") {
+        const envHint = viaEnv ? " (reads process.env)" : "";
+        throw new Error(`[${adapterId}] ${relative} loads a module through createRequire${envHint}, so it cannot be verified as in-package: ${argument}`);
+      }
+      if (viaEnv) {
+        throw new Error(`[${adapterId}] ${relative} resolves a module via process.env (external SDK lookup is not allowed): ${argument}`);
+      }
+      throw new Error(`[${adapterId}] ${relative} resolves a module dynamically, so it cannot be verified as in-package: ${argument}`);
+    }
   }
 
   return { guarded: true, checkedFiles, warnings };
@@ -263,6 +363,24 @@ function adapterDirectoryFromHistory(history) {
   return directory;
 }
 
+/** Resolves every catalog package to its adapter directory and active release. */
+export function collectPackageAdapters() {
+  const index = readJson(indexPath);
+  return index.packages.map((packageIndex) => {
+    const history = readJson(resolveCatalogPath(packageIndex.history_url));
+    const release = history.releases.find(
+      (candidate) => candidate.version === packageIndex.stable_version || candidate.version === packageIndex.beta_version,
+    ) ?? history.releases[0];
+    return {
+      packageId: history.package_id,
+      adapterId: history.adapter_id,
+      adapterDir: adapterDirectoryFromHistory(history),
+      version: release.version,
+      artifactName: `${history.package_id}-${release.version}-universal.zip`,
+    };
+  });
+}
+
 function assertCanonicalAssetLayout() {
   for (const relative of [
     "parser-catalog",
@@ -274,37 +392,23 @@ function assertCanonicalAssetLayout() {
   }
 }
 
-function releaseFromPackageManifest(history, packageManifest) {
+function releaseFromPackageManifest(history, packageManifest, releaseOptions) {
   const previous = history.releases[0];
   assert(previous, `cannot derive a release without history: ${history.package_id}`);
   const changelog = packageManifest.changelog?.find((entry) => entry.version === packageManifest.version);
   assert(changelog, `package changelog is missing ${history.package_id}@${packageManifest.version}`);
-  const artifactName = `${history.package_id}-${packageManifest.version}-universal.zip`;
   return {
     ...previous,
     version: packageManifest.version,
     channel: "stable",
     released_at: `${changelog.date}T00:00:00Z`,
     core_compatibility: `>=${packageManifest.min_core_version}, <1.0.0`,
-    artifact_url: previous.artifact_url.replace(/[^/]+$/, artifactName),
+    artifact_url: buildReleaseArtifactUrl(history.package_id, packageManifest.version, releaseOptions),
     artifact_size: 0,
     artifact_sha256: "",
     changelog_markdown: `## ${packageManifest.version}\n\n${changelog.notes.map((note) => `- ${note}`).join("\n")}`,
     breaking_change: false,
   };
-}
-
-function pruneGeneratedWebAdapterTargets() {
-  for (const adapterId of ["chatgpt-web", "gemini-web", "qwen-web"]) {
-    const sourceDir = path.join(root, "builtin-assets", "adapters", adapterId);
-    const targetDir = path.join(root, "cli", "internal", "harvesters", "templates", adapterId);
-    if (!fs.existsSync(targetDir)) continue;
-    for (const name of fs.readdirSync(targetDir)) {
-      if (!fs.existsSync(path.join(sourceDir, name))) {
-        fs.rmSync(path.join(targetDir, name), { force: true, recursive: true });
-      }
-    }
-  }
 }
 
 function syncOrCheckGeneratedCopies(command, update) {
@@ -324,9 +428,6 @@ function syncOrCheckGeneratedCopies(command, update) {
     assert(fs.existsSync(target), `generated Adapter copy is missing: ${targetRelative}; run pnpm conversation-adapters:build --update`);
     assert(pathsEqual(source, target),
       `generated Adapter copy drifted: ${targetRelative}; run pnpm conversation-adapters:build --update`);
-  }
-  if (command === "build" && update) {
-    pruneGeneratedWebAdapterTargets();
   }
 }
 
@@ -381,7 +482,7 @@ export function selfTestGeneratedCopyDriftDetection() {
   }
 }
 
-function buildZip(directory, artifactPath) {
+export function buildZip(directory, artifactPath) {
   fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
   fs.rmSync(artifactPath, { force: true });
   const files = listFiles(directory).map((file) => path.relative(directory, file).split(path.sep).join("/"));

@@ -38,9 +38,6 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Check Agent catalog metadata
-        run: pnpm agent-catalog:check
-
       - name: Test guard self-checks
         run: pnpm guards:test
 
@@ -105,6 +102,9 @@ jobs:
 
       - name: Check module boundaries
         run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
+
+      - name: Check plugin architecture guards
+        run: pnpm plugin-guards:check
 
       - name: Test module boundary guards
         run: pnpm test:boundaries

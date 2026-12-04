@@ -61,6 +61,42 @@ pub fn find_developer_conversation_adapter_root(start: &Path) -> AppResult<PathB
     )))
 }
 
+/// Resolves an explicitly supplied plugin source directory to its adapters root.
+///
+/// Accepts the three layouts a developer actually has on disk, so `--source-dir`
+/// never requires guessing:
+///
+/// ```text
+/// <source-dir>/builtin-assets/adapters   # repository root
+/// <source-dir>/adapters                 # builtin-assets itself
+/// <source-dir>                          # the adapters root
+/// ```
+///
+/// This replaces the `ancestors()` probe whenever `--source-dir` is given, which
+/// is what makes the flag usable from an arbitrary working directory.
+pub fn resolve_explicit_adapter_root(source_dir: &str) -> AppResult<PathBuf> {
+    let path = crate::backend::infrastructure::path_utils::expand_path(source_dir)?;
+    if !path.is_dir() {
+        return Err(AppError::Validation(format!(
+            "conversation adapter source directory was not found: {}",
+            path.display()
+        )));
+    }
+    for candidate in [
+        path.join("builtin-assets").join("adapters"),
+        path.join("adapters"),
+        path.clone(),
+    ] {
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+    Err(AppError::Validation(format!(
+        "conversation adapter source directory does not contain an adapters directory: {}",
+        path.display()
+    )))
+}
+
 pub fn discover_conversation_adapter_workspace_dirs(root: &Path) -> AppResult<Vec<PathBuf>> {
     if !root.is_dir() {
         return Err(AppError::Validation(format!(

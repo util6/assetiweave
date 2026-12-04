@@ -206,6 +206,7 @@ async fn checked_update_status(service: &AppService, package_id: &str) -> serde_
     let statuses = service
         .check_conversation_adapter_package_updates(ConversationAdapterPackageUpdateCheckParams {
             catalog_url: Some(local_catalog_url()),
+            source_dir: None,
             force: true,
         })
         .await

@@ -7,16 +7,37 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-fn extract_install_artifact_bytes(
+async fn extract_install_artifact_bytes(
     spec: &ConversationAdapterPackageInstallSpec,
     bytes: Vec<u8>,
     staging_dir: &Path,
 ) -> AppResult<PathBuf> {
-    super::super::conversation_adapter_installer::extract_install_artifact_reader(
-        spec,
-        Cursor::new(bytes),
-        staging_dir,
-    )
+    // #340：解压安全边界已收敛到 `plugin_manager::ArtifactInstaller`，这些用例
+    // 通过它验证 zip-slip / Windows 设备名 / 大小写碰撞仍被拒绝。
+    use sha2::{Digest, Sha256};
+
+    let _ = spec;
+    fs::create_dir_all(staging_dir).expect("create staging");
+    let artifact = staging_dir.join("artifact.zip");
+    fs::write(&artifact, &bytes).expect("write artifact");
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let target = staging_dir.join("extracted");
+    let artifact_spec = plugin_manager::ArtifactSpec::new(
+        plugin_manager::ArtifactSource::local(artifact),
+        plugin_manager::ArtifactFormat::Zip,
+        sha,
+    );
+    let installer =
+        plugin_manager::ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+    installer
+        .install(
+            &artifact_spec,
+            &target,
+            plugin_manager::ProgressReporter::none(),
+        )
+        .await
+        .map_err(AppError::external)?;
+    Ok(target)
 }
 
 fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalogItem {
@@ -49,7 +70,7 @@ fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalog
 
 #[test]
 fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
-    let mut item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let mut item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     item.expected_package_hash = Some("package-hash".to_string());
     item.expected_artifact_hash = Some("artifact-hash".to_string());
     item.artifact_size = Some(42);
@@ -74,7 +95,7 @@ fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
 
 #[test]
 fn native_install_spec_github_source_preserves_tree_location() {
-    let item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     let spec = item.to_install_spec();
 
     let location =
@@ -301,7 +322,7 @@ fn package_version(
     installed_at: &str,
 ) -> crate::backend::domain::ConversationAdapterPackageVersion {
     crate::backend::domain::ConversationAdapterPackageVersion {
-        package_id: "io.github.util6.test".to_string(),
+        package_id: "com.assetiweave.test".to_string(),
         version: version.to_string(),
         install_dir: format!("/tmp/versions/{version}"),
         artifact_hash: None,
@@ -311,8 +332,8 @@ fn package_version(
     }
 }
 
-#[test]
-fn artifact_zip_rejects_path_traversal() {
+#[tokio::test]
+async fn artifact_zip_rejects_path_traversal() {
     use std::io::Write;
 
     let root =
@@ -324,19 +345,19 @@ fn artifact_zip_rejects_path_traversal() {
         .expect("start unsafe zip entry");
     writer.write_all(b"escape").expect("write unsafe zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.escape-test", Some("escape-test"));
+    let mut item = catalog_item("com.assetiweave.escape-test", Some("escape-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
-    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"));
+    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging")).await;
 
     assert!(result.is_err());
     assert!(!root.join("escape.txt").exists());
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_windows_reserved_file_names() {
+#[tokio::test]
+async fn artifact_zip_rejects_windows_reserved_file_names() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -350,19 +371,20 @@ fn artifact_zip_rejects_windows_reserved_file_names() {
         .expect("start reserved zip entry");
     writer.write_all(b"reserved").expect("write zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.reserved-test", Some("reserved-test"));
+    let mut item = catalog_item("com.assetiweave.reserved-test", Some("reserved-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("reserved Windows name must be rejected");
 
     assert!(error.to_string().contains("reserved on Windows"));
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_case_insensitive_path_collisions() {
+#[tokio::test]
+async fn artifact_zip_rejects_case_insensitive_path_collisions() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -378,11 +400,12 @@ fn artifact_zip_rejects_case_insensitive_path_collisions() {
         writer.write_all(b"entry").expect("write zip entry");
     }
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.collision-test", Some("collision-test"));
+    let mut item = catalog_item("com.assetiweave.collision-test", Some("collision-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("case-insensitive collision must be rejected");
 
     assert!(error.to_string().contains("colliding paths"));
@@ -1043,32 +1066,6 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
 fn conversation_script_catalog_uses_reqwest_not_ureq() {
     let source = include_str!("conversation_script_catalog/legacy_catalog.rs");
     assert!(!source.contains(concat!("ur", "eq::")));
-}
-
-#[test]
-fn conversation_script_catalog_fetch_text_loopback() {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0u8; 4096];
-        let _ = stream.read(&mut request);
-        let body = "test catalog text";
-        let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-        let _ = stream.write_all(response.as_bytes());
-    });
-    let result = fetch_catalog_text(&format!("http://{address}/catalog.txt")).unwrap();
-    assert_eq!(result, "test catalog text");
-    server.join().unwrap();
 }
 
 #[tokio::test]

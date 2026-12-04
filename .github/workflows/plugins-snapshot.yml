@@ -1,0 +1,94 @@
+name: Plugins snapshot
+
+# Publishes the whitelisted, history-free plugin sources to the public
+# `util6/assetiweave-plugins` repository. This is an authoring-source -> public
+# mirror flow: only files listed by `scripts/export-plugins-repo.mjs` are ever
+# copied, so no main-repo history, secrets, or private material leaks across.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "builtin-assets/**"
+      - "scripts/conversation-adapter-packages.mjs"
+      - "scripts/export-plugins-repo.mjs"
+      - ".github/workflows/plugins-snapshot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    env:
+      PLUGINS_REPO: util6/assetiweave-plugins
+      # Token with `contents: write` on util6/assetiweave-plugins. The default
+      # GITHUB_TOKEN cannot write to another repository.
+      GH_TOKEN: ${{ secrets.PLUGINS_REPO_TOKEN }}
+    steps:
+      - name: Checkout authoring repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Export whitelisted plugin snapshot
+        run: node scripts/export-plugins-repo.mjs --target dist/assetiweave-plugins
+
+      - name: Package snapshot zip and checksum
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -qr assetiweave-plugins.zip assetiweave-plugins
+          sha256sum assetiweave-plugins.zip > assetiweave-plugins.zip.sha256
+          cat assetiweave-plugins.zip.sha256
+
+      - name: Commit clean snapshot to plugins repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${PLUGINS_REPO}.git"
+          if ! git clone --depth 1 "$remote" plugins-repo 2>/dev/null; then
+            # First publication: target repository is still empty.
+            mkdir plugins-repo
+            git -C plugins-repo init -q
+            git -C plugins-repo remote add origin "$remote"
+            git -C plugins-repo checkout -q -b main
+          fi
+          cd plugins-repo
+          # Wipe tracked content so the repo only ever holds whitelisted files.
+          git rm -r --ignore-unmatch -q .
+          cp -R ../dist/assetiweave-plugins/. .
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No plugin changes to publish"
+          else
+            git commit -q -m "chore: publish plugin snapshot from ${GITHUB_REPOSITORY}@${GITHUB_SHA:0:12}"
+            git branch -M main
+            git push origin HEAD:main
+          fi
+
+      - name: Publish snapshot release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="plugins-snapshot"
+          if gh release view "$tag" --repo "$PLUGINS_REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              dist/assetiweave-plugins.zip \
+              dist/assetiweave-plugins.zip.sha256 \
+              --repo "$PLUGINS_REPO" \
+              --clobber
+          else
+            gh release create "$tag" \
+              dist/assetiweave-plugins.zip \
+              dist/assetiweave-plugins.zip.sha256 \
+              --repo "$PLUGINS_REPO" \
+              --title "Plugin snapshot" \
+              --notes "Whitelisted, self-contained plugin sources and catalog metadata. See the attached .sha256 for integrity."
+          fi

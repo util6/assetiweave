@@ -78,6 +78,17 @@ impl AppService {
         let _ = crate::backend::infrastructure::agent_market::purge_legacy_agent_market_cache_disk_files();
         let pool = store::open_migrated_pool(&db_path).await?;
         ensure_app_library_dirs_at(&runtime_config.home_dir)?;
+        // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
+        // `open_migrated_pool` 内跑完（只改 id 与目录 url），这里补磁盘目录改名、
+        // 本地路径列与 plugins.json 的归一化；失败会整体回滚，不阻断启动。
+        crate::backend::application::system::legacy_plugin_ids::migrate_legacy_plugin_ids_on_startup(
+            &pool,
+            &runtime_config.home_dir,
+            &managed_root.join(
+                crate::backend::application::system::legacy_plugin_ids::PACKAGES_DIR_NAME,
+            ),
+        )
+        .await;
         let _ = crate::backend::infrastructure::app_settings::load_or_import_app_settings_with_home_sqlx(
             &pool,
             Some(&runtime_config.home_dir),

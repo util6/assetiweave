@@ -131,6 +131,8 @@ fn sample_release(
         source_json: None,
         etag: Some("etag-12345".to_string()),
         fetched_at: now,
+        update_status: None,
+        install_source: None,
     }
 }
 

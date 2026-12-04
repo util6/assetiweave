@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   assertGuardedAdapterArchitecture,
+  buildReleaseArtifactUrl,
   pathsEqual,
   selfTestGeneratedCopyDriftDetection,
 } from "./conversation-adapter-packages.mjs";
@@ -110,6 +111,116 @@ test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exe
   }
 });
 
+test("Package guard: rejects external SDK lookups via process.env require", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-envsdk-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "chatgpt-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // Literal env lookup inside require(): the classic out-of-package SDK escape.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);\nmodule.exports = sdk;\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /process\.env/,
+    );
+
+    // Variable-indirection form: const p = process.env.X; require(p)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdkPath = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;\nconst sdk = require(sdkPath);\nmodule.exports = sdk;\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /process\.env/,
+    );
+
+    // Any non-literal require cannot be verified as in-package and must fail closed.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const specifier = "./lib/helper.cjs";\nconst sdk = require(specifier);\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      /dynamically/,
+    );
+
+    // The bundled literal copy is accepted.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require("./web-plugin-sdk.cjs");\nmodule.exports = sdk;\n'
+    );
+    assert.doesNotThrow(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("Package guard: rejects createRequire call-expression indirection used by the web adapters", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-createrequire-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "chatgpt-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // The exact shape the web adapters used: createRequire(__filename)(variable)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const { createRequire } = require("node:module");\n'
+      + 'const legacy = process.env.ASSETIWEAVE_WEB_PLUGIN_SDK;\n'
+      + 'const sdk = createRequire(__filename)(legacy.trim());\n'
+      + "module.exports = sdk;\n"
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message)
+        && /web-plugin\.cjs/.test(error.message)
+        && error.message.includes("createRequire(__filename)(legacy.trim())"),
+    );
+
+    // Member-access form: module.createRequire(...)(...)
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const m = require("node:module");\n'
+      + 'const sdkPath = "./sdk.cjs";\n'
+      + 'const sdk = m.createRequire(__filename)(sdkPath);\n'
+      + "module.exports = sdk;\n"
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("chatgpt-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message) && /web-plugin\.cjs/.test(error.message),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("Package guard: rejects aliased createRequire loaders even when the specifier is a literal", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-createrequire-alias-"));
+  try {
+    const adapterDir = path.join(fixture, "adapters", "gemini-web");
+    mkdirSync(adapterDir, { recursive: true });
+
+    // Renamed binding, so a detector keyed on the call name alone would miss it.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const { createRequire: makeLoader } = require("node:module");\n'
+      + "const loader = makeLoader(__filename);\n"
+      + 'module.exports = loader("./web-plugin-sdk.cjs");\n'
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("gemini-web", adapterDir, { warn: () => {} }),
+      (error) => /createRequire/.test(error.message) && /web-plugin\.cjs/.test(error.message),
+    );
+
+    // Literal in-package require stays allowed once createRequire is gone.
+    writeFileSync(path.join(adapterDir, "web-plugin.cjs"),
+      'const sdk = require("./web-plugin-sdk.cjs");\nmodule.exports = sdk;\n'
+    );
+    assert.doesNotThrow(
+      () => assertGuardedAdapterArchitecture("gemini-web", adapterDir, { warn: () => {} }),
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
 test("Package guard: blocks package-boundary escape inside payload-policy/ subdirectory", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-policydir-"));
   try {
@@ -167,4 +278,52 @@ test("Package guard: detects directory-level drift, orphan/missing files, and sy
   } finally {
     rmSync(fixture, { force: true, recursive: true });
   }
+});
+
+// Brand contract: every packaged adapter publishes a `com.assetiweave.*` package
+// id, and no shipped catalog artifact (index / legacy catalog / history /
+// package manifest) may still carry the legacy `io.github.util6.` prefix. This
+// guards the one-time brand migration from silently reintroducing dual naming.
+test("Brand: shipped adapter catalogs and manifests use only the com.assetiweave.* namespace", () => {
+  const catalogRoot = path.join(repositoryRoot, "builtin-assets");
+  const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+  const brandPattern = /^com\.assetiweave\.[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+  const index = readJson(path.join(catalogRoot, "index.json"));
+  const legacyCatalog = readJson(path.join(catalogRoot, "catalog.json"));
+  assert.equal(index.packages.length, 9, "expected exactly nine packaged adapters");
+
+  const indexIds = new Set(index.packages.map((entry) => entry.package_id));
+  for (const entry of index.packages) {
+    assert.match(entry.package_id, brandPattern, `legacy or malformed package id: ${entry.package_id}`);
+    assert.equal(entry.history_url, `history/${entry.package_id}.json`, `history_url must mirror package id: ${entry.package_id}`);
+    const historyPath = path.join(catalogRoot, entry.history_url);
+    const history = readJson(historyPath);
+    assert.equal(history.package_id, entry.package_id, `history package id mismatch for ${entry.package_id}`);
+    const serializedHistory = JSON.stringify(history);
+    assert.ok(!serializedHistory.includes("io.github.util6."), `legacy package id remains inside ${entry.history_url}`);
+  }
+
+  const catalogIds = new Set(legacyCatalog.items.map((item) => item.id));
+  for (const id of catalogIds) {
+    assert.match(id, brandPattern, `legacy or malformed legacy-catalog id: ${id}`);
+  }
+  assert.deepEqual([...catalogIds].sort(), [...indexIds].sort(), "legacy catalog ids must match the v2 index");
+
+  const adapterDirs = ["antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex", "gemini-web", "opencode", "qwen-web", "zcode"];
+  for (const adapterId of adapterDirs) {
+    const manifest = readJson(path.join(catalogRoot, "adapters", adapterId, "conversation-adapter-package.json"));
+    assert.match(manifest.package_id, brandPattern, `manifest package id not rebranded: ${adapterId}`);
+    assert.ok(!JSON.stringify(manifest).includes("io.github.util6."), `legacy package id remains in ${adapterId} manifest`);
+  }
+});
+
+test("buildReleaseArtifactUrl formats util6/assetiweave-plugins release download URLs", () => {
+  assert.equal(
+    buildReleaseArtifactUrl("com.assetiweave.codex-session", "1.9.4", {
+      repo: "util6/assetiweave-plugins",
+      tag: "v1.0.0",
+    }),
+    "https://github.com/util6/assetiweave-plugins/releases/download/v1.0.0/com.assetiweave.codex-session-1.9.4-universal.zip",
+  );
 });

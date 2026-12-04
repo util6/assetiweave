@@ -21,6 +21,7 @@ import {
   listConversationAdapterPackageReleases,
   listConversationAdapterPackages,
   prepareConversationAdapterPackageChange,
+  refreshConversationAdapterCatalogs,
   registerConversationAdapter,
   rollbackConversationAdapterPackageVersion,
   setConversationAdapterPackageUpdatePolicy,
@@ -36,6 +37,7 @@ import {
   type ConversationAdapterPackageVersion,
   type ConversationScriptInstallTaskSnapshot,
 } from "../../services/conversations";
+import { subscribeTaskUpdated } from "../../services/taskCenterService";
 import type {
   ConversationPackageUpdatePolicy,
   ConversationRecordKind,
@@ -140,6 +142,8 @@ export function ConversationScriptResourcePanel({
   >(null);
   const [policySaving, setPolicySaving] = useState(false);
   const handledInstallTaskIds = useRef(new Set<string>());
+  const installTaskIdRef = useRef<string | null>(null);
+  installTaskIdRef.current = installTask?.id ?? null;
 
   const loadCatalog = useCallback(
     async (mode: "initial" | "refresh" = "refresh") => {
@@ -149,9 +153,20 @@ export function ConversationScriptResourcePanel({
         setRefreshing(true);
       }
       try {
+        let refreshErrorMessage: string | null = null;
+        try {
+          await refreshConversationAdapterCatalogs({
+            force: mode === "refresh",
+          });
+        } catch (refreshError) {
+          refreshErrorMessage = errorMessage(refreshError);
+        }
         const nextEntries = await listConversationAdapterPackages();
         setEntries(nextEntries);
-        setError(null);
+        setError(refreshErrorMessage);
+        if (refreshErrorMessage) {
+          notifyError(refreshErrorMessage);
+        }
         return nextEntries;
       } catch (loadError) {
         const message = errorMessage(loadError);
@@ -190,7 +205,8 @@ export function ConversationScriptResourcePanel({
 
   useEffect(() => {
     let cancelled = false;
-    let unlisten: (() => void) | undefined;
+    let unlistenLegacy: (() => void) | undefined;
+    let unlistenUnified: (() => void) | undefined;
     void subscribeConversationScriptInstallTask((snapshot) => {
       if (!cancelled) {
         setInstallTask(snapshot);
@@ -200,13 +216,39 @@ export function ConversationScriptResourcePanel({
         if (cancelled) {
           removeListener();
         } else {
-          unlisten = removeListener;
+          unlistenLegacy = removeListener;
+        }
+      })
+      .catch(() => {});
+    void subscribeTaskUpdated((task) => {
+      if (cancelled) {
+        return;
+      }
+      const matchesCurrent =
+        installTaskIdRef.current !== null &&
+        task.id === installTaskIdRef.current;
+      if (task.kind === "scriptinstall" || matchesCurrent) {
+        void getConversationAdapterPackageTask()
+          .then((snapshot) => {
+            if (!cancelled && snapshot) {
+              setInstallTask(snapshot);
+            }
+          })
+          .catch(() => {});
+      }
+    })
+      .then((removeListener) => {
+        if (cancelled) {
+          removeListener();
+        } else {
+          unlistenUnified = removeListener;
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
-      unlisten?.();
+      unlistenLegacy?.();
+      unlistenUnified?.();
     };
   }, []);
 
@@ -294,6 +336,8 @@ export function ConversationScriptResourcePanel({
   const viewCounts = useMemo(
     () => ({
       connected: recordEntries.filter((entry) => entry.installed).length,
+      // 与四态同口径：只有 updateAvailable / repair 才计入，离线与开发领先一律不计，
+      // 避免出现「有徽标但没有可执行项」的标签页。
       updates: countUpdateOrRepairEntries(recordEntries),
       discover: recordEntries.filter((entry) => !entry.installed).length,
     }),
@@ -302,6 +346,7 @@ export function ConversationScriptResourcePanel({
   const visibleEntries = useMemo(() => {
     switch (activeView) {
       case "updates":
+        // 同一判定函数供计数与列表使用，两者不可能各自漂移。
         return recordEntries.filter(isUpdateOrRepairEntry);
       case "discover":
         return recordEntries.filter((entry) => !entry.installed);

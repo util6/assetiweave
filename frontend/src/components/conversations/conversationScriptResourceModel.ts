@@ -7,6 +7,7 @@
 import type {
   ConversationAdapterPackageCatalogEntry,
   ConversationAdapterPackageCatalogStatus,
+  ConversationInstallSourceKind,
   ConversationScriptInstallTaskSnapshot,
 } from "../../services/conversations";
 
@@ -15,6 +16,154 @@ export type PackageChangeAction = PackageAction | "unregister" | "uninstall";
 
 export type StatusBadgeTone =
   "neutral" | "primary" | "create" | "update" | "remove" | "conflict";
+
+/**
+ * 市场行的四态。**不是**新的状态枚举：它是在 16 种遗留 `status` 字符串之上的
+ * 派生层，唯一真源是后端 `update_status` 信封（票 339）。
+ */
+export type ScriptUpdateState =
+  "upToDate" | "updateAvailable" | "aheadOfRemote" | "offline";
+
+/** 一个条目在四态下的完整展示数据。缺值统一为 `null`，由调用方决定如何呈现。 */
+export interface ScriptUpdateView {
+  state: ScriptUpdateState;
+  installSource: ConversationInstallSourceKind;
+  /** 「更新到 vX」的目标版本；开发态待晋升内容没有远端版本。 */
+  latestVersion: string | null;
+  /** 本地已装版本（`aheadOfRemote` 的左侧）。 */
+  localVersion: string | null;
+  /** 远端发布版本（`aheadOfRemote` 的右侧）。 */
+  remoteVersion: string | null;
+  /** 目录缓存时间（`offline`），原始 ISO 字符串。 */
+  cachedAt: string | null;
+  /** 是否应给出「从市场取新版」的主操作。 */
+  updateAction: boolean;
+}
+
+/**
+ * 把后端条目派生为四态。
+ *
+ * 只有 `updateAvailable` 会产生更新主操作：`aheadOfRemote` 是开发态领先远端，
+ * `offline` 没有可信的远端版本，两者都不得出现「更新」按钮。
+ * 遗留 `status` 里的修复态（runtime_missing 等）与四态正交，仍由
+ * [`packageActionForEntry`] 优先判定为 `repair`。
+ */
+export function deriveScriptUpdateView(
+  entry: ConversationAdapterPackageCatalogEntry,
+): ScriptUpdateView {
+  const installSource = entry.install_source;
+  const remoteVersion = nonEmpty(entry.item.version);
+  const installedVersion =
+    nonEmpty(entry.installed_package?.version) ??
+    nonEmpty(entry.installed_adapter?.version);
+  // 本地工作区有未晋升内容时，后端保留 upToDate 判定但置 update_available，
+  // 这仍需要用户动作，因此归入 updateAvailable，只是没有远端目标版本。
+  const pendingLocal =
+    entry.update_available || entry.status === "update_available";
+
+  switch (entry.update_status.state) {
+    case "updateAvailable":
+      return {
+        state: "updateAvailable",
+        installSource,
+        latestVersion: nonEmpty(entry.update_status.latest) ?? remoteVersion,
+        localVersion: installedVersion,
+        remoteVersion,
+        cachedAt: null,
+        updateAction: true,
+      };
+    case "aheadOfRemote":
+      return {
+        state: "aheadOfRemote",
+        installSource,
+        latestVersion: null,
+        localVersion: nonEmpty(entry.update_status.local) ?? installedVersion,
+        remoteVersion,
+        cachedAt: null,
+        updateAction: false,
+      };
+    case "offline":
+      return {
+        state: "offline",
+        installSource,
+        latestVersion: null,
+        localVersion: installedVersion,
+        remoteVersion: null,
+        cachedAt: nonEmpty(entry.update_status.cachedAt),
+        updateAction: false,
+      };
+    case "upToDate":
+    default:
+      return {
+        state: pendingLocal ? "updateAvailable" : "upToDate",
+        installSource,
+        latestVersion: null,
+        localVersion: installedVersion,
+        remoteVersion,
+        cachedAt: null,
+        updateAction: pendingLocal,
+      };
+  }
+}
+
+/**
+ * 目录缓存时间的短格式（本地时区 `YYYY-MM-DD HH:mm`）。
+ * 无法解析的时间返回 `null`，由调用方省略括号内容而不是渲染 `Invalid Date`。
+ */
+export function formatCatalogCacheTime(iso: string | null): string | null {
+  if (!iso) {
+    return null;
+  }
+  const timestamp = Date.parse(iso);
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+/** 四态徽章的 tone：已最新是中性、可更新走 update、领先/离线不给更新语义。 */
+export function updateStateBadgeTone(
+  state: ScriptUpdateState,
+): StatusBadgeTone {
+  switch (state) {
+    case "updateAvailable":
+      return "update";
+    case "aheadOfRemote":
+      return "create";
+    case "offline":
+      return "neutral";
+    case "upToDate":
+    default:
+      return "neutral";
+  }
+}
+
+export function updateStateLabelKey(
+  state: ScriptUpdateState,
+  installSource?: ConversationInstallSourceKind,
+) {
+  switch (state) {
+    case "updateAvailable":
+      return "conversation.scriptMarket.updateState.updateAvailable" as const;
+    case "aheadOfRemote":
+      return "conversation.scriptMarket.updateState.aheadOfRemote" as const;
+    case "offline":
+      return "conversation.scriptMarket.updateState.offline" as const;
+    case "upToDate":
+    default:
+      return installSource === "developer"
+        ? ("conversation.scriptMarket.updateState.developerUpToDate" as const)
+        : ("conversation.scriptMarket.updateState.upToDate" as const);
+  }
+}
+
+function nonEmpty(value: string | null | undefined): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
 
 /** 需要“修复”的状态：运行时缺失、校验失败、hash 漂移、manifest 无效、core 不兼容。 */
 export const REPAIR_STATUSES = [
@@ -34,9 +183,9 @@ export function isRepairStatus(
 /**
  * 主操作按钮：安装 / 更新 / 修复。
  *
- * 关键点是**不再按 origin 提前返回**：受管目录（local_directory）与内置（built_in）
- * 条目只要后端给出了 update_available 或修复态，就同样可更新/可修复，
- * 由后端 200 号票的本地晋升闭环承接真正执行。
+ * 「更新」只在四态判定为 `updateAvailable` 时出现（含开发态待晋升内容）；
+ * `aheadOfRemote` 与 `offline` 永远不产生更新操作，避免把「开发领先」渲染成
+ * 一次降级，也避免离线时给出无法执行的按钮。
  */
 export function packageActionForEntry(
   entry: ConversationAdapterPackageCatalogEntry,
@@ -47,7 +196,7 @@ export function packageActionForEntry(
   if (isRepairStatus(entry.status)) {
     return "repair";
   }
-  if (entry.update_available || entry.status === "update_available") {
+  if (deriveScriptUpdateView(entry).updateAction) {
     return "update";
   }
   if (!entry.installed || entry.status === "not_installed") {

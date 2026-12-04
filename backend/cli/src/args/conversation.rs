@@ -353,6 +353,13 @@ pub struct ConversationAdapterUpgradeArgs {
     pub package_dir: Option<String>,
 
     #[arg(
+        long,
+        value_name = "DIR",
+        help = "Plugin source directory to promote from (repository root, builtin-assets, or the adapters directory itself). Takes precedence over probing the current working directory and implies --developer"
+    )]
+    pub source_dir: Option<String>,
+
+    #[arg(
         short = 'd',
         long,
         help = "Sync repository builtin-assets/adapters packages (all or the specified target) and common scripts into the managed user directory, then validate and promote them"

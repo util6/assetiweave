@@ -363,17 +363,32 @@ fn safe_work_dir_file(work_dir: &Path, raw_path: &str) -> InfraResult<PathBuf> {
     Ok(canonical_file)
 }
 
+/// Resolves an **optional** Web Plugin SDK override.
+///
+/// Since #335 every web adapter package ships its own `web-plugin-sdk.cjs` and
+/// resolves it relatively, reading `ASSETIWEAVE_WEB_PLUGIN_SDK` only as an
+/// override. The host therefore never materializes SDK source — it merely
+/// forwards a copy a developer (or the test harness) placed in `common/`.
 fn resolve_sdk_path(common_runtime_dir: Option<&Path>) -> InfraResult<Option<PathBuf>> {
-    if let Some(dir) = common_runtime_dir {
-        let materialized = ensure_common_runtime_scripts_at(dir)?;
-        return Ok(Some(materialized.join(WEB_PLUGIN_SDK_FILE_NAME)));
-    }
-    if let Ok(materialized) =
-        crate::backend::infrastructure::conversations::ensure_common_runtime_scripts()
-    {
-        return Ok(Some(materialized.join(WEB_PLUGIN_SDK_FILE_NAME)));
-    }
-    Ok(None)
+    let root = match common_runtime_dir {
+        Some(dir) => ensure_common_runtime_scripts_at(dir)?,
+        None => {
+            match crate::backend::infrastructure::conversations::ensure_common_runtime_scripts() {
+                Ok(root) => root,
+                Err(_) => return Ok(None),
+            }
+        }
+    };
+    Ok(sdk_override_path(&root))
+}
+
+/// The `common/`-provided SDK override, if one exists.
+///
+/// A package that ships its own `web-plugin-sdk.cjs` must be the authority; the
+/// host only forwards a file the user actually put there.
+fn sdk_override_path(common_root: &Path) -> Option<PathBuf> {
+    let sdk = common_root.join(WEB_PLUGIN_SDK_FILE_NAME);
+    sdk.is_file().then_some(sdk)
 }
 
 fn map_host_process_error(manifest: &WebPluginManifest, error: HostProcessError) -> InfraError {

@@ -6,6 +6,7 @@ members = [
     "backend/agent_providers",
     "backend/asset_core",
     "backend/cli",
+    "backend/plugin_manager",
 ]
 resolver = "2"
 

@@ -119,43 +119,6 @@ aiwc conversation sync --source <source-id>
 `conversation adapter upgrade` 是唯一的提升入口（已无独立的注册子命令）：它既能刷新已安装适配器，也能首次导入新包。用户模式首次导入需要显式 `--yes`；`-d` / `--developer` 开发模式与 `--dry-run` 预览都不需要。完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
 
 
-### ZCode
-
-本 skill 已提供 ZCode adapter：
-
-```text
-scripts/zcode-conversation-adapter/conversation-adapter.json
-scripts/zcode-conversation-adapter/adapter.mjs
-```
-
-它以 SQLite 只读模式读取 `~/.zcode/cli/db/db.sqlite`。使用相对本 `SKILL.md` 的真实绝对路径替换 `<skill-dir>`：
-
-```bash
-MANIFEST="<skill-dir>/scripts/zcode-conversation-adapter/conversation-adapter.json"
-aiwc conversation adapter validate "$MANIFEST"
-aiwc conversation adapter try-run "$MANIFEST" \
-  --method read_session \
-  --location ~/.zcode/cli/db/db.sqlite \
-  --yes
-aiwc conversation adapter upgrade "$MANIFEST" --yes
-aiwc conversation source add \
-  --id zcode-live \
-  --adapter zcode \
-  --name "ZCode local sessions" \
-  --kind sqlite \
-  --location ~/.zcode/cli/db/db.sqlite \
-  --dry-run
-aiwc conversation source add \
-  --id zcode-live \
-  --adapter zcode \
-  --name "ZCode local sessions" \
-  --kind sqlite \
-  --location ~/.zcode/cli/db/db.sqlite
-aiwc conversation sync --source zcode-live --dry-run
-aiwc conversation sync --source zcode-live
-aiwc conversation session list --adapter zcode --limit 20
-```
-
 ## 完成检查
 
 - 相关来源已经同步，或已明确跳过。

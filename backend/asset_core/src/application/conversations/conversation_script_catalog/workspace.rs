@@ -11,8 +11,14 @@ impl AppService {
         params: ConversationAdapterWorkspaceUpgradeParams,
     ) -> AppResult<Value> {
         let managed_root = self.runtime.config().conversation_adapter_dir();
-        let (source_root, package_dirs) = if params.developer {
-            resolve_developer_workspace_dirs(params.package_dir.as_deref())?
+        // #337：显式本地源目录只在开发态有意义，因此它隐含开发模式；
+        // 设置后优先级高于 current_dir 的 ancestors 探测。
+        let developer = params.developer || params.source_dir.is_some();
+        let (source_root, package_dirs) = if developer {
+            resolve_developer_workspace_dirs(
+                params.source_dir.as_deref(),
+                params.package_dir.as_deref(),
+            )?
         } else if let Some(package_dir) = params.package_dir {
             let package_dir = resolve_workspace_target(&package_dir, &managed_root)?;
             (package_dir.clone(), vec![package_dir])
@@ -27,7 +33,7 @@ impl AppService {
             )));
         }
 
-        let common_source_dir = if params.developer {
+        let common_source_dir = if developer {
             let dir = source_root
                 .join(crate::backend::infrastructure::conversations::COMMON_RUNTIME_DIR_NAME);
             if !dir.is_dir() {
@@ -46,7 +52,7 @@ impl AppService {
         require_confirmation_for_new_adapters(
             self,
             &package_dirs,
-            params.developer,
+            developer,
             params.dry_run,
             params.yes,
         )
@@ -57,7 +63,7 @@ impl AppService {
         // 阶段 A 先在临时区完成全部校验、版本 Diff 与（非 dry-run）快照 probe，
         // 全部通过后阶段 B 才原子同步 common/ 与受管 <adapter_id>/ 并提交激活。
         let promotion_options = WorkspacePromotionOptions {
-            enforce_directory_name: params.developer,
+            enforce_directory_name: developer,
             // 升级是「让受管工作区跟上源」的动作，源不在受管目录时需原子归位。
             sync_managed_workspace: true,
             common_source_dir,
@@ -80,7 +86,7 @@ impl AppService {
         let has_ready = prepared
             .iter()
             .any(|item| matches!(item, PreparedWorkspacePromotion::Ready(_)));
-        if params.developer && !params.dry_run && has_ready {
+        if developer && !params.dry_run && has_ready {
             sync_common_scripts(&source_root, &managed_root)?;
         }
 
@@ -100,8 +106,8 @@ impl AppService {
         }
         Ok(json!({
             "dry_run": params.dry_run,
-            "developer": params.developer,
-            "developer_synced": params.developer && !params.dry_run,
+            "developer": developer,
+            "developer_synced": developer && !params.dry_run,
             "source_root": source_root,
             "managed_root": managed_root,
             "upgraded": upgraded,
@@ -289,7 +295,7 @@ impl AppService {
             ));
         }
         let (source_root, package_dirs) = if developer {
-            resolve_developer_workspace_dirs(package_dir.as_deref())?
+            resolve_developer_workspace_dirs(None, package_dir.as_deref())?
         } else {
             let raw = package_dir.ok_or_else(|| {
                 AppError::Validation(
@@ -511,15 +517,30 @@ impl AppService {
     }
 }
 
-/// Resolve developer adapter directories under `builtin-assets/adapters`.
+/// Resolve developer adapter directories under an adapters root.
 ///
-/// When `target` is omitted, upgrades the package containing `current_dir` or
-/// falls back to all adapter workspaces under `adapter_root`. When `target` is
-/// supplied (an adapter id, directory, or manifest path), restricts synchronization
-/// and promotion to that single adapter inside `adapter_root`.
-fn resolve_developer_workspace_dirs(target: Option<&str>) -> AppResult<(PathBuf, Vec<PathBuf>)> {
-    let current_dir = env::current_dir().map_err(AppError::external)?;
-    let adapter_root = find_developer_conversation_adapter_root(&current_dir)?;
+/// `source_dir` names that root explicitly (#337): a repository root, its
+/// `builtin-assets` directory, or the adapters directory itself. When it is
+/// supplied the `current_dir` probe is skipped entirely, which is what lets a
+/// developer upgrade a checkout from any working directory.
+///
+/// `target` is an optional adapter id, directory, or manifest path inside the
+/// root: when omitted the package containing `current_dir` is used (only
+/// meaningful without `source_dir`), falling back to every adapter workspace
+/// under the root.
+fn resolve_developer_workspace_dirs(
+    source_dir: Option<&str>,
+    target: Option<&str>,
+) -> AppResult<(PathBuf, Vec<PathBuf>)> {
+    let explicit_source_dir = source_dir.map(str::trim).filter(|value| !value.is_empty());
+    // 显式源目录直接锚定，不再读取进程工作目录（#337）。
+    let adapter_root = match explicit_source_dir {
+        Some(source_dir) => resolve_explicit_adapter_root(source_dir)?,
+        None => {
+            let current_dir = env::current_dir().map_err(AppError::external)?;
+            find_developer_conversation_adapter_root(&current_dir)?
+        }
+    };
     if let Some(raw) = target.map(str::trim).filter(|value| !value.is_empty()) {
         let candidate = resolve_workspace_target(raw, &adapter_root)?;
         let canonical_root = fs::canonicalize(&adapter_root).map_err(AppError::external)?;
@@ -541,16 +562,22 @@ fn resolve_developer_workspace_dirs(target: Option<&str>) -> AppResult<(PathBuf,
         }
         return Ok((adapter_root, vec![canonical_target]));
     }
-    let package_dirs = current_dir
-        .ancestors()
-        .find(|candidate| {
-            candidate
-                .join("conversation-adapter-package.json")
-                .is_file()
-                && candidate.parent() == Some(adapter_root.as_path())
-        })
-        .map(|package_dir| vec![package_dir.to_path_buf()])
-        .unwrap_or(discover_conversation_adapter_workspace_dirs(&adapter_root)?);
+    // 显式源目录表示「这个 checkout 的全部适配器」，不再用当前工作目录收窄范围。
+    let package_dirs = match explicit_source_dir {
+        Some(_) => discover_conversation_adapter_workspace_dirs(&adapter_root)?,
+        None => {
+            let current_dir = env::current_dir().map_err(AppError::external)?;
+            match current_dir.ancestors().find(|candidate| {
+                candidate
+                    .join("conversation-adapter-package.json")
+                    .is_file()
+                    && candidate.parent() == Some(adapter_root.as_path())
+            }) {
+                Some(package_dir) => vec![package_dir.to_path_buf()],
+                None => discover_conversation_adapter_workspace_dirs(&adapter_root)?,
+            }
+        }
+    };
     Ok((adapter_root, package_dirs))
 }
 

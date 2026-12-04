@@ -29,6 +29,34 @@ pub async fn list_conversation_adapter_catalog_releases_sqlx(
         .collect()
 }
 
+pub async fn list_latest_cached_conversation_adapter_catalog_releases_sqlx(
+    pool: &SqlitePool,
+) -> StoreResult<Vec<ConversationAdapterCatalogRelease>> {
+    let rows = sqlx::query(
+        r#"
+        SELECT catalog_source, extension_id, version, capability_kind, target_id,
+               display_name, publisher, channel, released_at, artifact_url,
+               artifact_size, artifact_sha256, release_meta_json, fetched_at
+        FROM app_extension_catalog_releases
+        WHERE capability_kind = 'conversation.adapter'
+          AND catalog_source = (
+              SELECT catalog_source
+              FROM app_extension_catalog_releases
+              WHERE capability_kind = 'conversation.adapter'
+              ORDER BY fetched_at DESC
+              LIMIT 1
+          )
+        ORDER BY extension_id ASC, released_at DESC, version DESC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+    rows.iter()
+        .map(map_sqlx_conversation_adapter_catalog_release)
+        .collect()
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct ConversationAdapterReleaseMeta {
     pub core_compatibility: String,
@@ -94,5 +122,8 @@ pub(super) fn map_sqlx_conversation_adapter_catalog_release(
         source_json: meta.source_json,
         etag: meta.etag,
         fetched_at,
+        // #339 的判定与来源是读路径的运行时视图，不属于持久化状态。
+        update_status: None,
+        install_source: None,
     })
 }
