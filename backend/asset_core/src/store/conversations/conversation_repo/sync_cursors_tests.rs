@@ -544,3 +544,95 @@ async fn drifted_cursor_forces_reparse() {
     drop(database);
     let _ = std::fs::remove_file(&db_path);
 }
+
+/// #351 contract 半步：DROP conversation_sources 必须只动身份表，
+/// 数据流身份（id/location）与历史会话行数 100% 保留，游标行不受影响。
+#[tokio::test]
+async fn drop_migration_removes_table_but_preserves_streams_history_and_cursors() {
+    let db_path = temp_db_path("drop-351");
+    let pool = open_legacy_fixture_pool(&db_path).await;
+
+    sqlx::raw_sql(LEGACY_SOURCES_DDL)
+        .execute(&pool)
+        .await
+        .expect("create frozen legacy source table");
+    sqlx::raw_sql(
+        r#"
+        CREATE TABLE conversation_sessions (
+            tenant_id TEXT NOT NULL,
+            id TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, id)
+        );
+        INSERT INTO conversation_sessions (tenant_id, id, source_id)
+            VALUES ('default', 'session-a', 'codex-live'),
+                   ('default', 'session-b', 'codex-live');
+        CREATE TABLE conversation_sync_cursors (
+            tenant_id TEXT NOT NULL,
+            stream_key TEXT NOT NULL,
+            adapter_id TEXT NOT NULL,
+            last_synced_at TEXT,
+            last_sync_status TEXT,
+            synced_adapter_hash TEXT,
+            synced_card_contract_version INTEGER,
+            synced_payload_policy_version INTEGER,
+            synced_projection_version INTEGER,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, stream_key)
+        );
+        INSERT INTO conversation_sync_cursors (
+            tenant_id, stream_key, adapter_id, last_synced_at, last_sync_status, updated_at
+        ) VALUES ('default', 'codex-live', 'codex', '2026-12-01T00:00:00Z', 'completed', '2026-12-01T00:00:00Z');
+        INSERT INTO conversation_sources (
+            tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
+            last_synced_at, last_sync_status, created_at, updated_at,
+            synced_adapter_hash, synced_card_contract_version,
+            synced_payload_policy_version, synced_projection_version
+        ) VALUES ('default', 'codex-live', 'codex', 'Codex', 'live', '~/.codex', NULL, 1,
+            '2026-12-01T00:00:00Z', 'completed',
+            '2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z', 'hash', 1, 2, 3);
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed legacy sources + history + cursors");
+
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/20261205000002_drop_conversation_sources.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("run #351 drop migration");
+
+    let legacy_table_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='conversation_sources'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count legacy table");
+    assert_eq!(legacy_table_count, 0, "conversation_sources must be gone");
+
+    let location: String =
+        sqlx::query_scalar("SELECT location FROM conversation_streams WHERE id = 'codex-live'")
+            .fetch_one(&pool)
+            .await
+            .expect("stream identity preserved");
+    assert_eq!(location, "~/.codex", "stream location must be carried over");
+
+    let session_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions")
+        .fetch_one(&pool)
+        .await
+        .expect("count history rows");
+    assert_eq!(session_count, 2, "history rows must be untouched");
+
+    let cursor_status: String = sqlx::query_scalar(
+        "SELECT last_sync_status FROM conversation_sync_cursors WHERE stream_key = 'codex-live'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("cursor preserved");
+    assert_eq!(cursor_status, "completed", "cursors must survive the drop");
+
+    drop(pool);
+    let _ = std::fs::remove_file(&db_path);
+}
