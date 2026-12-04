@@ -54,10 +54,12 @@ export function deriveScriptUpdateView(
   const installSource = entry.install_source;
   const remoteVersion = nonEmpty(entry.item.version);
   const installedVersion =
-    nonEmpty(entry.installed_package?.version) ?? nonEmpty(entry.installed_adapter?.version);
+    nonEmpty(entry.installed_package?.version) ??
+    nonEmpty(entry.installed_adapter?.version);
   // 本地工作区有未晋升内容时，后端保留 upToDate 判定但置 update_available，
   // 这仍需要用户动作，因此归入 updateAvailable，只是没有远端目标版本。
-  const pendingLocal = entry.update_available || entry.status === "update_available";
+  const pendingLocal =
+    entry.update_available || entry.status === "update_available";
 
   switch (entry.update_status.state) {
     case "updateAvailable":
@@ -124,7 +126,9 @@ export function formatCatalogCacheTime(iso: string | null): string | null {
 }
 
 /** 四态徽章的 tone：已最新是中性、可更新走 update、领先/离线不给更新语义。 */
-export function updateStateBadgeTone(state: ScriptUpdateState): StatusBadgeTone {
+export function updateStateBadgeTone(
+  state: ScriptUpdateState,
+): StatusBadgeTone {
   switch (state) {
     case "updateAvailable":
       return "update";
@@ -138,7 +142,10 @@ export function updateStateBadgeTone(state: ScriptUpdateState): StatusBadgeTone 
   }
 }
 
-export function updateStateLabelKey(state: ScriptUpdateState) {
+export function updateStateLabelKey(
+  state: ScriptUpdateState,
+  installSource?: ConversationInstallSourceKind,
+) {
   switch (state) {
     case "updateAvailable":
       return "conversation.scriptMarket.updateState.updateAvailable" as const;
@@ -148,7 +155,9 @@ export function updateStateLabelKey(state: ScriptUpdateState) {
       return "conversation.scriptMarket.updateState.offline" as const;
     case "upToDate":
     default:
-      return "conversation.scriptMarket.updateState.upToDate" as const;
+      return installSource === "developer"
+        ? ("conversation.scriptMarket.updateState.developerUpToDate" as const)
+        : ("conversation.scriptMarket.updateState.upToDate" as const);
   }
 }
 

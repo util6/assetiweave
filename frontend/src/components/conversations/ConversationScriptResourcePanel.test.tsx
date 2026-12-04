@@ -38,6 +38,7 @@ const serviceMocks = vi.hoisted(() => ({
   listReleases: vi.fn(),
   listVersions: vi.fn(),
   prepare: vi.fn(),
+  refreshCatalogs: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
   uninstall: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("../../services/conversations", async () => {
     listConversationAdapterPackages: serviceMocks.list,
     listInstalledConversationAdapterPackageVersions: serviceMocks.listVersions,
     prepareConversationAdapterPackageChange: serviceMocks.prepare,
+    refreshConversationAdapterCatalogs: serviceMocks.refreshCatalogs,
     registerConversationAdapter: serviceMocks.register,
     subscribeConversationScriptInstallTask: vi.fn().mockResolvedValue(() => {}),
     unregisterConversationAdapter: serviceMocks.unregister,
@@ -73,6 +75,7 @@ describe("ConversationScriptResourcePanel", () => {
     serviceMocks.deleteVersion.mockReset().mockResolvedValue({ deleted: true });
     serviceMocks.getTask.mockReset().mockResolvedValue(null);
     serviceMocks.list.mockReset().mockResolvedValue(entries);
+    serviceMocks.refreshCatalogs.mockReset().mockResolvedValue([]);
     serviceMocks.inspect.mockReset().mockResolvedValue({
       origin: "managed_release",
       package: entries[1].installed_package,
@@ -902,14 +905,14 @@ describe("ConversationScriptResourcePanel", () => {
 
     expect(await screen.findByText("Codex Session Parser")).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Updates \(0\)/ })).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: /^Update/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     expect(
       screen.getByText("Ahead of remote (local v1.1.0 > remote v1.0.1)"),
     ).toBeTruthy();
     expect(
-      screen.getByText(/^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/),
+      screen.getByText(
+        /^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/,
+      ),
     ).toBeTruthy();
   });
 });

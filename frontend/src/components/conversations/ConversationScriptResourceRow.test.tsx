@@ -162,7 +162,11 @@ describe("ConversationScriptResourceRow four-state update status", () => {
         }),
       );
 
-      expect(screen.getByText("Already latest")).toBeTruthy();
+      const expectedLabel =
+        installSource === "developer"
+          ? "Developer up to date"
+          : "Already latest";
+      expect(screen.getByText(expectedLabel)).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
       expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
     },
@@ -233,7 +237,9 @@ describe("ConversationScriptResourceRow four-state update status", () => {
     );
 
     expect(
-      screen.getByText(/^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/),
+      screen.getByText(
+        /^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/,
+      ),
     ).toBeTruthy();
     expect(
       screen.getByText("Installed versions can still be browsed and switched."),

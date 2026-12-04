@@ -227,13 +227,96 @@ impl BackgroundTaskRegistry {
     pub(crate) fn conversation_script_install_snapshot(
         &self,
     ) -> AppResult<Option<ConversationScriptInstallTaskSnapshot>> {
-        Ok(self
-            .list_projections::<ConversationScriptInstallTaskSnapshot>(
-                TaskKind::ExtensionLifecycle,
-            )?
+        let mut snapshots = self.list_projections::<ConversationScriptInstallTaskSnapshot>(
+            TaskKind::ExtensionLifecycle,
+        )?;
+        for runtime in self
+            .task_runtime
+            .list(crate::backend::infrastructure::tasks::TaskFilter {
+                kind: Some(TaskKind::ScriptInstall),
+                active_only: false,
+                ..Default::default()
+            })
+        {
+            if let Some(projected) = project_script_install_pipeline_snapshot(&runtime) {
+                snapshots.push(projected);
+            }
+        }
+        Ok(snapshots
             .into_iter()
             .max_by(|left, right| left.started_at.cmp(&right.started_at)))
     }
+}
+
+fn project_script_install_pipeline_snapshot(
+    runtime: &TaskSnapshot,
+) -> Option<ConversationScriptInstallTaskSnapshot> {
+    let dedup = runtime.dedup_key.as_deref()?;
+    let rest = dedup.strip_prefix("conversation-adapter:")?;
+    let (dedup_action, dedup_package_id) = rest.split_once(':')?;
+    let detail = runtime.detail.as_object();
+    let package_id = detail
+        .and_then(|map| map.get("package_id"))
+        .and_then(Value::as_str)
+        .unwrap_or(dedup_package_id)
+        .to_string();
+    let item_id = detail
+        .and_then(|map| map.get("item_id"))
+        .and_then(Value::as_str)
+        .unwrap_or(&package_id)
+        .to_string();
+    let action = detail
+        .and_then(|map| map.get("action"))
+        .and_then(Value::as_str)
+        .unwrap_or(dedup_action)
+        .to_string();
+    let version = detail
+        .and_then(|map| map.get("version"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let catalog_url = detail
+        .and_then(|map| map.get("catalog_url"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let dry_run = detail
+        .and_then(|map| map.get("dry_run"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let status = background_task_status(runtime.state);
+    let phase = match status {
+        BackgroundTaskStatus::Running | BackgroundTaskStatus::Cancelling => Some(
+            if action == "update" {
+                "updating"
+            } else {
+                "installing"
+            }
+            .to_string(),
+        ),
+        _ => None,
+    };
+    Some(ConversationScriptInstallTaskSnapshot {
+        id: runtime.task_id.clone(),
+        status,
+        item_id,
+        package_id,
+        action,
+        version,
+        catalog_url,
+        dry_run,
+        phase,
+        started_at: runtime.started_at.clone(),
+        finished_at: runtime.finished_at.clone(),
+        result: if runtime.state == TaskState::Succeeded {
+            runtime.result.clone()
+        } else {
+            None
+        },
+        error: if matches!(runtime.state, TaskState::Failed | TaskState::Canceled) {
+            runtime_error_message(runtime)
+        } else {
+            None
+        },
+    })
 }
 
 impl_basic_projection!(ConversationScriptInstallTaskSnapshot);

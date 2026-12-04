@@ -684,6 +684,54 @@ fn conversation_package_uninstall_uses_the_shared_background_task_registry() {
 }
 
 #[test]
+fn conversation_package_pipeline_snapshot_is_projected_from_task_runtime() {
+    use crate::backend::infrastructure::tasks::{TaskKind, TaskRuntime, TaskSpec};
+
+    let task_runtime = TaskRuntime::new();
+    let registry = BackgroundTaskRegistry::with_task_runtime(task_runtime.clone());
+    let mut spec = TaskSpec::new(
+        TaskKind::ScriptInstall,
+        Some("conversation-adapter:install:com.assetiweave.codex-session".to_string()),
+    );
+    spec.detail = serde_json::json!({
+        "item_id": "com.assetiweave.codex-session",
+        "package_id": "com.assetiweave.codex-session",
+        "action": "install",
+        "version": "1.9.4",
+        "dry_run": false,
+    });
+    let registered = task_runtime
+        .register_external(spec)
+        .expect("register script install task");
+    let task_id = match registered {
+        crate::backend::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
+        _ => panic!("expected Started"),
+    };
+
+    let running = registry
+        .conversation_script_install_snapshot()
+        .expect("read snapshot")
+        .expect("snapshot exists");
+    assert_eq!(running.id, task_id);
+    assert_eq!(running.package_id, "com.assetiweave.codex-session");
+    assert_eq!(running.action, "install");
+    assert_eq!(running.status, BackgroundTaskStatus::Running);
+
+    task_runtime
+        .complete_external(&task_id, Ok(serde_json::json!({ "installed": true })))
+        .expect("complete task");
+    let completed = registry
+        .conversation_script_install_snapshot()
+        .expect("read completed snapshot")
+        .expect("completed snapshot exists");
+    assert_eq!(completed.status, BackgroundTaskStatus::Completed);
+    assert_eq!(
+        completed.result,
+        Some(serde_json::json!({ "installed": true }))
+    );
+}
+
+#[test]
 fn task_01_02_begin_and_phase_update_preserve_safe_snapshot_state() {
     let registry = BackgroundTaskRegistry::default();
     let (queued, cancellation) = registry

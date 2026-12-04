@@ -387,7 +387,7 @@ impl AppService {
         Ok(package)
     }
 
-    async fn load_cached_conversation_adapter_catalog_releases(
+    pub(super) async fn load_cached_conversation_adapter_catalog_releases(
         &self,
         catalog_url: &str,
         package_id: Option<&str>,

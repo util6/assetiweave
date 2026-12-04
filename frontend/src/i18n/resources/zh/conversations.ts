@@ -136,10 +136,12 @@ export const conversationsZh = {
   "conversation.webAccounts.wizard.siteSelectAria": "选择目标站点",
   "conversation.webAccounts.wizard.profileDefault": "默认浏览器",
   "conversation.webAccounts.wizard.profileLastUsed": "最近使用",
-  "conversation.webAccounts.wizard.profileSelectAria": "选择浏览器 Profile {{name}}",
+  "conversation.webAccounts.wizard.profileSelectAria":
+    "选择浏览器 Profile {{name}}",
   "conversation.webAccounts.wizard.profileEmpty":
     "未发现可导入的浏览器 Profile。",
-  "conversation.webAccounts.wizard.profileRequired": "请选择一个浏览器 Profile。",
+  "conversation.webAccounts.wizard.profileRequired":
+    "请选择一个浏览器 Profile。",
   "conversation.webAccounts.wizard.importSites": "目标站点",
   "conversation.webAccounts.wizard.importSiteRequired": "请至少选择一个站点。",
   "conversation.webAccounts.wizard.importRetryFailed": "重试失败站点",
@@ -166,6 +168,7 @@ export const conversationsZh = {
   "conversation.scriptMarket.aheadOfRelease": "领先最新版",
   "conversation.scriptMarket.updateToVersion": "更新到 v{{version}}",
   "conversation.scriptMarket.updateState.upToDate": "已最新",
+  "conversation.scriptMarket.updateState.developerUpToDate": "开发态已最新",
   "conversation.scriptMarket.updateState.updateAvailable": "可更新",
   "conversation.scriptMarket.updateState.aheadOfRemote": "开发领先",
   "conversation.scriptMarket.updateState.offline": "离线",

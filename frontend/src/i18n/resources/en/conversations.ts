@@ -138,7 +138,8 @@ export const conversationsEn = {
   "conversation.webAccounts.site.qwen-web": "Qwen",
   "conversation.webAccounts.action.testSuccess": "Connection test passed.",
   "conversation.webAccounts.action.testFailed": "Connection test failed.",
-  "conversation.webAccounts.action.syncStarted": "Sync started for this account.",
+  "conversation.webAccounts.action.syncStarted":
+    "Sync started for this account.",
   "conversation.webAccounts.action.verifyStarted":
     "Verification started in the browser.",
   "conversation.webAccounts.wizard.siteSelectAria": "Select target site",
@@ -158,7 +159,8 @@ export const conversationsEn = {
   "conversation.webAccounts.wizard.item.created": "Created",
   "conversation.webAccounts.wizard.item.merged": "Merged",
   "conversation.webAccounts.wizard.item.failed": "Failed",
-  "conversation.webAccounts.banner.listAria": "Web accounts needing verification",
+  "conversation.webAccounts.banner.listAria":
+    "Web accounts needing verification",
   "conversation.webAccounts.banner.nameSeparator": ", ",
   "conversation.webAccounts.banner.verifyNowNamed": "Verify account {{name}}",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
@@ -178,6 +180,8 @@ export const conversationsEn = {
   "conversation.scriptMarket.aheadOfRelease": "Ahead",
   "conversation.scriptMarket.updateToVersion": "Update to v{{version}}",
   "conversation.scriptMarket.updateState.upToDate": "Already latest",
+  "conversation.scriptMarket.updateState.developerUpToDate":
+    "Developer up to date",
   "conversation.scriptMarket.updateState.updateAvailable": "Update available",
   "conversation.scriptMarket.updateState.aheadOfRemote": "Ahead of remote",
   "conversation.scriptMarket.updateState.offline": "Offline",

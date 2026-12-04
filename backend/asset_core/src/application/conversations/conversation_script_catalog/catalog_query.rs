@@ -7,6 +7,32 @@ impl AppService {
         params: ConversationAdapterPackageCatalogParams,
     ) -> AppResult<Vec<ConversationAdapterPackageCatalogEntry>> {
         let mut catalog = load_conversation_script_catalog(params.catalog_url.as_deref())?;
+        let adapters = self.list_conversation_adapters()?;
+        let mut packages = self.load_conversation_adapter_packages().await?;
+        if params.catalog_url.is_none() {
+            let catalog_v2_source =
+                super::super::conversation_adapter_catalog_v2::resolve_catalog_v2_source(
+                    None, None,
+                )?;
+            let mut cached_releases = self
+                .load_cached_conversation_adapter_catalog_releases(&catalog_v2_source, None)
+                .await?;
+            if cached_releases.is_empty() {
+                cached_releases = crate::backend::store::list_latest_cached_conversation_adapter_catalog_releases_sqlx(
+                    self.db.pool(),
+                )
+                .await?;
+            }
+            for item in catalog_items_from_cached_releases(cached_releases, &packages) {
+                if !catalog
+                    .items
+                    .iter()
+                    .any(|existing| existing.package_id() == item.package_id())
+                {
+                    catalog.items.push(item);
+                }
+            }
+        }
         for item in discover_local_conversation_adapter_packages(
             &self.runtime.config().conversation_adapter_dir(),
         )? {
@@ -20,8 +46,6 @@ impl AppService {
                 catalog.items.push(item);
             }
         }
-        let adapters = self.list_conversation_adapters()?;
-        let mut packages = self.load_conversation_adapter_packages().await?;
         for package in &mut packages {
             let adapter = adapters
                 .iter()
@@ -101,4 +125,75 @@ impl AppService {
     ) -> AppResult<()> {
         super::super::conversation_storage::save_package(self.db.pool(), package).await
     }
+}
+
+fn catalog_items_from_cached_releases(
+    releases: Vec<crate::backend::domain::ConversationAdapterCatalogRelease>,
+    packages: &[ConversationAdapterPackage],
+) -> Vec<ConversationScriptCatalogItem> {
+    use super::super::conversation_adapter_catalog_v2::{
+        release_is_core_compatible, sort_releases_newest_first,
+    };
+    use crate::backend::domain::{
+        ConversationAdapterPackageRecordKind, ConversationAdapterReleaseChannel,
+        ConversationPackageUpdatePolicy,
+    };
+
+    let mut by_package: std::collections::BTreeMap<
+        String,
+        Vec<crate::backend::domain::ConversationAdapterCatalogRelease>,
+    > = std::collections::BTreeMap::new();
+    for release in releases {
+        if release_is_core_compatible(&release) {
+            by_package
+                .entry(release.package_id.clone())
+                .or_default()
+                .push(release);
+        }
+    }
+
+    let mut items = Vec::new();
+    for (package_id, mut pkg_releases) in by_package {
+        let follow_beta = packages
+            .iter()
+            .find(|pkg| pkg.package_id == package_id)
+            .is_some_and(|pkg| pkg.update_policy == ConversationPackageUpdatePolicy::FollowBeta);
+        if !follow_beta {
+            pkg_releases.retain(|r| r.channel == ConversationAdapterReleaseChannel::Stable);
+        }
+        sort_releases_newest_first(&mut pkg_releases);
+        let Some(latest) = pkg_releases.into_iter().next() else {
+            continue;
+        };
+        items.push(ConversationScriptCatalogItem {
+            id: latest.package_id,
+            name: latest.name,
+            version: latest.version,
+            record_kind: match latest.record_kind {
+                ConversationAdapterPackageRecordKind::Session => {
+                    ConversationScriptRecordKind::Session
+                }
+                ConversationAdapterPackageRecordKind::Web => ConversationScriptRecordKind::Web,
+            },
+            provider: Some(latest.publisher),
+            adapter_id: Some(latest.adapter_id),
+            description: None,
+            homepage_url: None,
+            repository_url: None,
+            tags: Vec::new(),
+            manifest_file: Some(latest.adapter_manifest_file),
+            package_manifest_file: Some(latest.package_manifest_file),
+            expected_content_hash: None,
+            expected_package_hash: None,
+            expected_artifact_hash: Some(latest.artifact_sha256),
+            artifact_size: latest.artifact_size.and_then(|s| u64::try_from(s).ok()),
+            source: ConversationScriptCatalogSource {
+                kind: ConversationScriptCatalogSourceKind::ArtifactZip,
+                url: latest.artifact_url,
+                branch: None,
+                path: None,
+            },
+        });
+    }
+    items
 }

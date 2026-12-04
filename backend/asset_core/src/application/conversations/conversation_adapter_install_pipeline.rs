@@ -74,13 +74,21 @@ impl AppService {
         } else {
             format!("安装对话适配器 {package_id}")
         };
-        let spec = TaskSpec::new(
+        let mut spec = TaskSpec::new(
             TaskKind::ScriptInstall,
             Some(format!("conversation-adapter:{action_label}:{package_id}")),
         )
         .with_pipeline(pipeline)
         .with_title(title)
         .with_conflict_keys(vec![format!("conversation-adapter-package:{package_id}")]);
+        spec.detail = serde_json::json!({
+            "item_id": package_id,
+            "package_id": package_id,
+            "action": action_label,
+            "version": params.version,
+            "catalog_url": params.catalog_url,
+            "dry_run": params.dry_run,
+        });
 
         let service = self.clone();
         self.spawn_pipeline_task(spec, move |cx| async move {

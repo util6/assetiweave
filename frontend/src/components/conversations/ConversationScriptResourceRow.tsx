@@ -82,7 +82,9 @@ export function ConversationScriptResourceRow({
           </Badge>
           {showUpdateStateBadge ? (
             <Badge tone={updateStateBadgeTone(updateView.state)}>
-              {t(updateStateLabelKey(updateView.state))}
+              {t(
+                updateStateLabelKey(updateView.state, updateView.installSource),
+              )}
             </Badge>
           ) : null}
         </div>
@@ -135,7 +137,9 @@ export function ConversationScriptResourceRow({
                   ? t("conversation.scriptMarket.updateState.offlineDetail", {
                       cachedAt: cacheTime,
                     })
-                  : t("conversation.scriptMarket.updateState.offlineCachedAtUnknown")}
+                  : t(
+                      "conversation.scriptMarket.updateState.offlineCachedAtUnknown",
+                    )}
               </p>
               <p className="mt-0.5">
                 {t("conversation.scriptMarket.updateState.offlineBrowseHint")}

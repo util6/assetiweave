@@ -370,3 +370,33 @@ async fn market_refresh_reports_offline_with_cache_age() {
     drop(service);
     let _ = fs::remove_dir_all(root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn market_list_without_catalog_url_surfaces_cached_v2_releases_after_refresh() {
+    let root = temp_root("list-cached-v2");
+    let service = open_service(&root).await;
+    let package_id = "com.assetiweave.market-fixture";
+    let index = mock::sample_index(&[(package_id, "market-fixture", "1.5.0")]);
+    let history = mock::sample_history(package_id, "market-fixture", "1.5.0");
+    let host = format!("history/{package_id}.json");
+    let server =
+        mock::MockRegistry::start(&[("index.json", index.as_str()), (&host, history.as_str())]);
+    let catalog_url = server.url("index.json");
+
+    service
+        .refresh_conversation_adapter_catalogs(ConversationAdapterCatalogRefreshParams {
+            catalog_url: Some(catalog_url),
+            source_dir: None,
+            force: true,
+        })
+        .await
+        .expect("prime the registry cache");
+
+    let entry = list_entry(&service, None, package_id).await;
+    assert_eq!(entry["item"]["id"], package_id);
+    assert_eq!(entry["item"]["version"], "1.5.0");
+    assert_eq!(entry["status"], "not_installed");
+
+    drop(service);
+    let _ = fs::remove_dir_all(root);
+}
