@@ -6,38 +6,9 @@
 
 use super::*;
 
-/// 数据源级的同步契约。四个版本字段描述「上一轮同步是用什么解析契约完成的」，
-/// 它们只用于观测与载荷策略闸门，不再以「删除会话水位」的方式表达失效。
-#[derive(Debug, sqlx::FromRow)]
-struct SourceSyncContractRow {
-    synced_adapter_hash: Option<String>,
-    synced_card_contract_version: Option<i64>,
-    synced_payload_policy_version: Option<i64>,
-    synced_projection_version: Option<i64>,
-}
-
-async fn load_source_sync_contract_sqlx(
-    pool: &sqlx::SqlitePool,
-    tenant_id: &str,
-    source_id: &str,
-) -> StoreResult<Option<SourceSyncContractRow>> {
-    sqlx::query_as::<_, SourceSyncContractRow>(
-        r#"
-        SELECT synced_adapter_hash, synced_card_contract_version,
-               synced_payload_policy_version, synced_projection_version
-        FROM conversation_sources
-        WHERE tenant_id = ?1 AND id = ?2
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(source_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(StoreError::external)
-}
-
 /// 装载某数据源已完成同步的会话版本指纹，供增量差集剔除未变更会话。
 ///
+/// #347：源级契约已下沉到 `conversation_sync_cursors`，读路径只认游标表。
 /// 水位不再单独持有 per-session 行：每会话版本由会话记录自身的
 /// `source_fingerprint` 承载。源级契约由「语义版本闸门」决定是否整源重解析：
 ///
@@ -60,8 +31,9 @@ pub async fn load_conversation_session_versions_sqlx(
     payload_policy_version: u32,
     projection_version: Option<u32>,
 ) -> StoreResult<std::collections::BTreeMap<String, String>> {
-    let Some(contract) = load_source_sync_contract_sqlx(pool, tenant_id, source_id).await? else {
-        // 源尚未建立契约（首次同步）：差集为空，本轮全量。
+    let Some(contract) = load_conversation_sync_cursor_sqlx(pool, tenant_id, source_id).await?
+    else {
+        // 源尚未建立游标（首次同步）：差集为空，本轮全量。
         return Ok(std::collections::BTreeMap::new());
     };
 
@@ -235,38 +207,29 @@ pub async fn record_conversation_session_failure_sqlx(
     Ok(())
 }
 
-/// 回签数据源的同步契约：一行一个源，记录本轮同步所依据的契约版本。
+/// 回签数据源的同步契约：一行一个流，记录本轮同步所依据的契约版本。
 #[allow(clippy::too_many_arguments)]
 pub async fn stamp_source_sync_contract_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     tenant_id: &str,
     source_id: &str,
+    adapter_id: &str,
     adapter_content_hash: Option<&str>,
     card_contract_version: Option<u32>,
     payload_policy_version: u32,
     projection_version: Option<u32>,
 ) -> StoreResult<()> {
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET synced_adapter_hash = ?1,
-            synced_card_contract_version = ?2,
-            synced_payload_policy_version = ?3,
-            synced_projection_version = ?4
-        WHERE tenant_id = ?5 AND id = ?6
-        "#,
+    stamp_conversation_sync_contract_sqlx_tx(
+        tx,
+        tenant_id,
+        source_id,
+        adapter_id,
+        adapter_content_hash,
+        card_contract_version,
+        payload_policy_version,
+        projection_version,
     )
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
-    .bind(tenant_id)
-    .bind(source_id)
-    .execute(&mut **tx)
     .await
-    .map_err(StoreError::external)?;
-
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -274,24 +237,21 @@ pub async fn stamp_source_sync_contract_sqlx(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
     source_id: &str,
+    adapter_id: &str,
     adapter_content_hash: Option<&str>,
     card_contract_version: Option<u32>,
     payload_policy_version: u32,
     projection_version: Option<u32>,
 ) -> StoreResult<()> {
-    let mut tx = crate::backend::store::begin_immediate(pool)
-        .await
-        .map_err(StoreError::external)?;
-    stamp_source_sync_contract_sqlx_tx(
-        &mut tx,
+    stamp_conversation_sync_contract_sqlx(
+        pool,
         tenant_id,
         source_id,
+        adapter_id,
         adapter_content_hash,
         card_contract_version,
         payload_policy_version,
         projection_version,
     )
-    .await?;
-    tx.commit().await.map_err(StoreError::external)?;
-    Ok(())
+    .await
 }

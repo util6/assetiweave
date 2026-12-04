@@ -648,7 +648,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .expect("collect table names");
 
     // 规格 #104 与 ADR-0019 定义的核心表收敛白名单（#239 删除日汇总表后为 17 张，
-    // #305 新增清理墓碑表后为 18 张）
+    // #305 新增清理墓碑表后为 18 张，#347 下沉同步游标表后为 19 张）
     let expected_core_tables = [
         "agent_execution_bindings",
         "app_extension_catalog_releases",
@@ -664,6 +664,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_search_index_state",
         "conversation_sessions",
         "conversation_sources",
+        "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -676,7 +677,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（19 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -2372,6 +2373,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_search_index_state",
         "conversation_sessions",
         "conversation_sources",
+        "conversation_sync_cursors",
         "conversation_turns",
         "web_record_parts",
         "web_record_sessions",
@@ -2383,7 +2385,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 17 core tables"
+        "baseline clean database must match exactly 19 core tables"
     );
 
     // Helper to test oracle rejection

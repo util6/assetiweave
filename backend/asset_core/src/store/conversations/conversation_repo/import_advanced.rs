@@ -57,35 +57,18 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     }
 
     let now = Utc::now().to_rfc3339();
-    use sqlx::Row;
 
-    let contract_row = sqlx::query(
-        "SELECT synced_adapter_hash, synced_card_contract_version, synced_payload_policy_version, synced_projection_version \
-         FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(tenant_id)
-    .bind(&source.id)
-    .fetch_optional(pool)
-    .await
-    .map_err(StoreError::external)?;
-    let (
-        _stored_adapter_hash,
-        stored_card_contract_version,
-        stored_payload_policy_version,
-        stored_projection_version,
-    ) = match contract_row {
-        Some(row) => (
-            row.try_get::<Option<String>, _>("synced_adapter_hash")
-                .map_err(StoreError::external)?,
-            row.try_get::<Option<i64>, _>("synced_card_contract_version")
-                .map_err(StoreError::external)?,
-            row.try_get::<Option<i64>, _>("synced_payload_policy_version")
-                .map_err(StoreError::external)?,
-            row.try_get::<Option<i64>, _>("synced_projection_version")
-                .map_err(StoreError::external)?,
-        ),
-        None => (None, None, None, None),
-    };
+    // #347：解析契约的比对只认游标表，旧表列仅为兼容读取面而镜像回写。
+    let stored_contract = load_conversation_sync_cursor_sqlx(pool, tenant_id, &source.id).await?;
+    let (stored_card_contract_version, stored_payload_policy_version, stored_projection_version) =
+        match stored_contract {
+            Some(cursor) => (
+                cursor.synced_card_contract_version,
+                cursor.synced_payload_policy_version,
+                cursor.synced_projection_version,
+            ),
+            None => (None, None, None),
+        };
     let contract_drifted = stored_payload_policy_version != Some(i64::from(payload_policy_version))
         || stored_card_contract_version != card_contract_version.map(i64::from)
         || stored_projection_version != projection_version.map(i64::from);
@@ -347,28 +330,19 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     // 收尾事务同样要抗锁竞争：派生索引维护是并发的旁路写入，不能让它把一次已经
     // 成功入库的同步判成失败。
     let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = ?2, updated_at = ?1,
-            synced_adapter_hash = ?5,
-            synced_card_contract_version = ?6,
-            synced_payload_policy_version = ?7,
-            synced_projection_version = ?8
-        WHERE tenant_id = ?3 AND id = ?4
-        "#,
+    record_conversation_sync_completion_sqlx_tx(
+        &mut final_tx,
+        tenant_id,
+        &source.id,
+        &source.adapter_id,
+        &now,
+        status_str,
+        adapter_content_hash,
+        card_contract_version,
+        payload_policy_version,
+        projection_version,
     )
-    .bind(&now)
-    .bind(status_str)
-    .bind(tenant_id)
-    .bind(&source.id)
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
-    .execute(&mut *final_tx)
-    .await
-    .map_err(StoreError::external)?;
+    .await?;
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
         let revision =
