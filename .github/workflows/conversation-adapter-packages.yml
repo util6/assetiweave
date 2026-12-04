@@ -48,7 +48,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm conversation-adapters:build --update
+      - run: pnpm conversation-adapters:build -- --update --repo util6/assetiweave-plugins --tag conversation-adapter-packages-main
       - name: Persist generated index and history metadata
         run: |
           if ! git diff --quiet -- builtin-assets/index.json builtin-assets/history builtin-assets/catalog.json; then
@@ -77,7 +77,7 @@ jobs:
                 echo "Found new artifact to publish: $name"
                 to_upload+=("$artifact")
               fi
-            done < <(find target/conversation-adapter-packages -type f -name '*.zip' -print)
+            done < <(find target/conversation-adapter-packages -type f \( -name '*.zip' -o -name '*.zip.sha256' \) -print)
             if [ ${#to_upload[@]} -gt 0 ]; then
               gh release upload conversation-adapter-packages-main "${to_upload[@]}" --repo "$PLUGINS_REPO"
             else
@@ -88,6 +88,7 @@ jobs:
               --repo "$PLUGINS_REPO" \
               --title "Conversation adapter packages" \
               --notes "Rolling immutable conversation adapter package artifacts." \
-              target/conversation-adapter-packages/*.zip
+              target/conversation-adapter-packages/*.zip \
+              target/conversation-adapter-packages/*.zip.sha256
           fi
 

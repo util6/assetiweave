@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   assertGuardedAdapterArchitecture,
+  buildReleaseArtifactUrl,
   pathsEqual,
   selfTestGeneratedCopyDriftDetection,
 } from "./conversation-adapter-packages.mjs";
@@ -315,4 +316,14 @@ test("Brand: shipped adapter catalogs and manifests use only the com.assetiweave
     assert.match(manifest.package_id, brandPattern, `manifest package id not rebranded: ${adapterId}`);
     assert.ok(!JSON.stringify(manifest).includes("io.github.util6."), `legacy package id remains in ${adapterId} manifest`);
   }
+});
+
+test("buildReleaseArtifactUrl formats util6/assetiweave-plugins release download URLs", () => {
+  assert.equal(
+    buildReleaseArtifactUrl("com.assetiweave.codex-session", "1.9.4", {
+      repo: "util6/assetiweave-plugins",
+      tag: "v1.0.0",
+    }),
+    "https://github.com/util6/assetiweave-plugins/releases/download/v1.0.0/com.assetiweave.codex-session-1.9.4-universal.zip",
+  );
 });

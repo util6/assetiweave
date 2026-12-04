@@ -11,7 +11,7 @@
       "channel": "stable",
       "released_at": "2026-12-01T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.qwen-web-0.6.1-universal.zip",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.qwen-web-0.6.1-universal.zip",
       "artifact_size": 105963,
       "artifact_sha256": "04d3a2c5874ed328fdbf2cd46f2c334e771809a4a8dea36f683e6f1fcb0c5ac0",
       "changelog_markdown": "## 0.6.1\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",

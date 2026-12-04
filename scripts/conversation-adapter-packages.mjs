@@ -61,11 +61,45 @@ const crc32Table = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
+const DEFAULT_PLUGINS_REPO = "util6/assetiweave-plugins";
+const DEFAULT_RELEASE_TAG = "conversation-adapter-packages-main";
+
+function readFlagValue(argv, name) {
+  const prefix = `${name}=`;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === name) {
+      const next = argv[index + 1];
+      assert(next && !next.startsWith("--"), `missing value for ${name}`);
+      return next;
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return null;
+}
+
+export function buildReleaseArtifactUrl(
+  packageId,
+  version,
+  { repo = DEFAULT_PLUGINS_REPO, tag = DEFAULT_RELEASE_TAG } = {},
+) {
+  return `https://github.com/${repo}/releases/download/${tag}/${packageId}-${version}-universal.zip`;
+}
+
 export function runCli(argv = process.argv) {
   const command = argv[2] ?? "check";
   const update = argv.includes("--update");
+  const rewriteAllUrls = argv.includes("--rewrite-all-urls");
+  const releaseOptions = {
+    repo: readFlagValue(argv, "--repo") ?? process.env.ASSETIWEAVE_PLUGINS_REPO ?? DEFAULT_PLUGINS_REPO,
+    tag: readFlagValue(argv, "--tag") ?? process.env.ASSETIWEAVE_PLUGINS_RELEASE_TAG ?? DEFAULT_RELEASE_TAG,
+  };
   if (!["check", "build"].includes(command)) {
-    throw new Error("usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update]");
+    throw new Error(
+      "usage: node scripts/conversation-adapter-packages.mjs <check|build> [--update] [--repo <owner/repo>] [--tag <tag>] [--rewrite-all-urls]",
+    );
   }
 
   assertCanonicalAssetLayout();
@@ -107,12 +141,18 @@ export function runCli(argv = process.argv) {
 
     let release = history.releases.find((candidate) => candidate.version === packageManifest.version);
     if (!release && update) {
-      release = releaseFromPackageManifest(history, packageManifest);
+      release = releaseFromPackageManifest(history, packageManifest, releaseOptions);
       history.releases.unshift(release);
     }
     assert(release, `history is missing active package version: ${history.package_id}@${packageManifest.version}`);
     if (update) {
       packageIndex.stable_version = release.version;
+      release.artifact_url = buildReleaseArtifactUrl(history.package_id, release.version, releaseOptions);
+      if (rewriteAllUrls) {
+        for (const entry of history.releases) {
+          entry.artifact_url = buildReleaseArtifactUrl(history.package_id, entry.version, releaseOptions);
+        }
+      }
     }
     assert(packageIndex.stable_version === release.version || packageIndex.beta_version === release.version,
       `index does not reference active package version: ${history.package_id}@${release.version}`);
@@ -148,6 +188,9 @@ export function runCli(argv = process.argv) {
     buildZip(adapterDir, artifactPath);
     const artifactBytes = fs.readFileSync(artifactPath);
     const artifactHash = sha256(artifactBytes);
+    if (command === "build") {
+      fs.writeFileSync(`${artifactPath}.sha256`, `${artifactHash}  ${artifactName}\n`);
+    }
     if (update) {
       release.artifact_sha256 = artifactHash;
       release.artifact_size = artifactBytes.length;
@@ -349,19 +392,18 @@ function assertCanonicalAssetLayout() {
   }
 }
 
-function releaseFromPackageManifest(history, packageManifest) {
+function releaseFromPackageManifest(history, packageManifest, releaseOptions) {
   const previous = history.releases[0];
   assert(previous, `cannot derive a release without history: ${history.package_id}`);
   const changelog = packageManifest.changelog?.find((entry) => entry.version === packageManifest.version);
   assert(changelog, `package changelog is missing ${history.package_id}@${packageManifest.version}`);
-  const artifactName = `${history.package_id}-${packageManifest.version}-universal.zip`;
   return {
     ...previous,
     version: packageManifest.version,
     channel: "stable",
     released_at: `${changelog.date}T00:00:00Z`,
     core_compatibility: `>=${packageManifest.min_core_version}, <1.0.0`,
-    artifact_url: previous.artifact_url.replace(/[^/]+$/, artifactName),
+    artifact_url: buildReleaseArtifactUrl(history.package_id, packageManifest.version, releaseOptions),
     artifact_size: 0,
     artifact_sha256: "",
     changelog_markdown: `## ${packageManifest.version}\n\n${changelog.notes.map((note) => `- ${note}`).join("\n")}`,

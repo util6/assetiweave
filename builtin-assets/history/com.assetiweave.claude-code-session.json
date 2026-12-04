@@ -11,7 +11,7 @@
       "channel": "stable",
       "released_at": "2026-12-03T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.2-universal.zip",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.2-universal.zip",
       "artifact_size": 233186,
       "artifact_sha256": "12aeec05d572756537042b83ada3ba50988042748d69b59f3ad1530e1e6738ed",
       "changelog_markdown": "## 1.7.2\n\n- Adopt shared T3 Code runOrdinal ordering, timestamp-based turnMeta alignment without turnMeta[0] fallback, single-use clean prompt backfilling, and tightened payload-policy outcome/result filtering.",
