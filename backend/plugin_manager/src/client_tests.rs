@@ -377,3 +377,39 @@ async fn invalid_namespace_never_reaches_the_network() {
     assert!(matches!(error, RegistryError::InvalidNamespace { .. }));
     assert_eq!(server.request_count(), 0);
 }
+
+#[tokio::test]
+async fn request_retries_on_timeout_and_succeeds_on_subsequent_attempt() {
+    let home = temp_home();
+    let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = {
+        let attempts = attempts.clone();
+        MockRegistryServer::start(move |_| {
+            let n = attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if n == 0 {
+                MockReply::Stall
+            } else {
+                MockReply::ok("{\"recovered\":true}", "\"v2\"")
+            }
+        })
+        .await
+    };
+    let client = client_with(
+        &home,
+        RegistryClientConfig {
+            request_timeout: Duration::from_millis(200),
+            max_retries: 2,
+            retry_delay: Duration::from_millis(20),
+            ..RegistryClientConfig::default()
+        },
+    );
+
+    let document = client
+        .fetch(NAMESPACE, &server.url("index.json"))
+        .await
+        .expect("second attempt should recover after initial timeout");
+
+    assert_eq!(document.bytes(), b"{\"recovered\":true}");
+    assert_eq!(document.origin(), RegistryDocumentOrigin::Remote);
+    assert_eq!(server.request_count(), 2);
+}

@@ -101,12 +101,13 @@ impl MockRegistryServer {
     /// Starts a server that consults `handler` for every request.
     pub async fn start<F>(handler: F) -> Self
     where
-        F: Fn(&MockRequest) -> MockReply + Send + 'static,
+        F: Fn(&MockRequest) -> MockReply + Send + Sync + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind mock");
         let addr = listener.local_addr().expect("mock addr");
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&requests);
+        let handler = Arc::new(handler);
         let (shutdown, mut shutdown_rx) = oneshot::channel();
 
         let task = tokio::spawn(async move {
@@ -119,12 +120,16 @@ impl MockRegistryServer {
                 let Ok((mut stream, _)) = accepted else {
                     break;
                 };
-                let Some(request) = read_request(&mut stream).await else {
-                    continue;
-                };
-                let reply = handler(&request);
-                recorded.lock().expect("requests").push(request);
-                write_reply(&mut stream, reply).await;
+                let recorded = Arc::clone(&recorded);
+                let handler = Arc::clone(&handler);
+                tokio::spawn(async move {
+                    let Some(request) = read_request(&mut stream).await else {
+                        return;
+                    };
+                    let reply = handler(&request);
+                    recorded.lock().expect("requests").push(request);
+                    write_reply(&mut stream, reply).await;
+                });
             }
         });
 

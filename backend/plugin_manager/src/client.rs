@@ -38,6 +38,10 @@ pub const LOCAL_SOURCE_DOCUMENT_FILE: &str = "index.json";
 pub struct RegistryClientConfig {
     /// End-to-end budget for one request, body included.
     pub request_timeout: Duration,
+    /// Number of retries after a transient timeout or connection error.
+    pub max_retries: usize,
+    /// Base backoff between retries (scaled linearly by attempt index).
+    pub retry_delay: Duration,
     /// Hard cap on the response body; larger documents are rejected unread.
     pub max_document_bytes: usize,
     /// Maximum redirects followed before failing.
@@ -50,6 +54,8 @@ impl Default for RegistryClientConfig {
     fn default() -> Self {
         Self {
             request_timeout: Duration::from_secs(15),
+            max_retries: 2,
+            retry_delay: Duration::from_millis(150),
             max_document_bytes: 8 * 1024 * 1024,
             max_redirects: 5,
             user_agent: format!("AssetIWeave/{} plugin-registry", env!("CARGO_PKG_VERSION")),
@@ -129,18 +135,44 @@ impl RegistryClient {
         url: &str,
     ) -> Result<RegistryDocument, RegistryError> {
         let cached = self.cache.load(namespace).await?;
-        let mut request = self.http.get(url);
-        if let Some(etag) = cached
+        let etag = cached
             .as_ref()
             .and_then(|entry| entry.meta.etag.as_deref())
-            .filter(|etag| !etag.is_empty())
-        {
-            request = request.header(IF_NONE_MATCH, etag);
-        }
+            .filter(|etag| !etag.is_empty());
 
-        let mut response = match request.send().await {
-            Ok(response) => response,
-            Err(error) => return offline_document(namespace, cached, error),
+        let mut response = None;
+        let max_attempts = self.config.max_retries.saturating_add(1);
+        for attempt in 0..max_attempts {
+            let mut request = self.http.get(url);
+            if let Some(etag) = etag {
+                request = request.header(IF_NONE_MATCH, etag);
+            }
+            match request.send().await {
+                Ok(ok) => {
+                    response = Some(ok);
+                    break;
+                }
+                Err(error) => {
+                    let transient = error.is_timeout() || error.is_connect();
+                    if transient && attempt + 1 < max_attempts {
+                        let backoff = self.config.retry_delay.saturating_mul((attempt + 1) as u32);
+                        if !backoff.is_zero() {
+                            tokio::time::sleep(backoff).await;
+                        }
+                        continue;
+                    }
+                    return offline_document(namespace, cached, error);
+                }
+            }
+        }
+        let mut response = match response {
+            Some(response) => response,
+            None => {
+                return Err(RegistryError::OfflineWithoutCache {
+                    namespace: namespace.to_string(),
+                    reason: format!("request to {url} failed after retries"),
+                });
+            }
         };
 
         let status = response.status();
