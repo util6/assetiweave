@@ -957,7 +957,7 @@ export function GlobalSettingsDialog({
     fullConversationSyncTask?.status === "cancelling"
       ? t("settings.conversation.fullSyncRunning")
       : fullConversationSyncTask?.status === "completed"
-        ? // #352: an empty run is never "completed" without a reason—surface the
+        ? // Ticket 352: an empty run is never "completed" without a reason—surface the
           // concrete diagnosis (no plugins installed / enabled / available) or the
           // skipped-plugin count instead of a generic "completed".
           fullSyncNotice

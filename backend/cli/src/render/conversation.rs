@@ -345,6 +345,7 @@ pub fn render_conversation_adapters(
                 Cell::new("Name").fg(Color::Cyan),
                 Cell::new("Version").fg(Color::Cyan),
                 Cell::new("Kind").fg(Color::Cyan),
+                Cell::new("Enabled").fg(Color::Cyan),
             ]);
             for a in adapters {
                 table.add_row(vec![
@@ -352,6 +353,10 @@ pub fn render_conversation_adapters(
                     Cell::new(&a.name),
                     Cell::new(&a.version),
                     Cell::new(format!("{:?}", a.kind)),
+                    // #348: enablement is the plugins.json declaration, so the
+                    // list must show it — this is where a disabled adapter is
+                    // visible without a separate status call.
+                    Cell::new(if a.enabled { "yes" } else { "no" }),
                 ]);
             }
             println!("{table}");

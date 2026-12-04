@@ -174,6 +174,10 @@ export const conversationsEn = {
   "conversation.scriptMarket.repair": "Repair",
   "conversation.scriptMarket.notInstalled": "Not installed",
   "conversation.scriptMarket.installed": "Installed",
+  "conversation.scriptMarket.adapterToggleAria":
+    "Enable or disable conversation parser {{name}}",
+  "conversation.scriptMarket.adapterEnabled": "Enabled",
+  "conversation.scriptMarket.adapterDisabled": "Disabled",
   "conversation.scriptMarket.uninstalled":
     "Uninstalled (files and records retained)",
   "conversation.scriptMarket.updateAvailable": "Update",

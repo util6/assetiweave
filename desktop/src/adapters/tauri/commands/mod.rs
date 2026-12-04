@@ -159,6 +159,8 @@ pub(crate) fn command_handler(
         register_conversation_adapter,
         unregister_conversation_adapter,
         try_run_conversation_adapter,
+        enable_conversation_adapter,
+        disable_conversation_adapter,
         project_conversation_command_parts,
         list_conversation_sources,
         upsert_conversation_source,

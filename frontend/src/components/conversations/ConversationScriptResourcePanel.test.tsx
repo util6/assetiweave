@@ -40,6 +40,7 @@ const serviceMocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   refreshCatalogs: vi.fn(),
   register: vi.fn(),
+  setEnabled: vi.fn(),
   unregister: vi.fn(),
   uninstall: vi.fn(),
   update: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("../../services/conversations", async () => {
     prepareConversationAdapterPackageChange: serviceMocks.prepare,
     refreshConversationAdapterCatalogs: serviceMocks.refreshCatalogs,
     registerConversationAdapter: serviceMocks.register,
+    setConversationAdapterEnabled: serviceMocks.setEnabled,
     subscribeConversationScriptInstallTask: vi.fn().mockResolvedValue(() => {}),
     unregisterConversationAdapter: serviceMocks.unregister,
     uninstallConversationAdapterPackage: serviceMocks.uninstall,
@@ -108,6 +110,12 @@ describe("ConversationScriptResourcePanel", () => {
       confirmation_required: true,
     });
     serviceMocks.register.mockReset().mockResolvedValue({});
+    serviceMocks.setEnabled.mockReset().mockResolvedValue({
+      adapterId: "builtin-codex",
+      enabled: false,
+      pluginsFile: "/tmp/home/plugins.json",
+      source: "plugins.json",
+    });
     serviceMocks.update.mockReset().mockResolvedValue({
       id: "update-1",
       status: "running",
@@ -914,6 +922,53 @@ describe("ConversationScriptResourcePanel", () => {
         /^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/,
       ),
     ).toBeTruthy();
+  });
+  it("persists the adapter switch through the backend and renders its returned state", async () => {
+    renderPanel();
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Built-in Codex/,
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(serviceMocks.setEnabled).toHaveBeenCalledWith(
+        "builtin-codex",
+        false,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("switch", { name: /Built-in Codex/ })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+  });
+
+  it("never flips optimistically when the backend keeps the adapter enabled", async () => {
+    serviceMocks.setEnabled.mockResolvedValueOnce({
+      adapterId: "builtin-codex",
+      enabled: true,
+      pluginsFile: "/tmp/home/plugins.json",
+      source: "plugins.json",
+    });
+
+    renderPanel();
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Built-in Codex/,
+    });
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(serviceMocks.setEnabled).toHaveBeenCalled());
+    expect(
+      screen
+        .getByRole("switch", { name: /Built-in Codex/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
   });
 });
 

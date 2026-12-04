@@ -11,6 +11,7 @@ import {
   detectCurrentRuntimeAdapter,
   parseArgs,
   resolveAiwcBinary,
+  verifyAdapterToggleContract,
   verifyAdaptersLive,
 } from "./verify-adapter-live.mjs";
 
@@ -631,4 +632,125 @@ test("verifyAdaptersLive dry-run 向 upgrade 透传 --dry-run、不再追加 --y
 
   assert.equal(calls.some((args) => args[2] === "inspect"), false);
   assert.equal(summaries[0].t3Check.status, "dry_run_discovered");
+});
+
+function makeTogglePayload(adapterId, enabled, overrides = {}) {
+  return {
+    ok: true,
+    data: {
+      adapterId,
+      enabled,
+      pluginsFile: "/home/.assetiweave/plugins.json",
+      source: "plugins.json",
+      ...overrides,
+    },
+  };
+}
+
+test("verifyAdapterToggleContract disable -> list 断言未启用 -> enable 恢复", () => {
+  const calls = [];
+  const result = verifyAdapterToggleContract({
+    adapterId: "claude-code",
+    logger: { log() {} },
+    runAiwc: (args) => {
+      calls.push(args);
+      if (args[2] === "disable") {
+        return makeTogglePayload("claude-code", false);
+      }
+      if (args[2] === "list") {
+        return {
+          ok: true,
+          data: [
+            { id: "codex", enabled: true },
+            { id: "claude-code", enabled: false },
+          ],
+        };
+      }
+      if (args[2] === "enable") {
+        return makeTogglePayload("claude-code", true);
+      }
+      throw new Error(`unexpected command: ${args.join(" ")}`);
+    },
+  });
+
+  assert.deepEqual(
+    calls.map((args) => args[2]),
+    ["disable", "list", "enable"],
+  );
+  assert.deepEqual(calls[0], [
+    "conversation",
+    "adapter",
+    "disable",
+    "claude-code",
+    "--format",
+    "json",
+  ]);
+  assert.equal(result.disabledSeenInList, true);
+  assert.equal(result.pluginsFile, "/home/.assetiweave/plugins.json");
+});
+
+test("verifyAdapterToggleContract 拒绝幽灵字段", () => {
+  assert.throws(
+    () =>
+      verifyAdapterToggleContract({
+        adapterId: "codex",
+        logger: { log() {} },
+        runAiwc: (args) => {
+          if (args[2] === "disable") {
+            return makeTogglePayload("codex", false, { hint: "extra" });
+          }
+          if (args[2] === "enable") {
+            return makeTogglePayload("codex", true);
+          }
+          return { ok: true, data: [{ id: "codex", enabled: false }] };
+        },
+      }),
+    /字段不稳定/,
+  );
+});
+
+test("verifyAdapterToggleContract 在 list 仍显示启用时失败，但仍会恢复启用", () => {
+  const calls = [];
+  assert.throws(
+    () =>
+      verifyAdapterToggleContract({
+        adapterId: "codex",
+        logger: { log() {} },
+        runAiwc: (args) => {
+          calls.push(args);
+          if (args[2] === "disable") {
+            return makeTogglePayload("codex", false);
+          }
+          if (args[2] === "list") {
+            return { ok: true, data: [{ id: "codex", enabled: true }] };
+          }
+          if (args[2] === "enable") {
+            return makeTogglePayload("codex", true);
+          }
+          throw new Error(`unexpected command: ${args.join(" ")}`);
+        },
+      }),
+    /仍报告 enabled=true/,
+  );
+  assert.deepEqual(
+    calls.map((args) => args[2]),
+    ["disable", "list", "enable"],
+  );
+});
+
+test("verifyAdapterToggleContract disable 失败时直接暴露错误且不写回", () => {
+  const calls = [];
+  assert.throws(
+    () =>
+      verifyAdapterToggleContract({
+        adapterId: "codex",
+        logger: { log() {} },
+        runAiwc: (args) => {
+          calls.push(args);
+          return { ok: false, error: { code: "INVALID_PARAMETER", message: "bad id" } };
+        },
+      }),
+    /adapter disable 返回失败/,
+  );
+  assert.equal(calls.length, 1);
 });

@@ -327,6 +327,24 @@ pub enum ConversationAdapterCommands {
 
     #[command(about = "Unregister a conversation adapter")]
     Unregister(ConversationAdapterUnregisterArgs),
+
+    #[command(
+        about = "Enable a conversation adapter in plugins.json",
+        after_long_help = crate::affordance::conversation::help("adapter enable")
+    )]
+    Enable(ConversationAdapterToggleArgs),
+
+    #[command(
+        about = "Disable a conversation adapter in plugins.json",
+        after_long_help = crate::affordance::conversation::help("adapter disable")
+    )]
+    Disable(ConversationAdapterToggleArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationAdapterToggleArgs {
+    #[arg(help = "Adapter ID")]
+    pub adapter_id: String,
 }
 
 #[derive(Args, Debug)]

@@ -93,6 +93,34 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
+        "conversation.adapter.enable",
+        "conversation.adapter.enable",
+        "Enable a conversation adapter in plugins.json",
+        Write,
+        Friendly,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, true)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
+        Some("aiwc conversation adapter enable <adapter-id>")
+    ),
+    command!(
+        "conversation.adapter.disable",
+        "conversation.adapter.disable",
+        "Disable a conversation adapter in plugins.json",
+        Write,
+        Friendly,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, false)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
+        Some("aiwc conversation adapter disable <adapter-id>")
+    ),
+    command!(
         "conversation.adapter.try-run",
         "conversation.adapter.try-run",
         "Run a conversation adapter manifest once and validate its NDJSON output",
@@ -308,6 +336,34 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("session_id", "Optional external session identifier", ["sessionId"]),
             param!("yes", "Confirm executing this adapter"),
         ],
+        None
+    ),
+    command!(
+        "enable_conversation_adapter",
+        "conversation.adapter.enable",
+        "Enable a conversation adapter in plugins.json",
+        Write,
+        App,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, true)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
+        None
+    ),
+    command!(
+        "disable_conversation_adapter",
+        "conversation.adapter.disable",
+        "Disable a conversation adapter in plugins.json",
+        Write,
+        App,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, false)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
         None
     ),
     command!(

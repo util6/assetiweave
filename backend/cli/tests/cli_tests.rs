@@ -7,6 +7,9 @@ mod account_cli_tests;
 #[path = "conversation_cleanup_cli_tests.rs"]
 mod conversation_cleanup_cli_tests;
 
+#[path = "conversation_adapter_toggle_cli_tests.rs"]
+mod conversation_adapter_toggle_cli_tests;
+
 #[path = "help_all_cli_tests.rs"]
 mod help_all_cli_tests;
 
