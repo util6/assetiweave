@@ -44,25 +44,11 @@ fn installs_embedded_system_skills_with_a_fingerprint_marker() {
             0
         );
     }
-    let adapter_dir = root
+    assert!(!root
         .join("assetiweave-conversation-organizer")
         .join("scripts")
-        .join("zcode-conversation-adapter");
-    assert!(adapter_dir.join("conversation-adapter.json").is_file());
-    assert!(adapter_dir.join("adapter.mjs").is_file());
-    assert!(adapter_dir.join("shell-projector.cjs").is_file());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_ne!(
-            fs::metadata(adapter_dir.join("adapter.mjs"))
-                .expect("read installed adapter permissions")
-                .permissions()
-                .mode()
-                & 0o111,
-            0
-        );
-    }
+        .join("zcode-conversation-adapter")
+        .exists());
     assert_eq!(
         fs::read_to_string(root.join(SYSTEM_SKILLS_MARKER))
             .expect("read system Skill marker")
@@ -128,24 +114,23 @@ fn repairs_executable_permissions_and_unexpected_symlinks() {
 
     let root = unique_temp_dir("assetiweave-system-skills-permissions");
     install_builtin_skills_at(&root).expect("first install");
-    let adapter = root
-        .join("assetiweave-conversation-organizer")
+    let script = root
+        .join("assetiweave-memory")
         .join("scripts")
-        .join("zcode-conversation-adapter")
-        .join("adapter.mjs");
-    let mut permissions = fs::metadata(&adapter)
-        .expect("read adapter metadata")
+        .join("recall.py");
+    let mut permissions = fs::metadata(&script)
+        .expect("read recall script metadata")
         .permissions();
     permissions.set_mode(0o644);
-    fs::set_permissions(&adapter, permissions).expect("remove executable permission");
-    symlink(&adapter, root.join("unexpected-link")).expect("create unexpected symlink");
+    fs::set_permissions(&script, permissions).expect("remove executable permission");
+    symlink(&script, root.join("unexpected-link")).expect("create unexpected symlink");
 
     let result = install_builtin_skills_at(&root).expect("repair install");
 
     assert!(result.changed);
     assert_ne!(
-        fs::metadata(&adapter)
-            .expect("read repaired adapter metadata")
+        fs::metadata(&script)
+            .expect("read repaired script metadata")
             .permissions()
             .mode()
             & 0o111,
@@ -199,66 +184,6 @@ fn retries_transient_file_operations() {
     .expect("transient operation should eventually succeed");
 
     assert_eq!(attempts, 3);
-}
-
-#[test]
-fn packaged_zcode_adapter_matches_the_builtin_asset_source() {
-    assert_eq!(
-        ORGANIZER_ZCODE_MANIFEST,
-        include_bytes!("../../../../../builtin-assets/adapters/zcode/conversation-adapter.json")
-    );
-    assert_eq!(
-        ORGANIZER_ZCODE_ADAPTER,
-        include_bytes!("../../../../../builtin-assets/adapters/zcode/adapter.mjs")
-    );
-    assert_eq!(
-        ORGANIZER_ZCODE_SHELL_PROJECTOR,
-        include_bytes!("../../../../../builtin-assets/adapters/zcode/shell-projector.cjs")
-    );
-
-    let zcode_source_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../builtin-assets/adapters/zcode/src");
-    let mut disk_rel_paths = Vec::new();
-    let mut stack = vec![zcode_source_root.clone()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read zcode src dir") {
-            let path = entry.expect("dir entry").path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
-                let rel = path
-                    .strip_prefix(&zcode_source_root)
-                    .expect("strip prefix")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                disk_rel_paths.push(format!("src/{rel}"));
-            }
-        }
-    }
-    disk_rel_paths.sort();
-
-    let prefix = "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/";
-    let mut embedded_src_paths = Vec::new();
-    for file in EMBEDDED_FILES {
-        if let Some(rel) = file.relative_path.strip_prefix(prefix) {
-            if rel.starts_with("src/") {
-                let disk_bytes = std::fs::read(
-                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../builtin-assets/adapters/zcode")
-                        .join(rel),
-                )
-                .expect("read zcode src file from disk");
-                assert_eq!(
-                    file.contents,
-                    disk_bytes.as_slice(),
-                    "embedded {rel} drifted"
-                );
-                embedded_src_paths.push(rel.to_string());
-            }
-        }
-    }
-    embedded_src_paths.sort();
-    assert_eq!(embedded_src_paths, disk_rel_paths);
 }
 
 #[test]
