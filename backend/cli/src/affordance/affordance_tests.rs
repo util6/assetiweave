@@ -123,7 +123,6 @@ fn test_conversation_builtin_affordance_integrity() {
         "adapter",
         "adapter enable",
         "adapter disable",
-        "source",
         "data",
         "data candidates",
     ];

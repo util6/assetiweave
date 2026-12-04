@@ -1995,9 +1995,7 @@ fn test_conversation_affordance_long_help_and_concise_short_help() {
     assert!(out_search_long.contains("aiwc skill builtin read assetiweave-conversation-recall"));
 
     // 5. Verify other conversation subcommands have long help affordance
-    for subcmd in [
-        "outline", "card", "sync", "adapter", "data", "list",
-    ] {
+    for subcmd in ["outline", "card", "sync", "adapter", "data", "list"] {
         let mut cmd_sub = aiwc_command();
         let assert_sub = cmd_sub
             .args(["conversation", subcmd, "--help"])

@@ -335,13 +335,9 @@ async fn search_memory_recall_excluded_records() {
         !without_stream.hits.is_empty(),
         "history must stay searchable even when the stream row is gone"
     );
-    crate::backend::store::upsert_conversation_stream_sqlx(
-        service.db.pool(),
-        "default",
-        &source,
-    )
-    .await
-    .expect("restore stream row");
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), "default", &source)
+        .await
+        .expect("restore stream row");
 
     // (b) Missing session
     sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE tenant_id = 'default'")

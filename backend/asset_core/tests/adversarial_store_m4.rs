@@ -916,15 +916,15 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
         "conversation_adapters row must be deleted on deactivate"
     );
 
-    // b) conversation_streams enabled was set to 0
-    let source_enabled: i64 =
-        sqlx::query_scalar("SELECT enabled FROM conversation_streams WHERE id = 'src-1'")
+    // b) #351：数据流不再有 enabled；停用只影响适配器/包，历史数据流行保留。
+    let source_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_streams WHERE id = 'src-1'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(
-        source_enabled, 0,
-        "conversation_streams must be disabled on deactivate"
+        source_count, 1,
+        "conversation_streams row must be retained on deactivate"
     );
 
     // c) app_extensions updated to broken / failed / runtime_missing
