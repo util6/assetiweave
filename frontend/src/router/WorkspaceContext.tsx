@@ -16,6 +16,10 @@ export interface WorkspaceContextValue {
     ) => ConversationNavigationTarget | null,
   ) => void;
   handleMemoryNavigation: (target: MemoryNavigationTarget) => void;
+  navigateToWorkspaceRoute: (target: {
+    headerTabId: string;
+    subNavId?: string;
+  }) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(

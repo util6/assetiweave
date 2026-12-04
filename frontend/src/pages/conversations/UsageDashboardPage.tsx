@@ -29,6 +29,7 @@ import type { AppShortcut } from "../../types";
 
 interface UsageDashboardPageProps {
   appShortcuts?: AppShortcut[];
+  onBack?: () => void;
 }
 
 /** 对话同步任务终态后自动刷新看板：category 与 kind 双口径兜底。 */
@@ -45,6 +46,7 @@ const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
 
 export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   appShortcuts = [],
+  onBack,
 }) => {
   const queryScope = useQueryScope();
   const activeScope = queryScope ?? FALLBACK_SCOPE;
@@ -222,7 +224,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   return (
     <div className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)] pb-12 w-full">
       {/* Header with Title and Back button */}
-      <UsageHeader />
+      <UsageHeader onBack={onBack} />
 
       {/* Error notification banner */}
       {error && (

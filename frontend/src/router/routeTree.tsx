@@ -263,8 +263,18 @@ function ConversationsWebRecordsView() {
 }
 
 function ConversationsUsageView() {
-  const { catalog } = useWorkspaceContext();
-  return <UsageDashboardPage appShortcuts={catalog.appShortcuts} />;
+  const { catalog, navigateToWorkspaceRoute } = useWorkspaceContext();
+  return (
+    <UsageDashboardPage
+      appShortcuts={catalog.appShortcuts}
+      onBack={() =>
+        navigateToWorkspaceRoute({
+          headerTabId: "conversations",
+          subNavId: "sessions",
+        })
+      }
+    />
+  );
 }
 
 function PromptsOverviewView() {
