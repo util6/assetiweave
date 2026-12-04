@@ -11,8 +11,8 @@
 //! | entry count, declared size and *actual* written bytes | a decompression bomb never gets to fill the disk |
 //!
 //! The screens are the ones the conversation-adapter installer has been running
-//! in production (see `asset_core` `extract_install_artifact_reader`); this module
-//! generalises them and drops every business concept from the signatures.
+//! in production; #340 removed the asset_core copy so this module is now the
+//! single extraction implementation every surface shares.
 
 use std::collections::HashMap;
 use std::io::Read;

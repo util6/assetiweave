@@ -12,11 +12,35 @@ fn extract_install_artifact_bytes(
     bytes: Vec<u8>,
     staging_dir: &Path,
 ) -> AppResult<PathBuf> {
-    super::super::conversation_adapter_installer::extract_install_artifact_reader(
-        spec,
-        Cursor::new(bytes),
-        staging_dir,
-    )
+    // #340：解压安全边界已收敛到 `plugin_manager::ArtifactInstaller`，这些用例
+    // 通过它验证 zip-slip / Windows 设备名 / 大小写碰撞仍被拒绝。
+    use sha2::{Digest, Sha256};
+
+    let _ = spec;
+    fs::create_dir_all(staging_dir).expect("create staging");
+    let artifact = staging_dir.join("artifact.zip");
+    fs::write(&artifact, &bytes).expect("write artifact");
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let target = staging_dir.join("extracted");
+    let artifact_spec = plugin_manager::ArtifactSpec::new(
+        plugin_manager::ArtifactSource::local(artifact),
+        plugin_manager::ArtifactFormat::Zip,
+        sha,
+    );
+    let installer =
+        plugin_manager::ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build test runtime");
+    runtime
+        .block_on(installer.install(
+            &artifact_spec,
+            &target,
+            plugin_manager::ProgressReporter::none(),
+        ))
+        .map_err(AppError::external)?;
+    Ok(target)
 }
 
 fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalogItem {

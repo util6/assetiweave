@@ -1,12 +1,25 @@
+//! conversation.adapter 市场写路径（安装/升级）的取值与落盘适配层。
+//!
+//! #340 之后，下载 / SHA-256 校验 / 解压 / 原子替换全部收敛到
+//! `plugin_manager::ArtifactInstaller`——全仓唯一实现。本文件只保留**业务适配**：
+//!
+//! 1. GitHub 源码 `git clone`（无制品压缩包，因此不走 ArtifactInstaller）；
+//! 2. `ArtifactZip` 交给 [`ArtifactInstaller`]，用 verifier 把「包根必须存在」这一
+//!    业务约束注入到提交前的暂存校验里；
+//! 3. 包清单 / 适配器身份校验、单一包根归一、version 目录不可变语义。
+//!
+//! 磁盘布局、暂存清理与失败回滚语义由 `plugin_manager` 的
+//! `StagingDir` + 原子 swap 负责：失败时旧版本原样保留，暂存目录不留痕。
+
 use std::{
-    collections::HashMap,
     fs,
-    io::{Read, Seek},
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use sha2::{Digest, Sha256};
+use plugin_manager::{
+    ArtifactFormat, ArtifactInstaller, ArtifactSource, ArtifactSpec, ProgressReporter,
+};
 
 use crate::backend::application::prelude::*;
 use crate::backend::infrastructure::conversations::{
@@ -15,8 +28,8 @@ use crate::backend::infrastructure::conversations::{
 use crate::backend::infrastructure::extensions::DomainPackageSystem;
 
 use super::conversation_adapter_installer::{
-    clean_catalog_subpath, clean_non_empty_string, conversation_adapter_package_prepared_dir,
-    conversation_script_staging_dir, validate_installed_package_for_spec,
+    clean_catalog_subpath, clean_non_empty_string, conversation_script_staging_dir,
+    validate_installed_package_for_spec,
 };
 
 pub struct GitHubInstallLocation {
@@ -40,129 +53,101 @@ pub struct InstalledConversationAdapterPackage {
     pub created_version_dir: bool,
 }
 
+/// 把一个安装制品放进 `version_dir`，返回业务校验结果。
+///
+/// `progress` 会被原样桥接到 `ArtifactInstaller` 的字节级进度；调用方负责把它
+/// 节流后写进任务流水线的阶段进度（见 `conversation_adapter_install_pipeline`）。
 pub async fn install_conversation_adapter_package_files(
     managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
     version_dir: &Path,
+    progress: ProgressReporter,
 ) -> AppResult<InstalledConversationAdapterPackage> {
     let staging_dir = conversation_script_staging_dir(managed_root, spec);
-    let prepared_dir = conversation_adapter_package_prepared_dir(managed_root, spec);
-    let install_result: AppResult<InstalledConversationAdapterPackage> = async {
-        let source_dir = match spec.source.kind {
-            ConversationAdapterPackageInstallSourceKind::Github => {
-                let location = parse_github_install_source(&spec.source)?;
-                clone_github_catalog_source(&location, &staging_dir).await?;
-                location.source_dir(&staging_dir)
-            }
-            ConversationAdapterPackageInstallSourceKind::ArtifactZip => {
-                download_and_extract_install_artifact(spec, &staging_dir)?
-            }
-            ConversationAdapterPackageInstallSourceKind::LocalDirectory => {
-                return Err(AppError::Validation(
-                    "local registered packages cannot be installed from Catalog".to_string(),
-                ))
-            }
-        };
-        if !source_dir.is_dir() {
-            return Err(AppError::Validation(format!(
-                "conversation adapter package source path is not a directory: {}",
-                source_dir.display()
-            )));
+    let install_result = match spec.source.kind {
+        ConversationAdapterPackageInstallSourceKind::Github => {
+            install_from_github(spec, &staging_dir, version_dir).await
         }
-        let package_manifest_file = spec
-            .package_manifest_file_name()
-            .map_err(AppError::external)?;
-        if !source_dir.join(&package_manifest_file).is_file() {
-            return Err(AppError::Validation(format!(
-                "conversation adapter package source does not contain {}: {}",
-                package_manifest_file,
-                source_dir.display()
-            )));
+        ConversationAdapterPackageInstallSourceKind::ArtifactZip => {
+            install_from_artifact_zip(spec, version_dir, progress).await
         }
+        ConversationAdapterPackageInstallSourceKind::LocalDirectory => Err(AppError::Validation(
+            "local registered packages cannot be installed from Catalog".to_string(),
+        )),
+    };
 
-        if prepared_dir.exists() {
-            return Err(AppError::Conflict(format!(
-                "conversation adapter package prepared path already exists: {}",
-                prepared_dir.display()
-            )));
-        }
-        crate::backend::infrastructure::filesystem::copy_dir(&source_dir, &prepared_dir)?;
-        let prepared_validation =
-            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(&prepared_dir)
-                .map_err(AppError::external)?;
-        let kernel_inspection = crate::backend::infrastructure::conversations::ConversationAdapterPackageSystem
-            .inspect(&prepared_dir)
-            .map_err(AppError::from)?;
-        if kernel_inspection.identity.package_id != spec.package_id()
-            || kernel_inspection.identity.version
-                != semver::Version::parse(&spec.version)
-                    .map_err(|error| AppError::Validation(error.to_string()))?
-        {
-            return Err(AppError::Validation(
-                "conversation adapter kernel identity differs from install spec".to_string(),
-            ));
-        }
-        validate_installed_package_for_spec(spec, &prepared_validation)?;
-
-        if version_dir.exists() {
-            let existing =
-                crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
-                    version_dir,
-                )
-                .map_err(AppError::external)?;
-            validate_installed_package_for_spec(spec, &existing)?;
-            if existing.content_hash != prepared_validation.content_hash {
-                return Err(AppError::Conflict(format!(
-                    "conversation adapter package version is immutable: {}@{}",
-                    spec.package_id(),
-                    spec.version
-                )));
-            }
-            fs::remove_dir_all(&prepared_dir)
-                .map_err(|error| AppError::Storage(error.to_string()))?;
-            return Ok(InstalledConversationAdapterPackage {
-                validation: existing,
-                created_version_dir: false,
-            });
-        }
-        let parent = version_dir.parent().ok_or_else(|| {
-            AppError::Validation("conversation adapter version directory has no parent".to_string())
-        })?;
-        fs::create_dir_all(parent).map_err(|error| AppError::Storage(error.to_string()))?;
-        fs::rename(&prepared_dir, version_dir)
-            .map_err(|error| AppError::Storage(error.to_string()))?;
-        let final_validation =
-            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(version_dir)
-                .map_err(AppError::external)
-                .and_then(|validation| {
-                    validate_installed_package_for_spec(spec, &validation)?;
-                    Ok(validation)
-                });
-        match final_validation {
-            Ok(validation) => Ok(InstalledConversationAdapterPackage {
-                validation,
-                created_version_dir: true,
-            }),
-            Err(error) => {
-                let _ = fs::remove_dir_all(version_dir);
-                Err(error)
-            }
-        }
-    }
-    .await;
-
+    // git clone 的暂存；ArtifactInstaller 自己的 `.plugin-install-staging` 由其
+    // 内部 StagingDir 保证删除，这里只兜底清理遗留目录。
     let _ = fs::remove_dir_all(&staging_dir);
-    if install_result.is_err() {
-        let _ = fs::remove_dir_all(&prepared_dir);
-    }
     install_result
 }
 
-fn download_and_extract_install_artifact(
+async fn install_from_github(
     spec: &ConversationAdapterPackageInstallSpec,
     staging_dir: &Path,
-) -> AppResult<PathBuf> {
-    if !spec.source.url.starts_with("https://") {
+    version_dir: &Path,
+) -> AppResult<InstalledConversationAdapterPackage> {
+    let location = parse_github_install_source(&spec.source)?;
+    clone_github_catalog_source(&location, staging_dir).await?;
+    let source_dir = location.source_dir(staging_dir);
+    validate_package_layout(spec, &source_dir)?;
+    let staged_validation =
+        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+            &source_dir,
+        )
+        .map_err(AppError::external)?;
+    validate_installed_package_for_spec(spec, &staged_validation)?;
+
+    if version_dir.exists() {
+        let existing =
+            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+                version_dir,
+            )
+            .map_err(AppError::external)?;
+        validate_installed_package_for_spec(spec, &existing)?;
+        if existing.content_hash != staged_validation.content_hash {
+            return Err(immutable_version_error(spec));
+        }
+        return Ok(InstalledConversationAdapterPackage {
+            validation: existing,
+            created_version_dir: false,
+        });
+    }
+
+    let parent = version_dir.parent().ok_or_else(|| {
+        AppError::Validation("conversation adapter version directory has no parent".to_string())
+    })?;
+    fs::create_dir_all(parent).map_err(|error| AppError::Storage(error.to_string()))?;
+    // staging 与 versions 同属受管根，同一文件系统，rename 即原子上屏。
+    fs::rename(&source_dir, version_dir).map_err(|error| AppError::Storage(error.to_string()))?;
+
+    let final_validation =
+        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+            version_dir,
+        )
+        .map_err(AppError::external)
+        .and_then(|validation| {
+            validate_installed_package_for_spec(spec, &validation)?;
+            Ok(validation)
+        });
+    match final_validation {
+        Ok(validation) => Ok(InstalledConversationAdapterPackage {
+            validation,
+            created_version_dir: true,
+        }),
+        Err(error) => {
+            let _ = fs::remove_dir_all(version_dir);
+            Err(error)
+        }
+    }
+}
+
+async fn install_from_artifact_zip(
+    spec: &ConversationAdapterPackageInstallSpec,
+    version_dir: &Path,
+    progress: ProgressReporter,
+) -> AppResult<InstalledConversationAdapterPackage> {
+    if spec.source.url.trim().starts_with("http://") {
         return Err(AppError::Validation(
             "conversation adapter package artifacts require HTTPS".to_string(),
         ));
@@ -176,167 +161,202 @@ fn download_and_extract_install_artifact(
                 "conversation adapter package artifact sha256 is required".to_string(),
             )
         })?;
-    let artifact_part = staging_dir.join("artifact.zip.part");
-    let client = crate::backend::infrastructure::http_client::shared_http_client()?;
-    let cancelled = || false;
-    let download_spec = crate::backend::infrastructure::http_client::DownloadSpec {
-        url: &spec.source.url,
-        path: &artifact_part,
-        max_bytes: 512 * 1024 * 1024,
-        expected_size: spec.artifact_size,
-        timeout: Duration::from_secs(60 * 5),
-    };
-    crate::backend::infrastructure::http_client::download_to_file(
-        &client,
-        download_spec,
-        &cancelled,
-    )?;
-
-    let mut file =
-        fs::File::open(&artifact_part).map_err(|error| AppError::Storage(error.to_string()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 8192];
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(|error| AppError::Storage(error.to_string()))?;
-        if count == 0 {
-            break;
-        }
-        hasher.update(&buffer[..count]);
-    }
-    let actual_hash = format!("{:x}", hasher.finalize());
-    if !actual_hash.eq_ignore_ascii_case(&expected_hash) {
-        let _ = fs::remove_file(&artifact_part);
-        return Err(AppError::Validation(
-            "conversation adapter package artifact hash mismatch".to_string(),
-        ));
-    }
-    file.seek(std::io::SeekFrom::Start(0))
-        .map_err(|error| AppError::Storage(error.to_string()))?;
-
-    let result = extract_install_artifact_reader(spec, file, staging_dir);
-    let _ = fs::remove_file(&artifact_part);
-    result
-}
-
-pub fn extract_install_artifact_reader<R: Read + Seek>(
-    spec: &ConversationAdapterPackageInstallSpec,
-    reader: R,
-    staging_dir: &Path,
-) -> AppResult<PathBuf> {
-    let extract_root = staging_dir.join("extracted");
-    fs::create_dir_all(&extract_root).map_err(|error| AppError::Storage(error.to_string()))?;
-    let mut archive = zip::ZipArchive::new(reader).map_err(|error| {
-        AppError::Validation(format!(
-            "open conversation adapter package artifact failed: {error}"
-        ))
-    })?;
-    if archive.len() > 10_000 {
-        return Err(AppError::Validation(
-            "conversation adapter package artifact contains too many entries".to_string(),
-        ));
-    }
-    let portable_filesystem = crate::backend::infrastructure::host_filesystem::HostFilesystem::new(
-        crate::backend::infrastructure::host_paths::HostPlatform::Windows,
-    );
-    let mut extracted_size = 0_u64;
-    let mut validated_paths = Vec::with_capacity(archive.len());
-    let mut seen_paths = HashMap::<String, String>::new();
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index).map_err(|error| {
-            AppError::Validation(format!(
-                "read conversation adapter package artifact entry failed: {error}"
-            ))
-        })?;
-        let entry_name = entry.name().map_err(|error| {
-            AppError::Validation(format!(
-                "read conversation adapter package artifact entry path failed: {error}"
-            ))
-        })?;
-        let validated = portable_filesystem
-            .validate_portable_relative_path(&entry_name)
-            .map_err(|error| {
-                AppError::Validation(format!(
-                    "conversation adapter package artifact contains an unsafe path: {error}"
-                ))
-            })?;
-        if let Some(previous) = seen_paths.insert(
-            validated.comparison_key().to_string(),
-            entry_name.to_string(),
-        ) {
-            return Err(AppError::Validation(format!(
-                "conversation adapter package artifact contains colliding paths: {previous} and {entry_name}"
-            )));
-        }
-        if entry
-            .unix_mode()
-            .is_some_and(|mode| mode & 0o170000 == 0o120000)
-        {
-            return Err(AppError::Validation(
-                "conversation adapter package artifact must not contain symlinks".to_string(),
-            ));
-        }
-        extracted_size = extracted_size.saturating_add(entry.size());
-        if extracted_size > 1024 * 1024 * 1024 {
-            return Err(AppError::Validation(
-                "conversation adapter package artifact expands beyond 1 GiB".to_string(),
-            ));
-        }
-        validated_paths.push(validated);
-    }
-
-    for (index, validated) in validated_paths.iter().enumerate() {
-        let mut entry = archive.by_index(index).map_err(|error| {
-            AppError::Validation(format!(
-                "read conversation adapter package artifact entry failed: {error}"
-            ))
-        })?;
-        let destination = extract_root.join(validated.as_path());
-        if entry.is_dir() {
-            fs::create_dir_all(&destination)
-                .map_err(|error| AppError::Storage(error.to_string()))?;
-            continue;
-        }
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|error| AppError::Storage(error.to_string()))?;
-        }
-        let mut output =
-            fs::File::create(&destination).map_err(|error| AppError::Storage(error.to_string()))?;
-        std::io::copy(&mut entry, &mut output)
-            .map_err(|error| AppError::Storage(error.to_string()))?;
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&destination, fs::Permissions::from_mode(mode & 0o777))
-                .map_err(|error| AppError::Storage(error.to_string()))?;
-        }
-    }
-
-    let package_manifest = spec
+    let manifest_name = spec
         .package_manifest_file_name()
         .map_err(AppError::external)?;
-    if extract_root.join(&package_manifest).is_file() {
-        return Ok(extract_root);
+    let verifier_manifest = manifest_name.clone();
+
+    let mut artifact_spec = ArtifactSpec::new(
+        ArtifactSource::parse(&spec.source.url),
+        ArtifactFormat::Zip,
+        expected_hash,
+    )
+    .with_verifier(move |payload: &Path| verify_package_root(payload, &verifier_manifest));
+    if let Some(size) = spec.artifact_size {
+        artifact_spec = artifact_spec.with_size(size);
     }
-    let mut candidates = Vec::new();
-    for entry in
-        fs::read_dir(&extract_root).map_err(|error| AppError::Storage(error.to_string()))?
-    {
-        let path = entry
-            .map_err(|error| AppError::Storage(error.to_string()))?
-            .path();
-        if path.is_dir() && path.join(&package_manifest).is_file() {
-            candidates.push(path);
+
+    // 已存在同名 version 目录：装到同父级的临时目录后再比对内容哈希，绝不原地覆盖
+    // 已发布版本（不可变语义）。
+    if version_dir.exists() {
+        let existing =
+            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+                version_dir,
+            )
+            .map_err(AppError::external)?;
+        validate_installed_package_for_spec(spec, &existing)?;
+        let incoming = incoming_version_dir(version_dir);
+        run_installer_offload(artifact_spec, incoming.clone(), progress).await?;
+        let staged = normalize_and_validate(spec, &incoming, &manifest_name);
+        let _ = fs::remove_dir_all(&incoming);
+        let staged = staged?;
+        if staged.content_hash != existing.content_hash {
+            return Err(immutable_version_error(spec));
+        }
+        return Ok(InstalledConversationAdapterPackage {
+            validation: existing,
+            created_version_dir: false,
+        });
+    }
+
+    run_installer_offload(artifact_spec, version_dir.to_path_buf(), progress).await?;
+    match normalize_and_validate(spec, version_dir, &manifest_name) {
+        Ok(validation) => Ok(InstalledConversationAdapterPackage {
+            validation,
+            created_version_dir: true,
+        }),
+        Err(error) => {
+            let _ = fs::remove_dir_all(version_dir);
+            Err(error)
         }
     }
-    if candidates.len() == 1 {
-        Ok(candidates[0].clone())
-    } else {
-        Err(AppError::Validation(
-            "conversation adapter package artifact must contain one package root".to_string(),
-        ))
+}
+
+fn normalize_and_validate(
+    spec: &ConversationAdapterPackageInstallSpec,
+    version_dir: &Path,
+    manifest_name: &str,
+) -> AppResult<
+    crate::backend::infrastructure::conversations::ConversationAdapterPackageValidationResult,
+> {
+    normalize_single_package_root(version_dir, manifest_name)?;
+    validate_package_layout(spec, version_dir)?;
+    let validation =
+        crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+            version_dir,
+        )
+        .map_err(AppError::external)?;
+    validate_installed_package_for_spec(spec, &validation)?;
+    Ok(validation)
+}
+
+/// 在阻塞线程里跑 `ArtifactInstaller::install`。
+///
+/// `install` 的 future 会持有 `tar::Archive`（内含 `Cell`），因此不是 `Send`，无法
+/// 直接放进 `spawn_pipeline_task` 的 `Send` future。这里用一个 current-thread
+/// runtime 把它封在 `spawn_blocking` 内，对外只暴露可 `Send` 的 JoinHandle。
+/// 注意：任务取消无法中断已在阻塞线程内进行的安装，但 `StagingDir` 会清理暂存且旧版本保持可用。
+async fn run_installer_offload(
+    spec: ArtifactSpec,
+    target: PathBuf,
+    progress: ProgressReporter,
+) -> AppResult<plugin_manager::InstalledArtifact> {
+    tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(AppError::external)?;
+        runtime.block_on(async {
+            let installer = ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+            installer
+                .install(&spec, &target, progress)
+                .await
+                .map_err(AppError::external)
+        })
+    })
+    .await
+    .map_err(AppError::external)?
+}
+
+/// 校验一个已落盘目录：包清单存在，且内核解析出的 package_id / version 与 spec 一致。
+fn validate_package_layout(
+    spec: &ConversationAdapterPackageInstallSpec,
+    dir: &Path,
+) -> AppResult<()> {
+    let manifest = spec
+        .package_manifest_file_name()
+        .map_err(AppError::external)?;
+    if !dir.join(&manifest).is_file() {
+        return Err(AppError::Validation(format!(
+            "conversation adapter package source does not contain {manifest}: {}",
+            dir.display()
+        )));
     }
+    let identity = crate::backend::infrastructure::conversations::ConversationAdapterPackageSystem
+        .inspect(dir)
+        .map_err(AppError::from)?;
+    let expected_version = semver::Version::parse(spec.version.trim())
+        .map_err(|error| AppError::Validation(error.to_string()))?;
+    if identity.identity.package_id != spec.package_id()
+        || identity.identity.version != expected_version
+    {
+        return Err(AppError::Validation(
+            "conversation adapter kernel identity differs from install spec".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// verifier：提交前确认暂存载荷里存在唯一包根（顶层或单一子目录）。
+fn verify_package_root(payload: &Path, manifest: &str) -> Result<(), String> {
+    if payload.join(manifest).is_file() {
+        return Ok(());
+    }
+    match single_package_root(payload, manifest) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(format!(
+            "conversation adapter package artifact must contain {manifest} at its root"
+        )),
+        Err(reason) => Err(reason),
+    }
+}
+
+/// `zip` 制品可能带一层包根目录。提交后若顶层没有清单，就把唯一子包根上提一层。
+fn normalize_single_package_root(dir: &Path, manifest: &str) -> AppResult<()> {
+    if dir.join(manifest).is_file() {
+        return Ok(());
+    }
+    let Some(root) = single_package_root(dir, manifest).map_err(AppError::Validation)? else {
+        return Err(AppError::Validation(format!(
+            "conversation adapter package artifact must contain {manifest} at its root or in exactly one package root"
+        )));
+    };
+    let entries = fs::read_dir(&root)
+        .map_err(|error| AppError::Storage(error.to_string()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| AppError::Storage(error.to_string()))?;
+    for entry in entries {
+        let destination = dir.join(entry.file_name());
+        fs::rename(entry.path(), destination)
+            .map_err(|error| AppError::Storage(error.to_string()))?;
+    }
+    fs::remove_dir_all(&root).map_err(|error| AppError::Storage(error.to_string()))?;
+    Ok(())
+}
+
+fn single_package_root(dir: &Path, manifest: &str) -> Result<Option<PathBuf>, String> {
+    let entries = fs::read_dir(dir).map_err(|error| error.to_string())?;
+    let mut roots = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        if path.is_dir() && path.join(manifest).is_file() {
+            roots.push(path);
+        }
+    }
+    match roots.len() {
+        0 => Ok(None),
+        1 => Ok(roots.pop()),
+        _ => {
+            Err("conversation adapter package artifact contains multiple package roots".to_string())
+        }
+    }
+}
+
+fn incoming_version_dir(version_dir: &Path) -> PathBuf {
+    let parent = version_dir.parent().unwrap_or_else(|| Path::new("."));
+    parent.join(format!(".plugin-incoming-{}", short_nonce()))
+}
+
+fn immutable_version_error(spec: &ConversationAdapterPackageInstallSpec) -> AppError {
+    AppError::Conflict(format!(
+        "conversation adapter package version is immutable: {}@{}",
+        spec.package_id(),
+        spec.version
+    ))
+}
+
+fn short_nonce() -> String {
+    Uuid::new_v4().to_string()[..16].to_string()
 }
 
 pub fn parse_github_install_source(

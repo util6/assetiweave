@@ -12,13 +12,25 @@ use crate::backend::infrastructure::conversations::{
     ConversationAdapterPackageInstallSpec,
 };
 use chrono::{DateTime, Utc};
-use plugin_manager::{UpdateStatus, Version};
+use plugin_manager::{ProgressReporter, UpdateStatus, Version};
 use std::collections::HashMap;
 
 impl AppService {
     pub async fn install_conversation_adapter_package_release(
         &self,
         params: ConversationAdapterPackageInstallParams,
+    ) -> AppResult<Value> {
+        self.install_conversation_adapter_package_release_with_progress(
+            params,
+            ProgressReporter::none(),
+        )
+        .await
+    }
+
+    pub(crate) async fn install_conversation_adapter_package_release_with_progress(
+        &self,
+        params: ConversationAdapterPackageInstallParams,
+        progress: ProgressReporter,
     ) -> AppResult<Value> {
         let version = params
             .version
@@ -86,11 +98,12 @@ impl AppService {
                 path: None,
             },
         };
-        super::conversation_adapter_installer::install_conversation_adapter_package_from_spec(
+        super::conversation_adapter_installer::install_conversation_adapter_package_from_spec_with_progress(
             self,
             &spec,
             params.dry_run,
             Some(&catalog_url),
+            progress,
         )
         .await
     }
