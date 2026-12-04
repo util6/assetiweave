@@ -103,6 +103,9 @@ jobs:
       - name: Check module boundaries
         run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
 
+      - name: Check plugin architecture guards
+        run: pnpm plugin-guards:check
+
       - name: Test module boundary guards
         run: pnpm test:boundaries
 

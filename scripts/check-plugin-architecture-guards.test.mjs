@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  RULE_NO_BLOCKING_HTTP,
+  RULE_NO_EMBEDDED_PLUGIN_ASSETS,
+  RULE_NO_OUT_OF_PACKAGE_SDK,
+  checkPluginArchitectureGuards,
+  formatViolation,
+} from "./check-plugin-architecture-guards.mjs";
+
+function writeTempFile(root, relPath, content) {
+  const full = path.join(root, relPath);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, "utf8");
+}
+
+function withFixtureRepo(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-plugin-guards-"));
+  try {
+    fn(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("real repository passes all plugin architecture guards", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const { violations, stats } = checkPluginArchitectureGuards(repoRoot);
+  assert.equal(
+    violations.length,
+    0,
+    `expected zero guard violations on real repo, got:\n${violations.map(formatViolation).join("\n")}`,
+  );
+  assert.ok(stats.blockingScanned > 0, "expected plugin Rust files to be scanned");
+  assert.ok(stats.embeddedScanned > 0, "expected Rust files to be scanned for embeddings");
+  assert.ok(stats.adapterFilesScanned > 0, "expected adapter JS files to be scanned");
+});
+
+test("detects reqwest::blocking in plugin/adapter paths with exact file:line and rule", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/src/application/conversations/bad.rs",
+      "// comment reqwest::blocking\npub fn fetch() {\n    let _ = reqwest::blocking::Client::new();\n}\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0].rule, RULE_NO_BLOCKING_HTTP);
+    assert.equal(violations[0].file, "backend/asset_core/src/application/conversations/bad.rs");
+    assert.equal(violations[0].line, 3);
+    assert.match(formatViolation(violations[0]), /^backend\/asset_core\/src\/application\/conversations\/bad\.rs:3 \[no-blocking-http-in-plugin-paths\]/);
+  });
+});
+
+test("does not false-positive on legacy agent_market blocking HTTP", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/src/infrastructure/agent_market/cache.rs",
+      "pub fn fetch(client: &reqwest::blocking::Client) {}\n",
+    );
+    writeTempFile(
+      root,
+      "backend/asset_core/src/infrastructure/http_client.rs",
+      "pub fn client() { let _ = reqwest::blocking::Client::builder(); }\n",
+    );
+    writeTempFile(
+      root,
+      "backend/asset_core/src/infrastructure/extensions/upstream_probe.rs",
+      "pub fn probe(client: &reqwest::blocking::Client) {}\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 0);
+  });
+});
+
+test("detects compile-time embedding of catalog JSON, SDK, and zcode adapter", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/src/application/conversations/reembed.rs",
+      [
+        'const IDX: &str = include_str!("../../../../../builtin-assets/index.json");',
+        'const HIST: &str = include_str!("../../../../../builtin-assets/history/com.assetiweave.codex-session.json");',
+        'const CAT: &str = include_str!("../../../../../builtin-assets/catalog.json");',
+        'const SDK: &str = include_str!("../../../../../builtin-assets/adapters/common/web-plugin-sdk.cjs");',
+        'const ZCODE: &[u8] = include_bytes!("../../../../../builtin-assets/adapters/zcode/adapter.mjs");',
+        '#[cfg(test)] mod tests { const TEST_SDK: &str = include_str!("../../../../../builtin-assets/adapters/common/web-plugin-sdk.cjs"); }',
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 5, `expected 5 production violations, got ${violations.map(formatViolation).join(" | ")}`);
+    assert.deepEqual(
+      violations.map((v) => [v.rule, v.line]),
+      [
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 1],
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 2],
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 3],
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 4],
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 5],
+      ],
+    );
+  });
+});
+
+test("allows host-owned projection glue under builtin-assets/adapters/common/", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/asset_core/src/infrastructure/conversations/official_runtime.rs",
+      'const SHELL: &str = include_str!("../../../../../builtin-assets/adapters/common/shell-projector.cjs");\n',
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 0);
+  });
+});
+
+test("detects out-of-package SDK require, env var fallback, and createRequire in Node adapters", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/chatgpt-web/web-plugin.cjs",
+      [
+        '"use strict";',
+        'const sdk = require("../common/web-plugin-sdk.cjs");',
+        "const envSdk = require(process.env.ASSETIWEAVE_WEB_PLUGIN_SDK);",
+        'const { createRequire } = require("node:module");',
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.ok(violations.length >= 3, `expected >= 3 violations, got ${violations.length}`);
+    assert.ok(violations.every((v) => v.rule === RULE_NO_OUT_OF_PACKAGE_SDK));
+    assert.ok(violations.some((v) => v.line === 2 && v.message.includes("escaping package boundary")));
+    assert.ok(violations.some((v) => v.line === 3 && v.message.includes("ASSETIWEAVE_WEB_PLUGIN_SDK")));
+    assert.ok(violations.some((v) => v.line === 4 && v.message.includes("createRequire")));
+  });
+});
