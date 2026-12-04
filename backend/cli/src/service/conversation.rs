@@ -330,4 +330,20 @@ impl<'a> ConversationOperations<'a> {
             .await
             .context("failed to unregister conversation adapter")
     }
+
+    /// Flip one adapter's `plugins.json` declaration (#348).
+    ///
+    /// Returns the backend's typed effective state so the command layer can
+    /// render it without guessing; errors keep the underlying `AppError`
+    /// reachable so `CliError::from_anyhow` can map validation failures.
+    pub async fn set_adapter_enabled(
+        &self,
+        adapter_id: String,
+        enabled: bool,
+    ) -> Result<asset_core::application::ConversationAdapterEnablement> {
+        self.app_service
+            .set_conversation_adapter_enabled(&adapter_id, enabled)
+            .await
+            .context("failed to update conversation adapter enablement")
+    }
 }

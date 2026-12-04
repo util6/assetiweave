@@ -2,6 +2,8 @@ pub mod account;
 pub use account::*;
 pub mod adapter_upgrade;
 pub use adapter_upgrade::*;
+pub mod adapter_toggle;
+pub use adapter_toggle::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

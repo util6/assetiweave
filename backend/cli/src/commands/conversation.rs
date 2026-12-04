@@ -5,7 +5,7 @@ use crate::args::conversation::{
 use crate::error::CliError;
 use crate::render::{self, CommandOutput, OutputRenderer};
 use crate::service::CliService;
-use crate::view_models::AdapterUpgradeViewModel;
+use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
 
 pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
@@ -212,6 +212,12 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                     .await?;
                 render::render_json_value(&res);
             }
+            ConversationAdapterCommands::Enable(e) => {
+                render_adapter_toggle(&service, e.adapter_id, true, renderer).await?;
+            }
+            ConversationAdapterCommands::Disable(d) => {
+                render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
+            }
         },
         ConversationCommands::Source(s) => match s.command {
             ConversationSourceCommands::List => {
@@ -276,5 +282,24 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             }
         },
     }
+    Ok(())
+}
+
+/// Enable/disable share one path: flip `plugins.json`, then render the exact
+/// state the backend persisted (never an optimistic local guess).
+async fn render_adapter_toggle(
+    service: &CliService,
+    adapter_id: String,
+    enabled: bool,
+    renderer: &OutputRenderer,
+) -> Result<()> {
+    let state = service
+        .conversation()
+        .set_adapter_enabled(adapter_id, enabled)
+        .await
+        .map_err(|err| CliError::from_anyhow(&err))?;
+    renderer.emit(CommandOutput::structured(
+        AdapterToggleViewModel::from_enablement(state),
+    ))?;
     Ok(())
 }

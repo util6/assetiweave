@@ -86,6 +86,12 @@ impl CliError {
                 "CONFIRMATION_REQUIRED",
                 "run 'aiwc conversation adapter upgrade <package-dir> --dry-run' to preview, or add --yes to install the new adapter",
             ),
+            // #348：`adapter enable/disable` 拿到空串 / 路径分隔符等不可写 id 时，
+            // 后端归为 Validation；这是调用方参数问题，给稳定码与可执行的下一步。
+            "validation_error" => (
+                "INVALID_PARAMETER",
+                "run 'aiwc conversation adapter list' to see the installed adapter ids",
+            ),
             _ => return None,
         };
         let mut mapped = Self::new_with_hint(code, view.message, hint);
