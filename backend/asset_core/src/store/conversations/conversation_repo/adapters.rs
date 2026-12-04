@@ -28,8 +28,40 @@ pub async fn seed_discovered_conversation_adapters_sqlx(
             None => upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?,
         }
     }
-    seed_builtin_conversation_sources_sqlx(pool, tenant_id).await?;
+    seed_builtin_conversation_streams_sqlx(pool, tenant_id).await?;
     Ok(())
+}
+
+/// 只给「当前租户已投影存在适配器」的内置数据流落库。
+///
+/// #196 之后二进制不再内嵌官方适配器包，全新安装的受管目录可以是空目录，
+/// 此时一条适配器行都没有。指向不存在适配器的数据流永远无法同步，所以数据流
+/// 行必须跟着适配器存在性走：适配器在场才物化对应数据流。
+///
+/// 幂等：已存在的数据流行永不重写，用户的自定义配置在每次引导、重复注册后
+/// 都保持原样。返回本次新插入的行数。
+pub async fn seed_builtin_conversation_streams_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> StoreResult<usize> {
+    let now = Utc::now().to_rfc3339();
+    let mut inserted = 0;
+    for stream in builtin_sources(&now) {
+        if load_conversation_adapter_sqlx(pool, tenant_id, &stream.adapter_id)
+            .await?
+            .is_none()
+        {
+            continue;
+        }
+        if load_conversation_stream_sqlx(pool, tenant_id, &stream.id)
+            .await?
+            .is_none()
+        {
+            upsert_conversation_stream_sqlx(pool, tenant_id, &stream).await?;
+            inserted += 1;
+        }
+    }
+    Ok(inserted)
 }
 
 /// Merge the freshly observed manifest fields onto an existing managed-directory
@@ -53,38 +85,6 @@ fn refresh_managed_adapter_observation(
     existing.updated_at = observed.updated_at;
     // `enabled`, `trusted_hash`, `trust_state`, `created_at` stay untouched.
     existing
-}
-
-/// 只给「当前租户已投影存在适配器」的内置来源落库。
-///
-/// #196 之后二进制不再内嵌官方适配器包，全新安装的受管目录可以是空目录，
-/// 此时一条适配器行都没有。指向不存在适配器的来源永远无法同步，所以来源行
-/// 必须跟着适配器存在性走：适配器在场才物化对应来源。
-///
-/// 幂等：已存在的来源行永不重写，用户的启用/停用开关与自定义配置在每次
-/// 引导、重复注册后都保持原样。返回本次新插入的行数。
-pub async fn seed_builtin_conversation_sources_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-) -> StoreResult<usize> {
-    let now = Utc::now().to_rfc3339();
-    let mut inserted = 0;
-    for source in builtin_sources(&now) {
-        if load_conversation_adapter_sqlx(pool, tenant_id, &source.adapter_id)
-            .await?
-            .is_none()
-        {
-            continue;
-        }
-        if load_conversation_source_sqlx(pool, tenant_id, &source.id)
-            .await?
-            .is_none()
-        {
-            upsert_conversation_source_sqlx(pool, tenant_id, &source).await?;
-            inserted += 1;
-        }
-    }
-    Ok(inserted)
 }
 
 pub async fn list_conversation_adapters_sqlx(
@@ -219,7 +219,6 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
         return upsert_conversation_adapter_sqlx(pool, tenant_id, adapter).await;
     }
 
-    let now = Utc::now().to_rfc3339();
     let mut tx = pool.begin().await.map_err(StoreError::external)?;
     sqlx::query(
         "DELETE FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2 AND trust_state != 'built_in'",
@@ -229,13 +228,6 @@ pub async fn set_app_conversation_adapter_projection_sqlx(
     .execute(&mut *tx)
     .await
     .map_err(StoreError::external)?;
-    sqlx::query(DISABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL)
-        .bind(&now)
-        .bind(tenant_id)
-        .bind(adapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
     // #345: dropping an adapter projection is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
@@ -287,25 +279,6 @@ pub async fn delete_conversation_adapter_registration_sqlx(
                 .map_err(StoreError::external)?;
         }
     }
-    let now = Utc::now().to_rfc3339();
-    if package_id.is_some() {
-        sqlx::query(
-            "UPDATE conversation_sources SET enabled = 0, updated_at = ?1 WHERE adapter_id = ?2",
-        )
-        .bind(&now)
-        .bind(adapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
-    } else {
-        sqlx::query(DISABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL)
-            .bind(&now)
-            .bind(tenant_id)
-            .bind(adapter_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(StoreError::external)?;
-    }
     if let Some(package_id) = package_id {
         sqlx::query(DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL)
             .bind(package_id)
@@ -350,13 +323,6 @@ pub async fn disable_builtin_conversation_adapter_sqlx(
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
-    sqlx::query(DISABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL)
-        .bind(&now)
-        .bind(tenant_id)
-        .bind(adapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
     // #345: enabling/disabling a built-in adapter is an `adapters` write.
     crate::backend::store::bump_state_revision_sqlx(
         &mut tx,
@@ -370,21 +336,6 @@ pub async fn disable_builtin_conversation_adapter_sqlx(
     adapter.enabled = false;
     adapter.updated_at = now;
     Ok(adapter)
-}
-
-pub async fn enable_conversation_sources_by_adapter_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    adapter_id: &str,
-) -> StoreResult<()> {
-    sqlx::query(ENABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL)
-        .bind(Utc::now().to_rfc3339())
-        .bind(tenant_id)
-        .bind(adapter_id)
-        .execute(pool)
-        .await
-        .map_err(StoreError::external)?;
-    Ok(())
 }
 
 pub async fn load_conversation_adapter_sqlx(

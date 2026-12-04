@@ -8,7 +8,7 @@ use asset_core::domain::agents::AgentId;
 use asset_core::domain::memory::NodeStatus;
 use asset_core::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationTurn,
 };
 use asset_core::infrastructure::memory::storage::MemoryStorage;
@@ -542,7 +542,7 @@ async fn insert_adapter_source(
     service: &AppService,
     adapter_id: &str,
     source_id: &str,
-) -> ConversationSource {
+) -> ConversationStream {
     let pool = service.pool();
     let tenant_id = service.tenant_id();
 
@@ -567,16 +567,13 @@ async fn insert_adapter_source(
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/code/adv-order".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
@@ -584,7 +581,7 @@ async fn insert_adapter_source(
     asset_core::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    asset_core::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    asset_core::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
     source

@@ -1,7 +1,7 @@
 pub use crate::backend::domain::ConversationSyncMode;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
-    ConversationPackageUpdatePolicy, ConversationSource,
+    ConversationPackageUpdatePolicy,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -20,20 +20,6 @@ pub struct ConversationAdapterUnregisterParams {
 pub struct ConversationAdapterToggleParams {
     #[serde(alias = "adapterId")]
     pub adapter_id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationSourceUpsertParams {
-    pub source: ConversationSource,
-    #[serde(default, alias = "dryRun")]
-    pub dry_run: bool,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ConversationSourceDisableParams {
-    pub id: String,
-    #[serde(default, alias = "dryRun")]
-    pub dry_run: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

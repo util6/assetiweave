@@ -314,7 +314,7 @@ describe("ConversationScriptResourcePanel", () => {
     expect(
       await screen.findByText("io.github.util6.codex-session"),
     ).toBeTruthy();
-    expect(screen.getByText("Codex Live · codex-live")).toBeTruthy();
+    expect(screen.getByText("Codex Live · codex")).toBeTruthy();
     expect(
       screen.getByText(/Improve Codex session parsing compatibility/),
     ).toBeTruthy();

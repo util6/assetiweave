@@ -243,14 +243,6 @@ pub async fn deactivate_conversation_adapter_package_sqlx(
         .execute(&mut *tx)
         .await
         .map_err(StoreError::external)?;
-    sqlx::query(
-        "UPDATE conversation_sources SET enabled = 0, updated_at = ?1 WHERE adapter_id = ?2",
-    )
-    .bind(&now)
-    .bind(adapter_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
 
     package.runtime_ready = false;
     package.runtime_gate_status = ConversationAdapterRuntimeGateStatus::RuntimeMissing;

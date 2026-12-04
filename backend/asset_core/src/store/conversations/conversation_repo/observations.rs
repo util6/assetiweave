@@ -125,9 +125,7 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM conversation_sessions records
-        JOIN conversation_sources sources
-          ON sources.tenant_id = records.tenant_id AND sources.id = records.source_id
-        WHERE records.tenant_id = ?1 AND records.missing = 0 AND sources.enabled = 1
+        WHERE records.tenant_id = ?1 AND records.missing = 0
         "#,
     )
     .bind(tenant_id)
@@ -138,9 +136,7 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM web_record_sessions records
-        JOIN conversation_sources sources
-          ON sources.tenant_id = records.tenant_id AND sources.id = records.source_id
-        WHERE records.tenant_id = ?1 AND records.missing = 0 AND sources.enabled = 1
+        WHERE records.tenant_id = ?1 AND records.missing = 0
         "#,
     )
     .bind(tenant_id)

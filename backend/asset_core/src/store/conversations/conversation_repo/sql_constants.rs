@@ -48,12 +48,8 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
 pub(super) const DELETE_CONVERSATION_ADAPTER_SQL: &str =
     "DELETE FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2";
 
-pub(super) const DISABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL: &str =
-    "UPDATE conversation_sources SET enabled = 0, updated_at = ?1 WHERE tenant_id = ?2 AND adapter_id = ?3";
 pub(super) const DISABLE_CONVERSATION_ADAPTER_SQL: &str =
     "UPDATE conversation_adapters SET enabled = 0, updated_at = ?1 WHERE tenant_id = ?2 AND id = ?3";
-pub(super) const ENABLE_CONVERSATION_SOURCES_BY_ADAPTER_SQL: &str =
-    "UPDATE conversation_sources SET enabled = 1, updated_at = ?1 WHERE tenant_id = ?2 AND adapter_id = ?3";
 
 pub(super) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
@@ -113,40 +109,31 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_PACKAGE_SQL: &str = r#"
 pub(super) const DELETE_CONVERSATION_ADAPTER_PACKAGE_SQL: &str =
     "DELETE FROM app_extensions WHERE capability_kind = 'conversation.adapter' AND extension_id = ?1";
 
-pub(super) const LIST_CONVERSATION_SOURCES_SQL: &str = r#"
-    SELECT id, adapter_id, name, kind, location, config_json, enabled,
-           last_synced_at, last_sync_status, created_at, updated_at,
-           synced_adapter_hash, synced_card_contract_version,
-           synced_payload_policy_version, synced_projection_version
-    FROM conversation_sources
+pub(super) const LIST_CONVERSATION_STREAMS_SQL: &str = r#"
+    SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
+    FROM conversation_streams
     WHERE tenant_id = ?1
     ORDER BY adapter_id ASC, name ASC
     "#;
 
-pub(super) const LOAD_CONVERSATION_SOURCE_SQL: &str = r#"
-    SELECT id, adapter_id, name, kind, location, config_json, enabled,
-           last_synced_at, last_sync_status, created_at, updated_at,
-           synced_adapter_hash, synced_card_contract_version,
-           synced_payload_policy_version, synced_projection_version
-    FROM conversation_sources
+pub(super) const LOAD_CONVERSATION_STREAM_SQL: &str = r#"
+    SELECT id, adapter_id, name, kind, location, config_json, created_at, updated_at
+    FROM conversation_streams
     WHERE tenant_id = ?1 AND id = ?2
     "#;
 
-pub(super) const UPSERT_CONVERSATION_SOURCE_SQL: &str = r#"
-    INSERT INTO conversation_sources (
-        tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
-        last_synced_at, last_sync_status, created_at, updated_at
+pub(super) const UPSERT_CONVERSATION_STREAM_SQL: &str = r#"
+    INSERT INTO conversation_streams (
+        tenant_id, id, adapter_id, name, kind, location, config_json,
+        created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
     ON CONFLICT(tenant_id, id) DO UPDATE SET
         adapter_id = excluded.adapter_id,
         name = excluded.name,
         kind = excluded.kind,
         location = excluded.location,
         config_json = excluded.config_json,
-        enabled = excluded.enabled,
-        last_synced_at = excluded.last_synced_at,
-        last_sync_status = excluded.last_sync_status,
         updated_at = excluded.updated_at
     "#;
 

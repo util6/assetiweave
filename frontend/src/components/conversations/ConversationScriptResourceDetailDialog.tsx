@@ -216,7 +216,7 @@ export function ConversationScriptResourceDetailDialog({
                     className="rounded-xl border border-theme-card-border px-2 py-1.5"
                     key={source.id}
                   >
-                    {source.name} · {source.id}
+                    {source.name} · {source.adapter_id}
                   </li>
                 ))}
               </ul>

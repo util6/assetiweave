@@ -8,10 +8,10 @@
 
 use asset_core::application::{
     AppError, AppService, ConversationAdapterLocalRegisterParams, ConversationSessionListParams,
-    ConversationSourceUpsertParams, ConversationSyncMode, ConversationSyncParams,
+    ConversationSyncMode, ConversationSyncParams,
 };
 use asset_core::domain::conversations::{
-    ConversationAdapterPackageOrigin, ConversationSource, ConversationSourceKind,
+    ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
 use asset_core::infrastructure::runtime::RuntimeRole;
 use std::ffi::OsString;
@@ -183,21 +183,15 @@ async fn install(service: &AppService, fixture: &Fixture) {
         .expect("register local package");
     let now = "2026-01-01T00:00:00Z".to_string();
     service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: ConversationSource {
-                id: fixture.source_id.clone(),
-                adapter_id: fixture.adapter_id.clone(),
-                name: fixture.source_id.clone(),
-                kind: ConversationSourceKind::Directory,
-                location: fixture.dir.to_string_lossy().to_string(),
-                config_json: None,
-                enabled: true,
-                last_synced_at: None,
-                last_sync_status: None,
-                created_at: now.clone(),
-                updated_at: now,
-            },
-            dry_run: false,
+        .save_conversation_stream(&ConversationStream {
+            id: fixture.source_id.clone(),
+            adapter_id: fixture.adapter_id.clone(),
+            name: fixture.source_id.clone(),
+            kind: ConversationSourceKind::Directory,
+            location: fixture.dir.to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now,
         })
         .await
         .expect("upsert source");

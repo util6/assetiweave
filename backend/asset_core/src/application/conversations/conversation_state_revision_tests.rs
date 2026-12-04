@@ -7,7 +7,7 @@ use crate::backend::application::conversations::params::ConversationSyncParams;
 use crate::backend::application::{AppError, AppService};
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSource, ConversationSourceKind, ConversationSyncMode, StateDomain,
+    ConversationSourceKind, ConversationStream, ConversationSyncMode, StateDomain,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,16 +96,13 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         updated_at: now.clone(),
     };
     trust_fixture_adapter(&mut adapter, &manifest_path);
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id,
         name: "State revision fixture source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -114,7 +111,7 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         .await
         .map_err(AppError::external)
         .expect("register fixture adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("register fixture source");

@@ -13,7 +13,7 @@ pub struct ConversationAdapterPackageInspection {
     pub origin: ConversationAdapterPackageOrigin,
     pub package: Option<ConversationAdapterPackage>,
     pub adapter: Option<ConversationAdapter>,
-    pub affected_sources: Vec<ConversationSource>,
+    pub affected_sources: Vec<ConversationStream>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -23,7 +23,7 @@ pub struct ConversationAdapterPackageChangePreflight {
     pub package_id: Option<String>,
     pub adapter_id: Option<String>,
     pub managed_paths: Vec<String>,
-    pub affected_sources: Vec<ConversationSource>,
+    pub affected_sources: Vec<ConversationStream>,
     pub task_conflicts: Vec<String>,
     pub preserves_conversation_records: bool,
     pub risk: ConversationAdapterPackageChangeRisk,

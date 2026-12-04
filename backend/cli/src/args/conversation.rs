@@ -119,13 +119,6 @@ pub enum ConversationCommands {
     Adapter(ConversationAdapterArgs),
 
     #[command(
-        alias = "src",
-        about = "Inspect and sync conversation sources",
-        after_long_help = crate::affordance::conversation::help("source")
-    )]
-    Source(ConversationSourceArgs),
-
-    #[command(
         about = "Audit and repair normalized conversation data",
         after_long_help = crate::affordance::conversation::help("data")
     )]
@@ -392,30 +385,6 @@ pub struct ConversationAdapterUpgradeArgs {
         help = "Confirm installing a brand-new adapter in user mode (first import); developer mode and --dry-run never need it"
     )]
     pub yes: bool,
-}
-
-#[derive(Args, Debug)]
-pub struct ConversationSourceArgs {
-    #[command(subcommand)]
-    pub command: ConversationSourceCommands,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum ConversationSourceCommands {
-    #[command(about = "List registered conversation sources")]
-    List,
-
-    #[command(about = "Synchronize one conversation source")]
-    Sync(ConversationSourceSyncArgs),
-}
-
-#[derive(Args, Debug)]
-pub struct ConversationSourceSyncArgs {
-    #[arg(help = "Source ID")]
-    pub source_id: String,
-
-    #[arg(long, help = "Perform full reparse")]
-    pub full: bool,
 }
 
 #[derive(Args, Debug)]

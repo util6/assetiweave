@@ -2,7 +2,7 @@ use super::*;
 use crate::backend::domain::conversations::conversation_id_fragment;
 use crate::backend::domain::memory::{MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree};
 use crate::backend::domain::{
-    stable_id, ConversationSource, ConversationSourceKind, ConversationSyncMode,
+    stable_id, ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::import_conversation_sessions_advanced_sqlx;
@@ -18,7 +18,7 @@ struct Fixture {
     db_path: PathBuf,
     root: PathBuf,
     tenant_id: String,
-    source: ConversationSource,
+    source: ConversationStream,
     ids: FixtureIds,
 }
 
@@ -59,7 +59,7 @@ impl Fixture {
     }
 
     async fn seed_source(&self) {
-        crate::backend::store::upsert_conversation_source_sqlx(
+        crate::backend::store::upsert_conversation_stream_sqlx(
             self.pool(),
             &self.tenant_id,
             &self.source,
@@ -244,18 +244,15 @@ fn session_id(source_id: &str, external_id: &str) -> String {
     stable_id("conversation-session", &[source_id, external_id])
 }
 
-fn build_source() -> ConversationSource {
+fn build_source() -> ConversationStream {
     let now = Utc::now().to_rfc3339();
-    ConversationSource {
+    ConversationStream {
         id: SOURCE_A.to_string(),
         adapter_id: "codex".to_string(),
         name: "cleanup source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/cleanup-sessions".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     }

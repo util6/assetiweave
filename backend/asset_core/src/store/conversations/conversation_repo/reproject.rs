@@ -340,7 +340,7 @@ pub async fn apply_reprojected_sessions_sqlx(
 pub async fn reproject_conversation_session_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     adapter_content_hash: Option<&str>,
     card_contract_version: Option<u32>,

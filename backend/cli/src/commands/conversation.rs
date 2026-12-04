@@ -1,6 +1,6 @@
 use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
-    ConversationDataCommands, ConversationSourceCommands,
+    ConversationDataCommands,
 };
 use crate::error::CliError;
 use crate::render::{self, CommandOutput, OutputRenderer};
@@ -217,30 +217,6 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
             }
             ConversationAdapterCommands::Disable(d) => {
                 render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
-            }
-        },
-        ConversationCommands::Source(s) => match s.command {
-            ConversationSourceCommands::List => {
-                let res = service.conversation().list_sources().await?;
-                render::render_json_value(&res);
-            }
-            ConversationSourceCommands::Sync(sc) => {
-                let res = match service
-                    .conversation()
-                    .sync_source(sc.source_id.clone(), sc.full)
-                    .await
-                {
-                    Ok(res) => res,
-                    Err(err) => {
-                        let full_err = format!("{err:#}");
-                        if full_err.contains("not found") || full_err.contains("NotFound") {
-                            return Err(CliError::source_not_found(&sc.source_id).into());
-                        } else {
-                            return Err(err);
-                        }
-                    }
-                };
-                render::render_conversation_sync(&res, format);
             }
         },
         ConversationCommands::Data(d) => match d.command {

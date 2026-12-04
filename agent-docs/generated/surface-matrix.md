@@ -78,10 +78,6 @@
 | `conversation.session.list` | `conversation.session.list`<br>`list_conversation_sessions` | `aiwc conversation session list` | `list_conversation_sessions` | `read` | `false` |
 | `conversation.session.outline` | `conversation.session.outline`<br>`get_conversation_session_outline` | `aiwc conversation session outline <any-id>` | `get_conversation_session_outline` | `read` | `false` |
 | `conversation.session.reproject` | `replay_conversation_session_projection` | — | `replay_conversation_session_projection` | `write` | `false` |
-| `conversation.source.add` | `conversation.source.add`<br>`upsert_conversation_source` | `aiwc conversation source add --source-json <json>` | `upsert_conversation_source` | `write` | `false` |
-| `conversation.source.disable` | `conversation.source.disable`<br>`disable_conversation_source` | `aiwc conversation source disable <source-id>` | `disable_conversation_source` | `write` | `false` |
-| `conversation.source.list` | `conversation.source.list`<br>`list_conversation_sources` | `aiwc conversation source list` | `list_conversation_sources` | `read` | `false` |
-| `conversation.source.update` | `conversation.source.update` | `aiwc conversation source update --source-json <json>` | — | `write` | `false` |
 | `conversation.sync` | `conversation.sync`<br>`sync_conversations` | `aiwc conversation sync` | `sync_conversations` | `write` | `false` |
 | `conversation.turn.get` | `conversation.turn.get`<br>`get_conversation_turn` | `aiwc conversation outline <turn-id>` | `get_conversation_turn` | `read` | `false` |
 | `conversation.turn.list` | `conversation.turn.list`<br>`list_conversation_turns` | `aiwc conversation outline <session-id>` | `list_conversation_turns` | `read` | `false` |

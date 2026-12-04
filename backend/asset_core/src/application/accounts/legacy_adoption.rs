@@ -13,7 +13,7 @@ use crate::backend::application::conversations::conversation_sync_support::is_we
 use crate::backend::application::{AppError, AppResult, AppService};
 use crate::backend::domain::{
     provider_for_site_id, Account, AccountAuthType, AccountCredentialSnapshot, AccountDomain,
-    AccountStatus, ConversationSource, CredentialCookie, CredentialCookieJar, WebSyncAccountConfig,
+    AccountStatus, ConversationStream, CredentialCookie, CredentialCookieJar, WebSyncAccountConfig,
     DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
 };
 use crate::backend::infrastructure::path_utils::{expand_path, normalize_std_path_for_storage};
@@ -35,7 +35,7 @@ impl AppService {
             )
             .await?;
         let sources =
-            crate::backend::application::conversations::conversation_sources::list_sources(
+            crate::backend::application::conversations::conversation_streams::list_sources(
                 pool, &tenant_id,
             )
             .await?;
@@ -48,9 +48,8 @@ impl AppService {
 
         let mut adopted = 0usize;
         for source in sources {
-            // 已停用的来源不纳管：解绑账号正是「删除账号 + 停用来源」，
-            // 若把停用来源也纳管，用户删掉的账号会在下次启动复活。
-            if !source.enabled || bound.contains(&source.id) {
+            // 已绑定到账号的数据流不纳管，避免重复建立账号。
+            if bound.contains(&source.id) {
                 continue;
             }
             let adapter = adapters
@@ -86,7 +85,7 @@ impl AppService {
     fn build_legacy_web_config(
         &self,
         account: &Account,
-        source: &ConversationSource,
+        source: &ConversationStream,
     ) -> AppResult<WebSyncAccountConfig> {
         Ok(WebSyncAccountConfig {
             account_id: account.id.clone(),
@@ -99,7 +98,7 @@ impl AppService {
             source_id: source.id.clone(),
             keep_alive_enabled: false,
             keep_alive_interval_hours: DEFAULT_KEEP_ALIVE_INTERVAL_HOURS,
-            last_synced_at: source.last_synced_at.clone(),
+            last_synced_at: None,
         })
     }
 
@@ -107,7 +106,7 @@ impl AppService {
         &self,
         account: &Account,
         config: &WebSyncAccountConfig,
-        source: &ConversationSource,
+        source: &ConversationStream,
     ) -> AppResult<()> {
         let snapshot = self.read_legacy_probe_credentials(source);
         let credential_store = self.account_credential_store();
@@ -139,7 +138,7 @@ impl AppService {
     /// 把旧版 `requests/auth-probe.json` 的 Cookie 头导入统一凭据信封。
     fn read_legacy_probe_credentials(
         &self,
-        source: &ConversationSource,
+        source: &ConversationStream,
     ) -> Option<AccountCredentialSnapshot> {
         if source.location.contains("://") {
             return None;
@@ -151,7 +150,7 @@ impl AppService {
     }
 }
 
-fn build_legacy_account(source: &ConversationSource) -> Account {
+fn build_legacy_account(source: &ConversationStream) -> Account {
     let now = Utc::now().to_rfc3339();
     Account {
         id: legacy_account_id(&source.id),

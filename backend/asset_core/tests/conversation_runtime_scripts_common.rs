@@ -6,11 +6,10 @@
 
 use asset_core::application::{
     AppService, ConversationAdapterLocalRegisterParams, ConversationSessionGetParams,
-    ConversationSourceDisableParams, ConversationSourceUpsertParams, ConversationSyncMode,
-    ConversationSyncParams,
+    ConversationSyncMode, ConversationSyncParams,
 };
 use asset_core::domain::conversations::{
-    ConversationAdapterPackageOrigin, ConversationSource, ConversationSourceKind,
+    ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
 };
 use asset_core::infrastructure::conversations::{
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
@@ -161,18 +160,15 @@ esac
     fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
-fn source(id: &str, adapter_id: &str, location: &Path) -> ConversationSource {
+fn source(id: &str, adapter_id: &str, location: &Path) -> ConversationStream {
     let now = "2026-01-01T00:00:00Z".to_string();
-    ConversationSource {
+    ConversationStream {
         id: id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: format!("source {id}"),
         kind: ConversationSourceKind::Directory,
         location: location.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     }
@@ -214,12 +210,9 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
 
     let adapter_id = "common-policy-fixture";
     let source_a = "common-policy-source-a";
-    let mut source_a_record = source(source_a, adapter_id, &source_dir);
+    let source_a_record = source(source_a, adapter_id, &source_dir);
     service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: source_a_record.clone(),
-            dry_run: false,
-        })
+        .save_conversation_stream(&source_a_record.clone())
         .await
         .expect("upsert source a");
     service
@@ -257,28 +250,11 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     .expect("write custom payload policy");
     let policy_before = snapshot(&policy_path);
 
-    // Leave one enabled empty source and disable the source that already owns
-    // the persisted session, so the next full sync reprojects it externally.
-    source_a_record.enabled = false;
-    service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: source_a_record,
-            dry_run: false,
-        })
-        .await
-        .expect("disable source a");
-    let _ = service
-        .disable_conversation_source(ConversationSourceDisableParams {
-            id: source_a.to_string(),
-            dry_run: false,
-        })
-        .await;
+    // #351：数据流不再有 enabled 概念，插件参与与否由 plugins.json 决定。
+    // 这里只留一个空数据流，下一轮 full sync 会把已有会话按外部策略重新投影。
     fs::write(&marker, "empty").expect("write empty marker");
     service
-        .upsert_conversation_source(ConversationSourceUpsertParams {
-            source: source("common-policy-source-b", adapter_id, &source_dir),
-            dry_run: false,
-        })
+        .save_conversation_stream(&source("common-policy-source-b", adapter_id, &source_dir))
         .await
         .expect("upsert source b");
 

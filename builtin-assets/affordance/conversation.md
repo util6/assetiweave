@@ -23,7 +23,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - `aiwc skill builtin read assetiweave-memory`
 
 ### Risk
-Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync`, `source sync`, and `data repair`.
+Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync` and `data repair`.
 
 ## search
 
@@ -279,29 +279,6 @@ Disable a conversation adapter in `plugins.json`.
 
 ### Risk
 Low: Reversible declaration change only; existing conversation records are preserved.
-
-## source
-
-Inspect and sync conversation sources.
-
-### Use this when
-- Inspecting registered conversation data sources (file system paths, workspace roots, web harvester exports).
-- Triggering synchronization or full reparsing for a specific source ID.
-
-### Avoid when
-- Performing standard incremental synchronization across all active adapters (use `aiwc conversation sync`).
-- Auditing database integrity across all sources (use `aiwc conversation data audit`).
-
-### Examples
-- `aiwc conversation source list`
-- `aiwc conversation source sync <SOURCE_ID>`
-- `aiwc conversation source sync <SOURCE_ID> --full`
-
-### Related skills
-- `aiwc skill builtin read assetiweave-conversation-organizer`
-
-### Risk
-Low: Synchronizes conversations from a specific source path into the AssetIWeave store.
 
 ## data
 

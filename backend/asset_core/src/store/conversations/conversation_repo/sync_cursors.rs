@@ -1,11 +1,11 @@
 //! 会话增量同步的纯内部游标载体（#347 / T16）。
 //!
-//! 历史上「内部同步游标」寄生在被过度暴露的 `conversation_sources` 表里，和来源
+//! 历史上「内部同步游标」寄生在被过度暴露的 `conversation_streams` 表里，和来源
 //! 启停、路径、展示名等用户可见状态混在一起。本模块把游标下沉到独立的
 //! `conversation_sync_cursors` 表：没有任何 `enabled` 语义，只有「上一轮同步跑到
 //! 哪里、用什么解析契约跑完的」。
 //!
-//! 分区键 `stream_key` 沿用今天的分区语义（即原 `conversation_sources.id`）：
+//! 分区键 `stream_key` 沿用今天的分区语义（即原 `conversation_streams.id`）：
 //! - 本地适配器：`<adapter_id>-live`
 //! - 网页账号绑定：`<site_id>-<account_id>`
 //!
@@ -84,21 +84,6 @@ pub async fn record_conversation_sync_watermark_sqlx_tx(
     .await
     .map_err(StoreError::external)?;
 
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = ?2, updated_at = ?1
-        WHERE tenant_id = ?3 AND id = ?4
-        "#,
-    )
-    .bind(synced_at)
-    .bind(status)
-    .bind(tenant_id)
-    .bind(stream_key)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-
     Ok(())
 }
 
@@ -141,27 +126,6 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
     .bind(i64::from(payload_policy_version))
     .bind(projection_version.map(i64::from))
     .bind(&now)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-
-    // 旧表契约列刻意不推进 `updated_at`：历史回签行为就是静默更新，保持逐字一致。
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET synced_adapter_hash = ?1,
-            synced_card_contract_version = ?2,
-            synced_payload_policy_version = ?3,
-            synced_projection_version = ?4
-        WHERE tenant_id = ?5 AND id = ?6
-        "#,
-    )
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
-    .bind(tenant_id)
-    .bind(stream_key)
     .execute(&mut **tx)
     .await
     .map_err(StoreError::external)?;
@@ -242,29 +206,6 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
     .bind(card_contract_version.map(i64::from))
     .bind(i64::from(payload_policy_version))
     .bind(projection_version.map(i64::from))
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = ?2, updated_at = ?1,
-            synced_adapter_hash = ?3,
-            synced_card_contract_version = ?4,
-            synced_payload_policy_version = ?5,
-            synced_projection_version = ?6
-        WHERE tenant_id = ?7 AND id = ?8
-        "#,
-    )
-    .bind(synced_at)
-    .bind(status)
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
-    .bind(tenant_id)
-    .bind(stream_key)
     .execute(&mut **tx)
     .await
     .map_err(StoreError::external)?;

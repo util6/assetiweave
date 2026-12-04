@@ -4,7 +4,7 @@ use crate::backend::domain::conversations::{
 };
 use crate::backend::domain::stable_id;
 use crate::backend::domain::{
-    ConversationSource, ConversationSourceKind, ConversationSyncMode,
+    ConversationSourceKind, ConversationStream, ConversationSyncMode,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::Database;
@@ -61,29 +61,26 @@ fn tombstone(external_id: &str) -> ConversationCleanupTombstone {
     }
 }
 
-fn test_source(id: &str) -> ConversationSource {
-    ConversationSource {
+fn test_source(id: &str) -> ConversationStream {
+    ConversationStream {
         id: id.to_string(),
         adapter_id: "codex".to_string(),
         name: format!("{id} source"),
         kind: ConversationSourceKind::Directory,
         location: "/tmp/cleanup-sessions".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-11-30T00:00:00Z".to_string(),
         updated_at: "2026-11-30T00:00:00Z".to_string(),
     }
 }
 
-async fn seed_source(db: &TestDb, source: &ConversationSource) {
+async fn seed_source(db: &TestDb, source: &ConversationStream) {
     sqlx::query(
         r#"
-        INSERT OR REPLACE INTO conversation_sources (
-            tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
+        INSERT OR REPLACE INTO conversation_streams (
+            tenant_id, id, adapter_id, name, kind, location, config_json,
             created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 1, ?7, ?7)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?7)
         "#,
     )
     .bind(TENANT)
