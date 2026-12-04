@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationAdapterPackageCatalogEntry } from "../../services/conversations";
+import type { ConversationInstallSourceKind } from "../../types";
 import {
   actionLabelKey,
   countUpdateOrRepairEntries,
+  deriveScriptUpdateView,
+  formatCatalogCacheTime,
   isUpdateOrRepairEntry,
   manifestPathForEntry,
   manifestPathFromInstallResult,
@@ -13,6 +16,8 @@ import {
   resolvePackageChangeVersion,
   statusBadgeTone,
   statusLabelKey,
+  updateStateBadgeTone,
+  updateStateLabelKey,
 } from "./conversationScriptResourceModel";
 
 function makeEntry(
@@ -35,6 +40,8 @@ function makeEntry(
     ahead_of_release: false,
     runtime_ready: true,
     status: "installed",
+    install_source: "developer",
+    update_status: { state: "upToDate" },
     install_path: "/tmp/example",
     installed_package: {
       package_id: "io.example.pkg",
@@ -343,5 +350,171 @@ describe("labels and paths", () => {
     expect(manifestPathFromInstallResult({ manifest_path: "  " })).toBeNull();
     expect(manifestPathFromInstallResult(null)).toBeNull();
     expect(manifestPathFromInstallResult("plain")).toBeNull();
+  });
+});
+
+const INSTALL_SOURCES: ConversationInstallSourceKind[] = [
+  "registry",
+  "developer",
+  "custom",
+];
+
+describe("deriveScriptUpdateView", () => {
+  it.each(INSTALL_SOURCES)(
+    "reports upToDate for an installed %s package at the published version",
+    (installSource) => {
+      const entry = makeEntry({
+        install_source: installSource,
+        status: "installed",
+        update_status: { state: "upToDate" },
+      });
+
+      const view = deriveScriptUpdateView(entry);
+
+      expect(view.state).toBe("upToDate");
+      expect(view.installSource).toBe(installSource);
+      expect(view.latestVersion).toBeNull();
+      expect(view.updateAction).toBe(false);
+      expect(packageActionForEntry(entry)).toBeNull();
+      expect(isUpdateOrRepairEntry(entry)).toBe(false);
+    },
+  );
+
+  it.each(INSTALL_SOURCES)(
+    "carries the target version for an %s package with a newer release",
+    (installSource) => {
+      const entry = makeEntry({
+        install_source: installSource,
+        status: "update_available",
+        update_available: true,
+        update_status: { state: "updateAvailable", latest: "1.3.0" },
+      });
+
+      const view = deriveScriptUpdateView(entry);
+
+      expect(view.state).toBe("updateAvailable");
+      expect(view.latestVersion).toBe("1.3.0");
+      expect(view.remoteVersion).toBe("1.2.0");
+      expect(view.updateAction).toBe(true);
+      expect(packageActionForEntry(entry)).toBe("update");
+      expect(isUpdateOrRepairEntry(entry)).toBe(true);
+      expect(countUpdateOrRepairEntries([entry])).toBe(1);
+    },
+  );
+
+  it.each(INSTALL_SOURCES)(
+    "never offers an update for an %s package ahead of its remote",
+    (installSource) => {
+      const entry = makeEntry({
+        install_source: installSource,
+        status: "ahead_of_release",
+        ahead_of_release: true,
+        update_status: { state: "aheadOfRemote", local: "2.0.0" },
+      });
+
+      const view = deriveScriptUpdateView(entry);
+
+      expect(view.state).toBe("aheadOfRemote");
+      expect(view.localVersion).toBe("2.0.0");
+      expect(view.remoteVersion).toBe("1.2.0");
+      expect(view.updateAction).toBe(false);
+      expect(packageActionForEntry(entry)).toBeNull();
+      expect(isUpdateOrRepairEntry(entry)).toBe(false);
+    },
+  );
+
+  it("keeps the update action away from ahead-of-remote even when a stale payload still says update_available", () => {
+    const entry = makeEntry({
+      status: "ahead_of_release",
+      ahead_of_release: true,
+      update_available: true,
+      update_status: { state: "aheadOfRemote", local: "2.0.0" },
+    });
+
+    expect(packageActionForEntry(entry)).toBeNull();
+    expect(isUpdateOrRepairEntry(entry)).toBe(false);
+  });
+
+  it.each(INSTALL_SOURCES)(
+    "reports offline with the cache time for an %s package and offers no update",
+    (installSource) => {
+      const entry = makeEntry({
+        install_source: installSource,
+        status: "installed",
+        update_available: true,
+        update_status: {
+          state: "offline",
+          cachedAt: "2026-12-01T12:00:00Z",
+        },
+      });
+
+      const view = deriveScriptUpdateView(entry);
+
+      expect(view.state).toBe("offline");
+      expect(view.cachedAt).toBe("2026-12-01T12:00:00Z");
+      expect(formatCatalogCacheTime(view.cachedAt)).toMatch(
+        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+      );
+      expect(view.updateAction).toBe(false);
+      expect(packageActionForEntry(entry)).toBeNull();
+      expect(isUpdateOrRepairEntry(entry)).toBe(false);
+    },
+  );
+
+  it("folds a pending developer workspace change into updateAvailable without a remote target", () => {
+    const entry = makeEntry({
+      install_source: "developer",
+      status: "update_available",
+      update_available: true,
+      update_status: { state: "upToDate" },
+    });
+
+    const view = deriveScriptUpdateView(entry);
+
+    expect(view.state).toBe("updateAvailable");
+    expect(view.latestVersion).toBeNull();
+    expect(view.updateAction).toBe(true);
+    expect(packageActionForEntry(entry)).toBe("update");
+  });
+
+  it("keeps repair orthogonal to the four states", () => {
+    const entry = makeEntry({
+      status: "hash_mismatch",
+      update_status: { state: "upToDate" },
+    });
+
+    expect(deriveScriptUpdateView(entry).state).toBe("upToDate");
+    expect(packageActionForEntry(entry)).toBe("repair");
+    expect(isUpdateOrRepairEntry(entry)).toBe(true);
+  });
+});
+
+describe("update state presentation", () => {
+  it("maps each state to its badge tone and label key", () => {
+    expect(updateStateBadgeTone("upToDate")).toBe("neutral");
+    expect(updateStateBadgeTone("updateAvailable")).toBe("update");
+    expect(updateStateBadgeTone("aheadOfRemote")).toBe("create");
+    expect(updateStateBadgeTone("offline")).toBe("neutral");
+    expect(updateStateLabelKey("upToDate")).toBe(
+      "conversation.scriptMarket.updateState.upToDate",
+    );
+    expect(updateStateLabelKey("updateAvailable")).toBe(
+      "conversation.scriptMarket.updateState.updateAvailable",
+    );
+    expect(updateStateLabelKey("aheadOfRemote")).toBe(
+      "conversation.scriptMarket.updateState.aheadOfRemote",
+    );
+    expect(updateStateLabelKey("offline")).toBe(
+      "conversation.scriptMarket.updateState.offline",
+    );
+  });
+
+  it("formats cache times and drops unparsable ones", () => {
+    // 本地时区渲染，因此只锁定形状，不锁定具体小时。
+    expect(formatCatalogCacheTime("2026-12-01T12:00:00Z")).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+    );
+    expect(formatCatalogCacheTime("not-a-date")).toBeNull();
+    expect(formatCatalogCacheTime(null)).toBeNull();
   });
 });

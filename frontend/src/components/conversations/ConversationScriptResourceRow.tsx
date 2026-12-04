@@ -3,10 +3,12 @@ import {
   CircleAlert,
   Download,
   ExternalLink,
+  GitBranch,
   Info,
   PowerOff,
   ShieldCheck,
   Trash2,
+  WifiOff,
   Wrench,
 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -16,11 +18,15 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import {
   actionLabelKey,
+  deriveScriptUpdateView,
+  formatCatalogCacheTime,
   manifestDisplayPathForEntry,
   packageActionForEntry,
   packageLifecycleAction,
   statusBadgeTone,
   statusLabelKey,
+  updateStateBadgeTone,
+  updateStateLabelKey,
 } from "./conversationScriptResourceModel";
 
 export function ConversationScriptResourceRow({
@@ -42,6 +48,24 @@ export function ConversationScriptResourceRow({
   const manifestDisplayPath = manifestDisplayPathForEntry(entry);
   const packageAction = packageActionForEntry(entry);
   const lifecycleAction = packageLifecycleAction(entry);
+  const updateView = deriveScriptUpdateView(entry);
+  const cacheTime = formatCatalogCacheTime(updateView.cachedAt);
+  // 「已最新」是四态新增的信息；「可更新」在遗留状态本身已是 update_available 时
+  // 由那一枚胶囊表达，不重复叠徽章。「开发领先 / 离线」带版本与缓存时间，
+  // 用整句说明比挤进胶囊更可读。
+  const showUpdateStateBadge =
+    entry.installed &&
+    (updateView.state === "upToDate" ||
+      (updateView.state === "updateAvailable" &&
+        entry.status !== "update_available"));
+  const primaryActionLabel =
+    packageAction === "update" && updateView.latestVersion
+      ? t("conversation.scriptMarket.updateToVersion", {
+          version: updateView.latestVersion,
+        })
+      : packageAction
+        ? t(actionLabelKey(packageAction))
+        : null;
 
   return (
     <article className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-theme-card-border bg-theme-card px-3 py-2 max-[640px]:grid-cols-1">
@@ -56,14 +80,9 @@ export function ConversationScriptResourceRow({
           <Badge tone={statusBadgeTone(entry.status)}>
             {t(statusLabelKey(entry.status))}
           </Badge>
-          {entry.update_available && entry.status !== "update_available" ? (
-            <Badge tone="conflict">
-              {t("conversation.scriptMarket.updateAvailable")}
-            </Badge>
-          ) : null}
-          {entry.ahead_of_release && entry.status !== "ahead_of_release" ? (
-            <Badge tone="create">
-              {t("conversation.scriptMarket.aheadOfRelease")}
+          {showUpdateStateBadge ? (
+            <Badge tone={updateStateBadgeTone(updateView.state)}>
+              {t(updateStateLabelKey(updateView.state))}
             </Badge>
           ) : null}
         </div>
@@ -96,6 +115,34 @@ export function ConversationScriptResourceRow({
             </a>
           ) : null}
         </div>
+        {entry.installed && updateView.state === "aheadOfRemote" ? (
+          <div className="mt-2 flex items-start gap-2 rounded-xl border border-status-create/30 bg-status-create/10 px-2 py-1.5 text-body-xs text-status-create">
+            <GitBranch className="mt-0.5 shrink-0" size={13} />
+            <span className="min-w-0 break-words">
+              {t("conversation.scriptMarket.updateState.aheadOfRemoteDetail", {
+                local: updateView.localVersion ?? entry.item.version,
+                remote: updateView.remoteVersion ?? entry.item.version,
+              })}
+            </span>
+          </div>
+        ) : null}
+        {entry.installed && updateView.state === "offline" ? (
+          <div className="mt-2 flex items-start gap-2 rounded-xl border border-theme-card-border bg-theme-control/40 px-2 py-1.5 text-body-xs text-on-surface-variant">
+            <WifiOff className="mt-0.5 shrink-0" size={13} />
+            <div className="min-w-0">
+              <p className="break-words">
+                {cacheTime
+                  ? t("conversation.scriptMarket.updateState.offlineDetail", {
+                      cachedAt: cacheTime,
+                    })
+                  : t("conversation.scriptMarket.updateState.offlineCachedAtUnknown")}
+              </p>
+              <p className="mt-0.5">
+                {t("conversation.scriptMarket.updateState.offlineBrowseHint")}
+              </p>
+            </div>
+          </div>
+        ) : null}
         {entry.error_message ? (
           <div className="mt-2 flex items-start gap-2 rounded-xl border border-status-remove/30 bg-status-remove/10 px-2 py-1.5 text-body-xs text-status-remove">
             <CircleAlert className="mt-0.5 shrink-0" size={13} />
@@ -147,7 +194,7 @@ export function ConversationScriptResourceRow({
             type="button"
           >
             <PackageActionIcon action={packageAction} />
-            {t(actionLabelKey(packageAction))}
+            {primaryActionLabel}
           </Button>
         ) : null}
       </div>

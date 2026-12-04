@@ -194,6 +194,7 @@ describe("ConversationScriptResourcePanel", () => {
       update_available: false,
       ahead_of_release: true,
       status: "ahead_of_release",
+      update_status: { state: "aheadOfRemote", local: "1.1.0" },
       installed_package: {
         ...entries[1].installed_package!,
         version: "1.1.0",
@@ -357,7 +358,8 @@ describe("ConversationScriptResourcePanel", () => {
   it("does not execute an update until preflight is explicitly confirmed", async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("tab", { name: /Updates \(1\)/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    // 四态口径：可更新项的主操作带上目标版本号。
+    fireEvent.click(screen.getByRole("button", { name: "Update to v1.0.1" }));
 
     await waitFor(() => expect(serviceMocks.prepare).toHaveBeenCalledTimes(1));
     expect(serviceMocks.update).not.toHaveBeenCalled();
@@ -382,6 +384,8 @@ describe("ConversationScriptResourcePanel", () => {
         current_version: "1.0.0",
         latest_compatible_release: release,
         update_available: true,
+        install_source: "registry",
+        update_status: { state: "updateAvailable", latest: "1.0.1" },
       },
     ]);
     renderPanel();
@@ -447,6 +451,8 @@ describe("ConversationScriptResourcePanel", () => {
       ahead_of_release: false,
       runtime_ready: false,
       status: "not_installed",
+      install_source: "developer",
+      update_status: { state: "upToDate" },
       install_path: "/tmp/conversation-adapters/local-session",
       display_install_path:
         "~/.assetiweave/conversation-adapters/local-session",
@@ -871,6 +877,41 @@ describe("ConversationScriptResourcePanel", () => {
       "error returned from database: (code: 5) database is locked",
     );
   });
+
+  it("keeps the updates tab count on the four-state verdict, so ahead-of-remote and offline entries never inflate it", async () => {
+    serviceMocks.list.mockResolvedValue([
+      {
+        ...entries[1],
+        // 后端明确说本地领先远端；即便遗留布尔位仍是 true 也不该算作可更新。
+        update_available: true,
+        ahead_of_release: true,
+        status: "ahead_of_release",
+        update_status: { state: "aheadOfRemote", local: "1.1.0" },
+      },
+      {
+        ...entries[0],
+        update_available: true,
+        status: "installed",
+        update_status: {
+          state: "offline",
+          cachedAt: "2026-12-01T12:00:00Z",
+        },
+      },
+    ]);
+    renderPanel();
+
+    expect(await screen.findByText("Codex Session Parser")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Updates \(0\)/ })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Update/ }),
+    ).toBeNull();
+    expect(
+      screen.getByText("Ahead of remote (local v1.1.0 > remote v1.0.1)"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/^Offline \(catalog cached at \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$/),
+    ).toBeTruthy();
+  });
 });
 
 function renderPanel() {
@@ -912,6 +953,8 @@ const localPackageEntry: ConversationAdapterPackageCatalogEntry = {
   ahead_of_release: false,
   runtime_ready: true,
   status: "update_available",
+  install_source: "developer",
+  update_status: { state: "upToDate" },
   display_install_path: "~/.assetiweave/conversation-adapters/local-session",
   display_manifest_path:
     "~/.assetiweave/conversation-adapters/local-session/conversation-adapter.json",
@@ -970,6 +1013,8 @@ const entries: ConversationAdapterPackageCatalogEntry[] = [
     ahead_of_release: false,
     runtime_ready: true,
     status: "built_in",
+    install_source: "registry",
+    update_status: { state: "upToDate" },
     installed_adapter: {
       id: "builtin-codex",
       name: "Built-in Codex",
@@ -999,6 +1044,8 @@ const entries: ConversationAdapterPackageCatalogEntry[] = [
     ahead_of_release: false,
     runtime_ready: true,
     status: "update_available",
+    install_source: "registry",
+    update_status: { state: "updateAvailable", latest: "1.0.1" },
     display_install_path: "~/conversation-adapters/codex",
     display_manifest_path:
       "~/conversation-adapters/codex/conversation-adapter.json",
@@ -1052,6 +1099,8 @@ const entries: ConversationAdapterPackageCatalogEntry[] = [
     ahead_of_release: false,
     runtime_ready: false,
     status: "not_installed",
+    install_source: "registry",
+    update_status: { state: "upToDate" },
   },
 ];
 
