@@ -41,8 +41,9 @@
 
 - 历史大表（`conversation_sessions`、`web_record_sessions`、`conversation_session_observations`、`conversation_cleanup_tombstones`、`conversation_usage_daily`）的 `source_id` 列**保留为内部流分区键**，兼容存量数据与唯一约束；本地适配器延续 `<adapter_id>-live`，网页账号延续账号绑定分区键。
 - 原 `conversation_sources` 的六个纯内部游标字段（`last_synced_at`、`last_sync_status`、`synced_adapter_hash`、`synced_card_contract_version`、`synced_payload_policy_version`、`synced_projection_version`）下沉至 `conversation_sync_cursors(tenant_id, stream_key, adapter_id, ...)`，**无 `enabled` 列**。
-- 迁移完成后 `DROP TABLE conversation_sources`；`aiwc conversation source` 子树、Tauri 命令、Engine 注册项与前端源 UI 一并退场。
-- 同步流的 `location` / `config_json` 由可再生产生：本地适配器来自适配器元数据与 `<adapter_id>-live` 约定，网页账号来自 `web_sync_account_configs` 与账号配置。禁止新增第二个「源表」。
+- 迁移完成后 `DROP TABLE conversation_sources`；`aiwc conversation source` 子树、Tauri 命令、Engine 注册项与前端源 UI 一并退场，业务代码由 `scripts/check-no-conversation-sources.mjs` 守卫零残留。
+- 仍需持久化的只有「数据流身份」（`id` / `adapter_id` / `name` / `kind` / `location` / `config_json`），落在内部表 `conversation_streams`：它是执行器输入，不是用户概念，没有 `enabled` 列，也没有任何 CLI/API/UI 暴露面。之所以不做「完全派生」，是因为外部适配器的 `location` / `config_json` 在适配器表中没有落点，强行推导会引入隐式约定与约 40 处测试夹具改写。
+- 参与同步与否由 `plugins.json` 声明决定；`conversation_streams` 仅回答「从哪儿读」，不回答「要不要读」。
 
 ---
 
