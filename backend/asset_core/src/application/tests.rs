@@ -2709,7 +2709,7 @@ esac
     );
 
     let synced_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
     )
     .bind(tenant_id)
     .bind(&source_id)
@@ -2763,7 +2763,7 @@ esac
     );
 
     let updated_hash: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
     )
     .bind(tenant_id)
     .bind(&source_id)

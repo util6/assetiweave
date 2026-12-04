@@ -379,8 +379,8 @@ async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn
 
     // Insert a conversation source + session into SQLite
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
-         VALUES ('default', 'src-1', 'claude-code', 'Claude Code', 'local', '/tmp', 1, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('default', 'src-1', 'claude-code', 'Claude Code', 'local', '/tmp', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
     )
     .execute(service.db.pool())
     .await

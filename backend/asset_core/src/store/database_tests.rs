@@ -876,8 +876,8 @@ async fn acceptance_spec_104_sync_and_detail_latency_benchmark() {
     ).expect("insert adapter");
 
     conn.execute(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) 
-         VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', 1, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) 
+         VALUES (?1, 'src-bench', 'adp-bench', 'bench-src', 'cli', '/path/bench', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')",
         [tenant_id],
     ).expect("insert source");
 
@@ -1128,6 +1128,9 @@ async fn acceptance_spec_118_cleanup_util6_and_normalize_part_ids() {
         -- “清理 util6 用量事件”语句需要它，这里补一张最小临时表，断言阶段再移除。
         CREATE TABLE IF NOT EXISTS conversation_usage_events (tenant_id TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS conversation_usage_source_states (tenant_id TEXT NOT NULL);
+        -- #351 之后 conversation_sources 已被 DROP；重放 20261024000001 的 util6 清理
+        -- 语句需要旧表在场，这里补一张最小临时表，断言阶段再移除。
+        CREATE TABLE IF NOT EXISTS conversation_sources (tenant_id TEXT NOT NULL, id TEXT);
         DELETE FROM _sqlx_migrations WHERE version IN (20261024000001, 20261024000002, 20261024000003, 20261024000004, 20261110000001, 20261111000005);
         "#,
     )
@@ -2593,9 +2596,9 @@ async fn acceptance_spec_175_positional_turn_identity_migration_preserves_offlin
         ) VALUES ('default', 'legacy-adapter', 'Legacy', 'external', '1.0.0', 1, 'trusted',
                   '[]', '[]', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT OR IGNORE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
         ) VALUES ('default', 'legacy-source', 'legacy-adapter', 'Legacy source', 'directory',
-                  '/tmp/legacy', 1, '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
+                  '/tmp/legacy', '2026-11-06T00:00:00Z', '2026-11-06T00:00:00Z');
         INSERT INTO conversation_sessions (
             tenant_id, id, source_id, adapter_id, external_id, title, missing,
             created_at, imported_at

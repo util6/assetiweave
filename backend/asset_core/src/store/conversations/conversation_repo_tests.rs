@@ -4562,7 +4562,7 @@ async fn sqlx_payload_policy_bump_reparses_unchanged_sessions_in_the_same_run() 
 
     // 回落到上一发行版写入的源级策略版本，模拟升级前的库状态。
     sqlx::query(
-        "UPDATE conversation_streams SET synced_payload_policy_version = ?1 WHERE tenant_id = ?2 AND id = ?3",
+        "UPDATE conversation_sync_cursors SET synced_payload_policy_version = ?1 WHERE tenant_id = ?2 AND stream_key = ?3",
     )
     .bind(i64::from(PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION))
     .bind(TEST_TENANT_ID)

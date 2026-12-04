@@ -87,13 +87,6 @@ async fn persisted_absolute_source_locations_are_repaired_without_losing_waterma
     crate::backend::store::upsert_conversation_stream_sqlx(database.pool(), "default", &uri)
         .await
         .expect("seed a URI source");
-    sqlx::query(
-        "UPDATE conversation_streams SET synced_adapter_hash = 'hash-1' WHERE tenant_id = 'default' AND id = 'qwen-web-export'",
-    )
-    .execute(database.pool())
-    .await
-    .expect("stamp sync watermark");
-
     let repaired = normalize_persisted_streams(database.pool(), "default")
         .await
         .expect("repair persisted sources");
@@ -111,14 +104,6 @@ async fn persisted_absolute_source_locations_are_repaired_without_losing_waterma
         persisted.location,
         "~/.assetiweave/harvesters/qwen-web/output/normalized"
     );
-
-    let watermark: Option<String> = sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_streams WHERE tenant_id = 'default' AND id = 'qwen-web-export'",
-    )
-    .fetch_one(database.pool())
-    .await
-    .expect("read watermark");
-    assert_eq!(watermark.as_deref(), Some("hash-1"));
 
     let persisted_uri = crate::backend::store::load_conversation_stream_sqlx(
         database.pool(),

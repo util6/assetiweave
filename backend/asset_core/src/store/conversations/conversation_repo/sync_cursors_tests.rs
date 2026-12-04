@@ -20,12 +20,12 @@ fn temp_db_path(label: &str) -> std::path::PathBuf {
     ))
 }
 
-/// 拆掉游标表之前的历史 `conversation_streams` 形状（20260627000003 + 20261028000001）。
+/// 拆掉游标表之前的历史 `conversation_sources` 形状（20260627000003 + 20261028000001）。
 ///
 /// 迁移回填用例必须和「升级前的真实库」对齐，所以这里刻意手写一份冻结的旧 DDL，
 /// 而不是去引用当前迁移链——后者一旦继续演进就会让这条用例失去对照意义。
 const LEGACY_SOURCES_DDL: &str = r#"
-CREATE TABLE conversation_streams (
+CREATE TABLE conversation_sources (
     tenant_id TEXT NOT NULL DEFAULT 'default',
     id TEXT NOT NULL,
     adapter_id TEXT NOT NULL,
@@ -149,7 +149,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
 
     // 本地适配器分区键：`<adapter_id>-live`，六个游标字段全部有值。
     sqlx::query(
-        "INSERT INTO conversation_streams (
+        "INSERT INTO conversation_sources (
             tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
             last_synced_at, last_sync_status, created_at, updated_at,
             synced_adapter_hash, synced_card_contract_version,
@@ -165,7 +165,7 @@ async fn migration_backfills_every_cursor_field_for_both_partition_shapes() {
 
     // 网页账号绑定分区键：`<site_id>-<account_id>`，游标列全空、且 enabled=0。
     sqlx::query(
-        "INSERT INTO conversation_streams (
+        "INSERT INTO conversation_sources (
             tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
             last_synced_at, last_sync_status, created_at, updated_at,
             synced_adapter_hash, synced_card_contract_version,
@@ -266,7 +266,7 @@ async fn cursor_table_has_no_enabled_column_and_exactly_the_ticket_columns() {
 }
 
 #[tokio::test]
-async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
+async fn cursor_writes_compose_without_clobbering() {
     let db_path = temp_db_path("compose");
     let database = Database::open_async(&db_path)
         .await
@@ -331,37 +331,6 @@ async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
     assert_eq!(cursor.synced_card_contract_version, Some(2));
     assert_eq!(cursor.synced_payload_policy_version, Some(4));
     assert_eq!(cursor.synced_projection_version, Some(6));
-
-    // expand 半步：旧表列仍是 UI / legacy 迁移路径的读取面，必须保持同步。
-    #[derive(sqlx::FromRow)]
-    struct LegacyMirrorRow {
-        last_synced_at: Option<String>,
-        last_sync_status: Option<String>,
-        synced_adapter_hash: Option<String>,
-        synced_card_contract_version: Option<i64>,
-        synced_payload_policy_version: Option<i64>,
-        synced_projection_version: Option<i64>,
-    }
-    let legacy: LegacyMirrorRow = sqlx::query_as(
-        "SELECT last_synced_at, last_sync_status, synced_adapter_hash,
-                    synced_card_contract_version, synced_payload_policy_version,
-                    synced_projection_version
-             FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .fetch_one(pool)
-    .await
-    .expect("read mirrored legacy columns");
-    assert_eq!(
-        legacy.last_synced_at.as_deref(),
-        Some("2026-12-03T09:00:00+00:00")
-    );
-    assert_eq!(legacy.last_sync_status.as_deref(), Some("completed"));
-    assert_eq!(legacy.synced_adapter_hash.as_deref(), Some("hash-a"));
-    assert_eq!(legacy.synced_card_contract_version, Some(2));
-    assert_eq!(legacy.synced_payload_policy_version, Some(4));
-    assert_eq!(legacy.synced_projection_version, Some(6));
 
     drop(database);
     let _ = std::fs::remove_file(&db_path);
@@ -531,7 +500,7 @@ async fn reparse_decisions_are_driven_by_the_cursor_table() {
 }
 
 #[tokio::test]
-async fn legacy_source_columns_no_longer_drive_sync_decisions() {
+async fn drifted_cursor_forces_reparse() {
     let db_path = temp_db_path("legacy-ignored");
     let database = Database::open_async(&db_path)
         .await
@@ -548,41 +517,7 @@ async fn legacy_source_columns_no_longer_drive_sync_decisions() {
     )
     .await;
 
-    // 旧表契约列被人为改成漂移值，但游标表仍然匹配：以游标表为准，不许重解析。
-    sqlx::query(
-        "UPDATE conversation_streams SET synced_projection_version = 999
-         WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .execute(pool)
-    .await
-    .expect("drift legacy columns only");
-
-    let skipped = import_once(
-        pool,
-        &source,
-        ConversationSyncMode::Incremental,
-        Some(6),
-        Some("hash-a"),
-    )
-    .await;
-    assert_eq!(
-        skipped.changed_session_count, 0,
-        "matching cursor must win over drifted legacy columns"
-    );
-    assert_eq!(skipped.skipped_session_count, 1);
-
-    // 反向：旧表回归匹配值，游标表漂移。若读路径还在旧表，就会漏判重解析。
-    sqlx::query(
-        "UPDATE conversation_streams SET synced_projection_version = 6
-         WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .execute(pool)
-    .await
-    .expect("restore legacy columns");
+    // 游标契约漂移：以游标表为准，必须触发重解析。
     sqlx::query(
         "UPDATE conversation_sync_cursors SET synced_projection_version = 999
          WHERE tenant_id = ?1 AND stream_key = ?2",

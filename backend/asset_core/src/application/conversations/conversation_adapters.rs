@@ -266,8 +266,8 @@ impl AppService {
     /// List the persisted conversation data streams.
     ///
     /// This is an internal/test-facing accessor, **not** a user surface: the
-    /// `conversation_sources` CLI/Tauri/UI concept was removed (#351). It only
-    /// feeds runtime-status derivation and sync fan-out.
+    /// legacy conversation-source CLI/Tauri/UI concept was removed (#351). It
+    /// only feeds runtime-status derivation and sync fan-out.
     pub async fn list_conversation_streams(&self) -> AppResult<Vec<ConversationStream>> {
         super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
             .await

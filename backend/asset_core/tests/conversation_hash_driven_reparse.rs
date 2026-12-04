@@ -259,7 +259,7 @@ async fn sync(service: &AppService, source_id: &str, mode: ConversationSyncMode)
 
 async fn synced_adapter_hash(service: &AppService, source_id: &str) -> Option<String> {
     sqlx::query_scalar(
-        "SELECT synced_adapter_hash FROM conversation_streams WHERE tenant_id = ?1 AND id = ?2",
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
     )
     .bind(service.tenant_id())
     .bind(source_id)

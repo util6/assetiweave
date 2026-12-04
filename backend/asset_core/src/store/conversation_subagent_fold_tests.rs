@@ -79,8 +79,8 @@ async fn seed_legacy_parent(pool: &sqlx::SqlitePool, turns: &[LegacyTurnFixture]
 
     sqlx::query(
         "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, \
-            enabled, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, 'Legacy source', 'directory', '/tmp/legacy', 1, ?4, ?4)",
+            created_at, updated_at) \
+         VALUES (?1, ?2, ?3, 'Legacy source', 'directory', '/tmp/legacy', ?4, ?4)",
     )
     .bind(TENANT)
     .bind(SOURCE)

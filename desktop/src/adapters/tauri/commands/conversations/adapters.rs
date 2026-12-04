@@ -5,9 +5,8 @@ use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
     ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,
-    ConversationSourceDisableParams, ConversationSourceUpsertParams,
 };
-use crate::backend::domain::{ConversationAdapter, ConversationStream};
+use crate::backend::domain::ConversationAdapter;
 use crate::backend::infrastructure::conversations::{
     ConversationCommandProjection, ConversationCommandProjectionParams,
     ExternalAdapterRegisterParams, ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams,
@@ -112,31 +111,3 @@ pub(crate) async fn project_conversation_command_parts(
         .await
 }
 
-#[tauri::command]
-pub(crate) async fn list_conversation_streams(
-    state: State<'_, AppState>,
-) -> RuntimeAppResult<Vec<ConversationStream>> {
-    AppService::from_runtime(&state.runtime)
-        .list_conversation_streams()
-        .await
-}
-
-#[tauri::command]
-pub(crate) async fn upsert_conversation_source(
-    state: State<'_, AppState>,
-    params: ConversationSourceUpsertParams,
-) -> RuntimeAppResult<serde_json::Value> {
-    AppService::from_runtime(&state.runtime)
-        .upsert_conversation_source(params)
-        .await
-}
-
-#[tauri::command]
-pub(crate) async fn disable_conversation_source(
-    state: State<'_, AppState>,
-    params: ConversationSourceDisableParams,
-) -> RuntimeAppResult<serde_json::Value> {
-    AppService::from_runtime(&state.runtime)
-        .disable_conversation_source(params)
-        .await
-}

@@ -85,8 +85,8 @@ async fn seed_source_and_adapter(
     sqlx::query(
         r#"
         INSERT OR REPLACE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
-        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', 1, ?3, ?3)
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', ?3, ?3)
         "#,
     )
     .bind(source_id)

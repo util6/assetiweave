@@ -97,21 +97,8 @@ aiwc conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
 aiwc conversation adapter validate <manifest>
 aiwc conversation adapter try-run <manifest> --method read_session --location <source> --yes
 aiwc conversation adapter upgrade <manifest> --yes
-aiwc conversation source add \
-  --id <source-id> \
-  --adapter <adapter-id> \
-  --name "<source-name>" \
-  --kind <sqlite|file|directory|custom> \
-  --location <source> \
-  --dry-run
-aiwc conversation source add \
-  --id <source-id> \
-  --adapter <adapter-id> \
-  --name "<source-name>" \
-  --kind <sqlite|file|directory|custom> \
-  --location <source>
-aiwc conversation sync --source <source-id> --dry-run
-aiwc conversation sync --source <source-id>
+aiwc conversation sync --adapter <adapter-id> --dry-run
+aiwc conversation sync --adapter <adapter-id>
 ```
 
 外部 adapter 是可信可执行脚本。注册前检查 manifest 路径、命令和 hash。不要承诺操作系统级沙箱。

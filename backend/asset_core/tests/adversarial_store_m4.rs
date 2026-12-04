@@ -872,8 +872,8 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
     sqlx::query(
         r#"
         INSERT INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
-        ) VALUES ('default', 'src-1', ?1, 'Test Source', 'directory', '/tmp/src', 1, '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z')
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('default', 'src-1', ?1, 'Test Source', 'directory', '/tmp/src', '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z')
         "#,
     )
     .bind(adapter_id)

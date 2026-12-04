@@ -882,7 +882,7 @@ export function ConversationScriptResourcePanel({
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4">
                   {pendingChange.preflight.affected_sources.map((source) => (
-                    <li key={source.id}>{source.name}</li>
+                    <li key={source.id}>{source.name} · {source.adapter_id}</li>
                   ))}
                 </ul>
               </div>

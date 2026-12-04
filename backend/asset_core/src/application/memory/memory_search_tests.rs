@@ -324,27 +324,24 @@ async fn search_memory_recall_excluded_records() {
         "initial search should find record"
     );
 
-    // (a) Disabled source
-    sqlx::query(
-        "UPDATE conversation_streams SET enabled = 0 WHERE tenant_id = 'default' AND id = ?1",
-    )
-    .bind(&source.id)
-    .execute(service.db.pool())
-    .await
-    .expect("disable source");
-    let disabled_result = service.search_memory_recall(query_params()).await.unwrap();
+    // (a) #351：检索不再依赖数据流行或启停状态。即使数据流行被删除，历史会话仍可召回。
+    sqlx::query("DELETE FROM conversation_streams WHERE tenant_id = 'default' AND id = ?1")
+        .bind(&source.id)
+        .execute(service.db.pool())
+        .await
+        .expect("drop stream row");
+    let without_stream = service.search_memory_recall(query_params()).await.unwrap();
     assert!(
-        disabled_result.hits.is_empty(),
-        "disabled source records must be excluded"
+        !without_stream.hits.is_empty(),
+        "history must stay searchable even when the stream row is gone"
     );
-
-    sqlx::query(
-        "UPDATE conversation_streams SET enabled = 1 WHERE tenant_id = 'default' AND id = ?1",
+    crate::backend::store::upsert_conversation_stream_sqlx(
+        service.db.pool(),
+        "default",
+        &source,
     )
-    .bind(&source.id)
-    .execute(service.db.pool())
     .await
-    .expect("re-enable source");
+    .expect("restore stream row");
 
     // (b) Missing session
     sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE tenant_id = 'default'")
@@ -362,8 +359,8 @@ async fn search_memory_recall_excluded_records() {
         .await
         .expect("unmark session missing");
 
-    // (c) assetiweave-memory-recall source
-    sqlx::query("UPDATE conversation_streams SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND id = ?1")
+    // (c) assetiweave-memory-recall adapter
+    sqlx::query("UPDATE conversation_sessions SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND source_id = ?1")
             .bind(&source.id)
             .execute(service.db.pool())
             .await

@@ -78,9 +78,9 @@ async fn seed_source(db: &TestDb, source: &ConversationStream) {
     sqlx::query(
         r#"
         INSERT OR REPLACE INTO conversation_streams (
-            tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
+            tenant_id, id, adapter_id, name, kind, location, config_json,
             created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 1, ?7, ?7)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?7)
         "#,
     )
     .bind(TENANT)

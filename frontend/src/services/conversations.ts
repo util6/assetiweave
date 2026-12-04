@@ -19,7 +19,7 @@ import type {
   ConversationSearchScope,
   ConversationSessionDetail,
   ConversationSessionListItem,
-  ConversationSource,
+  ConversationAffectedSource,
   ConversationTurnDetail,
   AppErrorView,
 } from "../types";
@@ -128,30 +128,6 @@ export interface ConversationAdapterRegisterResult {
   validation: ConversationAdapterValidationResult;
 }
 
-export interface ConversationSourceUpsertResult {
-  dry_run: boolean;
-  source: ConversationSource;
-}
-
-export interface ImportConversationSourceParams {
-  confirmed?: boolean;
-  config_json?: string | null;
-  manifest_path: string;
-  record_kind?: ConversationRecordKind;
-  source_id?: string | null;
-  source_kind: ConversationSourceKind;
-  source_location: string;
-  source_name: string;
-}
-
-export interface ImportConversationSourceResult {
-  adapter: ConversationAdapter;
-  source: ConversationSource;
-  task: ConversationSyncTaskSnapshot;
-  validation: ConversationAdapterValidationResult;
-}
-
-export type ImportConversationSourceProgress = "validating" | "source" | "sync";
 export type StartConversationSync = typeof syncConversations;
 
 export type ConversationSyncTaskStatus =
@@ -254,7 +230,7 @@ export interface ConversationAdapterPackageInspection {
   origin: ConversationAdapterPackage["origin"];
   package?: ConversationAdapterPackage | null;
   adapter?: ConversationAdapter | null;
-  affected_sources: ConversationSource[];
+  affected_sources: ConversationAffectedSource[];
 }
 
 export interface ConversationAdapterPackageChangePreflight {
@@ -263,7 +239,7 @@ export interface ConversationAdapterPackageChangePreflight {
   package_id?: string | null;
   adapter_id?: string | null;
   managed_paths: string[];
-  affected_sources: ConversationSource[];
+  affected_sources: ConversationAffectedSource[];
   task_conflicts: string[];
   preserves_conversation_records: boolean;
   risk: "read_only" | "write" | "high_risk_write";
@@ -616,121 +592,12 @@ export async function registerConversationAdapter(
   }
 }
 
-export async function upsertConversationSource(
-  source: ConversationSource,
-  dryRun = false,
-): Promise<ConversationSourceUpsertResult> {
-  try {
-    return await invoke<ConversationSourceUpsertResult>(
-      "upsert_conversation_source",
-      {
-        params: { dry_run: dryRun, source },
-      },
-    );
-  } catch (error) {
-    if (isTauriRuntime()) {
-      throw error;
-    }
-
-    return { dry_run: dryRun, source };
-  }
-}
-
-export async function importConversationSource(
-  params: ImportConversationSourceParams,
-  onProgress?: (step: ImportConversationSourceProgress) => void,
-  startSync: StartConversationSync = syncConversations,
-): Promise<ImportConversationSourceResult> {
-  onProgress?.("validating");
-  const validation = await validateConversationAdapter(params.manifest_path);
-  if (!validation.manifest.capabilities.includes("read_session")) {
-    throw new Error("conversation adapter must declare read_session");
-  }
-  if (
-    params.record_kind === "web" &&
-    !validation.manifest.capabilities.includes("web_records")
-  ) {
-    throw new Error(
-      "web record imports require an adapter with web_records capability",
-    );
-  }
-  if (
-    params.record_kind !== "web" &&
-    validation.manifest.capabilities.includes("web_records")
-  ) {
-    throw new Error(
-      "web record adapters must be imported from the web records page",
-    );
-  }
-  if (!validation.manifest.input_kinds.includes(params.source_kind)) {
-    throw new Error(
-      `conversation adapter does not support source kind: ${params.source_kind}`,
-    );
-  }
-
-  onProgress?.("source");
-  const registration = await registerConversationAdapter(
-    validation.manifest_path,
-    false,
-    params.confirmed ?? false,
-  );
-  const nowIso = new Date().toISOString();
-  const source: ConversationSource = {
-    id:
-      params.source_id?.trim() ||
-      conversationSourceId(registration.adapter.id, params.source_location),
-    adapter_id: registration.adapter.id,
-    name: params.source_name.trim() || registration.adapter.name,
-    kind: params.source_kind,
-    location: params.source_location.trim(),
-    config_json: normalizeOptionalJson(params.config_json),
-    enabled: true,
-    created_at: nowIso,
-    updated_at: nowIso,
-  };
-
-  const upsert = await upsertConversationSource(source, false);
-  onProgress?.("sync");
-  const task = await startSync({
-    dry_run: false,
-    record_kind: params.record_kind ?? "session",
-    source_id: upsert.source.id,
-  });
-
-  return {
-    adapter: registration.adapter,
-    source: upsert.source,
-    task,
-    validation,
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function normalizeOptionalJson(value: string | null | undefined) {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return null;
-  }
-  JSON.parse(trimmed);
-  return trimmed;
-}
-
-function conversationSourceId(adapterId: string, location: string) {
-  const locationSlug = location
-    .trim()
-    .toLowerCase()
-    .replace(/^~\//, "home/")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return [adapterId, locationSlug || "source"].join("-");
 }
 
 function fallbackConversationAdapterValidation(
@@ -781,18 +648,6 @@ function conversationAdapterFromValidation(
     created_at: nowIso,
     updated_at: nowIso,
   };
-}
-
-export async function listConversationSources(): Promise<ConversationSource[]> {
-  try {
-    return await invoke<ConversationSource[]>("list_conversation_sources");
-  } catch (error) {
-    if (isTauriRuntime()) {
-      throw error;
-    }
-
-    return fallbackSources;
-  }
 }
 
 export async function listConversationScriptCatalog(
@@ -2536,19 +2391,6 @@ function fallbackPackageTask(
     error: null,
   };
 }
-
-const fallbackSources: ConversationSource[] = [
-  {
-    id: "codex-live",
-    adapter_id: "codex",
-    name: "Codex local sessions",
-    kind: "live",
-    location: "~/.codex",
-    enabled: true,
-    created_at: now,
-    updated_at: now,
-  },
-];
 
 const fallbackSessions: ConversationSessionListItem[] = [
   {

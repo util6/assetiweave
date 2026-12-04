@@ -10,9 +10,6 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = unregister_conversation_adapter;
     let _ = try_run_conversation_adapter;
     let _ = project_conversation_command_parts;
-    let _ = list_conversation_streams;
-    let _ = upsert_conversation_source;
-    let _ = disable_conversation_source;
     let _ = list_conversation_script_catalog;
     let _ = register_conversation_adapter_local;
     let _ = inspect_conversation_adapter_package;

@@ -258,20 +258,11 @@ async fn legacy_probe_credentials_are_imported_into_the_credential_store() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn disabled_and_non_web_sources_are_not_adopted() {
+async fn non_web_sources_are_not_adopted() {
     let root = fixture_root("skip");
     let db_path = root.join("app.db");
     let service = open_service(&root).await;
-    seed_adapter(&service, "chatgpt-web", &["read_session", "web_records"]).await;
     seed_adapter(&service, "codex", &["read_session"]).await;
-    seed_source(
-        &service,
-        "disabled-web",
-        "chatgpt-web",
-        "~/disabled-web",
-        false,
-    )
-    .await;
     seed_source(&service, "codex-source", "codex", "~/codex", true).await;
     drop(service);
 
@@ -400,9 +391,8 @@ async fn harvester_only_third_party_source_is_adopted_without_conversation_adapt
     assert_eq!(web.site_id, "thirdparty-web");
     assert_eq!(web.source_id, "thirdparty-web-source");
     assert_eq!(
-        web.last_synced_at.as_deref(),
-        Some("2026-11-01T00:00:00Z"),
-        "legacy last_synced_at must carry over"
+        web.last_synced_at, None,
+        "the sync watermark now lives in conversation_sync_cursors, not the stream"
     );
     assert!(
         !location.join("conversation-adapter.json").exists(),

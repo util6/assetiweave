@@ -1,7 +1,7 @@
 /// 会话载荷解析策略版本。
 ///
 /// **仅用于宿主侧结构变更**（Rust 侧解析 / 落库结构演进）；脚本内容的周转由
-/// `conversation_streams.synced_adapter_hash` 承载的「综合内容 Hash」驱动
+/// `conversation_sync_cursors.synced_adapter_hash` 承载的「综合内容 Hash」驱动
 /// （#204：清单 + 主脚本 + 生效的公共策略脚本），改 JS 不再需要改这里。
 ///
 /// 该值参与增量同步的水位身份判定：`conversation_streams` 上记录的

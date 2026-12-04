@@ -304,8 +304,8 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
 
     let project_path = root.to_string_lossy().into_owned();
     sqlx::query(
-        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
-         VALUES ('default', 'src-legacy', 'codex', 'Legacy Source', 'directory', '/tmp/legacy', 1, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('default', 'src-legacy', 'codex', 'Legacy Source', 'directory', '/tmp/legacy', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')",
     )
     .execute(service.db.pool())
     .await
