@@ -1,0 +1,146 @@
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { accountKeys } from "./accountQueries";
+import { catalogKeys, type QueryScope } from "./catalogQueries";
+import { conversationKeys } from "./conversationQueries";
+import { tenantKeys } from "./QueryScopeProvider";
+
+/**
+ * 存储域闭集：`state_revisions` 的六行与跨进程 `state-invalidated` 事件共用同一套
+ * 域标识（#345 / #350 / #353）。这里是「域 → QueryKey」映射的唯一事实源：
+ * 任务轨道（`taskInvalidationRegistry`）与事件桥（`StateInvalidationBridge`）
+ * 都从本模块派生，改一处即同时影响两条轨道。
+ */
+export type StateDomain =
+  | "conversations"
+  | "adapters"
+  | "accounts"
+  | "asset_sources"
+  | "settings"
+  | "tenants";
+
+/** 稳定顺序 = `state_revisions` 的行顺序，多域输出据此排序。 */
+export const STATE_DOMAINS = [
+  "conversations",
+  "adapters",
+  "accounts",
+  "asset_sources",
+  "settings",
+  "tenants",
+] as const satisfies readonly StateDomain[];
+
+const STATE_DOMAIN_SET: ReadonlySet<string> = new Set(STATE_DOMAINS);
+
+/** 一个域命中的 QueryKey 前缀集合（外加可选排除区）。 */
+export interface StateDomainTarget {
+  /** 命中任一前缀即属于该域。 */
+  readonly prefixes: readonly (readonly unknown[])[];
+  /** 前缀命中后仍需剔除的子区间（`adapters` 就住在 `conversations` 之下）。 */
+  readonly exclusions?: readonly (readonly unknown[])[];
+}
+
+const EMPTY_TARGET: StateDomainTarget = { prefixes: [] };
+
+/**
+ * 每个存储域对应的失效前缀，全部由真实 key 工厂生成，禁止手写键形状。
+ * `settings` 与 `tenants` 不是租户分片，因此不消费 `scope`。
+ */
+export const STATE_DOMAIN_PREFIXES: Record<
+  StateDomain,
+  (scope: QueryScope) => StateDomainTarget
+> = {
+  // 会话目录/详情/模型标签都挂在 `conversations` 根下，唯独 `adapters` 子树属于
+  // 独立的 `adapters` 域，靠 exclusions 把两者切开。
+  conversations: (scope) => ({
+    prefixes: [conversationKeys.root(scope)],
+    exclusions: [conversationKeys.adaptersPrefix(scope)],
+  }),
+  adapters: (scope) => ({
+    prefixes: [conversationKeys.adaptersPrefix(scope)],
+  }),
+  accounts: (scope) => ({ prefixes: [accountKeys.root(scope)] }),
+  // 资产源（asset_sources）住在 catalog 域下，没有自己的 domain 字面量。
+  asset_sources: (scope) => ({ prefixes: [catalogKeys.root(scope)] }),
+  settings: () => ({ prefixes: [appSettingsKey] }),
+  tenants: () => ({ prefixes: [tenantKeys.all] }),
+};
+
+/** 配置通道的聚合 token → 真实存储域：插件启停同时改变适配器与目录读数。 */
+const PAYLOAD_DOMAIN_EXPANSIONS: Readonly<Record<string, readonly StateDomain[]>> =
+  {
+    plugins: ["adapters", "asset_sources"],
+  };
+
+/** 结构前缀匹配：`prefix` 必须整体落在 `key` 上，且不匹配兄弟域（`accounts2`）。 */
+export function queryKeyMatchesPrefix(
+  key: readonly unknown[],
+  prefix: readonly unknown[],
+): boolean {
+  if (!Array.isArray(key) || !Array.isArray(prefix)) return false;
+  if (key.length < prefix.length) return false;
+  return prefix.every((segment, index) => Object.is(segment, key[index]));
+}
+
+/** `key` 是否落在该域的某个前缀内（并避开排除区）。 */
+export function queryKeyMatchesStateDomain(
+  key: unknown,
+  target: StateDomainTarget,
+): boolean {
+  if (!Array.isArray(key)) return false;
+  const hits = target.prefixes.some((prefix) =>
+    queryKeyMatchesPrefix(key, prefix),
+  );
+  if (!hits) return false;
+  return !target.exclusions?.some((prefix) =>
+    queryKeyMatchesPrefix(key, prefix),
+  );
+}
+
+/** 把 key 的 tenant/epoch 段还原成 scope，供与该域前缀做结构比对。 */
+function scopeOfQueryKey(key: readonly unknown[]): QueryScope {
+  return {
+    tenantId: typeof key[1] === "string" ? key[1] : "",
+    epoch: typeof key[2] === "number" ? key[2] : 0,
+  };
+}
+
+/**
+ * 反向映射：QueryKey 归属于哪个存储域。`memory` / `usage` / `tasks` 等非存储域
+ * 键一律返回 null，让调用方自行决定是否处理。
+ */
+export function stateDomainOfQueryKey(key: unknown): StateDomain | null {
+  if (!Array.isArray(key) || key.length === 0) return null;
+  const scope = scopeOfQueryKey(key);
+  for (const domain of STATE_DOMAINS) {
+    if (queryKeyMatchesStateDomain(key, STATE_DOMAIN_PREFIXES[domain](scope))) {
+      return domain;
+    }
+  }
+  return null;
+}
+
+/**
+ * 把事件 payload 的开放 token 列表解析成真实的存储域集合。
+ * 未知 token（未来新增域）被安静丢弃，`plugins` 展开为适配器 + 目录。
+ */
+export function resolveStateDomains(tokens: readonly unknown[]): StateDomain[] {
+  if (!Array.isArray(tokens)) return [];
+  const resolved = new Set<StateDomain>();
+  for (const token of tokens) {
+    if (typeof token !== "string") continue;
+    const expanded = PAYLOAD_DOMAIN_EXPANSIONS[token];
+    if (expanded) {
+      for (const domain of expanded) resolved.add(domain);
+      continue;
+    }
+    if (STATE_DOMAIN_SET.has(token)) resolved.add(token as StateDomain);
+  }
+  return STATE_DOMAINS.filter((domain) => resolved.has(domain));
+}
+
+/** 供调用方在拿不到 scope 时安全跳过（例如挂载初期还没有活跃租户）。 */
+export function stateDomainTarget(
+  domain: StateDomain,
+  scope: QueryScope | null,
+): StateDomainTarget {
+  return scope ? STATE_DOMAIN_PREFIXES[domain](scope) : EMPTY_TARGET;
+}
