@@ -118,6 +118,12 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         .await
         .map_err(AppError::external)
         .expect("register fixture source");
+    // #346: plugins.json is the single enablement truth source; a registered
+    // adapter that is not declared enabled is skipped by the sync.
+    service
+        .declare_adapter_plugin_enabled(&source.adapter_id)
+        .await
+        .expect("enable fixture plugin");
     source_id
 }
 
@@ -159,6 +165,14 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
     );
 
     sync_source(&service, &source_id, ConversationSyncMode::Full).await;
+
+    let imported_sessions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions WHERE tenant_id = ?1")
+            .bind(service.tenant_id())
+            .fetch_one(service.db.pool())
+            .await
+            .expect("count imported sessions");
+    assert_eq!(imported_sessions, 1, "the sync wrote one session");
 
     let view = service.state_revisions().await.expect("read revisions");
     assert_eq!(
