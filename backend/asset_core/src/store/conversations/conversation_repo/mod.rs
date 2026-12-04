@@ -52,6 +52,7 @@ pub mod search_snippets;
 pub mod sessions;
 pub mod sources;
 pub mod sql_constants;
+pub mod sync_cursors;
 pub mod triad_locator;
 pub mod triad_update;
 
@@ -74,6 +75,7 @@ pub use search_cards::*;
 pub use sessions::*;
 pub use sources::*;
 pub use sql_constants::*;
+pub use sync_cursors::*;
 pub use triad_locator::*;
 
 #[cfg(test)]
