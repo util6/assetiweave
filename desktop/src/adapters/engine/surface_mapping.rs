@@ -141,6 +141,16 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "conversation.adapter.disable",
+        tauri_command: Some("disable_conversation_adapter"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.adapter.enable",
+        tauri_command: Some("enable_conversation_adapter"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "conversation.adapter.list",
         tauri_command: Some("list_conversation_adapters"),
         note: None,

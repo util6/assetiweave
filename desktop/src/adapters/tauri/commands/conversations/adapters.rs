@@ -4,8 +4,8 @@ use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::application::{
-    ConversationAdapterUnregisterParams, ConversationSourceDisableParams,
-    ConversationSourceUpsertParams,
+    ConversationAdapterToggleParams, ConversationAdapterUnregisterParams,
+    ConversationSourceDisableParams, ConversationSourceUpsertParams,
 };
 use crate::backend::domain::{ConversationAdapter, ConversationSource};
 use crate::backend::infrastructure::conversations::{
@@ -69,6 +69,26 @@ pub(crate) async fn unregister_conversation_adapter(
 ) -> RuntimeAppResult<serde_json::Value> {
     AppService::from_runtime(&state.runtime)
         .unregister_conversation_adapter(params)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn enable_conversation_adapter(
+    state: State<'_, AppState>,
+    params: ConversationAdapterToggleParams,
+) -> RuntimeAppResult<crate::backend::application::ConversationAdapterEnablement> {
+    AppService::from_runtime(&state.runtime)
+        .set_conversation_adapter_enabled(&params.adapter_id, true)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn disable_conversation_adapter(
+    state: State<'_, AppState>,
+    params: ConversationAdapterToggleParams,
+) -> RuntimeAppResult<crate::backend::application::ConversationAdapterEnablement> {
+    AppService::from_runtime(&state.runtime)
+        .set_conversation_adapter_enabled(&params.adapter_id, false)
         .await
 }
 

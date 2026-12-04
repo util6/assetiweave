@@ -17,6 +17,12 @@ pub struct ConversationAdapterUnregisterParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ConversationAdapterToggleParams {
+    #[serde(alias = "adapterId")]
+    pub adapter_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConversationSourceUpsertParams {
     pub source: ConversationSource,
     #[serde(default, alias = "dryRun")]
