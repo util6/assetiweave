@@ -136,10 +136,12 @@ export const conversationsZh = {
   "conversation.webAccounts.wizard.siteSelectAria": "选择目标站点",
   "conversation.webAccounts.wizard.profileDefault": "默认浏览器",
   "conversation.webAccounts.wizard.profileLastUsed": "最近使用",
-  "conversation.webAccounts.wizard.profileSelectAria": "选择浏览器 Profile {{name}}",
+  "conversation.webAccounts.wizard.profileSelectAria":
+    "选择浏览器 Profile {{name}}",
   "conversation.webAccounts.wizard.profileEmpty":
     "未发现可导入的浏览器 Profile。",
-  "conversation.webAccounts.wizard.profileRequired": "请选择一个浏览器 Profile。",
+  "conversation.webAccounts.wizard.profileRequired":
+    "请选择一个浏览器 Profile。",
   "conversation.webAccounts.wizard.importSites": "目标站点",
   "conversation.webAccounts.wizard.importSiteRequired": "请至少选择一个站点。",
   "conversation.webAccounts.wizard.importRetryFailed": "重试失败站点",
@@ -419,6 +421,11 @@ export const conversationsZh = {
   "conversation.session.open": "打开 Session {{title}}",
   "conversation.session.back": "返回",
   "conversation.session.backToBrowser": "返回 APP / Session",
+  "conversation.session.backToMemoryRecent": "返回近期记忆",
+  "conversation.session.backToMemoryRecall": "返回深度回忆",
+  "conversation.session.backToSearch": "返回搜索结果",
+  "conversation.session.backToParent": "返回父会话",
+  "conversation.session.openBrowser": "会话列表",
   "conversation.session.loading": "正在加载 Session...",
   "conversation.session.noProject": "无项目路径",
   "conversation.session.outputRoot": "导出根目录",
