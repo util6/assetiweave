@@ -2,7 +2,7 @@ use crate::backend::application::memory::project_path_to_slug;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use agent_contracts::{
@@ -175,16 +175,13 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "source-pipe-1".to_string(),
         adapter_id: "adapter-pipe-1".to_string(),
         name: "Test Pipe Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/code/pipe-proj".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
@@ -192,7 +189,7 @@ async fn test_end_to_end_full_memory_pipeline_and_leaf_ablation() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 

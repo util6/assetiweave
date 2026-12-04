@@ -8,7 +8,7 @@ use super::prelude::*;
 
 pub async fn run_external_adapter_read_session(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     session_id: Option<&str>,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
@@ -44,7 +44,7 @@ pub async fn run_external_adapter_read_session(
 #[allow(clippy::too_many_arguments)]
 pub async fn export_external_adapter_markdown_with_settings(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
     question_ids: &[String],
     content_filter: &crate::backend::domain::conversations::ConversationExportContentFilter,
@@ -210,7 +210,7 @@ pub async fn project_external_adapter_command_parts_with_settings(
         .collect()
 }
 
-pub fn resolve_source_location_for_adapter(source: &ConversationSource) -> InfraResult<String> {
+pub fn resolve_source_location_for_adapter(source: &ConversationStream) -> InfraResult<String> {
     if source.location.contains("://") {
         return Ok(source.location.clone());
     }

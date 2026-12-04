@@ -178,7 +178,7 @@ pub async fn seed_discovered_conversation_adapters(
     // 可能从未播种过。再补一次：只插入缺失行，不触碰用户改动。补播种是尽力
     // 而为，失败不应阻断启动。
     if let Err(error) =
-        crate::backend::store::seed_builtin_conversation_sources_sqlx(pool, tenant_id).await
+        crate::backend::store::seed_builtin_conversation_streams_sqlx(pool, tenant_id).await
     {
         tracing::warn!(
             target: "assetiweave.operation",
@@ -202,7 +202,7 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, tenant_id: &str) ->
         store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?;
     }
 
-    crate::backend::application::conversations::conversation_sources::normalize_persisted_sources(
+    crate::backend::application::conversations::conversation_streams::normalize_persisted_streams(
         pool, tenant_id,
     )
     .await?;
@@ -244,7 +244,7 @@ pub async fn reconcile_app_conversation_adapters(
         .execute(pool)
         .await;
     let _ = sqlx::query(
-        "DELETE FROM conversation_sources WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
+        "DELETE FROM conversation_streams WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
     )
     .execute(pool)
     .await;

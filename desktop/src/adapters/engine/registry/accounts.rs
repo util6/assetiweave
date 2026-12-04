@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "set_account_enabled",
         "account.enabled.set",
-        "Enable or disable a unified account and its bound conversation source",
+        "Enable or disable a unified account",
         Write,
         App,
         false,

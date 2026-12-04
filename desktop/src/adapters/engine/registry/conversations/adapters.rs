@@ -139,63 +139,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
-        "conversation.source.list",
-        "conversation.source.list",
-        "List conversation sources",
-        Read,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
-        &[],
-        Some("aiwc conversation source list")
-    ),
-    command!(
-        "conversation.source.add",
-        "conversation.source.add",
-        "Create or update a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
-        Some("aiwc conversation source add --source-json <json>")
-    ),
-    command!(
-        "conversation.source.update",
-        "conversation.source.update",
-        "Update a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
-        Some("aiwc conversation source update --source-json <json>")
-    ),
-    command!(
-        "conversation.source.disable",
-        "conversation.source.disable",
-        "Disable a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceDisableParams,
-        ServiceAsync => |service, params| service.disable_conversation_source(params).await,
-        &[
-            param!("id", "Conversation source identifier"),
-            param!("dry_run", "Preview without disabling", ["dryRun"]),
-        ],
-        Some("aiwc conversation source disable <source-id>")
-    ),
-    command!(
         "conversation.script.catalog",
         "conversation.script.catalog",
         "List downloadable conversation parser scripts from a catalog",
@@ -364,48 +307,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             .set_conversation_adapter_enabled(&params.adapter_id, false)
             .await,
         &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
-        None
-    ),
-    command!(
-        "list_conversation_sources",
-        "conversation.source.list",
-        "List conversation sources",
-        Read,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
-        &[],
-        None
-    ),
-    command!(
-        "upsert_conversation_source",
-        "conversation.source.add",
-        "Create or update a conversation source",
-        Write,
-        App,
-        false,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
-        None
-    ),
-    command!(
-        "disable_conversation_source",
-        "conversation.source.disable",
-        "Disable a conversation source",
-        Write,
-        App,
-        false,
-        crate::backend::application::ConversationSourceDisableParams,
-        ServiceAsync => |service, params| service.disable_conversation_source(params).await,
-        &[
-            param!("id", "Conversation source identifier"),
-            param!("dry_run", "Preview without disabling", ["dryRun"]),
-        ],
         None
     ),
     command!(

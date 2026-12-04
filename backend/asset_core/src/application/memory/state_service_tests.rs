@@ -709,23 +709,20 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
-    let source = crate::backend::domain::ConversationSource {
+    let source = crate::backend::domain::ConversationStream {
         id: "source-wm".to_string(),
         adapter_id: "adapter-wm".to_string(),
         name: "WM Source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-10-21T10:00:00Z".to_string(),
         updated_at: "2026-10-21T10:00:00Z".to_string(),
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 

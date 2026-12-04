@@ -21,7 +21,7 @@ struct HarvesterManifest {
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub async fn run_conversation_harvester_for_source_with_settings(
-    source: &ConversationSource,
+    source: &ConversationStream,
     settings: &Value,
 ) -> InfraResult<()> {
     let source_dir = crate::backend::infrastructure::path_utils::expand_path(&source.location)?;
@@ -33,7 +33,7 @@ pub async fn run_conversation_harvester_for_source_with_settings(
 
 pub async fn run_conversation_harvester_with_control(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     full_reparse: bool,
     settings: &Value,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
@@ -236,12 +236,9 @@ async fn run_conversation_harvester_with_manifest_root_and_work_dir(
 
 pub(super) fn append_harvester_runtime_requirements(
     requirements: &mut Vec<(ConversationAdapterRuntimeKind, String)>,
-    sources: &[ConversationSource],
+    sources: &[ConversationStream],
 ) {
     for source in sources {
-        if !source.enabled {
-            continue;
-        }
         let Ok(source_dir) =
             crate::backend::infrastructure::path_utils::expand_path(&source.location)
         else {

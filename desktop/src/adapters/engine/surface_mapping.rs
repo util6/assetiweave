@@ -381,26 +381,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "conversation.source.add",
-        tauri_command: Some("upsert_conversation_source"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.disable",
-        tauri_command: Some("disable_conversation_source"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.list",
-        tauri_command: Some("list_conversation_sources"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.update",
-        tauri_command: None,
-        note: Some("engine-only capability"),
-    },
-    SurfaceMapping {
         canonical_method: "conversation.sync",
         tauri_command: Some("sync_conversations"),
         note: None,

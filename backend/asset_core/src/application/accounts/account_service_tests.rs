@@ -2,7 +2,7 @@ use super::super::params::WebAccountCreateParams;
 use super::*;
 use crate::backend::domain::{
     AccountCredentialSnapshot, ConversationAdapter, ConversationAdapterKind,
-    ConversationAdapterTrustState, ConversationSource, ConversationSourceKind, CredentialCookie,
+    ConversationAdapterTrustState, ConversationSourceKind, ConversationStream, CredentialCookie,
     CredentialCookieJar, WebBrowserEngine,
 };
 use crate::backend::infrastructure::path_utils::expand_path;
@@ -160,7 +160,7 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
         .as_deref()
         .is_some_and(|path| path.starts_with("~/")));
 
-    let source = crate::backend::store::load_conversation_source_sqlx(
+    let source = crate::backend::store::load_conversation_stream_sqlx(
         service.db.pool(),
         TENANT,
         &web.source_id,
@@ -169,7 +169,6 @@ async fn create_web_account_auto_binds_source_and_stores_portable_paths() {
     .expect("load source")
     .expect("auto-created source");
     assert_eq!(source.adapter_id, "chatgpt-web");
-    assert!(source.enabled);
     assert_eq!(
         crate::backend::infrastructure::path_utils::normalize_path_for_storage(&source.location)
             .unwrap(),
@@ -350,15 +349,6 @@ async fn unbind_keeps_history_and_disables_source_by_default() {
 
     assert!(service.get_account(&view.account.id).await.is_err());
     assert_eq!(count_web_records(&service, &web.source_id).await, 1);
-    let source = crate::backend::store::load_conversation_source_sqlx(
-        service.db.pool(),
-        TENANT,
-        &web.source_id,
-    )
-    .await
-    .unwrap()
-    .expect("source kept");
-    assert!(!source.enabled, "unbound source must stop syncing");
     assert!(profile.is_dir(), "profile directory is kept by default");
     assert!(!service
         .account_credential_store()
@@ -396,7 +386,7 @@ async fn purge_on_unbind_removes_records_source_and_profile_directory() {
     assert!(result.purged_history);
     assert!(result.removed_profile_directory);
     assert_eq!(count_web_records(&service, &web.source_id).await, 0);
-    assert!(crate::backend::store::load_conversation_source_sqlx(
+    assert!(crate::backend::store::load_conversation_stream_sqlx(
         service.db.pool(),
         TENANT,
         &web.source_id,
@@ -511,8 +501,6 @@ async fn disabling_account_stops_its_source_from_syncing() {
         .create_account(web_create("chatgpt-web", "Disable me"))
         .await
         .expect("create account");
-    let web = view.web_sync.clone().expect("web config");
-
     service
         .set_account_enabled(AccountSetEnabledParams {
             account_id: view.account.id.clone(),
@@ -520,16 +508,6 @@ async fn disabling_account_stops_its_source_from_syncing() {
         })
         .await
         .expect("disable account");
-    let source = crate::backend::store::load_conversation_source_sqlx(
-        service.db.pool(),
-        TENANT,
-        &web.source_id,
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert!(!source.enabled);
-
     let enabled = service
         .set_account_enabled(AccountSetEnabledParams {
             account_id: view.account.id,
@@ -538,15 +516,6 @@ async fn disabling_account_stops_its_source_from_syncing() {
         .await
         .expect("enable account");
     assert_eq!(enabled.account.status, AccountStatus::Active);
-    let source = crate::backend::store::load_conversation_source_sqlx(
-        service.db.pool(),
-        TENANT,
-        &web.source_id,
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert!(source.enabled);
 
     drop(service);
     fs::remove_dir_all(&root).ok();
@@ -585,20 +554,17 @@ async fn reusing_a_source_from_another_site_is_rejected() {
     seed_web_adapter(&service, "chatgpt-web").await;
     seed_web_adapter(&service, "qwen-web").await;
     let now = Utc::now().to_rfc3339();
-    let foreign_source = ConversationSource {
+    let foreign_source = ConversationStream {
         id: "qwen-legacy".to_string(),
         adapter_id: "qwen-web".to_string(),
         name: "Qwen legacy".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "~/qwen-legacy".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_source_sqlx(
+    crate::backend::store::upsert_conversation_stream_sqlx(
         service.db.pool(),
         TENANT,
         &foreign_source,

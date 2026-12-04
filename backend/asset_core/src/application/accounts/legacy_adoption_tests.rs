@@ -2,7 +2,7 @@ use super::super::params::AccountListParams;
 use super::*;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationSource, ConversationSourceKind,
+    ConversationSourceKind, ConversationStream,
 };
 use crate::backend::infrastructure::path_utils::expand_path;
 use sqlx::AssertSqlSafe;
@@ -78,23 +78,20 @@ async fn seed_source_in(
     source_id: &str,
     adapter_id: &str,
     location: &str,
-    enabled: bool,
+    _enabled: bool,
 ) {
     let now = Utc::now().to_rfc3339();
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: format!("{adapter_id} legacy"),
         kind: ConversationSourceKind::Directory,
         location: location.to_string(),
         config_json: None,
-        enabled,
-        last_synced_at: Some("2026-11-01T00:00:00Z".to_string()),
-        last_sync_status: Some("completed".to_string()),
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("seed conversation source");
 }
@@ -192,7 +189,7 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
         1
     );
     assert_eq!(count_web_records(&third, "legacy-chatgpt-source").await, 2);
-    let source = crate::backend::store::load_conversation_source_sqlx(
+    let _source = crate::backend::store::load_conversation_stream_sqlx(
         third.db.pool(),
         TENANT,
         "legacy-chatgpt-source",
@@ -200,7 +197,6 @@ async fn startup_adopts_legacy_web_sources_idempotently_without_touching_records
     .await
     .unwrap()
     .expect("source still present");
-    assert!(source.enabled);
 
     drop(third);
     fs::remove_dir_all(&root).ok();
@@ -262,20 +258,11 @@ async fn legacy_probe_credentials_are_imported_into_the_credential_store() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn disabled_and_non_web_sources_are_not_adopted() {
+async fn non_web_sources_are_not_adopted() {
     let root = fixture_root("skip");
     let db_path = root.join("app.db");
     let service = open_service(&root).await;
-    seed_adapter(&service, "chatgpt-web", &["read_session", "web_records"]).await;
     seed_adapter(&service, "codex", &["read_session"]).await;
-    seed_source(
-        &service,
-        "disabled-web",
-        "chatgpt-web",
-        "~/disabled-web",
-        false,
-    )
-    .await;
     seed_source(&service, "codex-source", "codex", "~/codex", true).await;
     drop(service);
 
@@ -404,9 +391,8 @@ async fn harvester_only_third_party_source_is_adopted_without_conversation_adapt
     assert_eq!(web.site_id, "thirdparty-web");
     assert_eq!(web.source_id, "thirdparty-web-source");
     assert_eq!(
-        web.last_synced_at.as_deref(),
-        Some("2026-11-01T00:00:00Z"),
-        "legacy last_synced_at must carry over"
+        web.last_synced_at, None,
+        "the sync watermark now lives in conversation_sync_cursors, not the stream"
     );
     assert!(
         !location.join("conversation-adapter.json").exists(),

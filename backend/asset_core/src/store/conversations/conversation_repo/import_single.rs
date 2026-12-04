@@ -8,7 +8,7 @@ use crate::backend::store::conversations::snapshot::{
 pub(super) async fn import_single_session_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     session: &ConversationSession,
     now: &str,

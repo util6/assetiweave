@@ -395,18 +395,12 @@ export interface ConversationAdapterPackage {
   updated_at: string;
 }
 
-export interface ConversationSource {
+export interface ConversationAffectedSource {
   id: string;
   adapter_id: string;
   name: string;
   kind: ConversationSourceKind;
   location: string;
-  config_json?: string | null;
-  enabled: boolean;
-  last_synced_at?: string | null;
-  last_sync_status?: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface ConversationSession {

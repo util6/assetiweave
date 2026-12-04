@@ -440,7 +440,7 @@ sdk.runPlugin(async (input) => {
         .unwrap();
     assert_eq!(all_accounts.len(), 1);
     let source_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM conversation_sources WHERE adapter_id = 'chatgpt-web'",
+        "SELECT COUNT(*) FROM conversation_streams WHERE adapter_id = 'chatgpt-web'",
     )
     .fetch_one(service.pool())
     .await

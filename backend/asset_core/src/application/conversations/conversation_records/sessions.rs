@@ -356,7 +356,7 @@ impl AppService {
         .await
         .map_err(AppError::external)?;
 
-        let source = crate::backend::store::load_conversation_source_sqlx(
+        let source = crate::backend::store::load_conversation_stream_sqlx(
             pool,
             tenant_id,
             &detail.session.source_id,

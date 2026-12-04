@@ -39,7 +39,7 @@ impl AppService {
     #[allow(clippy::too_many_arguments)]
     pub async fn sync_single_conversation_source(
         &self,
-        source: &ConversationSource,
+        source: &ConversationStream,
         params: &ConversationSyncParams,
         record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
         settings: &Value,

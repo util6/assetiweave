@@ -3,7 +3,7 @@ use super::prelude::*;
 
 pub fn validate_external_adapter_for_method(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     method: &str,
 ) -> InfraResult<()> {
     if adapter.kind != ConversationAdapterKind::External {
@@ -79,7 +79,7 @@ pub fn validate_external_adapter_manifest_for_method(
     Ok(())
 }
 
-pub fn source_config_value(source: &ConversationSource) -> InfraResult<Option<Value>> {
+pub fn source_config_value(source: &ConversationStream) -> InfraResult<Option<Value>> {
     match source.config_json.as_deref() {
         Some(text) if !text.trim().is_empty() => Ok(Some(
             serde_json::from_str::<Value>(text).map_err(InfraError::external)?,
@@ -98,7 +98,7 @@ pub fn adapter_from_registration_preview(value: Value) -> InfraResult<Conversati
 
 pub async fn list_conversation_adapter_runtime_statuses_with_settings(
     adapters: &[ConversationAdapter],
-    sources: &[ConversationSource],
+    sources: &[ConversationStream],
     settings: &Value,
 ) -> InfraResult<Vec<ConversationAdapterRuntimeStatus>> {
     let mut requirements = adapter_runtime_requirements(adapters);

@@ -1,12 +1,12 @@
 use super::*;
 use crate::backend::domain::conversations::ConversationRecordKind;
 use crate::backend::domain::{
-    ConversationSource, ConversationSourceKind, ConversationSyncMode, NormalizedConversationPart,
+    ConversationSourceKind, ConversationStream, ConversationSyncMode, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::{
     import_conversation_sessions_advanced_sqlx, load_conversation_session_versions_sqlx,
-    upsert_conversation_source_sqlx, Database,
+    upsert_conversation_stream_sqlx, Database,
 };
 use sqlx::SqlitePool;
 use uuid::Uuid;
@@ -57,17 +57,14 @@ async fn open_legacy_fixture_pool(path: &std::path::Path) -> SqlitePool {
         .expect("open legacy fixture pool")
 }
 
-fn cursor_source(stream_key: &str, adapter_id: &str) -> ConversationSource {
-    ConversationSource {
+fn cursor_source(stream_key: &str, adapter_id: &str) -> ConversationStream {
+    ConversationStream {
         id: stream_key.to_string(),
         adapter_id: adapter_id.to_string(),
         name: format!("fixture {stream_key}"),
         kind: ConversationSourceKind::Live,
         location: format!("~/.assetiweave/fixtures/{stream_key}"),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-12-01T00:00:00+00:00".to_string(),
         updated_at: "2026-12-01T00:00:00+00:00".to_string(),
     }
@@ -108,7 +105,7 @@ fn session_fixture(external_id: &str) -> NormalizedConversationSession {
 
 async fn import_once(
     pool: &SqlitePool,
-    source: &ConversationSource,
+    source: &ConversationStream,
     mode: ConversationSyncMode,
     projection_version: Option<u32>,
     adapter_hash: Option<&str>,
@@ -134,8 +131,8 @@ async fn import_once(
     .expect("import sessions")
 }
 
-async fn seed_source(pool: &SqlitePool, source: &ConversationSource) {
-    upsert_conversation_source_sqlx(pool, TENANT, source)
+async fn seed_source(pool: &SqlitePool, source: &ConversationStream) {
+    upsert_conversation_stream_sqlx(pool, TENANT, source)
         .await
         .expect("seed source");
 }
@@ -269,7 +266,7 @@ async fn cursor_table_has_no_enabled_column_and_exactly_the_ticket_columns() {
 }
 
 #[tokio::test]
-async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
+async fn cursor_writes_compose_without_clobbering() {
     let db_path = temp_db_path("compose");
     let database = Database::open_async(&db_path)
         .await
@@ -334,37 +331,6 @@ async fn cursor_writes_compose_without_clobbering_and_mirror_legacy_columns() {
     assert_eq!(cursor.synced_card_contract_version, Some(2));
     assert_eq!(cursor.synced_payload_policy_version, Some(4));
     assert_eq!(cursor.synced_projection_version, Some(6));
-
-    // expand 半步：旧表列仍是 UI / legacy 迁移路径的读取面，必须保持同步。
-    #[derive(sqlx::FromRow)]
-    struct LegacyMirrorRow {
-        last_synced_at: Option<String>,
-        last_sync_status: Option<String>,
-        synced_adapter_hash: Option<String>,
-        synced_card_contract_version: Option<i64>,
-        synced_payload_policy_version: Option<i64>,
-        synced_projection_version: Option<i64>,
-    }
-    let legacy: LegacyMirrorRow = sqlx::query_as(
-        "SELECT last_synced_at, last_sync_status, synced_adapter_hash,
-                    synced_card_contract_version, synced_payload_policy_version,
-                    synced_projection_version
-             FROM conversation_sources WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .fetch_one(pool)
-    .await
-    .expect("read mirrored legacy columns");
-    assert_eq!(
-        legacy.last_synced_at.as_deref(),
-        Some("2026-12-03T09:00:00+00:00")
-    );
-    assert_eq!(legacy.last_sync_status.as_deref(), Some("completed"));
-    assert_eq!(legacy.synced_adapter_hash.as_deref(), Some("hash-a"));
-    assert_eq!(legacy.synced_card_contract_version, Some(2));
-    assert_eq!(legacy.synced_payload_policy_version, Some(4));
-    assert_eq!(legacy.synced_projection_version, Some(6));
 
     drop(database);
     let _ = std::fs::remove_file(&db_path);
@@ -534,7 +500,7 @@ async fn reparse_decisions_are_driven_by_the_cursor_table() {
 }
 
 #[tokio::test]
-async fn legacy_source_columns_no_longer_drive_sync_decisions() {
+async fn drifted_cursor_forces_reparse() {
     let db_path = temp_db_path("legacy-ignored");
     let database = Database::open_async(&db_path)
         .await
@@ -551,41 +517,7 @@ async fn legacy_source_columns_no_longer_drive_sync_decisions() {
     )
     .await;
 
-    // 旧表契约列被人为改成漂移值，但游标表仍然匹配：以游标表为准，不许重解析。
-    sqlx::query(
-        "UPDATE conversation_sources SET synced_projection_version = 999
-         WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .execute(pool)
-    .await
-    .expect("drift legacy columns only");
-
-    let skipped = import_once(
-        pool,
-        &source,
-        ConversationSyncMode::Incremental,
-        Some(6),
-        Some("hash-a"),
-    )
-    .await;
-    assert_eq!(
-        skipped.changed_session_count, 0,
-        "matching cursor must win over drifted legacy columns"
-    );
-    assert_eq!(skipped.skipped_session_count, 1);
-
-    // 反向：旧表回归匹配值，游标表漂移。若读路径还在旧表，就会漏判重解析。
-    sqlx::query(
-        "UPDATE conversation_sources SET synced_projection_version = 6
-         WHERE tenant_id = ?1 AND id = ?2",
-    )
-    .bind(TENANT)
-    .bind("codex-live")
-    .execute(pool)
-    .await
-    .expect("restore legacy columns");
+    // 游标契约漂移：以游标表为准，必须触发重解析。
     sqlx::query(
         "UPDATE conversation_sync_cursors SET synced_projection_version = 999
          WHERE tenant_id = ?1 AND stream_key = ?2",
@@ -610,5 +542,97 @@ async fn legacy_source_columns_no_longer_drive_sync_decisions() {
     );
 
     drop(database);
+    let _ = std::fs::remove_file(&db_path);
+}
+
+/// #351 contract 半步：DROP conversation_sources 必须只动身份表，
+/// 数据流身份（id/location）与历史会话行数 100% 保留，游标行不受影响。
+#[tokio::test]
+async fn drop_migration_removes_table_but_preserves_streams_history_and_cursors() {
+    let db_path = temp_db_path("drop-351");
+    let pool = open_legacy_fixture_pool(&db_path).await;
+
+    sqlx::raw_sql(LEGACY_SOURCES_DDL)
+        .execute(&pool)
+        .await
+        .expect("create frozen legacy source table");
+    sqlx::raw_sql(
+        r#"
+        CREATE TABLE conversation_sessions (
+            tenant_id TEXT NOT NULL,
+            id TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, id)
+        );
+        INSERT INTO conversation_sessions (tenant_id, id, source_id)
+            VALUES ('default', 'session-a', 'codex-live'),
+                   ('default', 'session-b', 'codex-live');
+        CREATE TABLE conversation_sync_cursors (
+            tenant_id TEXT NOT NULL,
+            stream_key TEXT NOT NULL,
+            adapter_id TEXT NOT NULL,
+            last_synced_at TEXT,
+            last_sync_status TEXT,
+            synced_adapter_hash TEXT,
+            synced_card_contract_version INTEGER,
+            synced_payload_policy_version INTEGER,
+            synced_projection_version INTEGER,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, stream_key)
+        );
+        INSERT INTO conversation_sync_cursors (
+            tenant_id, stream_key, adapter_id, last_synced_at, last_sync_status, updated_at
+        ) VALUES ('default', 'codex-live', 'codex', '2026-12-01T00:00:00Z', 'completed', '2026-12-01T00:00:00Z');
+        INSERT INTO conversation_sources (
+            tenant_id, id, adapter_id, name, kind, location, config_json, enabled,
+            last_synced_at, last_sync_status, created_at, updated_at,
+            synced_adapter_hash, synced_card_contract_version,
+            synced_payload_policy_version, synced_projection_version
+        ) VALUES ('default', 'codex-live', 'codex', 'Codex', 'live', '~/.codex', NULL, 1,
+            '2026-12-01T00:00:00Z', 'completed',
+            '2026-11-01T00:00:00Z', '2026-12-01T00:00:00Z', 'hash', 1, 2, 3);
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed legacy sources + history + cursors");
+
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/20261205000002_drop_conversation_sources.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("run #351 drop migration");
+
+    let legacy_table_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='conversation_sources'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count legacy table");
+    assert_eq!(legacy_table_count, 0, "conversation_sources must be gone");
+
+    let location: String =
+        sqlx::query_scalar("SELECT location FROM conversation_streams WHERE id = 'codex-live'")
+            .fetch_one(&pool)
+            .await
+            .expect("stream identity preserved");
+    assert_eq!(location, "~/.codex", "stream location must be carried over");
+
+    let session_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM conversation_sessions")
+        .fetch_one(&pool)
+        .await
+        .expect("count history rows");
+    assert_eq!(session_count, 2, "history rows must be untouched");
+
+    let cursor_status: String = sqlx::query_scalar(
+        "SELECT last_sync_status FROM conversation_sync_cursors WHERE stream_key = 'codex-live'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("cursor preserved");
+    assert_eq!(cursor_status, "completed", "cursors must survive the drop");
+
+    drop(pool);
     let _ = std::fs::remove_file(&db_path);
 }

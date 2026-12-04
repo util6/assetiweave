@@ -6,7 +6,7 @@ use super::*;
 pub async fn import_conversation_sessions_advanced_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
     mut session_failures: Vec<crate::backend::domain::SessionSyncFailure>,

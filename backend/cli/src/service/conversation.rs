@@ -36,15 +36,6 @@ impl<'a> ConversationOperations<'a> {
         Ok(serde_json::to_value(result)?)
     }
 
-    pub async fn list_sources(&self) -> Result<Value> {
-        let sources = self
-            .app_service
-            .list_sources()
-            .await
-            .context("failed to list sources")?;
-        Ok(serde_json::to_value(sources)?)
-    }
-
     pub async fn sync_conversations(&self, args: &ConversationSyncArgs) -> Result<Value> {
         let mode = if args.full {
             ConversationSyncMode::Full
@@ -82,26 +73,6 @@ impl<'a> ConversationOperations<'a> {
         }
 
         let result = result.context("failed to synchronize conversations")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn sync_source(&self, source_id: String, full: bool) -> Result<Value> {
-        let params = ConversationSyncParams {
-            source_id: Some(source_id),
-            adapter_id: None,
-            record_kind: None,
-            mode: if full {
-                ConversationSyncMode::Full
-            } else {
-                ConversationSyncMode::Incremental
-            },
-            dry_run: false,
-        };
-        let result = self
-            .app_service
-            .sync_conversations(params)
-            .await
-            .context("failed to sync conversation source")?;
         Ok(serde_json::to_value(result)?)
     }
 

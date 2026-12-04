@@ -20,8 +20,7 @@ use crate::backend::store::{
     begin_immediate, count_web_record_sessions_by_source_sqlx, delete_account_sqlx_tx,
     insert_account_sqlx_tx, insert_web_sync_config_sqlx_tx, list_accounts_sqlx,
     list_web_sync_configs_sqlx, load_account_sqlx, load_web_sync_config_sqlx,
-    set_conversation_source_enabled_sqlx_tx, update_account_sqlx_tx,
-    upsert_conversation_source_sqlx_tx,
+    update_account_sqlx_tx, upsert_conversation_stream_sqlx_tx,
 };
 use chrono::Utc;
 use std::collections::HashMap;
@@ -138,7 +137,7 @@ impl AppService {
                 .map_err(AppError::Store)?;
             if let Some(plan) = &plan {
                 if plan.source_is_new {
-                    upsert_conversation_source_sqlx_tx(&mut tx, tenant_id, &plan.source)
+                    upsert_conversation_stream_sqlx_tx(&mut tx, tenant_id, &plan.source)
                         .await
                         .map_err(AppError::Store)?;
                 }
@@ -210,17 +209,6 @@ impl AppService {
         update_account_sqlx_tx(&mut tx, tenant_id, &account)
             .await
             .map_err(AppError::Store)?;
-        if let Some(web_sync) = &web_sync {
-            set_conversation_source_enabled_sqlx_tx(
-                &mut tx,
-                tenant_id,
-                &web_sync.source_id,
-                params.enabled,
-                &now,
-            )
-            .await
-            .map_err(AppError::Store)?;
-        }
         tx.commit().await.map_err(AppError::Db)?;
         self.view_with_synced_count(account, web_sync).await
     }
@@ -312,7 +300,6 @@ impl AppService {
         let account = self.require_account(&params.account_id).await?;
         let tenant_id = self.tenant_id().to_string();
         let web_sync = self.load_web_sync_optional(&account).await?;
-        let now = Utc::now().to_rfc3339();
 
         let mut tx = begin_immediate(self.db.pool())
             .await
@@ -333,20 +320,10 @@ impl AppService {
                 )
                 .await
                 .map_err(AppError::Store)?;
-                crate::backend::store::delete_conversation_source_sqlx_tx(
+                crate::backend::store::delete_conversation_stream_sqlx_tx(
                     &mut tx,
                     &tenant_id,
                     &web_sync.source_id,
-                )
-                .await
-                .map_err(AppError::Store)?;
-            } else {
-                set_conversation_source_enabled_sqlx_tx(
-                    &mut tx,
-                    &tenant_id,
-                    &web_sync.source_id,
-                    false,
-                    &now,
                 )
                 .await
                 .map_err(AppError::Store)?;

@@ -4,7 +4,7 @@ use super::*;
 pub async fn import_conversation_sessions_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     dry_run: bool,
 ) -> StoreResult<ConversationImportResult> {
@@ -17,7 +17,7 @@ pub async fn import_conversation_sessions_sqlx(
 pub(super) async fn import_conversation_sessions_with_presence_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
     dry_run: bool,
@@ -50,7 +50,7 @@ pub(super) fn ensure_sync_import_active(
 pub async fn import_conversation_sessions_with_control_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
     dry_run: bool,

@@ -129,14 +129,22 @@ sdk.runPlugin(async (input) => {
     assert_eq!(count_web_records(&service, &web_sync.source_id).await, 1);
     assert_eq!(sync_result["results"][0]["session_count"].as_u64(), Some(1));
 
-    let source = load_conversation_source_sqlx(service.db.pool(), TENANT, &web_sync.source_id)
+    let cursor = crate::backend::store::load_conversation_sync_cursor_sqlx(
+        service.db.pool(),
+        TENANT,
+        &web_sync.source_id,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        cursor.last_synced_at.is_some(),
+        "save_source_sync_cursor must preserve last_synced_at written by import"
+    );
+    let source = load_conversation_stream_sqlx(service.db.pool(), TENANT, &web_sync.source_id)
         .await
         .unwrap()
         .unwrap();
-    assert!(
-        source.last_synced_at.is_some(),
-        "save_source_sync_cursor must preserve last_synced_at written by import"
-    );
     assert_eq!(
         load_source_sync_cursor(&source),
         Some(serde_json::json!({ "since": "2026-11-26T10:00:00Z" }))
@@ -287,20 +295,17 @@ fs.writeFileSync(path.join(outDir, "harvester-ran.txt"), process.env.ASSETIWEAVE
         .declare_adapter_plugin_enabled("legacy-web")
         .await
         .unwrap();
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "legacy-web-source".to_string(),
         adapter_id: "legacy-web".to_string(),
         name: "Legacy Web Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: legacy_dir.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), TENANT, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), TENANT, &source)
         .await
         .unwrap();
 
@@ -479,7 +484,7 @@ sdk.runPlugin(async () => {
     )
     .await;
     let web_sync = account.web_sync.unwrap();
-    let source = load_conversation_source_sqlx(service.db.pool(), TENANT, &web_sync.source_id)
+    let source = load_conversation_stream_sqlx(service.db.pool(), TENANT, &web_sync.source_id)
         .await
         .unwrap()
         .unwrap();

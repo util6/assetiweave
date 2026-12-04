@@ -1,12 +1,12 @@
 use super::*;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::conversations::conversation_repo::{
     import_conversation_sessions_with_control_sqlx, upsert_conversation_adapter_sqlx,
-    upsert_conversation_source_sqlx,
+    upsert_conversation_stream_sqlx,
 };
 use crate::backend::store::Database;
 use uuid::Uuid;
@@ -296,7 +296,7 @@ async fn rewind_keeps_subagent_assets_and_marks_them_missing() {
     assert!(parent_session_exists(pool, "parent-1").await);
 }
 
-async fn fixture_database(label: &str) -> (Database, ConversationSource) {
+async fn fixture_database(label: &str) -> (Database, ConversationStream) {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-subagent-{label}-{}.sqlite",
         Uuid::new_v4()
@@ -323,16 +323,13 @@ async fn fixture_database(label: &str) -> (Database, ConversationSource) {
         created_at: "2026-11-09T00:00:00Z".to_string(),
         updated_at: "2026-11-09T00:00:00Z".to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: format!("{label}-source"),
         adapter_id: adapter.id.clone(),
         name: format!("{label} source"),
         kind: ConversationSourceKind::Directory,
         location: format!("/tmp/{label}/sessions"),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-11-09T00:00:00Z".to_string(),
         updated_at: "2026-11-09T00:00:00Z".to_string(),
     };
@@ -340,7 +337,7 @@ async fn fixture_database(label: &str) -> (Database, ConversationSource) {
     upsert_conversation_adapter_sqlx(pool, TEST_TENANT_ID, &adapter)
         .await
         .unwrap();
-    upsert_conversation_source_sqlx(pool, TEST_TENANT_ID, &source)
+    upsert_conversation_stream_sqlx(pool, TEST_TENANT_ID, &source)
         .await
         .unwrap();
     (database, source)

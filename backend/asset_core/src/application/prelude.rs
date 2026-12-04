@@ -25,7 +25,7 @@ pub use crate::backend::{
     },
     domain::{
         Asset, AssetGroup, AssetGroupDetail, AssetKind, AssetMount, ConversationAdapter,
-        ConversationAdapterPackage, ConversationSource, DeploymentStrategy,
+        ConversationAdapterPackage, ConversationStream, DeploymentStrategy,
         MemoryRecallContentReference, MemoryRecallSearchHit, MemoryRecallSearchResult,
         MemoryRecallSession, MemoryRecallSessionReference, MemoryRecallSessionStatus,
         MemoryRecallStructuredOutput, MemoryRecallTurn, MemoryRecallTurnRef,
