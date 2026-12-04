@@ -1,0 +1,94 @@
+use super::*;
+use crate::backend::application::AppService;
+use crate::backend::infrastructure::tasks::{TaskAdmission, TaskKind, TaskOutput, TaskSpec};
+use std::fs;
+
+async fn open_isolated_service(label: &str) -> (AppService, PathBuf) {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-state-revisions-{label}-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create isolated test root");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open application service");
+    (service, root)
+}
+
+async fn revision_row_count(service: &AppService) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM state_revisions WHERE tenant_id = ?1")
+        .bind(service.tenant_id())
+        .fetch_one(service.db.pool())
+        .await
+        .expect("count revision rows")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn internal_task_and_outbox_writes_never_bump_any_domain() {
+    let (service, root) = open_isolated_service("internal-only").await;
+
+    // Task center write: a managed pipeline task persists rows in `tasks`.
+    let spec = TaskSpec::new(TaskKind::Scan, None).with_admission(TaskAdmission::Managed);
+    let handle = service
+        .execute_task(spec, |_cx| async move {
+            Ok(TaskOutput::new("noop".to_string()))
+        })
+        .await
+        .expect("execute managed task");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("task finished");
+
+    // Event log write: `domain_event_outbox` + consumer offsets are internal.
+    let mut tx = service.db.begin_immediate().await.expect("begin tx");
+    crate::backend::store::append_outbox_event_sqlx_tx(
+        &mut tx,
+        &crate::backend::domain::conversations::DomainEvent::conversation_source_committed(
+            service.tenant_id(),
+            "sync-run-internal-only",
+            "source-internal-only",
+            1,
+            vec!["session-internal-only".to_string()],
+        ),
+    )
+    .await
+    .expect("append outbox event");
+    tx.commit().await.expect("commit outbox event");
+
+    let outbox_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM domain_event_outbox")
+        .fetch_one(service.db.pool())
+        .await
+        .expect("count outbox rows");
+    assert!(outbox_rows > 0, "outbox row was written");
+
+    let view = service.state_revisions().await.expect("read revisions");
+    for domain in StateDomain::ALL {
+        assert_eq!(
+            view.revision(domain),
+            0,
+            "internal tables must not bump {domain}"
+        );
+    }
+    assert_eq!(revision_row_count(&service).await, 0, "no domain rows");
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tenant_that_never_wrote_reports_six_zero_revisions() {
+    let (service, root) = open_isolated_service("fresh").await;
+
+    let view = service.state_revisions().await.expect("read revisions");
+
+    assert_eq!(view.tenant_id, service.tenant_id());
+    assert_eq!(view.revisions.len(), 6, "every domain is always present");
+    for domain in StateDomain::ALL {
+        assert_eq!(view.revision(domain), 0, "domain {domain} starts at zero");
+    }
+    assert_eq!(revision_row_count(&service).await, 0, "no rows written");
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
