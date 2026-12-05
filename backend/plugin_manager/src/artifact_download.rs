@@ -36,12 +36,16 @@ pub(crate) struct AcquiredArtifact {
 
 /// Downloads or copies `spec`'s artifact to `destination` and verifies its hash.
 ///
-/// `expected` is the already-normalised, lowercase hexadecimal digest.
+/// `expected` is the already-normalised, lowercase hexadecimal digest, or `None`
+/// when the caller's [`crate::verify_policy::VerificationPolicy`] explicitly
+/// permits an unsigned artifact. Even when `expected` is `None` the bytes are
+/// still hashed on the way through, so the returned [`AcquiredArtifact`] always
+/// records the digest that was actually observed.
 pub(crate) async fn acquire(
     http: &reqwest::Client,
     spec: &ArtifactSpec,
     destination: &Path,
-    expected: &str,
+    expected: Option<&str>,
     options: &ArtifactInstallOptions,
     progress: &ProgressReporter,
 ) -> Result<AcquiredArtifact, RegistryError> {
@@ -57,12 +61,14 @@ pub(crate) async fn acquire(
     };
 
     let actual = format!("{:x}", hasher.finalize());
-    if actual != expected {
-        let _ = tokio::fs::remove_file(destination).await;
-        return Err(RegistryError::ArtifactHashMismatch {
-            expected: expected.to_string(),
-            actual,
-        });
+    if let Some(expected) = expected {
+        if actual != expected {
+            let _ = tokio::fs::remove_file(destination).await;
+            return Err(RegistryError::ArtifactHashMismatch {
+                expected: expected.to_string(),
+                actual,
+            });
+        }
     }
     Ok(AcquiredArtifact {
         bytes: written,
