@@ -2,96 +2,85 @@ use chrono::{DateTime, Utc};
 
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
-use crate::backend::store;
+use crate::backend::domain::conversations::ConversationSessionListItem;
+use std::collections::HashMap;
+
+/// 单页拉取条数：未处理过滤必须在分页之前完成，因此内部按页扫描。
+const UNPROCESSED_SCAN_PAGE_SIZE: usize = 200;
+/// 单次扫描的会话上限，防止极端库规模下无限翻页。
+const UNPROCESSED_SCAN_CAP: usize = 20_000;
+
+/// 未处理会话发现参数。
+#[derive(Debug, Clone, Default)]
+pub struct UnprocessedSessionScanParams {
+    /// 基础过滤条件（适配器 / 来源 / 查询 / 项目 / 时间窗口）。
+    pub list: ConversationSessionListParams,
+    /// 过滤完成后返回的条数。
+    pub limit: usize,
+    /// 过滤完成后再跳过的条数（用于翻页）。
+    pub offset: usize,
+}
 
 impl AppService {
-    /// 检查当前租户是否存在待处理的 Memory 任务或事实
-    pub async fn has_pending_memory_work(&self, now: DateTime<Utc>) -> AppResult<bool> {
-        let pool = self.db.pool();
-        let tenant_id = self.tenant_id();
-        let now_text = now.to_rfc3339();
-
-        // 1. 恢复过期的租约，避免中断的 running 孤儿任务导致死锁
-        let _ = store::recover_expired_session_memory_leases_sqlx(pool, tenant_id, &now_text).await;
-        let _ = store::recover_expired_recent_memory_leases_sqlx(pool, tenant_id, &now_text).await;
-        let _ =
-            store::recover_expired_memory_maintenance_leases_sqlx(pool, tenant_id, &now_text).await;
-
-        // 清理超期(>48h)的孤儿 queued recent 任务，防止历史残留数据锁死调度探测
-        let stale_watermark = (now - chrono::Duration::hours(48)).to_rfc3339();
-        let _ = sqlx::query(
-            "UPDATE recent_memory_jobs SET status = 'stale', updated_at = ?1 \
-             WHERE tenant_id = ?2 AND status = 'queued' AND target_watermark_utc < ?3",
-        )
-        .bind(&now_text)
-        .bind(tenant_id)
-        .bind(&stale_watermark)
-        .execute(pool)
-        .await;
-
-        // 2. 检查是否有等待调度的持久化 Job (queued 或达到退避重试时间的 failed)
-        if !store::list_session_memory_job_ids_for_scheduler_sqlx(pool, tenant_id, &now_text, 1)
-            .await?
-            .is_empty()
-            || !store::list_recent_memory_job_ids_for_scheduler_sqlx(pool, tenant_id, &now_text, 1)
-                .await?
-                .is_empty()
-            || !store::list_memory_maintenance_job_ids_for_scheduler_sqlx(
-                pool, tenant_id, &now_text, 1,
-            )
-            .await?
-            .is_empty()
-        {
-            return Ok(true);
-        }
-
-        // 3. 检查是否有新会话进入 Phase 1
-        if let Some((_target, prepared)) = self
-            .ensure_recent_snapshot_phase1_jobs_at(now, false)
-            .await?
-        {
-            if prepared > 0 {
-                return Ok(true);
-            }
-        }
-
-        // 4. 检查是否需要生成新的 Recent 快照（且排除重试次数超限或处于退避期的 job）
-        if let Some(prep) = self
-            .prepare_recent_snapshot_generation_for_pipeline(Some(now), false)
-            .await?
-        {
-            let existing: Option<(String, i64, Option<String>)> = sqlx::query_as(
-                "SELECT status, retry_count, retry_at FROM recent_memory_jobs \
-                 WHERE tenant_id = ?1 AND target_watermark_utc = ?2 AND window_hours = ?3 \
-                 AND target_fingerprint = ?4 AND content_fingerprint = ?5 LIMIT 1",
-            )
-            .bind(tenant_id)
-            .bind(&prep.target.target_watermark_utc.to_rfc3339())
-            .bind(prep.target.window_hours)
-            .bind(&prep.target_fingerprint)
-            .bind(&prep.content_fingerprint)
-            .fetch_optional(pool)
+    /// 检查当前租户是否存在待处理的 Memory 任务或事实。
+    /// 脱钩旧 SQLite 水位表与 48h 窗口，只要存在未处理轮次的会话即返回 true。
+    pub async fn has_pending_memory_work(&self, _now: DateTime<Utc>) -> AppResult<bool> {
+        let sessions = self
+            .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            })
             .await?;
+        Ok(!sessions.is_empty())
+    }
 
-            if let Some((status, retry_count, retry_at)) = existing {
-                match status.as_str() {
-                    "queued" => return Ok(true),
-                    "failed" => {
-                        if retry_count < store::MAX_RECENT_MEMORY_JOB_RETRIES {
-                            if let Some(at) = retry_at {
-                                if at <= now_text {
-                                    return Ok(true);
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            } else {
-                return Ok(true);
+    /// 列出仍有未处理轮次（`watermark < turn_count`）的会话。
+    ///
+    /// 默认按时间正序（ASC，由旧到新）扫描，确保最早积压的会话优先被发现和处理。
+    /// 未处理判定发生在分页**之前**：先按基础条件逐页扫描，再用单文件全局水位过滤，
+    /// 最后才按 `offset`/`limit` 截断。
+    pub async fn list_unprocessed_conversation_sessions(
+        &self,
+        params: UnprocessedSessionScanParams,
+    ) -> AppResult<Vec<ConversationSessionListItem>> {
+        let watermarks = self.memory_session_watermark_index().await?;
+        let mut collected = Vec::new();
+        let mut scanned = 0usize;
+        let mut page_offset = 0usize;
+
+        while scanned < UNPROCESSED_SCAN_CAP && collected.len() < params.offset + params.limit {
+            let mut page_params = params.list.clone();
+            page_params.order_asc = true;
+            page_params.limit = Some(UNPROCESSED_SCAN_PAGE_SIZE);
+            page_params.offset = Some(page_offset);
+            let page = self.list_conversation_sessions(page_params).await?;
+            let page_len = page.len();
+            scanned += page_len;
+            collected.extend(
+                page.into_iter()
+                    .filter(|item| is_unprocessed(item, &watermarks)),
+            );
+            if page_len < UNPROCESSED_SCAN_PAGE_SIZE {
+                break;
             }
+            page_offset += page_len;
         }
 
-        Ok(false)
+        Ok(collected
+            .into_iter()
+            .skip(params.offset)
+            .take(params.limit)
+            .collect())
     }
+}
+
+fn is_unprocessed(item: &ConversationSessionListItem, watermarks: &HashMap<String, u32>) -> bool {
+    if item.turn_count == 0 {
+        return false;
+    }
+    let watermark =
+        crate::backend::domain::memory::lookup_watermark_in_index(watermarks, &item.session.id)
+            .unwrap_or(0);
+    watermark < item.turn_count as u32
 }

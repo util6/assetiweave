@@ -1,0 +1,527 @@
+//! Official ACP client connection with the full interactive handler set.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use agent_client_protocol::schema::v1::{
+    CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
+    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse,
+    ElicitationAcceptAction, ElicitationAction, FileSystemCapabilities, Implementation,
+    InitializeRequest, InitializeResponse, KillTerminalRequest, KillTerminalResponse,
+    LoadSessionRequest, LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse,
+    PromptRequest, PromptResponse, ReadTextFileRequest, ReadTextFileResponse,
+    ReleaseTerminalRequest, ReleaseTerminalResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
+    ResumeSessionResponse, SelectedPermissionOutcome, SessionId, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, TerminalOutputRequest, WaitForTerminalExitRequest,
+    WaitForTerminalExitResponse,
+};
+use agent_client_protocol::{
+    on_receive_notification, on_receive_request, Agent, Client, ConnectionTo,
+};
+use agent_contracts::{ProviderError, ProviderInstanceId};
+use tokio::sync::{oneshot, watch};
+
+use super::bridge::{answers_to_content, AcpBridge, InputChoice, PermissionChoice};
+use super::events::normalize_notification;
+use super::flavor::{self, SharedAcpFlavorHook};
+use super::transport::AcpLines;
+
+/// Static options for one ACP connection.
+#[derive(Clone, Debug)]
+pub struct AcpClientOptions {
+    /// Client name sent in `initialize`.
+    pub client_name: String,
+    /// Client version sent in `initialize`.
+    pub client_version: String,
+    /// Handshake deadline.
+    pub initialize_timeout: Duration,
+    /// MCP servers injected on every session create/load/resume.
+    pub mcp_servers: Vec<McpServer>,
+    /// Additional workspace roots sent with session setup.
+    pub extra_roots: Vec<PathBuf>,
+}
+
+impl Default for AcpClientOptions {
+    fn default() -> Self {
+        Self {
+            client_name: "AssetIWeave".to_string(),
+            client_version: env!("CARGO_PKG_VERSION").to_string(),
+            initialize_timeout: Duration::from_secs(90),
+            mcp_servers: Vec::new(),
+            extra_roots: Vec::new(),
+        }
+    }
+}
+
+/// Live ACP connection bound to one application thread.
+pub struct AcpConnection {
+    connection: ConnectionTo<Agent>,
+    initialize: InitializeResponse,
+    shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
+    actor: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    actor_abort: tokio::task::AbortHandle,
+    disconnect: watch::Receiver<Option<ProviderError>>,
+    bridge: AcpBridge,
+    options: AcpClientOptions,
+    flavor: Option<SharedAcpFlavorHook>,
+}
+
+impl AcpConnection {
+    /// Connects and performs the ACP handshake.
+    pub async fn connect(
+        transport: AcpLines,
+        bridge: AcpBridge,
+        options: AcpClientOptions,
+        flavor: Option<SharedAcpFlavorHook>,
+        instance_id: ProviderInstanceId,
+    ) -> Result<Self, ProviderError> {
+        let (initialize_tx, initialize_rx) = oneshot::channel();
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        let (disconnect_tx, disconnect_rx) = watch::channel(None);
+        let capabilities = ClientCapabilities::new()
+            .fs(FileSystemCapabilities::new().read_text_file(true))
+            .terminal(true);
+        let initialize_request =
+            InitializeRequest::new(agent_client_protocol::schema::ProtocolVersion::V1)
+                .client_info(Implementation::new(
+                    options.client_name.clone(),
+                    options.client_version.clone(),
+                ))
+                .client_capabilities(capabilities);
+
+        let handler_bridge = bridge.clone();
+        let notification_bridge = bridge.clone();
+        let notification_flavor = flavor.clone();
+        let notification_instance = instance_id.clone();
+        let permission_bridge = bridge.clone();
+        let elicitation_bridge = bridge.clone();
+        let terminal_create = bridge.clone();
+        let terminal_output = bridge.clone();
+        let terminal_wait = bridge.clone();
+        let terminal_kill = bridge.clone();
+        let terminal_release = bridge.clone();
+
+        let actor = tokio::spawn(async move {
+            let thread_id = handler_bridge.thread_id().clone();
+            let result = Client
+                .builder()
+                .on_receive_notification(
+                    async move |notification, _cx| {
+                        let turn_id = notification_bridge.current_turn();
+                        let params =
+                            serde_json::to_value(&notification).unwrap_or(serde_json::Value::Null);
+                        let mut events =
+                            normalize_notification(notification, &thread_id, turn_id.as_ref());
+                        if events.is_empty() {
+                            events = flavor::extension_events(
+                                notification_flavor.as_deref(),
+                                "session/update",
+                                params,
+                                &thread_id,
+                                turn_id.as_ref(),
+                                &notification_instance,
+                            );
+                        }
+                        for event in events {
+                            notification_bridge.emit(event);
+                        }
+                        Ok(())
+                    },
+                    on_receive_notification!(),
+                )
+                .on_receive_request(
+                    async move |request: RequestPermissionRequest, responder, _cx| {
+                        let choice = permission_bridge.request_permission(&request).await;
+                        let outcome = match choice {
+                            PermissionChoice::Selected(option_id) => {
+                                RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                                    option_id,
+                                ))
+                            }
+                            PermissionChoice::Cancelled => RequestPermissionOutcome::Cancelled,
+                        };
+                        responder.respond(RequestPermissionResponse::new(outcome))?;
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: CreateElicitationRequest, responder, _cx| {
+                        let choice = elicitation_bridge.request_input(&request).await;
+                        let action = match choice {
+                            InputChoice::Accept(answers) => ElicitationAction::Accept(
+                                ElicitationAcceptAction::new()
+                                    .content(answers_to_content(&answers)),
+                            ),
+                            InputChoice::Decline => ElicitationAction::Decline,
+                            InputChoice::Cancel => ElicitationAction::Cancel,
+                        };
+                        responder.respond(CreateElicitationResponse::new(action))?;
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: CreateTerminalRequest, responder, _cx| {
+                        match terminal_create.terminals().create(&request).await {
+                            Ok(terminal_id) => {
+                                responder.respond(CreateTerminalResponse::new(terminal_id))?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error.to_string())?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: TerminalOutputRequest, responder, _cx| {
+                        match terminal_output
+                            .terminals()
+                            .output(&request.terminal_id)
+                            .await
+                        {
+                            Ok(output) => {
+                                responder.respond(output)?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error.to_string())?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: WaitForTerminalExitRequest, responder, _cx| {
+                        match terminal_wait.terminals().wait(&request.terminal_id).await {
+                            Ok(status) => {
+                                responder.respond(WaitForTerminalExitResponse::new(status))?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error.to_string())?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: KillTerminalRequest, responder, _cx| {
+                        match terminal_kill.terminals().kill(&request.terminal_id).await {
+                            Ok(()) => {
+                                responder.respond(KillTerminalResponse::new())?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error.to_string())?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: ReleaseTerminalRequest, responder, _cx| {
+                        match terminal_release
+                            .terminals()
+                            .release(&request.terminal_id)
+                            .await
+                        {
+                            Ok(()) => {
+                                responder.respond(ReleaseTerminalResponse::new())?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error.to_string())?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .on_receive_request(
+                    async move |request: ReadTextFileRequest, responder, _cx| {
+                        match read_text_file(&request).await {
+                            Ok(content) => {
+                                responder.respond(ReadTextFileResponse::new(content))?;
+                            }
+                            Err(error) => {
+                                responder.respond_with_internal_error(error)?;
+                            }
+                        }
+                        Ok(())
+                    },
+                    on_receive_request!(),
+                )
+                .connect_with(transport, async move |connection: ConnectionTo<Agent>| {
+                    let initialize = connection
+                        .send_request(initialize_request)
+                        .block_task()
+                        .await;
+                    match initialize {
+                        Ok(response) => {
+                            let _ = initialize_tx.send(Ok(response));
+                        }
+                        Err(error) => {
+                            let _ = initialize_tx.send(Err(ProviderError::Protocol {
+                                operation: "initialize".to_string(),
+                                message: error.to_string(),
+                                retryable: true,
+                            }));
+                            return Ok(());
+                        }
+                    }
+                    if ready_tx.send(connection).is_err() {
+                        return Ok(());
+                    }
+                    let _ = shutdown_rx.await;
+                    Ok(())
+                })
+                .await;
+
+            let reason = match &result {
+                Ok(()) => ProviderError::SessionStopped {
+                    message: "ACP connection closed".to_string(),
+                },
+                Err(error) => ProviderError::Protocol {
+                    operation: "transport".to_string(),
+                    message: error.to_string(),
+                    retryable: true,
+                },
+            };
+            let _ = disconnect_tx.send(Some(reason));
+        });
+        let actor_abort = actor.abort_handle();
+
+        let initialize = match tokio::time::timeout(options.initialize_timeout, initialize_rx).await
+        {
+            Ok(Ok(Ok(initialize))) => initialize,
+            Ok(Ok(Err(error))) => {
+                actor.abort();
+                return Err(error);
+            }
+            Ok(Err(_)) => {
+                actor.abort();
+                return Err(ProviderError::Protocol {
+                    operation: "initialize".to_string(),
+                    message: "ACP actor closed during initialize".to_string(),
+                    retryable: true,
+                });
+            }
+            Err(_) => {
+                actor.abort();
+                return Err(ProviderError::Timeout {
+                    message: "ACP initialize timed out".to_string(),
+                });
+            }
+        };
+        let connection = match ready_rx.await {
+            Ok(connection) => connection,
+            Err(_) => {
+                actor.abort();
+                return Err(ProviderError::Protocol {
+                    operation: "initialize".to_string(),
+                    message: "ACP connection was not established".to_string(),
+                    retryable: true,
+                });
+            }
+        };
+
+        Ok(Self {
+            connection,
+            initialize,
+            shutdown_tx: Mutex::new(Some(shutdown_tx)),
+            actor: Mutex::new(Some(actor)),
+            actor_abort,
+            disconnect: disconnect_rx,
+            bridge,
+            options,
+            flavor,
+        })
+    }
+
+    /// Applies seam 3: orders configured servers so the hooked preferred transport leads.
+    fn session_mcp_servers(&self) -> Vec<McpServer> {
+        let offered = flavor::offered_mcp_transports(self.agent_capabilities());
+        let preferred = self
+            .flavor
+            .as_deref()
+            .and_then(|hook| hook.preferred_mcp_transport(&offered));
+        flavor::order_mcp_servers(&self.options.mcp_servers, preferred)
+    }
+
+    /// Returns negotiated agent capabilities.
+    pub fn initialize_response(&self) -> &InitializeResponse {
+        &self.initialize
+    }
+
+    /// Returns the bridge bound to this connection.
+    pub fn bridge(&self) -> &AcpBridge {
+        &self.bridge
+    }
+
+    /// Subscribes to the connection-closed signal.
+    pub fn disconnect(&self) -> watch::Receiver<Option<ProviderError>> {
+        self.disconnect.clone()
+    }
+
+    /// Creates a new ACP session.
+    pub async fn new_session(&self, cwd: PathBuf) -> Result<NewSessionResponse, ProviderError> {
+        let request = NewSessionRequest::new(cwd)
+            .additional_directories(self.options.extra_roots.clone())
+            .mcp_servers(self.session_mcp_servers());
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/new", error))
+    }
+
+    /// Closes an ACP session when the agent advertises the `session/close` capability.
+    pub async fn close_session(&self, session_id: SessionId) -> Result<(), ProviderError> {
+        let request = CloseSessionRequest::new(session_id);
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map(|_| ())
+            .map_err(|error| request_error("session/close", error))
+    }
+
+    /// Loads an existing ACP session (read-only replay semantics).
+    pub async fn load_session(
+        &self,
+        session_id: SessionId,
+        cwd: PathBuf,
+    ) -> Result<LoadSessionResponse, ProviderError> {
+        let request = LoadSessionRequest::new(session_id, cwd)
+            .additional_directories(self.options.extra_roots.clone())
+            .mcp_servers(self.session_mcp_servers());
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/load", error))
+    }
+
+    /// Resumes an existing ACP session without replaying prior tool calls.
+    pub async fn resume_session(
+        &self,
+        session_id: SessionId,
+        cwd: PathBuf,
+    ) -> Result<ResumeSessionResponse, ProviderError> {
+        let request = ResumeSessionRequest::new(session_id, cwd)
+            .additional_directories(self.options.extra_roots.clone())
+            .mcp_servers(self.session_mcp_servers());
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/resume", error))
+    }
+
+    /// Sends a prompt request and waits for the agent's turn response.
+    pub async fn prompt(
+        &self,
+        session_id: SessionId,
+        text: String,
+    ) -> Result<PromptResponse, ProviderError> {
+        let request = PromptRequest::new(
+            session_id,
+            vec![agent_client_protocol::schema::v1::ContentBlock::Text(
+                agent_client_protocol::schema::v1::TextContent::new(text),
+            )],
+        );
+        self.bridge.mark_prompt_dispatched();
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/prompt", error))
+    }
+
+    /// Sends a cancel notification for the session.
+    pub fn cancel(&self, session_id: SessionId) -> Result<(), ProviderError> {
+        self.connection
+            .send_notification(CancelNotification::new(session_id))
+            .map_err(|error| ProviderError::Protocol {
+                operation: "session/cancel".to_string(),
+                message: error.to_string(),
+                retryable: false,
+            })
+    }
+
+    /// Sets the `model` session config option (callers must clean sentinels first).
+    pub async fn set_model(
+        &self,
+        session_id: SessionId,
+        model: &str,
+    ) -> Result<SetSessionConfigOptionResponse, ProviderError> {
+        let request = SetSessionConfigOptionRequest::new(session_id, "model", model);
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map_err(|error| request_error("session/set_config_option", error))
+    }
+
+    /// Returns true when the agent advertised a capability flag.
+    pub fn agent_capabilities(&self) -> &agent_client_protocol::schema::v1::AgentCapabilities {
+        &self.initialize.agent_capabilities
+    }
+
+    /// Closes the connection and reaps the actor.
+    pub async fn shutdown(&self, timeout: Duration) -> Result<(), ProviderError> {
+        self.bridge.shutdown().await;
+        self.bridge.cancel_pending();
+        if let Ok(mut shutdown) = self.shutdown_tx.lock() {
+            if let Some(shutdown) = shutdown.take() {
+                let _ = shutdown.send(());
+            }
+        }
+        let actor = self.actor.lock().ok().and_then(|mut actor| actor.take());
+        if let Some(actor) = actor {
+            if tokio::time::timeout(timeout, actor).await.is_err() {
+                self.actor_abort.abort();
+                return Err(ProviderError::Timeout {
+                    message: "ACP shutdown timed out".to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+async fn read_text_file(request: &ReadTextFileRequest) -> Result<String, String> {
+    let content = tokio::fs::read_to_string(&request.path)
+        .await
+        .map_err(|error| format!("cannot read {}: {error}", request.path.display()))?;
+    let start = request.line.unwrap_or(1).max(1) as usize - 1;
+    let limit = request.limit.map(|limit| limit as usize);
+    let lines: Vec<&str> = content
+        .lines()
+        .skip(start)
+        .take(limit.unwrap_or(usize::MAX))
+        .collect();
+    Ok(lines.join("\n"))
+}
+
+fn request_error(operation: &str, error: agent_client_protocol::Error) -> ProviderError {
+    let message = error.to_string();
+    let classified = crate::core::classify_failure(&message);
+    if classified.is_usage_limit() || matches!(classified, ProviderError::AuthRequired { .. }) {
+        return classified;
+    }
+    ProviderError::Protocol {
+        operation: operation.to_string(),
+        message,
+        retryable: true,
+    }
+}
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

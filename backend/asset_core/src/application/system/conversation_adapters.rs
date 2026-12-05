@@ -1,32 +1,199 @@
 use crate::backend::{
     application::prelude::{AppError, AppResult},
-    domain::{ConversationAdapter, ConversationAdapterRuntimeGateStatus},
+    domain::{
+        ConversationAdapter, ConversationAdapterRuntimeGateStatus, ConversationAdapterTrustState,
+    },
     store,
 };
+use plugin_manager::{EnabledPlugins, EnabledPluginsStore};
 use sqlx::SqlitePool;
+use std::collections::BTreeMap;
+use std::path::Path;
 
-/// Project a prepared built-in adapter environment into one tenant.
+/// One-time marker for the `plugins.json` bootstrap seed.
 ///
-/// Application owns the orchestration; infrastructure normalizes file paths
-/// and materializes adapter metadata while Store persists the prepared rows.
-pub async fn seed_prepared_builtin_adapters(
+/// It lives in its own `app_settings` row so it survives deletion of the
+/// declaration file. Without it, a user who deletes `plugins.json` on purpose
+/// would have their old adapters resurrected on the next start.
+pub const PLUGINS_JSON_INIT_MARKER_SETTINGS_ID: &str = "conversation.plugins_json_initialized_v1";
+
+/// Seed `$ASSETIWEAVE_HOME/plugins.json` exactly once.
+///
+/// Before #346 the SQLite `conversation_adapters.enabled` column was the switch.
+/// On the first upgrade after the file appears, the current "installed and valid
+/// and enabled" set is copied into the declaration. After that the program never
+/// regenerates or overwrites the file again — not on startup, not on reconcile,
+/// not on anomaly detection.
+pub async fn initialize_plugins_json_once_on_startup(pool: &SqlitePool, home: &Path) {
+    match initialize_plugins_json_once(pool, home).await {
+        Ok(0) => {}
+        Ok(seeded) => tracing::info!(
+            target: "assetiweave.operation",
+            operation = "app.plugin.enablement_seed",
+            seeded,
+            path = %EnabledPluginsStore::new(home).path().display(),
+            "plugins.json was seeded once from installed conversation adapters"
+        ),
+        Err(error) => tracing::warn!(
+            target: "assetiweave.operation",
+            operation = "app.plugin.enablement_seed",
+            path = %EnabledPluginsStore::new(home).path().display(),
+            error = %error,
+            "plugins.json could not be seeded; it will be retried on the next start"
+        ),
+    }
+}
+
+/// Returns the number of ids written; `0` means "already initialized".
+pub async fn initialize_plugins_json_once(pool: &SqlitePool, home: &Path) -> AppResult<usize> {
+    if plugins_json_marker_present(pool).await? {
+        return Ok(0);
+    }
+    let store = EnabledPluginsStore::new(home);
+    if store.path().exists() {
+        // The file is the user's; the marker only records that we must never seed
+        // again. Do not touch its contents.
+        write_plugins_json_marker(pool, 0).await?;
+        return Ok(0);
+    }
+
+    let plugin_by_adapter: BTreeMap<String, String> = store_adapter_package_bridge(pool).await?;
+    let mut declared = EnabledPlugins::new();
+    let tenant_ids = store::load_all_tenant_ids_sqlx(pool).await?;
+    for tenant_id in tenant_ids {
+        for adapter in store::list_conversation_adapters_sqlx(pool, &tenant_id).await? {
+            if !is_seed_candidate(&adapter) {
+                continue;
+            }
+            let plugin_id = plugin_by_adapter
+                .get(&adapter.id)
+                .cloned()
+                .unwrap_or_else(|| adapter.id.clone());
+            declared.enable(&plugin_id).map_err(AppError::external)?;
+        }
+    }
+    let seeded = declared.ids().len();
+    store.save(&declared).await.map_err(AppError::external)?;
+    write_plugins_json_marker(pool, seeded).await?;
+    Ok(seeded)
+}
+
+fn is_seed_candidate(adapter: &ConversationAdapter) -> bool {
+    if !adapter.enabled {
+        return false;
+    }
+    if !matches!(
+        adapter.trust_state,
+        ConversationAdapterTrustState::Trusted | ConversationAdapterTrustState::BuiltIn
+    ) {
+        return false;
+    }
+    crate::backend::application::conversations::conversation_plugin_enablement::adapter_manifest_unavailable_reason(adapter)
+        .is_none()
+}
+
+async fn store_adapter_package_bridge(pool: &SqlitePool) -> AppResult<BTreeMap<String, String>> {
+    Ok(store::list_conversation_adapter_packages_sqlx(pool)
+        .await?
+        .into_iter()
+        .map(|package| (package.adapter_id, package.package_id))
+        .collect())
+}
+
+async fn plugins_json_marker_present(pool: &SqlitePool) -> AppResult<bool> {
+    let present: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM app_settings WHERE settings_id = ?1 LIMIT 1")
+            .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+            .fetch_optional(pool)
+            .await?;
+    Ok(present.is_some())
+}
+
+async fn write_plugins_json_marker(pool: &SqlitePool, seeded: usize) -> AppResult<()> {
+    let payload = serde_json::json!({
+        "status": "done",
+        "seeded_plugins": seeded,
+        "completed_at": chrono::Utc::now().to_rfc3339(),
+    });
+    sqlx::query(
+        "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) \
+         VALUES (?1, 1, ?2, ?3) \
+         ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
+         updated_at = excluded.updated_at",
+    )
+    .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+    .bind(payload.to_string())
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Migrate legacy `dev_override` package rows into immutable managed snapshots.
+///
+/// #199/#195：这段迁移会复制目录并计算内容 hash，属于启动期的重 I/O 对账，
+/// 不能挂在租户切换这类即时请求路径上（ADR-0017）。它只在启动对账时执行一次，
+/// 且失败只记录告警：遗留行会被就地标记为不可运行，用户修复后下次启动重试，
+/// 不能因为一次迁移失败阻断整个启动。
+pub async fn migrate_legacy_dev_override_packages_on_startup(pool: &SqlitePool) {
+    match crate::backend::application::conversations::conversation_script_catalog::migrate_legacy_dev_override_packages(pool).await {
+        Ok(0) => {}
+        Ok(migrated) => tracing::info!(
+            target: "assetiweave.operation",
+            operation = "app.environment.conversation_adapter_dev_override_migration",
+            migrated,
+            "legacy dev_override conversation adapter packages were migrated at startup"
+        ),
+        Err(error) => tracing::warn!(
+            target: "assetiweave.operation",
+            operation = "app.environment.conversation_adapter_dev_override_migration",
+            error = %error,
+            "legacy dev_override conversation adapter migration was skipped"
+        ),
+    }
+}
+
+/// Project the adapters discovered in the managed user directory into one tenant.
+///
+/// Application owns the orchestration; infrastructure normalizes file paths and
+/// materializes adapter metadata while Store persists the observed rows. The
+/// seed never grants trust: discovery records what is on disk, and only an
+/// explicit promotion/install/registration writes a trusted hash.
+pub async fn seed_discovered_conversation_adapters(
     pool: &SqlitePool,
     tenant_id: &str,
     adapters: &[ConversationAdapter],
 ) -> AppResult<()> {
-    let mut prepared_adapters = adapters.to_vec();
-    for adapter in &mut prepared_adapters {
+    let mut discovered_adapters = adapters.to_vec();
+    for adapter in &mut discovered_adapters {
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(adapter)?;
     }
 
-    store::seed_prepared_builtin_conversation_adapters_sqlx(pool, tenant_id, prepared_adapters)
+    store::seed_discovered_conversation_adapters_sqlx(pool, tenant_id, discovered_adapters)
         .await
         .map_err(AppError::external)?;
     normalize_conversation_paths(pool, tenant_id).await?;
     reconcile_app_conversation_adapters(pool, tenant_id).await?;
+    // 对账过程可能投影出市场包适配器（例如从旧版本升级上来的库），其来源行
+    // 可能从未播种过。再补一次：只插入缺失行，不触碰用户改动。补播种是尽力
+    // 而为，失败不应阻断启动。
+    if let Err(error) =
+        crate::backend::store::seed_builtin_conversation_streams_sqlx(pool, tenant_id).await
+    {
+        tracing::warn!(
+            target: "assetiweave.operation",
+            operation = "app.conversation_adapter.builtin_source_seed",
+            tenant_id = %tenant_id,
+            error = %error,
+            "builtin conversation source backfill was skipped"
+        );
+    }
     Ok(())
 }
 
+/// Collapse legacy host-absolute paths back into portable anchors for one
+/// tenant: conversation adapters, adapter packages, package versions and
+/// conversation sources. Idempotent; only changed rows are rewritten.
 pub async fn normalize_conversation_paths(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
     for mut adapter in store::list_conversation_adapters_sqlx(pool, tenant_id).await? {
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_paths(
@@ -34,6 +201,11 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, tenant_id: &str) ->
         )?;
         store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter).await?;
     }
+
+    crate::backend::application::conversations::conversation_streams::normalize_persisted_streams(
+        pool, tenant_id,
+    )
+    .await?;
 
     for mut package in store::list_conversation_adapter_packages_sqlx(pool).await? {
         crate::backend::infrastructure::path_utils::normalize_conversation_adapter_package_paths(
@@ -72,7 +244,7 @@ pub async fn reconcile_app_conversation_adapters(
         .execute(pool)
         .await;
     let _ = sqlx::query(
-        "DELETE FROM conversation_sources WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
+        "DELETE FROM conversation_streams WHERE id = 'workbuddy-live' OR adapter_id = 'workbuddy'",
     )
     .execute(pool)
     .await;
@@ -82,59 +254,7 @@ pub async fn reconcile_app_conversation_adapters(
     .execute(pool)
     .await;
     let packages = store::list_conversation_adapter_packages_sqlx(pool).await?;
-    for mut package in packages {
-        if let Ok(install_dir) =
-            crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)
-        {
-            let is_official = crate::backend::infrastructure::conversations::is_official_adapter_id(
-                &package.adapter_id,
-            );
-            if is_official {
-                let _ = crate::backend::infrastructure::conversations::sync_official_adapter_to_package_dir(
-                    &package.adapter_id,
-                    &install_dir,
-                );
-                if let Ok(validation) =
-                    crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
-                        &install_dir,
-                    )
-                {
-                    if validation.manifest.package_id == package.package_id {
-                        let mut changed = false;
-                        if package.version != validation.manifest.version {
-                            package.version = validation.manifest.version;
-                            changed = true;
-                        }
-                        if package.trusted_package_hash.as_deref() != Some(&validation.content_hash)
-                        {
-                            package.trusted_package_hash = Some(validation.content_hash.clone());
-                            changed = true;
-                        }
-                        if package.installed_content_hash.as_deref()
-                            != Some(&validation.content_hash)
-                        {
-                            package.installed_content_hash = Some(validation.content_hash.clone());
-                            changed = true;
-                        }
-                        if !package.runtime_ready
-                            || package.runtime_gate_status
-                                != ConversationAdapterRuntimeGateStatus::Ready
-                        {
-                            package.runtime_ready = true;
-                            package.runtime_gate_status =
-                                ConversationAdapterRuntimeGateStatus::Ready;
-                            package.error_message = None;
-                            changed = true;
-                        }
-                        if changed {
-                            package.updated_at = chrono::Utc::now().to_rfc3339();
-                            let _ = store::upsert_conversation_adapter_package_sqlx(pool, &package)
-                                .await;
-                        }
-                    }
-                }
-            }
-        }
+    for package in packages {
         let mut adapter = if package.runtime_ready
             && package.runtime_gate_status == ConversationAdapterRuntimeGateStatus::Ready
         {

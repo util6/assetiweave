@@ -155,22 +155,21 @@ pub fn split_turn_triad(
 
         if is_result_part(part) {
             let body = part.text.or(part.command).unwrap_or("").trim();
+            let matched_seq = match part
+                .source_execution_id
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+            {
+                Some(id) => exec_to_cmd_seq.get(id).copied(),
+                None => last_cmd_seq,
+            };
             if body.is_empty() {
                 // 空壳 .result：准备吸收并丢弃
-                let matched_seq = part
-                    .source_execution_id
-                    .and_then(|id| exec_to_cmd_seq.get(id.trim()).copied())
-                    .or(last_cmd_seq);
                 empty_results_to_absorb.push((matched_seq, part.exit_code, part.status));
                 continue;
             }
 
-            // 非空 .result：保留在 parts 中，通过 cmd_seq 关联
-            let matched_seq = part
-                .source_execution_id
-                .and_then(|id| exec_to_cmd_seq.get(id.trim()).copied())
-                .or(last_cmd_seq);
-
+            // 非空 .result：保留在 parts 中，通过 cmd_seq 关联（仅匹配真实存在的命令，不劫持无关 execution_id）
             let mut attrs_map = serde_json::Map::new();
             if let Some(cmd_seq) = matched_seq {
                 attrs_map.insert("cmd_seq".to_string(), serde_json::json!(cmd_seq));
@@ -238,6 +237,22 @@ pub fn split_turn_triad(
             if !lbl.trim().is_empty() {
                 attrs_map.insert("command_label".to_string(), serde_json::json!(lbl));
             }
+        }
+        if let Some(role_val) = part
+            .semantic_role
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            attrs_map.insert("semantic_role".to_string(), serde_json::json!(role_val));
+        }
+        if let Some(renderer_val) = part
+            .renderer
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            attrs_map.insert("renderer".to_string(), serde_json::json!(renderer_val));
         }
 
         let attrs_json = if attrs_map.is_empty() {
@@ -364,11 +379,17 @@ pub fn split_turn_triad(
     } else {
         Some(TurnProcess {
             cwd: common_cwd,
+            title: None,
+            turn_kind: None,
+            agent_role: None,
+            parent_turn_id: None,
             response_seq,
             response_translated_text,
             response_card,
             response_card_kind,
             response_signal,
+            prompt_kind: None,
+            prompt_tag: None,
             items: command_items,
         })
     };
@@ -389,4 +410,43 @@ pub fn split_normalized_turn(
 ) -> SplitTurnTriad {
     let raw_parts: Vec<TriadRawPart<'_>> = parts.iter().map(TriadRawPart::from).collect();
     split_turn_triad(adapter_id, prompt, &raw_parts)
+}
+
+/// 汇报候选项：未标注卡片类型，或明确标注为 `*.answer`；纯 reasoning 片段不参与兜底。
+fn is_answer_like(part: &NormalizedConversationPart) -> bool {
+    match part.content_card.as_ref().map(|card| card.kind.as_str()) {
+        None => true,
+        Some(kind) => kind == "answer" || kind.ends_with(".answer"),
+    }
+}
+
+impl SplitTurnTriad {
+    /// 子代理 Turn 的汇报兜底：子代理的逐轮内容被合并进同一个 Turn，
+    /// 汇报之后可能还跟着一次工具执行，按三段式规则会取不到最终回答。
+    /// 此处按 Triad 约定把最后一段助手输出提升为 `response`，
+    /// 并从 parts 中摘除同一条，避免重建时与 response 重复。
+    pub fn promote_trailing_assistant_output(&mut self, parts: &[NormalizedConversationPart]) {
+        if self.response.is_some() {
+            return;
+        }
+        let candidate = parts.iter().enumerate().rev().find(|(_, part)| {
+            part.role == ConversationPartRole::Assistant
+                && matches!(
+                    part.kind,
+                    ConversationPartKind::Text | ConversationPartKind::CodeBlock
+                )
+                && part.command.is_none()
+                && is_answer_like(part)
+                && part
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| !text.trim().is_empty())
+        });
+        let Some((index, part)) = candidate else {
+            return;
+        };
+        self.response = part.text.clone();
+        self.parts
+            .retain(|retained| retained.part_index != index as i64);
+    }
 }

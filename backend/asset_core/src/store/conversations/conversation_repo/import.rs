@@ -1,9 +1,10 @@
+use super::import_prune::*;
 use super::*;
 
 pub async fn import_conversation_sessions_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     dry_run: bool,
 ) -> StoreResult<ConversationImportResult> {
@@ -16,7 +17,7 @@ pub async fn import_conversation_sessions_sqlx(
 pub(super) async fn import_conversation_sessions_with_presence_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
     dry_run: bool,
@@ -45,10 +46,11 @@ pub(super) fn ensure_sync_import_active(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn import_conversation_sessions_with_control_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
     dry_run: bool,
@@ -116,54 +118,51 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 on_progress(completed_session_count, sessions.len());
                 continue;
             }
-            let change_kind =
-                if conversation_session_exists_sqlx_tx(&mut tx, tenant_id, &session.id).await? {
-                    "updated"
-                } else {
-                    "new"
-                };
-            if conversation_session_is_unchanged_sqlx_tx(&mut tx, tenant_id, &session, normalized)
-                .await?
+            // 人工清理过的会话不再复活：墓碑与删除同事务落库，这里只读判定。
+            if conversation_cleanup_tombstone_exists_sqlx_tx(
+                &mut tx,
+                tenant_id,
+                &source.id,
+                &normalized.external_id,
+            )
+            .await?
             {
                 skipped_session_count += 1;
                 completed_session_count += 1;
                 on_progress(completed_session_count, sessions.len());
                 continue;
             }
-            sqlx::query(
-                "UPDATE session_memories SET status = 'invalid', updated_at = ?1 WHERE tenant_id = ?2 AND session_id = ?3 AND status = 'active'",
-            )
-            .bind(&now)
-            .bind(tenant_id)
-            .bind(&session.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(StoreError::external)?;
-            upsert_conversation_session_sqlx_tx(&mut tx, tenant_id, &session).await?;
-            for turn in &normalized.turns {
-                ensure_sync_import_active(cancellation)?;
-                if turn.user_text.trim().is_empty() {
-                    warning_count += 1;
-                    continue;
-                }
-                let (stored_turn, triad_parts) = prepare_turn_for_import_sqlx_tx(
-                    &mut tx,
-                    tenant_id,
-                    &session.id,
-                    &session.adapter_id,
-                    turn,
-                    &now,
-                )
-                .await?;
-                upsert_conversation_turn_sqlx_tx(&mut tx, tenant_id, &stored_turn).await?;
-                replace_conversation_parts_sqlx_tx(
-                    &mut tx,
-                    tenant_id,
-                    &stored_turn.id,
-                    &triad_parts,
-                )
-                .await?;
+            if conversation_session_is_unchanged_sqlx_tx(&mut tx, tenant_id, &session).await? {
+                skipped_session_count += 1;
+                completed_session_count += 1;
+                on_progress(completed_session_count, sessions.len());
+                continue;
             }
+            warning_count += normalized
+                .turns
+                .iter()
+                .filter(|turn| turn.prompt.trim().is_empty())
+                .count();
+            let prepared = prepare_session_snapshot(
+                ConversationRecordKind::Session,
+                &source.id,
+                &session.id,
+                &session.adapter_id,
+                normalized.execution_origin.as_deref(),
+                session.started_at.as_deref(),
+                session.updated_at.as_deref(),
+                &normalized.turns,
+                &now,
+            );
+            upsert_conversation_session_sqlx_tx(&mut tx, tenant_id, &session).await?;
+            replace_session_snapshot_sqlx_tx(
+                &mut tx,
+                tenant_id,
+                ConversationRecordKind::Session,
+                &session,
+                &prepared,
+            )
+            .await?;
             let last_cwd = derive_session_last_cwd(&normalized.turns);
             update_conversation_session_last_cwd_sqlx_tx(
                 &mut tx,
@@ -172,17 +171,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 last_cwd.as_deref(),
             )
             .await?;
-            prune_conversation_turns_sqlx_tx(&mut tx, tenant_id, &session.id, normalized).await?;
-            insert_conversation_sync_delta_sqlx_tx(
-                &mut tx,
-                tenant_id,
-                &sync_run_id,
-                "session",
-                &session.id,
-                change_kind,
-                &now,
-            )
-            .await?;
+
             changed_session_count += 1;
             batch_changed_session_ids.push(session.id);
             completed_session_count += 1;
@@ -190,7 +179,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         }
         ensure_sync_import_active(cancellation)?;
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
         crate::backend::store::append_outbox_event_sqlx_tx(
             &mut tx,
             &DomainEvent::conversation_source_committed(
@@ -217,38 +206,17 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         &now,
     )
     .await?;
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = 'completed', updated_at = ?1
-        WHERE tenant_id = ?2 AND id = ?3
-        "#,
-    )
-    .bind(&now)
-    .bind(tenant_id)
-    .bind(&source.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(StoreError::external)?;
-    insert_sync_run_sqlx_tx(
+    record_conversation_sync_watermark_sqlx_tx(
         &mut tx,
         tenant_id,
-        &ConversationSyncRun {
-            id: sync_run_id.clone(),
-            source_id: Some(source.id.clone()),
-            adapter_id: Some(source.adapter_id.clone()),
-            status: ConversationSyncStatus::Completed,
-            started_at: now.clone(),
-            finished_at: Some(now.clone()),
-            session_count: sessions.len() as i64,
-            turn_count: turn_count as i64,
-            warning_count: warning_count as i64,
-            error_message: None,
-        },
+        &source.id,
+        &source.adapter_id,
+        &now,
+        "completed",
     )
     .await?;
     let revision =
-        super::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, tenant_id).await?;
+        super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
     crate::backend::store::append_outbox_event_sqlx_tx(
         &mut tx,
         &DomainEvent::conversation_source_committed(
@@ -283,3 +251,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
 }
 
 pub use super::import_advanced::*;
+
+use crate::backend::store::conversations::snapshot::{
+    prepare_session_snapshot, replace_session_snapshot_sqlx_tx,
+};

@@ -1,11 +1,9 @@
-use chrono::Utc;
 use sqlx::SqlitePool;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
 };
-use uuid::Uuid;
 
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::catalog::{
@@ -14,16 +12,33 @@ use crate::backend::domain::catalog::{
 };
 use crate::backend::infrastructure::filesystem::same_path_or_text;
 use crate::backend::infrastructure::path_utils::{
-    default_skill_backup_root_for_tenant, display_path, display_path_or_original, expand_path,
+    default_skill_backup_root_at, default_skill_backup_root_for_tenant, display_path, expand_path,
     find_git_root, git_browser_url, git_repository_for_path, normalize_path_for_storage,
 };
 
 pub const SKILL_BACKUP_SOURCE_ID: &str = "assetiweave-library-skills";
 
 pub fn assetiweave_library_source_for_tenant(tenant_id: &str) -> Source {
-    let root_path = default_skill_backup_root_for_tenant(tenant_id)
+    assetiweave_library_source_for_tenant_at(tenant_id, None)
+}
+
+pub fn assetiweave_library_source_for_tenant_at(
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> Source {
+    let default_root = match explicit_home {
+        Some(home) => Ok(default_skill_backup_root_at(home, tenant_id)),
+        None => default_skill_backup_root_for_tenant(tenant_id),
+    };
+    let root_path = default_root
         .and_then(|path| normalize_path_for_storage(&path.to_string_lossy()))
-        .unwrap_or_else(|_| format!("~/.assetiweave/tenants/{tenant_id}/library/skills"));
+        .unwrap_or_else(|_| {
+            if tenant_id == "default" {
+                "~/.assetiweave/skills".to_string()
+            } else {
+                format!("~/.assetiweave/tenants/{tenant_id}/skills")
+            }
+        });
     assetiweave_library_source_with_root(root_path)
 }
 
@@ -42,6 +57,7 @@ pub fn assetiweave_library_source_with_root(root_path: String) -> Source {
         include_globs: vec!["**/SKILL.md".to_string()],
         exclude_globs: vec![
             "**/.git/**".to_string(),
+            "**/.system/**".to_string(),
             "**/node_modules/**".to_string(),
             "**/target/**".to_string(),
             "**/dist/**".to_string(),
@@ -55,8 +71,16 @@ pub fn assetiweave_library_source_with_root(root_path: String) -> Source {
 }
 
 pub async fn skill_backup_root_sqlx(pool: &SqlitePool, tenant_id: &str) -> AppResult<PathBuf> {
+    skill_backup_root_with_home_sqlx(pool, tenant_id, None).await
+}
+
+pub async fn skill_backup_root_with_home_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> AppResult<PathBuf> {
     let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
-    let root_path = skill_backup_root_path(tenant_id, sources);
+    let root_path = skill_backup_root_path(tenant_id, sources, explicit_home);
     let root = expand_path(&root_path)?;
     fs::create_dir_all(&root).map_err(AppError::external)?;
     Ok(root)
@@ -66,31 +90,57 @@ pub async fn skill_backup_settings_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
 ) -> AppResult<SkillBackupSettings> {
-    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
-    build_skill_backup_settings(tenant_id, sources)
+    skill_backup_settings_with_home_sqlx(pool, tenant_id, None).await
 }
 
-fn skill_backup_root_path(tenant_id: &str, sources: Vec<Source>) -> String {
+pub async fn skill_backup_settings_with_home_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    explicit_home: Option<&Path>,
+) -> AppResult<SkillBackupSettings> {
+    let sources = crate::backend::store::load_sources_sqlx(pool, tenant_id).await?;
+    build_skill_backup_settings(tenant_id, sources, explicit_home)
+}
+
+fn skill_backup_root_path(
+    tenant_id: &str,
+    sources: Vec<Source>,
+    explicit_home: Option<&Path>,
+) -> String {
     sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
         .map(|source| source.root_path)
         .unwrap_or_else(|| {
-            default_skill_backup_root_for_tenant(tenant_id)
+            let default_root = match explicit_home {
+                Some(home) => Ok(default_skill_backup_root_at(home, tenant_id)),
+                None => default_skill_backup_root_for_tenant(tenant_id),
+            };
+            default_root
                 .and_then(|path| normalize_path_for_storage(&path.to_string_lossy()))
-                .unwrap_or_else(|_| format!("~/.assetiweave/tenants/{tenant_id}/library/skills"))
+                .unwrap_or_else(|_| {
+                    if tenant_id == "default" {
+                        "~/.assetiweave/skills".to_string()
+                    } else {
+                        format!("~/.assetiweave/tenants/{tenant_id}/skills")
+                    }
+                })
         })
 }
 
 fn build_skill_backup_settings(
     tenant_id: &str,
     sources: Vec<Source>,
+    explicit_home: Option<&Path>,
 ) -> AppResult<SkillBackupSettings> {
-    let default_root = default_skill_backup_root_for_tenant(tenant_id)?;
+    let default_root = match explicit_home {
+        Some(home) => default_skill_backup_root_at(home, tenant_id),
+        None => default_skill_backup_root_for_tenant(tenant_id)?,
+    };
     let source = sources
         .into_iter()
         .find(|source| source.id == SKILL_BACKUP_SOURCE_ID)
-        .unwrap_or_else(|| assetiweave_library_source_for_tenant(tenant_id));
+        .unwrap_or_else(|| assetiweave_library_source_for_tenant_at(tenant_id, explicit_home));
     let expanded_root = expand_path(&source.root_path)?;
     let default_root_path = normalize_path_for_storage(&default_root.to_string_lossy())?;
     Ok(SkillBackupSettings {
@@ -226,7 +276,7 @@ fn build_catalog_asset_entries(assets: Vec<Asset>, sources: &[Source]) -> Vec<Ca
             left_score
                 .cmp(&right_score)
                 .then_with(|| left.name.cmp(&right.name))
-                .then_with(|| left.absolute_path.cmp(&right.absolute_path))
+                .then_with(|| left.stored_path.cmp(&right.stored_path))
         });
 
         let canonical = group.remove(0);
@@ -240,7 +290,7 @@ fn build_catalog_asset_entries(assets: Vec<Asset>, sources: &[Source]) -> Vec<Ca
                 backup_entry_state(asset, source_by_id.get(asset.source_id.as_str()).copied())
                     == Some(SkillBackupState::BackedUp)
             })
-            .map(|asset| asset.absolute_path.clone());
+            .map(|asset| asset.stored_path.clone());
         let backup_status = if let Some(backup_path) = backup_path {
             Some(SkillBackupAssetStatus {
                 state: SkillBackupState::BackedUp,
@@ -274,7 +324,10 @@ fn build_catalog_asset_entries(assets: Vec<Asset>, sources: &[Source]) -> Vec<Ca
 fn attach_git_repository_info(catalog_assets: &mut [CatalogAsset]) {
     let mut repository_by_root = HashMap::new();
     for catalog_asset in catalog_assets {
-        let asset_path = Path::new(&catalog_asset.asset.absolute_path);
+        let Some(asset_path) = expand_path(&catalog_asset.asset.stored_path).ok() else {
+            continue;
+        };
+        let asset_path = asset_path.as_path();
         let Some(repository_root) = find_git_root(asset_path) else {
             continue;
         };
@@ -293,7 +346,7 @@ fn attach_git_repository_info(catalog_assets: &mut [CatalogAsset]) {
 
 fn catalog_asset(asset: Asset, backup_status: Option<SkillBackupAssetStatus>) -> CatalogAsset {
     let display_path =
-        display_path(&asset.absolute_path).unwrap_or_else(|_| asset.absolute_path.clone());
+        display_path(&asset.stored_path).unwrap_or_else(|_| asset.stored_path.clone());
     CatalogAsset {
         asset,
         display_path,
@@ -308,8 +361,8 @@ fn standalone_backup_status(
 ) -> Option<SkillBackupAssetStatus> {
     backup_entry_state(asset, source).map(|state| SkillBackupAssetStatus {
         state,
-        display_backup_path: display_path(&asset.absolute_path).ok(),
-        backup_path: Some(asset.absolute_path.clone()),
+        display_backup_path: display_path(&asset.stored_path).ok(),
+        backup_path: Some(asset.stored_path.clone()),
         hidden_asset_ids: Vec::new(),
     })
 }
@@ -319,14 +372,16 @@ fn unavailable_backup_library_asset(asset: &Asset, source: Option<&Source>) -> b
         return false;
     }
 
-    let asset_path = Path::new(&asset.absolute_path);
+    let Ok(asset_path) = expand_path(&asset.stored_path) else {
+        return true;
+    };
     if !asset_path.exists() {
         return true;
     }
 
     source
         .and_then(|source| expand_path(&source.root_path).ok())
-        .is_some_and(|root| !path_is_inside_or_same(&root, asset_path))
+        .is_some_and(|root| !path_is_inside_or_same(&root, &asset_path))
 }
 
 fn path_is_inside_or_same(root: &Path, path: &Path) -> bool {

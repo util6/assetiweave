@@ -10,9 +10,6 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = unregister_conversation_adapter;
     let _ = try_run_conversation_adapter;
     let _ = project_conversation_command_parts;
-    let _ = list_conversation_sources;
-    let _ = upsert_conversation_source;
-    let _ = disable_conversation_source;
     let _ = list_conversation_script_catalog;
     let _ = register_conversation_adapter_local;
     let _ = inspect_conversation_adapter_package;
@@ -46,16 +43,12 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = list_conversation_sync_tasks;
     let _ = cancel_conversation_sync;
     let _ = get_conversation_usage_dashboard;
-    let _ = get_conversation_usage_scan_status;
-    let _ = scan_conversation_usage;
     let _ = audit_conversation_data;
     let _ = repair_conversation_data;
     let _ = get_conversation_data_maintenance_task;
     let _ = list_conversation_data_maintenance_tasks;
     let _ = cancel_conversation_data_maintenance;
     let _ = rollback_conversation_data;
-    let _ = create_plan;
-    let _ = execute_plan;
     let _ = list_conversation_sessions;
     let _ = get_conversation_session;
     let _ = get_conversation_session_outline;
@@ -65,12 +58,14 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = get_web_record_session;
     let _ = export_web_record_session;
     let _ = search_conversation_records;
+    let _ = start_conversation_content_search_task;
+    let _ = get_conversation_content_search_task_result;
     let _ = search_recent_incremental_conversation_records;
     let _ = get_conversation_search_index_status;
     let _ = start_conversation_search_index_rebuild;
     let _ = get_conversation_search_index_task;
-    let _ = list_conversation_questions;
-    let _ = get_conversation_question;
+    let _ = list_conversation_turns;
+    let _ = get_conversation_turn;
     let _ = list_conversation_blocks;
     let _ = get_conversation_block;
 }

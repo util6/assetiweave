@@ -1,6 +1,5 @@
 use super::{
-    ConsumerCx, ConsumerFuture, DomainEventConsumer, EventDispatcherHandle, InitialPosition,
-    SequencedEvent,
+    ConsumerCx, DomainEventConsumer, EventDispatcherHandle, InitialPosition, SequencedEvent,
 };
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::{

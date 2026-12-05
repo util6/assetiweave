@@ -38,6 +38,18 @@ impl Default for AgentRegistryHandle {
     }
 }
 
+impl From<Arc<AgentRegistry>> for AgentRegistryHandle {
+    fn from(registry: Arc<AgentRegistry>) -> Self {
+        Self::from_registry(registry)
+    }
+}
+
+impl From<AgentRegistry> for AgentRegistryHandle {
+    fn from(registry: AgentRegistry) -> Self {
+        Self::from_registry(Arc::new(registry))
+    }
+}
+
 impl AgentRegistryHandle {
     pub fn from_registry(registry: Arc<AgentRegistry>) -> Self {
         Self {
@@ -223,6 +235,11 @@ impl AgentRegistry {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.definitions.len()
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.definitions.is_empty()
     }
 
     pub fn definitions(&self) -> Vec<AgentDefinition> {

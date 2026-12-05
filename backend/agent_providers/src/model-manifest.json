@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-26T00:00:00Z",
+  "minimumAppVersion": "0.7.0",
+  "providers": {
+    "codex": {
+      "defaultModel": "gpt-6-astra",
+      "models": [
+        {
+          "slug": "gpt-6-astra",
+          "name": "GPT-6 Astra",
+          "short_name": "6 Astra",
+          "aliases": ["gpt-6"],
+          "is_default": true,
+          "supports_text_generation": true,
+          "context_window": 400000
+        },
+        {
+          "slug": "gpt-6-sol",
+          "name": "GPT-6 Sol",
+          "short_name": "6 Sol",
+          "supports_text_generation": true,
+          "context_window": 400000
+        },
+        {
+          "slug": "gpt-5.6-sol",
+          "name": "GPT-5.6 Sol",
+          "short_name": "5.6 Sol",
+          "supports_text_generation": true,
+          "context_window": 272000
+        },
+        {
+          "slug": "gpt-5.5",
+          "name": "GPT-5.5",
+          "supports_text_generation": true,
+          "is_legacy": true,
+          "context_window": 272000
+        }
+      ]
+    },
+    "claude": {
+      "defaultModel": "claude-opus-5-5",
+      "models": [
+        {
+          "slug": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "short_name": "Opus 5.5",
+          "aliases": ["opus"],
+          "is_default": true,
+          "supports_text_generation": true,
+          "context_window": 1000000
+        },
+        {
+          "slug": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "short_name": "Sonnet 5.5",
+          "aliases": ["sonnet"],
+          "supports_text_generation": true,
+          "context_window": 1000000
+        },
+        {
+          "slug": "claude-opus-5",
+          "name": "Claude Opus 5",
+          "short_name": "Opus 5",
+          "supports_text_generation": true,
+          "context_window": 500000
+        },
+        {
+          "slug": "claude-sonnet-4-8",
+          "name": "Claude Sonnet 4.8",
+          "short_name": "Sonnet 4.8",
+          "supports_text_generation": true,
+          "is_legacy": true,
+          "context_window": 500000
+        }
+      ]
+    },
+    "antigravity": {
+      "defaultModel": "gemini-3.8-flash-high",
+      "models": [
+        {
+          "slug": "gemini-3.8-flash-high",
+          "name": "Gemini 3.8 Flash (High)",
+          "short_name": "3.8 Flash High",
+          "is_default": true,
+          "supports_text_generation": true,
+          "context_window": 2000000
+        },
+        {
+          "slug": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash",
+          "short_name": "3.8 Flash",
+          "supports_text_generation": true,
+          "context_window": 2000000
+        },
+        {
+          "slug": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "short_name": "4 Carbon",
+          "supports_text_generation": true,
+          "context_window": 2000000
+        },
+        {
+          "slug": "gemini-3.7-flash-high",
+          "name": "Gemini 3.7 Flash (High)",
+          "short_name": "3.7 Flash High",
+          "supports_text_generation": true,
+          "is_legacy": true,
+          "context_window": 1000000
+        }
+      ]
+    },
+    "generic_acp": {
+      "models": []
+    }
+  }
+}

@@ -64,13 +64,14 @@ impl TaskRuntime {
             return CancelOutcome::NotFound;
         };
         if entry.snapshot.state.is_active() {
-            entry.cancellation.cancel();
-            entry.snapshot.state = TaskState::Cancelling;
-            entry.snapshot.revision += 1;
-            entry.snapshot.updated_at = Utc::now().to_rfc3339();
-            let snapshot = entry.snapshot.clone();
+            let (snapshot, was_pending) =
+                Self::cancel_entry_locked(entry, &self.events, "排队任务已取消");
             drop(tasks);
-            self.publish(&snapshot);
+            if was_pending {
+                self.publish_terminal_and_record(&snapshot);
+            } else {
+                self.publish(&snapshot);
+            }
             return CancelOutcome::Requested(snapshot);
         }
         CancelOutcome::AlreadyFinished(entry.snapshot.clone())
@@ -133,13 +134,12 @@ impl TaskRuntime {
         };
         let mut to_remove = Vec::new();
         for (task_id, entry) in tasks.iter() {
-            if entry.snapshot.state.is_terminal() {
-                if tenant_id.is_none()
+            if entry.snapshot.state.is_terminal()
+                && (tenant_id.is_none()
                     || entry.snapshot.tenant_id.as_deref() == tenant_id
-                    || entry.snapshot.tenant_id.is_none()
-                {
-                    to_remove.push(task_id.clone());
-                }
+                    || entry.snapshot.tenant_id.is_none())
+            {
+                to_remove.push(task_id.clone());
             }
         }
         let count = to_remove.len();
@@ -183,7 +183,7 @@ impl TaskRuntime {
             .collect::<Vec<_>>();
         terminal.retain(|(task_id, _, _)| !remove_ids.iter().any(|removed| removed == task_id));
 
-        terminal.sort_by(|(_, left, _), (_, right, _)| left.cmp(right));
+        terminal.sort_by_key(|(_, left, _)| *left);
         let excess = terminal.len().saturating_sub(TASK_TERMINAL_LIMIT);
         remove_ids.extend(
             terminal

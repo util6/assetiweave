@@ -2,12 +2,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::projection::{
-    ConversationCardRenderer, ConversationContentNode, ConversationContentNodeLocator,
-};
+use super::model_tags::{ModelTagDefinitionDto, SessionModelTagSummaryDto};
+use super::projection::{ConversationCardRenderer, ConversationContentNode};
 use super::{
-    ConversationAdapter, ConversationPart, ConversationPartRole, ConversationQuestion,
-    ConversationQuestionTurn, ConversationSession, ConversationTurn,
+    ConversationAdapter, ConversationPart, ConversationPartRole, ConversationSession,
+    ConversationTurn,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -30,8 +29,8 @@ impl ConversationSearchCardType {
         &self.0
     }
 
-    pub fn question() -> Self {
-        Self::new("question")
+    pub fn prompt() -> Self {
+        Self::new("prompt")
     }
 
     #[cfg(test)]
@@ -89,27 +88,26 @@ pub enum ConversationExportFormat {
 pub struct ConversationSessionListItem {
     #[serde(flatten)]
     pub session: ConversationSession,
-    pub question_count: usize,
     pub turn_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_user_prompt: Option<String>,
+    pub latest_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_turn_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_start_turn_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_start_user_prompt: Option<String>,
+    pub window_start_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_end_turn_index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_end_user_prompt: Option<String>,
+    pub window_end_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_tags: Vec<SessionModelTagSummaryDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ConversationQuestionDetail {
-    pub question: ConversationQuestion,
-    pub question_turns: Vec<ConversationQuestionTurn>,
-    pub turns: Vec<ConversationTurn>,
+pub struct ConversationTurnDetail {
+    pub turn: ConversationTurn,
     pub parts: Vec<ConversationPart>,
     pub projected_content_nodes: Vec<ConversationContentNode>,
 }
@@ -118,7 +116,6 @@ pub struct ConversationQuestionDetail {
 pub struct ConversationBlockLocator {
     pub record_kind: String,
     pub session_id: String,
-    pub question_id: String,
     pub turn_id: String,
     pub block_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,7 +150,10 @@ pub struct ConversationBlockDetail {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSessionDetail {
     pub session: ConversationSession,
-    pub questions: Vec<ConversationQuestionDetail>,
+    pub turns: Vec<ConversationTurnDetail>,
+    /// 本会话内去重后的「原始模型名 → 命中的标签定义」字典，避免逐轮重复嵌入。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resolved_model_tags: BTreeMap<String, Vec<ModelTagDefinitionDto>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -168,7 +168,7 @@ pub struct ConversationSessionOutline {
 pub struct ConversationTurnOutline {
     pub turn_id: String,
     pub turn_index: usize,
-    pub user_question: String,
+    pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub cards: Vec<ConversationCardRunGroup>,
@@ -204,7 +204,14 @@ pub struct ConversationSearchIndexStatus {
     pub indexed_revision: Option<i64>,
     pub active_generation: Option<String>,
     pub document_count: i64,
+    /// 活跃代目录的体积。保留为兼容别名，语义与 [`Self::active_size_bytes`] 相同。
     pub size_bytes: i64,
+    /// 当前活跃代目录内全部文件字节数。
+    pub active_size_bytes: i64,
+    /// 该租户索引根目录（含所有代际与 `.tmp`）的全部文件字节数。
+    pub total_disk_bytes: i64,
+    /// 根目录下既非活跃代、也非保留上一代的 `generation-*` 目录数（含 `.tmp`）。
+    pub orphan_generation_count: i64,
     pub last_built_at: Option<String>,
     pub last_error: Option<String>,
     pub lease_owner: Option<String>,
@@ -223,35 +230,55 @@ pub struct ConversationSearchIndexRebuildReport {
     pub duration_ms: u64,
 }
 
-/// 零件级全文索引的可用状态。
+/// 会话同步模式。
 ///
-/// `ready` 之外的取值意味着会话列表的文本搜索已降级为标题级匹配，界面需要给出可见提示。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationPartIndexStatus {
-    pub status: String,
-    pub is_ready: bool,
-    pub part_count: i64,
-    pub last_error: Option<String>,
-    pub rebuilt_at: Option<String>,
-    pub updated_at: Option<String>,
+/// 热路径（`Incremental`）只在"没有成功版本凭据或版本令牌变化"时重扫会话，
+/// 完全不枚举全盘做缺失对账；冷路径（`Full`）额外承担 missing / resurrect 对账。
+/// 该枚举由应用编排层决定，并原样传到仓储导入边界，避免仓储自行猜测调用意图。
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationSyncMode {
+    #[default]
+    Incremental,
+    Full,
+}
+
+impl ConversationSyncMode {
+    /// 是否使用已落库版本做增量差集。
+    pub fn uses_known_versions(self) -> bool {
+        matches!(self, Self::Incremental)
+    }
+
+    /// 是否执行缺失 / 复活对账这类冷路径工作。
+    pub fn reconciles_missing_sessions(self) -> bool {
+        matches!(self, Self::Full)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSearchHit {
     pub session: ConversationSessionListItem,
-    pub question_id: String,
-    pub question_index: i64,
-    pub question_title: String,
-    pub turn_id: Option<String>,
+    pub turn_id: String,
+    pub turn_index: usize,
+    pub prompt_title: String,
     pub part_id: Option<String>,
     pub block_id: String,
     pub card_type: ConversationSearchCardType,
     pub snippet: String,
     pub score: usize,
+    /// 命中发生在 `Subagent Session` 内部时，附带其父会话 ID，供调用方给出返回面包屑。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
+    /// 命中发生在 `Subagent Session` 内部时，附带父会话里派发它的轮次序号。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_turn_index: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub incremental: Option<ConversationSearchIncrementalMatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight_segments: Option<Vec<ConversationSearchHighlightSegment>>,
+    /// 命中为系统触发轮 Prompt 时回填 `"system"`，其余命中保持缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -273,14 +300,6 @@ pub struct ConversationSearchPage {
     pub hits: Vec<ConversationSearchHit>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ConversationMutationResult {
-    pub dry_run: bool,
-    pub session_id: String,
-    pub affected_question_ids: Vec<String>,
-    pub questions: Vec<ConversationQuestionDetail>,
-}
-
 /// Immutable domain catalog published through the shared kernel snapshot.
 /// Package manifests remain domain-owned; this catalog only provides the
 /// complete adapter registration view consumed by conversation workflows.
@@ -293,4 +312,46 @@ impl ConversationAdapterCatalog {
     pub fn new(adapters: Vec<ConversationAdapter>) -> Self {
         Self { adapters }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchScope {
+    pub record_kind: String,
+    pub adapter_id: Option<String>,
+    pub source_id: Option<String>,
+    pub project_path: Option<String>,
+    pub query: String,
+    pub content_types: Vec<ConversationSearchCardType>,
+    pub card_kinds: Vec<String>,
+    pub semantic_roles: Vec<String>,
+    pub include_prompts: bool,
+    pub include_cards: bool,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub timeline: bool,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchResult {
+    pub query: String,
+    pub record_kind: String,
+    pub scope: ConversationSearchScope,
+    pub total_count: usize,
+    pub hits: Vec<ConversationSearchHit>,
+    pub backend: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incremental: Option<ConversationSearchIncrementalScope>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type_counts: Option<BTreeMap<String, usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub semantic_role_counts: Option<BTreeMap<String, usize>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSearchIncrementalScope {
+    pub recent_runs: usize,
+    pub included_run_count: usize,
+    pub changed_session_count: usize,
 }

@@ -8,8 +8,21 @@ pub struct ConversationSessionListFilter<'a> {
     pub project_path: Option<&'a str>,
     pub since: Option<&'a str>,
     pub until: Option<&'a str>,
+    /// 传入父会话完整 ID 时改为列出该父会话名下的子代理会话。
+    pub parent_session_id: Option<&'a str>,
+    /// 正文命中会话集合（来自 Tantivy 或事实回退）。
+    ///
+    /// `None` 表示"不做正文匹配"；`Some(空集合)` 表示"正文没有命中"，
+    /// 两者语义不同，不能合并成一个布尔。
+    pub body_match_session_ids: Option<&'a [String]>,
+    /// 规范化原始模型名集合（`LOWER(TRIM(model))`），用于模型标签筛选。
+    ///
+    /// `None` 表示不做标签过滤；`Some(空集合)` 会在 SQL 层命中不到任何会话，
+    /// 但正常流程由 Application 层直接短路，不会走到这里。
+    pub matching_raw_models_norm: Option<&'a [String]>,
     pub limit: usize,
     pub offset: usize,
+    pub order_asc: bool,
 }
 
 pub async fn list_conversation_sessions_filtered_sqlx(
@@ -26,20 +39,23 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(str::to_ascii_lowercase);
-    // 正文索引重建期间正文匹配不可用，列表搜索降级为标题级，避免给出误导性的空结果。
-    let body_search_ready = conversation_part_index_ready_sqlx(pool, tenant_id).await?;
+    // 正文命中由检索层给出会话集合：索引就绪时来自 Tantivy，否则来自事实回退。
+    // 这里只做集合判定，绝不再退回"标题级降级"。
+    let body_matches = filter
+        .body_match_session_ids
+        .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
+    let matching_models_json = filter
+        .matching_raw_models_norm
+        .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
 
-    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(
+    let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
+    let model_tag_predicate = model_tag_filter_sql_predicate("conversation_turns", 13);
+    let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, s.project_path,
                s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
                s.missing, s.created_at, s.imported_at,
                s.execution_origin, s.execution_purpose, s.user_visible, s.last_cwd,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
                (
                    SELECT COUNT(*)
                    FROM conversation_turns t
@@ -51,7 +67,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                    ORDER BY t.turn_index DESC
                    LIMIT 1
-               ) AS latest_user_prompt,
+               ) AS latest_prompt,
                CASE WHEN ?8 IS NOT NULL OR ?9 IS NOT NULL THEN (
                    SELECT COUNT(*)
                    FROM conversation_turns t
@@ -79,7 +95,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                      AND (?9 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?9)
                    ORDER BY t.turn_index ASC
                    LIMIT 1
-               ) ELSE NULL END AS window_start_user_prompt,
+               ) ELSE NULL END AS window_start_prompt,
                CASE WHEN ?8 IS NOT NULL OR ?9 IS NOT NULL THEN (
                    SELECT t.turn_index
                    FROM conversation_turns t
@@ -99,10 +115,18 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                      AND (?9 IS NULL OR COALESCE(t.started_at, t.imported_at) <= ?9)
                    ORDER BY t.turn_index DESC
                    LIMIT 1
-               ) ELSE NULL END AS window_end_user_prompt
+               ) ELSE NULL END AS window_end_prompt
         FROM conversation_sessions s
         WHERE s.tenant_id = ?1
-          AND s.user_visible = 1
+          AND (
+              (?12 IS NULL AND s.user_visible = 1)
+              OR (
+                  ?12 IS NOT NULL
+                  AND s.user_visible = 0
+                  AND s.execution_origin = 'subagent'
+                  AND json_extract(s.execution_purpose, '$.parent_session_id') = ?12
+              )
+          )
           AND (?2 IS NULL OR s.adapter_id = ?2)
           AND (?3 IS NULL OR s.source_id = ?3)
           AND s.missing = 0
@@ -112,20 +136,10 @@ pub async fn list_conversation_sessions_filtered_sqlx(
               OR instr(lower(COALESCE(s.project_path, '')), ?4) > 0
               OR instr(lower(s.external_id), ?4) > 0
               OR (?5 IS NOT NULL AND instr(lower(s.id), ?5) > 0)
-              OR (?11 = 1 AND ?4 IS NOT NULL AND EXISTS (
-                SELECT 1
-                  FROM conversation_part_fts f
-                  WHERE f.tenant_id = s.tenant_id
-                    AND f.session_id = s.id
-                    AND instr(lower(f.text), ?4) > 0
-              ))
-              OR (?11 = 1 AND ?4 IS NOT NULL AND EXISTS (
-                SELECT 1
-                  FROM conversation_turns t
-                  WHERE t.tenant_id = s.tenant_id
-                    AND t.session_id = s.id
-                    AND instr(lower(t.prompt), ?4) > 0
-              ))
+              -- 正文命中由检索层给出会话集合；子代理命中向上归集也在检索层完成
+              -- （索引与事实回退各一次），SQL 只做集合判定，避免出现第二套归集规则。
+              OR (?11 IS NOT NULL AND ?4 IS NOT NULL
+                  AND s.id IN (SELECT value FROM json_each(?11)))
           )
           AND (
               ?10 IS NULL
@@ -147,28 +161,34 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                   AND (?9 IS NULL OR COALESCE(s.updated_at, s.imported_at) <= ?9)
               )
           )
-        ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
+          -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
+          AND {model_tag_predicate}
+        ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
-    )
-    .bind(tenant_id)
-    .bind(filter.adapter_id)
-    .bind(filter.source_id)
-    .bind(needle.as_deref())
-    .bind(id_needle.as_deref())
-    .bind(i64::try_from(filter.limit).map_err(|_| {
-        StoreError::external(format!("invalid conversation limit: {}", filter.limit))
-    })?)
-    .bind(i64::try_from(filter.offset).map_err(|_| {
-        StoreError::external(format!("invalid conversation offset: {}", filter.offset))
-    })?)
-    .bind(filter.since)
-    .bind(filter.until)
-    .bind(project_needle.as_deref())
-    .bind(i64::from(body_search_ready))
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    );
+
+    let rows = sqlx::query_as::<_, ConversationSessionListItemRow>(AssertSqlSafe(sql))
+        .bind(tenant_id)
+        .bind(filter.adapter_id)
+        .bind(filter.source_id)
+        .bind(needle.as_deref())
+        .bind(id_needle.as_deref())
+        .bind(i64::try_from(filter.limit).map_err(|_| {
+            StoreError::external(format!("invalid conversation limit: {}", filter.limit))
+        })?)
+        .bind(i64::try_from(filter.offset).map_err(|_| {
+            StoreError::external(format!("invalid conversation offset: {}", filter.offset))
+        })?)
+        .bind(filter.since)
+        .bind(filter.until)
+        .bind(project_needle.as_deref())
+        .bind(body_matches.as_deref())
+        .bind(filter.parent_session_id)
+        .bind(matching_models_json.as_deref())
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
 
     rows.into_iter()
         .map(ConversationSessionListItemRow::into_item)
@@ -194,8 +214,12 @@ pub async fn list_conversation_sessions_sqlx(
             project_path: None,
             since: None,
             until: None,
+            parent_session_id: None,
+            body_match_session_ids: None,
+            matching_raw_models_norm: None,
             limit,
             offset,
+            order_asc: false,
         },
     )
     .await
@@ -210,20 +234,11 @@ pub(super) const LIST_RECENT_CONVERSATION_SESSIONS_SQL: &str = r#"
                    SELECT COUNT(*)
                    FROM conversation_turns t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM conversation_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count,
                s.updated_at AS last_activity_at,
                s.last_cwd AS cwd,
                COALESCE(NULLIF(trim(a.name), ''), s.adapter_id) AS source_agent
         FROM conversation_sessions s
-        JOIN conversation_sources source
-          ON source.tenant_id = s.tenant_id
-         AND source.id = s.source_id
-         AND source.enabled = 1
         LEFT JOIN conversation_adapters a
           ON a.tenant_id = s.tenant_id AND a.id = s.adapter_id
         WHERE s.tenant_id = ?1
@@ -322,7 +337,11 @@ pub async fn load_conversation_session_detail_sqlx(
     .map_err(StoreError::external)?
     .ok_or_else(|| StoreError::external(format!("conversation session not found: {session_id}")))?;
     let session = map_sqlx_conversation_session(&session_row)?;
-    let questions =
-        load_conversation_question_details_for_session_sqlx(pool, tenant_id, session_id).await?;
-    Ok(ConversationSessionDetail { session, questions })
+    let turns =
+        load_conversation_turn_details_for_session_sqlx(pool, tenant_id, session_id).await?;
+    Ok(ConversationSessionDetail {
+        session,
+        turns,
+        resolved_model_tags: BTreeMap::new(),
+    })
 }

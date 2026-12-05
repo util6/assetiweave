@@ -5,11 +5,11 @@
 // Designed to empirically verify subtle bugs missed by the happy-path ticket tests.
 
 use crate::backend::application::{
-    AppService, ConversationBlockGetParams, ConversationDataAuditParams, ConversationOutlineParams,
+    AppService, ConversationBlockGetParams, ConversationOutlineParams,
 };
 use crate::backend::domain::{
     ConversationCardRenderer, ConversationContentCardDescriptor, ConversationPartKind,
-    ConversationPartRole, ConversationRecordKind, ConversationSource, ConversationSourceKind,
+    ConversationPartRole, ConversationRecordKind, ConversationSourceKind, ConversationStream,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
 };
 use crate::backend::store::{
@@ -54,7 +54,7 @@ async fn seed_source_and_adapter(
     adapter_id: &str,
     source_id: &str,
     card_kinds_json: &str,
-) -> ConversationSource {
+) -> ConversationStream {
     let now = "2026-10-24T12:00:00Z";
     sqlx::query(
         r#"
@@ -72,24 +72,21 @@ async fn seed_source_and_adapter(
     .await
     .unwrap();
 
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id: adapter_id.to_string(),
         name: source_id.to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/tmp".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.to_string(),
         updated_at: now.to_string(),
     };
     sqlx::query(
         r#"
-        INSERT OR REPLACE INTO conversation_sources (
-            tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at
-        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', 1, ?3, ?3)
+        INSERT OR REPLACE INTO conversation_streams (
+            tenant_id, id, adapter_id, name, kind, location, created_at, updated_at
+        ) VALUES ('default', ?1, ?2, ?1, 'directory', '/tmp', ?3, ?3)
         "#,
     )
     .bind(source_id)
@@ -120,9 +117,9 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
         external_id: "web-1".to_string(),
         title: Some("Web Markdown Test".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "Show rust code".to_string(),
+            prompt: "Show rust code".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -162,6 +159,7 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
                     metadata_json: None,
                 },
             ],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -177,7 +175,7 @@ async fn bug1_web_record_answer_loses_markdown_renderer() {
     let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
         .await
         .unwrap();
-    let nodes = &detail.questions[0].projected_content_nodes;
+    let nodes = &detail.turns[0].projected_content_nodes;
     assert_eq!(nodes.len(), 2);
     assert_eq!(
         nodes[0].renderer,
@@ -208,9 +206,9 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
         external_id: "s-1".to_string(),
         title: Some("Prefix Test".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hello".to_string(),
+            prompt: "hello".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -234,6 +232,7 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
                 }),
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -249,7 +248,7 @@ async fn bug2_prefix_resolution_cross_entity_contamination() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let part_hex8 = &part_id["conversation-part-".len().."conversation-part-".len() + 8];
 
     let bogus_session_id = format!("conversation-session-{part_hex8}");
@@ -288,9 +287,8 @@ async fn bug3_id_fragment_search_off_by_one_upper_bound() {
     sqlx::query(
         r#"
         INSERT INTO conversation_turns (
-            tenant_id, id, session_id, external_id, turn_index, prompt,
-            fingerprint, missing, imported_at
-        ) VALUES ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000001', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 't-1', 0, 'hi', 'fp', 0, '2026-10-24T00:00:00Z')
+            tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
+        ) VALUES ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000001', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000001', 0, 'hi', '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
         "#,
     )
     .execute(&pool)
@@ -349,9 +347,9 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
         external_id: "s-outline".to_string(),
         title: Some("Outline 12-hex".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "question".to_string(),
+            prompt: "question".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -375,6 +373,7 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
                 }),
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -390,14 +389,12 @@ async fn bug4_outline_fails_on_10_or_12_char_part_prefix() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let hex12 = &part_id["conversation-part-".len().."conversation-part-".len() + 12];
 
     let app = AppService::open_with_db_path(dir.db_path()).await.unwrap();
     let outline = app
-        .get_conversation_outline(ConversationOutlineParams {
-            id: hex12.to_string(),
-        })
+        .get_conversation_outline(ConversationOutlineParams::new(hex12))
         .await;
     assert!(
         outline.is_ok(),
@@ -415,9 +412,9 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
         external_id: "s-cmd".to_string(),
         title: Some("Cmd Roundtrip".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "run".to_string(),
+            prompt: "run".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -436,6 +433,7 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
                 content_card: None,
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -450,7 +448,7 @@ async fn bug5_command_part_without_command_flips_text_to_command() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let p = &detail.questions[0].parts[0];
+    let p = &detail.turns[0].parts[0];
     assert_eq!(
         p.text.as_deref(),
         Some("echo hello"),
@@ -469,9 +467,9 @@ async fn bug6_attrs_json_signal_tool_name_file_path_wiped_on_import() {
         external_id: "s-attrs".to_string(),
         title: Some("Attrs Test".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "edit file".to_string(),
+            prompt: "edit file".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -493,6 +491,7 @@ async fn bug6_attrs_json_signal_tool_name_file_path_wiped_on_import() {
                         .to_string(),
                 ),
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -544,30 +543,52 @@ async fn bug7_ambiguous_short_id_swallowed_into_not_found_in_block_detail() {
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_turns (
-            tenant_id, id, session_id, external_id, turn_index, prompt,
-            fingerprint, missing, imported_at
-        ) VALUES
-        ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000010', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000002', 't-1', 0, 'q1', 'fp1', 0, '2026-10-24T00:00:00Z'),
-        ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000011', 'conversation-session-0000000000000000000000000000000000000000000000000000000000000002', 't-2', 1, 'q2', 'fp2', 0, '2026-10-24T00:00:00Z')
-        "#,
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
-        VALUES
-        ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000010', 0, x'deadbeef11111111', 'text', 'part A'),
-        ('default', 'conversation-turn-0000000000000000000000000000000000000000000000000000000000000011', 0, x'deadbeef22222222', 'text', 'part B')
-        "#,
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    // 轮次身份必须已经符合位置公式，否则启动期修复钩子会把它们重排成合法主键。
+    let session_id =
+        "conversation-session-0000000000000000000000000000000000000000000000000000000000000002";
+    let first_turn_id = crate::backend::domain::derive_conversation_turn_id(session_id, 0);
+    let second_turn_id = crate::backend::domain::derive_conversation_turn_id(session_id, 1);
+    for (turn_id, turn_index, prompt) in [(&first_turn_id, 0, "q1"), (&second_turn_id, 1, "q2")] {
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_turns (
+                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES ('default', ?1, ?2, ?3, ?4, '2026-10-24T00:00:00Z', '2026-10-24T00:00:00Z')
+            "#,
+        )
+        .bind(turn_id)
+        .bind(session_id)
+        .bind(turn_index)
+        .bind(prompt)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (turn_id, id_key, content) in [
+        (
+            &first_turn_id,
+            [0xde, 0xad, 0xbe, 0xef, 0x11, 0x11, 0x11, 0x11],
+            "part A",
+        ),
+        (
+            &second_turn_id,
+            [0xde, 0xad, 0xbe, 0xef, 0x22, 0x22, 0x22, 0x22],
+            "part B",
+        ),
+    ] {
+        sqlx::query(
+            r#"
+            INSERT INTO conversation_parts (tenant_id, turn_id, part_index, id_key, kind, content)
+            VALUES ('default', ?1, 0, ?2, 'text', ?3)
+            "#,
+        )
+        .bind(turn_id)
+        .bind(id_key.as_slice())
+        .bind(content)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
 
     let store_res = load_conversation_block_detail_sqlx(
         &pool,
@@ -612,9 +633,9 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
         external_id: "s-cmd-normal".to_string(),
         title: Some("Normal Command".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "run test".to_string(),
+            prompt: "run test".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -633,6 +654,7 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
                 content_card: None,
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -649,7 +671,7 @@ async fn r2_bug1_migration_0005_poisons_normal_command_parts() {
     let detail = load_conversation_session_detail_sqlx(&pool2, "default", &list[0].session.id)
         .await
         .unwrap();
-    let p = &detail.questions[0].parts[0];
+    let p = &detail.turns[0].parts[0];
     assert_eq!(
         p.command.as_deref(),
         Some("cargo test --workspace"),
@@ -674,9 +696,9 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
         external_id: "s-cross".to_string(),
         title: Some("Cross Entity R2".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hello".to_string(),
+            prompt: "hello".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -700,6 +722,7 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
                 }),
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -713,9 +736,9 @@ async fn r2_bug2_cross_entity_contamination_still_in_any_id_and_outline_turn() {
     let detail = load_conversation_session_detail_sqlx(&pool, "default", &list[0].session.id)
         .await
         .unwrap();
-    let turn_id = &detail.questions[0].turns[0].id;
+    let turn_id = &detail.turns[0].turn.id;
     let turn_hex8 = &turn_id["conversation-turn-".len().."conversation-turn-".len() + 8];
-    let part_id = &detail.questions[0].parts[0].id;
+    let part_id = &detail.turns[0].parts[0].id;
     let part_hex8 = &part_id["conversation-part-".len().."conversation-part-".len() + 8];
 
     // 1. Explicit `conversation-session-<turn_hex8>` in outline MUST NOT match a turn!
@@ -748,9 +771,9 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
         external_id: "w-prefix".to_string(),
         title: Some("Web Prefix".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "hi".to_string(),
+            prompt: "hi".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -769,6 +792,7 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
                 content_card: None,
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -781,7 +805,7 @@ async fn r2_bug3_web_part_40_char_prefix_short_circuits_unresolved() {
     let detail = load_web_record_session_detail_sqlx(&pool, "default", &sessions[0].session.id)
         .await
         .unwrap();
-    let full_part_id = &detail.questions[0].parts[0].id;
+    let full_part_id = &detail.turns[0].parts[0].id;
     assert_eq!(full_part_id.len(), 80);
 
     let prefix_40 = &full_part_id[..40]; // `web-record-part-` (16) + 24 hex = 40 chars
@@ -805,9 +829,9 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
         external_id: "s-cwd".to_string(),
         title: Some("Cwd Check".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "t-1".to_string(),
+            external_id: Some("t-1".to_string()),
             turn_index: 0,
-            user_text: "pwd".to_string(),
+            prompt: "pwd".to_string(),
             title: None,
             started_at: Some("2026-10-24T10:00:00Z".to_string()),
             ended_at: Some("2026-10-24T10:00:05Z".to_string()),
@@ -826,6 +850,7 @@ async fn r2_bug4_session_detail_and_id_search_drop_last_cwd() {
                 content_card: None,
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -892,4 +917,388 @@ async fn r2_bug5_web_maintenance_audit_crashes_when_source_id_provided() {
         res.is_ok(),
         "audit_conversation_data crashed with RowNotFound when source_id was provided! Got: {res:?}"
     );
+}
+
+/// Adversarial stress test for M2:
+/// Verify SQLite round-trip persistence of 10+ chained subagent turns with complex unicode prompts,
+/// continuation turns, multiple distinct user questions, and triad parts integrity.
+#[tokio::test(flavor = "multi_thread")]
+async fn adversarial_stress_test_subagent_sqlite_roundtrip_persistence_and_indices() {
+    let (_dir, pool) = setup_pool().await;
+    let source = seed_source_and_adapter(&pool, "antigravity", "src-antigravity", "[]").await;
+
+    // 1. Build a realistic 20-turn session
+    // Q1: User turn + 12 chained subagents with complex unicode/codeblocks + 2 continuations
+    // Q2: User turn + 3 subagents
+    // Q3: User turn alone
+    let mut turns: Vec<NormalizedConversationTurn> = Vec::new();
+
+    // Turn 0: User turn 1
+    turns.push(NormalizedConversationTurn {
+        external_id: Some("ext-t00".to_string()),
+        turn_index: 0,
+        prompt: "Please analyze the concurrency bottlenecks in our database layer.".to_string(),
+        title: Some("Concurrency Audit".to_string()),
+        turn_kind: Some("user".to_string()),
+        agent_role: None,
+        parent_external_id: None,
+        model: Some("gemini-2.5-pro".to_string()),
+        parts: vec![NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Dispatching specialists to investigate database locks...".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }],
+        ..Default::default()
+    });
+
+    let tricky_subagent_prompts = vec![
+        "子代理任务一：请排查 SQLite 锁竞争。\n```rust\nfn check_lock() -> bool { true }\n```\n是否存在死锁风险？",
+        "日本語タスク（サブエージェント2）：\n- トランザクション分離レベルを検査してください。\n- ロック時間はどのくらいですか？",
+        "Subagent 3: Check WAL checkpointing.\nIs PRAGMA wal_autocheckpoint enabled?\nCheck busy_timeout: 5000ms.",
+        "Subagent 4: Analyze memory pressure ⚡.\nAre connections closed promptly?",
+        "Subagent 5: Evaluate connection pool size matrix:\n| Pool | Min | Max |\n|---|---|---|\n| Main | 1 | 5 |\nIs this optimal?",
+        "Subagent 6: Inspect row mappers for unbounded allocations.",
+        "Subagent 7: 检查索引覆盖度，特别是 `conversation_turns(session_id, turn_index)`。",
+        "Subagent 8: Überprüfen Sie Thread-Sicherheit von Connection Pools.",
+        "Subagent 9: Run stress benchmark script:\n```bash\ncargo test -p asset_core database_tests\n```\nReport results.",
+        "Subagent 10: Hierarchical subagent verification under Subagent 9.",
+        "Subagent 11: Are all mutexes dropping guards before `.await`???",
+        "Subagent 12: Ingest sample JSON transaction record:\n{\n  \"status\": \"committed\"\n}\nVerify consistency.",
+    ];
+
+    for (idx, prompt) in tricky_subagent_prompts.into_iter().enumerate() {
+        let turn_num = idx + 1;
+        let parent_ext_id = if turn_num == 1 {
+            "ext-t00".to_string()
+        } else {
+            format!("ext-t{:02}", turn_num - 1)
+        };
+        turns.push(NormalizedConversationTurn {
+            external_id: Some(format!("ext-t{turn_num:02}")),
+            turn_index: turn_num as i64,
+            prompt: prompt.to_string(),
+            title: None,
+            turn_kind: Some("subagent".to_string()),
+            agent_role: Some(format!("specialist-{turn_num}")),
+            parent_external_id: Some(parent_ext_id),
+            model: Some("gemini-2.5-flash".to_string()),
+            parts: vec![
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Text,
+                    text: Some(format!("Specialist {turn_num} analysis underway.")),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Tool,
+                    kind: ConversationPartKind::Command,
+                    text: None,
+                    language: None,
+                    command: Some(format!("echo 'audit {turn_num} passed'")),
+                    cwd: Some("/workspace".to_string()),
+                    status: Some("success".to_string()),
+                    exit_code: Some(0),
+                    command_label: Some(format!("Audit step {turn_num}")),
+                    source_execution_id: Some(format!("exec-{turn_num}")),
+                    content_card: None,
+                    metadata_json: None,
+                },
+                NormalizedConversationPart {
+                    role: ConversationPartRole::Assistant,
+                    kind: ConversationPartKind::Text,
+                    text: Some(format!("Specialist {turn_num} report: Check complete.")),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                },
+            ],
+            ..Default::default()
+        });
+    }
+
+    // Turns 13 & 14: Main agent continuation turns
+    turns.push(NormalizedConversationTurn {
+        external_id: Some("ext-t13".to_string()),
+        turn_index: 13,
+        prompt: "Synthesizing specialist findings: Concurrency benchmarks look solid.".to_string(),
+        title: None,
+        turn_kind: Some("continuation".to_string()),
+        agent_role: None,
+        parent_external_id: Some("ext-t00".to_string()),
+        model: Some("gemini-2.5-pro".to_string()),
+        parts: vec![NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("All 12 subagent audits confirmed zero lock contention.".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }],
+        ..Default::default()
+    });
+
+    turns.push(NormalizedConversationTurn {
+        external_id: Some("ext-t14".to_string()),
+        turn_index: 14,
+        prompt: "Final wrap-up for question 1: Ready for caching implementation.".to_string(),
+        title: None,
+        turn_kind: Some("main_continuation".to_string()),
+        agent_role: None,
+        parent_external_id: Some("ext-t00".to_string()),
+        model: Some("gemini-2.5-pro".to_string()),
+        parts: vec![NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Ready for next user directive.".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }],
+        ..Default::default()
+    });
+
+    // Turn 15: Distinct user question 2
+    turns.push(NormalizedConversationTurn {
+        external_id: Some("ext-t15".to_string()),
+        turn_index: 15,
+        prompt: "Now implement the cache layer for query results.".to_string(),
+        title: Some("Cache Layer Implementation".to_string()),
+        turn_kind: Some("user".to_string()),
+        agent_role: None,
+        parent_external_id: None,
+        model: Some("gemini-2.5-pro".to_string()),
+        parts: vec![NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Delegating cache design to cache architects...".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }],
+        ..Default::default()
+    });
+
+    // Turns 16..=18: 3 subagents under Question 2
+    for idx in 16..=18 {
+        turns.push(NormalizedConversationTurn {
+            external_id: Some(format!("ext-t{idx:02}")),
+            turn_index: idx as i64,
+            prompt: format!("Cache subagent {idx}: Build cache layer partition {idx}."),
+            title: None,
+            turn_kind: Some("subagent".to_string()),
+            agent_role: Some("cache-architect".to_string()),
+            parent_external_id: Some("ext-t15".to_string()),
+            model: Some("gemini-2.5-flash".to_string()),
+            parts: vec![NormalizedConversationPart {
+                role: ConversationPartRole::Assistant,
+                kind: ConversationPartKind::Text,
+                text: Some(format!("Cache partition {idx} active.")),
+                language: None,
+                command: None,
+                cwd: None,
+                status: None,
+                exit_code: None,
+                command_label: None,
+                source_execution_id: None,
+                content_card: None,
+                metadata_json: None,
+            }],
+            ..Default::default()
+        });
+    }
+
+    // Turn 19: Distinct user question 3
+    turns.push(NormalizedConversationTurn {
+        external_id: Some("ext-t19".to_string()),
+        turn_index: 19,
+        prompt: "Are all performance targets met?".to_string(),
+        title: None,
+        turn_kind: None,
+        agent_role: None,
+        parent_external_id: None,
+        model: Some("gemini-2.5-pro".to_string()),
+        parts: vec![NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Yes, all targets met.".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }],
+        ..Default::default()
+    });
+
+    let session = NormalizedConversationSession {
+        external_id: "sess-adv-stress-01".to_string(),
+        title: Some("Database Concurrency & Caching Deep-Dive".to_string()),
+        project_path: Some("/workspace".to_string()),
+        started_at: Some("2026-10-28T00:00:00Z".to_string()),
+        updated_at: Some("2026-10-28T01:00:00Z".to_string()),
+        source_locator: Some("file:///workspace/session.jsonl".to_string()),
+        source_fingerprint: Some("fp-stress-session-001".to_string()),
+        turns,
+        ..Default::default()
+    };
+
+    // 2. Import session into SQLite
+    import_conversation_sessions_sqlx(&pool, "default", &source, &[session], false)
+        .await
+        .unwrap();
+
+    // 3. Raw SQLite verification of columns, indices, and row counts
+    let total_turns: i64 = sqlx::query_scalar("SELECT count(*) FROM conversation_turns")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total_turns, 20, "Must persist exactly 20 turns");
+
+    let subagent_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM conversation_turns WHERE json_extract(process, '$.turn_kind') = 'subagent'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(subagent_count, 15, "Must persist exactly 15 subagent turns");
+
+    let continuation_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_turns WHERE json_extract(process, '$.turn_kind') IN ('continuation', 'main_continuation')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        continuation_count, 2,
+        "Must persist exactly 2 continuation turns"
+    );
+
+    // Verify parent_turn_id resolution in SQLite
+    type SubagentProcessRow = (i64, Option<String>, Option<String>, Option<String>);
+    let subagent_rows: Vec<SubagentProcessRow> = sqlx::query_as(
+            "SELECT turn_index, json_extract(process, '$.turn_kind'), json_extract(process, '$.agent_role'), json_extract(process, '$.parent_turn_id') FROM conversation_turns WHERE json_extract(process, '$.turn_kind') = 'subagent' ORDER BY turn_index ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(subagent_rows.len(), 15);
+    for (turn_index, kind, role, parent_id) in &subagent_rows {
+        assert_eq!(kind.as_deref(), Some("subagent"));
+        assert!(
+            role.is_some(),
+            "agent_role must be persisted for turn {turn_index}"
+        );
+        assert!(
+            parent_id.is_some(),
+            "parent_turn_id must be resolved for turn {turn_index}"
+        );
+    }
+
+    // Verify index on conversation_turns exists
+    let index_rows: Vec<(i64, String, i64, String, i64)> =
+        sqlx::query_as("PRAGMA index_list(conversation_turns)")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(
+        !index_rows.is_empty(),
+        "Indices must exist on conversation_turns"
+    );
+
+    // 4. Domain session detail loading and question grouping
+    let sessions =
+        list_conversation_sessions_sqlx(&pool, "default", None, Some(&source.id), None, 10, 0)
+            .await
+            .unwrap();
+    assert_eq!(sessions.len(), 1);
+    let session_id = &sessions[0].session.id;
+
+    let detail = load_conversation_session_detail_sqlx(&pool, "default", session_id)
+        .await
+        .unwrap();
+
+    // Must group into exactly 3 questions
+    assert_eq!(detail.turns.len(), 3, "Must fold into exactly 3 turns");
+
+    // Turn 1: 1 主轮次 + 14 个历史伪轮次折叠进 parts
+    assert_eq!(
+        detail.turns[0].turn.prompt,
+        "Please analyze the concurrency bottlenecks in our database layer.",
+        "Turn 1 prompt must be from root user turn"
+    );
+    assert!(!detail.turns[0].turn.is_subagent());
+    assert!(
+        !detail.turns[0].parts.is_empty(),
+        "折叠进来的历史伪轮次正文必须承载在 parts 中"
+    );
+
+    // Turn 2: 1 主轮次 + 3 个历史伪轮次
+    assert_eq!(
+        detail.turns[1].turn.prompt, "Now implement the cache layer for query results.",
+        "Turn 2 prompt must be from second user turn"
+    );
+    assert!(!detail.turns[1].turn.is_subagent());
+    assert!(!detail.turns[1].parts.is_empty());
+
+    // Turn 3: 单轮次
+    assert_eq!(
+        detail.turns[2].turn.prompt, "Are all performance targets met?",
+        "Turn 3 prompt must be from third user turn"
+    );
+    assert!(!detail.turns[2].turn.is_subagent());
+
+    // 5. Verify list_conversation_turn_details_sqlx matches
+    let q_details =
+        super::list_conversation_turn_details_sqlx(&pool, "default", session_id, None, 10, 0)
+            .await
+            .unwrap();
+    assert_eq!(q_details.len(), 3);
+    assert_eq!(q_details[0].turn.id, detail.turns[0].turn.id);
+    assert_eq!(q_details[1].turn.id, detail.turns[1].turn.id);
+    assert_eq!(q_details[2].turn.id, detail.turns[2].turn.id);
 }

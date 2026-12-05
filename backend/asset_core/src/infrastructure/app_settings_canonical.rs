@@ -1,12 +1,7 @@
 use crate::backend::infrastructure::{
-    app_settings::{
-        conversation_adapter_dir, AppLocale, DEFAULT_AI_RUNTIME_CLI,
-        DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
-    },
-    InfraError, InfraResult,
+    app_settings::DEFAULT_AI_RUNTIME_CLI, InfraError, InfraResult,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
 
 pub fn normalize_settings_paths(mut settings: Value) -> InfraResult<Value> {
     normalize_shared_ai_settings(&mut settings);

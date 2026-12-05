@@ -1,9 +1,8 @@
 use crate::backend::application::prelude::*;
-use sqlx::{AssertSqlSafe, SqlitePool};
 
 use super::conversation_maintenance_ops::*;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 impl AppService {
     pub async fn audit_conversation_data(
@@ -146,11 +145,10 @@ impl AppService {
                           total: usize,
                           note: Option<String>,
                           _completed_adapters: &[String]| {
-                        let stage = if total == 0 {
-                            4
-                        } else {
-                            3 + ((completed.saturating_mul(2)) / total).min(2)
-                        };
+                        let stage = completed
+                            .saturating_mul(2)
+                            .checked_div(total)
+                            .map_or(4, |done| 3 + done.min(2));
                         on_progress(stage, AUDIT_STAGE_COUNT, note);
                     },
                 )
@@ -173,6 +171,17 @@ impl AppService {
             cancellation,
         )
         .await?;
+        if params.record_kind.as_deref() != Some("web") && !params.resync {
+            let empty_excludes = std::collections::BTreeSet::new();
+            let _ = self
+                .reproject_legacy_stored_sessions(
+                    params.source_id.as_deref(),
+                    None,
+                    &empty_excludes,
+                    cancellation,
+                )
+                .await;
+        }
 
         on_progress(6, AUDIT_STAGE_COUNT, Some("reindex".to_string()));
         ensure_maintenance_not_cancelled(cancellation)?;

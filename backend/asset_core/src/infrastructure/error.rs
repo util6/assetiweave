@@ -22,6 +22,8 @@ pub enum InfraError {
     External(String),
     #[error("Extension error: {0}")]
     Extension(#[from] crate::backend::infrastructure::extensions::ExtensionError),
+    #[error("{}", .0.message)]
+    Domain(crate::backend::domain::AppErrorView),
 }
 
 impl InfraError {
@@ -47,8 +49,9 @@ impl InfraError {
                 code: err.code().to_string(),
                 message: err.public_message(),
                 retryable: err.retryable(),
-                details: err.details(),
+                details: err.details().map(Box::new),
             },
+            Self::Domain(view) => view.clone(),
             _ => {
                 let (code, message) = match self {
                     Self::Io(_) | Self::Db(_) | Self::Storage(_) => (
@@ -67,7 +70,7 @@ impl InfraError {
                         "external_error",
                         "An external operation failed.".to_string(),
                     ),
-                    Self::Extension(_) => unreachable!(),
+                    Self::Extension(_) | Self::Domain(_) => unreachable!(),
                 };
                 crate::backend::domain::AppErrorView {
                     code: code.to_string(),

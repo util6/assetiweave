@@ -1,0 +1,455 @@
+//! First-party Antigravity [`ProviderAdapter`].
+//!
+//! The adapter owns account isolation, credential lifecycle, model discovery, quota reading, and
+//! the ACP flavor. It never touches SQLite and never starts a process during a passive probe.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use agent_contracts::{
+    DriverKind, ModelDescriptor, OpenSessionRequest, ProbeMode, ProviderAdapter,
+    ProviderAuthStatus, ProviderCapabilities, ProviderError, ProviderHealthState,
+    ProviderInstanceConfig, ProviderSession, ProviderStatusSnapshot, UsageLimitsSnapshot,
+};
+use async_trait::async_trait;
+use chrono::Utc;
+
+use super::{
+    acp_flavor::{capabilities_for_version, client_info, models_from_session},
+    auth::{
+        guard_native_prompt, sign_out_instance, AntigravityAuthController,
+        AntigravityCommandOrigin, AntigravityLifecycleOutcome,
+    },
+    config::AntigravityAuthConfig,
+    installation::{AntigravityExecutable, AntigravityInstallation, AntigravityRuntimeLease},
+    platform::AntigravityPlatform,
+    profile::{has_saved_sign_in, prepare_profile, AntigravityProfile},
+    session::{
+        AntigravityNewSessionRequest, AntigravitySession, AntigravitySessionOptions,
+        AntigravityTransport,
+    },
+    spawn::{build_launch_plan, AntigravityLaunchInput, AntigravityLaunchPlan},
+    storage::{resolve_instance_directories, AntigravityInstanceDirectories},
+    usage::AntigravityUsageReader,
+};
+
+/// Creates the ACP transport for one fully prepared Antigravity process.
+pub trait AntigravityTransportFactory: Send + Sync {
+    /// Spawns or reuses a transport for `plan`.
+    fn spawn(
+        &self,
+        plan: &AntigravityLaunchPlan,
+    ) -> Result<Arc<dyn AntigravityTransport>, ProviderError>;
+}
+
+struct PreparedInstance {
+    profile: AntigravityProfile,
+    executable: AntigravityExecutable,
+    lease: AntigravityRuntimeLease,
+    plan: AntigravityLaunchPlan,
+}
+
+/// Multi-account Antigravity adapter.
+pub struct AntigravityDriver {
+    state_dir: PathBuf,
+    installation: AntigravityInstallation,
+    transport_factory: Arc<dyn AntigravityTransportFactory>,
+    usage_reader: Option<AntigravityUsageReader>,
+    platform: AntigravityPlatform,
+    environment: BTreeMap<String, String>,
+    auth_controller: Arc<AntigravityAuthController>,
+}
+
+impl std::fmt::Debug for AntigravityDriver {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AntigravityDriver")
+            .field("state_dir", &self.state_dir)
+            .field("managed_root", &self.installation.managed_root())
+            .field("platform", &self.platform)
+            .field("has_usage_reader", &self.usage_reader.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+fn validation(message: impl Into<String>) -> ProviderError {
+    ProviderError::Validation {
+        message: message.into(),
+    }
+}
+
+fn expand_home_path(raw: &str) -> PathBuf {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+fn executable_override(config: &ProviderInstanceConfig) -> Option<PathBuf> {
+    config
+        .binary_override_path
+        .as_ref()
+        .map(|path| expand_home_path(path.as_str()))
+        .filter(|path| !path.as_os_str().is_empty())
+}
+
+fn effective_storage_layout(input: &OpenSessionRequest) -> agent_contracts::StorageLayout {
+    use agent_contracts::StorageLayout;
+    if input.storage_layout == StorageLayout::T3Isolated {
+        input.instance_config.storage_layout
+    } else {
+        input.storage_layout
+    }
+}
+
+impl AntigravityDriver {
+    /// Creates an adapter over a control-plane state directory.
+    pub fn new(
+        state_dir: impl Into<PathBuf>,
+        installation: AntigravityInstallation,
+        transport_factory: Arc<dyn AntigravityTransportFactory>,
+    ) -> Self {
+        Self {
+            state_dir: state_dir.into(),
+            installation,
+            transport_factory,
+            usage_reader: None,
+            platform: AntigravityPlatform::current(),
+            environment: std::env::vars().collect(),
+            auth_controller: Arc::new(AntigravityAuthController::new()),
+        }
+    }
+
+    /// Attaches a usage reader backed by a network transport implemented outside the engine.
+    pub fn with_usage_reader(mut self, reader: AntigravityUsageReader) -> Self {
+        self.usage_reader = Some(reader);
+        self
+    }
+
+    /// Overrides the detected host platform (used by cross-platform tests).
+    pub fn with_platform(mut self, platform: AntigravityPlatform) -> Self {
+        self.platform = platform;
+        self
+    }
+
+    /// Overrides the inherited process environment used for executable lookup and launches.
+    pub fn with_environment(mut self, environment: BTreeMap<String, String>) -> Self {
+        self.environment = environment;
+        self
+    }
+
+    /// Shares a sign-in controller with the control plane.
+    pub fn with_auth_controller(mut self, controller: Arc<AntigravityAuthController>) -> Self {
+        self.auth_controller = controller;
+        self
+    }
+
+    /// Returns the sign-in controller for this adapter.
+    pub fn auth_controller(&self) -> &Arc<AntigravityAuthController> {
+        &self.auth_controller
+    }
+
+    /// Returns the control-plane state directory.
+    pub fn state_dir(&self) -> &Path {
+        &self.state_dir
+    }
+
+    /// Resolves the isolated directories for an instance without creating them.
+    pub fn instance_directories(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<AntigravityInstanceDirectories, ProviderError> {
+        resolve_instance_directories(&self.state_dir, &config.instance_id, config.storage_layout)
+    }
+
+    /// Rejects a non-human `/logout` prompt before it reaches Antigravity.
+    pub fn guard_prompt(
+        &self,
+        origin: AntigravityCommandOrigin,
+        text: &str,
+        has_attachments: bool,
+    ) -> Result<(), ProviderError> {
+        guard_native_prompt(origin, text, has_attachments)
+    }
+
+    /// Stops every session while preserving the saved Google sign-in.
+    pub fn disable(&self, stop_sessions: impl FnOnce() -> usize) -> AntigravityLifecycleOutcome {
+        super::auth::disable_instance(stop_sessions)
+    }
+
+    /// Stops every session and deletes only the saved sign-in files.
+    ///
+    /// Conversation databases and project files stay untouched.
+    pub fn sign_out(
+        &self,
+        config: &ProviderInstanceConfig,
+        stop_sessions: impl FnOnce() -> usize,
+    ) -> Result<AntigravityLifecycleOutcome, ProviderError> {
+        let directories = self.instance_directories(config)?;
+        let profile = AntigravityProfile::from_directories(&directories);
+        sign_out_instance(&profile, stop_sessions)
+    }
+
+    /// Prepares the profile, executable, and launch plan for one instance.
+    fn prepare(
+        &self,
+        config: &ProviderInstanceConfig,
+        layout: agent_contracts::StorageLayout,
+        cwd: Option<&Path>,
+        write_profile: bool,
+    ) -> Result<PreparedInstance, ProviderError> {
+        if config.driver != DriverKind::Antigravity {
+            return Err(validation(format!(
+                "Instance '{}' is not an Antigravity instance.",
+                config.instance_id
+            )));
+        }
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        if let Some(issue) = auth.config_issue() {
+            return Err(validation(issue));
+        }
+        let directories =
+            resolve_instance_directories(&self.state_dir, &config.instance_id, layout)?;
+        let profile = if write_profile {
+            prepare_profile(&directories, &auth, self.platform)?
+        } else {
+            AntigravityProfile::from_directories(&directories)
+        };
+        let override_path = executable_override(config);
+        let (executable, lease) = self.installation.acquire(
+            override_path.as_deref(),
+            &self.environment,
+            self.platform,
+        )?;
+        let launch_cwd = cwd.unwrap_or(profile.gemini_home.as_path());
+        let plan = build_launch_plan(AntigravityLaunchInput {
+            executable: &executable.executable_path,
+            profile: &profile,
+            cwd: launch_cwd,
+            base_env: &self.environment,
+            auth: &auth,
+            platform: self.platform,
+            runtime_temp_directory: None,
+            extra_args: &config.launch_args,
+        })?;
+        Ok(PreparedInstance {
+            profile,
+            executable,
+            lease,
+            plan,
+        })
+    }
+
+    fn runtime_version(&self, config: &ProviderInstanceConfig) -> Option<String> {
+        self.installation
+            .resolve(
+                executable_override(config).as_deref(),
+                &self.environment,
+                self.platform,
+            )
+            .ok()
+            .and_then(|executable| executable.version)
+    }
+
+    fn capabilities_for(
+        &self,
+        auth: &AntigravityAuthConfig,
+        version: Option<&str>,
+    ) -> ProviderCapabilities {
+        capabilities_for_version(auth.auth_method.supports_usage_query(), version)
+    }
+}
+
+#[async_trait]
+impl ProviderAdapter for AntigravityDriver {
+    fn driver_kind(&self) -> DriverKind {
+        DriverKind::Antigravity
+    }
+
+    async fn capabilities(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<ProviderCapabilities, ProviderError> {
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        Ok(self.capabilities_for(&auth, self.runtime_version(config).as_deref()))
+    }
+
+    async fn probe_status(
+        &self,
+        config: &ProviderInstanceConfig,
+        _mode: ProbeMode,
+    ) -> Result<ProviderStatusSnapshot, ProviderError> {
+        if config.driver != DriverKind::Antigravity {
+            return Err(validation(format!(
+                "Instance '{}' is not an Antigravity instance.",
+                config.instance_id
+            )));
+        }
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        let directories = resolve_instance_directories(
+            &self.state_dir,
+            &config.instance_id,
+            config.storage_layout,
+        )?;
+        let profile = AntigravityProfile::from_directories(&directories);
+        let environment = &self.environment;
+        let executable = self.installation.resolve(
+            executable_override(config).as_deref(),
+            environment,
+            self.platform,
+        );
+        let (installed, version, installation_message) = match executable {
+            Ok(executable) => (true, executable.version, None),
+            Err(error) => (false, None, Some(error.to_string())),
+        };
+        let config_issue = auth.config_issue();
+        let signed_in = if auth.auth_method.uses_api_key() {
+            config_issue.is_none()
+        } else {
+            has_saved_sign_in(&profile)
+        };
+        let auth_status = if signed_in {
+            ProviderAuthStatus::Authenticated
+        } else {
+            ProviderAuthStatus::Unauthenticated
+        };
+        let capabilities = self.capabilities_for(&auth, version.as_deref());
+        let (state, error_code, mut message) = if !config.enabled {
+            (ProviderHealthState::Disabled, None, None)
+        } else if !installed {
+            (
+                ProviderHealthState::Error,
+                Some("runtime_unavailable".to_string()),
+                installation_message,
+            )
+        } else if let Some(issue) = config_issue {
+            (
+                ProviderHealthState::Warning,
+                Some("config_invalid".to_string()),
+                Some(issue),
+            )
+        } else if !signed_in {
+            (
+                ProviderHealthState::Warning,
+                Some("auth_required".to_string()),
+                Some("Sign in with Google to use Antigravity.".to_string()),
+            )
+        } else {
+            (ProviderHealthState::Ready, None, None)
+        };
+        if !installed && message.is_none() {
+            message = Some("The Antigravity runtime is not installed.".to_string());
+        }
+        Ok(ProviderStatusSnapshot {
+            instance_id: config.instance_id.clone(),
+            driver: DriverKind::Antigravity,
+            display_name: config.display_name.clone(),
+            enabled: config.enabled,
+            installed,
+            available: config.enabled && installed,
+            state,
+            auth_status,
+            account_identifier: config.account_identifier.clone(),
+            version,
+            capabilities,
+            models: Vec::new(),
+            models_retained: true,
+            usage_limits: None,
+            checked_at: Utc::now(),
+            error_code,
+            message,
+        })
+    }
+
+    async fn discover_models(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        let prepared = self.prepare(config, config.storage_layout, None, true)?;
+        let transport = self.transport_factory.spawn(&prepared.plan)?;
+        transport
+            .initialize(client_info(prepared.executable.version.as_deref()))
+            .await?;
+        let native = transport
+            .new_session(AntigravityNewSessionRequest {
+                cwd: prepared.profile.gemini_home.clone(),
+                extra_roots: Vec::new(),
+                mcp_servers: Vec::new(),
+            })
+            .await?;
+        let models = models_from_session(&native.config_options, &BTreeMap::new());
+        transport.close_session(&native.session_id).await?;
+        drop(prepared.lease);
+        Ok(models)
+    }
+
+    async fn read_usage_limits(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
+        let Some(reader) = self.usage_reader.as_ref() else {
+            return Ok(None);
+        };
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        let directories = resolve_instance_directories(
+            &self.state_dir,
+            &config.instance_id,
+            config.storage_layout,
+        )?;
+        let profile = AntigravityProfile::from_directories(&directories);
+        Ok(Some(
+            reader.read(&profile, auth.auth_method, Utc::now()).await,
+        ))
+    }
+
+    async fn open_session(
+        &self,
+        input: OpenSessionRequest,
+    ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        if input.cwd.trim().is_empty() {
+            return Err(validation(
+                "An Antigravity session needs a workspace directory.",
+            ));
+        }
+        let layout = effective_storage_layout(&input);
+        let prepared = self.prepare(
+            &input.instance_config,
+            layout,
+            Some(Path::new(&input.cwd)),
+            true,
+        )?;
+        let transport = self.transport_factory.spawn(&prepared.plan)?;
+        transport
+            .initialize(client_info(prepared.executable.version.as_deref()))
+            .await?;
+        let auth = AntigravityAuthConfig::from_instance_config(&input.instance_config)?;
+        let capabilities = capabilities_for_version(
+            auth.auth_method.supports_usage_query(),
+            prepared.executable.version.as_deref(),
+        );
+        let session = AntigravitySession::new(
+            AntigravitySessionOptions {
+                instance_id: input.instance_config.instance_id.clone(),
+                provider_session_id: input.provider_session_id.clone(),
+                capabilities,
+                runtime_version: prepared.executable.version.clone(),
+                cwd: PathBuf::from(&input.cwd),
+                extra_roots: input.extra_roots.iter().map(PathBuf::from).collect(),
+                profile_root: prepared.profile.gemini_home.clone(),
+                default_model: input.instance_config.default_model.clone(),
+            },
+            transport,
+            Some(prepared.lease),
+        );
+        Ok(Box::new(session))
+    }
+}
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;

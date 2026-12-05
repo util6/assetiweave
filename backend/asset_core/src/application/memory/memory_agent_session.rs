@@ -2,13 +2,14 @@ use crate::backend::domain::agents::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
 use crate::backend::infrastructure::agent_execution::{
-    AiExecutionPhase, AiExecutionProgressSink, SessionEvent, SessionEventDelivery,
-    SessionEventIdentity, SessionEventKind, SessionEventProjection,
+    map_provider_event_to_session_event, AiExecutionPhase, AiExecutionProgressSink, SessionEvent,
+    SessionEventDelivery, SessionEventIdentity, SessionEventKind, SessionEventProjection,
 };
 use crate::backend::infrastructure::runtime::session_streams::{
     AgentSessionMetadata, SessionStreamKey,
 };
 use crate::backend::infrastructure::runtime::AppRuntime;
+use agent_contracts::{AgentExecutionObserver, AgentExecutionPhase, ProviderEvent};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
@@ -109,6 +110,19 @@ impl AiExecutionProgressSink for MemoryTurnProgressSink {
         }
         event.delivery = SessionEventDelivery::Live;
         self.projection.apply(event);
+    }
+}
+
+impl AgentExecutionObserver for MemoryTurnProgressSink {
+    fn on_phase(&self, _phase: AgentExecutionPhase) {
+        self.projection.touch();
+    }
+
+    fn on_event(&self, event: &ProviderEvent) {
+        if let Some(session_event) = map_provider_event_to_session_event(&self.execution_id, event)
+        {
+            self.emit_session_event(session_event);
+        }
     }
 }
 

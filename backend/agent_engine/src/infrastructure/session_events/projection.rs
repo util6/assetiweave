@@ -11,11 +11,9 @@ use tokio::sync::broadcast;
 use super::{
     truncation::truncate_head_tail,
     types::{
-        SessionEvent, SessionEventApplyResult, SessionEventDelivery, SessionEventIdentity,
-        SessionEventKind, SessionEventProjectionLimits, SessionEventSink, SessionItemIdentity,
-        SessionItemKind, SessionItemSnapshot, SessionItemState, SessionProcessingState,
-        SessionSnapshot, SessionTaskStatus, SessionToolState,
-        SESSION_EVENT_SNAPSHOT_CHANNEL_CAPACITY,
+        SessionEvent, SessionEventApplyResult, SessionEventDelivery, SessionEventKind,
+        SessionEventProjectionLimits, SessionEventSink, SessionItemIdentity, SessionItemKind,
+        SessionItemSnapshot, SessionSnapshot, SESSION_EVENT_SNAPSHOT_CHANNEL_CAPACITY,
     },
 };
 

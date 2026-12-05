@@ -12,7 +12,6 @@ pub(crate) async fn search_memory_recall(
     AppService::from_runtime(&state.runtime)
         .search_memory_recall(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -23,7 +22,6 @@ pub(crate) async fn create_memory_recall_session(
     AppService::from_runtime(&state.runtime)
         .create_memory_recall_session(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -34,7 +32,6 @@ pub(crate) async fn get_memory_recall_session(
     AppService::from_runtime(&state.runtime)
         .get_memory_recall_session(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -45,7 +42,6 @@ pub(crate) async fn send_memory_recall_turn(
     AppService::from_runtime(&state.runtime)
         .send_memory_recall_turn(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -56,5 +52,4 @@ pub(crate) async fn cancel_memory_recall_turn(
     AppService::from_runtime(&state.runtime)
         .cancel_memory_recall_turn(params)
         .await
-        .into()
 }

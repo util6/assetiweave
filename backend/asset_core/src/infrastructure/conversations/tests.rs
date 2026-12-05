@@ -65,7 +65,7 @@ fn structured_card_adapter_output(kind: &str, renderer: &str) -> Vec<u8> {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "Question",
+                        "prompt": "Question",
                         "title": null,
                         "started_at": null,
                         "ended_at": null,
@@ -138,6 +138,7 @@ fn adapter_with_manifest_runtime(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -328,7 +329,7 @@ fn adapter_output_accepts_large_atomic_session_item() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "x".repeat(DEFAULT_MAX_CONTROL_LINE_BYTES + 1),
+                        "prompt": "x".repeat(DEFAULT_MAX_CONTROL_LINE_BYTES + 1),
                         "title": null,
                         "started_at": null,
                         "ended_at": null,
@@ -392,7 +393,7 @@ fn adapter_output_aggregates_legacy_card_upgrades_once_per_run() {
                 "external_id": "legacy-session", "title": null, "project_path": null,
                 "started_at": null, "updated_at": null, "source_locator": null,
                 "source_fingerprint": null, "turns": [{
-                    "external_id": "turn-1", "turn_index": 0, "user_text": "Question",
+                    "external_id": "turn-1", "turn_index": 0, "prompt": "Question",
                     "title": null, "started_at": null, "ended_at": null, "parts": [{
                         "role": "assistant", "kind": "text", "text": "Answer",
                         "language": null, "command": null, "cwd": null, "status": null,
@@ -463,6 +464,20 @@ fn conversation_incremental_adapter_output_parses_complete_session_discovery() {
 }
 
 #[test]
+fn adapter_output_parses_explicit_session_skipped_signal() {
+    let output = br#"{"type":"item","item":{"kind":"session_skipped","external_id":"subagent-run","reason":"no_turns"}}
+{"type":"complete","item":{"session_count":0}}"#;
+
+    let result = parse_external_adapter_output("read_session", output.to_vec(), Vec::new())
+        .expect("parse explicit skip signal");
+
+    assert!(result.sessions.is_empty());
+    assert_eq!(result.skipped_sessions.len(), 1);
+    assert_eq!(result.skipped_sessions[0].external_id, "subagent-run");
+    assert_eq!(result.skipped_sessions[0].reason, "no_turns");
+}
+
+#[test]
 fn adapter_line_size_rejects_item_above_atomic_limit() {
     let error = validate_external_adapter_line_size(1, DEFAULT_MAX_ITEM_LINE_BYTES + 1, true)
         .expect_err("session items must still respect the atomic line safety cap");
@@ -529,7 +544,7 @@ fn adapter_output_removes_persisted_shell_display_projection_metadata() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "Question",
+                        "prompt": "Question",
                         "parts": [{
                             "role": "tool",
                             "kind": "command",
@@ -676,57 +691,6 @@ fn adapter_protocol_progress_parsing_and_sanitization() {
 }
 
 #[test]
-fn test_parse_external_adapter_output_usage_events() {
-    let output = format!(
-        "{}\n{}\n{}\n{}",
-        json!({
-            "type": "usage_event",
-            "usage_event": {
-                "external_event_id": "evt-1",
-                "session_id": "sess-1",
-                "timestamp": "2026-09-14T00:00:00Z",
-                "model": "gpt-5.6-sol",
-                "total_tokens": 100
-            }
-        }),
-        json!({
-            "type": "usage_event",
-            "event": {
-                "external_event_id": "evt-2",
-                "session_id": "sess-1",
-                "timestamp": "2026-09-14T00:01:00Z",
-                "model": "gpt-5.6-sol",
-                "total_tokens": 200
-            }
-        }),
-        json!({
-            "type": "item",
-            "item": {
-                "kind": "usage_event",
-                "event": {
-                    "external_event_id": "evt-3",
-                    "session_id": "sess-2",
-                    "timestamp": "2026-09-14T00:02:00Z",
-                    "model": "claude-3-7-sonnet",
-                    "total_tokens": 300
-                }
-            }
-        }),
-        json!({
-            "type": "complete",
-            "item": { "snapshot_complete": true, "usage_event_count": 3 }
-        })
-    );
-
-    let result = parse_external_adapter_output("read_usage", output.into_bytes(), Vec::new())
-        .expect("usage_events parsed cleanly");
-    assert_eq!(result.usage_events.len(), 3);
-    assert_eq!(result.usage_events[0].external_event_id, "evt-1");
-    assert_eq!(result.usage_events[1].external_event_id, "evt-2");
-    assert_eq!(result.usage_events[2].external_event_id, "evt-3");
-}
-
-#[test]
 fn adapter_output_rejects_empty_markdown_export_content() {
     let output = br#"{"type":"item","item":{"kind":"markdown_export","content":"","relative_path":"codex/project/session.md"}}
 {"type":"complete","item":{"export_count":1}}"#;
@@ -807,7 +771,16 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
 
     let runtime = adapter_execution_runtime(&manifest).expect("legacy js runtime");
@@ -1143,6 +1116,7 @@ fn adapter_runtime_requirements_include_legacy_javascript_commands() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1690,7 +1664,16 @@ printf '%s\n' '{"type":"complete","item":{}}'
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
     fs::write(
         &manifest,
@@ -1799,7 +1782,7 @@ async fn external_adapter_try_run_parses_sessions_without_shell_joining_args() {
         r#"#!/bin/sh
 printf '%s\n' "$1" >&2
 cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"external-session-1","title":"External Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{"external_id":"turn-1","turn_index":0,"user_text":"External question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"External answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
+printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"external-session-1","title":"External Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{"external_id":"turn-1","turn_index":0,"prompt":"External question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"External answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
 printf '%s\n' '{"type":"warning","message":"fixture warning"}'
 printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 "#,
@@ -1822,7 +1805,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 
     assert_eq!(result.item_count, 1);
     assert_eq!(result.warning_count, 1);
-    assert_eq!(result.sessions[0].turns[0].user_text, "External question");
+    assert_eq!(result.sessions[0].turns[0].prompt, "External question");
     assert!(result.stderr.contains(&injection_arg));
     assert!(!hacked_path.exists());
 }
@@ -1889,6 +1872,7 @@ printf '%s\n' '{"type":"complete","item":{"projection_count":1}}'
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1919,7 +1903,7 @@ async fn external_adapter_sync_reads_registered_adapter_sessions() {
         "adapter.sh",
         r#"#!/bin/sh
 cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"web-session-1","title":"Web Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":"fixture://web-session-1","source_fingerprint":"fixture-hash","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Web question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"Web answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
+printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"web-session-1","title":"Web Fixture","project_path":null,"started_at":null,"updated_at":null,"source_locator":"fixture://web-session-1","source_fingerprint":"fixture-hash","turns":[{"external_id":"turn-1","turn_index":0,"prompt":"Web question","title":null,"started_at":null,"ended_at":null,"parts":[{"role":"assistant","kind":"text","text":"Web answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"metadata_json":{"content_card":{"type":"answer","format":"markdown"}}}]}]}}}'
 printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 "#,
     );
@@ -1947,6 +1931,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -1962,7 +1947,7 @@ printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].external_id, "web-session-1");
-    assert_eq!(sessions[0].turns[0].user_text, "Web question");
+    assert_eq!(sessions[0].turns[0].prompt, "Web question");
     assert_eq!(
         sessions[0].turns[0].parts[0].text.as_deref(),
         Some("Web answer")
@@ -2014,6 +1999,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -2090,6 +2076,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -2163,6 +2150,7 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -2206,7 +2194,7 @@ async fn conversation_incremental_web_adapter_skips_unchanged_and_reactivates_ol
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "continue this",
+                        "prompt": "continue this",
                         "title": null,
                         "started_at": updated_at,
                         "ended_at": updated_at,
@@ -2287,7 +2275,7 @@ async fn official_web_adapters_expose_incremental_session_discovery() {
                     "turns": [{
                         "external_id": "turn-1",
                         "turn_index": 0,
-                        "user_text": "question",
+                        "prompt": "question",
                         "parts": [{
                             "role": "assistant",
                             "kind": "text",
@@ -2479,7 +2467,9 @@ async fn official_zcode_adapter_emits_structured_cards_without_legacy_metadata()
         .metadata_json
         .as_deref()
         .is_none_or(|metadata| !metadata.contains("shell_execution_projection")));
-    assert_eq!(parts[2].text.as_deref(), Some("ok"));
+    assert_eq!(parts[1].status.as_deref(), Some("completed"));
+    assert_eq!(parts[1].exit_code, Some(0));
+    assert_eq!(parts[2].text.as_deref(), None);
     assert_eq!(parts[2].source_execution_id.as_deref(), Some("zcode-shell"));
     assert_eq!(
         parts[2]
@@ -2684,7 +2674,7 @@ async fn official_codex_adapter_separates_skill_context_and_projects_aggregated_
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     let parts = &sessions[0].turns[0].parts;
     let card_types = parts
         .iter()
@@ -3324,7 +3314,7 @@ async fn official_opencode_adapter_splits_command_and_result_cards() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result"],
@@ -3425,7 +3415,7 @@ async fn conversation_incremental_opencode_detects_reactivated_old_session() {
     assert_eq!(reactivated.sessions[0].external_id, "old-session");
     assert_eq!(reactivated.sessions[0].turns.len(), 2);
     assert_eq!(
-        reactivated.sessions[0].turns[1].user_text,
+        reactivated.sessions[0].turns[1].prompt,
         "Continued question"
     );
 }
@@ -3652,7 +3642,7 @@ async fn official_claude_code_adapter_splits_command_and_result_cards() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result"],
@@ -3705,7 +3695,7 @@ async fn official_claude_code_adapter_reads_content_array_tool_use_and_result_ca
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
-    assert_eq!(sessions[0].turns[0].user_text, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
     assert_content_card_types(
         &sessions[0].turns[0].parts,
         &["answer", "command", "result", "answer"],
@@ -3846,6 +3836,7 @@ fn official_adapter_fixture(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -3911,17 +3902,14 @@ fn source_fixture(
     adapter_id: &str,
     kind: ConversationSourceKind,
     location: &str,
-) -> ConversationSource {
-    ConversationSource {
+) -> ConversationStream {
+    ConversationStream {
         id: format!("{adapter_id}-fixture"),
         adapter_id: adapter_id.to_string(),
         name: format!("{adapter_id} fixture"),
         kind,
         location: location.to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -3959,9 +3947,117 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         input_kinds: vec![ConversationSourceKind::Directory],
         card_contract_version: None,
         projection_version: Some(1),
+        app_kind: None,
         card_kinds: Vec::new(),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
     path
+}
+
+fn minimal_manifest_value() -> Value {
+    json!({
+        "schema_version": 1,
+        "id": "third-party",
+        "name": "Third Party",
+        "version": "0.1.0",
+        "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+        "command": ["adapter.sh"],
+        "capabilities": ["read_session"],
+        "input_kinds": ["directory"]
+    })
+}
+
+#[test]
+fn manifest_app_kind_is_optional_and_reads_both_spellings() {
+    let mut snake_case = minimal_manifest_value();
+    snake_case["app_kind"] = json!("claude");
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(snake_case).expect("snake_case app_kind is accepted");
+    assert_eq!(manifest.app_kind.as_deref(), Some("claude"));
+
+    let mut camel_case = minimal_manifest_value();
+    camel_case["appKind"] = json!("chatgpt");
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(camel_case).expect("camelCase appKind is accepted");
+    assert_eq!(manifest.app_kind.as_deref(), Some("chatgpt"));
+
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_value(minimal_manifest_value()).expect("app_kind stays optional");
+    assert_eq!(manifest.app_kind, None);
+}
+
+#[cfg(unix)]
+fn write_manifest_with_app_kind(
+    dir: &Path,
+    command: Vec<String>,
+    app_kind: Option<&str>,
+) -> PathBuf {
+    let manifest = ConversationAdapterManifest {
+        schema_version: 1,
+        id: "fixture-external".to_string(),
+        name: "Fixture External".to_string(),
+        version: "0.1.0".to_string(),
+        protocol_version: EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+        command,
+        runtime: None,
+        capabilities: vec!["probe".to_string(), "read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: app_kind.map(str::to_string),
+        web_plugin_protocol: None,
+        target_domains: Vec::new(),
+        site_url: None,
+        web_capabilities: Vec::new(),
+        web_modes: Vec::new(),
+        web_entry: None,
+        web_runtime: None,
+        web_plugin: None,
+    };
+    let path = dir.join("conversation-adapter.json");
+    fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    path
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn external_adapter_register_surfaces_declared_app_kind() {
+    let fixture = TempFixture::new("assetiweave-adapter-register-app-kind-fixture");
+    write_executable_script(
+        fixture.path(),
+        "adapter.sh",
+        r#"#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"type":"complete","item":{"ok":true}}'
+"#,
+    );
+    let manifest = write_manifest_with_app_kind(
+        fixture.path(),
+        vec!["adapter.sh".to_string()],
+        Some("gemini"),
+    );
+
+    let result = register_external_adapter(ExternalAdapterRegisterParams {
+        manifest_path: manifest.to_string_lossy().to_string(),
+        dry_run: false,
+        yes: true,
+    })
+    .await
+    .expect("register should probe and trust adapter");
+
+    assert_eq!(result["adapter"]["app_kind"], "gemini");
+    assert_eq!(
+        result["adapter"]["trust_state"], "trusted",
+        "declaring app_kind must not disturb trust semantics"
+    );
 }

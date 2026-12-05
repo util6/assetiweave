@@ -1,18 +1,168 @@
 export const conversationsEn = {
   "conversation.navigation.sessionMissing":
     "The Session referenced by this Memory record could not be located.",
-  "conversation.navigation.questionMissing":
-    "The Session opened, but the referenced Question is missing.",
+  "conversation.navigation.turnMissing":
+    "The Session opened, but the referenced Turn is missing.",
   "conversation.navigation.blockMissing":
-    "The Question opened, but the referenced Card changed or is unavailable.",
+    "The Turn opened, but the referenced Card changed or is unavailable.",
   "conversation.eyebrow": "Conversations",
   "conversation.sessions.title": "Conversation Browser",
   "conversation.sessions.subtitle":
-    "Start from an app and session, then browse questions and full response details in a dedicated workspace.",
+    "Start from an app and session, then browse each turn's Prompt and full response details in a dedicated workspace.",
   "conversation.webRecords.title": "Web Record Browser",
   "conversation.webRecords.subtitle":
     "Browse AI web conversations imported by user-directory harvesters and stored independently.",
   "conversation.webRecords.status.syncedAll": "Synced web conversation sources",
+  "conversation.webAccounts.switcherAria": "Web account switcher",
+  "conversation.webAccounts.allAccounts": "All Accounts",
+  "conversation.webAccounts.emptyHint": "No web accounts bound yet",
+  "conversation.webAccounts.syncCurrent": "Sync Account",
+  "conversation.webAccounts.syncCurrentNamed": "Sync account {{name}}",
+  "conversation.webAccounts.syncAll": "Sync All",
+  "conversation.webAccounts.syncing": "Syncing...",
+  "conversation.webAccounts.manage": "Manage Accounts",
+  "conversation.webAccounts.managePending":
+    "Full web account management dialog is coming next.",
+  "conversation.webAccounts.status.active": "Active",
+  "conversation.webAccounts.status.expiring": "Expiring",
+  "conversation.webAccounts.status.needs_reauth": "Needs verification",
+  "conversation.webAccounts.status.disabled": "Disabled",
+  "conversation.webAccounts.status.error": "Error",
+  "conversation.webAccounts.accountLabel":
+    "{{provider}} · {{name}} ({{status}})",
+  "conversation.webAccounts.manage.title": "Manage Web Accounts",
+  "conversation.webAccounts.manage.description":
+    "Review bound web accounts per site and manage their login state, keepalive, and sync.",
+  "conversation.webAccounts.manage.close": "Close account manager",
+  "conversation.webAccounts.manage.loading": "Loading web accounts…",
+  "conversation.webAccounts.manage.loadFailed":
+    "Failed to load web accounts: {{message}}",
+  "conversation.webAccounts.manage.empty": "No web accounts bound yet.",
+  "conversation.webAccounts.manage.groupEmpty":
+    "No accounts bound to this site yet.",
+  "conversation.webAccounts.authType.browser_profile": "Browser Profile",
+  "conversation.webAccounts.authType.cookie_jar": "Cookie",
+  "conversation.webAccounts.authType.oauth_token": "OAuth Token",
+  "conversation.webAccounts.authType.api_key": "API Key",
+  "conversation.webAccounts.authType.config_directory": "Config Directory",
+  "conversation.webAccounts.authType.none": "No credentials",
+  "conversation.webAccounts.browserEngine.chrome": "Chrome",
+  "conversation.webAccounts.browserEngine.edge": "Edge",
+  "conversation.webAccounts.card.syncedSessions": "{{count}} sessions synced",
+  "conversation.webAccounts.card.lastSynced": "Last synced: {{time}}",
+  "conversation.webAccounts.card.lastVerified": "Last verified: {{time}}",
+  "conversation.webAccounts.card.neverSynced": "Never synced",
+  "conversation.webAccounts.card.neverVerified": "Never verified",
+  "conversation.webAccounts.card.failureDiagnostic":
+    "Failure diagnostic: {{message}}",
+  "conversation.webAccounts.action.test": "Test connection",
+  "conversation.webAccounts.action.testing": "Testing…",
+  "conversation.webAccounts.action.syncNow": "Sync now",
+  "conversation.webAccounts.action.verify": "Verify",
+  "conversation.webAccounts.action.unbind": "Unbind",
+  "conversation.webAccounts.action.enable": "Enable",
+  "conversation.webAccounts.action.disable": "Disable",
+  "conversation.webAccounts.action.keepalive": "24h keepalive",
+  "conversation.webAccounts.action.keepaliveHint":
+    "Silently refreshes the login state once a day to prevent sync from being blocked.",
+  "conversation.webAccounts.unbind.title": "Unbind Web Account",
+  "conversation.webAccounts.unbind.description":
+    "Once unbound, the account stops syncing and its stored credentials are removed.",
+  "conversation.webAccounts.unbind.keepHistoryDefault":
+    "Local web history is kept by default.",
+  "conversation.webAccounts.unbind.purgeOption":
+    "Also purge this account's local web history and isolated directory",
+  "conversation.webAccounts.unbind.confirm": "Unbind account",
+  "conversation.webAccounts.unbind.cancel": "Cancel",
+  "conversation.webAccounts.unbind.success": "Unbound account {{name}}.",
+  "conversation.webAccounts.wizard.title": "Add Web Account",
+  "conversation.webAccounts.wizard.close": "Close add-account wizard",
+  "conversation.webAccounts.wizard.tab.login": "Browser login (recommended)",
+  "conversation.webAccounts.wizard.tab.import": "Import from Chrome or Edge",
+  "conversation.webAccounts.wizard.tab.manual": "Paste Cookie or cURL",
+  "conversation.webAccounts.wizard.siteLabel": "Target site",
+  "conversation.webAccounts.wizard.startLogin": "Start login",
+  "conversation.webAccounts.wizard.waiting":
+    "Finish signing in inside the {{browser}} window; the wizard continues automatically.",
+  "conversation.webAccounts.wizard.waitingNeutral":
+    "Finish signing in inside the browser window; the wizard continues automatically.",
+  "conversation.webAccounts.wizard.cancel": "Cancel",
+  "conversation.webAccounts.wizard.loginSuccess":
+    "Login succeeded and the account was added.",
+  "conversation.webAccounts.wizard.loginFailed":
+    "Browser login did not finish; try again.",
+  "conversation.webAccounts.wizard.loginResultUnrecognized":
+    "The login result could not be recognized; please try again.",
+  "conversation.webAccounts.wizard.enumerating":
+    "Scanning local Chrome / Edge profiles…",
+  "conversation.webAccounts.wizard.profileLabel": "Browser profile",
+  "conversation.webAccounts.wizard.importSubmit": "Import now",
+  "conversation.webAccounts.wizard.importAuthorizationHint":
+    "Importing may trigger a one-time system read permission prompt; allow it in the system dialog.",
+  "conversation.webAccounts.wizard.importRunning": "Importing…",
+  "conversation.webAccounts.wizard.result.created": "{{count}} created",
+  "conversation.webAccounts.wizard.result.merged": "{{count}} merged",
+  "conversation.webAccounts.wizard.result.failed": "{{count}} failed",
+  "conversation.webAccounts.wizard.result.partial":
+    "Some sites failed to import; retry the failed sites.",
+  "conversation.webAccounts.wizard.result.permissionDenied":
+    "The system denied browser data access. Grant permission in system settings and try again.",
+  "conversation.webAccounts.wizard.manualPlaceholder":
+    "Paste a Cookie header or cURL command…",
+  "conversation.webAccounts.wizard.manualFormatUnknown":
+    "Unrecognized input format; paste a valid Cookie or cURL.",
+  "conversation.webAccounts.wizard.manualMasked":
+    "The input is masked; paste the original credential.",
+  "conversation.webAccounts.wizard.manualSubmit": "Import account",
+  "conversation.webAccounts.wizard.manualSuccess": "Imported account {{name}}.",
+  "conversation.webAccounts.takeover.title": "Waiting for you in the browser",
+  "conversation.webAccounts.takeover.description":
+    "AssetIWeave opened a login window in {{browser}}. Complete the verification there to continue.",
+  "conversation.webAccounts.takeover.cancel": "Cancel",
+  "conversation.webAccounts.takeover.skip": "Skip",
+  "conversation.webAccounts.banner.needsReauthTitle":
+    "{{count}} accounts need re-verification",
+  "conversation.webAccounts.banner.needsReauthDescription":
+    "The login state of {{names}} has expired; verify to resume syncing.",
+  "conversation.webAccounts.banner.verifyNow": "Verify now",
+  "conversation.webAccounts.banner.collapse": "Collapse",
+  "conversation.webAccounts.banner.expand": "Expand",
+  "conversation.webAccounts.common.retry": "Retry",
+  "conversation.webAccounts.common.refresh": "Refresh",
+  "conversation.webAccounts.common.viewDetails": "View details",
+  "conversation.webAccounts.common.actionFailed":
+    "The action failed; try again shortly.",
+  "conversation.webAccounts.manage.addAccount": "Add account",
+  "conversation.webAccounts.site.chatgpt-web": "ChatGPT",
+  "conversation.webAccounts.site.gemini-web": "Gemini",
+  "conversation.webAccounts.site.qwen-web": "Qwen",
+  "conversation.webAccounts.action.testSuccess": "Connection test passed.",
+  "conversation.webAccounts.action.testFailed": "Connection test failed.",
+  "conversation.webAccounts.action.syncStarted":
+    "Sync started for this account.",
+  "conversation.webAccounts.action.verifyStarted":
+    "Verification started in the browser.",
+  "conversation.webAccounts.wizard.siteSelectAria": "Select target site",
+  "conversation.webAccounts.wizard.profileDefault": "Default browser",
+  "conversation.webAccounts.wizard.profileLastUsed": "Last used",
+  "conversation.webAccounts.wizard.profileSelectAria":
+    "Select browser profile {{name}}",
+  "conversation.webAccounts.wizard.profileEmpty":
+    "No importable browser profiles found.",
+  "conversation.webAccounts.wizard.profileRequired":
+    "Select a browser profile.",
+  "conversation.webAccounts.wizard.importSites": "Target sites",
+  "conversation.webAccounts.wizard.importSiteRequired":
+    "Select at least one site.",
+  "conversation.webAccounts.wizard.importRetryFailed": "Retry failed sites",
+  "conversation.webAccounts.wizard.result.title": "Import result",
+  "conversation.webAccounts.wizard.item.created": "Created",
+  "conversation.webAccounts.wizard.item.merged": "Merged",
+  "conversation.webAccounts.wizard.item.failed": "Failed",
+  "conversation.webAccounts.banner.listAria":
+    "Web accounts needing verification",
+  "conversation.webAccounts.banner.nameSeparator": ", ",
+  "conversation.webAccounts.banner.verifyNowNamed": "Verify account {{name}}",
   "conversation.scriptMarket.inlineTitle": "Script Market List",
   "conversation.scriptMarket.inlineDescription":
     "Register a parser from the market (download and install); uninstall stops future sync while retaining package files and history.",
@@ -24,10 +174,29 @@ export const conversationsEn = {
   "conversation.scriptMarket.repair": "Repair",
   "conversation.scriptMarket.notInstalled": "Not installed",
   "conversation.scriptMarket.installed": "Installed",
+  "conversation.scriptMarket.adapterToggleAria":
+    "Enable or disable conversation parser {{name}}",
+  "conversation.scriptMarket.adapterEnabled": "Enabled",
+  "conversation.scriptMarket.adapterDisabled": "Disabled",
   "conversation.scriptMarket.uninstalled":
     "Uninstalled (files and records retained)",
   "conversation.scriptMarket.updateAvailable": "Update",
   "conversation.scriptMarket.aheadOfRelease": "Ahead",
+  "conversation.scriptMarket.updateToVersion": "Update to v{{version}}",
+  "conversation.scriptMarket.updateState.upToDate": "Already latest",
+  "conversation.scriptMarket.updateState.developerUpToDate":
+    "Developer up to date",
+  "conversation.scriptMarket.updateState.updateAvailable": "Update available",
+  "conversation.scriptMarket.updateState.aheadOfRemote": "Ahead of remote",
+  "conversation.scriptMarket.updateState.offline": "Offline",
+  "conversation.scriptMarket.updateState.aheadOfRemoteDetail":
+    "Ahead of remote (local v{{local}} > remote v{{remote}})",
+  "conversation.scriptMarket.updateState.offlineDetail":
+    "Offline (catalog cached at {{cachedAt}})",
+  "conversation.scriptMarket.updateState.offlineCachedAtUnknown":
+    "Offline (using the cached catalog; cache time unknown)",
+  "conversation.scriptMarket.updateState.offlineBrowseHint":
+    "Installed versions can still be browsed and switched.",
   "conversation.scriptMarket.runtimeMissing": "Runtime Missing",
   "conversation.scriptMarket.verificationFailed": "Verification failed",
   "conversation.scriptMarket.installing": "Installing script in the background",
@@ -77,7 +246,7 @@ export const conversationsEn = {
   "conversation.scriptMarket.checkUpdates": "Check for updates",
   "conversation.scriptMarket.checkingUpdates": "Checking for updates…",
   "conversation.scriptMarket.checkUpdatesCompleted":
-    "Update check completed; {{count}} plugins can be updated.",
+    "Update check completed; {{count}} plugins can be updated or repaired.",
   "conversation.scriptMarket.packageId": "Package ID",
   "conversation.scriptMarket.adapterId": "Adapter ID",
   "conversation.scriptMarket.origin": "Origin",
@@ -88,8 +257,12 @@ export const conversationsEn = {
   "conversation.scriptMarket.recordKind": "Record kind",
   "conversation.scriptMarket.path": "Actual path",
   "conversation.scriptMarket.manifest": "Adapter manifest",
-  "conversation.scriptMarket.contentHash": "Content hash",
+  "conversation.scriptMarket.contentHash": "Current content hash",
   "conversation.scriptMarket.trustedHash": "Trusted hash",
+  "conversation.scriptMarket.trustedVersion": "Trusted version",
+  "conversation.scriptMarket.managedDirectoryVersion":
+    "Managed directory version",
+  "conversation.scriptMarket.valueUnavailable": "Not recorded",
   "conversation.scriptMarket.devOverrideNotice":
     "This dev override is in debug mode; marketplace updates will not replace the active runtime.",
   "conversation.scriptMarket.versionHistory": "Version history and changelog",
@@ -127,7 +300,7 @@ export const conversationsEn = {
     "Search content and jump to cards...",
   "conversation.search.dialogTitle": "Search Conversation Content",
   "conversation.search.dialogDescription":
-    "Search globally across sessions for questions, answers, code, file changes, and tools",
+    "Search globally across sessions for prompts, answers, code, file changes, and tools",
   "conversation.search.dialogTrigger": "Search content and jump to cards...",
   "conversation.search.dialogClose": "Close",
   "conversation.search.shortcut": "⌘K",
@@ -146,7 +319,7 @@ export const conversationsEn = {
   "conversation.search.openHit": "Open {{type}} search result: {{title}}",
   "conversation.search.appChip": "{{app}}",
   "conversation.search.sessionChip": "{{sessionId}}",
-  "conversation.search.card.question": "User question",
+  "conversation.search.card.prompt": "Prompt",
   "conversation.search.previewTitle": "Card Content Preview",
   "conversation.search.openSessionAndJump": "Open session & jump to card",
   "conversation.search.shortcutNav": "Navigate",
@@ -158,38 +331,56 @@ export const conversationsEn = {
     "Select a card on the left to preview content",
   "conversation.search.quickHintsTitle": "Search Tips",
   "conversation.search.quickHintsDesc":
-    "Search questions, code snippets, commands, file changes, and skills",
+    "Search prompts, code snippets, commands, file changes, and skills",
+  "conversation.search.quickHints.prompt.label": "Prompt",
+  "conversation.search.quickHints.prompt.desc": "Find prompt records",
+  "conversation.search.quickHints.code.label": "Code snippets",
+  "conversation.search.quickHints.code.desc": "Jump to edited code",
+  "conversation.search.quickHints.command.label": "Terminal commands",
+  "conversation.search.quickHints.command.desc": "Review executed commands",
+  "conversation.search.quickHints.answer.label": "Answers",
+  "conversation.search.quickHints.answer.desc": "Look up architecture answers",
+  "conversation.search.runningBanner": "Searching “{{query}}” in background…",
+  "conversation.search.cancelTask": "Cancel task",
+  "conversation.search.conflictBanner":
+    "“{{activeQuery}}” is still searching in background. Cancel it and search “{{nextQuery}}” instead?",
+  "conversation.search.conflictReplace": "Cancel & Search New",
+  "conversation.search.conflictWait": "Keep Waiting",
+  "conversation.search.triggerSearching": "Searching…",
+  "conversation.search.triggerResults": "{{count}} results",
   "conversation.toolbar.sync": "Sync",
   "conversation.toolbar.syncing": "Syncing...",
   "conversation.searchIndex.metric": "Local index",
   "conversation.searchIndex.rebuild": "Rebuild index",
   "conversation.searchIndex.building": "Building index...",
+  "conversation.searchIndex.disk": "Index on disk",
+  "conversation.searchIndex.diskBloat": "Index bloat (active {{active}})",
+  "conversation.searchIndex.active": "Active gen",
+  "conversation.searchIndex.orphans": "Reclaimable",
   "conversation.partIndex.degraded":
     "The body index is rebuilding, so search currently matches titles only.",
   "conversation.partIndex.rebuild": "Rebuild index now",
   "conversation.toolbar.import": "Import",
   "conversation.toolbar.apps": "Apps",
   "conversation.toolbar.sessions": "Sessions",
-  "conversation.toolbar.questions": "Questions",
+  "conversation.toolbar.turns": "Turns",
   "conversation.toolbar.selected": "Selected",
   "conversation.toolbar.batchExport": "Batch export",
-  "conversation.toolbar.batchExportSelected":
-    "Batch export {{count}} questions",
   "conversation.toolbar.sessionSort": "Session sort",
-  "conversation.toolbar.questionSort": "Question sort",
   "conversation.toolbar.sort.updated": "By update time",
   "conversation.toolbar.sort.started": "By start time",
   "conversation.toolbar.sort.original": "By original order",
-  "conversation.toolbar.sort.questionCount": "By questions",
   "conversation.toolbar.sort.turnCount": "By turns",
+  "conversation.toolbar.modelTags": "Model tags",
+  "conversation.toolbar.modelTagsAll": "All tags",
+  "conversation.toolbar.modelTagsEmpty": "No tags yet",
+  "conversation.toolbar.modelTagsManage": "Manage model tags…",
   "conversation.status.syncedAll": "Synced conversation sources",
   "conversation.status.importStarted":
     'Added source "{{source}}". Background import has started.',
-  "conversation.status.merged": "Merged adjacent questions",
-  "conversation.status.split": "Split question",
   "conversation.status.exported": "Exported session Markdown",
   "conversation.status.exportedSelected":
-    "Exported {{count}} question Markdown",
+    "Exported {{count}} turns as Markdown",
   "conversation.add.title.session": "Add Conversation Source",
   "conversation.add.title.web": "Add Web Record Source",
   "conversation.add.description.session":
@@ -217,8 +408,8 @@ export const conversationsEn = {
     "Choose which content blocks should be written to the Markdown file.",
   "conversation.export.close": "Close export dialog",
   "conversation.export.scope": "Export scope",
-  "conversation.export.scopeSession": "Current session, {{count}} questions",
-  "conversation.export.scopeQuestions": "{{count}} questions",
+  "conversation.export.scopeSession": "Current session, {{count}} turns",
+  "conversation.export.scopeTurns": "{{count}} turns",
   "conversation.export.pickOutputRoot": "Choose export root directory",
   "conversation.export.confirm": "Confirm export",
   "conversation.export.exporting": "Exporting...",
@@ -260,53 +451,74 @@ export const conversationsEn = {
   "conversation.column.apps": "Apps",
   "conversation.column.projects": "Project Folders",
   "conversation.column.sessions": "Sessions",
-  "conversation.column.questions": "Questions",
+  "conversation.column.turns": "Turns",
   "conversation.app.empty": "No conversation apps are available.",
   "conversation.app.select": "Select an app to view its sessions.",
   "conversation.app.selectNamed": "Select app {{name}}",
   "conversation.app.sessionCount": "{{count}} sessions",
   "conversation.app.syncing": "Syncing…",
   "conversation.app.synced": "Synced",
-  "conversation.app.summary":
-    "{{sessions}} sessions · {{questions}} questions · {{turns}} turns",
+  "conversation.app.summary": "{{sessions}} sessions · {{turns}} turns",
   "conversation.project.select": "Select a project folder to view sessions.",
   "conversation.project.selectNamed": "Select project folder {{path}}",
   "conversation.project.sessionCount": "{{count}} sessions",
-  "conversation.project.summary":
-    "{{sessions}} sessions · {{questions}} questions · {{turns}} turns",
+  "conversation.project.summary": "{{sessions}} sessions · {{turns}} turns",
   "conversation.session.open": "Open session {{title}}",
+  "conversation.session.back": "Back",
   "conversation.session.backToBrowser": "Back to apps / sessions",
   "conversation.session.loading": "Loading session...",
   "conversation.session.noProject": "No project path",
   "conversation.session.outputRoot": "Export root",
   "conversation.session.exportMarkdown": "Export Markdown",
-  "conversation.session.counts": "{{questions}} questions · {{turns}} turns",
-  "conversation.session.questionCountChip": "{{count}} questions",
   "conversation.session.turnCountChip": "{{count}} turns",
+  "conversation.session.copyShortId":
+    "Copy session short ID {{id}} for use in an agent",
   "conversation.session.emptyForApp": "This app has no sessions yet.",
   "conversation.session.emptyForProject":
     "This project folder has no sessions yet.",
-  "conversation.question.select": "Preview question {{title}}",
-  "conversation.question.selectForExport":
-    "Select question {{title}} for batch export",
-  "conversation.question.searchPlaceholder":
-    "Search questions in this session...",
-  "conversation.question.searchSubmit": "Search questions",
-  "conversation.question.empty": "This session has no questions.",
-  "conversation.question.emptyForSearch": "No matching questions.",
-  "conversation.question.noSelection": "Select a question to preview Markdown.",
-  "conversation.question.previewLoading": "Preparing Markdown preview...",
-  "conversation.question.mergePrevious": "Merge previous",
-  "conversation.question.splitHere": "Split here",
-  "conversation.question.userPrompt": "User question",
-  "conversation.question.copyPrompt": "Copy user question",
-  "conversation.question.parts": "Responses and activity",
-  "conversation.question.turnCount": "{{count}} turns",
-  "conversation.questionSidebar.collapse": "Collapse question list",
-  "conversation.questionSidebar.expand": "Expand question list",
-  "conversation.question.origin.imported": "Imported",
-  "conversation.question.origin.auto_merged": "Auto merged",
-  "conversation.question.origin.manual": "Manual",
+  "conversation.session.modelTagTooltip":
+    "{{tag}} · {{count}} turns ({{models}})",
+  "conversation.session.moreModelTags": "+{{count}}",
+  "conversation.turn.select": "Preview turn {{title}}",
+  "conversation.turn.selectForExport": "Select turn {{title}} for batch export",
+  "conversation.turn.empty": "This session has no turns.",
+  "conversation.turn.emptyForSearch": "No matching turns.",
+  "conversation.turn.emptyForSystemFilter": "All system turns are hidden.",
+  "conversation.turn.emptyForModelTagFilter":
+    "No turns match the selected model tag.",
+  "conversation.turn.noSelection": "Select a turn to preview Markdown.",
+  "conversation.turn.previewLoading": "Preparing Markdown preview...",
+  "conversation.turn.prompt": "Prompt",
+  "conversation.turn.systemBadge": "System",
+  "conversation.turn.expandPrompt": "Show full prompt",
+  "conversation.turn.collapsePrompt": "Collapse",
+  "conversation.turn.childCount": "{{count}} subagents",
+  "conversation.turn.railToggleSubagents": "Show {{count}} subagents",
+  "conversation.turn.status.running": "Running",
+  "conversation.turn.status.completed": "Completed",
+  "conversation.subagent.roleFallback": "Subagent",
+  "conversation.subagent.untitled": "Untitled subtask",
+  "conversation.subagent.reportLabel": "Report",
+  "conversation.subagent.open": "View session",
+  "conversation.subagent.openSession": "View subagent session: {{title}}",
+  "conversation.subagent.stepCount": "{{count}} steps",
+  "conversation.subagent.status.failed": "Failed",
+  "conversation.subagent.backToParent": "Back to parent {{id}}",
+  "conversation.subagent.backToParentTurn": "Back to parent {{id}} · #{{turn}}",
+  "conversation.subagent.openChildSession": "Open subagent session: {{title}}",
+  "conversation.subagent.unresolved": "No child session",
+  "conversation.subagent.unresolvedHint":
+    "This anchor has no child session id, so it is read-only",
+  "conversation.turn.copyPrompt": "Copy prompt",
+  "conversation.turn.parts": "Responses and activity",
+  "conversation.turnSidebar.collapse": "Collapse turn list",
+  "conversation.turnSidebar.expand": "Expand turn list",
+  "conversation.turnSidebar.filterAll": "All",
+  "conversation.turnSidebar.filterAria": "System turn visibility filter",
+  "conversation.turnSidebar.hideSystem": "Hide system",
+  "conversation.turnSidebar.tagFilterAria": "Filter turns by model tag",
+  "conversation.turnSidebar.tagFilterAll": "All ({{count}})",
+  "conversation.turnSidebar.tagFilterItem": "{{tag}} ({{count}})",
   "conversation.part.role.user": "User",
   "conversation.part.role.assistant": "Assistant",
   "conversation.part.role.tool": "Tool",
@@ -320,6 +532,7 @@ export const conversationsEn = {
   "conversation.content.code": "Code",
   "conversation.content.result": "Execution results",
   "conversation.content.ambient": "Background reads",
+  "conversation.content.promptEnvelope": "Host context",
   "conversation.content.subagent": "Subagent",
   "conversation.content.resultSuccess": "success",
   "conversation.content.resultFailed": "failed",
@@ -337,11 +550,15 @@ export const conversationsEn = {
   "conversation.content.loadMoreActivities": "Load more activity",
   "conversation.content.ambientActionCount":
     "{{count}} read & search operations",
+  "conversation.content.lineRange": "lines {{start}}-{{end}}",
+  "conversation.content.lineFrom": "from line {{start}}",
+  "conversation.content.lineUntil": "up to line {{end}}",
   "conversation.content.projectionFailed":
     "Command display projection failed; raw command retained: {{message}}",
   "conversation.content.hidden": "All response blocks are currently hidden.",
   "conversation.content.exitCode": "Exit code {{code}}",
   "conversation.content.copy": "Copy {{type}}",
+  "conversation.content.copyShortId": "Copy short content ID {{id}}",
   "conversation.content.copied": "Copied",
   "conversation.content.copyFailed": "Copy failed: {{message}}",
   "conversation.content.revealPath": "Reveal {{type}} path in file manager",
@@ -384,9 +601,9 @@ export const conversationsEn = {
   "conversation.sync.description.preparing":
     "Collecting sources and sync parameters before the task starts.",
   "conversation.sync.description.importing":
-    "Parsing local records and writing normalized sessions, questions, and content blocks.",
+    "Parsing local records and writing normalized sessions, turns, and content blocks.",
   "conversation.sync.description.refreshing":
-    "Import is complete. Reloading app, session, and question statistics.",
+    "Import is complete. Reloading app, session, and turn statistics.",
   "conversation.sync.description.completed":
     "Conversation records and browser lists are up to date.",
   "conversation.sync.description.failed":
@@ -395,13 +612,13 @@ export const conversationsEn = {
   "conversation.sync.scope": "Scope: {{source}}",
   "conversation.sync.dismiss": "Dismiss sync progress",
   "conversation.sync.incrementalSummary":
-    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} content items across {{sources}} sources.",
+    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} turns across {{sources}} sources.",
   "conversation.sync.incrementalSummaryWithErrors":
-    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} content items across {{sources}} sources; {{errors}} sources failed.",
+    "Discovered {{discovered}} sessions, added/updated {{sessions}}, skipped {{skipped}} unchanged sessions, and retained {{retained}} historical sessions no longer visible at the source; wrote {{turns}} turns across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.summary":
-    "Added/updated {{sessions}} sessions and {{turns}} content items, skipped {{skipped}} unchanged sessions across {{sources}} sources.",
+    "Added/updated {{sessions}} sessions and {{turns}} turns, skipped {{skipped}} unchanged sessions across {{sources}} sources.",
   "conversation.sync.summaryWithErrors":
-    "Added/updated {{sessions}} sessions and {{turns}} content items, skipped {{skipped}} unchanged sessions across {{sources}} sources; {{errors}} sources failed.",
+    "Added/updated {{sessions}} sessions and {{turns}} turns, skipped {{skipped}} unchanged sessions across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.summaryUnavailable":
     "Sync completed. Detailed statistics are not available.",
   "conversation.sync.partialFailureAdvice":
@@ -418,34 +635,28 @@ export const conversationsEn = {
   "conversation.sync.web.description.preparing":
     "Collecting web sources and sync parameters before the task starts.",
   "conversation.sync.web.description.importing":
-    "Parsing harvested web records and writing independent web conversations, questions, and content blocks.",
+    "Parsing harvested web records and writing independent web conversations, turns, and content blocks.",
   "conversation.sync.web.description.refreshing":
-    "Import is complete. Reloading site, web conversation, and question statistics.",
+    "Import is complete. Reloading site, web conversation, and turn statistics.",
   "conversation.sync.web.description.completed":
     "Web records and browser lists are up to date.",
   "conversation.sync.web.description.failed":
     "Web record sync could not finish. Review the error notification and try again.",
   "conversation.sync.web.scope": "Web source: {{source}}",
   "conversation.sync.web.summary":
-    "Added/updated {{sessions}} web records and {{turns}} content items, skipped {{skipped}} unchanged records across {{sources}} sources.",
+    "Added/updated {{sessions}} web records and {{turns}} turns, skipped {{skipped}} unchanged records across {{sources}} sources.",
   "conversation.sync.web.summaryWithErrors":
-    "Added/updated {{sessions}} web records and {{turns}} content items, skipped {{skipped}} unchanged records across {{sources}} sources; {{errors}} sources failed.",
+    "Added/updated {{sessions}} web records and {{turns}} turns, skipped {{skipped}} unchanged records across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.web.incrementalSummary":
-    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} content items across {{sources}} sources.",
+    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} turns across {{sources}} sources.",
   "conversation.sync.web.incrementalSummaryWithErrors":
-    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} content items across {{sources}} sources; {{errors}} sources failed.",
+    "Discovered {{discovered}} web records, added/updated {{sessions}}, skipped {{skipped}} unchanged records, and retained {{retained}} historical records no longer visible at the source; wrote {{turns}} turns across {{sources}} sources; {{errors}} sources failed.",
   "conversation.sync.web.summaryUnavailable":
     "Web record sync completed. Detailed statistics are not available.",
   "conversation.sync.web.partialFailureAdvice":
     "Successful sources were imported. Fix the failed web source below, then sync that source again.",
   "conversation.sync.web.failedSourcesTitle": "Failed web sources",
-  "conversation.sync.background.title":
-    "Syncing conversations in the background",
-  "conversation.sync.background.webTitle":
-    "Syncing web records in the background",
-  "conversation.sync.background.description":
-    "You can keep using other features. Lists refresh when it finishes.",
-  "conversation.markdown.untitledQuestion": "Untitled question",
+  "conversation.markdown.untitledTurn": "Untitled turn",
   "conversation.session.untitled": "Untitled session",
   "conversation.markdown.empty": "Nothing to preview yet.",
 } as const;

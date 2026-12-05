@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { RouterProvider } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { AppUpdateDialog } from "../app/updates/AppUpdateDialog";
 import { useSkillBackup } from "../app/backgroundTasks/SkillBackupProvider";
+import { useQueryScope } from "../app/query/QueryScopeProvider";
 import { AppSkeleton } from "../components/foundation/skeleton";
 import { useCatalogController } from "../hooks/catalog/useCatalogController";
 import { useI18n } from "../i18n/I18nProvider";
@@ -44,6 +46,7 @@ export function AppRouter() {
     catalog.navigationModel.activeSubNavId,
   );
   const [manualRouteKey, setManualRouteKey] = useState<string | null>(null);
+  const manualReturnScrollYRef = useRef<number | null>(null);
   const [conversationNavigationTarget, setConversationNavigationTarget] =
     useState<ConversationNavigationTarget | null>(null);
   const logViewerOpen = useAppUiStore((state) => state.logViewerOpen);
@@ -59,10 +62,23 @@ export function AppRouter() {
       ),
     [],
   );
-  const router = useMemo(() => createAppRouter(initialPath), [initialPath]);
+  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
+  // 用 ref 保持最新作用域：router 只创建一次，但 loader 预热必须拿到当前租户。
+  const queryScopeRef = useRef(queryScope);
+  queryScopeRef.current = queryScope;
+  const router = useMemo(
+    () =>
+      createAppRouter(initialPath, {
+        queryClient,
+        getQueryScope: () => queryScopeRef.current,
+      }),
+    [initialPath, queryClient],
+  );
 
   useEffect(() => {
     setActiveSubNavId(catalog.navigationModel.activeSubNavId);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     const targetPath = navigationPath(
       catalog.navigationModel,
@@ -97,7 +113,6 @@ export function AppRouter() {
     void (async () => {
       try {
         await catalog.refreshOverview();
-        catalog.clearDeploymentPlan();
       } catch (error) {
         if (skillBackupTask.status === "completed") {
           catalog.showNotification({
@@ -157,6 +172,7 @@ export function AppRouter() {
     const targetPath = navigationPath(nextModel, nextSubNavId);
     void router.navigate({ to: targetPath });
     setActiveSubNavId(nextSubNavId);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setConversationNavigationTarget(null);
     persistNavigationModel(nextModel);
@@ -168,6 +184,7 @@ export function AppRouter() {
     }
     const targetPath = navigationPath(catalog.navigationModel, id);
     void router.navigate({ to: targetPath });
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setConversationNavigationTarget(null);
     setActiveSubNavId(id);
@@ -183,7 +200,7 @@ export function AppRouter() {
         memoryTarget.block_id ??
         memoryTarget.turn_id ??
         memoryTarget.session_id,
-      questionId: memoryTarget.question_id ?? undefined,
+      turnId: memoryTarget.turn_id ?? undefined,
       recordKind: memoryTarget.record_kind,
       sessionId: memoryTarget.session_id,
     });
@@ -194,6 +211,7 @@ export function AppRouter() {
         : "/conversations/sessions";
     void router.navigate({ to: targetPath });
     setConversationNavigationTarget(target);
+    manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
     setActiveSubNavId(nextSubNavId);
     persistNavigationModel({
@@ -204,8 +222,27 @@ export function AppRouter() {
   }
 
   function openCurrentManual() {
+    if (typeof window !== "undefined") {
+      manualReturnScrollYRef.current = window.scrollY;
+      window.scrollTo?.({ top: 0 });
+    }
     setManualRouteKey(activeRouteKey);
   }
+
+  function closeCurrentManual() {
+    setManualRouteKey(null);
+  }
+
+  useEffect(() => {
+    if (manualRouteKey !== null || manualReturnScrollYRef.current === null) {
+      return;
+    }
+    const targetY = manualReturnScrollYRef.current;
+    manualReturnScrollYRef.current = null;
+    if (typeof window !== "undefined") {
+      window.scrollTo?.({ top: targetY });
+    }
+  }, [manualRouteKey]);
 
   function handleHeaderTabPrefetch(tab: HeaderTabItem) {
     const nextSubNavId =
@@ -273,7 +310,19 @@ export function AppRouter() {
         }}
       >
         <div className="contents" key={tenantRouteKey}>
-          <div className="relative min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              aria-hidden={Boolean(manualRouteKey)}
+              className={
+                manualRouteKey
+                  ? "hidden"
+                  : "relative flex min-h-0 flex-1 flex-col"
+              }
+            >
+              <WorkspaceContext.Provider value={workspaceContextValue}>
+                <RouterProvider router={router} />
+              </WorkspaceContext.Provider>
+            </div>
             {manualRouteKey ? (
               <Suspense
                 fallback={
@@ -282,14 +331,10 @@ export function AppRouter() {
               >
                 <ManualPage
                   routeKey={manualRouteKey}
-                  onBack={() => setManualRouteKey(null)}
+                  onBack={closeCurrentManual}
                 />
               </Suspense>
-            ) : (
-              <WorkspaceContext.Provider value={workspaceContextValue}>
-                <RouterProvider router={router} />
-              </WorkspaceContext.Provider>
-            )}
+            ) : null}
           </div>
         </div>
       </AppLayout>

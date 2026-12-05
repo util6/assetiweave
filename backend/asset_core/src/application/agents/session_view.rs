@@ -1,7 +1,6 @@
 use crate::backend::domain::agents::session::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
-use crate::backend::infrastructure::agent_execution::session_events::SessionItemSnapshot;
 use crate::backend::infrastructure::runtime::session_streams::AgentSessionEntrySnapshot;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -156,7 +155,7 @@ impl AgentSessionView {
 #[serde(untagged)]
 pub enum AgentSessionGetResult {
     Unavailable(AgentSessionUnavailableView),
-    Available(AgentSessionView),
+    Available(Box<AgentSessionView>),
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]

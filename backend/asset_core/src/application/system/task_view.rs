@@ -10,7 +10,12 @@ use serde::{Deserialize, Serialize};
 pub struct TaskView {
     pub id: String,
     pub kind: String,
+    #[serde(default = "default_unbounded_pool_str")]
+    pub resource_pool: String,
     pub title: String,
+    /// 任务分类命名空间（如 `conversation/sync`）。
+    #[serde(default)]
+    pub category: String,
     pub tenant_id: Option<String>,
     pub state: String,
     pub outcome: Option<String>,
@@ -23,16 +28,25 @@ pub struct TaskView {
     pub failures: Vec<TaskFailureView>,
     pub error_summary: Option<String>,
     pub result_summary: Option<String>,
+    /// 终态结果投影（任务成功结束后由 `TaskRuntime` 统一回写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
     pub capabilities: TaskCapabilitiesView,
     pub revision: u64,
     #[serde(default = "default_structural_str")]
     pub change_class: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_ref: Option<AgentSessionRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 fn default_structural_str() -> String {
     "structural".to_string()
+}
+
+fn default_unbounded_pool_str() -> String {
+    "unbounded".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -53,6 +67,8 @@ pub struct TaskStageView {
     pub agent_session_ref: Option<AgentSessionRef>,
     #[serde(default)]
     pub steps: Vec<TaskStageStepView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -162,8 +178,8 @@ impl TaskView {
                         _ => "会话同步".to_string(),
                     }
                 }
-                crate::backend::infrastructure::tasks::TaskKind::ConversationUsageScan => {
-                    "用量统计扫描".to_string()
+                crate::backend::infrastructure::tasks::TaskKind::ConversationContentSearch => {
+                    "搜索对话内容".to_string()
                 }
                 crate::backend::infrastructure::tasks::TaskKind::ConversationDataMaintenance => {
                     "会话数据维护".to_string()
@@ -197,6 +213,27 @@ impl TaskView {
                 }
                 crate::backend::infrastructure::tasks::TaskKind::ModelPricingSync => {
                     "模型价格同步与重算".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::DatabaseSpaceReclaim => {
+                    "数据库空间整理".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::SearchIndexReclaim => {
+                    "回收搜索索引空间".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountLogin => {
+                    "网页账号登录".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountImport => {
+                    "网页账号导入".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountVerify => {
+                    "网页账号验证".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountSync => {
+                    "网页账号同步".to_string()
+                }
+                crate::backend::infrastructure::tasks::TaskKind::WebAccountKeepalive => {
+                    "网页账号保活".to_string()
                 }
                 crate::backend::infrastructure::tasks::TaskKind::Other => "后台任务".to_string(),
             });
@@ -255,6 +292,7 @@ impl TaskView {
         Self {
             id: snapshot.task_id.clone(),
             kind: format!("{:?}", snapshot.kind).to_ascii_lowercase(),
+            resource_pool: snapshot.resource_pool.as_str().to_string(),
             title,
             tenant_id: snapshot.tenant_id.clone(),
             state: state_str.to_string(),
@@ -271,6 +309,8 @@ impl TaskView {
                 .clone()
                 .or_else(|| snapshot.error.as_ref().map(|e| e.message.clone())),
             result_summary: snapshot.result_summary.clone(),
+            result: snapshot.result.clone(),
+            category: snapshot.category.clone(),
             capabilities: TaskCapabilitiesView {
                 cancellable: snapshot.capabilities.cancellable && snapshot.state.is_active(),
                 retryable: snapshot.capabilities.retryable && snapshot.state.is_terminal(),
@@ -279,6 +319,7 @@ impl TaskView {
             revision: snapshot.revision,
             change_class: format!("{:?}", snapshot.change_class).to_ascii_lowercase(),
             agent_session_ref,
+            metadata: snapshot.metadata.clone(),
         }
     }
 }
@@ -373,6 +414,11 @@ impl TaskStageView {
             skipped,
             agent_session_ref: stage.agent_session_ref.clone(),
             steps,
+            metadata: stage.metadata.clone(),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "task_view_tests.rs"]
+mod tests;

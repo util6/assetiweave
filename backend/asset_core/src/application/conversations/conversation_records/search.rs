@@ -1,11 +1,6 @@
 use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::fs;
-use std::path::{Path, PathBuf};
 impl AppService {
     pub async fn search_recent_incremental_conversation_records(
         &self,
@@ -45,9 +40,12 @@ impl AppService {
                 return Err(AppError::Validation(format!(
                     "conversation search retrieval mode {} is not supported; supported modes: lexical",
                     match mode {
-                        crate::backend::domain::conversations::SearchRetrievalMode::Lexical => "lexical",
-                        crate::backend::domain::conversations::SearchRetrievalMode::Semantic => "semantic",
-                        crate::backend::domain::conversations::SearchRetrievalMode::Hybrid => "hybrid",
+                        crate::backend::domain::conversations::SearchRetrievalMode::Lexical =>
+                            "lexical",
+                        crate::backend::domain::conversations::SearchRetrievalMode::Semantic =>
+                            "semantic",
+                        crate::backend::domain::conversations::SearchRetrievalMode::Hybrid =>
+                            "hybrid",
                     }
                 )));
             }
@@ -60,55 +58,66 @@ impl AppService {
         let tenant_id = self.tenant_id();
         let adapter_id = params.adapter_id.clone();
         let source_id = params.source_id.clone();
-        let recent_deltas = if let Some(recent_run_limit) = recent_run_limit {
-            crate::backend::store::load_recent_conversation_sync_deltas_sqlx(
-                pool,
-                tenant_id,
-                record_kind,
-                source_id.as_deref(),
-                adapter_id.as_deref(),
-                recent_run_limit,
-            )
-            .await
-            .map_err(AppError::external)?
-        } else {
-            Vec::new()
-        };
-        let incremental_scope = recent_run_limit.map(|recent_runs| {
-            let included_run_count = recent_deltas
-                .iter()
-                .map(|delta| delta.sync_run_id.as_str())
-                .collect::<BTreeSet<_>>()
-                .len();
-            ConversationSearchIncrementalScope {
-                recent_runs,
-                included_run_count,
-                changed_session_count: recent_deltas
-                    .iter()
-                    .map(|delta| delta.session_id.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            }
-        });
-        let allowed_session_ids = recent_run_limit.map(|_| {
-            recent_deltas
-                .iter()
-                .map(|delta| delta.session_id.clone())
-                .collect::<BTreeSet<_>>()
-        });
-        let incremental_match_by_session =
-            recent_deltas
-                .into_iter()
-                .fold(BTreeMap::new(), |mut matches, delta| {
-                    matches.entry(delta.session_id).or_insert_with(|| {
-                        crate::backend::domain::conversations::ConversationSearchIncrementalMatch {
-                            sync_run_id: delta.sync_run_id,
-                            change_kind: delta.change_kind,
-                            observed_at: delta.observed_at,
+        let (allowed_session_ids, incremental_match_by_session, incremental_scope) =
+            if let Some(recent_runs) = recent_run_limit {
+                let recent_sessions: Vec<(String, String, String)> = sqlx::query_as(
+                    r#"
+                    SELECT id, created_at, imported_at
+                    FROM conversation_sessions
+                    WHERE tenant_id = ?1
+                      AND (?2 IS NULL OR adapter_id = ?2)
+                      AND (?3 IS NULL OR source_id = ?3)
+                    ORDER BY imported_at DESC
+                    "#,
+                )
+                .bind(tenant_id)
+                .bind(adapter_id.as_deref())
+                .bind(source_id.as_deref())
+                .fetch_all(pool)
+                .await
+                .map_err(AppError::external)?;
+
+                let mut distinct_run_timestamps = Vec::new();
+                for (_, _, imported_at) in &recent_sessions {
+                    if !distinct_run_timestamps.contains(imported_at) {
+                        distinct_run_timestamps.push(imported_at.clone());
+                        if distinct_run_timestamps.len() >= recent_runs {
+                            break;
                         }
-                    });
-                    matches
-                });
+                    }
+                }
+
+                let mut allowed = BTreeSet::new();
+                let mut matches = BTreeMap::new();
+                for (id, created_at, imported_at) in &recent_sessions {
+                    if distinct_run_timestamps.contains(imported_at) {
+                        allowed.insert(id.clone());
+                        let change_kind = if created_at == imported_at {
+                            "new".to_string()
+                        } else {
+                            "updated".to_string()
+                        };
+                        matches.insert(
+                        id.clone(),
+                        crate::backend::domain::conversations::ConversationSearchIncrementalMatch {
+                            sync_run_id: format!("run-{}", imported_at),
+                            change_kind,
+                            observed_at: imported_at.clone(),
+                        },
+                    );
+                    }
+                }
+
+                let scope = ConversationSearchIncrementalScope {
+                    recent_runs,
+                    included_run_count: distinct_run_timestamps.len(),
+                    changed_session_count: allowed.len(),
+                };
+
+                (Some(allowed), matches, Some(scope))
+            } else {
+                (None, BTreeMap::new(), None)
+            };
         let project_path =
             if record_kind == crate::backend::domain::conversations::ConversationRecordKind::Web {
                 None
@@ -138,11 +147,11 @@ impl AppService {
                 scan_content_types.push(kind);
             }
         }
-        let include_questions = params.include_questions.unwrap_or_else(|| {
+        let include_prompts = params.include_prompts.unwrap_or_else(|| {
             (content_types.is_empty() && card_kinds.is_empty() && semantic_roles.is_empty())
                 || content_types.iter().any(|kind| kind.as_str() == "question")
         });
-        let include_cards = params.include_cards.unwrap_or_else(|| {
+        let include_cards = params.include_cards.unwrap_or({
             content_types.is_empty() || !card_kinds.is_empty() || !semantic_roles.is_empty()
         });
         let since = params.since.clone();
@@ -162,7 +171,7 @@ impl AppService {
                 record_kind_label.clone(),
                 card_kinds.clone(),
                 semantic_roles.clone(),
-                include_questions,
+                include_prompts,
                 include_cards,
                 adapter_id.clone(),
                 source_id.clone(),
@@ -208,7 +217,7 @@ impl AppService {
                             &search_query,
                             &scan_content_types,
                             &semantic_roles,
-                            include_questions,
+                            include_prompts,
                             include_cards,
                             since.as_deref(),
                             until.as_deref(),
@@ -234,7 +243,7 @@ impl AppService {
                     &search_query,
                     &scan_content_types,
                     &semantic_roles,
-                    include_questions,
+                    include_prompts,
                     include_cards,
                     since.as_deref(),
                     until.as_deref(),
@@ -267,7 +276,7 @@ impl AppService {
                 content_types: params.content_types,
                 card_kinds: params.card_kinds,
                 semantic_roles: params.semantic_roles,
-                include_questions,
+                include_prompts,
                 include_cards,
                 since: params.since,
                 until: params.until,
@@ -287,4 +296,134 @@ impl AppService {
             semantic_role_counts,
         })
     }
+
+    pub fn start_conversation_content_search_task(
+        &self,
+        params: ConversationSearchParams,
+    ) -> AppResult<crate::backend::infrastructure::tasks::TaskHandle<ConversationSearchTaskSummary>>
+    {
+        use crate::backend::infrastructure::error::InfraError;
+        use crate::backend::infrastructure::tasks;
+
+        let trimmed_query = params.query.trim().to_string();
+        if trimmed_query.is_empty() {
+            return Err(AppError::Validation(
+                "conversation search query is required".to_string(),
+            ));
+        }
+        if trimmed_query.chars().count() > 512 {
+            return Err(AppError::Validation(
+                "conversation search query must not exceed 512 characters".to_string(),
+            ));
+        }
+        let (record_kind_label, _) =
+            normalize_conversation_record_kind(params.record_kind.as_deref())?;
+
+        let pipeline = tasks::PipelineDescriptor::builder()
+            .stage(tasks::stages::PREPARE, "校验参数与检查全文索引")
+            .stage(tasks::stages::SCAN_FILES, "检索对话内容与水合命中卡片")
+            .stage(tasks::stages::FINALIZE, "缓存搜索结果并生成摘要")
+            .build();
+
+        let spec = tasks::TaskSpec::new(tasks::TaskKind::ConversationContentSearch, None)
+            .with_tenant_id(self.tenant_id())
+            .with_pipeline(pipeline)
+            .with_title("搜索对话内容");
+
+        let service = self.clone();
+        self.spawn_pipeline_task(spec, move |cx| async move {
+            let task_id = cx.progress.task_id.clone();
+
+            {
+                let stage = cx.enter_stage(tasks::stages::PREPARE);
+                stage.progress(
+                    0,
+                    Some(1),
+                    Some(format!("准备检索「{}」({})", trimmed_query, record_kind_label)),
+                );
+                if cx.is_cancelled() {
+                    return Err(InfraError::external("cancelled".to_string()));
+                }
+                let _ = service.get_conversation_search_index_status().await;
+                stage.progress(1, Some(1), Some("参数与索引检查完成".to_string()));
+            }
+
+            if cx.is_cancelled() {
+                return Err(InfraError::external("cancelled".to_string()));
+            }
+
+            let result = {
+                let mut stage = cx.enter_stage(tasks::stages::SCAN_FILES);
+                stage.progress(
+                    0,
+                    None,
+                    Some(format!("正在检索「{}」…", trimmed_query)),
+                );
+                let cancellation = cx.cancellation();
+                let search_fut = service.search_conversation_records(params);
+                let search_result = tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => {
+                        return Err(InfraError::external("cancelled".to_string()));
+                    }
+                    res = search_fut => res.map_err(|error| InfraError::external(error.to_string()))?,
+                };
+                stage.record_metric(
+                    "total_count",
+                    u64::try_from(search_result.total_count).unwrap_or(0),
+                );
+                stage.record_metric(
+                    "hit_count",
+                    u64::try_from(search_result.hits.len()).unwrap_or(0),
+                );
+                stage.progress(
+                    1,
+                    Some(1),
+                    Some(format!("命中 {} 个结果", search_result.total_count)),
+                );
+                search_result
+            };
+
+            if cx.is_cancelled() {
+                return Err(InfraError::external("cancelled".to_string()));
+            }
+
+            let (summary_payload, summary_text) = {
+                let stage = cx.enter_stage(tasks::stages::FINALIZE);
+                let payload = ConversationSearchTaskSummary {
+                    query: result.query.clone(),
+                    record_kind: result.record_kind.clone(),
+                    total_count: result.total_count,
+                    hit_count: result.hits.len(),
+                };
+                let summary_text = if result.total_count > 0 {
+                    format!("「{}」共找到 {} 个结果", result.query, result.total_count)
+                } else {
+                    format!("未找到与「{}」匹配的对话内容", result.query)
+                };
+                service
+                    .runtime
+                    .store_conversation_search_result(&task_id, result);
+                stage.progress(1, Some(1), Some(summary_text.clone()));
+                (payload, summary_text)
+            };
+
+            Ok(tasks::TaskOutput::with_summary(summary_payload, summary_text))
+        })
+    }
+
+    pub fn get_conversation_content_search_task_result(
+        &self,
+        params: ConversationSearchTaskResultGetParams,
+    ) -> AppResult<Option<ConversationSearchResult>> {
+        let task_id = params.task_id.trim();
+        if task_id.is_empty() {
+            return Err(AppError::Validation("task_id is required".to_string()));
+        }
+        Ok(self.runtime.get_conversation_search_result(task_id))
+    }
 }
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;

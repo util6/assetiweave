@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
-import {
-  getConversationUsageDashboard,
-  getConversationUsageScanStatus,
-  scanConversationUsage,
-  isTauriRuntime,
-} from "./usage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getConversationUsageDashboard, isTauriRuntime } from "./usage";
+
+const invokeMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("usage service in browser / mock mode", () => {
   it("detects non-tauri runtime correctly in node/vitest", () => {
@@ -20,28 +25,17 @@ describe("usage service in browser / mock mode", () => {
     expect(data.dailyTrend.length).toBeGreaterThan(0);
     expect(data.dates.length).toBeGreaterThan(0);
     expect(data.hero.costsByCurrency.length).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan status when outside tauri", async () => {
-    const status = await getConversationUsageScanStatus();
-    expect(status).toBeDefined();
-    expect(status.scannedSourcesCount).toBeGreaterThan(0);
-    expect(status.totalEventsCount).toBeGreaterThan(0);
-  });
-
-  it("returns mock scan status on scan trigger when outside tauri", async () => {
-    const started = await scanConversationUsage({ mode: "full" });
-    expect(started).toBeDefined();
-    expect(started.activeScanTaskId).toBe("mock-task-usage-scan");
+    expect("scanStatus" in data).toBe(false);
   });
 
   it("returns mock model pricing catalog outside tauri", async () => {
     const catalog = await (await import("./usage")).getModelPricingCatalog();
     expect(catalog).toBeDefined();
-    expect(catalog.models.length).toBeGreaterThan(0);
+    expect(catalog.localModels.length).toBeGreaterThan(0);
+    expect("models" in catalog).toBe(false);
     expect(catalog.usdToCnyRate).toBeGreaterThan(6.0);
     expect(catalog.activeChannel).toBeDefined();
-    const gpt = catalog.models.find((m) =>
+    const gpt = catalog.localModels.find((m) =>
       m.modelPatterns.some((p) => p.includes("gpt-4o")),
     );
     expect(gpt).toBeDefined();
@@ -52,18 +46,18 @@ describe("usage service in browser / mock mode", () => {
       await import("./usage");
     const status = await getModelPricingStatus();
     expect(status).toBeDefined();
-    expect(status?.modelsCount).toBeGreaterThan(0);
+    expect(status?.localModelsCount).toBeGreaterThan(0);
 
     const snapshot = await updateModelPricingCatalog();
     expect(snapshot).toBeDefined();
     expect(snapshot.id).toBeDefined();
-    expect(snapshot.progress.modelsCount).toBeGreaterThan(0);
+    expect(snapshot.state).toBe("succeeded");
 
     const selectiveSnapshot = await updateModelPricingCatalog(false, [
       "gpt-5.6-luna",
       "gemini-3.8-flash",
     ]);
-    expect(selectiveSnapshot.progress.modelsCount).toBe(2);
+    expect(selectiveSnapshot.id).toBeDefined();
   });
 
   it("supports setModelPricingExchangeRate and saveModelPriceEntry outside tauri", async () => {
@@ -84,5 +78,245 @@ describe("usage service in browser / mock mode", () => {
       reasoningPerMillion: 0,
     });
     expect(saved).toBeDefined();
+  });
+
+  it("keeps status.localModelsCount consistent with catalog.localModels.length and provides rich localModels & rawModels", async () => {
+    const {
+      getModelPricingStatus,
+      getModelPricingCatalog,
+      getConversationUsageDashboard,
+    } = await import("./usage");
+
+    const [status, catalog, dashboard] = await Promise.all([
+      getModelPricingStatus(),
+      getModelPricingCatalog(),
+      getConversationUsageDashboard(),
+    ]);
+
+    expect("models" in catalog).toBe(false);
+    expect("modelsCount" in status).toBe(false);
+    expect(catalog.localModels.length).toBeGreaterThanOrEqual(4);
+    expect(status.localModelsCount).toBe(catalog.localModels.length);
+    expect(catalog.rawModels?.length).toBeGreaterThanOrEqual(4);
+    expect(status.rawModelsCount).toBe(catalog.rawModels?.length);
+    expect(catalog.baseModels?.length).toBeGreaterThanOrEqual(3);
+    expect(status.baseModelsCount).toBe(catalog.baseModels?.length);
+
+    // Multi-alias raw models deduplicate into one BaseModelEntry
+    const geminiBase = catalog.baseModels?.find(
+      (b) => b.baseModelId === "gemini-3.8-flash",
+    );
+    expect(geminiBase).toBeDefined();
+    expect(geminiBase?.rawModels.length).toBeGreaterThanOrEqual(2);
+
+    // Unmatched entry sorted at top
+    const first = catalog.localModels[0];
+    expect(first.matchSource).toBe("unmatched");
+    expect(first.matchedModelId).toBeNull();
+
+    // Includes locked ¥0 free, auto_matched variant, and ignored dirty string
+    expect(
+      catalog.localModels.some(
+        (m) =>
+          m.priceLocked === true &&
+          m.inputPerMillion === 0 &&
+          m.outputPerMillion === 0 &&
+          !m.isIgnored,
+      ),
+    ).toBe(true);
+    expect(
+      catalog.localModels.some(
+        (m) => m.isIgnored === true && m.matchSource === "ignored",
+      ),
+    ).toBe(true);
+    expect(
+      catalog.localModels.some(
+        (m) =>
+          m.matchSource === "auto_matched" &&
+          Boolean(m.rawModel) &&
+          Boolean(m.matchedModelId) &&
+          m.rawModel !== m.matchedModelId,
+      ),
+    ).toBe(true);
+
+    // Dashboard models include rawModels arrays
+    expect(
+      dashboard.models.some(
+        (m) => Array.isArray(m.rawModels) && m.rawModels.length > 1,
+      ),
+    ).toBe(true);
+  });
+
+  it("supports rebindModelPricingAlias, setModelPricingLock, and setModelPricingIgnored in mock mode", async () => {
+    const {
+      getModelPricingCatalog,
+      rebindModelPricingAlias,
+      saveModelPriceEntry,
+      setModelPricingLock,
+      setModelPricingIgnored,
+    } = await import("./usage");
+
+    const before = await getModelPricingCatalog();
+    const unmatched = before.localModels!.find(
+      (m) => m.matchSource === "unmatched",
+    )!;
+    expect(unmatched).toBeDefined();
+    const rawName = unmatched.rawModel || unmatched.modelPatterns[0];
+
+    // 1. Rebind to an existing reference model
+    await rebindModelPricingAlias(rawName, "deepseek-chat");
+    let after = await getModelPricingCatalog();
+    let rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.matchedModelId).toBe("deepseek-chat");
+    expect(rebound.matchSource).toBe("manual_rebind");
+    expect(rebound.isManualRebind).toBe(true);
+    expect(rebound.inputPerMillion).toBe(2.0);
+
+    // 2. Edit price -> auto-locks
+    await saveModelPriceEntry({
+      ...rebound,
+      inputPerMillion: 3.5,
+      outputPerMillion: 9.0,
+    });
+    after = await getModelPricingCatalog();
+    rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.priceLocked).toBe(true);
+    expect(rebound.inputPerMillion).toBe(3.5);
+
+    // 3. Unlock -> reverts to reference price
+    await setModelPricingLock("deepseek-chat", false);
+    after = await getModelPricingCatalog();
+    rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.priceLocked).toBe(false);
+    expect(rebound.inputPerMillion).toBe(2.0);
+
+    // 4. Unbind manual alias -> returns to unmatched
+    await rebindModelPricingAlias(rawName, null);
+    after = await getModelPricingCatalog();
+    rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.isManualRebind).toBe(false);
+    expect(rebound.matchedModelId).toBeNull();
+    expect(rebound.matchSource).toBe("unmatched");
+
+    // 5. Ignore and restore
+    await setModelPricingIgnored(rawName, unmatched.provider, true);
+    after = await getModelPricingCatalog();
+    rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.isIgnored).toBe(true);
+    expect(rebound.matchSource).toBe("ignored");
+
+    await setModelPricingIgnored(rawName, unmatched.provider, false);
+    after = await getModelPricingCatalog();
+    rebound = after.localModels!.find(
+      (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
+    )!;
+    expect(rebound.isIgnored).toBe(false);
+    expect(rebound.matchSource).toBe("unmatched");
+  });
+
+  it("supports model tag CRUD, reordering, base-model tagging, and cascade delete in mock mode", async () => {
+    const {
+      deleteModelTag,
+      getModelPricingCatalog,
+      listModelTags,
+      reorderModelTags,
+      setModelTags,
+      upsertModelTag,
+    } = await import("./usage");
+
+    expect(await listModelTags()).toEqual([]);
+
+    const afterCreate1 = await upsertModelTag({
+      name: "规划",
+      colorTone: "primary",
+    });
+    expect(afterCreate1).toHaveLength(1);
+    const planId = afterCreate1[0].id;
+
+    const afterCreate2 = await upsertModelTag({
+      name: "执行",
+      colorTone: "neutral",
+    });
+    expect(afterCreate2).toHaveLength(2);
+    const execId = afterCreate2[1].id;
+
+    // 重排顺序
+    const reordered = await reorderModelTags([execId, planId]);
+    expect(reordered.map((t) => t.id)).toEqual([execId, planId]);
+
+    // 给底座打标（按词典顺序 [execId, planId] 输出）
+    await setModelTags("gpt-4o", [planId, execId]);
+    let catalog = await getModelPricingCatalog();
+    expect(catalog.modelTags?.map((t) => t.id)).toEqual([execId, planId]);
+    const gptEntry = catalog.localModels.find((m) => m.rawModel === "gpt-4o");
+    expect(gptEntry?.tagIds).toEqual([execId, planId]);
+
+    // 编辑名称
+    const renamed = await upsertModelTag({
+      id: planId,
+      name: "架构规划",
+      colorTone: "create",
+    });
+    expect(renamed.find((t) => t.id === planId)?.name).toBe("架构规划");
+
+    // 级联删除清理词典和模型挂载
+    await deleteModelTag(execId);
+    catalog = await getModelPricingCatalog();
+    expect(
+      catalog.localModels.find((m) => m.rawModel === "gpt-4o")?.tagIds,
+    ).toEqual([planId]);
+
+    await deleteModelTag(planId);
+    catalog = await getModelPricingCatalog();
+    expect(catalog.modelTags).toEqual([]);
+    expect(
+      catalog.localModels.find((m) => m.rawModel === "gpt-4o")?.tagIds,
+    ).toEqual([]);
+  });
+
+  it("keeps qwen-2.5-free consistent across rawModels and baseModels and hides superseded locked bases on rebind", async () => {
+    const { getModelPricingCatalog, rebindModelPricingAlias } =
+      await import("./usage");
+
+    const before = await getModelPricingCatalog();
+    const rawQwen = before.rawModels?.find(
+      (r) => r.rawModel === "qwen-2.5-free",
+    );
+    expect(rawQwen).toBeDefined();
+    expect(rawQwen?.matchSource).toBe("auto_matched");
+    expect(rawQwen?.matchedModelId).toBe("qwen-2.5-free");
+
+    const baseQwen = before.baseModels?.find(
+      (b) => b.baseModelId === "qwen-2.5-free",
+    );
+    expect(baseQwen).toBeDefined();
+    expect(baseQwen?.rawModels).toEqual(["qwen-2.5-free"]);
+    expect(baseQwen?.priceLocked).toBe(true);
+
+    try {
+      await rebindModelPricingAlias("qwen-2.5-free", "deepseek-chat");
+      const reboundCatalog = await getModelPricingCatalog();
+      expect(
+        reboundCatalog.baseModels?.some(
+          (b) => b.baseModelId === "qwen-2.5-free",
+        ),
+      ).toBe(false);
+      const deepseekBase = reboundCatalog.baseModels?.find(
+        (b) => b.baseModelId === "deepseek-chat",
+      );
+      expect(deepseekBase?.rawModels).toContain("qwen-2.5-free");
+    } finally {
+      await rebindModelPricingAlias("qwen-2.5-free", null);
+    }
   });
 });

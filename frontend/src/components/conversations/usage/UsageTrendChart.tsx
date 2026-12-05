@@ -65,7 +65,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       >
         <span className="text-body-md font-medium">暂无每日用量趋势数据</span>
         <span className="text-caption text-on-surface-variant/70">
-          扫描会话或选择更宽时间范围后将展示每日 Token 消耗趋势
+          完成对话同步或选择更宽时间范围后将展示每日 Token 消耗趋势
         </span>
       </div>
     );

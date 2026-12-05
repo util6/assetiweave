@@ -4,7 +4,7 @@ use crate::backend::domain::projection::{
 };
 use crate::backend::domain::{
     derive_conversation_part_id, ConversationCardKindDefinition, ConversationContentCardDescriptor,
-    ConversationPart, ConversationPartKind, ConversationPartRole, NormalizedConversationPart,
+    ConversationPartKind, ConversationPartRole, NormalizedConversationPart,
 };
 
 fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
@@ -580,7 +580,7 @@ fn test_roundtrip_merge_and_content_node_projection_equivalence() {
             .expect("投影卡片不应报错")
             .expect("卡片必须存在");
         let candidate = card.into();
-        let nodes = project_content_nodes_for_part("q-1", 0, part, &[candidate]);
+        let nodes = project_content_nodes_for_part(0, part, &[candidate]);
         all_nodes.extend(nodes);
     }
 
@@ -596,4 +596,406 @@ fn test_roundtrip_merge_and_content_node_projection_equivalence() {
         all_nodes[2].source_execution_id
     );
     assert!(all_nodes[1].source_execution_id.is_some());
+}
+
+#[test]
+fn test_subagent_triad_roundtrip_with_commands_cards_and_response() {
+    let adapter_id = "codex";
+    let prefix = "codex";
+    let turn_id = "subagent-turn-001";
+    let card_kinds = sample_card_kinds();
+
+    let subagent_prompt =
+        "Subagent delegation: investigate benchmark bottlenecks across worker threads";
+
+    let raw_parts = vec![
+        NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Analyzing thread allocation and memory locks...".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "codex.reasoning".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Command,
+            text: None,
+            language: None,
+            command: Some("cargo test -p asset_core --release".to_string()),
+            cwd: Some("/workspace".to_string()),
+            status: Some("success".to_string()),
+            exit_code: Some(0),
+            command_label: Some("Execute release tests".to_string()),
+            source_execution_id: Some("subagent-exec-1".to_string()),
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "codex.command".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Text,
+            text: Some("All 45 tests passed without contention.".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: Some("success".to_string()),
+            exit_code: Some(0),
+            command_label: None,
+            source_execution_id: Some("subagent-exec-1".to_string()),
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "codex.result".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::FileChange,
+            text: Some("Diff summary: thread pool lock contention reduced by 40%".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "codex.file-change".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("Subagent report: Bottlenecks resolved and verified.".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "codex.answer".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+    ];
+
+    // 1. Split turn triad
+    let triad = split_normalized_turn(adapter_id, subagent_prompt, &raw_parts);
+    assert_eq!(
+        triad.prompt, subagent_prompt,
+        "Subagent delegation prompt preserved"
+    );
+    assert_eq!(
+        triad.response.as_deref(),
+        Some("Subagent report: Bottlenecks resolved and verified."),
+        "Subagent final answer preserved as response"
+    );
+    assert!(triad.process.is_some(), "Process items preserved");
+
+    // 2. Merge turn triad
+    let restored_parts = merge_turn_triad(
+        adapter_id,
+        prefix,
+        turn_id,
+        &triad.prompt,
+        triad.process.as_ref(),
+        triad.response.as_deref(),
+        &triad.parts,
+    );
+    assert_eq!(
+        restored_parts.len(),
+        5,
+        "All 5 subagent parts faithfully restored"
+    );
+
+    // Check indices and IDs
+    for (i, p) in restored_parts.iter().enumerate() {
+        assert_eq!(p.part_index as usize, i);
+        assert_eq!(p.turn_id, turn_id);
+    }
+
+    // Check command and result pairing
+    let cmd = &restored_parts[1];
+    let res = &restored_parts[2];
+    assert_eq!(
+        cmd.command.as_deref(),
+        Some("cargo test -p asset_core --release")
+    );
+    assert_eq!(cmd.source_execution_id, res.source_execution_id);
+
+    // 3. Project content cards
+    let mut all_nodes = Vec::new();
+    for part in &restored_parts {
+        let card = project_conversation_content_card(part, adapter_id, &card_kinds)
+            .expect("Card projection succeeds")
+            .expect("Card exists");
+        let candidate = card.into();
+        let nodes = project_content_nodes_for_part(0, part, &[candidate]);
+        all_nodes.extend(nodes);
+    }
+    assert_eq!(all_nodes.len(), 5);
+    assert_eq!(all_nodes[0].node_type, "codex.reasoning");
+    assert_eq!(all_nodes[1].node_type, "codex.command");
+    assert_eq!(all_nodes[2].node_type, "codex.result");
+    assert_eq!(all_nodes[3].node_type, "codex.file-change");
+    assert_eq!(all_nodes[4].node_type, "codex.answer");
+}
+
+#[test]
+fn test_promote_trailing_assistant_output_recovers_subagent_report() {
+    let text_part = |role: ConversationPartRole, kind: ConversationPartKind, text: &str| {
+        NormalizedConversationPart {
+            role,
+            kind,
+            text: Some(text.to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: None,
+            metadata_json: None,
+        }
+    };
+    let command_part = NormalizedConversationPart {
+        role: ConversationPartRole::Tool,
+        kind: ConversationPartKind::Command,
+        text: None,
+        language: None,
+        command: Some("cargo test -p asset_core".to_string()),
+        cwd: None,
+        status: Some("success".to_string()),
+        exit_code: Some(0),
+        command_label: Some("Run tests".to_string()),
+        source_execution_id: Some("exec-1".to_string()),
+        content_card: None,
+        metadata_json: None,
+    };
+
+    // 汇报落在尾随工具执行之前，三段式规则取不到最终回答
+    let parts = vec![
+        text_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            "正在核对锁顺序",
+        ),
+        text_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            "子代理汇报：未发现锁顺序反转。",
+        ),
+        command_part,
+    ];
+    let mut triad = split_normalized_turn("codex", "审计并发", &parts);
+    assert_eq!(triad.response, None, "尾随工具执行时三段式不会产出最终回答");
+
+    triad.promote_trailing_assistant_output(&parts);
+    assert_eq!(
+        triad.response.as_deref(),
+        Some("子代理汇报：未发现锁顺序反转。"),
+        "兜底必须取最后一段助手输出"
+    );
+    assert!(
+        triad
+            .parts
+            .iter()
+            .all(|part| part.content.as_deref() != Some("子代理汇报：未发现锁顺序反转。")),
+        "提升为 response 的内容不能同时残留在 parts 中"
+    );
+
+    // 纯 reasoning 片段不是汇报，不得被提升为 response
+    let reasoning_only = NormalizedConversationPart {
+        role: ConversationPartRole::Assistant,
+        kind: ConversationPartKind::Text,
+        text: Some("只是推理过程".to_string()),
+        language: None,
+        command: None,
+        cwd: None,
+        status: None,
+        exit_code: None,
+        command_label: None,
+        source_execution_id: None,
+        content_card: Some(ConversationContentCardDescriptor {
+            schema_version: 1,
+            kind: "codex.reasoning".to_string(),
+            renderer: None,
+            semantic_role: None,
+        }),
+        metadata_json: None,
+    };
+    let reasoning_parts = vec![
+        reasoning_only,
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Command,
+            text: None,
+            language: None,
+            command: Some("ls".to_string()),
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: Some("exec-2".to_string()),
+            content_card: None,
+            metadata_json: None,
+        },
+    ];
+    let mut reasoning_triad = split_normalized_turn("codex", "审计并发", &reasoning_parts);
+    reasoning_triad.promote_trailing_assistant_output(&reasoning_parts);
+    assert_eq!(
+        reasoning_triad.response, None,
+        "reasoning 片段不能冒充子代理汇报"
+    );
+
+    // 已经取到最终回答时不得改写
+    let mut direct = split_normalized_turn(
+        "codex",
+        "审计并发",
+        &[text_part(
+            ConversationPartRole::Assistant,
+            ConversationPartKind::Text,
+            "子代理汇报",
+        )],
+    );
+    assert_eq!(direct.response.as_deref(), Some("子代理汇报"));
+    direct.promote_trailing_assistant_output(&[text_part(
+        ConversationPartRole::Assistant,
+        ConversationPartKind::Text,
+        "别的输出",
+    )]);
+    assert_eq!(direct.response.as_deref(), Some("子代理汇报"));
+}
+
+#[test]
+fn test_turn_process_sparse_fields_and_is_empty() {
+    let empty_process = TurnProcess::default();
+    assert!(empty_process.is_empty());
+
+    let with_title = TurnProcess {
+        title: Some("Subagent Task".to_string()),
+        ..TurnProcess::default()
+    };
+    assert!(!with_title.is_empty());
+    let json = serde_json::to_string(&with_title).unwrap();
+    assert_eq!(json, r#"{"title":"Subagent Task"}"#);
+
+    let with_subagent = TurnProcess {
+        turn_kind: Some("subagent".to_string()),
+        agent_role: Some("researcher".to_string()),
+        parent_turn_id: Some("turn-parent-1".to_string()),
+        ..TurnProcess::default()
+    };
+    assert!(!with_subagent.is_empty());
+    let json_sub = serde_json::to_string(&with_subagent).unwrap();
+    assert!(json_sub.contains(r#""turn_kind":"subagent""#));
+    assert!(json_sub.contains(r#""agent_role":"researcher""#));
+    assert!(json_sub.contains(r#""parent_turn_id":"turn-parent-1""#));
+    assert!(!json_sub.contains(r#""title""#));
+    assert!(!json_sub.contains(r#""cwd""#));
+    assert!(!json_sub.contains(r#""items""#));
+
+    let deserialized: TurnProcess = serde_json::from_str(&json_sub).unwrap();
+    assert_eq!(deserialized.turn_kind.as_deref(), Some("subagent"));
+    assert_eq!(deserialized.agent_role.as_deref(), Some("researcher"));
+    assert_eq!(
+        deserialized.parent_turn_id.as_deref(),
+        Some("turn-parent-1")
+    );
+    assert_eq!(deserialized.title, None);
+}
+
+#[test]
+fn test_split_does_not_rebind_tool_or_ambient_parts_to_prior_command_seq() {
+    let raw_parts = vec![
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Command,
+            text: None,
+            language: None,
+            command: Some("git status".to_string()),
+            cwd: Some("/repo".to_string()),
+            status: Some("completed".to_string()),
+            exit_code: Some(0),
+            command_label: Some("Git status".to_string()),
+            source_execution_id: Some("cmd-1".to_string()),
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "antigravity.command".to_string(),
+                renderer: Some("command".to_string()),
+                semantic_role: Some("command".to_string()),
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Tool,
+            text: Some("Read /repo/src/lib.rs#L1-50".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: Some("completed".to_string()),
+            exit_code: Some(0),
+            command_label: None,
+            source_execution_id: Some("ambient-batch-1".to_string()),
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "antigravity.ambient".to_string(),
+                renderer: Some("compact_action".to_string()),
+                semantic_role: Some("ambient".to_string()),
+            }),
+            metadata_json: Some(r#"{"signal":"ambient","tool_name":"read_file"}"#.to_string()),
+        },
+    ];
+
+    let triad = split_normalized_turn("antigravity", "检查", &raw_parts);
+    assert_eq!(triad.parts.len(), 1);
+    let ambient = &triad.parts[0];
+    assert_eq!(ambient.kind, "antigravity.ambient");
+    let attrs: serde_json::Value =
+        serde_json::from_str(ambient.attrs_json.as_deref().unwrap()).unwrap();
+    assert!(
+        attrs.get("cmd_seq").is_none(),
+        "ambient/tool part must not inherit prior shell cmd_seq"
+    );
+    assert_eq!(
+        attrs.get("signal").and_then(|v| v.as_str()),
+        Some("ambient")
+    );
+    assert_eq!(
+        attrs.get("renderer").and_then(|v| v.as_str()),
+        Some("compact_action")
+    );
+    assert_eq!(
+        attrs.get("semantic_role").and_then(|v| v.as_str()),
+        Some("ambient")
+    );
 }

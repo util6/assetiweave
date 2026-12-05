@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appShortcutIconCatalog } from "../../config/appShortcutIcons";
+import { defaultAppProfileIds } from "../../config/appIdentity";
 import { fallbackAppShortcuts } from "../../mock/catalog";
 import { navigationModel } from "../../router/menu";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -78,13 +78,13 @@ vi.mock("../../store/settings/useAppSettings", async (importOriginal) => {
 
 vi.mock("../../services/catalog", () => ({
   getSkillBackupSettings: vi.fn().mockResolvedValue({
-    default_root_path: "~/.assetiweave/library/skills",
-    display_default_root_path: "~/.assetiweave/library/skills",
-    display_root_path: "~/.assetiweave/library/skills",
+    default_root_path: "~/.assetiweave/skills",
+    display_default_root_path: "~/.assetiweave/skills",
+    display_root_path: "~/.assetiweave/skills",
     exists: true,
-    expanded_root_path: "~/.assetiweave/library/skills",
+    expanded_root_path: "~/.assetiweave/skills",
     is_default_root: true,
-    root_path: "~/.assetiweave/library/skills",
+    root_path: "~/.assetiweave/skills",
   }),
   revealPath: vi.fn(),
   selectTargetDirectory: vi.fn(),
@@ -134,6 +134,14 @@ vi.mock("../../services/agentRuntime", () => ({
 
 describe("GlobalSettingsDialog", () => {
   beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
     conversationSyncState.tasks = [];
     resetSettingsMock.mockReset();
     updateSettingMock.mockReset();
@@ -152,7 +160,10 @@ describe("GlobalSettingsDialog", () => {
     });
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("exposes the Agent settings panel through the settings navigation", async () => {
     render(
@@ -222,8 +233,9 @@ describe("GlobalSettingsDialog", () => {
       />,
     );
 
+    expect(defaultAppProfileIds).toHaveLength(13);
     expect(screen.getAllByLabelText("settings.shortcuts.color")).toHaveLength(
-      appShortcutIconCatalog.length,
+      defaultAppProfileIds.length,
     );
     expect(
       screen.queryByRole("list", { name: "settings.shortcuts.appIcon" }),
@@ -609,6 +621,89 @@ describe("GlobalSettingsDialog", () => {
     );
   });
 
+  it("replaces the generic completed status with the empty-run reason and re-enables sync", () => {
+    conversationSyncState.tasks = [
+      {
+        id: "sync-full",
+        status: "completed",
+        source_id: null,
+        adapter_id: null,
+        record_kind: null,
+        mode: "full",
+        dry_run: false,
+        started_at: "2026-07-28T00:00:00Z",
+        finished_at: "2026-07-28T00:00:04Z",
+        result: { outcome: "no_enabled_plugins", skippedPlugins: [] },
+        error: null,
+      },
+    ];
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.sessions"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      screen.getByText("settings.conversation.syncEmptyNoEnabledTitle"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("settings.conversation.fullSyncCompleted"),
+    ).toBeNull();
+    const retryButton = screen.getByRole("button", {
+      name: "settings.conversation.fullSyncAction",
+    }) as HTMLButtonElement;
+    expect(retryButton.disabled).toBe(false);
+  });
+
+  it("summarises skipped plugins when a completed run still executed", () => {
+    conversationSyncState.tasks = [
+      {
+        id: "sync-full",
+        status: "completed",
+        source_id: null,
+        adapter_id: null,
+        record_kind: null,
+        mode: "full",
+        dry_run: false,
+        started_at: "2026-07-28T00:00:00Z",
+        finished_at: "2026-07-28T00:00:04Z",
+        result: {
+          outcome: "ran",
+          skippedPlugins: [
+            {
+              pluginId: "com.assetiweave.broken-session",
+              reason: "plugin_unavailable",
+            },
+          ],
+        },
+        error: null,
+      },
+    ];
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.sessions"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(
+      screen.getByText("settings.conversation.syncSkippedTitle"),
+    ).toBeTruthy();
+  });
+
   it("updates the startup full sync preference from the conversation settings", () => {
     render(
       <GlobalSettingsDialog
@@ -701,5 +796,96 @@ describe("GlobalSettingsDialog", () => {
         target: "recent",
       });
     });
+  });
+
+  it("shows ~-abbreviated install_dir in CliToolsInstallRow tooltip on overflow", async () => {
+    const cliToolsService = await import("../../services/cliTools");
+    vi.mocked(cliToolsService.getCliToolsStatus).mockResolvedValueOnce({
+      bundled: true,
+      installed: true,
+      path_configured: true,
+      install_dir: "/Users/demo/.local/bin",
+      message: "CLI tools installed",
+    } as never);
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="general.storage"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    const installDirEl = await screen.findByText("~/.local/bin");
+    expect(installDirEl.getAttribute("title")).toBeNull();
+    Object.defineProperty(installDirEl, "clientWidth", {
+      configurable: true,
+      get: () => 60,
+    });
+    Object.defineProperty(installDirEl, "scrollWidth", {
+      configurable: true,
+      get: () => 180,
+    });
+    Object.defineProperty(installDirEl, "clientHeight", {
+      configurable: true,
+      get: () => 18,
+    });
+    Object.defineProperty(installDirEl, "scrollHeight", {
+      configurable: true,
+      get: () => 18,
+    });
+
+    fireEvent.mouseEnter(installDirEl);
+    await waitFor(() =>
+      expect(screen.getByRole("tooltip").textContent).toBe("~/.local/bin"),
+    );
+    fireEvent.mouseLeave(installDirEl);
+  });
+
+  it("exposes standalone models group with 3 subpages and normalizes legacy conversations.pricing", async () => {
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.pricing"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={vi.fn()}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    expect(screen.getByText("settings.group.models")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelBindings" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelPricing" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "settings.section.modelTags" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: "settings.section.conversationPricing",
+      }),
+    ).toBeNull();
+
+    // Legacy conversations.pricing normalizes to models.pricing
+    expect(await screen.findByText("参考汇率与在线同步")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.section.modelBindings" }),
+    );
+    expect(await screen.findByText("原始模型与底座匹配")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.section.modelTags" }),
+    );
+    expect(await screen.findByText("模型标签管理")).toBeTruthy();
   });
 });

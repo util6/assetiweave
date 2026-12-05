@@ -1,0 +1,616 @@
+//! End-to-end runtime tests driven by recorded ACP JSON-RPC frame replays.
+//!
+//! Every test here injects frames at the lowest transport boundary (the same seam the real child
+//! process uses), so streaming, approvals, early cancellation, crashes, and rate-limit reporting
+//! are exercised without spawning an agent.
+
+use std::time::Duration;
+
+use agent_client_protocol::schema::v1::SessionId;
+use agent_contracts::{
+    AcpExtensionNotification, AcpFlavorContext, AcpFlavorHook, AcpMcpTransport, ApprovalDecision,
+    ProviderCapabilities, ProviderError, ProviderEvent, ProviderEventStream, ProviderInstanceId,
+    ProviderSessionId, RuntimeRequestResponse, ThreadId, TurnId, TurnTerminalStatus,
+    UsageLimitWindow, UsageLimitsSnapshot, UsageWindowKind,
+};
+use futures::StreamExt;
+use serde_json::json;
+
+use crate::acp::replay::{replay_transport, ReplayHandle, ReplayPhase, ReplayScript};
+use crate::acp::runtime::{AcpRuntimeOptions, AcpSessionRuntime};
+use crate::acp::{AcpClientOptions, SharedAcpFlavorHook};
+
+const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct Harness {
+    runtime: std::sync::Arc<AcpSessionRuntime>,
+    events: ProviderEventStream,
+    handle: ReplayHandle,
+    session_id: SessionId,
+    _workspace: tempfile::TempDir,
+}
+
+async fn harness(script: ReplayScript) -> Harness {
+    harness_with_hook(script, None).await
+}
+
+async fn harness_with_hook(script: ReplayScript, hook: Option<SharedAcpFlavorHook>) -> Harness {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("canonical workspace");
+    let (transport, handle) = replay_transport(script);
+    let options = AcpRuntimeOptions::new(
+        ThreadId::parse("thread-1").expect("thread"),
+        ProviderSessionId::parse("session-1").expect("session"),
+        ProviderInstanceId::parse("generic").expect("instance"),
+        cwd,
+    );
+    let runtime = AcpSessionRuntime::connect_with_hook(options, transport, None, hook)
+        .await
+        .expect("runtime");
+    let runtime = std::sync::Arc::new(runtime);
+    let events = runtime.subscribe();
+    let session = runtime
+        .new_session(workspace.path().to_path_buf())
+        .await
+        .expect("session");
+    Harness {
+        runtime,
+        events,
+        handle,
+        session_id: session.session_id,
+        _workspace: workspace,
+    }
+}
+
+async fn next_event(events: &mut ProviderEventStream) -> ProviderEvent {
+    tokio::time::timeout(EVENT_TIMEOUT, events.next())
+        .await
+        .expect("event timeout")
+        .expect("stream ended")
+        .expect("event error")
+}
+
+async fn collect_until_terminal(
+    events: &mut ProviderEventStream,
+) -> (Vec<ProviderEvent>, TurnTerminalStatus) {
+    let mut seen = Vec::new();
+    loop {
+        let event = next_event(events).await;
+        let terminal = match &event {
+            ProviderEvent::TurnTerminal { status, .. } => Some(*status),
+            _ => None,
+        };
+        seen.push(event);
+        if let Some(status) = terminal {
+            return (seen, status);
+        }
+    }
+}
+
+fn text_frame(text: &str) -> serde_json::Value {
+    json!({
+        "method": "session/update",
+        "params": {
+            "sessionId": "replay-session",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": text}
+            }
+        }
+    })
+}
+
+fn tool_call_frame(tool_call_id: &str, title: &str) -> serde_json::Value {
+    json!({
+        "method": "session/update",
+        "params": {
+            "sessionId": "replay-session",
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": tool_call_id,
+                "title": title,
+                "status": "in_progress",
+                "kind": "read"
+            }
+        }
+    })
+}
+
+fn permission_frame() -> serde_json::Value {
+    json!({
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": "replay-session",
+            "toolCall": {"toolCallId": "tool-1", "title": "Edit file"},
+            "options": [
+                {"optionId": "allow-once", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}
+            ]
+        }
+    })
+}
+
+fn turn_id() -> TurnId {
+    TurnId::parse("turn-1").expect("turn")
+}
+
+#[tokio::test]
+async fn streams_text_chunks_and_settles_turn() {
+    let script = ReplayScript {
+        prompt_phases: vec![
+            ReplayPhase::notify(text_frame("Hello")),
+            ReplayPhase::notify(text_frame(", world")),
+        ],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ProviderEvent::TurnStarted { turn_id: started, .. } if started == &turn_id()
+    )));
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            ProviderEvent::TextDelta { delta, .. } => Some(delta.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "Hello, world");
+}
+
+#[tokio::test]
+async fn approval_request_can_be_rejected_and_turn_continues() {
+    let script = ReplayScript {
+        prompt_phases: vec![
+            ReplayPhase::request(permission_frame()),
+            ReplayPhase::notify(text_frame("skipped")),
+        ],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "edit".to_string())
+        .expect("start");
+
+    let request_id = loop {
+        match next_event(&mut h.events).await {
+            ProviderEvent::ApprovalRequested {
+                request_id,
+                options,
+                ..
+            } => {
+                assert_eq!(options.len(), 2);
+                break request_id;
+            }
+            ProviderEvent::TurnTerminal { .. } => panic!("turn ended before approval"),
+            _ => {}
+        }
+    };
+    h.runtime
+        .respond(RuntimeRequestResponse {
+            request_id,
+            decision: Some(ApprovalDecision::Decline),
+            option_id: Some("reject-once".to_string()),
+            feedback: None,
+            answers: None,
+        })
+        .expect("respond");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ProviderEvent::ApprovalResolved {
+            decision: ApprovalDecision::Decline,
+            ..
+        }
+    )));
+    assert!(!h.handle.saw_cancel());
+}
+
+#[tokio::test]
+async fn interrupt_cancels_after_prompt_dispatch() {
+    let script = ReplayScript {
+        prompt_phases: vec![
+            ReplayPhase::delay(Duration::from_secs(30)),
+            ReplayPhase::notify(text_frame("late")),
+        ],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "long".to_string())
+        .expect("start");
+
+    loop {
+        if matches!(
+            next_event(&mut h.events).await,
+            ProviderEvent::TurnStarted { .. }
+        ) {
+            break;
+        }
+    }
+    h.runtime
+        .interrupt(&h.session_id)
+        .await
+        .expect("interrupt dispatched");
+
+    let (_, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Cancelled);
+    assert!(h.handle.saw_cancel());
+}
+
+#[tokio::test]
+async fn crash_settles_open_tool_calls_and_turn() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::notify(tool_call_frame("tool-1", "Read file"))],
+        crash_on_prompt: true,
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "read".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Failed);
+    let error = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::TurnTerminal {
+                error: Some(error), ..
+            } => Some(error),
+            _ => None,
+        })
+        .expect("crash error");
+    assert!(
+        !matches!(error, ProviderError::UsageLimit { .. }),
+        "crash must not be classified as a rate limit"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, ProviderEvent::TurnTerminal { .. }))
+            .count(),
+        1,
+        "crash must emit TurnTerminal at most once"
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ProviderEvent::ToolCallCompleted { status, .. }
+            if matches!(status, agent_contracts::ToolCallStatus::Failed)
+    )));
+}
+
+#[tokio::test]
+async fn rate_limited_prompt_error_is_classified() {
+    let script = ReplayScript {
+        prompt_error: Some(
+            "429 usage limit reached for this account, resets at 2026-11-26T12:00:00Z".to_string(),
+        ),
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Failed);
+    let error = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::TurnTerminal {
+                error: Some(error), ..
+            } => Some(error),
+            _ => None,
+        })
+        .expect("error");
+    assert!(
+        matches!(error, ProviderError::UsageLimit { .. }),
+        "got {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn config_option_updates_are_forwarded() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::notify(json!({
+            "method": "session/update",
+            "params": {
+                "sessionId": "replay-session",
+                "update": {
+                    "sessionUpdate": "config_option_update",
+                    "configOptions": [{
+                        "id": "model",
+                        "name": "Model",
+                        "type": "select",
+                        "currentValue": "fast",
+                        "options": [{"value": "fast", "name": "Fast"}]
+                    }]
+                }
+            }
+        }))],
+        ..ReplayScript::default()
+    };
+    let mut h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    let options = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::ConfigOptionsUpdated { options, .. } => Some(options.clone()),
+            _ => None,
+        })
+        .expect("config options");
+    assert_eq!(options.len(), 1);
+    match &options[0] {
+        agent_contracts::ProviderOptionDescriptor::Select { id, .. } => assert_eq!(id, "model"),
+        other => panic!("unexpected descriptor: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn background_subagents_track_live_count() {
+    let mut h = harness(ReplayScript::default()).await;
+    assert!(!h.runtime.has_background_work());
+    h.runtime.emit_external(ProviderEvent::SubagentUpdated {
+        thread_id: ThreadId::parse("thread-1").expect("thread"),
+        subagent_id: agent_contracts::SubagentId::parse("sub-1").expect("subagent"),
+        parent_turn_id: None,
+        role: "reviewer".to_string(),
+        status: agent_contracts::SubagentStatus::Running,
+        prompt_summary: None,
+        progress: None,
+        result_summary: None,
+        child_thread_id: None,
+        native_session_id: None,
+    });
+    loop {
+        if matches!(
+            next_event(&mut h.events).await,
+            ProviderEvent::SubagentUpdated { .. }
+        ) {
+            break;
+        }
+    }
+    assert!(h.runtime.has_background_work());
+    h.runtime.emit_external(ProviderEvent::SubagentUpdated {
+        thread_id: ThreadId::parse("thread-1").expect("thread"),
+        subagent_id: agent_contracts::SubagentId::parse("sub-1").expect("subagent"),
+        parent_turn_id: None,
+        role: "reviewer".to_string(),
+        status: agent_contracts::SubagentStatus::Completed,
+        prompt_summary: None,
+        progress: None,
+        result_summary: None,
+        child_thread_id: None,
+        native_session_id: None,
+    });
+    loop {
+        if matches!(
+            next_event(&mut h.events).await,
+            ProviderEvent::SubagentUpdated { .. }
+        ) {
+            break;
+        }
+    }
+    assert!(!h.runtime.has_background_work());
+}
+
+#[tokio::test]
+async fn second_turn_while_active_is_rejected() {
+    let script = ReplayScript {
+        prompt_phases: vec![ReplayPhase::delay(Duration::from_secs(30))],
+        ..ReplayScript::default()
+    };
+    let h = harness(script).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "one".to_string())
+        .expect("start");
+    let error = h
+        .runtime
+        .start_turn(
+            h.session_id.clone(),
+            TurnId::parse("turn-2").expect("turn"),
+            "two".to_string(),
+        )
+        .expect_err("second turn must be rejected");
+    assert!(error.to_string().contains("still running"));
+    h.runtime.close().await;
+}
+
+struct CapsSupplementHook;
+
+impl AcpFlavorHook for CapsSupplementHook {
+    fn supplement_capabilities(
+        &self,
+        capabilities: &mut ProviderCapabilities,
+        negotiated: &serde_json::Value,
+    ) {
+        capabilities.supports_native_resume = negotiated
+            .get("loadSession")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+    }
+}
+
+#[tokio::test]
+async fn flavor_hook_supplements_negotiated_capabilities() {
+    let without = harness(ReplayScript::default()).await;
+    assert!(!without.runtime.capabilities().supports_native_resume);
+
+    let with = harness_with_hook(
+        ReplayScript::default(),
+        Some(std::sync::Arc::new(CapsSupplementHook)),
+    )
+    .await;
+    assert!(with.runtime.capabilities().supports_native_resume);
+}
+
+struct RateLimitHook;
+
+fn rate_limit_limits(label: &str) -> UsageLimitsSnapshot {
+    UsageLimitsSnapshot {
+        checked_at: chrono::Utc::now(),
+        windows: vec![UsageLimitWindow {
+            id: "rate-limit".to_string(),
+            kind: UsageWindowKind::Session,
+            label: label.to_string(),
+            model_ids: Vec::new(),
+            used_percent: 100.0,
+            resets_at: None,
+            window_duration_mins: None,
+        }],
+        zero_spend_cap: None,
+        unavailable_reason: None,
+        unavailable_message: None,
+    }
+}
+
+impl AcpFlavorHook for RateLimitHook {
+    fn convert_extension_notification(
+        &self,
+        notification: &AcpExtensionNotification,
+        context: &AcpFlavorContext,
+    ) -> Option<ProviderEvent> {
+        let update = notification.params.get("update")?;
+        if update
+            .get("sessionUpdate")
+            .and_then(serde_json::Value::as_str)
+            != Some("usage_update")
+        {
+            return None;
+        }
+        let retry = update
+            .get("_meta")
+            .and_then(|meta| meta.get("retryAfterSeconds"))
+            .and_then(serde_json::Value::as_u64)?;
+        Some(ProviderEvent::UsageLimitsUpdated {
+            instance_id: context.instance_id.clone(),
+            limits: rate_limit_limits(&format!("retry in {retry}s")),
+        })
+    }
+}
+
+fn usage_update_frame(retry_after_seconds: u64) -> serde_json::Value {
+    json!({
+        "method": "session/update",
+        "params": {
+            "sessionId": "replay-session",
+            "update": {
+                "sessionUpdate": "usage_update",
+                "used": 100,
+                "size": 1000,
+                "_meta": {"retryAfterSeconds": retry_after_seconds}
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn flavor_hook_turns_extension_notification_into_standard_usage_limit_event() {
+    let script = ReplayScript {
+        prompt_phases: vec![
+            ReplayPhase::notify(usage_update_frame(7)),
+            ReplayPhase::notify(text_frame("done")),
+        ],
+        ..ReplayScript::default()
+    };
+    let mut h = harness_with_hook(script, Some(std::sync::Arc::new(RateLimitHook))).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    let limits = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::UsageLimitsUpdated {
+                instance_id,
+                limits,
+            } => {
+                assert_eq!(instance_id.as_str(), "generic");
+                Some(limits.clone())
+            }
+            _ => None,
+        })
+        .expect("standard usage limit event");
+    assert_eq!(limits.windows[0].label, "retry in 7s");
+}
+
+struct HttpMcpHook;
+
+impl AcpFlavorHook for HttpMcpHook {
+    fn preferred_mcp_transport(&self, offered: &[AcpMcpTransport]) -> Option<AcpMcpTransport> {
+        offered
+            .contains(&AcpMcpTransport::Http)
+            .then_some(AcpMcpTransport::Http)
+    }
+}
+
+#[tokio::test]
+async fn flavor_hook_prefers_mcp_transport_in_session_new_payload() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("canonical workspace");
+    let (transport, handle) = replay_transport(ReplayScript::default());
+    let mut options = AcpRuntimeOptions::new(
+        ThreadId::parse("thread-1").expect("thread"),
+        ProviderSessionId::parse("session-1").expect("session"),
+        ProviderInstanceId::parse("generic").expect("instance"),
+        cwd.clone(),
+    );
+    options.client = AcpClientOptions {
+        mcp_servers: vec![
+            agent_client_protocol::schema::v1::McpServer::Stdio(
+                agent_client_protocol::schema::v1::McpServerStdio::new("stdio", "/bin/true"),
+            ),
+            agent_client_protocol::schema::v1::McpServer::Http(
+                agent_client_protocol::schema::v1::McpServerHttp::new(
+                    "http",
+                    "http://127.0.0.1/mcp",
+                ),
+            ),
+        ],
+        ..AcpClientOptions::default()
+    };
+    let runtime = AcpSessionRuntime::connect_with_hook(
+        options,
+        transport,
+        None,
+        Some(std::sync::Arc::new(HttpMcpHook)),
+    )
+    .await
+    .expect("runtime");
+    runtime
+        .new_session(workspace.path().to_path_buf())
+        .await
+        .expect("session");
+
+    let frame = handle
+        .sent_frames()
+        .into_iter()
+        .find(|frame| {
+            frame.get("method").and_then(serde_json::Value::as_str) == Some("session/new")
+        })
+        .expect("session/new frame");
+    let servers = frame["params"]["mcpServers"]
+        .as_array()
+        .expect("mcp servers array");
+    assert_eq!(
+        servers[0].get("type").and_then(serde_json::Value::as_str),
+        Some("http")
+    );
+    runtime.close().await;
+}

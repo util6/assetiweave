@@ -7,6 +7,10 @@ use std::{
 
 use crate::domain::AgentId;
 
+/// 进行中的执行项：执行 ID -> (Agent, 复用会话, 取消令牌)。
+pub type ActiveExecutions =
+    Arc<Mutex<HashMap<uuid::Uuid, (AgentId, Option<String>, AiExecutionCancellation)>>>;
+
 use super::{
     registry::AgentAvailability, AgentConnectionResult, AgentModelsResult, AiExecutionCancellation,
     AiExecutionCleanupReport, AiExecutionError, AiExecutionPhase, AiExecutionProgressSink,
@@ -103,7 +107,7 @@ pub fn connection_result_from_availability(
 
 pub struct ActiveExecutionGuard {
     pub id: uuid::Uuid,
-    pub active: Arc<Mutex<HashMap<uuid::Uuid, (AgentId, Option<String>, AiExecutionCancellation)>>>,
+    pub active: ActiveExecutions,
 }
 
 impl Drop for ActiveExecutionGuard {

@@ -40,10 +40,13 @@ export interface UsageModelBreakdown {
   currency: string;
   costBasis: string;
   unitPricePerMillion?: number | null;
+  rawModels?: string[];
+  matchedModelId?: string | null;
 }
 
 export interface UsageSourceBreakdown {
   adapterId: string;
+  appKind?: string;
   sourceId: string;
   sourceName: string;
   appName: string;
@@ -54,7 +57,6 @@ export interface UsageSourceBreakdown {
   cacheTokens: number;
   costsByCurrency: CurrencyCost[];
   status: string;
-  diagnostics: string[];
 }
 
 export interface UsageDateBreakdown {
@@ -67,29 +69,44 @@ export interface UsageDateBreakdown {
   costsByCurrency: CurrencyCost[];
 }
 
-export interface UsageSourceDiagnostic {
-  sourceId: string;
-  adapterId: string;
-  level: string;
-  message: string;
-  timestamp: string;
-}
-
-export interface UsageScanStatus {
-  scannedSourcesCount: number;
-  totalEventsCount: number;
-  lastScannedAt: string | null;
-  activeScanTaskId: string | null;
-  sourceDiagnostics: UsageSourceDiagnostic[];
-}
-
 export interface ModelPricingSyncResult {
   channelUsed: string;
   modelsCount: number;
   exchangeRate: number;
-  recalculatedEventsCount: number;
   catalogVersion: string;
   updatedAt: string;
+  /** 所有远端价格渠道均不可达、回落到本地缓存或内置目录时为 true。 */
+  downgraded?: boolean;
+  /** 降级原因说明（仅在 downgraded 为 true 时存在）。 */
+  warning?: string | null;
+}
+
+export type ModelMatchSource =
+  | "ignored"
+  | "manual_rebind"
+  | "user_override"
+  | "auto_matched"
+  | "reference"
+  | "unmatched";
+
+export type ModelTagTone =
+  | "primary"
+  | "update"
+  | "create"
+  | "remove"
+  | "conflict"
+  | "neutral";
+
+export interface ModelTagDefinition {
+  id: string;
+  name: string;
+  colorTone: ModelTagTone;
+}
+
+export interface ModelTagUpsertInput {
+  id?: string | null;
+  name: string;
+  colorTone: ModelTagTone;
 }
 
 export interface ModelPriceEntry {
@@ -104,6 +121,45 @@ export interface ModelPriceEntry {
   rawCurrency?: string | null;
   rawInputPerMillion?: number | null;
   rawOutputPerMillion?: number | null;
+  rawModel?: string;
+  matchedModelId?: string | null;
+  matchSource?: ModelMatchSource | string;
+  priceLocked?: boolean;
+  isIgnored?: boolean;
+  isManualRebind?: boolean;
+  tagIds?: string[];
+}
+
+export type RawModelMatchSource =
+  | "ignored"
+  | "manual_rebind"
+  | "auto_matched"
+  | "unmatched";
+
+export interface RawModelBindingEntry {
+  provider: string;
+  rawModel: string;
+  matchedModelId?: string | null;
+  matchSource: RawModelMatchSource | string;
+  isIgnored: boolean;
+  isManualRebind: boolean;
+}
+
+export interface BaseModelEntry {
+  baseModelId: string;
+  provider: string;
+  rawModels: string[];
+  currency: string;
+  inputPerMillion: number;
+  cacheReadPerMillion: number;
+  cacheWritePerMillion: number;
+  outputPerMillion: number;
+  reasoningPerMillion: number;
+  rawCurrency?: string | null;
+  rawInputPerMillion?: number | null;
+  rawOutputPerMillion?: number | null;
+  priceLocked: boolean;
+  tagIds: string[];
 }
 
 export interface ModelPricingCatalog {
@@ -111,42 +167,17 @@ export interface ModelPricingCatalog {
   updatedAt: string;
   usdToCnyRate: number;
   activeChannel: string;
-  models: ModelPriceEntry[];
-  localModels?: ModelPriceEntry[];
-}
-
-export type ModelPricingSyncProgressPhase =
-  | "preparing"
-  | "fetching"
-  | "persisting"
-  | "recalculating"
-  | "completed"
-  | "failed"
-  | "cancelled";
-
-export interface ModelPricingSyncTaskProgress {
-  phase: ModelPricingSyncProgressPhase;
-  message?: string | null;
-  channel?: string | null;
-  modelsCount: number;
-  recalculatedEventsCount: number;
-  exchangeRate: number;
-}
-
-export interface ModelPricingSyncTaskSnapshot {
-  id: string;
-  status: "running" | "completed" | "failed" | "cancelling";
-  force: boolean;
-  progress: ModelPricingSyncTaskProgress;
-  startedAt: string;
-  finishedAt?: string | null;
-  result?: ModelPricingSyncResult | null;
-  error?: { message: string } | null;
+  /** 仅本地已用/已配置过的底座模型，不再携带全网参考库列表。 */
+  localModels: ModelPriceEntry[];
+  rawModels?: RawModelBindingEntry[];
+  baseModels?: BaseModelEntry[];
+  modelTags?: ModelTagDefinition[];
 }
 
 export interface ModelPricingStatus {
-  modelsCount: number;
-  localModelsCount?: number;
+  localModelsCount: number;
+  rawModelsCount?: number;
+  baseModelsCount?: number;
   exchangeRate: number;
   activeChannel: string;
   catalogVersion: string;
@@ -172,7 +203,6 @@ export interface UsageDashboardDto {
   sources: UsageSourceBreakdown[];
   projects: UsageProjectBreakdown[];
   dates: UsageDateBreakdown[];
-  scanStatus: UsageScanStatus;
 }
 
 export interface UsageDashboardFilter {
@@ -184,12 +214,6 @@ export interface UsageDashboardFilter {
   model?: string | null;
   projectPath?: string | null;
   timezoneOffsetMinutes?: number | null;
-}
-
-export interface UsageScanOptions {
-  mode?: "incremental" | "full" | null;
-  sourceId?: string | null;
-  adapterId?: string | null;
 }
 
 export function formatChineseTokens(tokens: number, precision = 2): string {
@@ -223,7 +247,6 @@ export function formatUsageCosts(costs: CurrencyCost[]): string {
 
 // Backward-compatibility aliases
 export type ConversationUsageDashboard = UsageDashboardDto;
-export type ConversationUsageScanStatus = UsageScanStatus;
 export type ConversationUsageQuery = UsageDashboardFilter;
 export type UsageTotals = UsageHeroOverview;
 export type ModelUsageSummary = UsageModelBreakdown;

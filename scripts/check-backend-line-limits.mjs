@@ -4,35 +4,27 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { MAX_LINES, scanLineLimits, SOFT_LINE_LIMIT } from "./line-limits.mjs";
 import { isExplicitlyTestOnlyRustFile, walkRustFiles } from "./rust-test-files.mjs";
 
-export const MAX_LINES = 500;
+const BACKEND_SCAN_ROOTS = [
+  "backend/asset_core/src",
+  "backend/agent_engine/src",
+  "backend/agent_providers/src",
+  "backend/agent_contracts/src",
+  "backend/plugin_manager/src",
+  "desktop/src",
+  "backend/cli/src",
+];
 
-export const KNOWN_EXISTING_OVERLIMIT_BASELINE = new Set([
-  "backend/asset_core/src/application/conversations/conversation_sync_pipeline.rs",
-  "backend/asset_core/src/application/memory/recent/recent_snapshot_pipeline/candidates.rs",
-  "backend/asset_core/src/application/memory/recent/recent_snapshot_pipeline/commit.rs",
-  "backend/asset_core/src/infrastructure/path_utils.rs",
-  "backend/asset_core/src/store/conversations/usage_query.rs",
-]);
-
-export function countLines(content) {
-  if (content.length === 0) return 0;
-  const normalized = content.endsWith("\r\n")
-    ? content.slice(0, -2)
-    : content.endsWith("\n")
-      ? content.slice(0, -1)
-      : content;
-  return normalized.length === 0 ? 0 : normalized.split(/\r?\n/).length;
-}
+const LEGACY_BACKEND_ROOT = "src-tauri/src/backend";
 
 export function checkBackendLineLimits(root = process.cwd()) {
-  const candidateDirs = [
-    path.resolve(root, "backend/asset_core/src"),
-    path.resolve(root, "backend/agent_engine/src"),
-  ].filter((d) => fs.existsSync(d));
+  const candidateDirs = BACKEND_SCAN_ROOTS.map((dir) =>
+    path.resolve(root, dir),
+  ).filter((dir) => fs.existsSync(dir));
 
-  const legacyDir = path.resolve(root, "src-tauri/src/backend");
+  const legacyDir = path.resolve(root, LEGACY_BACKEND_ROOT);
   if (candidateDirs.length === 0 && fs.existsSync(legacyDir)) {
     candidateDirs.push(legacyDir);
   }
@@ -41,29 +33,14 @@ export function checkBackendLineLimits(root = process.cwd()) {
     throw new Error(`backend directory not found under: ${root}`);
   }
 
-  const files = candidateDirs.flatMap((dir) => walkRustFiles(dir));
-  const overLimit = [];
-  let productionCount = 0;
+  const { scannedCount, overLimit, overSoftLimit } = scanLineLimits({
+    root,
+    scanRoots: candidateDirs,
+    collectFiles: walkRustFiles,
+    isExcluded: isExplicitlyTestOnlyRustFile,
+  });
 
-  for (const file of files) {
-    if (isExplicitlyTestOnlyRustFile(file)) continue;
-    const relPath = path.relative(root, file).replace(/\\/g, "/");
-    if (KNOWN_EXISTING_OVERLIMIT_BASELINE.has(relPath)) continue;
-    productionCount += 1;
-    const content = fs.readFileSync(file, "utf8");
-    const lineCount = countLines(content);
-    if (lineCount > MAX_LINES) {
-      overLimit.push({
-        file: relPath,
-        lineCount,
-      });
-    }
-  }
-
-  return {
-    productionCount,
-    overLimit,
-  };
+  return { productionCount: scannedCount, overLimit, overSoftLimit };
 }
 
 const isDirectExecution =
@@ -73,10 +50,23 @@ const isDirectExecution =
 if (isDirectExecution) {
   const root = process.argv[2] ?? process.cwd();
   try {
-    const { productionCount, overLimit } = checkBackendLineLimits(root);
+    const { productionCount, overLimit, overSoftLimit } =
+      checkBackendLineLimits(root);
+
+    if (overSoftLimit.length > 0) {
+      console.log(
+        `backend line limits notice: ${overSoftLimit.length} production file(s) between ` +
+          `${SOFT_LINE_LIMIT} and ${MAX_LINES} lines, consider splitting:`,
+      );
+      for (const item of overSoftLimit) {
+        console.log(`  ${item.lineCount} lines: ${item.file}`);
+      }
+    }
+
     if (overLimit.length > 0) {
       console.error(
-        `backend line limits failed: ${overLimit.length} production file(s) exceed ${MAX_LINES} lines:`,
+        `backend line limits failed: ${overLimit.length} production file(s) exceed ` +
+          `${MAX_LINES} lines:`,
       );
       for (const item of overLimit) {
         console.error(`  ${item.lineCount} lines: ${item.file}`);
@@ -84,7 +74,8 @@ if (isDirectExecution) {
       process.exit(1);
     }
     console.log(
-      `backend line limits passed: ${productionCount} production files, 0 exceed ${MAX_LINES} lines`,
+      `backend line limits passed: ${productionCount} production files, 0 exceed ` +
+        `${MAX_LINES} lines`,
     );
   } catch (err) {
     console.error(err.message);

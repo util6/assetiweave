@@ -6,6 +6,7 @@ authors = ["AssetIWeave"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.96.0"
+publish = false
 
 [[bin]]
 name = "aiwc"
@@ -31,4 +32,8 @@ clap_complete = "4"
 [dev-dependencies]
 assert_cmd = "2"
 predicates = "3"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tempfile = "3"
+
+[lints]
+workspace = true

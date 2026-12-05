@@ -1,12 +1,14 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+
+use agent_contracts::{
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPortError,
+    AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionTarget, ExecutionCancellation,
+};
 
 use crate::backend::{
     application::{agents::resolve_agent_for, AppError, AppResult},
     domain::agents::{ActionId, AgentId},
-    infrastructure::agent_execution::{
-        execute_agent, AgentExecutionRuntime, AgentSessionMode, AiExecutionCancellation,
-        AiExecutionError, AiExecutionLimits, AiExecutionPurpose, AiExecutionRequest,
-    },
+    infrastructure::agent_execution::AiExecutionError,
 };
 
 use super::types::{
@@ -18,7 +20,7 @@ use super::types::{
 };
 
 pub fn check_action_availability_with_settings(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     action: &ActionId,
     settings: &serde_json::Value,
 ) -> ActionAvailability {
@@ -34,25 +36,23 @@ pub fn check_action_availability_with_settings(
             )),
         };
     };
-    let availability = runtime.check_availability(&agent_id);
+    let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
+    let availability = port.check_availability_cached(&target);
     ActionAvailability {
         available: availability.available,
         agent_id: Some(agent_id.to_string()),
         installed: availability.installed,
         version: availability.version,
-        error: availability.error.map(|error| error.to_string()),
+        error: availability.error,
     }
 }
 
 pub fn check_opencode_translation_availability_with_settings(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     settings: &serde_json::Value,
 ) -> OpencodeTranslationAvailability {
-    let availability = check_action_availability_with_settings(
-        runtime,
-        &ActionId::new("translation.card"),
-        settings,
-    );
+    let availability =
+        check_action_availability_with_settings(port, &ActionId::new("translation.card"), settings);
     OpencodeTranslationAvailability {
         available: availability.available,
         version: availability.version,
@@ -61,18 +61,14 @@ pub fn check_opencode_translation_availability_with_settings(
 }
 
 pub fn check_prompt_optimization_availability_with_settings(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     settings: &serde_json::Value,
 ) -> ActionAvailability {
-    check_action_availability_with_settings(
-        runtime,
-        &ActionId::new("prompt.optimization"),
-        settings,
-    )
+    check_action_availability_with_settings(port, &ActionId::new("prompt.optimization"), settings)
 }
 
 pub async fn test_conversation_translation_connection(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     params: ConversationTranslationConnectionRequest,
 ) -> OpencodeTranslationAvailability {
     let result = match params.provider {
@@ -92,11 +88,11 @@ pub async fn test_conversation_translation_connection(
                             }
                         };
                         execute_agent_translation(
-                            runtime,
+                            port,
                             id,
                             params.prompt,
                             model,
-                            AiExecutionPurpose::ConnectionTest,
+                            AgentExecutionPurpose::ConnectionTest,
                             connection_test_limits(),
                         )
                         .await
@@ -104,10 +100,10 @@ pub async fn test_conversation_translation_connection(
                         match params.cli {
                             ConversationTranslationCli::Opencode => {
                                 execute_opencode_translation(
-                                    runtime,
+                                    port,
                                     params.prompt,
                                     model,
-                                    AiExecutionPurpose::ConnectionTest,
+                                    AgentExecutionPurpose::ConnectionTest,
                                     connection_test_limits(),
                                 )
                                 .await
@@ -124,11 +120,11 @@ pub async fn test_conversation_translation_connection(
                                     }
                                 };
                                 execute_agent_translation(
-                                    runtime,
+                                    port,
                                     id,
                                     params.prompt,
                                     model,
-                                    AiExecutionPurpose::ConnectionTest,
+                                    AgentExecutionPurpose::ConnectionTest,
                                     connection_test_limits(),
                                 )
                                 .await
@@ -141,7 +137,7 @@ pub async fn test_conversation_translation_connection(
         }
         provider => {
             translate_conversation_card(
-                runtime,
+                port,
                 ConversationTranslationRequest {
                     provider,
                     agent_id: params.agent_id,
@@ -169,7 +165,7 @@ pub async fn test_conversation_translation_connection(
 }
 
 pub fn list_conversation_translation_models(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
     params: ConversationTranslationModelsRequest,
 ) -> ConversationTranslationModelsResult {
     let ConversationTranslationProvider::Cli = params.provider else {
@@ -183,9 +179,10 @@ pub fn list_conversation_translation_models(
 
     match params.cli {
         ConversationTranslationCli::Opencode => {
-            match runtime.discover_models(&opencode_agent_id(), Duration::from_secs(20)) {
-                Ok(output) => ConversationTranslationModelsResult {
-                    models: parse_model_lines(&output),
+            let target = AgentExecutionTarget::for_legacy_agent("opencode");
+            match port.discover_models_cached(&target) {
+                Ok(models) => ConversationTranslationModelsResult {
+                    models: models.into_iter().map(|m| m.slug).collect(),
                     error: None,
                 },
                 Err(error) => ConversationTranslationModelsResult {
@@ -205,7 +202,7 @@ pub fn list_conversation_translation_models(
 }
 
 pub async fn translate_conversation_card(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     params: ConversationTranslationRequest,
 ) -> AppResult<OpencodeTranslationResult> {
     validate_translation_prompt(&params.prompt)?;
@@ -215,16 +212,16 @@ pub async fn translate_conversation_card(
         ConversationTranslationProvider::Cli => {
             if let Some(agent_id) = params.agent_id.as_deref() {
                 execute_agent_translation(
-                    runtime,
+                    port,
                     resolve_agent_id(Some(agent_id), params.cli)?,
                     params.prompt,
                     model,
-                    AiExecutionPurpose::Translation,
-                    AiExecutionLimits::default(),
+                    AgentExecutionPurpose::Translation,
+                    AgentExecutionLimits::default(),
                 )
                 .await
             } else {
-                translate_with_cli(runtime, params.cli, model, params.prompt).await
+                translate_with_cli(port, params.cli, model, params.prompt).await
             }
         }
         ConversationTranslationProvider::Google => Err(AppError::Validation(
@@ -237,7 +234,7 @@ pub async fn translate_conversation_card(
 }
 
 pub async fn optimize_prompt(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     params: PromptOptimizationRequest,
 ) -> AppResult<PromptOptimizationResult> {
     validate_translation_prompt(&params.prompt)?;
@@ -248,12 +245,12 @@ pub async fn optimize_prompt(
         ));
     };
     let result = execute_agent_translation(
-        runtime,
+        port,
         resolve_agent_id(params.agent_id.as_deref(), params.cli)?,
         params.prompt,
         model,
-        AiExecutionPurpose::PromptOptimization,
-        AiExecutionLimits::default(),
+        AgentExecutionPurpose::PromptOptimization,
+        AgentExecutionLimits::default(),
     )
     .await?;
     Ok(PromptOptimizationResult {
@@ -276,22 +273,22 @@ pub fn prepare_opencode_agent_translation(
 }
 
 pub async fn translate_conversation_card_with_opencode(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     params: OpencodeTranslationRequest,
 ) -> AppResult<OpencodeTranslationResult> {
     validate_translation_prompt(&params.prompt)?;
     execute_opencode_translation(
-        runtime,
+        port,
         params.prompt,
         None,
-        AiExecutionPurpose::Translation,
-        AiExecutionLimits::default(),
+        AgentExecutionPurpose::Translation,
+        AgentExecutionLimits::default(),
     )
     .await
 }
 
 async fn translate_with_cli(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     cli: ConversationTranslationCli,
     model: Option<String>,
     prompt: String,
@@ -299,22 +296,22 @@ async fn translate_with_cli(
     match cli {
         ConversationTranslationCli::Opencode => {
             execute_opencode_translation(
-                runtime,
+                port,
                 prompt,
                 model,
-                AiExecutionPurpose::Translation,
-                AiExecutionLimits::default(),
+                AgentExecutionPurpose::Translation,
+                AgentExecutionLimits::default(),
             )
             .await
         }
         cli => {
             execute_agent_translation(
-                runtime,
+                port,
                 resolve_agent_id(None, cli)?,
                 prompt,
                 model,
-                AiExecutionPurpose::Translation,
-                AiExecutionLimits::default(),
+                AgentExecutionPurpose::Translation,
+                AgentExecutionLimits::default(),
             )
             .await
         }
@@ -333,62 +330,67 @@ fn resolve_agent_id(agent_id: Option<&str>, cli: ConversationTranslationCli) -> 
 }
 
 async fn execute_agent_translation(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     agent_id: AgentId,
     prompt: String,
     model: Option<String>,
-    purpose: AiExecutionPurpose,
-    limits: AiExecutionLimits,
+    purpose: AgentExecutionPurpose,
+    limits: AgentExecutionLimits,
 ) -> AppResult<OpencodeTranslationResult> {
     validate_translation_prompt(&prompt)?;
-    let request = AiExecutionRequest {
+    let request = AgentExecutionRequest {
         execution_id: uuid::Uuid::new_v4().to_string(),
-        agent_id,
+        target: AgentExecutionTarget::for_legacy_agent(agent_id.as_str()).with_model(model),
         purpose,
-        session_mode: AgentSessionMode::OneShot,
+        mode: AgentExecutionMode::OneShot,
         prompt: prompt.trim().to_string(),
-        model,
-        limits,
-        cancellation: AiExecutionCancellation::default(),
-        progress: None,
         tenant_id: None,
-        execution_context_key: None,
-        binding: None,
-        replay: false,
-        restore_only: false,
+        limits,
         recall_tools: None,
-        memory_generation_tools: None,
-        account: None,
+        cancellation: ExecutionCancellation::new(),
+        observer: None,
     };
-    request.validate().map_err(app_error_from_ai)?;
-    let result = execute_agent(runtime, request)
-        .await
-        .map_err(app_error_from_ai)?;
+    request.validate().map_err(app_error_from_port)?;
+    let result = port.execute(request).await.map_err(app_error_from_port)?;
     Ok(OpencodeTranslationResult {
         translated_text: result.text,
     })
 }
 
 async fn execute_opencode_translation(
-    runtime: Arc<dyn AgentExecutionRuntime>,
+    port: Arc<dyn AgentExecutionPort>,
     prompt: String,
     model: Option<String>,
-    purpose: AiExecutionPurpose,
-    limits: AiExecutionLimits,
+    purpose: AgentExecutionPurpose,
+    limits: AgentExecutionLimits,
 ) -> AppResult<OpencodeTranslationResult> {
     validate_translation_prompt(&prompt)?;
     let prompt = prompt.trim().to_string();
-    execute_agent_translation(runtime, opencode_agent_id(), prompt, model, purpose, limits).await
+    execute_agent_translation(port, opencode_agent_id(), prompt, model, purpose, limits).await
 }
 
 fn opencode_agent_id() -> AgentId {
     AgentId::parse("opencode").expect("builtin OpenCode agent id must be valid")
 }
 
-fn connection_test_limits() -> AiExecutionLimits {
-    AiExecutionLimits {
-        total_timeout: Duration::from_secs(30),
-        ..AiExecutionLimits::default()
+fn connection_test_limits() -> AgentExecutionLimits {
+    AgentExecutionLimits {
+        total_timeout_ms: 30_000,
+        ..AgentExecutionLimits::default()
+    }
+}
+
+pub fn app_error_from_port(error: AgentExecutionPortError) -> AppError {
+    let view = error.to_view();
+    match view.code.as_str() {
+        "invalid_request" => AppError::Validation(view.message),
+        "cancelled" => AppError::Cancelled(view.message),
+        _ => AppError::Domain {
+            code: view.code,
+            message: view.message,
+            retryable: view.retryable,
+            details: None,
+        },
     }
 }
 
@@ -407,15 +409,8 @@ pub fn app_error_from_ai(error: AiExecutionError) -> AppError {
 }
 
 pub fn parse_model_lines(bytes: &[u8]) -> Vec<String> {
-    let mut models = String::from_utf8_lossy(bytes)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .filter(|line| !line.starts_with("opencode models"))
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    models.sort();
-    models.dedup();
-    models.truncate(500);
-    models
+    crate::backend::infrastructure::agent_execution::parse_model_descriptors_from_bytes(bytes)
+        .into_iter()
+        .map(|descriptor| descriptor.slug)
+        .collect()
 }

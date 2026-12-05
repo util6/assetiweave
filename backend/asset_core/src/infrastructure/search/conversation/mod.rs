@@ -1,11 +1,22 @@
 mod engine;
+pub mod gc;
+pub mod ownership;
 mod query_builder;
 mod schema;
 pub mod storage;
 
-pub use engine::{ConversationCardQuery, ConversationSearchDocument};
+pub use engine::{ConversationCardQuery, ConversationSearchDocument, ConversationSessionQuery};
+pub use gc::{
+    cleanup_old_generations, cleanup_orphan_temporary_generations, reclaim_orphan_index_roots,
+    GenerationCleanupReport, IndexRootReclaimReport, ORPHAN_INDEX_ROOT_QUIET_TTL, ORPHAN_TMP_TTL,
+};
+pub use ownership::{
+    normalized_database_path, read_index_owner_marker, write_index_owner_marker, IndexOwnerMarker,
+};
 pub use storage::{
-    cleanup_old_generations, conversation_search_index_root, directory_size,
-    ensure_rebuild_not_cancelled, materialize_index_generation, search_generation_index,
-    set_private_directory_permissions, MaterializedGeneration,
+    apply_session_documents_to_generation, conversation_search_index_base,
+    conversation_search_index_hash, conversation_search_index_root, directory_size,
+    ensure_rebuild_not_cancelled, index_root_owner_directory, materialize_index_generation,
+    search_generation_index, search_generation_session_ids, set_private_directory_permissions,
+    MaterializedGeneration,
 };

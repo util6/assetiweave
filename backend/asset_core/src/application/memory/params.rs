@@ -59,6 +59,47 @@ pub struct MemoryProjectGetParams {
     pub project_path: String,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct MemoryProjectStateGetParams {
+    #[serde(alias = "projectSlug")]
+    pub project_slug: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct MemoryNodeStatusUpdateParams {
+    #[serde(alias = "nodeId")]
+    pub node_id: String,
+    pub status: crate::backend::domain::memory::NodeStatus,
+    #[serde(default, alias = "projectSlug")]
+    pub project_slug: Option<String>,
+    #[serde(default)]
+    pub window: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct MemoryRecentQueryParams {
+    #[serde(default)]
+    pub window: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct MemoryRecentRefreshParams {
+    #[serde(default)]
+    pub window: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub all: bool,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct MemoryScopeRebuildParams {
     #[serde(default)]
@@ -70,6 +111,8 @@ pub struct MemoryScopeRebuildParams {
     pub project_path: Option<String>,
     #[serde(default)]
     pub reason: Option<MemoryRebuildReason>,
+    #[serde(default, alias = "forceRebuild")]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -129,6 +172,14 @@ pub struct MemoryPipelineParams {
 impl MemoryPipelineParams {
     pub fn background() -> Self {
         Self::default()
+    }
+
+    pub fn manual(force_rebuild: bool) -> Self {
+        Self {
+            force_rebuild,
+            reason: Some(MemoryRebuildReason::Manual),
+            ..Default::default()
+        }
     }
 
     pub fn rebuild(

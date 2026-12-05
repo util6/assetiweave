@@ -1,10 +1,166 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
+import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
+import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
 
 export type InvalidationCallback = (
   task: TaskView,
   queryClient: QueryClient,
 ) => void | Promise<void>;
+
+/** 任务谓词：除精确 key 之外，允许按 kind / 分类的形态匹配（如 `account/web_*` 前缀）。 */
+export type InvalidationMatcher = (task: TaskView) => boolean;
+
+/**
+ * 账号与网页任务：`conversationsync` 会顺带刷新账号口径，
+ * 其余键一律从 `webAccountTasks` 的单一事实源派生。
+ */
+export const ACCOUNT_AND_WEB_SYNC_TASK_KEYS = [
+  "conversationsync",
+  "conversation/sync",
+  ...WEB_ACCOUNT_TASK_MATCH_KEYS,
+];
+
+/**
+ * 本地会话同步 / 会话数据维护：会话目录、详情、适配器与用量口径都要重新读。
+ * 与 `ACCOUNT_AND_WEB_SYNC_TASK_KEYS` 的差别是这里覆盖 `session` 与 `web` 两种 recordKind。
+ */
+export const CONVERSATION_SESSION_SYNC_TASK_KEYS = [
+  "conversationsync",
+  "conversation/sync",
+  "conversation/session_sync",
+  "conversationdatamaintenance",
+  "conversation/data_maintenance",
+] as const;
+
+/** 记忆生成 / 重建流水线：只刷新记忆读缓存，不打断正在进行的回忆会话。 */
+export const MEMORY_TASK_KEYS = [
+  "memory",
+  "memory/recent",
+  "memory/rebuild",
+  "memory/pipeline",
+] as const;
+
+/** 模型价格同步与重算：只让用量看板的成本口径失效。 */
+export const PRICING_SYNC_TASK_KEYS = [
+  "modelpricingsync",
+  "pricing/sync",
+  "conversation/pricing_sync",
+] as const;
+
+function hasInvalidateQueries(
+  queryClient: QueryClient | undefined | null,
+): queryClient is QueryClient {
+  return typeof queryClient?.invalidateQueries === "function";
+}
+
+function resolveTaskTenantId(task: TaskView): string | null {
+  return task.tenant_id ?? task.tenantId ?? null;
+}
+
+/**
+ * 统一的租户 + 资源段匹配：`["tenant", tenantId, epoch, domain, ...]`。
+ * 未声明租户的任务（系统级任务）不做租户过滤。
+ */
+function matchesScopedKey(
+  key: readonly unknown[],
+  targetTenantId: string | null,
+  domain: string,
+): boolean {
+  if (!Array.isArray(key) || key[0] !== "tenant") return false;
+  if (targetTenantId && key[1] !== targetTenantId) return false;
+  return key[3] === domain;
+}
+
+/** 任务轨道：按租户 + 存储域判定，域形状来自 `stateDomains`（任务无 epoch，跨 epoch 生效）。 */
+function ownedStateDomain(
+  key: readonly unknown[],
+  targetTenantId: string | null,
+): StateDomain | null {
+  if (!Array.isArray(key)) return null;
+  if (targetTenantId && key[1] !== targetTenantId) return null;
+  return stateDomainOfQueryKey(key);
+}
+
+/** 会话同步要刷新的会话子资源（不含 `model-tags`，它属于用量口径）。 */
+const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
+  "sessions",
+  "detail",
+]);
+
+export async function invalidateAccountsAndWebRecords(
+  task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (typeof queryClient?.invalidateQueries !== "function") {
+    return;
+  }
+  const targetTenantId = resolveTaskTenantId(task);
+  await queryClient.invalidateQueries({
+    predicate: (query) => {
+      const key = query.queryKey;
+      const domain = ownedStateDomain(key, targetTenantId);
+      if (domain === "accounts") return true;
+      // 网页账号变更只影响 web recordKind 的会话读数（适配器 / 目录 / 详情）。
+      return (
+        (domain === "conversations" || domain === "adapters") &&
+        key[5] === "web"
+      );
+    },
+  });
+}
+
+/**
+ * 本地会话同步终态：会话目录 / 详情 / 适配器（不限 recordKind）、连带用量口径与账号，
+ * 一次精准失效，避免整棵 `conversationKeys.root` 被无差别清空。
+ */
+export async function invalidateConversationSessionSync(
+  task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (!hasInvalidateQueries(queryClient)) return;
+  const targetTenantId = resolveTaskTenantId(task);
+  await queryClient.invalidateQueries({
+    predicate: (query) => {
+      const key = query.queryKey;
+      const domain = ownedStateDomain(key, targetTenantId);
+      if (domain === "accounts" || domain === "adapters") return true;
+      if (domain === "conversations") {
+        return CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[4]);
+      }
+      return matchesScopedKey(key, targetTenantId, "usage");
+    },
+  });
+}
+
+/** 记忆生成/重建终态：刷新近期快照与项目全量状态，保留进行中的 recall 会话。 */
+export async function invalidateMemoryQueries(
+  task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (!hasInvalidateQueries(queryClient)) return;
+  const targetTenantId = resolveTaskTenantId(task);
+  await queryClient.invalidateQueries({
+    predicate: (query) => {
+      const key = query.queryKey;
+      if (!matchesScopedKey(key, targetTenantId, "memory")) return false;
+      return key[4] !== "recallSession";
+    },
+  });
+}
+
+/** 模型价格同步终态：只让用量看板的成本口径失效。 */
+export async function invalidateUsageQueries(
+  task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (!hasInvalidateQueries(queryClient)) return;
+  const targetTenantId = resolveTaskTenantId(task);
+  await queryClient.invalidateQueries({
+    predicate: (query) =>
+      matchesScopedKey(query.queryKey, targetTenantId, "usage"),
+  });
+}
 
 /**
  * 领域自注册的查询缓存失效中心 (ADR-0017)
@@ -12,6 +168,10 @@ export type InvalidationCallback = (
  */
 class TaskInvalidationRegistry {
   private handlers = new Map<string, Set<InvalidationCallback>>();
+  private matchers: Array<{
+    predicate: InvalidationMatcher;
+    callback: InvalidationCallback;
+  }> = [];
 
   /**
    * 注册指定 kind 或 category 的失效回调（大小写不敏感）
@@ -36,7 +196,25 @@ class TaskInvalidationRegistry {
   }
 
   /**
-   * 触发失效回调
+   * 注册按谓词匹配的失效回调（用于 `account/web_*` 这类开放前缀分类）。
+   * 返回注销函数
+   */
+  registerMatcher(
+    predicate: InvalidationMatcher,
+    callback: InvalidationCallback,
+  ): () => void {
+    const entry = { predicate, callback };
+    this.matchers.push(entry);
+    return () => {
+      const index = this.matchers.indexOf(entry);
+      if (index >= 0) {
+        this.matchers.splice(index, 1);
+      }
+    };
+  }
+
+  /**
+   * 触发失效回调：先按 kind / category 精确匹配，再跑谓词匹配。
    */
   async trigger(task: TaskView, queryClient: QueryClient): Promise<void> {
     const keys = [
@@ -51,6 +229,18 @@ class TaskInvalidationRegistry {
         for (const cb of set) {
           callbacks.add(cb);
         }
+      }
+    }
+    for (const { predicate, callback } of this.matchers) {
+      try {
+        if (predicate(task)) {
+          callbacks.add(callback);
+        }
+      } catch (err) {
+        console.error(
+          `[taskInvalidationRegistry] matcher failed for task ${task.id}:`,
+          err,
+        );
       }
     }
 
@@ -68,3 +258,24 @@ class TaskInvalidationRegistry {
 }
 
 export const taskInvalidationRegistry = new TaskInvalidationRegistry();
+
+for (const key of ACCOUNT_AND_WEB_SYNC_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateAccountsAndWebRecords);
+}
+// 开放分类 `account/web_*` 由谓词天然覆盖，未来新增分类无需再登记。
+taskInvalidationRegistry.registerMatcher(
+  isWebAccountTask,
+  invalidateAccountsAndWebRecords,
+);
+
+for (const key of CONVERSATION_SESSION_SYNC_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateConversationSessionSync);
+}
+
+for (const key of MEMORY_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateMemoryQueries);
+}
+
+for (const key of PRICING_SYNC_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateUsageQueries);
+}

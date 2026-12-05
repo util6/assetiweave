@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::{CandidateSession, SessionMemory, SessionMemorySourceReference, SessionMemoryStatus};
+use super::{CandidateSession, SessionMemory, SessionMemorySourceReference};
 
 /// 会话覆盖状态（覆盖状态机三态模型）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -91,12 +91,8 @@ impl SessionCoverageProjection {
             let has_valid_refs = source_references
                 .get(&candidate.session_id)
                 .is_some_and(|refs| {
-                    refs.iter().any(|r| {
-                        r.question_id.is_some()
-                            || r.turn_id.is_some()
-                            || r.part_id.is_some()
-                            || r.node_id.is_some()
-                    })
+                    refs.iter()
+                        .any(|r| r.turn_id.is_some() || r.part_id.is_some() || r.node_id.is_some())
                 });
 
             if has_active_mem && has_valid_refs {

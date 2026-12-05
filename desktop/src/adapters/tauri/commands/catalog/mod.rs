@@ -20,7 +20,7 @@ pub(crate) use sources::{
     cancel_git_source_pull, cancel_source_scan, create_source, delete_source,
     get_git_source_pull_task, get_source_scan_task, list_git_source_pull_tasks, list_skill_sources,
     list_source_scan_tasks, list_sources, probe_source_path, split_container_source,
-    start_git_source_pull, start_source_scan, update_source, GIT_SOURCE_PULL_TASK_UPDATED_EVENT,
+    start_git_source_pull, start_source_scan, update_source,
 };
 
 #[cfg(test)]

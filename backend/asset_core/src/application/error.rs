@@ -48,7 +48,7 @@ pub enum AppError {
         code: String,
         message: String,
         retryable: bool,
-        details: Option<Value>,
+        details: Option<Box<Value>>,
     },
 }
 
@@ -100,6 +100,7 @@ impl AppError {
             },
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.code().to_string(),
+                InfraError::Domain(view) => view.code.clone(),
                 InfraError::NotFound(_) => "not_found".to_string(),
                 InfraError::Conflict(_) => "conflict".to_string(),
                 InfraError::Validation(_) => "validation_error".to_string(),
@@ -128,7 +129,8 @@ impl AppError {
             details: self
                 .details()
                 .as_ref()
-                .and_then(crate::backend::infrastructure::validation::sanitize_details),
+                .and_then(crate::backend::infrastructure::validation::sanitize_details)
+                .map(Box::new),
         }
     }
 
@@ -151,6 +153,7 @@ impl AppError {
             },
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.public_message(),
+                InfraError::Domain(view) => sanitize_public_message(&view.message),
                 InfraError::Io(_) | InfraError::Db(_) | InfraError::Storage(_) => {
                     "The application could not access local storage.".to_string()
                 }
@@ -178,14 +181,13 @@ impl AppError {
     pub fn retryable(&self) -> bool {
         match self {
             Self::Validation(_) | Self::AgentDefinition(_) | Self::NotFound(_) => false,
-            Self::Store(store_err) => match store_err {
-                StoreError::NotFound(_) | StoreError::Validation(_) | StoreError::Projection(_) => {
-                    false
-                }
-                _ => true,
-            },
+            Self::Store(store_err) => !matches!(
+                store_err,
+                StoreError::NotFound(_) | StoreError::Validation(_) | StoreError::Projection(_)
+            ),
             Self::Infra(infra_err) => match infra_err {
                 InfraError::Extension(e) => e.retryable(),
+                InfraError::Domain(view) => view.retryable,
                 InfraError::NotFound(_) | InfraError::Validation(_) => false,
                 _ => true,
             },
@@ -205,8 +207,9 @@ impl AppError {
 
     fn details(&self) -> Option<Value> {
         match self {
-            Self::Domain { details, .. } => details.clone(),
+            Self::Domain { details, .. } => details.as_deref().cloned(),
             Self::Infra(InfraError::Extension(e)) => e.details(),
+            Self::Infra(InfraError::Domain(view)) => view.details.as_deref().cloned(),
             _ => None,
         }
     }
@@ -258,6 +261,7 @@ impl From<InfraError> for AppError {
             InfraError::Timeout(m) => Self::Timeout(m),
             InfraError::External(m) => Self::External(m),
             InfraError::Extension(e) => Self::Infra(InfraError::Extension(e)),
+            InfraError::Domain(view) => Self::from(view),
         }
     }
 }
@@ -357,7 +361,52 @@ impl From<crate::backend::infrastructure::extensions::ExtensionError> for AppErr
             code: error.code().to_string(),
             message: error.public_message(),
             retryable: error.retryable(),
-            details: error.details(),
+            details: error.details().map(Box::new),
+        }
+    }
+}
+
+impl From<crate::backend::infrastructure::browser_host::BrowserHostError> for AppError {
+    fn from(error: crate::backend::infrastructure::browser_host::BrowserHostError) -> Self {
+        use crate::backend::infrastructure::browser_host::BrowserHostError;
+        match &error {
+            BrowserHostError::Cancelled { reason } => Self::Cancelled(reason.clone()),
+            _ => Self::Domain {
+                code: error.code().to_string(),
+                message: error.to_string(),
+                retryable: error.retryable(),
+                details: None,
+            },
+        }
+    }
+}
+
+impl From<crate::backend::infrastructure::system_browser::BrowserReadError> for AppError {
+    fn from(error: crate::backend::infrastructure::system_browser::BrowserReadError) -> Self {
+        let details = error
+            .recovery_hint()
+            .map(|hint| Box::new(serde_json::json!({ "recovery_hint": hint })));
+        Self::Domain {
+            code: error.code().to_string(),
+            message: error.to_string(),
+            retryable: error.retryable(),
+            details,
+        }
+    }
+}
+
+impl From<crate::backend::infrastructure::manual_credential::ManualCredentialError> for AppError {
+    fn from(
+        error: crate::backend::infrastructure::manual_credential::ManualCredentialError,
+    ) -> Self {
+        let details = error
+            .recovery_hint()
+            .map(|hint| Box::new(serde_json::json!({ "recovery_hint": hint })));
+        Self::Domain {
+            code: error.code().to_string(),
+            message: error.to_string(),
+            retryable: false,
+            details,
         }
     }
 }

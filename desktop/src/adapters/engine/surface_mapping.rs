@@ -11,6 +11,41 @@ pub(crate) struct SurfaceMapping {
 
 pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
+        canonical_method: "account.create",
+        tauri_command: Some("create_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.delete",
+        tauri_command: Some("delete_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.enabled.set",
+        tauri_command: Some("set_account_enabled"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.get",
+        tauri_command: Some("get_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.list",
+        tauri_command: Some("list_accounts"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.update",
+        tauri_command: Some("update_account"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "account.verify",
+        tauri_command: Some("verify_account"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "agent.catalog.list",
         tauri_command: Some("list_agent_catalog"),
         note: None,
@@ -103,6 +138,16 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "asset.list",
         tauri_command: Some("list_assets"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.adapter.disable",
+        tauri_command: Some("disable_conversation_adapter"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.adapter.enable",
+        tauri_command: Some("enable_conversation_adapter"),
         note: None,
     },
     SurfaceMapping {
@@ -276,28 +321,8 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "conversation.part.index.rebuild",
-        tauri_command: Some("start_conversation_part_index_rebuild"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.part.index.status",
-        tauri_command: Some("get_conversation_part_index_status"),
-        note: None,
-    },
-    SurfaceMapping {
         canonical_method: "conversation.part.translation.update",
         tauri_command: Some("update_conversation_part_translation"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.question.get",
-        tauri_command: Some("get_conversation_question"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.question.list",
-        tauri_command: Some("list_conversation_questions"),
         note: None,
     },
     SurfaceMapping {
@@ -356,28 +381,18 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "conversation.source.add",
-        tauri_command: Some("upsert_conversation_source"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.disable",
-        tauri_command: Some("disable_conversation_source"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.list",
-        tauri_command: Some("list_conversation_sources"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "conversation.source.update",
-        tauri_command: None,
-        note: Some("engine-only capability"),
-    },
-    SurfaceMapping {
         canonical_method: "conversation.sync",
         tauri_command: Some("sync_conversations"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.turn.get",
+        tauri_command: Some("get_conversation_turn"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "conversation.turn.list",
+        tauri_command: Some("list_conversation_turns"),
         note: None,
     },
     SurfaceMapping {
@@ -393,11 +408,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "conversation.web-record.list",
         tauri_command: Some("list_web_record_sessions"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "create_plan",
-        tauri_command: Some("create_plan"),
         note: None,
     },
     SurfaceMapping {
@@ -429,11 +439,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         canonical_method: "doctor.run",
         tauri_command: None,
         note: Some("engine-only capability"),
-    },
-    SurfaceMapping {
-        canonical_method: "execute_plan",
-        tauri_command: Some("execute_plan"),
-        note: None,
     },
     SurfaceMapping {
         canonical_method: "get_navigation_model",
@@ -491,8 +496,18 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "memory.node.status.update",
+        tauri_command: Some("update_memory_node_status"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "memory.project.get",
         tauri_command: Some("get_memory_project"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "memory.project.state.get",
+        tauri_command: Some("get_memory_project_state"),
         note: None,
     },
     SurfaceMapping {
@@ -523,6 +538,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "memory.recall.turn.send",
         tauri_command: Some("send_memory_recall_turn"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "memory.recent.refresh",
+        tauri_command: Some("refresh_memory_recent_state"),
         note: None,
     },
     SurfaceMapping {

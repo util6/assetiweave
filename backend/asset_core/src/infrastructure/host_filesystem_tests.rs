@@ -1,5 +1,4 @@
 use super::*;
-use std::path::PathBuf;
 
 #[test]
 fn windows_path_comparison_is_case_insensitive_and_separator_agnostic() {
@@ -77,7 +76,7 @@ fn copy_dir_surfaces_walk_errors_instead_of_silently_succeeding() {
         .expect_err("missing traversal root must fail");
 
     assert!(error.to_string().contains("missing") || error.to_string().contains("No such file"));
-    let _ = std::fs::remove_dir_all(PathBuf::from(root));
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

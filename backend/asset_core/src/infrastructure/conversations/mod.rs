@@ -1,4 +1,18 @@
-pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 10;
+/// 会话载荷解析策略版本。
+///
+/// **仅用于宿主侧结构变更**（Rust 侧解析 / 落库结构演进）；脚本内容的周转由
+/// `conversation_sync_cursors.synced_adapter_hash` 承载的「综合内容 Hash」驱动
+/// （#204：清单 + 主脚本 + 生效的公共策略脚本），改 JS 不再需要改这里。
+///
+/// 该值参与增量同步的水位身份判定：`conversation_streams` 上记录的
+/// `synced_payload_policy_version` 与它不一致时，该数据源的全部会话水位会被清空，
+/// 下一轮同步重新读取并解析存量会话；同时 `conversation_payload_policy_state`
+/// 里记录的已应用版本落后时，启动阶段会主动请求一次全量重解析。
+///
+/// - v10：子代理 Turn 建模（Issue #148）之前的载荷策略。
+/// - v11：新增子代理 Turn 树、真实角色与派发提示词，存量会话必须重解析补齐结构。
+pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 14;
+pub mod content_digest;
 pub mod external;
 pub mod external_manifest;
 pub mod external_parser;
@@ -9,25 +23,27 @@ pub mod external_scaffold;
 pub mod harvester;
 pub mod io_utils;
 pub mod official;
+pub mod official_runtime;
 pub mod package;
-#[cfg(test)]
-#[path = "path_normalization_tests.rs"]
-mod path_normalization_tests;
+pub mod package_manifest;
 pub mod prelude;
+pub mod pricing_cache;
 pub mod pricing_fetcher;
 pub mod readers;
 pub mod runtime_probe;
 pub mod runtime_requirements;
 #[cfg(test)]
+pub mod test_fixtures;
+#[cfg(test)]
 mod tests;
 pub mod types;
+pub mod web_plugin_v2;
 
+pub use content_digest::adapter_runtime_content_hash;
 pub use external::{
-    adapter_from_registration_preview, adapter_supports_usage,
-    export_external_adapter_markdown_with_settings,
+    adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
-    project_external_adapter_command_parts_with_settings,
-    read_external_adapter_usage_with_settings, register_external_adapter_with_settings,
+    project_external_adapter_command_parts_with_settings, register_external_adapter_with_settings,
     run_external_adapter_read_session, scaffold_external_adapter,
     try_run_external_adapter_with_settings, validate_external_adapter,
     ExternalAdapterProgressListener,
@@ -36,14 +52,28 @@ pub use external::{
 pub use external::{register_external_adapter, try_run_external_adapter};
 pub use harvester::run_conversation_harvester_with_control;
 pub use official::{
-    ensure_official_conversation_adapters, ensure_shell_command_projector, is_official_adapter_id,
-    sync_official_adapter_to_package_dir,
+    discover_managed_conversation_adapters, discover_managed_conversation_adapters_at,
+};
+pub use official_runtime::{
+    common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
+    ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    ensure_shell_command_projector_at, materialize_common_runtime_scripts_at, run_reproject_runner,
+    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES, WEB_PLUGIN_SDK_FILE_NAME,
 };
 pub use package::{
-    validate_conversation_adapter_package_dir, ConversationAdapterPackageInstallSource,
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    hash_conversation_adapter_package_dir, validate_conversation_adapter_package_dir,
+    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
+    ConversationAdapterPackageInstallSpec, ConversationAdapterPackageManifest,
     ConversationAdapterPackageRuntimeProtocol, ConversationAdapterPackageSystem,
     ConversationAdapterPackageValidationResult,
+};
+pub use package_manifest::{
+    is_ignored_package_file, relative_package_path_text, snapshot_conversation_adapter_package,
+    PackageFileEntry, PackageFileManifest, PackageSnapshot, IGNORED_PACKAGE_FILE_NAMES,
+    PACKAGE_MANIFEST_FILE_NAME,
+};
+pub use pricing_cache::{
+    PricingCache, RemoteReferenceCatalog, PRICING_CACHE_COOLDOWN_SECS, PRICING_CACHE_SCHEMA_VERSION,
 };
 pub use pricing_fetcher::{
     fetch_tiered_pricing_catalog, fetch_usd_to_cny_rate, PricingSourceChannel, TieredFetchOutcome,

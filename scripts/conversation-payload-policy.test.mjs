@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  captureRawCommands,
+  compactAmbientActions,
   normalizeSessionPayload,
   classifyExecution,
   extractLocation,
+  reprojectStoredSession,
   PAYLOAD_POLICY_VERSION,
 } from "../builtin-assets/adapters/common/payload-policy.mjs";
 
@@ -481,4 +484,618 @@ test("payload policy retains error diagnostic and focus signal for failed read",
 
   assert.equal(resPart.text, "Error: No such file or directory");
   assert.equal(resMeta.signal, "focus");
+});
+
+test("compactAmbientActions collapses mixed read/search tools and shell commands into one ambient card while guarding unsafe/skill/failed steps", () => {
+  const session = {
+    turns: [{
+      parts: [
+        {
+          role: "tool",
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/src/a.ts#L1-20",
+          source_execution_id: "r-1",
+          content_card: { schema_version: 1, kind: "antigravity.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata_json: JSON.stringify({ type: "ambient", signal: "ambient", execution_kind: "read", file_path: "/tmp/project/src/a.ts", source_execution_id: "r-1" }),
+        },
+        part({
+          cardType: "result",
+          text: "const a = 1;",
+          source_execution_id: "r-1",
+          metadata: { execution_kind: "read", signal: "ambient", file_path: "/tmp/project/src/a.ts" },
+        }),
+        part({
+          cardType: "result",
+          text: "[VIEW_FILE] unmatched snapshot",
+          metadata: { execution_kind: "read", file_path: "/tmp/project/src/a.ts" },
+        }),
+        part({
+          cardType: "command",
+          command: 'rg -n "foo" ./src',
+          cwd: "/tmp/project",
+          source_execution_id: "rg-1",
+        }),
+        part({
+          cardType: "result",
+          text: "src/a.ts:1:foo",
+          source_execution_id: "rg-1",
+        }),
+        part({
+          cardType: "command",
+          command: "sed -n '10,30p' ./src/b.ts",
+          cwd: "/tmp/project",
+          source_execution_id: "sed-1",
+        }),
+        part({
+          cardType: "result",
+          text: "line 10..30",
+          source_execution_id: "sed-1",
+        }),
+        part({
+          cardType: "command",
+          command: "cat ./skills/demo/SKILL.md",
+          cwd: "/tmp/project",
+          source_execution_id: "skill-cat",
+        }),
+        part({
+          cardType: "command",
+          command: "sed -i 's/a/b/' ./src/a.ts",
+          cwd: "/tmp/project",
+          source_execution_id: "mutating-sed",
+        }),
+        part({
+          cardType: "command",
+          command: "rg foo src && pnpm test",
+          cwd: "/tmp/project",
+          source_execution_id: "chained-cmd",
+        }),
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  normalizeSessionPayload(session);
+  compactAmbientActions(session, { adapterPrefix: "antigravity", rawCommands });
+
+  const parts = session.turns[0].parts;
+  assert.equal(parts[0].content_card?.kind, "antigravity.ambient");
+  assert.equal(parts[0].content_card?.renderer, "compact_action");
+  assert.deepEqual(parts[0].text.split("\n"), [
+    "Read /tmp/project/src/a.ts#L1-20",
+    'Search "foo" @ /tmp/project/src',
+    "Read /tmp/project/src/b.ts#L10-30",
+  ]);
+  assert.equal(parts.length, 4);
+  assert.equal(parts[1].command, "/tmp/project/skills/demo/SKILL.md");
+  assert.equal(parts[2].content_card?.kind, "opencode.command");
+  assert.notEqual(parts[2].content_card?.semantic_role, "ambient");
+  assert.equal(parts[3].command, "rg foo src && pnpm test");
+});
+
+test("reprojectStoredSession converts legacy DB tool & shell parts while preserving SKILL.md and edits", () => {
+  const stored = {
+    id: "session-legacy-1",
+    adapter_id: "antigravity",
+    workspace_path: "/Users/util6/code-space/util6-agents",
+    turns: [
+      {
+        id: "turn-1",
+        turn_index: 0,
+        prompt: "/assetiweave-memory query",
+        response: "Found the matching sessions.",
+        parts: [
+          {
+            part_index: 0,
+            role: "user",
+            kind: "text",
+            text: "/assetiweave-memory query",
+          },
+          {
+            part_index: 1,
+            role: "tool",
+            kind: "tool",
+            text: "Tool: read_file\nPath: /Users/util6/.gemini/config/skills/assetiweave-memory/SKILL.md",
+            content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+          },
+          {
+            part_index: 2,
+            role: "tool",
+            kind: "tool",
+            text: "Tool: read_file\nPath: /tmp/project/src/a.ts\nStartLine: 1\nEndLine: 40",
+            content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+          },
+          {
+            part_index: 3,
+            role: "tool",
+            kind: "tool",
+            text: "Tool: grep_search\nQuery: reproject\nSearchPath: /tmp/project/src",
+            content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+          },
+          {
+            part_index: 4,
+            role: "assistant",
+            kind: "command",
+            command: "ls -la /Users/util6/code-space/util6-agents/cursor",
+            content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+          },
+          {
+            part_index: 5,
+            role: "tool",
+            kind: "tool",
+            text: "Tool: write_file\nTargetFile: /tmp/project/src/out.py\nContent: import json",
+            content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+          },
+          {
+            part_index: 6,
+            role: "tool",
+            kind: "tool",
+            text: "Tool: edit_file\nTargetFile: /tmp/project/src/a.ts",
+            content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+          },
+          {
+            part_index: 7,
+            role: "assistant",
+            kind: "diff",
+            text: "/tmp/project/src/a.ts",
+            content_card: { schema_version: 1, kind: "antigravity.file_change", semantic_role: "file-change", renderer: "diff" },
+          },
+          {
+            part_index: 8,
+            role: "assistant",
+            kind: "text",
+            text: "Found the matching sessions.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const reprojected = reprojectStoredSession(stored);
+  assert.equal(reprojected.turns[0].prompt, "/assetiweave-memory query");
+  assert.equal(reprojected.turns[0].response, "Found the matching sessions.");
+
+  const kinds = reprojected.turns[0].parts.map((p) => p.content_card?.kind || p.kind);
+  assert.deepEqual(kinds, [
+    "text",
+    "antigravity.tool", // SKILL.md untouched
+    "antigravity.ambient", // read_file + grep_search + ls -la collapsed into 1 part!
+    "antigravity.tool", // write_file kept (no matching file_change)
+    "antigravity.file_change", // edit_file dropped because duplicate of file_change
+    "text",
+  ]);
+  assert.deepEqual(reprojected.turns[0].parts[2].text.split("\n"), [
+    "Read /tmp/project/src/a.ts#L1-40",
+    'Search "reproject" @ /tmp/project/src',
+    "List /Users/util6/code-space/util6-agents/cursor",
+  ]);
+});
+
+test("compactAmbientActions collapses mixed pipes, chains, concurrent empty results, and preserves prompt_envelope", () => {
+  const ambientCard = {
+    schema_version: 1,
+    kind: "antigravity.ambient",
+    semantic_role: "ambient",
+    renderer: "compact_action",
+  };
+  const session = {
+    turns: [{
+      parts: [
+        {
+          role: "user",
+          kind: "text",
+          text: "<t3_code_instructions>host rules</t3_code_instructions>",
+          content_card: {
+            schema_version: 1,
+            kind: "prompt_envelope",
+            semantic_role: "ambient",
+            renderer: "accordion",
+          },
+          metadata_json: JSON.stringify({ type: "prompt_envelope", format: "markdown" }),
+        },
+        part({
+          kind: "command",
+          command: 'rg -n "turn_kind" backend | head -n 90',
+          source_execution_id: "exec-1",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "backend/asset_core/src/lib.rs:1",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-1",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/a.rs#L1-120",
+          source_execution_id: "exec-2",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/a.rs" },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/frontend/b.ts#L375-435",
+          source_execution_id: "exec-3",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/frontend/b.ts" },
+        }),
+        part({
+          kind: "tool",
+          text: "",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-ghost",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/c.rs#L175-310",
+          source_execution_id: "exec-4",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/c.rs" },
+        }),
+        part({
+          kind: "command",
+          command: 'rg -n "xml" frontend 2>/dev/null | head -n 80',
+          source_execution_id: "exec-5",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "frontend/src/xml.ts:10",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-5",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "command",
+          command: 'rg -n "a" src && rg -n "b" src 2>/dev/null | head -n 60',
+          source_execution_id: "exec-6",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        }),
+        part({
+          kind: "tool",
+          text: "src/a.ts:1",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-6",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+          metadata: { type: "result", status: "completed", exit_code: 0 },
+        }),
+        part({
+          kind: "tool",
+          tool_name: "read_file",
+          text: "Read /tmp/project/backend/d.rs#L380-496",
+          source_execution_id: "exec-7",
+          content_card: ambientCard,
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/tmp/project/backend/d.rs" },
+        }),
+        {
+          role: "assistant",
+          kind: "text",
+          text: "Found all references.",
+          content_card: { schema_version: 1, kind: "antigravity.answer", renderer: "markdown" },
+        },
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  const normalized = normalizeSessionPayload(session);
+  const compacted = compactAmbientActions(normalized, { adapterPrefix: "antigravity", rawCommands });
+  const parts = compacted.turns[0].parts;
+
+  assert.equal(parts.length, 3);
+  assert.equal(parts[0].content_card.kind, "prompt_envelope");
+  assert.match(parts[0].text, /<t3_code_instructions>/);
+
+  assert.equal(parts[1].content_card.kind, "antigravity.ambient");
+  assert.equal(parts[1].content_card.semantic_role, "ambient");
+  assert.equal(parts[1].content_card.renderer, "compact_action");
+  const lines = parts[1].text.split("\n");
+  assert.equal(lines.length, 8);
+  for (const line of lines) {
+    assert.match(line, /^(Read|Outline|Symbol|List|Fetch|Search|Find)\s+(.+)$/i);
+  }
+  assert.deepEqual(lines, [
+    'Search "turn_kind" @ /tmp/project/backend',
+    "Read /tmp/project/backend/a.rs#L1-120",
+    "Read /tmp/project/frontend/b.ts#L375-435",
+    "Read /tmp/project/backend/c.rs#L175-310",
+    'Search "xml" @ /tmp/project/frontend',
+    'Search "a" @ /tmp/project/src',
+    'Search "b" @ /tmp/project/src',
+    "Read /tmp/project/backend/d.rs#L380-496",
+  ]);
+  const ambientMeta = JSON.parse(parts[1].metadata_json);
+  assert.equal(ambientMeta.batch_count, 8);
+  assert.equal(ambientMeta.payload_policy_version, PAYLOAD_POLICY_VERSION);
+
+  assert.equal(parts[2].content_card.kind, "antigravity.answer");
+});
+
+test("compactAmbientActions accepts dividers, || true fallbacks, rg --files, multi-name find, and multi-dir ls", () => {
+  const command = 'echo "=== files ==="; ls -la dir1 dir2 && find src -name "*.ts" -o -name "*.rs" && rg --files backend || true';
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command,
+          cwd: "/tmp/project",
+          source_execution_id: "exec-div",
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: "dir1/a.ts",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-div",
+        }),
+      ],
+    }],
+  };
+
+  const rawCommands = captureRawCommands(session);
+  const compacted = compactAmbientActions(normalizeSessionPayload(session), {
+    adapterPrefix: "opencode",
+    rawCommands,
+  });
+  const parts = compacted.turns[0].parts;
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].content_card.kind, "opencode.ambient");
+  assert.deepEqual(parts[0].text.split("\n"), [
+    "List /tmp/project/dir1",
+    "List /tmp/project/dir2",
+    "Find *.ts @ /tmp/project/src",
+    "Find @ /tmp/project/backend",
+  ]);
+  assert.equal(JSON.parse(parts[0].metadata_json).batch_count, 4);
+});
+
+test("payload policy keeps mutating, redirected, git, or control-flow shell commands non-ambient", () => {
+  const unsafeCommands = [
+    "rg foo ./src && pnpm test",
+    "rg foo > out.txt",
+    "rg foo | tee out.txt",
+    "rg foo | xargs rm",
+    "sed -i 's/a/b/g' src/a.ts",
+    "git status && rg foo src",
+    'rg "$(whoami)" src',
+    "rg `id` src",
+    "cat <<EOF\nhello\nEOF",
+    "awk '{system(\"id\")}' a.txt",
+    "fd -e ts -x rm {}",
+  ];
+
+  for (const cmd of unsafeCommands) {
+    const session = {
+      turns: [{
+        parts: [
+          part({
+            cardType: "command",
+            kind: "command",
+            command: cmd,
+            source_execution_id: "exec-unsafe",
+          }),
+          part({
+            cardType: "result",
+            kind: "tool",
+            text: "output",
+            status: "completed",
+            exit_code: 0,
+            source_execution_id: "exec-unsafe",
+          }),
+        ],
+      }],
+    };
+    const rawCommands = captureRawCommands(session);
+    const compacted = compactAmbientActions(normalizeSessionPayload(session), {
+      adapterPrefix: "opencode",
+      rawCommands,
+    });
+    const cmdPart = compacted.turns[0].parts[0];
+    assert.equal(cmdPart.content_card.kind, "opencode.command", `expected command card for: ${cmd}`);
+    assert.equal(cmdPart.command, cmd, `expected raw command preserved for: ${cmd}`);
+    const cmdMeta = JSON.parse(cmdPart.metadata_json);
+    assert.equal(cmdMeta.execution_kind, "shell", `expected execution_kind=shell for: ${cmd}`);
+    assert.equal(cmdMeta.signal, undefined, `expected no ambient signal for: ${cmd}`);
+  }
+
+  // Empty result outside an active ambient batch must not be dropped.
+  const loneCommand = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          kind: "command",
+          command: "pnpm run lint",
+          source_execution_id: "exec-lone",
+        }),
+        part({
+          cardType: "result",
+          kind: "tool",
+          text: null,
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "exec-lone",
+        }),
+      ],
+    }],
+  };
+  const compactedLone = compactAmbientActions(normalizeSessionPayload(loneCommand), {
+    adapterPrefix: "opencode",
+    rawCommands: captureRawCommands(loneCommand),
+  });
+  assert.equal(compactedLone.turns[0].parts.length, 2);
+});
+
+test("reprojectStoredSession protects prompt_envelope and collapses legacy piped shell + read_file", () => {
+  const stored = {
+    adapter_id: "antigravity",
+    workspace_path: "/tmp/project",
+    turns: [{
+      turn_index: 0,
+      prompt: "Check xml handling",
+      parts: [
+        {
+          part_index: 0,
+          role: "user",
+          kind: "text",
+          text: "<t3_code_instructions>rules</t3_code_instructions>",
+          content_card: {
+            schema_version: 1,
+            kind: "prompt_envelope",
+            semantic_role: "ambient",
+            renderer: "accordion",
+          },
+          metadata_json: JSON.stringify({ type: "prompt_envelope", format: "markdown" }),
+        },
+        {
+          part_index: 1,
+          role: "tool",
+          kind: "command",
+          command: 'rg -n "xml" frontend 2>/dev/null | head -n 80',
+          source_execution_id: "legacy-1",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+        },
+        {
+          part_index: 2,
+          role: "tool",
+          kind: "tool",
+          text: "",
+          status: "completed",
+          exit_code: 0,
+          source_execution_id: "legacy-ghost",
+          content_card: { schema_version: 1, kind: "antigravity.result", renderer: "terminal_output" },
+        },
+        {
+          part_index: 3,
+          role: "tool",
+          kind: "tool",
+          text: "Tool: read_file\nTargetFile: /tmp/project/src/a.ts\nStartLine: 1\nEndLine: 40",
+          source_execution_id: "legacy-2",
+          content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "card" },
+        },
+        {
+          part_index: 4,
+          role: "assistant",
+          kind: "text",
+          text: "All done.",
+          content_card: { schema_version: 1, kind: "antigravity.answer", renderer: "markdown" },
+        },
+      ],
+    }],
+  };
+
+  const reprojected = reprojectStoredSession(stored);
+  const parts = reprojected.turns[0].parts;
+  assert.deepEqual(parts.map((p) => p.content_card?.kind), [
+    "prompt_envelope",
+    "antigravity.ambient",
+    "antigravity.answer",
+  ]);
+  assert.deepEqual(parts[1].text.split("\n"), [
+    'Search "xml" @ /tmp/project/frontend',
+    "Read /tmp/project/src/a.ts#L1-40",
+  ]);
+  assert.equal(JSON.parse(parts[1].metadata_json).batch_count, 2);
+});
+
+test("payload policy never flips read or search output containing exit code text into failed status", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          text: "Tool: read_file\nPath: /tmp/project/tests/exit.test.ts",
+          source_execution_id: "read-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { tool_name: "read_file", execution_kind: "read", signal: "ambient" },
+        }),
+        part({
+          text: "Showing lines 1-5 of 10\n1: test('exit code', () => {\n2:   const s = 'Process exited with code 1.';\n3:   throw 'error: failed';\n4: });",
+          source_execution_id: "read-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { tool_name: "read_file", execution_kind: "read", signal: "ambient" },
+        }),
+        part({
+          text: 'Search "exit code" @ /tmp/project',
+          source_execution_id: "search-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { tool_name: "grep_search", execution_kind: "search", signal: "ambient" },
+        }),
+        part({
+          text: "src/app.log:42:ELIFECYCLE Command failed with exit code 100",
+          source_execution_id: "search-exit-code",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { tool_name: "grep_search", execution_kind: "search", signal: "ambient" },
+        }),
+      ],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+
+  const resultParts = session.turns[0].parts.filter((p) => p.content_card?.kind === "antigravity.result");
+  assert.equal(resultParts.length, 2);
+  assert.equal(resultParts[0].status, "completed");
+  assert.equal(resultParts[0].exit_code, 0);
+  assert.equal(resultParts[0].text, null);
+  assert.equal(resultParts[1].status, "completed");
+  assert.equal(resultParts[1].exit_code, 0);
+  assert.equal(resultParts[1].text, null);
+});
+
+test("payload policy parses bare Command exited with code 0 and drops paired successful unclassified results", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          kind: "command",
+          command: "cargo check",
+          source_execution_id: "cmd-bare-0",
+          content_card: { schema_version: 1, kind: "antigravity.command", renderer: "command" },
+          metadata: { type: "command", tool_name: "run_command", source_execution_id: "cmd-bare-0" },
+        }),
+        part({
+          text: "Command exited with code 0.\n\nNo output from the command.",
+          source_execution_id: "cmd-bare-0",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { type: "result", tool_name: "run_command", source_execution_id: "cmd-bare-0" },
+        }),
+        part({
+          text: "Tool: custom_paired_tool",
+          source_execution_id: "unclassified-paired",
+          content_card: { schema_version: 1, kind: "antigravity.tool", renderer: "plain" },
+          metadata: { type: "tool", tool_name: "custom_paired_tool", source_execution_id: "unclassified-paired" },
+        }),
+        part({
+          text: "{\"huge\":\"json payload that should be cleared\"}",
+          status: "success",
+          exit_code: 0,
+          source_execution_id: "unclassified-paired",
+          content_card: { schema_version: 1, kind: "antigravity.result", semantic_role: "result", renderer: "terminal_output" },
+          metadata: { type: "result", tool_name: "custom_paired_tool", source_execution_id: "unclassified-paired" },
+        }),
+      ],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+
+  assert.equal(session.turns[0].parts.length, 2, "both shell and paired unclassified empty results are dropped");
+  assert.equal(session.turns[0].parts[0].status, "completed");
+  assert.equal(session.turns[0].parts[0].exit_code, 0);
+  assert.equal(session.turns[0].parts[1].text, "Tool: custom_paired_tool");
 });

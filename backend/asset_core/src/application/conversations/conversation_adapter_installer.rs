@@ -1,3 +1,5 @@
+use plugin_manager::ProgressReporter;
+
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
@@ -5,13 +7,6 @@ use crate::backend::domain::{
 };
 use crate::backend::infrastructure::conversations::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
-};
-use crate::backend::infrastructure::extensions::DomainPackageSystem;
-use sha2::{Digest, Sha256};
-use std::{
-    collections::HashMap,
-    io::{Read, Seek},
-    time::Duration,
 };
 
 const CONVERSATION_SCRIPT_SECURITY_NOTICE: &str =
@@ -28,7 +23,27 @@ pub async fn install_conversation_adapter_package_from_spec(
     dry_run: bool,
     catalog_url: Option<&str>,
 ) -> AppResult<Value> {
-    let version_dir = conversation_adapter_package_version_dir(spec)?;
+    install_conversation_adapter_package_from_spec_with_progress(
+        service,
+        spec,
+        dry_run,
+        catalog_url,
+        ProgressReporter::none(),
+    )
+    .await
+}
+
+/// 与 [`install_conversation_adapter_package_from_spec`] 相同，但把
+/// `plugin_manager::ArtifactInstaller` 的字节级进度桥接给调用方（任务流水线）。
+pub async fn install_conversation_adapter_package_from_spec_with_progress(
+    service: &AppService,
+    spec: &ConversationAdapterPackageInstallSpec,
+    dry_run: bool,
+    catalog_url: Option<&str>,
+    progress: ProgressReporter,
+) -> AppResult<Value> {
+    let managed_root = service.runtime.config().conversation_adapter_dir();
+    let version_dir = conversation_adapter_package_version_dir(&managed_root, spec)?;
     let package_manifest_path = version_dir.join(
         spec.package_manifest_file_name()
             .map_err(AppError::external)?,
@@ -49,10 +64,37 @@ pub async fn install_conversation_adapter_package_from_spec(
         }));
     }
 
+    let expected_package_hash = spec
+        .expected_package_hash
+        .as_deref()
+        .and_then(clean_non_empty_string);
+    let expected_artifact_hash = spec
+        .expected_artifact_hash
+        .as_deref()
+        .and_then(clean_non_empty_string);
+    // 信任只能来自声明的校验和，或来自已按 sha256 校验过的制品压缩包；
+    // 绝不允许用“刚写入磁盘的目录 hash”给 ManagedRelease 自签信任。
+    let artifact_verified = spec.source.kind
+        == ConversationAdapterPackageInstallSourceKind::ArtifactZip
+        && expected_artifact_hash.is_some();
+    if expected_package_hash.is_none() && !artifact_verified {
+        return Err(AppError::Validation(format!(
+            "conversation adapter package {} is missing an expected checksum; refusing to establish trust for a managed release",
+            spec.id
+        )));
+    }
+
     let previous_package = service
         .load_conversation_adapter_package(spec.package_id())
         .await?;
-    let installed = match install_conversation_adapter_package_files(spec, &version_dir).await {
+    let installed = match install_conversation_adapter_package_files(
+        &managed_root,
+        spec,
+        &version_dir,
+        progress,
+    )
+    .await
+    {
         Ok(installed) => installed,
         Err(error) => {
             if previous_package.is_none() {
@@ -113,12 +155,11 @@ pub async fn install_conversation_adapter_package_from_spec(
         runtime_gate_status: ConversationAdapterRuntimeGateStatus::Ready,
         runtime_validated_at: Some(now.clone()),
         installed_content_hash: Some(installed.validation.content_hash.clone()),
-        trusted_package_hash: Some(
-            spec.expected_package_hash
-                .as_deref()
-                .and_then(clean_non_empty_string)
-                .unwrap_or_else(|| installed.validation.content_hash.clone()),
-        ),
+        trusted_package_hash: Some(expected_package_hash.clone().unwrap_or_else(|| {
+            // 制品压缩包已按目录声明的 sha256 校验，信任链条成立；
+            // 其余 ManagedRelease 缺少声明校验和时已在入口处拒绝。
+            installed.validation.content_hash.clone()
+        })),
         error_message: None,
         created_at: previous_package
             .as_ref()
@@ -322,19 +363,17 @@ fn validate_installed_manifest_for_spec(
 }
 
 fn conversation_adapter_package_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(
-        crate::backend::infrastructure::app_settings::conversation_adapter_dir()?
-            .join("packages")
-            .join(spec.package_id()),
-    )
+) -> PathBuf {
+    managed_root.join("packages").join(spec.package_id())
 }
 
 fn conversation_adapter_package_version_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
 ) -> AppResult<PathBuf> {
-    Ok(conversation_adapter_package_dir(spec)?
+    Ok(conversation_adapter_package_dir(managed_root, spec)
         .join("versions")
         .join(validated_package_version(&spec.version)?))
 }
@@ -350,25 +389,23 @@ fn validated_package_version(value: &str) -> AppResult<String> {
 }
 
 pub fn conversation_adapter_package_prepared_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(conversation_adapter_package_dir(spec)?
+) -> PathBuf {
+    conversation_adapter_package_dir(managed_root, spec)
         .join("prepared")
-        .join(short_uuid()))
+        .join(short_uuid())
 }
 
 pub fn conversation_script_staging_dir(
+    managed_root: &Path,
     spec: &ConversationAdapterPackageInstallSpec,
-) -> AppResult<PathBuf> {
-    Ok(
-        crate::backend::infrastructure::app_settings::conversation_adapter_dir()?
-            .join("staging")
-            .join(format!(
-                "{}-{}",
-                slug_path_segment(spec.package_id()),
-                short_uuid()
-            )),
-    )
+) -> PathBuf {
+    managed_root.join("staging").join(format!(
+        "{}-{}",
+        slug_path_segment(spec.package_id()),
+        short_uuid()
+    ))
 }
 
 pub fn clean_non_empty_string(value: &str) -> Option<String> {

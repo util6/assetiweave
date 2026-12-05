@@ -2,7 +2,7 @@ use super::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationPartKind, ConversationPartRole, ConversationSource, ConversationSourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
     MemoryRecordKind, MemoryScope, NormalizedConversationPart, NormalizedConversationSession,
     NormalizedConversationTurn,
 };
@@ -29,7 +29,7 @@ async fn insert_test_source_and_session(
     session_title: &str,
     user_query: &str,
     assistant_reply: &str,
-) -> (ConversationSource, String) {
+) -> (ConversationStream, String) {
     let timestamp = "2026-08-30T22:00:00Z";
     let adapter_id = format!("{source_id}-adapter");
     let adapter = ConversationAdapter {
@@ -49,19 +49,17 @@ async fn insert_test_source_and_session(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: source_id.to_string(),
         adapter_id,
         name: "Test Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: "/fixture/path".to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: timestamp.to_string(),
         updated_at: timestamp.to_string(),
     };
@@ -74,9 +72,9 @@ async fn insert_test_source_and_session(
         source_locator: Some(format!("fixture://{session_external_id}")),
         source_fingerprint: Some("fingerprint-1".to_string()),
         turns: vec![NormalizedConversationTurn {
-            external_id: "turn-1".to_string(),
+            external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: user_query.to_string(),
+            prompt: user_query.to_string(),
             title: None,
             started_at: Some(timestamp.to_string()),
             ended_at: Some(timestamp.to_string()),
@@ -95,13 +93,14 @@ async fn insert_test_source_and_session(
                 content_card: None,
                 metadata_json: None,
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), tenant_id, &source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -237,7 +236,8 @@ async fn search_memory_recall_locators_and_ranking() {
     let hit = &result.hits[0];
     assert_eq!(hit.record_kind, MemoryRecordKind::Session);
     assert_eq!(hit.session_id, session_id);
-    assert!(!hit.question_id.is_empty());
+    assert!(!hit.turn_id.is_empty());
+    assert!(hit.turn_index >= 0);
     assert!(!hit.block_id.is_empty());
     assert!(
         hit.snippet.to_lowercase().contains("migration")
@@ -324,27 +324,20 @@ async fn search_memory_recall_excluded_records() {
         "initial search should find record"
     );
 
-    // (a) Disabled source
-    sqlx::query(
-        "UPDATE conversation_sources SET enabled = 0 WHERE tenant_id = 'default' AND id = ?1",
-    )
-    .bind(&source.id)
-    .execute(service.db.pool())
-    .await
-    .expect("disable source");
-    let disabled_result = service.search_memory_recall(query_params()).await.unwrap();
+    // (a) #351：检索不再依赖数据流行或启停状态。即使数据流行被删除，历史会话仍可召回。
+    sqlx::query("DELETE FROM conversation_streams WHERE tenant_id = 'default' AND id = ?1")
+        .bind(&source.id)
+        .execute(service.db.pool())
+        .await
+        .expect("drop stream row");
+    let without_stream = service.search_memory_recall(query_params()).await.unwrap();
     assert!(
-        disabled_result.hits.is_empty(),
-        "disabled source records must be excluded"
+        !without_stream.hits.is_empty(),
+        "history must stay searchable even when the stream row is gone"
     );
-
-    sqlx::query(
-        "UPDATE conversation_sources SET enabled = 1 WHERE tenant_id = 'default' AND id = ?1",
-    )
-    .bind(&source.id)
-    .execute(service.db.pool())
-    .await
-    .expect("re-enable source");
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), "default", &source)
+        .await
+        .expect("restore stream row");
 
     // (b) Missing session
     sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE tenant_id = 'default'")
@@ -362,8 +355,8 @@ async fn search_memory_recall_excluded_records() {
         .await
         .expect("unmark session missing");
 
-    // (c) assetiweave-memory-recall source
-    sqlx::query("UPDATE conversation_sources SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND id = ?1")
+    // (c) assetiweave-memory-recall adapter
+    sqlx::query("UPDATE conversation_sessions SET adapter_id = 'assetiweave-memory-recall' WHERE tenant_id = 'default' AND source_id = ?1")
             .bind(&source.id)
             .execute(service.db.pool())
             .await

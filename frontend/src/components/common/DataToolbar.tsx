@@ -17,6 +17,7 @@ import {
   type Ref,
 } from "react";
 import { toolbarIconRecipe, toolbarSurfaceRecipe } from "../../theme/recipes";
+import { TruncatedText } from "../foundation/TruncatedText";
 
 export type ToolbarViewMode = "list" | "columns" | "grid";
 
@@ -457,11 +458,15 @@ export function ToolbarTextButton({
   );
 }
 
+const DROPDOWN_ACTION_ITEM_CLASS =
+  "h-8 w-full rounded-xl px-2 text-left text-body-sm text-on-surface-variant transition-[background-color,color] duration-200 hover:bg-theme-control-hover hover:text-on-surface";
+
 export function ToolbarMultiSelectDropdown<Value extends string>({
   allLabel,
   ariaLabel,
   clearLabel,
   emptyLabel,
+  footerAction,
   icon,
   label,
   onClear,
@@ -473,6 +478,7 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
   ariaLabel: string;
   clearLabel: string;
   emptyLabel: string;
+  footerAction?: { label: string; onSelect: () => void };
   icon?: ReactNode;
   label: string;
   onClear: () => void;
@@ -523,7 +529,7 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
             <>
               <DropdownMenuPrimitive.Separator className="my-2 h-px bg-theme-control-border" />
               <button
-                className="h-8 w-full rounded-xl px-2 text-left text-body-sm text-on-surface-variant transition-[background-color,color] duration-200 hover:bg-theme-control-hover hover:text-on-surface"
+                className={DROPDOWN_ACTION_ITEM_CLASS}
                 onClick={onClear}
                 type="button"
               >
@@ -531,6 +537,23 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
               </button>
             </>
           )}
+          {footerAction ? (
+            <>
+              <DropdownMenuPrimitive.Separator className="my-2 h-px bg-theme-control-border" />
+              <DropdownMenuPrimitive.Item asChild>
+                <button
+                  className={DROPDOWN_ACTION_ITEM_CLASS}
+                  onClick={() => {
+                    setOpen(false);
+                    footerAction.onSelect();
+                  }}
+                  type="button"
+                >
+                  {footerAction.label}
+                </button>
+              </DropdownMenuPrimitive.Item>
+            </>
+          ) : null}
         </ToolbarDropdownContent>
       </DropdownMenuPrimitive.Portal>
     </DropdownMenuPrimitive.Root>
@@ -585,7 +608,7 @@ export function ToolbarSingleSelectDropdown<Value extends string>({
                     onChange(option.value);
                   }}
                 >
-                  <span className="min-w-0 truncate">{option.label}</span>
+                  <TruncatedText>{option.label}</TruncatedText>
                   {selected && <Check size={15} />}
                 </DropdownMenuPrimitive.Item>
               );
@@ -656,7 +679,7 @@ const ToolbarDropdownButton = forwardRef<
       type="button"
     >
       {icon}
-      <span className="min-w-0 truncate">{label}</span>
+      <TruncatedText>{label}</TruncatedText>
       <ChevronDown
         className={clsx(
           "shrink-0 transition-transform",
@@ -731,7 +754,7 @@ function ToolbarDropdownCheckItem({
             data-toolbar-option-swatch=""
           />
         ) : null}
-        <span className="min-w-0 truncate">{label}</span>
+        <TruncatedText>{label}</TruncatedText>
       </span>
     </DropdownMenuPrimitive.CheckboxItem>
   );

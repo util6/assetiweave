@@ -1,20 +1,115 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.antigravity-session",
+  "package_id": "com.assetiweave.antigravity-session",
   "name": "Antigravity Session Parser",
-  "version": "1.5.1",
+  "version": "1.9.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": [
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "runtime": {
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.1",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution."
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "date": "2026-12-03",
+      "notes": [
+        "Emit antigravity.reasoning cards from PLANNER_RESPONSE.thinking and decode SQLite step_type 15 thinking & step_type 132 tool results.",
+        "Fix GENERIC write_file/edit_file/run_command result matching, bind pendingFileOperations by executionId, fix SKILL.md read_file extraction, and strictly drop unsupported ACP/MCP tools.",
+        "Keep mid-turn SYSTEM_MESSAGE/CONTEXT_SUMMARY injections inside the active turn and adopt shared T3 Code runOrdinal ordering & safe turnMeta alignment."
+      ]
+    },
+    {
+      "version": "1.8.1",
+      "date": "2026-12-01",
+      "notes": [
+        "Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release."
+      ]
+    },
+    {
+      "version": "1.8.0",
+      "date": "2026-11-30",
+      "notes": [
+        "Render update_steps and exit_plan_mode as antigravity.plan Markdown cards, converging repeated update_steps into initial and final snapshots while hiding ack-only results.",
+        "Pair ask_question options with user answers into readable Markdown cards and stringify non-scalar fallback tool arguments."
+      ]
+    },
+    {
+      "version": "1.7.1",
+      "date": "2026-11-30",
+      "notes": [
+        "Consolidate safe read-only shell pipelines/chains, ignore empty parallel tool results between ambient actions, and protect prompt_envelope accordion parts."
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-11-29",
+      "notes": [
+        "Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral."
+      ]
+    },
+    {
+      "version": "1.6.2",
+      "date": "2026-11-27",
+      "notes": [
+        "Align clean-prompt backfilling with the shared contract by returning the set of backfilled turn indices."
+      ]
+    },
+    {
+      "version": "1.6.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Refactor the T3 Code orchestration reader into a two-phase per-thread point query: list_sessions filters by driver in SQL and extracts only short metadata (no message bodies, no heavy execution tables), while read_session point-queries turns and clean user prompts for the single target thread.",
+        "Read user message bodies from payload_json.text to match the real projection dialect while staying compatible with legacy text columns.",
+        "Exclude native subagent mirror projection rows (thread:subagent:* namespace and provider-created subagent lineage) and keep delegate_task threads visible with parent-thread lineage metadata."
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-11-25",
+      "notes": [
+        "Modularize the Antigravity adapter into orthogonal, self-contained internal layers.",
+        "Add T3 Code orchestration host support (multi-segment stitching, clean prompt alignment, multi-account ACP locator, subagent redirection, and sqlite input kind).",
+        "Add AionUi overlay support (zero-duplicate in-place attribution, custom title and real project path enrichment, temp workspace filtering, and Team governance prefix stripping)."
+      ]
+    },
+    {
+      "version": "1.5.4",
+      "date": "2026-11-22",
+      "notes": [
+        "Emit per-turn token usage on read_session turns and retire the read_usage capability."
+      ]
+    },
+    {
+      "version": "1.5.3",
+      "date": "2026-11-05",
+      "notes": [
+        "Fold resolved project paths to portable anchors (~/...) to enforce the storage-folding contract across platforms.",
+        "Ignore internal antigravity-acp execution directories and filter out cognitive memory extraction prompts and test probes from user session listings.",
+        "Infer project workspace paths reliably from transcript context environments (Command Working Directory, Active Workspaces, and open files)."
+      ]
+    },
+    {
+      "version": "1.5.2",
+      "date": "2026-11-03",
+      "notes": [
+        "Only treat runtime workspace segments (agent-executions / agent-runs / agent-runtimes / .system_generated) as internal executions, so user conversations that merely read the AssetIWeave data directory are no longer dropped.",
+        "Resolve project paths across client flavors from the summary workspace_uris instead of pinning them to the app data directory.",
+        "Report explicitly skipped sessions through the session_skipped item so the core can distinguish a structural skip from a failed parse.",
+        "Resolve descriptor locators across all discovered flavor roots to keep the version token identical to the file read_session actually parses."
+      ]
+    },
     {
       "version": "1.5.1",
       "date": "2026-10-21",

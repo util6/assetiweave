@@ -22,6 +22,14 @@ function createMockLocalStorage(): Storage {
 describe("TeamWorkspace", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", createMockLocalStorage());
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
   });
 
   afterEach(() => {

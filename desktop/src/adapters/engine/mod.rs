@@ -9,4 +9,4 @@ pub(crate) mod runtime;
 pub(crate) mod surface_mapping;
 pub(crate) mod transport;
 
-pub(crate) use transport::{run_stdio, EngineError};
+pub(crate) use transport::run_stdio;

@@ -13,12 +13,6 @@ impl AppService {
         )
         .await?
         .ok_or_else(|| AppError::Conflict(format!("tenant membership not found: {tenant_id}")))?;
-        let adapters =
-            crate::backend::application::conversations::conversation_storage::list_adapters(
-                self.db.pool(),
-                tenant_id,
-            )
-            .await?;
         let mut context = self.context.clone();
         context.tenant = tenant;
         context.membership = membership;
@@ -29,9 +23,9 @@ impl AppService {
             context,
             agent_runtime_manager: self.agent_runtime_manager.clone(),
             agent_runtime: self.agent_runtime.clone(),
-            conversation_adapter_catalog: std::sync::Arc::new(
-                crate::backend::domain::conversations::ConversationAdapterCatalog::new(adapters),
-            ),
+            agent_execution_port: self.agent_execution_port.clone(),
+            browser_runtime: self.browser_runtime.clone(),
+            system_browser_reader: self.system_browser_reader.clone(),
         })
     }
 
@@ -61,13 +55,19 @@ impl AppService {
             context: snapshot.request_context.clone(),
             agent_runtime_manager: snapshot.agent_runtime_manager.clone(),
             agent_runtime: snapshot.agent_runtime.clone(),
-            conversation_adapter_catalog: snapshot.conversation_adapter_catalog.clone(),
+            agent_execution_port: snapshot.agent_execution_port.clone(),
+            browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
         }
+    }
+
+    pub fn agent_execution_port(&self) -> std::sync::Arc<dyn agent_contracts::AgentExecutionPort> {
+        self.agent_execution_port.clone()
     }
 
     #[cfg(test)]
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
-        let runtime = AppService::bootstrap_runtime(
+        let runtime = AppService::bootstrap_runtime_isolated(
             db_path,
             crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
         )
@@ -97,8 +97,39 @@ impl AppService {
             db_path: service.db_path,
             context: service.context,
             agent_runtime_manager: service.agent_runtime_manager,
+            agent_execution_port: runtime.agent_execution_port(),
             agent_runtime,
-            conversation_adapter_catalog: runtime.conversation_adapter_catalog(),
+            browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
+        })
+    }
+
+    #[cfg(test)]
+    pub async fn open_with_db_path_and_execution_port(
+        db_path: PathBuf,
+        agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
+    ) -> AppResult<Self> {
+        let service = Self::open_with_db_path(db_path).await?;
+        let runtime =
+            crate::backend::infrastructure::runtime::AppRuntime::for_test_with_execution_port(
+                service.db_path.clone(),
+                service.db.clone(),
+                service.context.clone(),
+                service.agent_runtime_manager.clone(),
+                service.agent_runtime.clone(),
+                agent_execution_port.clone(),
+            )
+            .await;
+        Ok(Self {
+            runtime: runtime.clone(),
+            db: service.db,
+            db_path: service.db_path,
+            context: service.context,
+            agent_runtime_manager: service.agent_runtime_manager,
+            agent_runtime: service.agent_runtime,
+            agent_execution_port,
+            browser_runtime: runtime.browser_runtime(),
+            system_browser_reader: runtime.system_browser_reader(),
         })
     }
 
@@ -227,9 +258,12 @@ impl AppService {
     pub async fn get_app_settings(
         &self,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        let file =
-            crate::backend::infrastructure::app_settings::get_app_settings_sqlx(self.db.pool())
-                .await?;
+        let home = self.runtime.config().home_dir.clone();
+        let file = crate::backend::infrastructure::app_settings::get_app_settings_with_home_sqlx(
+            self.db.pool(),
+            Some(&home),
+        )
+        .await?;
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -242,9 +276,14 @@ impl AppService {
         self.validate_agent_capability_assignments(&settings)
             .await?;
         self.validate_memory_settings(&settings).await?;
-        let file = crate::backend::infrastructure::app_settings::save_app_settings_sqlx(
+        let home = self.runtime.config().home_dir.clone();
+        // #345: a settings save bumps this tenant's `settings` revision in the
+        // same transaction as the persisted document.
+        let file = crate::backend::infrastructure::app_settings::save_app_settings_for_tenant_with_home_sqlx(
             self.db.pool(),
+            self.tenant_id(),
             settings,
+            Some(&home),
         )
         .await?;
         self.runtime
@@ -256,11 +295,14 @@ impl AppService {
         &self,
         locale: crate::backend::infrastructure::app_settings::AppLocale,
     ) -> AppResult<crate::backend::infrastructure::app_settings::AppSettingsFile> {
-        let file = crate::backend::infrastructure::app_settings::initialize_app_locale_sqlx(
-            self.db.pool(),
-            locale,
-        )
-        .await?;
+        let home = self.runtime.config().home_dir.clone();
+        let file =
+            crate::backend::infrastructure::app_settings::initialize_app_locale_with_home_sqlx(
+                self.db.pool(),
+                locale,
+                Some(&home),
+            )
+            .await?;
         self.runtime
             .update_app_settings_value(file.settings.clone());
         Ok(file)
@@ -301,12 +343,19 @@ impl AppService {
             if !installation.enabled || !installation.execution_ready() {
                 return Err(AppError::Conflict(format!("agent_not_ready: {agent_id}")));
             }
-            let catalog =
-                crate::backend::infrastructure::agent_market::CatalogCache::best_available()
-                    .map_err(AppError::external)?;
-            let item = catalog.item(agent_id).ok_or_else(|| {
-                AppError::Validation(format!("agent_capability_unsupported: {agent_id}"))
-            })?;
+            let repo = crate::backend::store::system::ExtensionCatalogReleaseRepository::new(
+                self.db.pool().clone(),
+            );
+            let item = if let Ok(Some((_, meta))) = repo.get_latest_agent_meta(agent_id).await {
+                meta.item
+            } else {
+                let catalog =
+                    crate::backend::domain::agents::market::catalog::CatalogService::bundled()
+                        .map_err(AppError::external)?;
+                catalog.item(agent_id).cloned().ok_or_else(|| {
+                    AppError::Validation(format!("agent_capability_unsupported: {agent_id}"))
+                })?
+            };
             let purpose = match action_id.as_str() {
                 "translation.card" => "card_translation",
                 "memory.extraction" | "memory.generation" | "memory.project" | "memory.global"
@@ -333,10 +382,12 @@ impl AppService {
     }
 
     pub async fn run_doctor(&self) -> AppResult<Value> {
+        let home = self.runtime.config().home_dir.clone();
         let backup_root =
-            crate::backend::application::catalog::catalog_ops::skill_backup_root_sqlx(
+            crate::backend::application::catalog::catalog_ops::skill_backup_root_with_home_sqlx(
                 self.db.pool(),
                 self.tenant_id(),
+                Some(&home),
             )
             .await?;
         let runtime_statuses = self.list_conversation_adapter_runtime_statuses().await?;

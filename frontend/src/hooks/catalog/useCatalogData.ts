@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -37,6 +37,7 @@ export function useCatalogData() {
   const scope = useQueryScope();
   const activeScope = scope ?? { tenantId: "default", epoch: 1 };
   const enabled = Boolean(scope);
+  const lastAssetKindRef = useRef<AssetKind>(DEFAULT_ASSET_KIND);
 
   const [optimisticNavigation, setOptimisticNavigation] =
     useState<NavigationModel | null>(null);
@@ -44,6 +45,7 @@ export function useCatalogData() {
   // 租户/作用域切换时立即清除乐观导航，防止上一租户状态遮蔽新租户 Query 缓存
   useEffect(() => {
     setOptimisticNavigation(null);
+    lastAssetKindRef.current = DEFAULT_ASSET_KIND;
   }, [activeScope.tenantId, activeScope.epoch]);
 
   const { save: saveNav, schedule: scheduleNav } = useSaveNavigation(
@@ -77,7 +79,16 @@ export function useCatalogData() {
 
   const navigationModel =
     optimisticNavigation ?? navigationQuery.data ?? fallbackNavigationModel;
-  const activeAssetKind = getActiveAssetKind(navigationModel);
+  /**
+   * 切换到对话/记忆等非资产 Tab 时，导航模型的 activeHeaderTab 已经没有
+   * `assetKind`。此处沿用最近一次有效的资产 Tab，避免 assets 查询键在
+   * `undefined` 与具体 kind 之间来回跳变，从而触发多余的全量 `listAssets(undefined)`。
+   */
+  const rawAssetKind = getActiveAssetKind(navigationModel);
+  if (rawAssetKind !== undefined) {
+    lastAssetKindRef.current = rawAssetKind;
+  }
+  const activeAssetKind = rawAssetKind ?? lastAssetKindRef.current;
 
   const assetsQuery = useQuery({
     ...assetsQueryOptions(activeScope, activeAssetKind),
@@ -271,3 +282,5 @@ function getActiveAssetKind(model: NavigationModel): AssetKind | undefined {
   return model.headerTabs.find((tab) => tab.id === model.activeHeaderTabId)
     ?.assetKind;
 }
+
+const DEFAULT_ASSET_KIND: AssetKind = "skill";

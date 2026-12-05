@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "antigravity",
   "name": "Antigravity",
-  "version": "1.5.1",
+  "version": "1.9.1",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -13,15 +13,16 @@
     "probe",
     "list_sessions",
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "input_kinds": [
     "live",
-    "directory"
+    "directory",
+    "sqlite"
   ],
   "card_contract_version": 1,
   "projection_version": 1,
+  "app_kind": "antigravity",
   "card_kinds": [
     {
       "id": "antigravity.answer",
@@ -76,6 +77,17 @@
       ]
     },
     {
+      "id": "antigravity.reasoning",
+      "semantic_role": "reasoning",
+      "label": "Reasoning",
+      "default_renderer": "markdown",
+      "allowed_renderers": [
+        "markdown",
+        "plain"
+      ],
+      "icon_hint": "brain"
+    },
+    {
       "id": "antigravity.skill-content",
       "semantic_role": "skill",
       "label": "Skill 内容",
@@ -95,6 +107,28 @@
         "plain",
         "json"
       ]
+    },
+    {
+      "id": "antigravity.ambient",
+      "semantic_role": "ambient",
+      "label": "环境探查",
+      "default_renderer": "compact_action",
+      "allowed_renderers": [
+        "compact_action",
+        "plain"
+      ]
+    },
+    {
+      "id": "antigravity.plan",
+      "semantic_role": "plan",
+      "label": "任务列表",
+      "default_renderer": "markdown",
+      "allowed_renderers": [
+        "markdown",
+        "plain",
+        "json"
+      ],
+      "icon_hint": "book-open"
     }
   ]
 }

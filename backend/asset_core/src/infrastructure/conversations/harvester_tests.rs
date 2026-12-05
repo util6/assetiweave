@@ -1,12 +1,12 @@
 use super::*;
 
-async fn run_conversation_harvester_for_source(source: &ConversationSource) -> InfraResult<()> {
+async fn run_conversation_harvester_for_source(source: &ConversationStream) -> InfraResult<()> {
     run_conversation_harvester_for_source_with_settings(source, &serde_json::json!({})).await
 }
 
 async fn run_conversation_harvester_for_adapter_source(
     adapter: Option<&ConversationAdapter>,
-    source: &ConversationSource,
+    source: &ConversationStream,
     full_reparse: bool,
 ) -> InfraResult<()> {
     run_conversation_harvester_with_control(
@@ -317,17 +317,14 @@ async fn full_reparse_tells_web_harvesters_to_bypass_incremental_caches() {
     );
 }
 
-fn source_fixture(path: &Path) -> ConversationSource {
-    ConversationSource {
+fn source_fixture(path: &Path) -> ConversationStream {
+    ConversationStream {
         id: "fixture-source".to_string(),
         adapter_id: "fixture-web".to_string(),
         name: "Fixture".to_string(),
         kind: ConversationSourceKind::Directory,
         location: path.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -351,6 +348,7 @@ fn adapter_fixture(manifest_path: &Path) -> ConversationAdapter {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }

@@ -3,7 +3,6 @@ use super::memory_recall_workflow::{
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
-use crate::backend::domain::{ConversationPartKind, ConversationPartRole, ConversationSourceKind};
 use sha2::{Digest, Sha256};
 
 pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTurn) -> String {
@@ -62,7 +61,7 @@ pub async fn parse_and_validate_recall_output(
             "{}:{}:{}",
             reference.record_kind.as_str(),
             reference.session_id,
-            reference.question_id.as_deref().unwrap_or_default()
+            reference.turn_id.as_deref().unwrap_or_default()
         );
         if !session_keys.insert(key) {
             continue;
@@ -83,8 +82,8 @@ pub async fn parse_and_validate_recall_output(
         let key = format!(
             "{}:{}:{}:{}",
             reference.record_kind.as_str(),
-            reference.question_id,
-            reference.turn_id.as_deref().unwrap_or_default(),
+            reference.turn_id,
+            reference.part_id.as_deref().unwrap_or_default(),
             reference.block_id
         );
         if !content_keys.insert(key) {
@@ -111,12 +110,11 @@ pub async fn parse_and_validate_recall_output(
     let referenced_ids = valid_sessions
         .iter()
         .flat_map(|reference| {
-            std::iter::once(reference.session_id.as_str()).chain(reference.question_id.as_deref())
+            std::iter::once(reference.session_id.as_str()).chain(reference.turn_id.as_deref())
         })
         .chain(valid_content.iter().flat_map(|reference| {
             std::iter::once(reference.session_id.as_str())
-                .chain(std::iter::once(reference.question_id.as_str()))
-                .chain(reference.turn_id.as_deref())
+                .chain(std::iter::once(reference.turn_id.as_str()))
                 .chain(std::iter::once(reference.block_id.as_str()))
         }));
     for id in referenced_ids {
@@ -156,8 +154,9 @@ pub fn recall_conversation_session_id(session_id: &str) -> String {
     stable_recall_id("conversation-session", &[RECALL_SOURCE_ID, session_id])
 }
 
-pub fn recall_conversation_turn_id(session_id: &str, turn_id: &str) -> String {
-    stable_recall_id("conversation-turn", &[session_id, turn_id])
+/// Recall 轮次在会话内的位置身份：与核心轮次主键同一公式。
+pub fn recall_conversation_turn_id(session_id: &str, turn_index: i64) -> String {
+    crate::backend::domain::derive_conversation_turn_id(session_id, turn_index)
 }
 
 pub fn stable_recall_id(prefix: &str, parts: &[&str]) -> String {
@@ -172,9 +171,9 @@ pub fn stable_recall_id(prefix: &str, parts: &[&str]) -> String {
 pub fn fingerprint_turns(turns: &[crate::backend::domain::NormalizedConversationTurn]) -> String {
     let mut hasher = Sha256::new();
     for turn in turns {
-        hasher.update(turn.external_id.as_bytes());
+        hasher.update(turn.external_id.as_deref().unwrap_or_default().as_bytes());
         hasher.update(b"\0");
-        hasher.update(turn.user_text.as_bytes());
+        hasher.update(turn.prompt.as_bytes());
         for part in &turn.parts {
             hasher.update(format!("{:?}:{:?}", part.role, part.kind).as_bytes());
             hasher.update(b"\0");

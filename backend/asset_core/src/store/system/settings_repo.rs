@@ -28,6 +28,28 @@ pub async fn save_app_settings_sqlx(
     schema_version: u32,
     settings: &Value,
 ) -> StoreResult<()> {
+    save_app_settings_inner(pool, None, schema_version, settings).await
+}
+
+/// Settings save that also bumps the tenant's `settings` revision (#345).
+///
+/// Settings are stored globally, but the revision is per tenant: the caller
+/// that owns the tenant context (AppService) decides whose doorbell rings.
+pub async fn save_app_settings_for_tenant_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    schema_version: u32,
+    settings: &Value,
+) -> StoreResult<()> {
+    save_app_settings_inner(pool, Some(tenant_id), schema_version, settings).await
+}
+
+async fn save_app_settings_inner(
+    pool: &SqlitePool,
+    tenant_id: Option<&str>,
+    schema_version: u32,
+    settings: &Value,
+) -> StoreResult<()> {
     let settings_json = crate::backend::store::codec::encode_json(settings)?;
     let mut query = QueryBuilder::<Sqlite>::new(
         "INSERT INTO app_settings (settings_id, schema_version, settings_json, updated_at) ",
@@ -50,8 +72,18 @@ pub async fn save_app_settings_sqlx(
             END,
             updated_at = excluded.updated_at",
     );
-    query.build().execute(pool).await?;
-    Ok(())
+    let mut tx = pool.begin().await.map_err(StoreError::external)?;
+    query.build().execute(&mut *tx).await?;
+    if let Some(tenant_id) = tenant_id {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Settings,
+        )
+        .await
+        .map_err(StoreError::external)?;
+    }
+    tx.commit().await.map_err(StoreError::external)
 }
 
 pub async fn initialize_app_locale_sqlx(pool: &SqlitePool, locale: &str) -> StoreResult<Value> {

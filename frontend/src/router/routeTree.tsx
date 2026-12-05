@@ -1,14 +1,33 @@
 import { useCallback } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import {
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   lazyRouteComponent,
   Navigate,
   Outlet,
 } from "@tanstack/react-router";
+import { webAccountsQueryOptions } from "../app/query/accountQueries";
+import type { QueryScope } from "../app/query/catalogQueries";
+import {
+  conversationAdaptersQueryOptions,
+  conversationSessionsQueryOptions,
+} from "../app/query/conversationQueries";
+import { memoryRecentSnapshotQueryOptions } from "../app/query/memoryQueries";
+import { usageDashboardQueryOptions } from "../app/query/usageQueries";
 import { AppSkeleton } from "../components/foundation/skeleton";
+import { buildRecentQueryParams } from "../components/memory/recent/recentModel";
 import { TaskNotificationBubble } from "../components/tasks/TaskNotificationBubble";
+import { useConversationUiStore } from "../store/ui/conversationUiStore";
+import { useMemoryUiStore } from "../store/ui/memoryUiStore";
+import { useUsageUiStore } from "../store/ui/usageUiStore";
 import { useWorkspaceContext } from "./WorkspaceContext";
+
+/** 路由上下文：注入 QueryClient 与当前租户作用域，供 hover 预加载预热目标页数据。 */
+export interface AppRouterContext {
+  queryClient?: QueryClient;
+  getQueryScope?: () => QueryScope | null;
+}
 
 const CatalogPage = lazyRouteComponent(
   () => import("../pages/catalog/CatalogPage"),
@@ -85,7 +104,6 @@ function SourcesView() {
       onAssetReveal={(path) => void catalog.revealPath(path)}
       onApplyAssetUpdate={catalog.applyAssetUpdate}
       onCatalogRefresh={catalog.refreshOverview}
-      onClearDeploymentPlan={catalog.clearDeploymentPlan}
       onManualOpen={onManualOpen}
       onNotifyError={(message) =>
         catalog.showNotification({ tone: "error", message })
@@ -284,7 +302,63 @@ function UnderConstructionView() {
   return <UnderConstructionPage onManualOpen={onManualOpen} />;
 }
 
-export const rootRoute = createRootRoute({
+/**
+ * Hover 预加载的数据预热：直接 `void prefetchQuery(...)`，绝不 `await` 阻塞路由切换。
+ * 只预热首屏可见的首批查询，缓存新鲜时 prefetch 自身即零请求。
+ */
+function prefetchConversationBrowser(
+  context: AppRouterContext,
+  recordKind: "session" | "web",
+): void {
+  const { queryClient, getQueryScope } = context;
+  if (!queryClient) return;
+  const scope = getQueryScope?.();
+  if (!scope) return;
+  const { selectedWebSourceId, query } =
+    useConversationUiStore.getState().slices[recordKind];
+  const sourceId = recordKind === "web" ? selectedWebSourceId : null;
+  void queryClient.prefetchQuery(
+    conversationAdaptersQueryOptions(scope, recordKind),
+  );
+  void queryClient.prefetchQuery(
+    conversationSessionsQueryOptions(scope, recordKind, query, sourceId),
+  );
+  if (recordKind === "web") {
+    void queryClient.prefetchQuery(webAccountsQueryOptions(scope));
+  }
+}
+
+function prefetchUsageDashboard(context: AppRouterContext): void {
+  const { queryClient, getQueryScope } = context;
+  if (!queryClient) return;
+  const scope = getQueryScope?.();
+  if (!scope) return;
+  const { endDate, selectedInstance, selectedProject, startDate, timeRange } =
+    useUsageUiStore.getState();
+  void queryClient.prefetchQuery(
+    usageDashboardQueryOptions(scope, {
+      timeRange,
+      startDate,
+      endDate,
+      sourceId: selectedInstance === "all" ? undefined : selectedInstance,
+      projectPath: selectedProject === "all" ? undefined : selectedProject,
+      timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+    }),
+  );
+}
+
+function prefetchMemoryRecent(context: AppRouterContext): void {
+  const { queryClient, getQueryScope } = context;
+  if (!queryClient) return;
+  const scope = getQueryScope?.();
+  if (!scope) return;
+  const params = buildRecentQueryParams(useMemoryUiStore.getState().timeRange);
+  void queryClient.prefetchQuery(
+    memoryRecentSnapshotQueryOptions(scope, params),
+  );
+}
+
+export const rootRoute = createRootRouteWithContext<AppRouterContext>()({
   component: () => (
     <>
       <Outlet />
@@ -331,6 +405,7 @@ export const conversationsSessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conversations/sessions",
   component: ConversationsSessionsView,
+  loader: ({ context }) => prefetchConversationBrowser(context, "session"),
   pendingComponent: ColumnsPending,
 });
 
@@ -338,6 +413,7 @@ export const conversationsWebRecordsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conversations/web-records",
   component: ConversationsWebRecordsView,
+  loader: ({ context }) => prefetchConversationBrowser(context, "web"),
   pendingComponent: ColumnsPending,
 });
 
@@ -345,6 +421,7 @@ export const conversationsUsageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conversations/usage",
   component: ConversationsUsageView,
+  loader: ({ context }) => prefetchUsageDashboard(context),
   pendingComponent: CardsPending,
 });
 
@@ -359,6 +436,7 @@ export const memoryRecentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/memory/recent",
   component: MemoryRecentView,
+  loader: ({ context }) => prefetchMemoryRecent(context),
   pendingComponent: ColumnsPending,
 });
 

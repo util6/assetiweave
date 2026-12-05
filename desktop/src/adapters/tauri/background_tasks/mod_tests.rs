@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::infrastructure::agent_market::AgentLifecycleTaskSnapshot;
 use crate::backend::{
     application::{
         AgentMarketRefreshResult, ConversationAdapterPackageInstallParams,
@@ -13,6 +14,7 @@ use crate::backend::{
     infrastructure::agent_market::{LifecycleTaskPhase, LifecycleTaskState},
 };
 use chrono::Utc;
+use std::time::Duration;
 
 fn params(record_kind: Option<&str>) -> ConversationSyncParams {
     ConversationSyncParams {
@@ -307,6 +309,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
     let (adapter, adapter_should_start) = registry
         .begin_conversation_adapter_package_install(&ConversationAdapterPackageInstallParams {
             catalog_url: None,
+            source_dir: None,
             package_id: "shared-kernel-agent".to_string(),
             version: Some("1.0.0".to_string()),
             dry_run: false,
@@ -326,7 +329,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
             Box::new(move |_| {
                 agent_wait
                     .recv_timeout(Duration::from_secs(1))
-                    .map_err(|error| crate::backend::application::AppError::external(error))?;
+                    .map_err(crate::backend::application::AppError::external)?;
                 Ok(serde_json::json!({ "domain": "agent" }))
             }),
         )
@@ -337,7 +340,7 @@ async fn conversation_and_agent_lifecycle_use_one_kernel_task_runtime() {
             Box::new(move |_| {
                 adapter_wait
                     .recv_timeout(Duration::from_secs(1))
-                    .map_err(|error| crate::backend::application::AppError::external(error))?;
+                    .map_err(crate::backend::application::AppError::external)?;
                 Ok(serde_json::json!({ "domain": "conversation" }))
             }),
         )
@@ -678,6 +681,54 @@ fn conversation_package_uninstall_uses_the_shared_background_task_registry() {
     assert_eq!(running.action, "uninstall");
     assert_eq!(running.phase.as_deref(), Some("uninstalling"));
     assert!(registry.has_running_tasks());
+}
+
+#[test]
+fn conversation_package_pipeline_snapshot_is_projected_from_task_runtime() {
+    use crate::backend::infrastructure::tasks::{TaskKind, TaskRuntime, TaskSpec};
+
+    let task_runtime = TaskRuntime::new();
+    let registry = BackgroundTaskRegistry::with_task_runtime(task_runtime.clone());
+    let mut spec = TaskSpec::new(
+        TaskKind::ScriptInstall,
+        Some("conversation-adapter:install:com.assetiweave.codex-session".to_string()),
+    );
+    spec.detail = serde_json::json!({
+        "item_id": "com.assetiweave.codex-session",
+        "package_id": "com.assetiweave.codex-session",
+        "action": "install",
+        "version": "1.9.4",
+        "dry_run": false,
+    });
+    let registered = task_runtime
+        .register_external(spec)
+        .expect("register script install task");
+    let task_id = match registered {
+        crate::backend::infrastructure::tasks::ExternalRegistrationOutcome::Started(s) => s.task_id,
+        _ => panic!("expected Started"),
+    };
+
+    let running = registry
+        .conversation_script_install_snapshot()
+        .expect("read snapshot")
+        .expect("snapshot exists");
+    assert_eq!(running.id, task_id);
+    assert_eq!(running.package_id, "com.assetiweave.codex-session");
+    assert_eq!(running.action, "install");
+    assert_eq!(running.status, BackgroundTaskStatus::Running);
+
+    task_runtime
+        .complete_external(&task_id, Ok(serde_json::json!({ "installed": true })))
+        .expect("complete task");
+    let completed = registry
+        .conversation_script_install_snapshot()
+        .expect("read completed snapshot")
+        .expect("completed snapshot exists");
+    assert_eq!(completed.status, BackgroundTaskStatus::Completed);
+    assert_eq!(
+        completed.result,
+        Some(serde_json::json!({ "installed": true }))
+    );
 }
 
 #[test]
@@ -1133,6 +1184,7 @@ fn application_owned_conversation_script_tasks_conflict_across_tenants() {
     let registry = BackgroundTaskRegistry::default();
     let params = ConversationAdapterPackageInstallParams {
         catalog_url: None,
+        source_dir: None,
         package_id: "fixture-package".to_string(),
         version: Some("1.0.0".to_string()),
         dry_run: false,
@@ -1354,6 +1406,8 @@ fn cancelled_error() -> AiExecutionError {
 }
 
 impl BackgroundTaskRegistry {
+    // 测试辅助透传方法，保持与 begin_agent_lifecycle 对齐的轻量多参形式。
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_agent_lifecycle_for_tenant(
         &self,
         _tenant_id: &str,

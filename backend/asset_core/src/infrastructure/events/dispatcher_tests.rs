@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::domain::conversations::DomainEvent;
+use crate::backend::infrastructure::events::ConsumerFuture;
 use crate::backend::infrastructure::InfraError;
 use crate::backend::store::system::outbox_repo::append_outbox_event_sqlx_tx;
 use std::sync::{
@@ -549,10 +550,4 @@ async fn stop_waits_for_tracked_worker_without_dropping_handle() {
 
     drop(pool);
     let _ = std::fs::remove_file(&path);
-}
-
-fn event_id(event: &DomainEvent) -> &str {
-    match event {
-        DomainEvent::ConversationSourceCommitted { event_id, .. } => event_id,
-    }
 }

@@ -32,11 +32,14 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Check unused code (knip)
+        run: pnpm knip
+
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Check Agent catalog metadata
-        run: pnpm agent-catalog:check
+      - name: Test guard self-checks
+        run: pnpm guards:test
 
       - name: Type check
         run: pnpm typecheck
@@ -79,6 +82,13 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install cargo-nextest and cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,cargo-deny
 
       - name: Cache Rust
         uses: swatinem/rust-cache@v2
@@ -88,19 +98,28 @@ jobs:
             desktop -> target
 
       - name: Check Rust formatting
-        run: cargo fmt --all -- --check
+        run: pnpm rust:fmt
 
       - name: Check module boundaries
-        run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 bash scripts/check-module-boundaries.sh
+        run: BOUNDARY_REQUIRE_FOUR_BACKEND_ROOTS=1 pnpm check:boundaries
+
+      - name: Check plugin architecture guards
+        run: pnpm plugin-guards:check
 
       - name: Test module boundary guards
-        run: bash scripts/check-module-boundaries.test.sh
+        run: pnpm test:boundaries
 
       - name: Check surface matrix
-        run: bash scripts/gen-surface-matrix.sh --check
+        run: pnpm check:surface-matrix
+
+      - name: Clippy
+        run: pnpm rust:clippy
 
       - name: Test Rust workspace
-        run: cargo test --workspace -- --test-threads=1
+        run: pnpm rust:test
+
+      - name: Check dependency advisories and bans
+        run: pnpm rust:deny
 
   windows:
     name: Windows Rust / Frontend
@@ -124,6 +143,11 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
       - name: Cache Rust
         uses: swatinem/rust-cache@v2
         with:
@@ -132,10 +156,10 @@ jobs:
             desktop -> target
 
       - name: Check Rust workspace
-        run: cargo check --workspace
+        run: pnpm rust:check
 
       - name: Test Rust workspace
-        run: cargo test --workspace -- --test-threads=1
+        run: pnpm rust:test
 
       - name: Build desktop binary for startup self-check
         run: cargo build -p assetiweave --bin assetiweave

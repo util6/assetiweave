@@ -1,122 +1,146 @@
+#[path = "memory_commit.rs"]
+mod memory_commit;
+
 use crate::args::memory::{
-    MemoryArgs, MemoryCommand, MemoryContextCommand, MemoryProjectCommand, MemoryRecallCommand,
-    MemoryRecallSessionCommand, MemoryRecallTurnCommand, MemoryRecentCommand, MemoryTaskCommand,
+    MemoryArgs, MemoryCommand, MemoryProjectCommand, MemoryRecentCommand, MemoryStateCommand,
+    MemoryStatusArgs, MemoryWatermarkCommand,
 };
 use crate::args::OutputFormat;
 use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
-use asset_core::domain::MemoryScope;
+use asset_core::domain::NodeStatus;
 
-pub async fn handle_memory(args: MemoryArgs, _format: OutputFormat) -> Result<()> {
+pub async fn handle_memory(args: MemoryArgs, format: OutputFormat) -> Result<()> {
     let service = CliService::bootstrap().await?;
     match args.command {
         MemoryCommand::Recent(r) => match r.command {
-            MemoryRecentCommand::Get => {
-                let res = service.memory().get_recent_snapshot().await?;
-                render::render_json_value(&res);
-            }
-        },
-        MemoryCommand::Context(c) => match c.command {
-            MemoryContextCommand::Resolve(r) => {
-                let project_path = if r.current_project {
-                    std::env::current_dir()
-                        .ok()
-                        .map(|p| p.to_string_lossy().to_string())
-                } else {
-                    r.project
+            MemoryRecentCommand::Get(g) => {
+                let params = asset_core::application::MemoryRecentQueryParams {
+                    window: g
+                        .time
+                        .resolve()
+                        .map_err(|err| *err)?
+                        .map(|window| window.canonical()),
+                    since: None,
+                    until: None,
+                    all: g.all,
                 };
-                let res = service
-                    .memory()
-                    .resolve_context(project_path, r.query, r.token_budget)
-                    .await?;
-                render::render_json_value(&res);
+                let res = service.memory().get_recent_snapshot(params).await?;
+                render::render_memory_markdown_view(&res, format);
             }
         },
         MemoryCommand::Project(p) => match p.command {
             MemoryProjectCommand::Get(g) => {
-                let res = service.memory().get_project(g.project_path).await?;
-                render::render_json_value(&res);
-            }
-        },
-        MemoryCommand::Rebuild(rb) => {
-            let project_path = if rb.current_project {
-                std::env::current_dir()
-                    .ok()
-                    .map(|p| p.to_string_lossy().to_string())
-            } else {
-                rb.project
-            };
-            let params = asset_core::application::MemoryScopeRebuildParams {
-                scope: MemoryScope::default(),
-                target: None,
-                project_path,
-                reason: None,
-            };
-            let res = service.memory().rebuild(params).await?;
-            render::render_json_value(&res);
-        }
-        MemoryCommand::Task(t) => match t.command {
-            MemoryTaskCommand::List(l) => {
-                let res = service.memory().list_tasks(l.active_only)?;
-                render::render_json_value(&res);
-            }
-            MemoryTaskCommand::Get(g) => {
-                let res = service.memory().get_task(g.task_id)?;
-                render::render_json_value(&res);
-            }
-            MemoryTaskCommand::Cancel(c) => {
-                let res = service.memory().cancel_task(c.task_id)?;
-                render::render_json_value(&res);
-            }
-            MemoryTaskCommand::Retry(rt) => {
-                let res = service.memory().retry_task(rt.task_id).await?;
-                render::render_json_value(&res);
-            }
-        },
-        MemoryCommand::Recall(rc) => match rc.command {
-            MemoryRecallCommand::Search(s) => {
-                let params = asset_core::application::MemoryRecallSearchParams {
-                    query: s.query,
-                    scope: MemoryScope::default(),
-                    since: None,
-                    until: None,
-                    file: None,
-                    command: None,
-                    error: None,
-                    limit: Some(s.limit),
-                    offset: Some(s.offset),
+                let project_path = if g.current_project {
+                    std::env::current_dir()
+                        .ok()
+                        .map(|p| p.to_string_lossy().to_string())
+                } else {
+                    g.project_path
                 };
-                let res = service.memory().search_recall(params).await?;
+                let project_path = project_path.ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "project path is required (provide <project_path> or use --current-project)"
+                    )
+                })?;
+                let res = service.memory().get_project(project_path).await?;
+                render::render_memory_markdown_view(&res, format);
+            }
+        },
+        MemoryCommand::State(s) => match s.command {
+            MemoryStateCommand::Get(g) => {
+                let project = if g.current_project {
+                    std::env::current_dir()
+                        .ok()
+                        .map(|p| p.to_string_lossy().to_string())
+                } else {
+                    g.project
+                };
+                let res = service.memory().get_state(project).await?;
+                if g.raw {
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                } else {
+                    render::render_json_value(&res);
+                }
+            }
+        },
+        MemoryCommand::Status(st) => {
+            handle_status(st, &service, format).await?;
+        }
+        MemoryCommand::Commit(c) => {
+            memory_commit::handle_commit(*c, &service, format).await?;
+        }
+        MemoryCommand::Watermark(w) => match w.command {
+            MemoryWatermarkCommand::Check(chk) => {
+                let res = service
+                    .memory()
+                    .check_watermark(&chk.project, &chk.session_id)
+                    .await?;
                 render::render_json_value(&res);
             }
-            MemoryRecallCommand::Session(sess) => match sess.command {
-                MemoryRecallSessionCommand::Create(_c) => {
-                    let res = service
-                        .memory()
-                        .create_recall_session(MemoryScope::default())
-                        .await?;
-                    render::render_json_value(&res);
-                }
-                MemoryRecallSessionCommand::Get(g) => {
-                    let res = service.memory().get_recall_session(g.session_id).await?;
-                    render::render_json_value(&res);
-                }
-            },
-            MemoryRecallCommand::Turn(t) => match t.command {
-                MemoryRecallTurnCommand::Send(sd) => {
-                    let res = service
-                        .memory()
-                        .send_recall_turn(sd.session_id, sd.query)
-                        .await?;
-                    render::render_json_value(&res);
-                }
-                MemoryRecallTurnCommand::Cancel(cx) => {
-                    let res = service.memory().cancel_recall_turn(cx.turn_id).await?;
-                    render::render_json_value(&res);
-                }
-            },
+            MemoryWatermarkCommand::Advance(adv) => {
+                let res = service
+                    .memory()
+                    .advance_watermark(&adv.project, &adv.session_id, adv.turn)
+                    .await?;
+                render::render_json_value(&res);
+            }
+            MemoryWatermarkCommand::Reset(rst) => {
+                let res = service
+                    .memory()
+                    .reset_watermarks(rst.project.as_deref())
+                    .await?;
+                render::render_json_value(&res);
+            }
         },
+    }
+    Ok(())
+}
+
+async fn handle_status(
+    st: MemoryStatusArgs,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
+    let status: NodeStatus = st.status.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
+    if status == NodeStatus::Continued {
+        anyhow::bail!("node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed");
+    }
+    let project_slug = st.project.as_deref().map(|p| {
+        if p.contains('/') || p.contains('\\') {
+            asset_core::application::memory::project_path_to_slug(p)
+        } else {
+            p.to_string()
+        }
+    });
+    let res = service
+        .memory()
+        .update_node_status(&st.node_id, status, project_slug.as_deref())
+        .await?;
+
+    match format {
+        OutputFormat::Json => render::render_json_value(&serde_json::to_value(&res)?),
+        OutputFormat::Table => {
+            let mut table = comfy_table::Table::new();
+            table.load_preset(comfy_table::presets::UTF8_FULL);
+            table.set_header(vec![
+                "Node ID",
+                "Status",
+                "Summary",
+                "Turn Started At",
+                "Updated At",
+            ]);
+            let started = res.turn_started_at.as_deref().unwrap_or("-");
+            table.add_row(vec![
+                &res.id,
+                res.status.as_str(),
+                &res.summary,
+                started,
+                &res.updated_at,
+            ]);
+            println!("{table}");
+        }
     }
     Ok(())
 }

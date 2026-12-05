@@ -1,11 +1,6 @@
 use chrono::Utc;
 use sqlx::SqlitePool;
-use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs,
-    path::{Path, PathBuf},
-};
-use uuid::Uuid;
+use std::collections::HashMap;
 
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::{Asset, AssetKind, Source};
@@ -205,7 +200,6 @@ pub async fn refresh_recorded_assets(pool: &SqlitePool, tenant_id: &str) -> AppR
 
 pub async fn cleanup_orphan_asset_records(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
     crate::backend::store::delete_orphan_asset_mounts_sqlx(pool, tenant_id).await?;
-    crate::backend::store::delete_orphan_deployment_state_sqlx(pool, tenant_id).await?;
     crate::backend::store::delete_orphan_skill_remote_sources_sqlx(pool, tenant_id)
         .await
         .map_err(AppError::external)?;

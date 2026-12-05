@@ -1,3 +1,9 @@
+pub mod account;
+pub use account::*;
+pub mod adapter_upgrade;
+pub use adapter_upgrade::*;
+pub mod adapter_toggle;
+pub use adapter_toggle::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,28 +28,32 @@ pub struct ConversationSessionViewModel {
     pub session_id: String,
     pub updated_at: Option<String>,
     pub updated_at_human: String,
-    pub latest_user_prompt: Option<String>,
+    pub latest_prompt: Option<String>,
     pub turn_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_turn_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_start_turn_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub window_start_user_prompt: Option<String>,
+    pub window_start_prompt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_end_turn_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub window_end_user_prompt: Option<String>,
+    pub window_end_prompt: Option<String>,
     pub project_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_path: Option<String>,
     pub adapter_id: String,
+    pub project_slug: String,
+    pub watermark: u32,
+    pub unprocessed_turns: u32,
 }
 
 impl ConversationSessionViewModel {
     pub fn from_item(
         item: &asset_core::domain::conversations::ConversationSessionListItem,
         now: chrono::DateTime<chrono::Utc>,
+        watermark: u32,
     ) -> Self {
         let short_id = asset_core::domain::conversation_id_fragment(&item.session.id);
         let updated_at_human = format_relative_time(
@@ -69,18 +79,22 @@ impl ConversationSessionViewModel {
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "(global)".to_string());
 
+        let project_slug =
+            asset_core::application::memory::project_path_to_slug(effective_path.unwrap_or(""));
+        let unprocessed_turns = (item.turn_count as u32).saturating_sub(watermark);
+
         Self {
             short_id,
             session_id: item.session.id.clone(),
             updated_at: item.session.updated_at.clone(),
             updated_at_human,
-            latest_user_prompt: item.latest_user_prompt.clone(),
+            latest_prompt: item.latest_prompt.clone(),
             turn_count: item.turn_count,
             window_turn_count: item.window_turn_count,
             window_start_turn_index: item.window_start_turn_index,
-            window_start_user_prompt: item.window_start_user_prompt.clone(),
+            window_start_prompt: item.window_start_prompt.clone(),
             window_end_turn_index: item.window_end_turn_index,
-            window_end_user_prompt: item.window_end_user_prompt.clone(),
+            window_end_prompt: item.window_end_prompt.clone(),
             project_name,
             project_path: item
                 .session
@@ -88,7 +102,21 @@ impl ConversationSessionViewModel {
                 .clone()
                 .or_else(|| item.session.last_cwd.clone()),
             adapter_id: item.session.adapter_id.clone(),
+            project_slug,
+            watermark,
+            unprocessed_turns,
         }
+    }
+
+    /// 由外部批量水位索引（`AppService::memory_session_watermark_index`）驱动的视图构造。
+    ///
+    /// 渲染层不再自行读取/收敛记忆状态文件，避免逐行 I/O 与业务规则重复。
+    pub fn from_item_with_watermark(
+        item: &asset_core::domain::conversations::ConversationSessionListItem,
+        now: chrono::DateTime<chrono::Utc>,
+        watermark: u32,
+    ) -> Self {
+        Self::from_item(item, now, watermark)
     }
 }
 

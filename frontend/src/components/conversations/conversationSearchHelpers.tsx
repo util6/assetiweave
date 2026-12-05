@@ -1,9 +1,10 @@
 import { type CSSProperties, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import clsx from "clsx";
 
 import type { Translator } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
+import { TruncatedText } from "../foundation/TruncatedText";
 import type {
   ConversationSearchCardType,
   ConversationSearchHit,
@@ -25,7 +26,7 @@ export interface ConversationSearchAppChipMeta {
 }
 
 export function getHitKey(hit: ConversationSearchHit): string {
-  return `${hit.session.id}-${hit.block_id}-${hit.question_id}-${hit.part_id ?? ""}`;
+  return `${hit.session.id}-${hit.block_id}-${hit.turn_id}-${hit.part_id ?? ""}`;
 }
 
 /**
@@ -83,18 +84,18 @@ export function SearchHitMetaChip({
   label: string;
 }) {
   return (
-    <span
+    <TruncatedText
       className={cn(
-        "inline-flex h-5 max-w-full items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-theme-control-border bg-theme-control/80 px-2 text-code-xs font-medium text-on-surface-variant shadow-[var(--theme-shadow-control-inset)]",
+        "h-5 max-w-full rounded-md border border-theme-control-border bg-theme-control/80 px-2 text-code-xs font-medium leading-[18px] text-on-surface-variant shadow-[var(--theme-shadow-control-inset)]",
         className,
       )}
+      inline
       style={
         accentColor ? searchHitMetaChipAccentStyle(accentColor) : undefined
       }
-      title={label}
     >
       {label}
-    </span>
+    </TruncatedText>
   );
 }
 
@@ -149,7 +150,7 @@ export function SearchCardTypeFilterButton({
       }}
       type="button"
     >
-      {cardType === "question" ? (
+      {cardType === "prompt" ? (
         <span
           className="size-2 rounded-full"
           style={{ backgroundColor: palette.accentColor }}
@@ -240,7 +241,7 @@ export function SearchCardTypeBadge({
         color: palette.accentColor,
       }}
     >
-      {cardType === "question" ? (
+      {cardType === "prompt" ? (
         <span
           className="size-1.5 rounded-full"
           style={{ backgroundColor: palette.accentColor }}
@@ -265,7 +266,7 @@ export function searchCardTypePalette(
   cardType: ConversationSearchCardType,
   colors: ConversationContentCardColorSettings,
 ) {
-  if (cardType === "question") {
+  if (cardType === "prompt") {
     return {
       accentColor: "rgb(var(--color-primary-strong))",
       backgroundColor: "rgb(var(--color-primary-strong) / 0.12)",
@@ -288,8 +289,8 @@ export function conversationSearchCardTypeLabel(
   cardType: ConversationSearchCardType,
   t: Translator,
 ) {
-  if (cardType === "question") {
-    return t("conversation.search.card.question");
+  if (cardType === "prompt") {
+    return t("conversation.search.card.prompt");
   }
   return conversationCardLabel(cardType, t);
 }
@@ -333,7 +334,7 @@ export function filterVisibleConversationSearchHits(
   options: {
     adapterId?: string | null;
     definitions?: ReadonlyMap<string, { semantic_role?: string | null }>;
-    includeQuestions: boolean;
+    includePrompts: boolean;
     selectedCardKinds: string[];
     selectedSemanticRoles: string[];
   },
@@ -341,7 +342,7 @@ export function filterVisibleConversationSearchHits(
   const {
     adapterId,
     definitions,
-    includeQuestions,
+    includePrompts,
     selectedCardKinds,
     selectedSemanticRoles,
   } = options;
@@ -349,7 +350,7 @@ export function filterVisibleConversationSearchHits(
     if (adapterId && hit.session.adapter_id !== adapterId) {
       return false;
     }
-    if (hit.card_type === "question") return includeQuestions;
+    if (hit.card_type === "prompt") return includePrompts;
 
     const hitRole =
       (hit as unknown as { semantic_role?: string }).semantic_role ??
@@ -374,19 +375,19 @@ export function filterVisibleConversationSearchHits(
 }
 
 export function countHitsByKind(hits: ConversationSearchHit[]): {
-  questionCount: number;
+  promptHitCount: number;
   countByKind: Map<string, number>;
 } {
   const countByKind = new Map<string, number>();
-  let questionCount = 0;
+  let promptHitCount = 0;
   for (const h of hits) {
-    if (h.card_type === "question") {
-      questionCount++;
+    if (h.card_type === "prompt") {
+      promptHitCount++;
     } else {
       countByKind.set(h.card_type, (countByKind.get(h.card_type) ?? 0) + 1);
     }
   }
-  return { questionCount, countByKind };
+  return { promptHitCount, countByKind };
 }
 
 /**
@@ -398,6 +399,11 @@ export function ConversationSearchTrigger({
   disabled = false,
   onClick,
   placeholder,
+  resultCount,
+  resultCountLabel,
+  searching = false,
+  searchingLabel = "搜索中…",
+  searchingQuery,
   shortcut = "⌘K",
 }: {
   activeQuery?: string;
@@ -405,14 +411,26 @@ export function ConversationSearchTrigger({
   disabled?: boolean;
   onClick: () => void;
   placeholder: string;
+  resultCount?: number | null;
+  resultCountLabel?: string;
+  searching?: boolean;
+  searchingLabel?: string;
+  searchingQuery?: string;
   shortcut?: string;
 }) {
-  const displayLabel = activeQuery?.trim() ? activeQuery.trim() : placeholder;
+  const effectiveQuery = searching
+    ? searchingQuery?.trim() || activeQuery?.trim() || ""
+    : activeQuery?.trim() || "";
+  const displayLabel = effectiveQuery || placeholder;
+  const showResultBadge =
+    !searching && Boolean(effectiveQuery) && resultCount != null;
+
   return (
     <button
       aria-label={placeholder}
       className={clsx(
         "group flex h-10 min-w-[16rem] shrink-0 items-center justify-between gap-2.5 rounded-2xl border border-theme-control-border/80 bg-theme-control/70 px-3.5 text-left text-body-sm text-outline shadow-[var(--theme-shadow-control-inset)] backdrop-blur-md transition-[transform,border-color,background-color,box-shadow,color] duration-200 hover:-translate-y-px hover:border-primary/50 hover:bg-theme-control/95 hover:text-on-surface active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55 disabled:cursor-not-allowed disabled:opacity-60",
+        searching && "border-primary/45 bg-primary/8 text-on-surface",
         className,
       )}
       disabled={disabled}
@@ -420,21 +438,36 @@ export function ConversationSearchTrigger({
       type="button"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Search className="size-4 shrink-0 transition-colors group-hover:text-primary" />
-        <span
+        {searching ? (
+          <Loader2 className="size-4 shrink-0 animate-spin text-status-update" />
+        ) : (
+          <Search className="size-4 shrink-0 transition-colors group-hover:text-primary" />
+        )}
+        <TruncatedText
           className={clsx(
-            "truncate font-medium",
-            activeQuery?.trim() ? "text-on-surface" : "text-outline",
+            "font-medium",
+            effectiveQuery ? "text-on-surface" : "text-outline",
           )}
         >
           {displayLabel}
-        </span>
+        </TruncatedText>
       </div>
-      {shortcut ? (
-        <kbd className="hidden shrink-0 items-center rounded-lg border border-theme-control-border bg-theme-control px-2 py-0.5 font-mono text-[11px] font-medium text-on-surface-variant group-hover:border-primary/30 group-hover:text-primary sm:inline-flex shadow-sm">
-          {shortcut}
-        </kbd>
-      ) : null}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {searching ? (
+          <span className="inline-flex items-center rounded-full bg-status-update/15 px-2 py-0.5 text-[11px] font-semibold text-status-update">
+            {searchingLabel}
+          </span>
+        ) : showResultBadge ? (
+          <span className="inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary">
+            {resultCountLabel ?? `${resultCount} 个结果`}
+          </span>
+        ) : null}
+        {shortcut ? (
+          <kbd className="hidden shrink-0 items-center rounded-lg border border-theme-control-border bg-theme-control px-2 py-0.5 font-mono text-[11px] font-medium text-on-surface-variant group-hover:border-primary/30 group-hover:text-primary sm:inline-flex shadow-sm">
+            {shortcut}
+          </kbd>
+        ) : null}
+      </div>
     </button>
   );
 }

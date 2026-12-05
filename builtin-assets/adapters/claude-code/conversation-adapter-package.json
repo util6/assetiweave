@@ -1,20 +1,82 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.claude-code-session",
+  "package_id": "com.assetiweave.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.4.0",
+  "version": "1.7.3",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": [
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "runtime": {
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.3",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution."
+      ]
+    },
+    {
+      "version": "1.7.2",
+      "date": "2026-12-03",
+      "notes": [
+        "Adopt shared T3 Code runOrdinal ordering, timestamp-based turnMeta alignment without turnMeta[0] fallback, single-use clean prompt backfilling, and tightened payload-policy outcome/result filtering."
+      ]
+    },
+    {
+      "version": "1.7.1",
+      "date": "2026-12-01",
+      "notes": [
+        "Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release."
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-11-30",
+      "notes": [
+        "Declare claude-code.ambient compact actions and compact consecutive read/search tools and safe read-only shell pipelines into single ambient IDs."
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-11-29",
+      "notes": [
+        "Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral."
+      ]
+    },
+    {
+      "version": "1.5.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Fix T3 Code host review findings: stitch only the new continuation segment of imported threads while keeping the import base native-owned, and stop claiming non-namespace provider-subagent mirror rows."
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Add a self-contained T3 Code host for shared-directory sessions: claim all non-import T3 threads (including deleted ones) to mask their bound native sessions, aggregate CLAUDE_CONFIG_DIR multi-account roots, stitch account-switched JSONL segments into t3code:<threadId>, align clean DB prompts by runId/nodeId with wrapper unwrapping, fold native subagents, and keep delegate_task threads visible with lineage."
+      ]
+    },
+    {
+      "version": "1.4.2",
+      "date": "2026-11-26",
+      "notes": [
+        "Modularize the Claude Code adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes."
+      ]
+    },
+    {
+      "version": "1.4.1",
+      "date": "2026-11-22",
+      "notes": [
+        "Emit per-turn token usage on read_session turns and retire the read_usage capability."
+      ]
+    },
     {
       "version": "1.4.0",
       "date": "2026-10-04",

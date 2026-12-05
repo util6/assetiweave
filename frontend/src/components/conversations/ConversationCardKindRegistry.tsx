@@ -159,6 +159,7 @@ const rendererIcons: Record<ConversationCardRenderer, LucideIcon> = {
   diff: GitCompareArrows,
   compact_action: Eye,
   subagent_tree: GitFork,
+  subagent_portal: GitFork,
   accordion: ListCollapse,
 };
 
@@ -174,6 +175,8 @@ const builtInKindIconHints: Record<string, keyof typeof iconHints> = {
   reasoning: "brain",
   skill: "skill",
   "skill-content": "skill",
+  prompt_envelope: "accordion",
+  "prompt-envelope": "accordion",
 };
 
 export function ConversationCardKindIcon({

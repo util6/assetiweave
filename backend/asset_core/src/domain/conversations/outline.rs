@@ -1,85 +1,21 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub use super::outline_semantics::{SessionTurnFacts, SessionTurnRow};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationOutlineDetailLevel {
+    #[default]
+    Default,
+    Prompts,
+    Full,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatrixView<T> {
     pub columns: Vec<String>,
     pub rows: Vec<T>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionTurnRow {
-    pub index: usize,
-    pub turn_id: String,
-    pub question: String,
-    pub activities: Vec<String>,
-    pub cards: usize,
-    pub answer_id: Option<String>,
-}
-
-impl Serialize for SessionTurnRow {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        use serde::ser::SerializeSeq;
-        let mut seq = serializer.serialize_seq(Some(6))?;
-        seq.serialize_element(&self.index)?;
-        seq.serialize_element(&self.turn_id)?;
-        seq.serialize_element(&self.question)?;
-        seq.serialize_element(&self.activities)?;
-        seq.serialize_element(&self.cards)?;
-        seq.serialize_element(&self.answer_id)?;
-        seq.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for SessionTurnRow {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = SessionTurnRow;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("a 6-element session turn row array")
-            }
-
-            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-            where
-                A: serde::de::SeqAccess<'de>,
-            {
-                let index = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
-                let turn_id = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
-                let question = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(2, &self))?;
-                let activities = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(3, &self))?;
-                let cards = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(4, &self))?;
-                let answer_id = seq
-                    .next_element()?
-                    .ok_or_else(|| serde::de::Error::invalid_length(5, &self))?;
-                Ok(SessionTurnRow {
-                    index,
-                    turn_id,
-                    question,
-                    activities,
-                    cards,
-                    answer_id,
-                })
-            }
-        }
-        deserializer.deserialize_seq(Visitor)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +26,8 @@ pub struct TurnCardRow {
     pub label: Option<String>,
     pub status: Option<String>,
     pub chars: usize,
+    /// 仅 `kind == "subagent"` 的委派锚点非空：子会话的 8 位短 ID，可直接下钻大纲。
+    pub child_session_id: Option<String>,
 }
 
 impl Serialize for TurnCardRow {
@@ -98,13 +36,14 @@ impl Serialize for TurnCardRow {
         S: serde::Serializer,
     {
         use serde::ser::SerializeSeq;
-        let mut seq = serializer.serialize_seq(Some(6))?;
+        let mut seq = serializer.serialize_seq(Some(7))?;
         seq.serialize_element(&self.order)?;
         seq.serialize_element(&self.card_id)?;
         seq.serialize_element(&self.kind)?;
         seq.serialize_element(&self.label)?;
         seq.serialize_element(&self.status)?;
         seq.serialize_element(&self.chars)?;
+        seq.serialize_element(&self.child_session_id)?;
         seq.end()
     }
 }
@@ -119,7 +58,7 @@ impl<'de> Deserialize<'de> for TurnCardRow {
             type Value = TurnCardRow;
 
             fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("a 6-element turn card row array")
+                formatter.write_str("a 7-element turn card row array")
             }
 
             fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
@@ -144,6 +83,7 @@ impl<'de> Deserialize<'de> for TurnCardRow {
                 let chars = seq
                     .next_element()?
                     .ok_or_else(|| serde::de::Error::invalid_length(5, &self))?;
+                let child_session_id = seq.next_element()?.unwrap_or(None);
                 Ok(TurnCardRow {
                     order,
                     card_id,
@@ -151,6 +91,7 @@ impl<'de> Deserialize<'de> for TurnCardRow {
                     label,
                     status,
                     chars,
+                    child_session_id,
                 })
             }
         }
@@ -247,6 +188,12 @@ pub struct SessionOutline {
     pub total_turns: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
+    /// 仅当被查看的会话本身是 `Subagent Session` 时输出：父会话的 8 位短 ID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<String>,
+    /// 仅当被查看的会话本身是 `Subagent Session` 时输出：子代理语义角色。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_role: Option<String>,
     pub turns: MatrixView<SessionTurnRow>,
 }
 
@@ -256,7 +203,9 @@ pub struct TurnOutline {
     pub turn_id: String,
     pub turn_index: usize,
     pub total_turns: usize,
-    pub user_question: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub started_at: Option<String>,
     pub cards: MatrixView<TurnCardRow>,
 }
 
@@ -265,7 +214,7 @@ pub struct CardOutline {
     pub session_id: String,
     pub turn_id: String,
     pub turn_index: usize,
-    pub turn_user_question: String,
+    pub turn_prompt: String,
     pub target: CardTargetMeta,
     pub neighborhood: MatrixView<NeighborhoodCardRow>,
 }
@@ -276,6 +225,10 @@ pub enum ConversationOutline {
     Session(SessionOutline),
     Turn(TurnOutline),
     Card(CardOutline),
+    Batch {
+        items: Vec<ConversationOutline>,
+        truncated: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

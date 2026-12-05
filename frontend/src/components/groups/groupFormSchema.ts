@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { assetGroupIconSvgSchema } from "../../schemas/group";
+import type { FieldErrors, Resolver } from "react-hook-form";
 import { isHexColor } from "../../theme/colorValidation";
 import type { AssetGroupIconSvg, AssetGroupInput } from "../../types";
 
@@ -12,19 +11,133 @@ export interface GroupFormValues {
   enabled: boolean;
 }
 
-export const groupFormSchema = z.object({
-  name: z.string().trim().min(1, "group.form.error.nameRequired"),
-  description: z.string(),
-  color: z
-    .string()
-    .trim()
-    .refine((val) => isHexColor(val), {
+const ALLOWED_SVG_KEYS = new Set(["paths", "view_box"]);
+const ALLOWED_SVG_PATH_KEYS = new Set(["d", "clip_rule", "fill_rule"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function validateAssetGroupIconSvg(
+  input: unknown,
+): AssetGroupIconSvg | null {
+  if (!isPlainRecord(input)) {
+    return null;
+  }
+
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_SVG_KEYS.has(key)) {
+      return null;
+    }
+  }
+
+  let normalizedViewBox: string | undefined;
+  if (input.view_box !== undefined) {
+    if (typeof input.view_box !== "string") {
+      return null;
+    }
+    const trimmedViewBox = input.view_box.trim();
+    if (trimmedViewBox.length === 0) {
+      return null;
+    }
+    normalizedViewBox = trimmedViewBox;
+  }
+
+  if (!Array.isArray(input.paths) || input.paths.length === 0) {
+    return null;
+  }
+
+  const normalizedPaths: AssetGroupIconSvg["paths"] = [];
+  for (const path of input.paths) {
+    if (!isPlainRecord(path)) {
+      return null;
+    }
+    for (const key of Object.keys(path)) {
+      if (!ALLOWED_SVG_PATH_KEYS.has(key)) {
+        return null;
+      }
+    }
+    if (typeof path.d !== "string") {
+      return null;
+    }
+    const trimmedD = path.d.trim();
+    if (trimmedD.length === 0) {
+      return null;
+    }
+
+    let clipRule: "evenodd" | "nonzero" | undefined;
+    if (path.clip_rule !== undefined) {
+      const normalized = normalizeSvgRule(path.clip_rule);
+      if (!normalized) {
+        return null;
+      }
+      clipRule = normalized;
+    }
+
+    let fillRule: "evenodd" | "nonzero" | undefined;
+    if (path.fill_rule !== undefined) {
+      const normalized = normalizeSvgRule(path.fill_rule);
+      if (!normalized) {
+        return null;
+      }
+      fillRule = normalized;
+    }
+
+    normalizedPaths.push({
+      d: trimmedD,
+      ...(clipRule !== undefined ? { clip_rule: clipRule } : {}),
+      ...(fillRule !== undefined ? { fill_rule: fillRule } : {}),
+    });
+  }
+
+  return {
+    paths: normalizedPaths,
+    ...(normalizedViewBox !== undefined ? { view_box: normalizedViewBox } : {}),
+  };
+}
+
+export function validateGroupFormValues(
+  values: GroupFormValues,
+): FieldErrors<GroupFormValues> {
+  const errors: FieldErrors<GroupFormValues> = {};
+  if (values.name.trim().length === 0) {
+    errors.name = {
+      type: "validate",
+      message: "group.form.error.nameRequired",
+    };
+  }
+  if (!isHexColor(values.color.trim())) {
+    errors.color = {
+      type: "validate",
       message: "group.form.error.colorInvalid",
-    }),
-  displayIcon: z.string(),
-  iconSvg: assetGroupIconSvgSchema.nullable(),
-  enabled: z.boolean(),
-}) satisfies z.ZodType<GroupFormValues>;
+    };
+  }
+  if (
+    values.iconSvg !== null &&
+    validateAssetGroupIconSvg(values.iconSvg) === null
+  ) {
+    errors.iconSvg = { type: "validate", message: "invalid" };
+  }
+  return errors;
+}
+
+export const groupFormResolver: Resolver<GroupFormValues> = async (values) => {
+  const errors = validateGroupFormValues(values);
+  if (Object.keys(errors).length > 0) {
+    return { values: {}, errors };
+  }
+  const normalizedIconSvg =
+    values.iconSvg !== null ? validateAssetGroupIconSvg(values.iconSvg) : null;
+  return {
+    values: {
+      ...values,
+      name: values.name.trim(),
+      color: values.color.trim(),
+      iconSvg: normalizedIconSvg,
+    },
+    errors: {},
+  };
+};
 
 export function groupValuesToInput(values: GroupFormValues): AssetGroupInput {
   const trimmedName = values.name.trim();
@@ -50,12 +163,12 @@ export function parseGroupIconSvgInput(
     return null;
   }
 
-  // 1. 尝试作为 JSON 解析并用既有 assetGroupIconSvgSchema 校验
+  // 1. 尝试作为 JSON 解析并用纯 TS 校验器校验
   try {
     const parsedJson = JSON.parse(trimmed);
-    const result = assetGroupIconSvgSchema.safeParse(parsedJson);
-    if (result.success) {
-      return result.data;
+    const validated = validateAssetGroupIconSvg(parsedJson);
+    if (validated) {
+      return validated;
     }
   } catch {
     // 不是合法 JSON，继续尝试 SVG 标签解析
@@ -103,8 +216,7 @@ export function parseGroupIconSvgInput(
         ...(viewBox ? { view_box: viewBox } : {}),
       };
 
-      const validated = assetGroupIconSvgSchema.safeParse(candidate);
-      return validated.success ? validated.data : null;
+      return validateAssetGroupIconSvg(candidate);
     } catch {
       return null;
     }

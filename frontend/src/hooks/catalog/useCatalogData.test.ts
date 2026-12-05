@@ -218,4 +218,46 @@ describe("useCatalogData navigation persistence", () => {
     // 租户切换后，乐观导航应被清空，并正确呈现新租户 B 的导航缓存 "mcp.servers"
     expect(result.current.navigationModel.activeSubNavId).toBe("mcp.servers");
   });
+
+  it("keeps the last asset kind when navigating to a non-asset tab instead of falling back to listAssets(undefined)", async () => {
+    const catalogService = await import("../../services/catalog");
+    const listAssetsMock = vi.mocked(catalogService.listAssets);
+    listAssetsMock.mockClear();
+
+    const { result } = renderHook(() => useCatalogData(), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.activeAssetKind).toBe("skill");
+    expect(listAssetsMock).toHaveBeenCalledWith("skill");
+    const callsBeforeSwitch = listAssetsMock.mock.calls.length;
+
+    // 切到没有 assetKind 的非资产 Tab（对话记录）
+    await act(async () => {
+      queryClient.setQueryData(
+        catalogKeys.navigation({ tenantId: "default", epoch: 1 }),
+        {
+          ...fallbackNavigationModel,
+          activeHeaderTabId: "conversations",
+          headerTabs: [
+            {
+              id: "skills",
+              label: "Skills",
+              assetKind: "skill",
+              enabled: true,
+            },
+            { id: "conversations", label: "Conversations", enabled: true },
+          ],
+        },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // 沿用最近一次有效资产 Tab，不再触发一次 listAssets(undefined)
+    expect(result.current.activeAssetKind).toBe("skill");
+    expect(listAssetsMock.mock.calls.length).toBe(callsBeforeSwitch);
+    expect(
+      listAssetsMock.mock.calls.some((call) => call[0] === undefined),
+    ).toBe(false);
+  });
 });

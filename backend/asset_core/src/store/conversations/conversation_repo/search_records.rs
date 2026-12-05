@@ -95,11 +95,6 @@ pub(super) async fn load_search_sessions_sqlx(
                    SELECT COUNT(*)
                    FROM {turns} t
                    WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
-               (
-                   SELECT COUNT(*)
-                   FROM {turns} t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
                ) AS turn_count
         FROM {sessions} s
         WHERE s.tenant_id = ?1
@@ -126,22 +121,19 @@ pub(super) async fn load_search_sessions_sqlx(
         .collect()
 }
 
-/// 会话内的分组由轮次列即时派生：分组身份、组间顺序与问题时间全部来自轮次序列。
-pub(super) async fn load_search_question_groups_sqlx(
+/// 检索水合直接按会话装载轮次（按 `turn_index` 排序），不再构造任何分组壳。
+pub(super) async fn load_search_turns_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
     tables: ConversationRecordTables,
     adapter_id: Option<&str>,
     source_id: Option<&str>,
     session_ids_json: Option<&str>,
-) -> StoreResult<(
-    BTreeMap<String, Vec<ConversationQuestion>>,
-    BTreeMap<String, Vec<ConversationTurn>>,
-)> {
+) -> StoreResult<BTreeMap<String, Vec<ConversationTurn>>> {
     let query = format!(
         r#"
-        SELECT t.id, t.session_id, t.external_id, t.turn_index, t.prompt, t.process, t.response, t.title,
-               t.started_at, t.ended_at, t.model, t.fingerprint, t.missing, t.imported_at
+        SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
+               t.started_at, t.ended_at, t.model, t.imported_at
         FROM {turns} t
         JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
         WHERE t.tenant_id = ?1
@@ -170,50 +162,7 @@ pub(super) async fn load_search_question_groups_sqlx(
             .or_default()
             .push(turn);
     }
-
-    let is_web = tables.turns == "web_record_turns";
-    let question_prefix = if is_web {
-        "web-record-question"
-    } else {
-        "conversation-question"
-    };
-
-    let mut questions_by_session = BTreeMap::<String, Vec<ConversationQuestion>>::new();
-    let mut turns_by_question = BTreeMap::<String, Vec<ConversationTurn>>::new();
-
-    let turn_time = |turn: &ConversationTurn| -> String {
-        turn.started_at
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&turn.imported_at)
-            .to_string()
-    };
-
-    for (session_id, session_turns) in turns_by_session {
-        let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-            question_prefix,
-            session_turns,
-            |turn: &ConversationTurn| &turn.prompt,
-            |turn: &ConversationTurn| &turn.id,
-        );
-        for group in groups {
-            let created_at = group.turns.first().map(turn_time).unwrap_or_default();
-            let updated_at = group.turns.last().map(turn_time).unwrap_or_default();
-            questions_by_session
-                .entry(session_id.clone())
-                .or_default()
-                .push(ConversationQuestion {
-                    id: group.question_id.clone(),
-                    session_id: session_id.clone(),
-                    title: None,
-                    created_at,
-                    updated_at,
-                });
-            turns_by_question.insert(group.question_id, group.turns);
-        }
-    }
-
-    Ok((questions_by_session, turns_by_question))
+    Ok(turns_by_session)
 }
 
 pub(super) async fn load_search_parts_sqlx(
@@ -257,13 +206,15 @@ pub(super) async fn load_search_parts_sqlx(
         "conversation-part"
     };
 
+    // 会话 → 轮次 → 零件定向驱动：零件表只有 (tenant_id, turn_id) 索引，
+    // 零件驱动会退化成"扫描本租户全部零件"，一次搜索水合就要数秒。
     let part_query = format!(
         r#"
         SELECT p.turn_id, p.part_index, p.kind, p.content, {attrs_expr} AS attrs_json, p.translated_text
-        FROM {parts} p
-        JOIN {turns} t ON t.tenant_id = p.tenant_id AND t.id = p.turn_id
-        JOIN {sessions} s ON s.tenant_id = t.tenant_id AND s.id = t.session_id
-        WHERE p.tenant_id = ?1
+        FROM {sessions} s
+        CROSS JOIN {turns} t ON t.tenant_id = s.tenant_id AND t.session_id = s.id
+        CROSS JOIN {parts} p ON p.tenant_id = t.tenant_id AND p.turn_id = t.id
+        WHERE s.tenant_id = ?1
           AND (?2 IS NULL OR s.adapter_id = ?2)
           AND (?3 IS NULL OR s.source_id = ?3)
           AND (?4 IS NULL OR s.id IN (SELECT value FROM json_each(?4)))

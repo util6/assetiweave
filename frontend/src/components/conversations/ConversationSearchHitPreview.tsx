@@ -19,8 +19,9 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { ConversationSearchHit } from "../../types";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { Button } from "../ui/button";
+import { TruncatedText } from "../foundation/TruncatedText";
 import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
 import {
   type ConversationSearchAppChipMeta,
@@ -82,7 +83,7 @@ export function ConversationSearchHitPreview({
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           {[
-            "用户问题",
+            "Prompt",
             "回答文字",
             "代码变更",
             "终端命令",
@@ -152,11 +153,11 @@ export function ConversationSearchHitPreview({
               accentColor={appMeta?.accentColor}
               label={t("conversation.search.appChip", { app: appName })}
             />
-            <SearchHitMetaChip
-              className="font-mono"
-              label={t("conversation.search.sessionChip", {
-                sessionId: conversationIdFragment(activeHit.session.id),
-              })}
+            <ShortIdChip
+              id={activeHit.session.id}
+              idKind="session"
+              size="sm"
+              t={t}
             />
           </div>
 
@@ -195,24 +196,27 @@ export function ConversationSearchHitPreview({
         </div>
 
         {/* Session title */}
-        <h3 className="mt-2.5 truncate text-body-base font-bold text-on-surface">
+        <TruncatedText
+          as="h3"
+          className="mt-2.5 text-body-base font-bold text-on-surface"
+        >
           {activeHit.session.title}
-        </h3>
+        </TruncatedText>
 
         {/* Secondary metadata */}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-code-xs text-on-surface-variant">
           {activeHit.session.project_path ? (
-            <span className="flex min-w-0 items-center gap-1.5 truncate font-mono text-on-surface-muted">
+            <span className="flex min-w-0 items-center gap-1.5 font-mono text-on-surface-muted">
               <Folder className="size-3.5 shrink-0 text-outline" />
-              <span className="truncate">
+              <TruncatedText>
                 {abbreviateHomePath(activeHit.session.project_path)}
-              </span>
+              </TruncatedText>
             </span>
           ) : null}
           {activeHit.turn_id ? (
             <span className="flex items-center gap-1 font-mono text-on-surface-muted">
               <Layers className="size-3 shrink-0 text-outline" />
-              <span>Turn #{activeHit.question_index + 1}</span>
+              <span>Turn #{activeHit.turn_index + 1}</span>
             </span>
           ) : null}
         </div>
@@ -224,17 +228,21 @@ export function ConversationSearchHitPreview({
         className="min-h-0 flex-1 space-y-4 p-5"
         tabIndex={0}
       >
-        {/* Context: Related Question Banner (if hit is not the question itself) */}
-        {activeHit.card_type !== "question" && activeHit.question_title ? (
+        {/* Context: related Prompt banner (when the hit is not the prompt itself) */}
+        {activeHit.card_type !== "prompt" && activeHit.prompt_title ? (
           <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-body-sm shadow-[var(--theme-shadow-control-inset)]">
             <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <span className="text-caption font-semibold uppercase tracking-wider text-primary/80">
-                关联提问
+                {t("conversation.search.card.prompt")}
               </span>
-              <p className="mt-0.5 text-body-sm font-medium text-on-surface line-clamp-2">
-                {activeHit.question_title}
-              </p>
+              <TruncatedText
+                as="p"
+                className="mt-0.5 text-body-sm font-medium text-on-surface"
+                lines={2}
+              >
+                {activeHit.prompt_title}
+              </TruncatedText>
             </div>
           </div>
         ) : null}
@@ -298,9 +306,9 @@ export function ConversationSearchHitPreview({
 
         {/* Session Details Footer Card */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-theme-card-border/40 bg-theme-card/30 px-3.5 py-2.5 text-code-xs text-on-surface-muted">
-          <span className="truncate font-mono">
-            Session: {activeHit.session.id}
-          </span>
+          <TruncatedText className="font-mono">
+            {`Session: ${activeHit.session.id}`}
+          </TruncatedText>
           <button
             className="inline-flex items-center gap-1 text-primary hover:underline"
             onClick={() => handleCopySessionId(activeHit.session.id)}

@@ -50,15 +50,18 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
     <>
       <output data-testid="view">{controller.sessionView}</output>
       <output data-testid="output-root">{controller.outputRoot}</output>
-      <output data-testid="selected-question-count">
-        {controller.selectedQuestionIds.size}
+      <output data-testid="selected-turn-count">
+        {controller.selectedTurnIds.size}
+      </output>
+      <output data-testid="selected-model-tags">
+        {controller.selectedModelTagIds.join(",")}
       </output>
       <output data-testid="selection">
         {[
           controller.selectedAppId,
           controller.selectedProjectKey,
           controller.selectedSessionId,
-          controller.selectedQuestionId,
+          controller.selectedTurnId,
         ].join("/")}
       </output>
       <button onClick={() => controller.openSession("session-1")} type="button">
@@ -69,7 +72,7 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
           controller.openConversationTarget({
             appId: "app-1",
             projectKey: "project-1",
-            questionId: "question-1",
+            turnId: "turn-1",
             searchTarget: null,
             sessionId: "session-1",
           })
@@ -79,10 +82,34 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
         Open target
       </button>
       <button
-        onClick={() => controller.toggleQuestionSelection("question-1", true)}
+        onClick={() => controller.toggleTurnSelection("turn-1", true)}
         type="button"
       >
-        Select question
+        Select turn
+      </button>
+      <button
+        onClick={() => controller.toggleModelTagFilter("tag-a")}
+        type="button"
+      >
+        Toggle tag a
+      </button>
+      <button
+        onClick={() => controller.toggleModelTagFilter("tag-b")}
+        type="button"
+      >
+        Toggle tag b
+      </button>
+      <button
+        onClick={() => controller.clearModelTagFilters()}
+        type="button"
+      >
+        Clear tags
+      </button>
+      <button
+        onClick={() => controller.pruneModelTagFilters(["tag-a", "tag-c"])}
+        type="button"
+      >
+        Prune tags
       </button>
     </>
   );
@@ -93,20 +120,20 @@ describe("useConversationsController", () => {
     render(<Fixture recordKind="session" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
-    fireEvent.click(screen.getByRole("button", { name: "Select question" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select turn" }));
 
     expect(screen.getByTestId("view").textContent).toBe("detail");
-    expect(screen.getByTestId("selected-question-count").textContent).toBe("1");
+    expect(screen.getByTestId("selected-turn-count").textContent).toBe("1");
   });
 
-  it("centralizes app, project, session, and question target transitions", () => {
+  it("centralizes app, project, session, and turn target transitions", () => {
     render(<Fixture recordKind="session" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Open target" }));
 
     expect(screen.getByTestId("view").textContent).toBe("detail");
     expect(screen.getByTestId("selection").textContent).toBe(
-      "app-1/project-1/session-1/question-1",
+      "app-1/project-1/session-1/turn-1",
     );
   });
 
@@ -120,6 +147,43 @@ describe("useConversationsController", () => {
     expect(screen.getByTestId("output-root").textContent).toBe(
       "~/Desktop/assetiweave-web-records",
     );
-    expect(screen.getByTestId("selected-question-count").textContent).toBe("0");
+    expect(screen.getByTestId("selected-turn-count").textContent).toBe("0");
+  });
+
+  it("owns model tag filter toggling and clearing", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag b" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe(
+      "tag-a,tag-b",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-b");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear tags" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("");
+  });
+
+  it("prunes model tag filters that no longer exist in the catalog", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag b" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prune tags" }));
+
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-a");
+  });
+
+  it("resets model tag filters when switching record kind", () => {
+    const { rerender } = render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle tag a" }));
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("tag-a");
+
+    rerender(<Fixture recordKind="web" />);
+
+    expect(screen.getByTestId("selected-model-tags").textContent).toBe("");
   });
 });

@@ -11,57 +11,49 @@ pub struct RecentConversationSessionRecord {
     pub recent_events: Vec<crate::backend::domain::RecentMemoryEvent>,
 }
 
-pub(super) fn builtin_sources(now: &str) -> Vec<ConversationSource> {
+/// 内置来源的静态目录（只描述定义，不代表一定落库）。
+///
+/// 是否物化见 `seed_builtin_conversation_streams_sqlx`：只有对应当前租户已存在
+/// 适配器的条目才会写成来源行。
+pub(super) fn builtin_sources(now: &str) -> Vec<ConversationStream> {
     vec![
-        ConversationSource {
+        ConversationStream {
             id: "codex-live".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.codex".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "claude-code-live".to_string(),
             adapter_id: "claude-code".to_string(),
             name: "Claude Code local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.claude/projects".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "opencode-live".to_string(),
             adapter_id: "opencode".to_string(),
             name: "OpenCode local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.local/share/opencode/opencode.db".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
-        ConversationSource {
+        ConversationStream {
             id: "codebuddy-live".to_string(),
             adapter_id: "codebuddy".to_string(),
             name: "CodeBuddy local sessions".to_string(),
             kind: ConversationSourceKind::Live,
             location: "~/.codebuddy".to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
@@ -70,13 +62,54 @@ pub(super) fn builtin_sources(now: &str) -> Vec<ConversationSource> {
 
 pub use super::row_mappers::*;
 
+// 内部运行时目录白名单：只有真正落在应用运行时工作区里的会话才丢弃。
+// 不能用 `.assetiweave` 前缀判定——用户的正常会话读 memory / 写 library 时
+// projectPath 也会指向 `~/.assetiweave/...`，用前缀会把用户会话整条吞掉。
+const INTERNAL_EXECUTION_DIR_SEGMENTS: [&str; 6] = [
+    "/agent-executions/",
+    "/agent-runs/",
+    "/agent-runtimes/",
+    "/smoke_workspace/",
+    "/.system_generated/",
+    "/test-scratch/",
+];
+
 pub(super) fn is_internal_execution_workspace_path(project_path: Option<&str>) -> bool {
     let Some(path) = project_path else {
         return false;
     };
-    path.contains("agent-executions")
-        || path.contains("agent-runs")
-        || path.contains(".assetiweave")
+    let normalized = path.replace('\\', "/").to_lowercase();
+    // 补一个尾斜杠，兼容路径正好停在运行时目录名上的情况。
+    let padded = format!("{normalized}/");
+    INTERNAL_EXECUTION_DIR_SEGMENTS
+        .iter()
+        .any(|segment| padded.contains(segment))
+}
+
+/// 把单个路径折叠为便携锚点（`/Users/me/x` → `~/x`）。
+///
+/// `project_path` / `source_locator` / `last_cwd` 都由外部 adapter 的原生输出带进来，
+/// 天生是主机绝对路径。直接落库有三个后果：
+/// 1. 同一项目在不同批次、不同机器的字符串不同，前端按 `project_path` 分组的键会裂成多组；
+/// 2. `is_session_unchanged` 的字符串比较会在「锚点 vs 绝对路径」之间反复判定为已变更而回写，
+///    折叠永远稳不住；
+/// 3. 数据库无法跨机器迁移。
+///
+/// 契约见 ADR-0020：写入一律折叠，展示层由前端 `abbreviateHomePath` 还原，
+/// 需要真实文件路径时再走 `expand_path`。无法折叠的路径（`/tmp`、外接卷）原样保留。
+pub(super) fn fold_path_for_storage(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    crate::backend::store::path_codec::normalize_path_for_storage(trimmed)
+        .unwrap_or_else(|_| trimmed.to_string())
+}
+
+/// `Option` 形态的 `fold_path_for_storage`：空值与全空白折叠为 `None`。
+pub(super) fn fold_optional_path(raw: Option<&str>) -> Option<String> {
+    raw.map(fold_path_for_storage)
+        .filter(|value| !value.is_empty())
 }
 
 pub(super) fn is_droppable_internal_session(
@@ -88,7 +121,7 @@ pub(super) fn is_droppable_internal_session(
 }
 
 pub(super) fn conversation_session_from_normalized(
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     now: &str,
 ) -> ConversationSession {
@@ -101,10 +134,11 @@ pub(super) fn conversation_session_from_normalized(
             "user".to_string()
         }
     });
-    let execution_purpose = normalized.execution_purpose.clone();
+    let execution_purpose = normalize_execution_purpose(source, &execution_origin, normalized);
+    let is_subagent = execution_origin == super::super::subagent::SUBAGENT_EXECUTION_ORIGIN;
     let user_visible = normalized
         .user_visible
-        .unwrap_or_else(|| !execution_origin.starts_with("internal_"));
+        .unwrap_or(!is_subagent && !execution_origin.starts_with("internal_"));
 
     ConversationSession {
         id: stable_id(
@@ -121,10 +155,10 @@ pub(super) fn conversation_session_from_normalized(
             .filter(|value| !value.is_empty())
             .unwrap_or("Untitled session")
             .to_string(),
-        project_path: normalized.project_path.clone(),
+        project_path: fold_optional_path(normalized.project_path.as_deref()),
         started_at: normalized.started_at.clone(),
         updated_at: normalized.updated_at.clone(),
-        source_locator: normalized.source_locator.clone(),
+        source_locator: fold_optional_path(normalized.source_locator.as_deref()),
         source_fingerprint: normalized.source_fingerprint.clone(),
         missing: false,
         created_at: now.to_string(),
@@ -136,87 +170,75 @@ pub(super) fn conversation_session_from_normalized(
     }
 }
 
-pub(super) async fn prepare_turn_for_import_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    session_id: &str,
-    adapter_id: &str,
-    normalized: &crate::backend::domain::NormalizedConversationTurn,
-    now: &str,
-) -> StoreResult<(
-    ConversationTurn,
-    Vec<crate::backend::domain::conversations::triad::TriadPart>,
-)> {
-    let mut triad = crate::backend::domain::conversations::triad::split_normalized_turn(
-        adapter_id,
-        &normalized.user_text,
-        &normalized.parts,
-    );
+/// 子代理会话的 `execution_purpose` 归一。
+///
+/// 适配器只知道父会话的 `external_id`（宿主视角的标识），父会话主键要到入库侧
+/// 才能由 `stable_id("conversation-session", [source_id, parent_external_id])` 算出。
+/// 这里把两者都落进 `execution_purpose`：`parent_external_id` 供溯源展示，
+/// `parent_session_id` 供父快照整包替换时做孤儿子会话对账。
+fn normalize_execution_purpose(
+    source: &ConversationStream,
+    execution_origin: &str,
+    normalized: &NormalizedConversationSession,
+) -> Option<String> {
+    if execution_origin != super::super::subagent::SUBAGENT_EXECUTION_ORIGIN {
+        return normalized.execution_purpose.clone();
+    }
+    let mut map = normalized
+        .execution_purpose
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
 
-    let old_row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "SELECT process, response FROM conversation_turns WHERE tenant_id = ?1 AND session_id = ?2 AND external_id = ?3",
-    )
-    .bind(tenant_id)
-    .bind(session_id)
-    .bind(&normalized.external_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
+    let parent_external_id = ["parent_external_id", "parent_session_external_id"]
+        .iter()
+        .find_map(|key| {
+            map.get(*key)
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        });
+    let parent_session_id = ["parent_session_id", "parent_id"]
+        .iter()
+        .find_map(|key| {
+            map.get(*key)
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            parent_external_id.as_deref().map(|external_id| {
+                super::super::subagent::derive_child_session_id(&source.id, external_id)
+            })
+        });
 
-    if let Some((Some(old_process_json), old_response)) = old_row {
-        if let Ok(old_process) = serde_json::from_str::<
-            crate::backend::domain::conversations::triad::TurnProcess,
-        >(&old_process_json)
-        {
-            if old_response.as_deref() == triad.response.as_deref() {
-                if let Some(ref mut new_p) = triad.process {
-                    if new_p.response_translated_text.is_none() {
-                        new_p.response_translated_text = old_process.response_translated_text;
-                    }
-                }
-            }
-            if let Some(ref mut new_p) = triad.process {
-                for new_item in &mut new_p.items {
-                    if new_item.translated_text.is_none() {
-                        if let Some(old_item) = old_process
-                            .items
-                            .iter()
-                            .find(|i| i.seq == new_item.seq && i.content == new_item.content)
-                        {
-                            new_item.translated_text = old_item.translated_text.clone();
-                        }
-                    }
-                }
-            }
+    if let Some(external_id) = parent_external_id {
+        map.insert(
+            "parent_external_id".to_string(),
+            serde_json::Value::String(external_id),
+        );
+    }
+    match parent_session_id {
+        Some(parent_session_id) => {
+            map.insert(
+                "parent_session_id".to_string(),
+                serde_json::Value::String(parent_session_id),
+            );
+        }
+        None => {
+            // 拿不到父会话标识时宁可留空，也不要伪造一个永远对不上的主键。
+            map.remove("parent_session_id");
+            map.remove("parent_id");
         }
     }
-
-    let process_json = triad
-        .process
-        .as_ref()
-        .map(|p| serde_json::to_string(p).unwrap_or_default());
-    let turn = ConversationTurn {
-        id: stable_id("conversation-turn", &[session_id, &normalized.external_id]),
-        session_id: session_id.to_string(),
-        external_id: normalized.external_id.clone(),
-        turn_index: normalized.turn_index,
-        prompt: triad.prompt,
-        title: normalized.title.clone(),
-        started_at: normalized.started_at.clone(),
-        ended_at: normalized.ended_at.clone(),
-        fingerprint: conversation_turn_fingerprint(normalized),
-        missing: false,
-        imported_at: now.to_string(),
-        model: normalized.model.clone(),
-        process: process_json,
-        response: triad.response,
-    };
-
-    Ok((turn, triad.parts))
+    Some(serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct ConversationRecordTables {
+pub(crate) struct ConversationRecordTables {
     pub(super) sessions: &'static str,
     pub(super) session_project_path_expr: &'static str,
     pub(super) session_metadata_expr: &'static str,
@@ -265,18 +287,11 @@ pub(super) fn normalize_query(query: Option<&str>) -> Option<String> {
         .map(str::to_lowercase)
 }
 
-pub(super) fn normalize_project_path(project_path: Option<&str>) -> Option<String> {
-    project_path
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-}
-
 pub(super) fn first_line(text: &str) -> String {
     let line = text
         .lines()
         .find(|line| !line.trim().is_empty())
-        .unwrap_or("Untitled question");
+        .unwrap_or("Untitled prompt");
     let trimmed = line.trim();
     if trimmed.chars().count() > 96 {
         trimmed.chars().take(96).collect()
@@ -285,22 +300,12 @@ pub(super) fn first_line(text: &str) -> String {
     }
 }
 
-pub(super) fn search_question_title_from_turns(
-    question: &ConversationQuestion,
-    turns: &[ConversationTurn],
-) -> String {
-    question
-        .title
-        .clone()
-        .filter(|title| !title.trim().is_empty())
-        .or_else(|| {
-            turns
-                .iter()
-                .map(|turn| turn.prompt.as_str())
-                .find(|text| !text.trim().is_empty())
-                .map(first_line)
-        })
-        .unwrap_or_else(|| "Untitled question".to_string())
+pub(super) fn search_prompt_title(prompt: &str) -> String {
+    if prompt.trim().is_empty() {
+        "Untitled prompt".to_string()
+    } else {
+        first_line(prompt)
+    }
 }
 
 pub(super) fn stable_id(prefix: &str, parts: &[&str]) -> String {
@@ -345,7 +350,7 @@ pub(super) fn derive_session_last_cwd(
 ) -> Option<String> {
     let mut candidates = Vec::new();
     for turn in turns {
-        if turn.user_text.trim().is_empty() {
+        if turn.prompt.trim().is_empty() {
             continue;
         }
         let ts = turn.ended_at.as_deref().or(turn.started_at.as_deref());
@@ -376,10 +381,14 @@ pub(super) fn derive_session_last_cwd(
             .then_with(|| b.1.cmp(&a.1))
             .then_with(|| b.2.cmp(&a.2))
     });
-    candidates.into_iter().next().map(|(_, _, _, cwd)| cwd)
+    candidates
+        .into_iter()
+        .next()
+        .map(|(_, _, _, cwd)| fold_path_for_storage(&cwd))
+        .filter(|cwd| !cwd.is_empty())
 }
 
-pub(super) async fn update_conversation_session_last_cwd_sqlx_tx(
+pub(crate) async fn update_conversation_session_last_cwd_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     tenant_id: &str,
     session_id: &str,

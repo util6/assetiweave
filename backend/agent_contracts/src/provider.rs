@@ -1,0 +1,559 @@
+use std::{collections::BTreeMap, fmt};
+
+use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    error::ContractValidationError,
+    extensions::StorageLayout,
+    ids::{DriverKind, PortablePath, ProviderInstanceId},
+};
+
+/// Sentinel value representing "keep provider's current/default model"; never sent literally over wire protocols.
+pub const DEFAULT_MODEL_SENTINEL: &str = "Default";
+
+/// Returns true if the requested model ID is the `"Default"` sentinel (case-insensitive).
+pub fn is_default_model_sentinel(model: &str) -> bool {
+    model.trim().eq_ignore_ascii_case(DEFAULT_MODEL_SENTINEL)
+}
+
+/// Native permission/runtime enforcement mode exposed only when the provider natively enforces it.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Deserialize,
+    Eq,
+    Hash,
+    JsonSchema,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionMode {
+    /// Prompt the user for tool/file approvals (`approval-required` / Supervised).
+    #[default]
+    #[serde(alias = "approval-required", alias = "approval_required")]
+    Supervised,
+    /// Automatically approve file edits while asking for risky commands (`auto-accept-edits`).
+    #[serde(alias = "auto-accept-edits")]
+    AutoAcceptEdits,
+    /// Provider-managed autonomous policy (`auto`).
+    Auto,
+    /// Full autonomous access without interactive prompts (`full-access`).
+    #[serde(alias = "full-access")]
+    FullAccess,
+}
+
+impl PermissionMode {
+    /// Numeric privilege rank used for mode-ceiling intersection checks.
+    pub const fn rank(self) -> u8 {
+        match self {
+            Self::Supervised => 0,
+            Self::AutoAcceptEdits => 1,
+            Self::Auto => 2,
+            Self::FullAccess => 3,
+        }
+    }
+
+    /// Returns true if `self` grants broader access than `ceiling`.
+    pub const fn exceeds_ceiling(self, ceiling: Option<Self>) -> bool {
+        match ceiling {
+            Some(max_allowed) => self.rank() > max_allowed.rank(),
+            None => false,
+        }
+    }
+
+    /// Clamps `self` to `ceiling` when `self` exceeds it.
+    pub const fn clamp_to_ceiling(self, ceiling: Option<Self>) -> Self {
+        match ceiling {
+            Some(max_allowed) if self.rank() > max_allowed.rank() => max_allowed,
+            _ => self,
+        }
+    }
+
+    /// Falls back to [`PermissionMode::Supervised`] when `self` is not offered natively by a provider.
+    pub fn fallback_if_unoffered(self, supported: &[Self]) -> Self {
+        if supported.contains(&self) {
+            self
+        } else {
+            Self::Supervised
+        }
+    }
+}
+
+/// Turn interaction style.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionMode {
+    #[default]
+    Default,
+    Plan,
+}
+
+/// Declarative capability flags advertised by a provider driver/instance.
+///
+/// Orchestration, UI, and clients must inspect these capabilities rather than branching on [`DriverKind`].
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", default)]
+pub struct ProviderCapabilities {
+    /// Emits incremental assistant text deltas during a turn.
+    pub supports_streaming: bool,
+    /// Emits incremental reasoning/thinking deltas.
+    pub supports_reasoning_stream: bool,
+    /// Emits incremental tool output chunks (terminal/command streaming).
+    pub supports_tool_output_stream: bool,
+    /// Supports interactive command/tool execution approval requests.
+    pub supports_tool_approval: bool,
+    /// Supports interactive file-read approval requests.
+    pub supports_file_read_approval: bool,
+    /// Supports interactive file-change/patch approval requests.
+    pub supports_file_change_approval: bool,
+    /// Supports interactive structured user-input questionnaires/elicitations.
+    pub supports_structured_questions: bool,
+    /// Can resume an existing native session/thread across restarts.
+    pub supports_native_resume: bool,
+    /// Can resume an interrupted turn without requiring a new user prompt.
+    pub supports_promptless_resume: bool,
+    /// Can list existing native sessions/threads owned by the instance.
+    pub supports_native_session_list: bool,
+    /// Can delete or archive native sessions owned by the instance.
+    pub supports_native_session_delete: bool,
+    /// Can read historical transcript snapshots from the native thread.
+    pub supports_thread_snapshot: bool,
+    /// Can synchronously roll back native conversation state alongside workspace checkpoints.
+    pub supports_conversation_rollback: bool,
+    /// Can natively fork a thread/session at a target turn.
+    pub supports_native_fork: bool,
+    /// Supports isolated Git worktree cwd execution.
+    pub supports_worktree_isolation: bool,
+    /// Exposes native subagent lifecycle/batch observations.
+    pub supports_native_subagents: bool,
+    /// True when observed native subagents are read-only (no direct message injection).
+    pub subagents_read_only: bool,
+    /// Provider can report pending background tasks/subagents that outlive a turn.
+    pub supports_background_work_wait: bool,
+    /// Supports querying account usage limits / quota windows.
+    pub supports_usage_query: bool,
+    /// Emits per-turn token usage telemetry ([`crate::events::TurnUsage`]).
+    pub supports_turn_token_usage: bool,
+    /// Supports plan interaction mode and produces structured proposed-plan cards.
+    pub supports_plan_mode: bool,
+    /// Emits proposed-plan artifacts.
+    pub emits_proposed_plan: bool,
+    /// Supports interrupting an active turn cleanly.
+    pub supports_interrupt: bool,
+    /// Supports steering an active turn in-flight without restarting.
+    pub supports_active_steering: bool,
+    /// Supports steering via interrupt-and-restart when active steering is absent.
+    pub supports_steering_by_restart: bool,
+    /// Supports one-shot application text generation (translation, memory, prompt optimization).
+    pub supports_text_generation: bool,
+    /// Supports host-injected MCP tool servers.
+    pub supports_mcp_tools: bool,
+    /// True when the provider natively enforces [`PermissionMode`] rather than client-boundary hints.
+    pub native_permission_enforcement: bool,
+    /// Native permission modes enforced by this provider.
+    pub supported_permission_modes: Vec<PermissionMode>,
+    /// Optional provider-recommended cap for inline handoff context size in characters.
+    pub max_recommended_handoff_chars: Option<u32>,
+}
+
+/// Environment variable override bound to a [`ProviderInstanceConfig`].
+#[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ProviderEnvVar {
+    /// Environment variable name (e.g., `ANTHROPIC_BASE_URL`).
+    pub name: String,
+    /// Literal value (empty when stored indirectly via [`Self::secret_ref`]).
+    #[serde(default)]
+    pub value: String,
+    /// Marks value as sensitive so debug output and logs redact it.
+    #[serde(default)]
+    pub sensitive: bool,
+    /// Optional secret store reference key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<String>,
+}
+
+impl fmt::Debug for ProviderEnvVar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProviderEnvVar")
+            .field("name", &self.name)
+            .field(
+                "value",
+                if self.sensitive {
+                    &"<redacted>"
+                } else {
+                    &self.value
+                },
+            )
+            .field("sensitive", &self.sensitive)
+            .field("secret_ref", &self.secret_ref)
+            .finish()
+    }
+}
+
+/// Complete configuration view of a multi-account provider instance.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ProviderInstanceConfig {
+    /// Unique account-scoped instance identifier.
+    pub instance_id: ProviderInstanceId,
+    /// Underlying driver family.
+    pub driver: DriverKind,
+    /// User-facing display label (e.g., "Antigravity Work").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Whether this instance is enabled for selection and health probes.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Directory isolation layout strategy (defaults to [`StorageLayout::T3Isolated`]).
+    #[serde(default)]
+    pub storage_layout: StorageLayout,
+    /// Authentication method identifier (e.g., `oauth`, `api_key`, `cli`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+    /// Account identity label (email, workspace, or profile subject).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_identifier: Option<String>,
+    /// Instance-scoped isolated data/home directory stored as an ADR-0020 portable anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolated_dir: Option<PortablePath>,
+    /// Optional shared home directory (e.g., shared `CODEX_HOME` or `CLAUDE_CONFIG_DIR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_home_dir: Option<PortablePath>,
+    /// Optional custom executable override stored as a portable anchor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_override_path: Option<PortablePath>,
+    /// Extra CLI launch arguments appended when spawning this instance.
+    #[serde(default)]
+    pub launch_args: Vec<String>,
+    /// Instance-scoped environment overrides (secrets redacted in [`fmt::Debug`]).
+    #[serde(default)]
+    pub env_overrides: Vec<ProviderEnvVar>,
+    /// Default model slug for new threads on this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    /// Opaque reference to the instance's stored credential file (0600-scoped).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_ref: Option<String>,
+    /// Optional UI accent color token/value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
+    /// Forward-compatible driver-specific configuration payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_config: Option<serde_json::Value>,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+impl ProviderInstanceConfig {
+    /// Creates a minimal enabled [`ProviderInstanceConfig`] with [`StorageLayout::T3Isolated`].
+    pub fn new(instance_id: ProviderInstanceId, driver: DriverKind) -> Self {
+        Self {
+            instance_id,
+            driver,
+            display_name: None,
+            enabled: true,
+            storage_layout: StorageLayout::T3Isolated,
+            auth_method: None,
+            account_identifier: None,
+            isolated_dir: None,
+            shared_home_dir: None,
+            binary_override_path: None,
+            launch_args: Vec::new(),
+            env_overrides: Vec::new(),
+            default_model: None,
+            credential_ref: None,
+            accent_color: None,
+            driver_config: None,
+        }
+    }
+
+    /// Validates configuration invariants without performing any filesystem I/O.
+    pub fn validate(&self) -> Result<(), ContractValidationError> {
+        for (idx, arg) in self.launch_args.iter().enumerate() {
+            if arg.contains('\0') {
+                return Err(ContractValidationError::InvalidField {
+                    field: "launch_args".to_string(),
+                    detail: format!("argument at index {idx} contains NUL"),
+                });
+            }
+        }
+        for var in &self.env_overrides {
+            if var.name.trim().is_empty() || var.name.contains(['=', '\0']) {
+                return Err(ContractValidationError::InvalidField {
+                    field: "env_overrides".to_string(),
+                    detail: format!("invalid env var name '{}'", var.name),
+                });
+            }
+            if var.value.contains('\0') {
+                return Err(ContractValidationError::InvalidField {
+                    field: "env_overrides".to_string(),
+                    detail: format!("env var '{}' value contains NUL", var.name),
+                });
+            }
+        }
+        if let Some(model) = self.default_model.as_deref() {
+            if model.trim().is_empty() || model.contains(['\n', '\r', '\0']) {
+                return Err(ContractValidationError::InvalidField {
+                    field: "default_model".to_string(),
+                    detail: "default_model must be non-empty without control characters"
+                        .to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Selectable choice within a [`ProviderOptionDescriptor`].
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ProviderOptionChoice {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+/// Model-scoped or workspace-scoped option advertised dynamically by a provider.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ProviderOptionDescriptor {
+    Select {
+        id: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        options: Vec<ProviderOptionChoice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        current_value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+    },
+    Boolean {
+        id: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        current_value: Option<bool>,
+    },
+}
+
+/// User-selected value for a provider option.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum ProviderOptionSelection {
+    Text(String),
+    Flag(bool),
+}
+
+/// Model and instance selection attached to a thread or turn.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ModelSelection {
+    pub instance_id: ProviderInstanceId,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, ProviderOptionSelection>,
+}
+
+/// Model metadata entry advertised by static manifests or dynamic provider probes.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ModelDescriptor {
+    pub slug: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_provider: Option<String>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub is_custom: bool,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default)]
+    pub is_legacy: bool,
+    #[serde(default = "default_true")]
+    pub supports_text_generation: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(default)]
+    pub option_descriptors: Vec<ProviderOptionDescriptor>,
+}
+
+impl ModelDescriptor {
+    /// Creates a minimal [`ModelDescriptor`] with `supports_text_generation = true`.
+    pub fn simple(slug: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            slug: slug.into(),
+            name: name.into(),
+            short_name: None,
+            sub_provider: None,
+            aliases: Vec::new(),
+            badge: None,
+            is_custom: false,
+            is_default: false,
+            is_legacy: false,
+            supports_text_generation: true,
+            context_window: None,
+            option_descriptors: Vec::new(),
+        }
+    }
+}
+
+/// Time window classification for provider usage limits.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageWindowKind {
+    Session,
+    Weekly,
+    Monthly,
+    Other,
+}
+
+/// Usage quota window reported by a provider instance or external HTTP quota source.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct UsageLimitWindow {
+    pub id: String,
+    pub kind: UsageWindowKind,
+    pub label: String,
+    #[serde(default)]
+    pub model_ids: Vec<String>,
+    pub used_percent: f64,
+    #[schemars(with = "Option<String>")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_duration_mins: Option<u32>,
+}
+
+impl UsageLimitWindow {
+    /// Validates percentage bounds (`0.0..=100.0`, finite).
+    pub fn validate(&self) -> Result<(), ContractValidationError> {
+        if !self.used_percent.is_finite() || !(0.0..=100.0).contains(&self.used_percent) {
+            return Err(ContractValidationError::InvalidField {
+                field: "used_percent".to_string(),
+                detail: format!("must be finite within 0..=100, got {}", self.used_percent),
+            });
+        }
+        if self.id.trim().is_empty() {
+            return Err(ContractValidationError::EmptyId {
+                target: "UsageLimitWindow.id".to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Returns clamped remaining quota percentage in `[0.0, 100.0]`.
+    pub fn remaining_percent(&self) -> f64 {
+        (100.0 - self.used_percent).clamp(0.0, 100.0)
+    }
+}
+
+/// Reason a usage limit probe could not return windows.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageUnavailableReason {
+    Unsupported,
+    ProbeFailed,
+}
+
+/// Complete usage limits snapshot for an instance.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct UsageLimitsSnapshot {
+    #[schemars(with = "String")]
+    pub checked_at: DateTime<Utc>,
+    #[serde(default)]
+    pub windows: Vec<UsageLimitWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_spend_cap: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<UsageUnavailableReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable_message: Option<String>,
+}
+
+/// High-level readiness state for a provider instance.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderHealthState {
+    Ready,
+    Warning,
+    Error,
+    #[default]
+    Disabled,
+}
+
+/// Authentication state reported for a provider instance.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderAuthStatus {
+    Authenticated,
+    Unauthenticated,
+    #[default]
+    Unknown,
+}
+
+/// Health probe intensity level (background checks must stay [`ProbeMode::Passive`]).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeMode {
+    #[default]
+    Passive,
+    ActiveRefresh,
+}
+
+/// Cached or freshly probed status snapshot for a single [`ProviderInstanceId`].
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ProviderStatusSnapshot {
+    pub instance_id: ProviderInstanceId,
+    pub driver: DriverKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    pub enabled: bool,
+    pub installed: bool,
+    pub available: bool,
+    pub state: ProviderHealthState,
+    pub auth_status: ProviderAuthStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_identifier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub capabilities: ProviderCapabilities,
+    #[serde(default)]
+    pub models: Vec<ModelDescriptor>,
+    #[serde(default)]
+    pub models_retained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_limits: Option<UsageLimitsSnapshot>,
+    #[schemars(with = "String")]
+    pub checked_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[cfg(test)]
+#[path = "provider_tests.rs"]
+mod tests;

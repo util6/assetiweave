@@ -1,6 +1,10 @@
+pub mod acp;
 pub mod application;
+pub mod core;
 pub mod domain;
+pub mod drivers;
 pub mod infrastructure;
+pub mod sandbox;
 
 pub use self as backend;
 

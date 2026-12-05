@@ -3,19 +3,25 @@
 > [!TIP]
 > 如果你需要面向用户和 AI Agent 的详细使用指南、命令说明与例程速查，请参阅 [CLI 用户指南](cli-user-guide.md)。
 
-AssetIWeave CLI 遵循类似飞书/Lark CLI 的分层设计：
+> [!IMPORTANT]
+> **架构跃迁公告**：当前 AssetIWeave CLI 已全面重构升级为纯 **Rust Native 客户端 (`backend/cli`)**。全新的二进制 `aiwc`（兼容全称 `assetiweave-cli`）以 **OneShot In-Process** 方式直接调用统一业务门面 `AppService`，彻底消除了历史基于 stdio JSON-RPC 的跨进程开销，达到微秒级启动。历史 Go 编写的 Cobra 客户端代码已只读归档于 `cli/` 目录。
+
+AssetIWeave CLI 遵循清晰的分层与设计收口：
 
 ```text
-AI / 用户
-  -> 手写快捷别名命令          source / skill / asset / profile
-  -> 自动生成的 App 领域命令    app <method>（由 Rust Contract 驱动）
-  -> 底层 Engine API 接口       api call <method>
-  -> assetiweave-engine       基于 stdio 的 Rust JSON-RPC 协议
-  -> src-tauri/src/service.rs Rust 统一业务服务门面
-  -> SQLite / 文件系统 / 符号链接目标
+AI / 用户 / 脚本
+  ├── 1. 手写快捷别名与领域命令    source / skill / conversation / memory / agent / harvester ...
+  ├── 2. 底层 RPC 接口与 Schema   schema [method] / api call <method> --json '<params>'
+  └── 3. 输出呈现模式             --format table (默认, 优雅表格) / --format json (结构化)
+                │
+                ▼ (OneShot In-Process Direct)
+       backend/asset_core 中的 AppService 统一业务服务门面
+                │
+                ▼
+        SQLite 事实源 + Tantivy 检索 + 单层软链接
 ```
 
-Go 语言编写的 CLI 仅仅是一个客户端。它绝不直接读写 SQLite、复制 Skill 资产或创建符号链接。这些底层操作完全保留在 Rust 后端中，从而确保桌面端 GUI 和命令行 CLI 始终共享完全一致的业务规则。
+Rust Native CLI 绝不绕过 `AppService` 直写 SQLite 或创建悬空软链接，从而确保桌面端 GUI 和命令行 CLI 始终共享完全一致的业务规则与事务一致性。
 
 ## 架构对齐快照
 
@@ -72,20 +78,23 @@ aiwc src a -n LocalSkills -p ./skills -d
 # assetiweave-cli skill acquire --url <github-url> --yes
 aiwc sk acq -u <github-url> -y
 
-# assetiweave-cli conversation session get <session-id>
-aiwc c ses g <session-id>
+# assetiweave-cli conversation list --limit 10
+aiwc c ls -l 10
 
 # 从 ~/.assetiweave/conversation-adapters 提升可编辑适配器
 aiwc c ad upgrade
 
-# 从本仓库的 builtin-assets/adapters 提升适配器
+# 仅同步并提升本仓库中的单个适配器（推荐，不影响其余适配器）
+aiwc c ad upgrade -d codebuddy
+
+# 从本仓库的 builtin-assets/adapters 同步并提升全部适配器（含刷新指纹）
 aiwc c ad upgrade -d
 
-# 从任意目录提升适配器工作区
-aiwc c ad upgrade ./path/to/codex
+# 从任意目录提升适配器工作区（用户模式首次导入需 --yes）
+aiwc c ad upgrade ./path/to/codex --yes
 
-# assetiweave-cli memory recall preview --query <question> --current-project
-aiwc m rec pv -q <question> -c
+# assetiweave-cli memory recent get --time 24h
+aiwc m recent get --time 24h
 ```
 
 常用的一级命令别名包括：
@@ -102,7 +111,7 @@ aiwc m rec pv -q <question> -c
 | `tenant` | `t`, `tn` |
 | `version` | `v`, `ver` |
 
-常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 命令中，`-d` 专门表示 `--developer`；预览操作请使用 `--dry-run/-r`。
+常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 命令中，`-d` 专门表示 `--developer`；预览操作请直接使用 `--dry-run`（无短选项），完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
 
 在开发期间，`assetiweave-cli` 按以下优先级顺序查找 Engine：
 
@@ -114,7 +123,7 @@ aiwc m rec pv -q <question> -c
 
 `pnpm cli:run -- <args>` 会运行 `scripts/run.js`，该脚本会自动定位本地 `assetiweave-cli` 二进制，并在本地 Engine 二进制可用时自动注入 `ASSETIWEAVE_ENGINE`。
 
-`pnpm cli:contract` 会将 Rust 命令注册表导出到 `cli/internal/schema/contract.json`。Go CLI 会内嵌此文件以生成 App 领域命令层。若提交的代码契约与 Rust 注册表发生漂移，Rust 单元测试将会报错失败。
+`pnpm cli:contract` 会将 Rust 命令注册表导出到 `cli/internal/schema/contract.json`。Rust Native 的 `aiwc` 直接由该命令注册表派生命令表面与 App 领域命令层；若提交的契约快照与 Rust 注册表发生漂移，Rust 单元测试将会报错失败。
 
 命令契约 v2 会从绑定到每个已注册方法的 Rust 请求 DTO 中自动推导参数类型、必填字段、枚举值和嵌套对象 Schema。注册表仅叠加命令风险等级、说明文案、CLI 暴露状态、允许的别名以及可执行的 Handler。相同的 `command!` 宏声明同时驱动 Schema 生成、预检参数校验和类型化 Handler 反序列化。Engine 分发不再进行基于字符串的二次方法匹配，从而防止注册的 Schema 被静默路由到其他 Handler 或请求类型。
 
@@ -138,7 +147,7 @@ Engine 对每个注册的方法应用统一的集中式运行时处理管道：
 
 无论是成功还是错误响应信封，均会完整保留 Engine 元数据。`meta.invocation` 包含请求方法、规范方法名、风险等级、暴露状态、执行结果、应用的运行时 Hook 以及耗时时长。这使得被拒绝和无效的请求在无需打开数据库或进入业务分发前即可被准确观测。
 
-Go CLI 还具备一套类 Lark CLI 的插件扩展平台：
+归档的 Go 客户端另有一套类 Lark CLI 的插件扩展平台；当前 Rust Native CLI 仅保留 `config plugins show` 诊断占位（返回空的插件清单）。以下为历史实现结构，仅供参考：
 
 ```text
 已注册的插件
@@ -153,7 +162,7 @@ Shell 自动补全通过轻量级的引导路径运行。`completion`、`__compl
 
 单 Profile 构建版本可设置 `ASSETIWEAVE_CLI_HIDE_PROFILES=1`，从帮助信息和 Shell 补全中隐藏 `profile` 命令组，同时依然保留如 `assetiweave-cli profile list` 等显式命令的可执行性，以便进行诊断和自动化脚本调用。
 
-CLI 语法解析错误采用与 Engine 和插件错误完全相同的类型化 JSON 错误契约。输入错误的嵌套命令不再静默以 exit 0 打印帮助信息，Cobra 解析错误也不会被包装为内部故障。错误详情中包含 `command_path`、未识别的 Token、可用的命令或 Flag 列表，以及基于编辑距离排序的匹配建议。
+CLI 语法解析错误采用与 Engine 和插件错误完全相同的类型化 JSON 错误契约。输入错误的嵌套命令不再静默以 exit 0 打印帮助信息，命令解析错误也不会被包装为内部故障。错误详情中包含 `command_path`、未识别的 Token、可用的命令或 Flag 列表，以及基于编辑距离排序的匹配建议。
 
 插件需声明其失败策略。安装失败的 `FailOpen` 插件会被跳过并打印警告；`FailClosed` 插件则会中断启动并抛出结构化的 `plugin_install` 错误。任何提供了 `Registrar.Restrict` 规则的插件必须显式声明 `Capabilities.Restricts=true` 且策略为 `FailClosed`；配置不一致将默认 fail-closed，以防止策略插件缺失导致安全边界被静默移除。外部插件可以直接实现 `platform.Plugin` 接口，也可以使用 `platform.NewPlugin(...).Observer(...).Wrap(...).On(...).Restrict(...).Build()` 链式构建。插件还可以声明 `Capabilities.RequiredCLIVersion` 或 `Builder.RequireCLI`；未满足版本约束时遵循插件失败策略，格式错误的约束则直接作为无效插件能力报错。
 
@@ -165,7 +174,7 @@ assetiweave-cli config plugins show
 
 插件清单包含插件名称、版本、声明的能力、注册的 Observer/Wrapper/生命周期 Hook 以及 `Restrict` 规则。该诊断命令在 CLI 插件策略下始终允许执行，即使在常规业务命令被限制时，运维人员依然可以检查受限的插件状态。
 
-插件可以在 `Install` 期间通过 `Registrar.Config()` 读取本地配置。CLI 默认从 `$HOME/.assetiweave-cli/plugins.json` 加载配置；可通过设置 `ASSETIWEAVE_CLI_PLUGIN_CONFIG` 覆盖该路径：
+插件可以在 `Install` 期间通过 `Registrar.Config()` 读取本地配置。CLI 默认从 `$HOME/.assetiweave/plugins.json` 加载配置；可通过设置 `ASSETIWEAVE_CLI_PLUGIN_CONFIG` 覆盖该路径：
 
 ```json
 {
@@ -181,7 +190,7 @@ assetiweave-cli config plugins show
 
 公开的配置 API 暴露了复制后的原始 JSON，并提供强类型的 `String`、`Bool` 和 `Int` 辅助读取方法。`config plugins show` 仅报告已配置的 Key 名称，绝不输出具体数值。若插件配置文件损坏，将在安装任何已注册插件前 fail-closed 报错；若没有注册任何插件，该文件将被忽略，内置 CLI 命令正常运行。
 
-`Restrict` 限制规则针对由 Rust 命令契约生成的 Cobra 命令元数据进行评估。友好命令和自动生成的 App 命令继承契约中的风险等级；底层的 `api call` 则被统一视为 `high-risk-write`，因为具体调用的 Engine 方法只有在运行时才能获知。被拒绝的命令会在调用 Engine 之前直接返回 `command_denied`。Observer 仍可监听到被拒绝的调用尝试，但 Wrapper 会在被拒绝的命令上自动绕过，以防止插件篡改或压制拒绝判定。如果父级命令组下的所有可运行命令均被拒绝，则父命令组也会被标记为 `all_children_denied` 拒绝；这避免了在帮助输出和 Shell 补全中展示空命令组。
+`Restrict` 限制规则针对由 Rust 命令契约生成的命令元数据进行评估。友好命令和自动生成的 App 命令继承契约中的风险等级；底层的 `api call` 则被统一视为 `high-risk-write`，因为具体调用的 Engine 方法只有在运行时才能获知。被拒绝的命令会在调用 Engine 之前直接返回 `command_denied`。Observer 仍可监听到被拒绝的调用尝试，但 Wrapper 会在被拒绝的命令上自动绕过，以防止插件篡改或压制拒绝判定。如果父级命令组下的所有可运行命令均被拒绝，则父命令组也会被标记为 `all_children_denied` 拒绝；这避免了在帮助输出和 Shell 补全中展示空命令组。
 
 此 Go 层策略仅作为增量约束使用。它可以使特定构建二进制或嵌入环境下的 CLI 更加严格，但绝无法越权放行会被 Rust 策略、确认门禁或参数校验所拒绝的 Engine 方法。
 
@@ -201,9 +210,94 @@ assetiweave-cli config plugins show
 
 Release 构建会自动注入 CLI 产品版本号。`pnpm cli:test:e2e` 会同时启动编译后的 CLI 与 Engine，并验证产品版本对齐、协议兼容性、生成的 App 命令、运行时参数校验、命令策略、调用元数据以及高风险确认流程。
 
-`assetiweave-cli version --check-updates` 会读取远程 Tauri 更新清单，并在 `data.update` 下输出非阻塞的诊断信息。成功的检查会刷新 `$HOME/.assetiweave-cli/update-state.json`。常规的 Release 命令会读取该缓存，并在发现存在更新的 CLI 版本时，向成功与错误 JSON 信封中注入结构化的 `_notice.update` 对象。在 Dev 构建和 CI 环境下该提示会被自动抑制；在自动化脚本中可通过设置 `ASSETIWEAVE_CLI_NO_UPDATE_NOTIFIER=1` 予以抑制。测试和隔离环境可以覆盖 `ASSETIWEAVE_UPDATE_STATE_PATH` 和 `ASSETIWEAVE_UPDATE_MANIFEST_URL`。
+`assetiweave-cli version --check-updates` 会读取远程 Tauri 更新清单，并在 `data.update` 下输出非阻塞的诊断信息。成功的检查会刷新 `$HOME/.assetiweave/update-state.json`。常规的 Release 命令会读取该缓存，并在发现存在更新的 CLI 版本时，向成功与错误 JSON 信封中注入结构化的 `_notice.update` 对象。在 Dev 构建和 CI 环境下该提示会被自动抑制；在自动化脚本中可通过设置 `ASSETIWEAVE_CLI_NO_UPDATE_NOTIFIER=1` 予以抑制。测试和隔离环境可以覆盖 `ASSETIWEAVE_UPDATE_STATE_PATH` 和 `ASSETIWEAVE_UPDATE_MANIFEST_URL`。
 
 `assetiweave-cli update --check` 使用相同的更新清单来解析 GitHub Release 下载地址及当前平台对应的 CLI 工具归档包（如 `assetiweave-tools-v0.1.1-macos-arm64.tar.gz`）及其 `.sha256` 校验和。`assetiweave-cli update --yes` 会下载这两个文件，校验 SHA256，解压到临时目录，并原子替换当前运行可执行文件所在目录下的 `assetiweave-cli` 和 `assetiweave-engine`，安装失败时自动回滚。
+
+## 全局参数面与一跳自省
+
+### 全局参数只有两个
+
+Rust Native CLI 的全局参数面被收敛到最小，只有 `--format` 与 `--help-all`（外加 clap 自带的 `-h/--help`、`-V/--version`）。任何命令都不再接受其他全局开关。
+
+```text
+Options:
+      --format <FORMAT>  Output presentation format [default: table] [possible values: table, json]
+      --help-all         Print a one-shot self-describing command map (no side effects)
+  -h, --help             Print help
+  -V, --version          Print version
+```
+
+- `--format table`（默认）：面向人类，紧凑表格 + 折叠提示。
+- `--format json`：面向 AI 与脚本，输出标准信封 `{"ok":true,"data":...}`；错误信封 `{"ok":false,"error":...}` 走 stderr。
+
+### `--help-all`：一跳自省的唯一入口
+
+`--help-all` 是文档与代码之间的唯一防漂移锚点。它在参数解析之前拦截，零副作用（不连库、不写盘、不做 IO），一次性把整棵命令子树递归展开。
+
+| 用法 | 语义 |
+| --- | --- |
+| `aiwc --help-all` | L0 全景：顶层域清单、别名、全局参数面 |
+| `aiwc conversation --help-all` / `aiwc memory --help-all` | 域级子树递归展开 |
+| `aiwc c --help-all` | 别名路径（自动解析回规范路径） |
+| `aiwc memory recent get --help-all` | 叶子收敛：只看该命令自身 |
+
+输出为二态：
+
+- 默认 Markdown：`# aiwc conversation` 抬头 + `---` 分节 + 每命令一个 `` ## `aiwc conversation list` `` 小节。
+- `--format json`：`{"ok":true,"data":{"schema_version":1,"scope":"subtree","path":"...","command":{...}}}`，其中 `command` 含 `path`/`aliases`/`about`/`positionals`/`human_options`/`json_only_options`/`hidden_options`/`derived`/`affordance`/`subcommands`。
+
+每个命令小节按需渲染这些分区：`Aliases`、`Derived: mutates_state=… · supports_dry_run=… · requires_confirmation=…`、`Positionals`、`Human options`、`JSON-mode Options (requires --format json)`、`Hidden options`、`Defaults`、`Conflicts`、`Affordance`（Use this when / Avoid when / Examples / Risk / Output）、`Subcommands`、`Scope`。
+
+### 参数分级机制（隐藏参数 + `JSON_MODE_REQUIRED`）
+
+参数分两层，是顶层通用机制而非单命令特例：声明式注册表定义哪些参数属于 JSON 扩展层，运行期在解析出 `ArgMatches` 后、构造成强类型参数之前，按 `value_source` 硬校验。
+
+| 层级 | 可见性 | 使用门槛 |
+| --- | --- | --- |
+| Human options | `--help` / `--help-all` 均可见 | 直接可用 |
+| JSON 扩展参数 | `--help` 隐藏，`--help-all` 单独分栏 | 必须显式 `--format json` |
+
+当前登记为 JSON 扩展层的参数全部位于 `conversation list`：`--offset`、`--unprocessed`、`--parent`、`--adapter`、`--current-project`。人类模式下误用会被直接拒绝：
+
+```text
+$ aiwc conversation list --offset 20
+Error: flag '--offset' requires '--format json'
+Hint: run 'aiwc conversation list --format json --offset 20'
+```
+
+错误码固定为 `JSON_MODE_REQUIRED`，Hint 是一条可直接照抄的完整命令。
+
+### 时间过滤语法：`--time <N>h` / `<N>d`
+
+全仓统一的时间过滤只有一种写法：正整数 + 单位，单位只认小时 `h` 与天 `d`，大小写不敏感（`24h`、`48H`、`7d`、`30D`）。
+
+| 命令 | 时间参数 | 备注 |
+| --- | --- | --- |
+| `conversation list` | `--time <N>h\|<N>d` | 与其他过滤条件自由组合 |
+| `conversation search` | `--time <N>h\|<N>d` | 与 `--query` / `--kinds` / `--timeline` 组合 |
+| `memory recent get` | `--time <N>h\|<N>d` | 与 `--all` 互斥；都不给时取后端默认窗口 |
+
+绝对日期、起止区间、自然语言与「窗口」类开关已全部从这三条命令物理移除。非法值会明确报错，不会静默降级：
+
+```text
+$ aiwc conversation list --time 2026-10-13
+Error: invalid --time value '2026-10-13': expected a positive integer followed by 'h' (hours) or 'd' (days)
+Hint: run with '<N>h' or '<N>d' (e.g. --time 24h, --time 7d)
+```
+
+### `conversation adapter upgrade` 规范
+
+`upgrade` 是适配器提升的唯一入口（已无独立的注册子命令），同一命令既刷新已安装适配器，也首次导入全新适配器包。
+
+| 场景 | 命令 | 确认要求 |
+| --- | --- | --- |
+| 刷新仓库内置适配器（全部或指定单个） | `aiwc c ad upgrade -d [TARGET]` | 不需要 `--yes` |
+| 刷新托管区某个适配器目录 | `aiwc c ad upgrade <PACKAGE_DIR>` | 不需要 `--yes`（已安装即非首次） |
+| 用户模式首次导入新适配器 | `aiwc c ad upgrade <PACKAGE_DIR_OR_MANIFEST> --yes` | **必须** `--yes` |
+| 任何场景的预览 | 追加 `--dry-run` | 不需要 `--yes` |
+
+`-d` 在 `upgrade` 上固定表示 `--developer`（不是 `--dry-run`）；预览请显式写 `--dry-run`。JSON 输出走二态精简视图：`dry_run`、`developer`、`developer_synced`、`summary{total,upgraded,installed,unchanged,skipped,actionable}` 与 `upgraded[]`；每个条目已剥离 `package`/`adapter`/`validation`/`preflight` 四个巨型对象，只保留规范字段与结构化 `file_diff`。
 
 ## 命令参考
 

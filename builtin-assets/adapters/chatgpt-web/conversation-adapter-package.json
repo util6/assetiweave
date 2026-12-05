@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.chatgpt-web",
+  "package_id": "com.assetiweave.chatgpt-web",
   "name": "ChatGPT Web Harvester",
-  "version": "0.5.0",
+  "version": "0.6.2",
   "min_core_version": "0.5.2",
   "record_kind": "web",
   "adapter_manifest": "conversation-adapter.json",
@@ -16,6 +16,30 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.6.2",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace and bundle web-plugin-sdk.cjs for standalone plugin distribution."
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "date": "2026-12-01",
+      "notes": [
+        "Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release."
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Migrate to web_plugin_protocol = 2 with whoami/login/sync over shared JS plugin SDK.",
+        "Declare target domains for browser credential import filtering.",
+        "Remove per-site CDP browser, legacy login script, plaintext auth probe, and legacy CLI refresh dependency.",
+        "Add incremental session cursor and fresh cookie / cf_clearance write-back."
+      ]
+    },
     {
       "version": "0.5.0",
       "date": "2026-10-04",

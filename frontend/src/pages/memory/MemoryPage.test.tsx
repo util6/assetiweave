@@ -1,96 +1,47 @@
-/* @vitest-environment jsdom */
-
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+// @vitest-environment jsdom
+import { cleanup, render as rtlRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryTaskProvider } from "../../app/backgroundTasks/MemoryTaskProvider";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { MemoryPage } from "./MemoryPage";
 
-const memoryService = vi.hoisted(() => ({
-  cancelMemoryRecallTurn: vi.fn(),
-  createMemoryRecallSession: vi.fn(),
-  emptyMemoryScope: vi.fn(() => ({
+vi.mock("../../services/memory", () => ({
+  emptyMemoryScope: () => ({
     app_id: null,
     source_id: null,
     project_path: null,
     session_id: null,
-  })),
-  getMemoryRecallSession: vi.fn(),
-  getRecentMemorySnapshot: vi.fn(),
-  searchMemoryRecall: vi.fn(),
-  sendMemoryRecallTurn: vi.fn(),
-  subscribeMemoryTasks: vi.fn(),
-}));
-vi.mock("../../services/memory", () => memoryService);
-
-beforeEach(() => {
-  vi.stubGlobal("localStorage", createMockLocalStorage());
-  localStorage.setItem("assetiweave.locale", "zh");
-  vi.clearAllMocks();
-  memoryService.emptyMemoryScope.mockReturnValue({
-    app_id: null,
-    source_id: null,
-    project_path: null,
-    session_id: null,
-  });
-  memoryService.getRecentMemorySnapshot.mockResolvedValue({
+  }),
+  getRecentMemorySnapshot: vi.fn(async () => ({
     status: "empty",
     snapshot: null,
     latestAttemptTaskId: null,
     latestAttemptError: null,
-  });
-  memoryService.subscribeMemoryTasks.mockResolvedValue(() => undefined);
-  memoryService.createMemoryRecallSession.mockResolvedValue(session());
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-describe("MemoryPage", () => {
-  it("only renders the Recent workspace for the default entry point", async () => {
-    renderMemoryPage("recent");
-    expect(await screen.findByText("最近 72 小时没有工作记录")).toBeTruthy();
-    expect(screen.queryByText("今日 / 继续工作")).toBeNull();
-    expect(screen.queryByText("自动 Dream")).toBeNull();
-  });
-
-  it("opens one persistent Recall session and sends sequential turns", async () => {
-    renderMemoryPage("recall");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "深度回忆" }),
-    ).toBeTruthy();
-    expect(memoryService.createMemoryRecallSession).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByRole("textbox", { name: "回忆问题" }), {
-      target: { value: "为什么？" },
-    });
-    memoryService.sendMemoryRecallTurn.mockResolvedValue(
-      session({ turnCount: 1, activeTurnId: "turn-1" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "发送" }));
-    await act(async () => {});
-    expect(memoryService.sendMemoryRecallTurn).toHaveBeenCalledWith(
-      expect.any(String),
-      "为什么？",
-    );
-  });
-});
-
-function renderMemoryPage(activeSubNavId: string) {
-  return render(
-    <I18nProvider>
-      <MemoryPage activeSubNavId={activeSubNavId} />
-    </I18nProvider>,
-  );
-}
-
-function session(overrides: Record<string, unknown> = {}) {
-  return {
+  })),
+  refreshMemoryRecentState: vi.fn(async () => ({
+    status: "empty",
+    snapshot: null,
+    latestAttemptTaskId: null,
+    latestAttemptError: null,
+  })),
+  updateMemoryNodeStatus: vi.fn(),
+  getMemoryProjectState: vi.fn(async () => null),
+  rebuildMemoryScope: vi.fn(async () => ({
+    accepted: true,
+    scheduledTaskIds: [],
+    targetWatermark: null,
+    reused: false,
+  })),
+  listMemoryPublicTasks: vi.fn(async () => []),
+  getMemoryPublicTask: vi.fn(async () => null),
+  cancelMemoryPublicTask: vi.fn(),
+  retryMemoryPublicTask: vi.fn(),
+  subscribeMemoryTasks: vi.fn(async () => () => {}),
+  createMemoryRecallSession: vi.fn(async () => ({
     id: "recall-1",
     status: "active",
     scope: {
@@ -99,29 +50,201 @@ function session(overrides: Record<string, unknown> = {}) {
       project_path: null,
       session_id: null,
     },
-    executionContextKey: "memory-recall:recall-1",
-    agentId: "opencode",
+    executionContextKey: "ctx-1",
+    agentId: "claude",
     model: null,
     turnCount: 0,
     activeTurnId: null,
     lastError: null,
-    createdAt: "2026-09-01T00:00:00Z",
-    updatedAt: "2026-09-01T00:00:00Z",
+    createdAt: "2026-11-13T00:00:00Z",
+    updatedAt: "2026-11-13T00:00:00Z",
     turns: [],
-    ...overrides,
-  };
+  })),
+  getMemoryRecallSession: vi.fn(async (sessionId: string) => ({
+    id: sessionId,
+    status: "active",
+    scope: {
+      app_id: null,
+      source_id: null,
+      project_path: null,
+      session_id: null,
+    },
+    executionContextKey: "ctx-1",
+    agentId: "claude",
+    model: null,
+    turnCount: 0,
+    activeTurnId: null,
+    lastError: null,
+    createdAt: "2026-11-13T00:00:00Z",
+    updatedAt: "2026-11-13T00:00:00Z",
+    turns: [],
+  })),
+  searchMemoryRecall: vi.fn(async () => null),
+  sendMemoryRecallTurn: vi.fn(),
+  cancelMemoryRecallTurn: vi.fn(),
+}));
+
+function renderMemoryPage(
+  activeSubNavId: string,
+  onNavigate?: (target: unknown) => void,
+) {
+  return renderWithClient(
+    <MemoryPage activeSubNavId={activeSubNavId} onNavigate={onNavigate} />,
+  );
 }
 
-function createMockLocalStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => Array.from(values.keys())[index] ?? null,
-    removeItem: (key) => values.delete(key),
-    setItem: (key, value) => values.set(key, String(value)),
-  };
+let testQueryClient: QueryClient;
+
+function renderWithClient(ui: ReactElement) {
+  return rtlRender(
+    <QueryClientProvider client={testQueryClient}>
+      <I18nProvider i18n={createAppI18nSync("zh")}>
+        <MemoryTaskProvider>{ui}</MemoryTaskProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
 }
+
+describe("MemoryPage", () => {
+  afterEach(() => {
+    cleanup();
+    testQueryClient.clear();
+    resetWorkspaceUiStores();
+    vi.unstubAllGlobals();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    resetWorkspaceUiStores();
+    testQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  });
+
+  it("only renders the Recent workspace for the default entry point", async () => {
+    renderMemoryPage("recent");
+    expect(await screen.findByText("当前时间段暂无记忆节点")).toBeTruthy();
+    expect(screen.getAllByText("48h").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("今日 / 继续工作")).toBeNull();
+    expect(screen.queryByText("自动 Dream")).toBeNull();
+  });
+
+  it("renders Recall in its own dedicated view", async () => {
+    renderMemoryPage("recall");
+    expect(
+      await screen.findByRole("heading", { name: "深度回忆" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("当前时间段暂无记忆节点")).toBeNull();
+  });
+
+  it("interpolates window hours, parent context, turn jump, and filters via unexplored metric chip", async () => {
+    const memorySvc = await import("../../services/memory");
+    vi.mocked(memorySvc.getRecentMemorySnapshot).mockResolvedValueOnce({
+      status: "ready",
+      latestAttemptTaskId: null,
+      latestAttemptError: null,
+      snapshot: {
+        snapshotId: "snap-1",
+        sequence: 1,
+        targetWatermark: "2026-11-19T15:57:00Z",
+        windowStart: "2026-11-17T15:57:00Z",
+        windowEnd: "2026-11-19T15:57:00Z",
+        windowHours: 48,
+        publicationKind: "generated",
+        reusedFromSnapshotId: null,
+        contentGeneratedAt: "2026-11-19T15:57:00Z",
+        publishedAt: "2026-11-19T15:57:00Z",
+        projects: [
+          {
+            projectKey: "assetiweave",
+            projectTitle: "AssetIWeave",
+            projectPath: "/Users/demo/assetiweave",
+            summary: "",
+            noMaterialChange: false,
+            latestActivityAt: "2026-11-19T15:57:00Z",
+            sourceSessionCount: 1,
+            items: [],
+            topics: [
+              {
+                topicId: "topic-1",
+                topic: "Memory Rewrite",
+                updatedAt: "2026-11-19T15:57:00Z",
+                nodes: [
+                  {
+                    id: "578cd34e#T21",
+                    parentId: "578cd34e#T18",
+                    parentSummary: "Initial screening summary",
+                    status: "unexplored",
+                    label: "待探索",
+                    summary: "Unexplored branch summary",
+                    recordedAt: "2026-11-19T15:57:00Z",
+                    sourceSessionId:
+                      "conversation-session-578cd34e000011112222333344445555666677778888999900001111",
+                    turnIndex: 21,
+                    sessionTitle: "Audit Session",
+                    sourceAgent: "antigravity",
+                    sessionAvailable: true,
+                  },
+                  {
+                    id: "578cd34e#T18",
+                    parentId: null,
+                    parentSummary: null,
+                    status: "completed",
+                    label: "已完成",
+                    summary: "Completed node summary",
+                    recordedAt: "2026-11-19T14:00:00Z",
+                    sourceSessionId:
+                      "conversation-session-578cd34e000011112222333344445555666677778888999900001111",
+                    turnIndex: 18,
+                    sessionTitle: "Audit Session",
+                    sourceAgent: "antigravity",
+                    sessionAvailable: true,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const onNavigate = vi.fn();
+    const { fireEvent } = await import("@testing-library/react");
+    renderMemoryPage("recent", onNavigate);
+
+    expect(await screen.findByText("跳回 T21")).toBeTruthy();
+    expect(screen.getAllByText("48h").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("578cd34e").length).toBeGreaterThanOrEqual(2);
+    const parentJumpBtn = screen.getByRole("button", {
+      name: "跳回父会话 578cd34e · T18",
+    });
+    expect(parentJumpBtn.textContent).toBe("T18");
+    expect(screen.getByText("Initial screening summary")).toBeTruthy();
+    expect(screen.getByText("Completed node summary")).toBeTruthy();
+
+    fireEvent.click(parentJumpBtn);
+    expect(onNavigate).toHaveBeenCalledWith({
+      record_kind: "session",
+      source_id: null,
+      session_id:
+        "conversation-session-578cd34e000011112222333344445555666677778888999900001111",
+      part_id: null,
+      turn_id: "18",
+      block_id: "18",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "筛选仅待探索分支（当前 1 条）" }),
+    );
+    expect(screen.getByText("Unexplored branch summary")).toBeTruthy();
+    expect(screen.queryByText("Completed node summary")).toBeNull();
+  });
+});

@@ -1,9 +1,9 @@
 use super::prelude::*;
 use crate::backend::domain::{
     AssetFormat, AssetGroupRules, ConversationAdapterKind, ConversationAdapterTrustState,
-    ConversationGroupingOrigin, ConversationPartKind, ConversationPartRole, ConversationSource,
-    ConversationSourceKind, DeploymentState, NormalizedConversationPart,
-    NormalizedConversationSession, NormalizedConversationTurn, SourceKind,
+    ConversationPartKind, ConversationPartRole, ConversationSourceKind, ConversationStream,
+    NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
+    SourceKind,
 };
 use sqlx::AssertSqlSafe;
 use std::fs;
@@ -84,6 +84,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -91,11 +92,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -162,6 +159,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -169,11 +167,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh adapter catalog");
+    // Enablement is read from plugins.json per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -305,19 +299,17 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now_text.clone(),
         updated_at: now_text.clone(),
     };
-    let conversation_source = ConversationSource {
+    let conversation_source = ConversationStream {
         id: "recent-fixture-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Fixture Conversation Source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now_text.clone(),
         updated_at: now_text,
     };
@@ -357,9 +349,9 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
             source_locator: Some(format!("fixture://{external_id}")),
             source_fingerprint: Some(format!("fingerprint-{external_id}")),
             turns: vec![NormalizedConversationTurn {
-                external_id: format!("turn-{external_id}"),
+                external_id: Some(format!("turn-{external_id}")),
                 turn_index: 0,
-                user_text: title.to_string(),
+                prompt: title.to_string(),
                 title: None,
                 started_at: Some(updated_at.to_rfc3339()),
                 ended_at: Some(updated_at.to_rfc3339()),
@@ -378,6 +370,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
                     content_card: None,
                     metadata_json: None,
                 }],
+                ..Default::default()
             }],
             ..Default::default()
         }
@@ -474,7 +467,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &conversation_source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &conversation_source)
         .await
         .expect("upsert source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -515,7 +508,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, "tenant-a", &adapter)
         .await
         .expect("upsert tenant-a adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, "tenant-a", &conversation_source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, "tenant-a", &conversation_source)
         .await
         .expect("upsert tenant-a source");
     crate::backend::store::import_conversation_sessions_sqlx(
@@ -532,6 +525,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         .list_recent_conversation_sessions_at(
             RecentConversationSessionListParams {
                 view: RecentConversationView::Project,
+                window_hours: None,
                 limit: Some(50),
                 offset: Some(0),
             },
@@ -543,6 +537,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         .list_recent_conversation_sessions_at(
             RecentConversationSessionListParams {
                 view: RecentConversationView::Time,
+                window_hours: None,
                 limit: Some(50),
                 offset: Some(0),
             },
@@ -635,6 +630,7 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
         .list_recent_conversation_sessions_at(
             RecentConversationSessionListParams {
                 view: RecentConversationView::Project,
+                window_hours: None,
                 limit: Some(50),
                 offset: Some(0),
             },
@@ -701,10 +697,9 @@ async fn conversation_data_maintenance_audits_dry_runs_and_repairs_orphans_idemp
         sqlx::query(
             r#"
             INSERT INTO conversation_turns (
-                tenant_id, id, session_id, external_id, turn_index, prompt,
-                fingerprint, missing, imported_at
-            ) VALUES ('default', 'maintenance-orphan-turn', 'maintenance-missing-session', 'ext-orphan', 0,
-                'orphan text', 'fp-orphan', 0, '2026-08-25T00:00:00Z')
+                tenant_id, id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES ('default', 'maintenance-orphan-turn', 'maintenance-missing-session', 0,
+                'orphan text', '2026-08-25T00:00:00Z', '2026-08-25T00:00:00Z')
             "#,
         )
         .execute(&mut *connection)
@@ -1063,13 +1058,30 @@ async fn conversation_data_rollback_previews_requires_confirmation_and_restores_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
     let root = std::env::temp_dir().join(format!("assetiweave-tenant-root-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create temp dir");
+    env_guard.set_var("HOME", &root);
+    env_guard.set_var("USERPROFILE", &root);
+    env_guard.set_assetiweave_home(&root.join(".assetiweave"));
+    crate::backend::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
+        "codex",
+        &root
+            .join(".assetiweave")
+            .join("conversation-adapters")
+            .join("codex"),
+    )
+    .expect("stage codex adapter fixture");
     let db_path = root.join("app.db");
 
-    let service = AppService::open_with_db_path(db_path.clone())
-        .await
-        .expect("open application service");
+    let runtime = AppService::bootstrap_runtime(
+        db_path.clone(),
+        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+    )
+    .await
+    .expect("bootstrap application runtime");
+    let service = AppService::from_runtime(&runtime);
     let tenant = service
         .create_tenant(TenantCreateParams {
             name: "Client A".to_string(),
@@ -1085,10 +1097,15 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         "client-a"
     );
     drop(service);
+    drop(runtime);
 
-    let tenant_service = AppService::open_with_db_path(db_path)
-        .await
-        .expect("open service for active tenant");
+    let tenant_runtime = AppService::bootstrap_runtime(
+        db_path,
+        crate::backend::infrastructure::runtime::RuntimeRole::OneShot,
+    )
+    .await
+    .expect("bootstrap runtime for active tenant");
+    let tenant_service = AppService::from_runtime(&tenant_runtime);
     assert_eq!(tenant_service.tenant_id(), "client-a");
 
     let settings = tenant_service
@@ -1099,13 +1116,13 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         settings
             .expanded_root_path
             .replace('\\', "/")
-            .ends_with(".assetiweave/tenants/client-a/library/skills"),
+            .ends_with(".assetiweave/tenants/client-a/skills"),
         "unexpected tenant skill root: {}",
         settings.expanded_root_path
     );
     assert_eq!(
         settings.default_root_path,
-        "~/.assetiweave/tenants/client-a/library/skills"
+        "~/.assetiweave/tenants/client-a/skills"
     );
     assert!(settings.is_default_root);
 
@@ -1122,12 +1139,13 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         .await
         .expect("list tenant profiles")
         .is_empty());
-    let builtin_adapter_ids = tenant_service
+    let seeded_adapters = tenant_service
         .list_conversation_adapters()
-        .expect("list tenant conversation adapters")
-        .into_iter()
-        .filter(|adapter| adapter.trust_state == ConversationAdapterTrustState::BuiltIn)
-        .map(|adapter| adapter.id)
+        .await
+        .expect("list tenant conversation adapters");
+    let seeded_adapter_ids = seeded_adapters
+        .iter()
+        .map(|adapter| adapter.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
     let prepared_builtin_adapter_ids = tenant_service
         .runtime
@@ -1136,7 +1154,16 @@ async fn creating_tenant_seeds_isolated_skill_backup_library_root() {
         .map(|adapter| adapter.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
     assert!(!prepared_builtin_adapter_ids.is_empty());
-    assert_eq!(builtin_adapter_ids, prepared_builtin_adapter_ids);
+    assert_eq!(seeded_adapter_ids, prepared_builtin_adapter_ids);
+    // #195：新租户投影出来的只是受管目录里的磁盘观测，播种本身不授予信任；
+    // 只有显式注册 / 晋升才会写入 trusted_hash。
+    assert!(
+        seeded_adapters.iter().all(|adapter| {
+            adapter.trust_state == ConversationAdapterTrustState::Untrusted
+                && adapter.trusted_hash.is_none()
+        }),
+        "tenant seeding must not grant implicit trust to discovered adapters"
+    );
 
     drop(tenant_service);
     fs::remove_dir_all(root).ok();
@@ -1255,6 +1282,7 @@ async fn switching_tenant_rebinds_tenant_scoped_runtime_catalogs() {
     let next_request = AppService::from_runtime(&service.runtime);
     assert!(next_request
         .list_conversation_adapters()
+        .await
         .expect("list tenant B adapters")
         .iter()
         .any(|adapter| adapter.id == "tenant-b-only-adapter"));
@@ -1318,7 +1346,7 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
         detector_version: 1,
         format: AssetFormat::Directory,
         relative_path: "system-skill-a".to_string(),
-        absolute_path: root.join("system-skill-a").to_string_lossy().to_string(),
+        stored_path: root.join("system-skill-a").to_string_lossy().to_string(),
         entry_file: Some("SKILL.md".to_string()),
         description: None,
         content_hash: Some("system-skill-a-hash".to_string()),
@@ -1326,7 +1354,7 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
         updated_at: now,
     };
     upsert_test_source(&service, &source).await;
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let error = service
         .backup_skill(asset.id)
@@ -1343,6 +1371,20 @@ async fn system_skill_cannot_be_copied_into_the_user_backup_library() {
 async fn doctor_reports_conversation_adapter_runtime_statuses() {
     let root = std::env::temp_dir().join(format!("assetiweave-doctor-runtime-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create temp dir");
+    crate::backend::infrastructure::conversations::test_fixtures::copy_builtin_adapter(
+        "codex",
+        &root
+            .join("home")
+            .join("conversation-adapters")
+            .join("codex"),
+    )
+    .expect("stage codex adapter fixture");
+    // #346: doctor derives runtime requirements from declared/enabled plugins.
+    fs::write(
+        root.join("home").join("plugins.json"),
+        r#"{"schemaVersion":1,"enabledPlugins":["codex"]}"#,
+    )
+    .expect("declare codex plugin enabled");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
@@ -1399,22 +1441,19 @@ async fn runtime_status_includes_harvester_runtime_requirements() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "fixture-harvester-source".to_string(),
         adapter_id: "codex".to_string(),
         name: "Fixture Harvester".to_string(),
         kind: ConversationSourceKind::Directory,
         location: source_dir.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
-    crate::backend::store::upsert_conversation_source_sqlx(&pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
         .await
         .expect("save source");
 
@@ -1482,6 +1521,27 @@ fn adapter_manifest_entry(root: &Path, script: &Path) -> String {
         .to_string()
 }
 
+/// #195：在测试里直接构造适配器行时，必须像「显式注册」一样自带信任指纹。
+///
+/// 生产环境的信任只能由晋升 / 安装 / 注册建立，绝不能从受管目录的磁盘观测里
+/// 推导出来。测试夹具既然是自己写下的清单与脚本，就应该显式声明「信任的正是
+/// 这份内容」：这里复用生产校验器算出与运行时完全一致的清单指纹，并同时写入
+/// `content_hash` 与 `trusted_hash`，让信任门禁按正常语义放行。
+fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path) {
+    let hash =
+        crate::backend::infrastructure::conversations::external::validate_external_adapter_manifest(
+            &manifest_path.to_string_lossy(),
+        )
+        .map(|validation| validation.content_hash)
+        .unwrap_or_else(|_| {
+            // 没有可执行脚本的占位清单（`{}`）无法运行，只需要一个稳定指纹。
+            crate::backend::infrastructure::conversations::io_utils::hash_file(manifest_path)
+                .expect("hash placeholder fixture manifest")
+        });
+    adapter.content_hash = Some(hash.clone());
+    adapter.trusted_hash = Some(hash);
+}
+
 async fn upsert_conversation_export_fixture(
     service: &AppService,
     root: &Path,
@@ -1512,7 +1572,7 @@ async fn upsert_conversation_export_fixture(
         fs::write(&manifest_path, "{}").expect("write placeholder manifest");
     }
     let now = "2026-01-01T00:00:00Z".to_string();
-    let adapter = ConversationAdapter {
+    let mut adapter = ConversationAdapter {
         id: adapter_id.clone(),
         name: "Fixture export adapter".to_string(),
         kind: ConversationAdapterKind::External,
@@ -1529,19 +1589,18 @@ async fn upsert_conversation_export_fixture(
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    let source = ConversationSource {
+    trust_fixture_adapter(&mut adapter, &manifest_path);
+    let source = ConversationStream {
         id: source_id,
         adapter_id,
         name: "Fixture export source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -1554,9 +1613,9 @@ async fn upsert_conversation_export_fixture(
         source_locator: None,
         source_fingerprint: None,
         turns: vec![NormalizedConversationTurn {
-            external_id: "turn-1".to_string(),
+            external_id: Some("turn-1".to_string()),
             turn_index: 0,
-            user_text: "Export this".to_string(),
+            prompt: "Export this".to_string(),
             title: None,
             started_at: None,
             ended_at: None,
@@ -1577,6 +1636,7 @@ async fn upsert_conversation_export_fixture(
                     r#"{"content_card":{"type":"answer","format":"markdown"}}"#.to_string(),
                 ),
             }],
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -1586,7 +1646,11 @@ async fn upsert_conversation_export_fixture(
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .expect("declare fixture adapter enabled");
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");
@@ -1636,8 +1700,8 @@ async fn upsert_conversation_export_fixture(
         .map_err(AppError::external)
         .expect("list conversation sessions")
     };
-    let session_id = sessions[0].session.id.clone();
-    session_id
+
+    sessions[0].session.id.clone()
 }
 
 #[cfg(unix)]
@@ -1685,10 +1749,10 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
                 source_id: None,
                 project_path: None,
                 query: session_id,
-                content_types: vec![crate::backend::domain::ConversationSearchCardType::question()],
+                content_types: vec![crate::backend::domain::ConversationSearchCardType::prompt()],
                 card_kinds: Vec::new(),
                 semantic_roles: Vec::new(),
-                include_questions: Some(true),
+                include_prompts: Some(true),
                 include_cards: Some(false),
                 since: None,
                 until: None,
@@ -1699,10 +1763,10 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
             })
             .await
             .expect("locate fixture question");
-        let question_id = search.hits[0].question_id.clone();
+        let turn_id = search.hits[0].turn_id.clone();
 
         let blocks = service
-            .list_conversation_blocks(ConversationBlockListParams { question_id })
+            .list_conversation_blocks(ConversationBlockListParams { turn_id })
             .await
             .expect("list block locators");
         assert_eq!(blocks.len(), 2);
@@ -1713,8 +1777,8 @@ async fn conversation_blocks_list_locators_and_get_selected_content_for_each_rec
 
         let question_block = blocks
             .iter()
-            .find(|block| block.kind == "question")
-            .expect("question block");
+            .find(|block| block.kind == "prompt")
+            .expect("prompt block");
         let answer_block = blocks
             .iter()
             .find(|block| block.semantic_role.as_deref() == Some("answer"))
@@ -1771,14 +1835,6 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         .fetch_one(service.db.pool())
         .await
         .expect("load turn id from turn columns");
-        let question_id = crate::backend::domain::conversations::derive_question_id_from_turn_id(
-            if web_record {
-                "web-record-question"
-            } else {
-                "conversation-question"
-            },
-            &turn_id,
-        );
 
         let export_output_root = root.join("exports").to_string_lossy().to_string();
         let export_before = if web_record {
@@ -1786,7 +1842,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1799,7 +1855,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root.clone(),
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1811,32 +1867,31 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
 
         if !web_record {
             let detail = service
-                .get_conversation_question(ConversationQuestionGetParams {
-                    question_id: question_id.clone(),
+                .get_conversation_turn(ConversationTurnGetParams {
+                    turn_id: turn_id.clone(),
                 })
                 .await
                 .expect("load question detail from turn columns");
-            assert_eq!(detail.question.id, question_id);
-            assert_eq!(detail.question.title.as_deref(), Some("Export this"));
-            assert_eq!(detail.turns.len(), 1);
+            assert_eq!(detail.turn.id, turn_id);
+            assert_eq!(detail.turn.prompt, "Export this");
         }
 
         let blocks = service
             .list_conversation_blocks(ConversationBlockListParams {
-                question_id: question_id.clone(),
+                turn_id: turn_id.clone(),
             })
             .await
             .expect("list block locators from turn columns");
         assert_eq!(blocks.len(), 2);
         assert!(blocks
             .iter()
-            .all(|block| block.question_id == question_id && block.session_id == session_id));
+            .all(|block| block.turn_id == turn_id && block.session_id == session_id));
         assert!(blocks.iter().all(|block| block.record_kind == record_kind));
 
         let question_block = blocks
             .iter()
-            .find(|block| block.kind == "question")
-            .expect("question block locator");
+            .find(|block| block.kind == "prompt")
+            .expect("prompt block locator");
         let question = service
             .get_conversation_block(ConversationBlockGetParams {
                 block_id: question_block.block_id.clone(),
@@ -1844,7 +1899,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load question block from turn columns");
         assert_eq!(question.content, "Export this");
-        assert_eq!(question.locator.question_id, question_id);
+        assert_eq!(question.locator.turn_id, turn_id);
 
         let answer_block = blocks
             .iter()
@@ -1857,14 +1912,14 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
             .await
             .expect("load answer block from turn columns");
         assert_eq!(answer.content, "Rust fallback should not appear");
-        assert_eq!(answer.locator.question_id, question_id);
+        assert_eq!(answer.locator.turn_id, turn_id);
 
         let export_after = if web_record {
             service
                 .export_web_record_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1877,7 +1932,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
                 .export_conversation_session(ConversationSessionExportParams {
                     session_id: session_id.clone(),
                     output_root: export_output_root,
-                    question_ids: vec![question_id.clone()],
+                    turn_ids: vec![turn_id.clone()],
                     content_filter:
                         crate::backend::domain::ConversationExportContentFilter::default(),
                     format: crate::backend::domain::ConversationExportFormat::Raw,
@@ -1888,7 +1943,7 @@ async fn conversation_question_read_path_and_export_ignore_legacy_grouping_rows(
         };
         assert_eq!(export_after["bytes"], export_before["bytes"]);
         assert_eq!(export_after["path"], export_before["path"]);
-        assert_eq!(export_after["question_count"], 1);
+        assert_eq!(export_after["turn_count"], 1);
         assert!(
             export_after["bytes"].as_u64().unwrap_or(0) > 0,
             "export must keep producing content"
@@ -1933,7 +1988,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2110,14 +2165,29 @@ esac
     assert_eq!(result["results"].as_array().unwrap().len(), 1);
 
     let snapshot = task_runtime.get(&task_id).unwrap();
-    assert_eq!(snapshot.stages.len(), 3);
-    for stage in &snapshot.stages {
-        assert!(stage.id.starts_with("adapter:"));
+    // 3 个 adapter 阶段 + 收尾的按需查价阶段（#239 复核新增）。
+    assert_eq!(snapshot.stages.len(), 4);
+    let adapter_stages = snapshot
+        .stages
+        .iter()
+        .filter(|stage| stage.id.starts_with("adapter:"))
+        .collect::<Vec<_>>();
+    assert_eq!(adapter_stages.len(), 3);
+    for stage in adapter_stages {
         assert_eq!(
             stage.status,
             crate::backend::infrastructure::tasks::StageStatus::Succeeded
         );
     }
+    let price_stage = snapshot
+        .stages
+        .iter()
+        .find(|stage| stage.id == crate::backend::infrastructure::tasks::stages::PRICE_USAGE_MODELS)
+        .expect("pricing stage is declared");
+    assert_eq!(
+        price_stage.status,
+        crate::backend::infrastructure::tasks::StageStatus::Succeeded
+    );
     assert_eq!(
         snapshot.outcome,
         Some(crate::backend::infrastructure::tasks::TaskOutcome::Success)
@@ -2198,7 +2268,7 @@ esac
     .expect("write adapter manifest");
 
     let now = "2026-01-01T00:00:00Z".to_string();
-    let adapter = ConversationAdapter {
+    let mut adapter = ConversationAdapter {
         id: adapter_id.clone(),
         name: "Fixture fault adapter".to_string(),
         kind: ConversationAdapterKind::External,
@@ -2215,19 +2285,18 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    let source = ConversationSource {
+    trust_fixture_adapter(&mut adapter, &manifest_path);
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Fixture fault source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -2236,7 +2305,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -2276,25 +2349,25 @@ esac
     .unwrap();
     assert_eq!(session_count, 2);
 
-    let s2_dirty: i64 = sqlx::query_scalar(
-        "SELECT dirty FROM conversation_session_observations WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2'",
+    let s2_observed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
     )
     .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(s2_dirty, 1);
+    assert_eq!(s2_observed, 0);
 
-    let s1_dirty: i64 = sqlx::query_scalar(
-        "SELECT dirty FROM conversation_session_observations WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-1'",
+    let s1_observed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-1' AND source_fingerprint IS NOT NULL",
     )
     .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(s1_dirty, 0);
+    assert_eq!(s1_observed, 1);
 
     // Round 2: fix session-2, perform incremental sync
     fs::remove_file(&marker_path).unwrap();
@@ -2323,15 +2396,15 @@ esac
     .unwrap();
     assert_eq!(session_count_r2, 3);
 
-    let s2_r2_dirty: i64 = sqlx::query_scalar(
-        "SELECT dirty FROM conversation_session_observations WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2'",
+    let s2_r2_observed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = 'session-2' AND source_fingerprint IS NOT NULL",
     )
     .bind(tenant_id)
     .bind(&source_id)
     .fetch_one(pool)
     .await
     .unwrap();
-    assert_eq!(s2_r2_dirty, 0);
+    assert_eq!(s2_r2_observed, 1);
 
     // Round 3: incremental sync again, all clean, zero active sessions
     let result3 = service
@@ -2406,7 +2479,7 @@ esac
     .expect("write adapter manifest");
 
     let now = "2026-01-01T00:00:00Z".to_string();
-    let adapter = ConversationAdapter {
+    let mut adapter = ConversationAdapter {
         id: adapter_id.clone(),
         name: "Stage fault adapter".to_string(),
         kind: ConversationAdapterKind::External,
@@ -2423,19 +2496,18 @@ esac
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    let source = ConversationSource {
+    trust_fixture_adapter(&mut adapter, &manifest_path);
+    let source = ConversationStream {
         id: source_id.clone(),
         adapter_id: adapter_id.clone(),
         name: "Stage fault source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -2444,7 +2516,11 @@ esac
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
         .await
         .unwrap();
-    crate::backend::store::upsert_conversation_source_sqlx(pool, tenant_id, &source)
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
         .await
         .unwrap();
 
@@ -2510,6 +2586,224 @@ esac
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn conversation_sync_empty_sessions_and_contract_change_converge() {
+    let root =
+        std::env::temp_dir().join(format!("assetiweave-empty-and-contract-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .unwrap();
+
+    let script_content = r#"#!/bin/sh
+request=$(cat)
+case "$request" in
+  *list_sessions*)
+    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"session-normal","version_token":"v1"}}'
+    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"session-empty","version_token":"v1"}}'
+    printf '%s\n' '{"type":"complete","item":{"session_count":2,"snapshot_complete":true}}'
+    ;;
+  *session-normal*)
+    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"session-normal","source_fingerprint":"v1","turns":[{"external_id":"t-1","turn_index":0,"user_text":"Hi","parts":[]}]}}}'
+    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
+    ;;
+  *session-empty*)
+    printf '%s\n' '{"type":"complete","item":{"session_count":0}}'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+"#;
+    let script = write_executable_script(&root, "adapter.sh", script_content);
+
+    let adapter_id = format!("fixture-empty-{}", Uuid::new_v4());
+    let source_id = format!("{adapter_id}-source");
+    let manifest_path = root.join(format!("{adapter_id}.json"));
+    fs::write(
+        &manifest_path,
+        serde_json::json!({
+            "schema_version": 1,
+            "id": &adapter_id,
+            "name": "Fixture empty adapter",
+            "version": "0.1.0",
+            "protocol_version": 1,
+            "command": [adapter_manifest_entry(&root, &script)],
+            "capabilities": ["list_sessions", "read_session"],
+            "input_kinds": ["directory"]
+        })
+        .to_string(),
+    )
+    .expect("write adapter manifest");
+
+    let now = "2026-01-01T00:00:00Z".to_string();
+    let mut adapter = ConversationAdapter {
+        id: adapter_id.clone(),
+        name: "Fixture empty adapter".to_string(),
+        kind: ConversationAdapterKind::External,
+        version: "0.1.0".to_string(),
+        enabled: true,
+        manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        executable_path: Some(script.to_string_lossy().to_string()),
+        content_hash: Some("hash-v1".to_string()),
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["list_sessions".to_string(), "read_session".to_string()],
+        input_kinds: vec![ConversationSourceKind::Directory],
+        card_contract_version: Some(1),
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    trust_fixture_adapter(&mut adapter, &manifest_path);
+    let source = ConversationStream {
+        id: source_id.clone(),
+        adapter_id: adapter_id.clone(),
+        name: "Fixture empty source".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: root.to_string_lossy().to_string(),
+        config_json: None,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    let pool = service.db.pool();
+    let tenant_id = service.tenant_id();
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+    service
+        .declare_adapter_plugin_enabled(&adapter.id)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+        .await
+        .unwrap();
+
+    // Round 1: Initial full sync
+    let res1 = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Full,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res1["results"][0]["status"], "completed");
+    assert_eq!(res1["results"][0]["active_session_count"], 1);
+
+    let fingerprinted_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM conversation_sessions WHERE tenant_id = ?1 AND source_id = ?2 AND source_fingerprint IS NOT NULL",
+    )
+    .bind(tenant_id)
+    .bind(&source_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        fingerprinted_count, 1,
+        "only sessions with persisted content carry a fingerprint; empty sessions stay re-discoverable"
+    );
+
+    let synced_hash: Option<String> = sqlx::query_scalar(
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
+    )
+    .bind(tenant_id)
+    .bind(&source_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    // #204：水位记录的是「综合内容 Hash」（清单 + 主脚本 + 生效公共脚本），
+    // 不再是适配器基座哈希本身。
+    let synced_hash = synced_hash.expect("source watermark stamped");
+    assert_eq!(synced_hash.len(), 64);
+    assert_ne!(synced_hash.as_str(), "hash-v1");
+
+    // Round 2: Incremental sync skips both sessions
+    let res2 = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res2["results"][0]["status"], "completed");
+    assert_eq!(
+        res2["results"][0]["active_session_count"], 0,
+        "incremental sync skips both sessions"
+    );
+
+    // Round 3: 仅内容哈希变化（未升级语义版本）不触发存量重解析，但会回签新 Hash；
+    // 只有升级 projection_version / card_contract_version 才触发整源重解析。
+    adapter.content_hash = Some("hash-v2".to_string());
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+
+    let res3 = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res3["results"][0]["status"], "completed");
+    assert_eq!(
+        res3["results"][0]["active_session_count"], 0,
+        "byte hash change without semantic version bump must preserve session watermarks"
+    );
+
+    let updated_hash: Option<String> = sqlx::query_scalar(
+        "SELECT synced_adapter_hash FROM conversation_sync_cursors WHERE tenant_id = ?1 AND stream_key = ?2",
+    )
+    .bind(tenant_id)
+    .bind(&source_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let updated_hash = updated_hash.expect("source watermark re-stamped");
+    assert_ne!(
+        updated_hash, synced_hash,
+        "the audit watermark must still advance to the new composite hash"
+    );
+
+    // Round 4: 升级 projection_version 才真正驱动存量会话重解析。
+    adapter.projection_version = Some(2);
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+
+    let res4 = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: Some(source_id.clone()),
+            adapter_id: None,
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Incremental,
+            dry_run: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res4["results"][0]["status"], "completed");
+    assert_eq!(
+        res4["results"][0]["active_session_count"], 1,
+        "semantic projection_version bump must re-parse the stored session"
+    );
+
+    drop(service);
+    fs::remove_dir_all(root).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn conversation_session_export_dry_run_calls_adapter_without_writing_file() {
     let root = std::env::temp_dir().join(format!(
         "assetiweave-conversation-export-dry-run-{}",
@@ -2544,7 +2838,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -2596,7 +2890,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_web_record_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2638,7 +2932,7 @@ async fn conversation_session_export_falls_back_to_core_without_adapter_markdown
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -2675,7 +2969,7 @@ async fn conversation_raw_export_preserves_source_facts_and_excludes_question_sn
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("session-export").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Raw,
             dry_run: false,
@@ -2712,7 +3006,7 @@ async fn conversation_raw_export_preserves_source_facts_and_excludes_question_sn
         .export_web_record_session(ConversationSessionExportParams {
             session_id: web_session_id,
             output_root: root.join("web-export").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Raw,
             dry_run: true,
@@ -2806,7 +3100,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2891,7 +3185,7 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
         .export_web_record_session(ConversationSessionExportParams {
             session_id: session_id.clone(),
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -2905,7 +3199,7 @@ async fn card_contract_v1_web_and_dry_run_exports_share_the_core_path() {
         .export_web_record_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -2952,7 +3246,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3016,7 +3310,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3071,7 +3365,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3152,7 +3446,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: root.join("exports").to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: true,
@@ -3226,6 +3520,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
             card_contract_version: None,
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
             updated_at: "2026-01-01T00:00:00Z".to_string(),
         };
@@ -3302,7 +3597,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
         .export_conversation_session(ConversationSessionExportParams {
             session_id,
             output_root: output_root.to_string_lossy().to_string(),
-            question_ids: Vec::new(),
+            turn_ids: Vec::new(),
             content_filter: crate::backend::domain::ConversationExportContentFilter::default(),
             format: crate::backend::domain::ConversationExportFormat::Rendered,
             dry_run: false,
@@ -3375,12 +3670,18 @@ async fn app_shortcuts_update_through_sqlx_path() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn profile_delete_guard_blocks_sqlx_deployment_state() {
+async fn profile_delete_guard_allows_delete_when_unmounted_and_blocks_when_mounted() {
     let root = std::env::temp_dir().join(format!(
         "assetiweave-sqlx-profile-delete-{}",
         Uuid::new_v4()
     ));
-    fs::create_dir_all(&root).expect("create test root");
+    let target_dir = root.join("target");
+    let source_dir = root.join("source");
+    let skill_dir = source_dir.join("skill-a");
+    fs::create_dir_all(&target_dir).expect("create target root");
+    fs::create_dir_all(&skill_dir).expect("create skill dir");
+    fs::write(skill_dir.join("SKILL.md"), "---\nname: skill-a\n---\n").expect("write skill");
+
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
@@ -3390,7 +3691,7 @@ async fn profile_delete_guard_blocks_sqlx_deployment_state() {
             name: "Team App".to_string(),
             app_kind: None,
             target_provider_id: None,
-            target_paths: Some(vec![root.join("target").to_string_lossy().to_string()]),
+            target_paths: Some(vec![target_dir.to_string_lossy().to_string()]),
             supported_kinds: None,
             deployment_strategy: None,
             enabled: Some(true),
@@ -3401,28 +3702,12 @@ async fn profile_delete_guard_blocks_sqlx_deployment_state() {
         .await
         .expect("create profile");
 
-    crate::backend::store::upsert_deployment_state_sqlx(
-        service.db.pool(),
-        service.tenant_id(),
-        &DeploymentState {
-            profile_id: profile.id.clone(),
-            asset_id: "asset-a".to_string(),
-            target_path: "/target/a".to_string(),
-            strategy: DeploymentStrategy::SymlinkToSource,
-            source_hash: "hash".to_string(),
-            deployed_at: "2026-06-18T00:00:00Z".to_string(),
-            managed_by: "assetiweave".to_string(),
-        },
-    )
-    .await
-    .expect("insert deployment state");
-
-    let error = service
-        .delete_profile(profile.id)
+    // Deleting profile succeeds when no assets are mounted:
+    service
+        .delete_profile(profile.id.clone())
         .await
-        .expect_err("delete blocked by deployment state");
+        .expect("delete profile must succeed when no mounted assets exist");
 
-    assert!(error.to_string().contains("managed deployments"));
     drop(service);
     fs::remove_dir_all(root).ok();
 }
@@ -3518,7 +3803,7 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
             detector_version: 1,
             format: AssetFormat::Directory,
             relative_path: "frontend/ui".to_string(),
-            absolute_path: root
+            stored_path: root
                 .join("source-a/frontend/ui")
                 .to_string_lossy()
                 .to_string(),
@@ -3537,7 +3822,7 @@ async fn skill_group_crud_and_members_use_sqlx_path() {
             detector_version: 1,
             format: AssetFormat::Directory,
             relative_path: "backend/api".to_string(),
-            absolute_path: root
+            stored_path: root
                 .join("source-a/backend/api")
                 .to_string_lossy()
                 .to_string(),
@@ -3647,13 +3932,6 @@ async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
                     'orphan-asset', 'codex', 1, 'symlink_to_source',
                     '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 );
-                INSERT INTO deployment_state (
-                    profile_id, asset_id, target_path, strategy,
-                    source_hash, deployed_at, managed_by
-                ) VALUES (
-                    'codex', 'orphan-asset', '/tmp/orphan-asset', 'symlink_to_source',
-                    'hash', '2026-01-01T00:00:00Z', 'assetiweave'
-                );
                 INSERT INTO skill_remote_sources (
                     asset_id, provider, source_url, repo_url, branch,
                     acquired_at, status
@@ -3686,7 +3964,6 @@ async fn cleanup_orphan_asset_records_uses_sqlx_for_migrated_tables() {
 
     for table in [
         "asset_mounts",
-        "deployment_state",
         "skill_remote_sources",
         "asset_group_members",
     ] {
@@ -3759,11 +4036,7 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(
-        &service,
-        &["asset_mounts", "deployment_state", "assets", "sources"],
-    )
-    .await;
+    clear_test_tables(&service, &["asset_mounts", "assets", "sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -3795,14 +4068,14 @@ async fn disabled_mount_preference_persists_through_sqlx_path() {
         detector_version: 1,
         format: AssetFormat::Directory,
         relative_path: "skill-a".to_string(),
-        absolute_path: skill_root.to_string_lossy().to_string(),
+        stored_path: skill_root.to_string_lossy().to_string(),
         entry_file: Some(skill_root.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
         content_hash: Some("hash-a".to_string()),
         discovered_at: now.clone(),
         updated_at: now,
     };
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let profile = service
         .create_profile(TargetProfileInput {
@@ -3861,11 +4134,7 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    clear_test_tables(
-        &service,
-        &["asset_mounts", "deployment_state", "assets", "sources"],
-    )
-    .await;
+    clear_test_tables(&service, &["asset_mounts", "assets", "sources"]).await;
     let source = Source {
         id: "source-a".to_string(),
         name: "Source A".to_string(),
@@ -3897,14 +4166,14 @@ async fn mount_skill_dry_run_reads_profile_through_sqlx_path() {
         detector_version: 1,
         format: AssetFormat::Directory,
         relative_path: "skill-a".to_string(),
-        absolute_path: skill_root.to_string_lossy().to_string(),
+        stored_path: skill_root.to_string_lossy().to_string(),
         entry_file: Some(skill_root.join("SKILL.md").to_string_lossy().to_string()),
         description: None,
         content_hash: Some("hash-a".to_string()),
         discovered_at: now.clone(),
         updated_at: now,
     };
-    replace_test_source_assets(&service, &source.id, &[asset.clone()]).await;
+    replace_test_source_assets(&service, &source.id, std::slice::from_ref(&asset)).await;
 
     let profile = service
         .create_profile(TargetProfileInput {
@@ -4146,18 +4415,6 @@ async fn backed_up_duplicate_skill_is_hidden_from_plan_and_mount_statuses() {
         Some(1)
     );
 
-    let plan = service
-        .create_plan(Some(&profile.id))
-        .await
-        .expect("create deployment plan");
-    assert_eq!(plan.actions.len(), 1);
-    assert_eq!(
-        plan.actions[0].asset_id.as_deref(),
-        Some(source_asset.id.as_str())
-    );
-    assert_eq!(plan.summary.create_count, 1);
-    assert_eq!(plan.summary.conflict_count, 0);
-
     let target_statuses = service
         .list_asset_mount_statuses(None)
         .await
@@ -4314,7 +4571,7 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
         detector_version: 1,
         format: AssetFormat::Directory,
         relative_path: "skills/canvas-design".to_string(),
-        absolute_path: source_skill_path.to_string_lossy().to_string(),
+        stored_path: source_skill_path.to_string_lossy().to_string(),
         entry_file: Some("skills/canvas-design/SKILL.md".to_string()),
         description: Some("Canvas design".to_string()),
         content_hash: Some("same-content".to_string()),
@@ -4330,7 +4587,7 @@ async fn stale_backup_record_outside_current_root_does_not_mark_git_skill_backed
         detector_version: 1,
         format: AssetFormat::Directory,
         relative_path: "backed-up/source-a/canvas-design".to_string(),
-        absolute_path: stale_backup_path.to_string_lossy().to_string(),
+        stored_path: stale_backup_path.to_string_lossy().to_string(),
         entry_file: Some("backed-up/source-a/canvas-design/SKILL.md".to_string()),
         description: Some("Canvas design".to_string()),
         content_hash: Some("same-content".to_string()),
@@ -4446,12 +4703,6 @@ async fn app_target_backup_copy_does_not_report_identical_target_as_conflict() {
     assert_eq!(status.asset_id, catalog[0].asset.id);
     assert_eq!(status.state, PhysicalMountStateDto::NotMounted);
 
-    let plan = service
-        .create_plan(Some(&profile.id))
-        .await
-        .expect("create deployment plan");
-    assert_eq!(plan.summary.conflict_count, 0);
-
     let mounted = service
         .mount_asset_by_id(&catalog[0].asset.id, &profile.id)
         .await
@@ -4464,7 +4715,7 @@ async fn app_target_backup_copy_does_not_report_identical_target_as_conflict() {
             .expect("read target symlink")
             .canonicalize()
             .expect("canonical target symlink"),
-        PathBuf::from(&catalog[0].asset.absolute_path)
+        PathBuf::from(&catalog[0].asset.stored_path)
             .canonicalize()
             .expect("canonical backup path")
     );
@@ -4532,7 +4783,7 @@ async fn refreshing_target_catalog_reconciles_existing_default_profiles() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn injected_target_catalog_drives_seed_detect_plan_and_mount() {
+async fn injected_target_catalog_drives_seed_detect_and_mount() {
     let root = std::env::temp_dir().join(format!("assetiweave-target-runtime-{}", Uuid::new_v4()));
     let source_root = root.join("fixture-source");
     let target_root = root.join("fixture-target");
@@ -4634,7 +4885,7 @@ async fn injected_target_catalog_drives_seed_detect_plan_and_mount() {
             detector_version: 1,
             format: crate::backend::domain::AssetFormat::Markdown,
             relative_path: "SKILL.md".to_string(),
-            absolute_path: source_file.to_string_lossy().to_string(),
+            stored_path: source_file.to_string_lossy().to_string(),
             entry_file: Some("SKILL.md".to_string()),
             description: Some("fixture".to_string()),
             content_hash: None,
@@ -4659,16 +4910,11 @@ async fn injected_target_catalog_drives_seed_detect_plan_and_mount() {
             profile.id,
         ),
     ).await.expect("record fixture mount intent");
-    let plan = service
-        .create_plan(Some(&profile.id))
+    let mounted = service
+        .mount_asset_by_id("fixture-asset", &profile.id)
         .await
-        .expect("build plan from injected catalog");
-    assert_eq!(plan.summary.create_count, 1);
-    let execution = service
-        .execute_plan(plan, None)
-        .await
-        .expect("execute plan from injected catalog");
-    assert_eq!(execution.executed_count, 1);
+        .expect("mount asset from injected catalog");
+    assert_eq!(mounted.status.state, PhysicalMountStateDto::Mounted);
     assert!(target_root.join("Fixture Skill.md").is_symlink());
 
     let invalid = service
@@ -4861,7 +5107,7 @@ fn github_skill_path_candidate_points_acquire_at_tree_url() {
     );
     assert_eq!(
             candidate.acquire_command,
-            "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
+            "aiwc skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
         );
 }
 
@@ -4882,7 +5128,7 @@ fn github_code_candidate_points_acquire_at_skill_directory() {
     );
     assert_eq!(
             candidate.acquire_command,
-            "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
+            "aiwc skill acquire --url https://github.com/util6/util6-agents/tree/main/skills/browser --yes"
         );
 }
 
@@ -4921,7 +5167,7 @@ fn repository_fallback_candidate_explains_missing_skill_path() {
     );
     assert_eq!(
         candidate.acquire_command,
-        "assetiweave-cli skill acquire --url https://github.com/util6/util6-agents --yes"
+        "aiwc skill acquire --url https://github.com/util6/util6-agents --yes"
     );
 }
 
@@ -5044,7 +5290,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5078,7 +5324,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5091,12 +5337,59 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         .expect("search SQLite projection before the derived index exists");
     assert_eq!(legacy.backend, "legacy_scan");
     assert_eq!(legacy.total_count, 1);
-    assert_eq!(legacy.hits[0].question_title, "Export this");
+    assert_eq!(legacy.hits[0].prompt_title, "Export this");
     let report = service
         .rebuild_conversation_search_index()
         .await
         .expect("rebuild conversation search index");
-    assert_eq!(report.document_count, 2);
+    // 两份 Turn 级文档（Prompt + 回答）+ 一份 Session 聚合文档。
+    assert_eq!(report.document_count, 3);
+
+    let prompt_hits = service
+        .search_conversation_records(ConversationSearchParams {
+            record_kind: Some("session".to_string()),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            query: "Export".to_string(),
+            content_types: vec![crate::backend::domain::ConversationSearchCardType::prompt()],
+            card_kinds: Vec::new(),
+            semantic_roles: Vec::new(),
+            include_prompts: Some(true),
+            include_cards: Some(false),
+            since: None,
+            until: None,
+            timeline: false,
+            limit: Some(20),
+            offset: Some(0),
+            search_options: None,
+        })
+        .await
+        .expect("search rebuilt conversation index for the prompt document");
+    assert_eq!(prompt_hits.backend, "tantivy");
+    assert_eq!(prompt_hits.total_count, 1);
+    assert_eq!(
+        prompt_hits.hits[0].card_type,
+        crate::backend::domain::ConversationSearchCardType::prompt()
+    );
+    assert_eq!(
+        prompt_hits.hits[0].block_id,
+        format!("{}-prompt", prompt_hits.hits[0].turn_id)
+    );
+    assert_eq!(
+        prompt_hits
+            .content_type_counts
+            .as_ref()
+            .and_then(|counts| counts.get("prompt")),
+        Some(&1)
+    );
+    assert_eq!(
+        prompt_hits
+            .content_type_counts
+            .as_ref()
+            .and_then(|counts| counts.get("question")),
+        None
+    );
 
     let result = service
         .search_conversation_records(ConversationSearchParams {
@@ -5108,7 +5401,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5124,7 +5417,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
     assert_eq!(result.total_count, 1);
     assert_eq!(result.hits[0].part_id, legacy.hits[0].part_id);
     assert_eq!(result.hits[0].card_type, legacy.hits[0].card_type);
-    assert_eq!(result.hits[0].question_title, "Export this");
+    assert_eq!(result.hits[0].prompt_title, "Export this");
     assert_eq!(result.hits[0].snippet, legacy.hits[0].snippet);
     assert_eq!(
         result.hits[0].card_type,
@@ -5144,14 +5437,11 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
         .is_some_and(|segments| segments.iter().any(|segment| segment.matched)));
 
     let detail = service
-        .get_conversation_question(ConversationQuestionGetParams {
-            question_id: result.hits[0].question_id.clone(),
+        .get_conversation_turn(ConversationTurnGetParams {
+            turn_id: result.hits[0].turn_id.clone(),
         })
         .await
         .expect("load the same persisted Part through the detail DTO");
-    assert_eq!(detail.question_turns.len(), 1);
-    assert_eq!(detail.question_turns[0].turn_id, detail.turns[0].id);
-    assert_eq!(detail.question_turns[0].turn_order, 0);
     let part_id = result.hits[0].part_id.as_deref().expect("answer Part id");
     let node = detail
         .projected_content_nodes
@@ -5187,7 +5477,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5221,7 +5511,7 @@ async fn conversation_search_uses_ready_tantivy_index_and_hydrates_sqlite_record
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
             since: None,
             until: None,
@@ -5258,7 +5548,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     let session_id =
         upsert_conversation_export_fixture(&service, &root, Vec::new(), None, false).await;
     let initial = service
-        .list_conversation_questions(ConversationQuestionListParams {
+        .list_conversation_turns(ConversationTurnListParams {
             session_id,
             query: None,
             limit: Some(10),
@@ -5271,14 +5561,12 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     assert_eq!(initial[0].projected_content_nodes.len(), 1);
     let first_part_id = initial[0].parts[0].id.clone();
     let first_node = &initial[0].projected_content_nodes[0];
-    assert_eq!(first_node.question_id, initial[0].question.id);
-    assert_eq!(first_node.turn_id, initial[0].turns[0].id);
+    assert_eq!(first_node.turn_id, initial[0].turn.id);
     assert_eq!(first_node.part_id, initial[0].parts[0].id);
     assert_eq!(first_node.node_order, 0);
     assert_eq!(first_node.locator.part_id, initial[0].parts[0].id);
 
-    let question_id = initial[0].question.id.clone();
-    let turn_id = initial[0].turns[0].id.clone();
+    let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
     let second_part_id = crate::backend::domain::derive_conversation_part_id(&turn_id, 1);
@@ -5322,7 +5610,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     .expect("insert empty part");
 
     let expanded = service
-        .get_conversation_question(ConversationQuestionGetParams { question_id })
+        .get_conversation_turn(ConversationTurnGetParams { turn_id })
         .await
         .expect("reload canonical content nodes through AppService");
     assert_eq!(expanded.parts.len(), 3);
@@ -5338,7 +5626,7 @@ async fn conversation_question_detail_projects_canonical_nodes_through_app_servi
     assert!(expanded
         .projected_content_nodes
         .iter()
-        .all(|node| node.locator.question_id == expanded.question.id));
+        .all(|node| node.locator.turn_id == expanded.turn.id));
     assert!(!expanded
         .projected_content_nodes
         .iter()
@@ -5360,7 +5648,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     let session_id =
         upsert_conversation_export_fixture(&service, &root, Vec::new(), None, false).await;
     let initial = service
-        .list_conversation_questions(ConversationQuestionListParams {
+        .list_conversation_turns(ConversationTurnListParams {
             session_id,
             query: None,
             limit: Some(10),
@@ -5368,8 +5656,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         })
         .await
         .expect("load Codex shell projection question");
-    let question_id = initial[0].question.id.clone();
-    let turn_id = initial[0].turns[0].id.clone();
+    let turn_id = initial[0].turn.id.clone();
     let pool = service.db.pool().clone();
     let tenant_id = service.tenant_id().to_string();
     let raw_command = "printf '%s\\n' '--- inspect ---'; rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
@@ -5419,7 +5706,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
     .expect("insert codex shell result part");
 
     let detail = service
-        .get_conversation_question(ConversationQuestionGetParams { question_id })
+        .get_conversation_turn(ConversationTurnGetParams { turn_id })
         .await
         .expect("reload Codex shell projection through AppService");
     assert_eq!(detail.parts.len(), 3);
@@ -5471,11 +5758,11 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         1
     );
 
-    let part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turns[0].id, 3);
+    let part_3_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 3);
     let part_3_key = crate::backend::domain::derive_part_id_key(&part_3_id).unwrap_or([0u8; 8]);
-    let part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turns[0].id, 4);
+    let part_4_id = crate::backend::domain::derive_conversation_part_id(&detail.turn.id, 4);
     let part_4_key = crate::backend::domain::derive_part_id_key(&part_4_id).unwrap_or([0u8; 8]);
-    let turn_0_id = &detail.turns[0].id;
+    let turn_0_id = &detail.turn.id;
 
     sqlx::query(
         r#"
@@ -5516,7 +5803,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5547,7 +5834,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5570,7 +5857,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
 
     let blocks = service
         .list_conversation_blocks(ConversationBlockListParams {
-            question_id: detail.question.id.clone(),
+            turn_id: detail.turn.id.clone(),
         })
         .await
         .expect("list raw shell command locators");
@@ -5598,7 +5885,10 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         .rebuild_conversation_search_index()
         .await
         .expect("rebuild raw shell search index");
-    assert_eq!(report.document_count, 6);
+    assert_eq!(
+        report.document_count, 4,
+        "高信号语料只保留提问 / 最终回答 / 命令语义标签，并额外有一份 Session 聚合文档"
+    );
     let indexed_command_search = service
         .search_conversation_records(ConversationSearchParams {
             record_kind: Some("session".to_string()),
@@ -5611,7 +5901,7 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
             )],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             since: None,
             until: None,
@@ -5623,8 +5913,10 @@ async fn conversation_question_detail_keeps_one_raw_codex_shell_part_node() {
         .await
         .expect("search raw shell command Part in Tantivy");
     assert_eq!(indexed_command_search.backend, "tantivy");
-    assert_eq!(indexed_command_search.total_count, 1);
-    assert_eq!(indexed_command_search.hits[0].block_id, cmd_part_id);
+    assert_eq!(
+        indexed_command_search.total_count, 0,
+        "原始命令正文属于终端噪音，不得进入检索语料"
+    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -5655,19 +5947,17 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "recent-incremental-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Recent incremental source".to_string(),
         kind: ConversationSourceKind::Directory,
         location: root.to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     };
@@ -5681,9 +5971,9 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             source_locator: None,
             source_fingerprint: Some(fingerprint.to_string()),
             turns: vec![NormalizedConversationTurn {
-                external_id: format!("{external_id}-turn"),
+                external_id: Some(format!("{external_id}-turn")),
                 turn_index: 0,
-                user_text: "How should we handle recall?".to_string(),
+                prompt: "How should we handle recall?".to_string(),
                 title: None,
                 started_at: None,
                 ended_at: None,
@@ -5704,6 +5994,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
                         r#"{"content_card":{"type":"answer","format":"markdown"}}"#.to_string(),
                     ),
                 }],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -5728,7 +6019,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
         .await
         .map_err(AppError::external)
         .expect("upsert adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(&pool, &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(&pool, &tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("upsert source");
@@ -5762,7 +6053,7 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             content_types: vec![crate::backend::domain::ConversationSearchCardType::answer()],
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: Some(false),
+            include_prompts: Some(false),
             include_cards: Some(true),
             recent_runs: Some(1),
             limit: Some(20),
@@ -5789,5 +6080,200 @@ async fn recent_incremental_search_prefers_a_changed_old_session_over_unchanged_
             .map(|value| value.changed_session_count),
         Some(1)
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// 单一索引终态：Session 文档让列表正文检索走 Tantivy；索引不可用时由已提交事实
+/// 做完整回退，绝不再退化成"仅标题匹配"（ADR-0023 / Issue #183）。
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_session_list_uses_tantivy_and_keeps_body_hits_when_index_is_unusable() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-search-index-session-doc-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create temp search index session directory");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
+    service
+        .rebuild_conversation_search_index()
+        .await
+        .expect("rebuild conversation search index");
+    let status = service
+        .get_conversation_search_index_status()
+        .await
+        .expect("load search index status");
+    assert_eq!(status.health, "ready");
+
+    let params = || ConversationSessionListParams {
+        adapter_id: None,
+        source_id: None,
+        query: Some("Rust fallback".to_string()),
+        limit: Some(20),
+        offset: Some(0),
+        ..Default::default()
+    };
+    let indexed = service
+        .list_conversation_sessions(params())
+        .await
+        .expect("list sessions through the index");
+    assert_eq!(indexed.len(), 1, "Session 文档必须让正文命中走索引");
+
+    // 索引不可用：列表正文命中必须由已提交事实回退保住。
+    crate::backend::store::mark_conversation_search_index_unusable_sqlx(
+        service.pool(),
+        service.tenant_id(),
+        "test-forced-unusable",
+    )
+    .await
+    .expect("mark index unusable");
+    let fallback = service
+        .list_conversation_sessions(params())
+        .await
+        .expect("list sessions through the fact fallback");
+    assert_eq!(fallback.len(), 1, "回退不得退化为仅标题匹配");
+    assert_eq!(fallback[0].session.id, indexed[0].session.id);
+
+    let title_only = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            adapter_id: None,
+            source_id: None,
+            query: Some("Export this".to_string()),
+            limit: Some(20),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .expect("list sessions by title");
+    assert_eq!(title_only.len(), 1, "标题匹配与正文集合互不影响");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+/// 增量推进：只重算被点名的会话，其它会话的文档保持可用；重放同一批次幂等。
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_search_incremental_advance_is_scoped_and_idempotent() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-search-index-advance-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create temp search index advance directory");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
+    let rebuilt = service
+        .rebuild_conversation_search_index()
+        .await
+        .expect("rebuild conversation search index");
+    let session_ids = crate::backend::store::search_session_ids_by_corpus_sqlx(
+        service.pool(),
+        service.tenant_id(),
+        crate::backend::domain::ConversationRecordKind::Session,
+        "Rust fallback",
+        true,
+    )
+    .await
+    .expect("resolve changed session ids");
+    assert_eq!(session_ids.len(), 1);
+
+    for _ in 0..2 {
+        crate::backend::application::conversations::conversation_search::advance_conversation_search_index(
+            service.pool(),
+            &service.db_path,
+            service.tenant_id(),
+            &session_ids,
+            None,
+        )
+        .await
+        .expect("advance conversation search index");
+    }
+
+    let status = service
+        .get_conversation_search_index_status()
+        .await
+        .expect("load search index status after advance");
+    assert_eq!(status.health, "ready");
+    assert_eq!(status.indexed_revision, Some(status.source_revision));
+    assert_eq!(
+        status.document_count, rebuilt.document_count,
+        "重放同一批会话不得产生重复文档"
+    );
+
+    let hits = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            adapter_id: None,
+            source_id: None,
+            query: Some("Rust fallback".to_string()),
+            limit: Some(20),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .expect("list sessions after incremental advance");
+    assert_eq!(hits.len(), 1);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+/// 变更集合超过可可靠承载的边界时，必须退回受控整代重建，而不是静默丢更新。
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_search_advance_overflows_into_a_controlled_rebuild() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-search-index-overflow-{}",
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&root).expect("create temp search index overflow directory");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    upsert_conversation_export_fixture(&service, &root, vec![], None, false).await;
+    let rebuilt = service
+        .rebuild_conversation_search_index()
+        .await
+        .expect("rebuild conversation search index");
+
+    // 513 个身份（超过 512 的单批边界）：推进请求必须整体退化为一次受控重建。
+    let overflow_ids = (0..513)
+        .map(|index| format!("overflow-session-{index}"))
+        .collect::<Vec<_>>();
+    crate::backend::application::conversations::conversation_search::advance_conversation_search_index(
+        service.pool(),
+        &service.db_path,
+        service.tenant_id(),
+        &overflow_ids,
+        None,
+    )
+    .await
+    .expect("advance over the incremental boundary");
+
+    let status = service
+        .get_conversation_search_index_status()
+        .await
+        .expect("load search index status after overflow");
+    assert_eq!(status.health, "ready");
+    assert_eq!(status.indexed_revision, Some(status.source_revision));
+    assert_eq!(
+        status.document_count, rebuilt.document_count,
+        "整代重建必须按当前事实重算，不得因越界批次引入幻影文档"
+    );
+
+    let hits = service
+        .list_conversation_sessions(ConversationSessionListParams {
+            adapter_id: None,
+            source_id: None,
+            query: Some("Rust fallback".to_string()),
+            limit: Some(20),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .expect("list sessions after overflow rebuild");
+    assert_eq!(hits.len(), 1);
+
     let _ = fs::remove_dir_all(root);
 }

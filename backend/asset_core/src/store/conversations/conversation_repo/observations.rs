@@ -1,5 +1,26 @@
+//! 会话增量同步的**水位装配**：源级契约的回签与按源装载版本指纹。
+//!
+//! 历史包袱说明：本模块曾承载 `conversation_session_observations` 逐会话水位行，
+//! 该表已在 #182 下线。现在“水位”只剩两段——一个源一行的同步契约，
+//! 以及会话记录自身的 `source_fingerprint`；本模块不再产生任何删除写入。
+
 use super::*;
 
+/// 装载某数据源已完成同步的会话版本指纹，供增量差集剔除未变更会话。
+///
+/// #347：源级契约已下沉到 `conversation_sync_cursors`，读路径只认游标表。
+/// 水位不再单独持有 per-session 行：每会话版本由会话记录自身的
+/// `source_fingerprint` 承载。源级契约由「语义版本闸门」决定是否整源重解析：
+///
+/// - `synced_payload_policy_version`：宿主侧载荷结构变更（编译期常量）。
+/// - `synced_card_contract_version` / `synced_projection_version`：适配器清单中
+///   声明的语义契约版本。只有实际改动了输出卡片或投影结构并提升语义版本时，
+///   才触发存量会话全量重解析；
+/// - `synced_adapter_hash`：仅作为观测/审计水线回签。性能优化、过滤调整等未伴随
+///   语义版本升级的脚本字节变动不再作废会话水位。
+///
+/// 本函数不产生任何删除写入：契约失配只让本轮差集退化，绝不销毁既有证据。
+#[allow(clippy::too_many_arguments)]
 pub async fn load_conversation_session_versions_sqlx(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
@@ -10,72 +31,78 @@ pub async fn load_conversation_session_versions_sqlx(
     payload_policy_version: u32,
     projection_version: Option<u32>,
 ) -> StoreResult<std::collections::BTreeMap<String, String>> {
-    let rows: Vec<(String, Option<String>)> = match record_kind {
-        ConversationRecordKind::Session => {
-            sqlx::query_as(
-                r#"
-                SELECT o.external_id, o.hydrated_version
-                FROM conversation_session_observations o
-                LEFT JOIN conversation_sessions s
-                  ON s.tenant_id = o.tenant_id
-                 AND s.source_id = o.source_id
-                 AND s.external_id = o.external_id
-                WHERE o.tenant_id = ?1 AND o.source_id = ?2 AND o.record_kind = 'session'
-                  AND o.dirty = 0
-                  AND (s.id IS NULL OR (s.source_fingerprint = o.hydrated_version AND s.missing = 0))
-                  AND COALESCE(o.hydrated_adapter_hash, '') = COALESCE(?3, '')
-                  AND COALESCE(o.hydrated_card_contract_version, 0) = COALESCE(?4, 0)
-                  AND COALESCE(o.hydrated_payload_policy_version, 0) = ?5
-                  AND COALESCE(o.hydrated_projection_version, 0) = COALESCE(?6, 0)
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(source_id)
-            .bind(adapter_content_hash)
-            .bind(card_contract_version.map(i64::from))
-            .bind(i64::from(payload_policy_version))
-            .bind(projection_version.map(i64::from))
-            .fetch_all(pool)
-            .await
-            .map_err(StoreError::external)?
-        }
-        ConversationRecordKind::Web => {
-            sqlx::query_as(
-                r#"
-                SELECT o.external_id, o.hydrated_version
-                FROM conversation_session_observations o
-                LEFT JOIN web_record_sessions s
-                  ON s.tenant_id = o.tenant_id
-                 AND s.source_id = o.source_id
-                 AND s.external_id = o.external_id
-                WHERE o.tenant_id = ?1 AND o.source_id = ?2 AND o.record_kind = 'web'
-                  AND o.dirty = 0
-                  AND (s.id IS NULL OR (s.source_fingerprint = o.hydrated_version AND s.missing = 0))
-                  AND COALESCE(o.hydrated_adapter_hash, '') = COALESCE(?3, '')
-                  AND COALESCE(o.hydrated_card_contract_version, 0) = COALESCE(?4, 0)
-                  AND COALESCE(o.hydrated_payload_policy_version, 0) = ?5
-                  AND COALESCE(o.hydrated_projection_version, 0) = COALESCE(?6, 0)
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(source_id)
-            .bind(adapter_content_hash)
-            .bind(card_contract_version.map(i64::from))
-            .bind(i64::from(payload_policy_version))
-            .bind(projection_version.map(i64::from))
-            .fetch_all(pool)
-            .await
-            .map_err(StoreError::external)?
-        }
+    let Some(contract) = load_conversation_sync_cursor_sqlx(pool, tenant_id, source_id).await?
+    else {
+        // 源尚未建立游标（首次同步）：差集为空，本轮全量。
+        return Ok(std::collections::BTreeMap::new());
     };
 
-    let mut map = std::collections::BTreeMap::new();
-    for (ext_id, version) in rows {
-        if let Some(v) = version {
-            map.insert(ext_id, v);
-        }
+    if contract.synced_payload_policy_version != Some(i64::from(payload_policy_version)) {
+        // 宿主侧载荷结构变更会改变解析产物的语义，而源文件指纹不变。
+        tracing::info!(
+            action = "conversation.sync.payload_policy_changed",
+            source_id = %source_id,
+            stored = ?contract.synced_payload_policy_version,
+            current = payload_policy_version,
+            "Payload policy version changed; reparsing the whole source"
+        );
+        return Ok(std::collections::BTreeMap::new());
     }
-    Ok(map)
+
+    if contract.synced_card_contract_version != card_contract_version.map(i64::from)
+        || contract.synced_projection_version != projection_version.map(i64::from)
+    {
+        tracing::info!(
+            action = "conversation.sync.adapter_contract_changed",
+            source_id = %source_id,
+            stored_card = ?contract.synced_card_contract_version,
+            current_card = ?card_contract_version,
+            stored_projection = ?contract.synced_projection_version,
+            current_projection = ?projection_version,
+            "Adapter semantic contract version changed; reparsing the whole source"
+        );
+        return Ok(std::collections::BTreeMap::new());
+    }
+
+    if contract.synced_adapter_hash.as_deref() != adapter_content_hash {
+        tracing::debug!(
+            action = "conversation.sync.adapter_hash_changed",
+            source_id = %source_id,
+            stored = ?contract.synced_adapter_hash,
+            current = ?adapter_content_hash,
+            "Adapter content hash changed without semantic version bump; preserving session watermarks"
+        );
+    }
+
+    let rows: Vec<(String, String)> = match record_kind {
+        ConversationRecordKind::Session => sqlx::query_as(
+            r#"
+            SELECT external_id, source_fingerprint
+            FROM conversation_sessions
+            WHERE tenant_id = ?1 AND source_id = ?2
+              AND missing = 0
+              AND source_fingerprint IS NOT NULL
+              AND trim(source_fingerprint) <> ''
+            "#,
+        ),
+        ConversationRecordKind::Web => sqlx::query_as(
+            r#"
+            SELECT external_id, source_fingerprint
+            FROM web_record_sessions
+            WHERE tenant_id = ?1 AND source_id = ?2
+              AND missing = 0
+              AND source_fingerprint IS NOT NULL
+              AND trim(source_fingerprint) <> ''
+            "#,
+        ),
+    }
+    .bind(tenant_id)
+    .bind(source_id)
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+
+    Ok(rows.into_iter().collect())
 }
 
 pub async fn conversation_payload_policy_reparse_required_sqlx(
@@ -98,9 +125,7 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM conversation_sessions records
-        JOIN conversation_sources sources
-          ON sources.tenant_id = records.tenant_id AND sources.id = records.source_id
-        WHERE records.tenant_id = ?1 AND records.missing = 0 AND sources.enabled = 1
+        WHERE records.tenant_id = ?1 AND records.missing = 0
         "#,
     )
     .bind(tenant_id)
@@ -111,9 +136,7 @@ pub async fn conversation_payload_policy_reparse_required_sqlx(
         r#"
         SELECT COUNT(*)
         FROM web_record_sessions records
-        JOIN conversation_sources sources
-          ON sources.tenant_id = records.tenant_id AND sources.id = records.source_id
-        WHERE records.tenant_id = ?1 AND records.missing = 0 AND sources.enabled = 1
+        WHERE records.tenant_id = ?1 AND records.missing = 0
         "#,
     )
     .bind(tenant_id)
@@ -153,195 +176,78 @@ pub async fn mark_conversation_payload_policy_applied_sqlx(
 
 /// 标记单条会话本轮解析失败。
 ///
-/// `dirty` 是唯一的重试信号：失败会话会带着 `dirty = 1` 留在观测表里，
-/// 下一轮 `load_conversation_session_versions_sqlx` 因 `dirty = 0` 过滤而不返回它，
-/// 于是该会话被重新解析，其余会话继续被跳过。失败详情随同步结果即时返回，不落库。
+/// 失效信号落在会话记录自身：清空版本指纹，使下一轮差集必然重新纳入该会话。
+/// 不再通过删除独立水位行来表达重试意图。
 pub async fn record_conversation_session_failure_sqlx(
     pool: &sqlx::SqlitePool,
     tenant_id: &str,
     source_id: &str,
     record_kind: &str,
     external_id: &str,
-    observed_version: Option<&str>,
 ) -> StoreResult<()> {
-    let now = chrono::Utc::now().to_rfc3339();
-    let ver = observed_version.unwrap_or("");
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_session_observations (
-            tenant_id, source_id, record_kind, external_id, observed_version,
-            last_seen_at, dirty
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
-        ON CONFLICT(tenant_id, source_id, record_kind, external_id) DO UPDATE SET
-            observed_version = CASE
-                WHEN excluded.observed_version != '' THEN excluded.observed_version
-                ELSE conversation_session_observations.observed_version
-            END,
-            last_seen_at = excluded.last_seen_at,
-            dirty = 1
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(source_id)
-    .bind(record_kind)
-    .bind(external_id)
-    .bind(ver)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(StoreError::external)?;
-
-    Ok(())
-}
-
-pub async fn upsert_single_session_observation_clean_sqlx_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    tenant_id: &str,
-    source_id: &str,
-    record_kind: &str,
-    external_id: &str,
-    version_token: &str,
-    now: &str,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
-) -> StoreResult<()> {
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_session_observations (
-            tenant_id, source_id, record_kind, external_id, observed_version,
-            hydrated_version, last_seen_at, dirty,
-            hydrated_adapter_hash, hydrated_card_contract_version,
-            hydrated_payload_policy_version, hydrated_projection_version
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, 0, ?7, ?8, ?9, ?10)
-        ON CONFLICT(tenant_id, source_id, record_kind, external_id) DO UPDATE SET
-            observed_version = excluded.observed_version,
-            hydrated_version = excluded.hydrated_version,
-            last_seen_at = excluded.last_seen_at,
-            dirty = 0,
-            hydrated_adapter_hash = excluded.hydrated_adapter_hash,
-            hydrated_card_contract_version = excluded.hydrated_card_contract_version,
-            hydrated_payload_policy_version = excluded.hydrated_payload_policy_version,
-            hydrated_projection_version = excluded.hydrated_projection_version
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(source_id)
-    .bind(record_kind)
-    .bind(external_id)
-    .bind(version_token)
-    .bind(now)
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-
-    Ok(())
-}
-
-pub async fn persist_conversation_session_observations_sqlx(
-    pool: &sqlx::SqlitePool,
-    tenant_id: &str,
-    source_id: &str,
-    record_kind: ConversationRecordKind,
-    session_descriptors: &[crate::backend::domain::conversations::ConversationSessionObservation],
-    hydrated_external_ids: &std::collections::BTreeSet<String>,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
-) -> StoreResult<usize> {
-    let kind_str = match record_kind {
-        ConversationRecordKind::Session => "session",
-        ConversationRecordKind::Web => "web",
+    let statement = if record_kind == "web" {
+        "UPDATE web_record_sessions SET source_fingerprint = NULL \
+         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3"
+    } else {
+        "UPDATE conversation_sessions SET source_fingerprint = NULL \
+         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3"
     };
-
-    let mut tx = crate::backend::store::begin_immediate(pool)
+    sqlx::query(statement)
+        .bind(tenant_id)
+        .bind(source_id)
+        .bind(external_id)
+        .execute(pool)
         .await
         .map_err(StoreError::external)?;
 
-    let now = chrono::Utc::now().to_rfc3339();
+    Ok(())
+}
 
-    for desc in session_descriptors {
-        let hydrated_version = if hydrated_external_ids.contains(&desc.external_id) {
-            Some(&desc.version_token)
-        } else {
-            None
-        };
+/// 回签数据源的同步契约：一行一个流，记录本轮同步所依据的契约版本。
+#[allow(clippy::too_many_arguments)]
+pub async fn stamp_source_sync_contract_sqlx_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    tenant_id: &str,
+    source_id: &str,
+    adapter_id: &str,
+    adapter_content_hash: Option<&str>,
+    card_contract_version: Option<u32>,
+    payload_policy_version: u32,
+    projection_version: Option<u32>,
+) -> StoreResult<()> {
+    stamp_conversation_sync_contract_sqlx_tx(
+        tx,
+        tenant_id,
+        source_id,
+        adapter_id,
+        adapter_content_hash,
+        card_contract_version,
+        payload_policy_version,
+        projection_version,
+    )
+    .await
+}
 
-        if let Some(hv) = hydrated_version {
-            sqlx::query(
-                r#"
-                INSERT INTO conversation_session_observations (
-                    tenant_id, source_id, record_kind, external_id, observed_version,
-                    hydrated_version, last_seen_at, dirty,
-                    hydrated_adapter_hash, hydrated_card_contract_version,
-                    hydrated_payload_policy_version, hydrated_projection_version
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11)
-                ON CONFLICT(tenant_id, source_id, record_kind, external_id) DO UPDATE SET
-                    observed_version = excluded.observed_version,
-                    hydrated_version = excluded.hydrated_version,
-                    last_seen_at = excluded.last_seen_at,
-                    hydrated_adapter_hash = excluded.hydrated_adapter_hash,
-                    hydrated_card_contract_version = excluded.hydrated_card_contract_version,
-                    hydrated_payload_policy_version = excluded.hydrated_payload_policy_version,
-                    hydrated_projection_version = excluded.hydrated_projection_version,
-                    dirty = 0
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(source_id)
-            .bind(kind_str)
-            .bind(&desc.external_id)
-            .bind(&desc.version_token)
-            .bind(hv)
-            .bind(&now)
-            .bind(adapter_content_hash)
-            .bind(card_contract_version.map(i64::from))
-            .bind(i64::from(payload_policy_version))
-            .bind(projection_version.map(i64::from))
-            .execute(&mut *tx)
-            .await
-            .map_err(StoreError::external)?;
-        } else {
-            // 未完成解析的会话保留既有 dirty，等待下一轮重试
-            sqlx::query(
-                r#"
-                INSERT INTO conversation_session_observations (
-                    tenant_id, source_id, record_kind, external_id, observed_version,
-                    last_seen_at, dirty, hydrated_adapter_hash,
-                    hydrated_card_contract_version,
-                    hydrated_payload_policy_version, hydrated_projection_version
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10)
-                ON CONFLICT(tenant_id, source_id, record_kind, external_id) DO UPDATE SET
-                    observed_version = excluded.observed_version,
-                    last_seen_at = excluded.last_seen_at,
-                    hydrated_adapter_hash = excluded.hydrated_adapter_hash,
-                    hydrated_card_contract_version = excluded.hydrated_card_contract_version,
-                    hydrated_payload_policy_version = excluded.hydrated_payload_policy_version,
-                    hydrated_projection_version = excluded.hydrated_projection_version
-                "#,
-            )
-            .bind(tenant_id)
-            .bind(source_id)
-            .bind(kind_str)
-            .bind(&desc.external_id)
-            .bind(&desc.version_token)
-            .bind(&now)
-            .bind(adapter_content_hash)
-            .bind(card_contract_version.map(i64::from))
-            .bind(i64::from(payload_policy_version))
-            .bind(projection_version.map(i64::from))
-            .execute(&mut *tx)
-            .await
-            .map_err(StoreError::external)?;
-        }
-    }
-
-    tx.commit().await.map_err(StoreError::external)?;
-    Ok(session_descriptors.len())
+#[allow(clippy::too_many_arguments)]
+pub async fn stamp_source_sync_contract_sqlx(
+    pool: &sqlx::SqlitePool,
+    tenant_id: &str,
+    source_id: &str,
+    adapter_id: &str,
+    adapter_content_hash: Option<&str>,
+    card_contract_version: Option<u32>,
+    payload_policy_version: u32,
+    projection_version: Option<u32>,
+) -> StoreResult<()> {
+    stamp_conversation_sync_contract_sqlx(
+        pool,
+        tenant_id,
+        source_id,
+        adapter_id,
+        adapter_content_hash,
+        card_contract_version,
+        payload_policy_version,
+        projection_version,
+    )
+    .await
 }

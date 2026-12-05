@@ -1,0 +1,375 @@
+use std::collections::HashMap;
+
+use agent_contracts::DriverKind;
+use chrono::{DateTime, Utc};
+use plugin_manager::UpdateStatus;
+
+use super::*;
+use crate::domain::{ProviderRuntimeRecord, RuntimeSource};
+use crate::test_support::{
+    unreachable_registry_url, MockRegistryReply, MockRegistryServer, TestService,
+};
+
+fn now() -> DateTime<Utc> {
+    Utc::now()
+}
+
+fn registry_fixture() -> String {
+    r#"{
+      "version": "1.0.0",
+      "agents": [
+        {"id":"codex-acp","name":"Codex","version":"2.12.1","description":"ACP wrapper for Codex",
+         "distribution":{"npx":{"package":"@agentclientprotocol/codex-acp@2.12.1"}}},
+        {"id":"gemini","name":"Gemini CLI","version":"0.71.1","description":"Google's AI coding agent",
+         "distribution":{"npx":{"package":"@google/gemini-cli@0.71.1","args":["--acp"]}}},
+        {"id":"github-copilot-cli","name":"GitHub Copilot","version":"1.0.116","description":"copilot agent",
+         "distribution":{"npx":{"package":"@github/copilot@1.0.116","args":["--acp"]}}},
+        {"id":"kiro","name":"Kiro CLI","version":"3.6.2","description":"kiro agent",
+         "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/k.tar.gz","cmd":"./kiro"}}}},
+        {"id":"opencode","name":"OpenCode","version":"2.4.2","description":"opencode agent",
+         "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}}
+      ]
+    }"#
+    .to_string()
+}
+
+fn runtime(driver: DriverKind, version: &str) -> ProviderRuntimeRecord {
+    ProviderRuntimeRecord {
+        driver,
+        source: RuntimeSource::Managed,
+        form: None,
+        binary_path: None,
+        managed_dir: None,
+        version: Some(version.to_string()),
+        launch_args: Vec::new(),
+        env: Default::default(),
+        updated_at: now(),
+    }
+}
+
+fn installed_map(entries: &[(DriverKind, &str)]) -> HashMap<DriverKind, ProviderRuntimeRecord> {
+    entries
+        .iter()
+        .map(|(driver, version)| (driver.clone(), runtime(driver.clone(), version)))
+        .collect()
+}
+
+fn snapshot(bytes: &str) -> AcpRegistrySnapshot {
+    parse_snapshot(bytes.as_bytes()).expect("valid snapshot")
+}
+
+#[test]
+fn filters_first_class_drivers_and_keeps_original_order() {
+    let catalog = synthesize(
+        snapshot(ACP_MARKET_BUILTIN),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let ids: Vec<&str> = catalog
+        .entries
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert!(!ids.contains(&"codex-acp"), "first-class codex filtered");
+    assert_eq!(
+        ids,
+        vec![
+            "gemini",
+            "github-copilot-cli",
+            "kiro",
+            "muse-code",
+            "opencode"
+        ]
+    );
+    assert!(!catalog.is_empty());
+}
+
+#[test]
+fn first_class_mapping_is_explicit() {
+    assert_eq!(
+        first_class_driver_for_registry_id("codex-acp"),
+        Some(DriverKind::Codex)
+    );
+    assert_eq!(
+        first_class_driver_for_registry_id("claude-code"),
+        Some(DriverKind::Claude)
+    );
+    assert_eq!(
+        first_class_driver_for_registry_id("antigravity"),
+        Some(DriverKind::Antigravity)
+    );
+    // Not a fuzzy substring match: an unrelated id that merely contains "codex" stays.
+    assert_eq!(first_class_driver_for_registry_id("codex-helper"), None);
+}
+
+#[test]
+fn declares_forms_and_flags_platform_mismatch() {
+    let host = platform_key();
+    let other = [
+        "windows-x86_64",
+        "linux-x86_64",
+        "darwin-aarch64",
+        "darwin-x86_64",
+        "linux-aarch64",
+        "windows-aarch64",
+    ]
+    .into_iter()
+    .find(|candidate| *candidate != host)
+    .expect("a non-host platform exists");
+    let json = format!(
+        r#"{{"agents":[
+          {{"id":"runner","name":"Runner","version":"1.0.0","description":"d",
+            "distribution":{{"npx":{{"package":"pkg@1.0.0"}},"uvx":{{"package":"py==1.0.0"}}}}}},
+          {{"id":"binmatch","name":"BinMatch","version":"1.0.0","description":"d",
+            "distribution":{{"binary":{{"{host}":{{"archive":"https://x/a.tgz","cmd":"./a"}}}}}}}},
+          {{"id":"binmiss","name":"BinMiss","version":"1.0.0","description":"d",
+            "distribution":{{"binary":{{"{other}":{{"archive":"https://x/b.tgz","cmd":"./b"}}}}}}}}
+        ]}}"#
+    );
+    let catalog = synthesize(
+        snapshot(&json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+
+    let runner = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.id == "runner")
+        .expect("runner");
+    let kinds: Vec<RuntimeForm> = runner.distributions.iter().map(|form| form.kind).collect();
+    assert_eq!(kinds, vec![RuntimeForm::Npx, RuntimeForm::Uvx]);
+    assert_eq!(
+        runner.distributions[0].package.as_deref(),
+        Some("pkg@1.0.0")
+    );
+
+    let matched = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.id == "binmatch")
+        .expect("binmatch");
+    assert_eq!(matched.distributions.len(), 1);
+    assert_eq!(matched.distributions[0].kind, RuntimeForm::BinaryArchive);
+    assert!(matched.distributions[0].platform_matched);
+    assert_eq!(matched.distributions[0].command.as_deref(), Some("./a"));
+
+    let missed = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.id == "binmiss")
+        .expect("binmiss");
+    assert!(!missed.distributions[0].platform_matched);
+    assert!(missed.distributions[0].archive.is_none());
+    assert_eq!(
+        missed.distributions[0].available_platforms,
+        vec![other.to_string()]
+    );
+}
+
+#[test]
+fn installed_entries_report_four_state_updates() {
+    let installed = installed_map(&[
+        (DriverKind::Custom("gemini".to_string()), "0.71.0"),
+        (DriverKind::Custom("kiro".to_string()), "3.6.2"),
+        (DriverKind::Custom("opencode".to_string()), "9.0.0"),
+    ]);
+
+    let live = synthesize(
+        snapshot(&registry_fixture()),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &installed,
+    );
+    let find = |id: &str| {
+        live.entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("entry")
+    };
+    assert!(matches!(
+        find("gemini").update,
+        Some(UpdateStatus::UpdateAvailable { .. })
+    ));
+    assert_eq!(find("kiro").update, Some(UpdateStatus::UpToDate));
+    assert!(matches!(
+        find("opencode").update,
+        Some(UpdateStatus::AheadOfRemote { .. })
+    ));
+    assert!(find("gemini").installed && find("gemini").managed);
+    assert_eq!(find("gemini").local_version.as_deref(), Some("0.71.0"));
+    // Not installed → no verdict.
+    assert!(find("github-copilot-cli").update.is_none());
+
+    let cached_at = now();
+    let offline = synthesize(
+        snapshot(&registry_fixture()),
+        AcpMarketSourceState::CachedOffline,
+        now(),
+        Some(cached_at),
+        &installed,
+    );
+    for entry in offline.entries.iter().filter(|entry| entry.installed) {
+        assert!(matches!(entry.update, Some(UpdateStatus::Offline { .. })));
+    }
+}
+
+#[test]
+fn curates_a_non_empty_builtin_snapshot() {
+    let (snapshot, state, cached_at) = builtin_snapshot();
+    assert_eq!(state, AcpMarketSourceState::BuiltinFallback);
+    assert!(cached_at.is_none());
+    assert!(!snapshot.agents.is_empty());
+}
+
+// ---- integration: fetch / 304 / offline fallback --------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_fetch_caches_then_revalidates_with_etag() {
+    let ts = TestService::new().await;
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |request| {
+        if request.path == "/registry.json" && request.if_none_match.as_deref() == Some("\"v1\"") {
+            MockRegistryReply::NotModified
+        } else {
+            MockRegistryReply::document(body.clone(), "\"v1\"")
+        }
+    })
+    .await;
+    let url = server.url("registry.json");
+
+    let first = ts
+        .service
+        .acp_market_catalog(&url)
+        .await
+        .expect("first fetch");
+    assert_eq!(first.source, AcpMarketSourceState::Remote);
+    assert!(!first.entries.iter().any(|entry| entry.id == "codex-acp"));
+    assert!(first.entries.iter().any(|entry| entry.id == "gemini"));
+
+    let cache_document = ts
+        .paths
+        .home_dir
+        .join("cache")
+        .join("plugin-registry")
+        .join(ACP_MARKET_NAMESPACE)
+        .join("document.bin");
+    assert!(
+        cache_document.is_file(),
+        "snapshot written to its own namespace"
+    );
+
+    let second = ts
+        .service
+        .acp_market_catalog(&url)
+        .await
+        .expect("revalidated");
+    assert_eq!(second.source, AcpMarketSourceState::Revalidated);
+    assert_eq!(second.entries, first.entries);
+    assert_eq!(server.request_count(), 2);
+    assert!(server.requests()[1].is_conditional());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn offline_reuses_valid_disk_cache() {
+    let ts = TestService::new().await;
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body.clone(), "\"v1\"")
+    })
+    .await;
+    let url = server.url("registry.json");
+
+    let warm = ts
+        .service
+        .acp_market_catalog(&url)
+        .await
+        .expect("warm cache");
+    assert_eq!(warm.source, AcpMarketSourceState::Remote);
+
+    let offline = ts
+        .service
+        .acp_market_catalog(&unreachable_registry_url().await)
+        .await
+        .expect("offline cache");
+    assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
+    assert!(offline.cached_at.is_some());
+    assert!(!offline.is_empty());
+    assert_eq!(offline.entries.len(), warm.entries.len());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn offline_without_cache_falls_back_to_builtin() {
+    let ts = TestService::new().await;
+    let catalog = ts
+        .service
+        .acp_market_catalog(&unreachable_registry_url().await)
+        .await
+        .expect("builtin fallback");
+    assert_eq!(catalog.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(!catalog.is_empty(), "catalog is never empty");
+    assert!(!catalog.entries.iter().any(|entry| entry.id == "codex-acp"));
+    assert!(catalog.entries.iter().any(|entry| entry.id == "gemini"));
+}
+
+/// Writes a registry document that is deliberately unparsable into a local
+/// developer-source directory and returns its path as a source string.
+fn corrupt_local_source(base: &std::path::Path) -> String {
+    let dir = base.join("corrupt-registry");
+    std::fs::create_dir_all(&dir).expect("corrupt dir");
+    std::fs::write(dir.join("index.json"), b"{ not valid json").expect("corrupt doc");
+    dir.to_string_lossy().into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_snapshot_prefers_valid_disk_cache_over_builtin() {
+    let ts = TestService::new().await;
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body.clone(), "\"v1\"")
+    })
+    .await;
+    let warm = ts
+        .service
+        .acp_market_catalog(&server.url("registry.json"))
+        .await
+        .expect("warm cache");
+    assert_eq!(warm.source, AcpMarketSourceState::Remote);
+
+    // A downloadable but unparsable source must reuse the still-valid disk cache
+    // instead of dropping straight to the curated builtin snapshot.
+    let corrupt = corrupt_local_source(ts.dir.path());
+    let catalog = ts
+        .service
+        .acp_market_catalog(&corrupt)
+        .await
+        .expect("offline cache fallback");
+    assert_eq!(catalog.source, AcpMarketSourceState::CachedOffline);
+    assert!(catalog.cached_at.is_some());
+    assert_eq!(catalog.entries.len(), warm.entries.len());
+    assert!(!catalog.is_empty());
+    let notice = catalog.notice.as_deref().expect("parse-failure notice");
+    assert!(notice.contains("unparsable"), "notice: {notice}");
+    assert!(notice.contains("disk cache"), "notice: {notice}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_snapshot_without_cache_falls_back_to_builtin_with_reason() {
+    let ts = TestService::new().await;
+    let corrupt = corrupt_local_source(ts.dir.path());
+    let catalog = ts
+        .service
+        .acp_market_catalog(&corrupt)
+        .await
+        .expect("builtin fallback");
+    assert_eq!(catalog.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(!catalog.is_empty());
+    let notice = catalog.notice.as_deref().expect("builtin fallback notice");
+    assert!(notice.contains("unparsable"), "notice: {notice}");
+    assert!(notice.contains("builtin"), "notice: {notice}");
+}

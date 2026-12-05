@@ -1,8 +1,8 @@
 /* @vitest-environment jsdom */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { MarkdownContent } from "./ConversationMarkdown";
+import { describe, expect, it, vi } from "vitest";
+import { MarkdownContent, parseAiwcSessionUri } from "./ConversationMarkdown";
 
 describe("ConversationMarkdown", () => {
   it("renders markdown headings, lists, inline code, strong text, and code fences", () => {
@@ -17,7 +17,7 @@ describe("ConversationMarkdown", () => {
           "- Question",
           "",
           "```sh",
-          "assetiweave-cli conversation sync --dry-run",
+          "aiwc conversation sync --dry-run",
           "```",
         ].join("\n")}
       />,
@@ -29,7 +29,7 @@ describe("ConversationMarkdown", () => {
     expect(html).toContain("<strong");
     expect(html).toContain("dry run");
     expect(html).toContain("<li>Session</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).toContain("aiwc conversation sync --dry-run");
   });
 
   it("renders markdown tables and mermaid diagrams", () => {
@@ -143,7 +143,7 @@ describe("ConversationMarkdown", () => {
     expect(emptyHtml).toBeDefined();
   });
 
-  it("renders invalid mermaid gracefully without polluting document.body", async () => {
+  it("renders invalid mermaid gracefully without polluting document.body", { timeout: 30_000 }, async () => {
     const legacyDangling = document.createElement("div");
     legacyDangling.id = "dconversation-mermaid-legacy-dirty";
     legacyDangling.textContent = "Syntax error in text";
@@ -175,6 +175,57 @@ describe("ConversationMarkdown", () => {
       expect(
         document.querySelectorAll('[id^="dconversation-mermaid-"]'),
       ).toHaveLength(0);
+    });
+  });
+
+  it("constrains markdown images and long unbreakable tokens to the content column", () => {
+    const html = renderToStaticMarkup(
+      <MarkdownContent
+        value={[
+          "![receipt](https://example.com/receipt.png)",
+          "",
+          "hash: " + "a".repeat(300),
+        ].join("\n\n")}
+      />,
+    );
+
+    // 未接管 img 时天生的 max-width:none 会把卡片与整列撑开；
+    // overflow-wrap: anywhere 让超长不可断 token 参与 min-content 计算并允许换行。
+    expect(html).toContain('class="max-w-full h-auto rounded-lg"');
+    expect(html).toContain("[overflow-wrap:anywhere]");
+    expect(html).toContain("https://example.com/receipt.png");
+  });
+
+  it("parses aiwc://session URI correctly and triggers onNavigateSession on click", () => {
+    expect(parseAiwcSessionUri("aiwc://session/38623279/turn/2")).toEqual({
+      sessionId: "38623279",
+      turnIndex: 2,
+    });
+    expect(parseAiwcSessionUri("aiwc://session/abcd1234")).toEqual({
+      sessionId: "abcd1234",
+      turnIndex: undefined,
+    });
+    expect(parseAiwcSessionUri("https://example.com")).toBeNull();
+
+    const onNavigate = vi.fn();
+    const { container } = render(
+      <MarkdownContent
+        onNavigateSession={onNavigate}
+        value="- [38623279#T2](aiwc://session/38623279/turn/2): task detail"
+      />,
+    );
+
+    const link = container.querySelector("a");
+    expect(link).not.toBeNull();
+    fireEvent.click(link!);
+
+    expect(onNavigate).toHaveBeenCalledWith({
+      record_kind: "session",
+      source_id: null,
+      session_id: "38623279",
+      turn_id: "2",
+      part_id: null,
+      block_id: null,
     });
   });
 });

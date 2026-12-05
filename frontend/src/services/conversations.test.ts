@@ -14,13 +14,14 @@ import {
   listConversationSyncTasks,
   installConversationAdapterPackage,
   installConversationScript,
-  importConversationSource,
   deleteConversationAdapterPackageVersion,
   listInstalledConversationAdapterPackageVersions,
   listConversationAdapterPackages,
   listConversationAdapterPackageReleases,
   listConversationScriptCatalog,
   listConversationAdapterRuntimeStatuses,
+  listConversationSessions,
+  listWebRecordSessions,
   prepareConversationAdapterPackageChange,
   rollbackConversationAdapterPackageVersion,
   setConversationAdapterPackageUpdatePolicy,
@@ -63,7 +64,7 @@ describe("conversation services", () => {
       searchConversationRecords({
         content_types: ["command"],
         include_cards: true,
-        include_questions: false,
+        include_prompts: false,
         limit: 20,
         query: "sync --source",
         record_kind: "session",
@@ -80,8 +81,31 @@ describe("conversation services", () => {
     });
   });
 
-  it("reports preview runtime diagnostics without calling Tauri", async () => {
+  it("filters browser preview sessions by model tags with OR semantics", async () => {
     vi.stubGlobal("window", {});
+    invokeMock.mockRejectedValue(new Error("preview backend missing"));
+
+    await expect(
+      listConversationSessions({ model_tag_ids: ["planning"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listConversationSessions({ model_tag_ids: ["missing"] }),
+    ).resolves.toHaveLength(0);
+    await expect(
+      listConversationSessions({ model_tag_ids: ["missing", "execution"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listConversationSessions({ model_tag_ids: [] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listWebRecordSessions({ model_tag_ids: ["planning"] }),
+    ).resolves.toHaveLength(1);
+    await expect(
+      listWebRecordSessions({ model_tag_ids: ["missing"] }),
+    ).resolves.toHaveLength(0);
+  });
+
+  it("reports preview runtime diagnostics without calling Tauri", async () => {    vi.stubGlobal("window", {});
 
     await expect(listConversationAdapterRuntimeStatuses()).resolves.toEqual([
       expect.objectContaining({
@@ -504,130 +528,6 @@ describe("conversation services", () => {
     );
   });
 
-  it("imports a conversation source by validating the adapter, adding the source, then starting background sync", async () => {
-    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
-    invokeMock
-      .mockResolvedValueOnce({
-        valid: true,
-        manifest_path: "/tmp/adapter/conversation-adapter.json",
-        content_hash: "adapter-content-hash",
-        manifest_hash: "manifest-hash",
-        executable_path: "/tmp/adapter/run",
-        executable_hash: "exe-hash",
-        manifest: {
-          schema_version: 1,
-          id: "medical-web",
-          name: "Medical Web",
-          version: "0.1.0",
-          protocol_version: 1,
-          command: ["run"],
-          capabilities: ["read_session", "web_records"],
-          input_kinds: ["directory"],
-        },
-        warnings: [],
-      })
-      .mockResolvedValueOnce({
-        dry_run: false,
-        adapter: {
-          id: "medical-web",
-          name: "Medical Web",
-          kind: "external",
-          version: "0.1.0",
-          enabled: true,
-          manifest_path: "/tmp/adapter/conversation-adapter.json",
-          executable_path: "/tmp/adapter/run",
-          content_hash: "adapter-content-hash",
-          trusted_hash: "adapter-content-hash",
-          trust_state: "trusted",
-          protocol_version: 1,
-          capabilities: ["read_session", "web_records"],
-          input_kinds: ["directory"],
-          created_at: "2026-06-15T00:00:00Z",
-          updated_at: "2026-06-15T00:00:00Z",
-        },
-        validation: {},
-      })
-      .mockImplementationOnce(async (_command, payload) => ({
-        dry_run: false,
-        source: payload.params.source,
-      }))
-      .mockResolvedValueOnce({
-        id: "sync-1",
-        status: "running",
-        source_id: "medical-web-export",
-        adapter_id: null,
-        dry_run: false,
-        started_at: "2026-06-15T00:00:00Z",
-        finished_at: null,
-        result: null,
-        error: null,
-      });
-    const progress: string[] = [];
-
-    await expect(
-      importConversationSource(
-        {
-          manifest_path: "/tmp/adapter/conversation-adapter.json",
-          record_kind: "web",
-          source_id: "medical-web-export",
-          source_kind: "directory",
-          source_location: "/tmp/export",
-          source_name: "医保网页记录",
-        },
-        (step) => progress.push(step),
-      ),
-    ).resolves.toMatchObject({
-      source: {
-        id: "medical-web-export",
-        adapter_id: "medical-web",
-        name: "医保网页记录",
-      },
-      task: { id: "sync-1", status: "running" },
-    });
-
-    expect(progress).toEqual(["validating", "source", "sync"]);
-    expect(invokeMock.mock.calls.map(([command]) => command)).toEqual([
-      "validate_conversation_adapter",
-      "register_conversation_adapter",
-      "upsert_conversation_source",
-      "sync_conversations",
-    ]);
-    expect(invokeMock).toHaveBeenNthCalledWith(
-      2,
-      "register_conversation_adapter",
-      {
-        params: {
-          dry_run: false,
-          manifest_path: "/tmp/adapter/conversation-adapter.json",
-          yes: false,
-        },
-      },
-    );
-    expect(invokeMock).toHaveBeenNthCalledWith(
-      3,
-      "upsert_conversation_source",
-      {
-        params: {
-          dry_run: false,
-          source: expect.objectContaining({
-            adapter_id: "medical-web",
-            id: "medical-web-export",
-            kind: "directory",
-            location: "/tmp/export",
-            name: "医保网页记录",
-          }),
-        },
-      },
-    );
-    expect(invokeMock).toHaveBeenNthCalledWith(4, "sync_conversations", {
-      params: {
-        dry_run: false,
-        record_kind: "web",
-        source_id: "medical-web-export",
-      },
-    });
-  });
-
   it("searches conversation records with content-type filters", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     invokeMock.mockResolvedValueOnce({
@@ -642,7 +542,7 @@ describe("conversation services", () => {
         query: " deploy ",
         record_kind: "session",
         project_path: "/Users/util6/code-space/assetiweave",
-        content_types: ["question", "answer"],
+        content_types: ["prompt", "answer"],
         card_kinds: [],
         semantic_roles: [],
         since: "2026-01-01",
@@ -659,7 +559,7 @@ describe("conversation services", () => {
         query: "deploy",
         record_kind: "session",
         project_path: "/Users/util6/code-space/assetiweave",
-        content_types: ["question", "answer"],
+        content_types: ["prompt", "answer"],
         card_kinds: [],
         semantic_roles: [],
         since: "2026-01-01",

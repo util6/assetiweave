@@ -3,11 +3,7 @@ use crate::backend::{
     store,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use serde_json::Value;
 
 pub const CONFIG_FILE_NAME: &str = "config.json";
 pub const CONVERSATION_ADAPTER_DIR_NAME: &str = "conversation-adapters";
@@ -32,7 +28,6 @@ impl AppLocale {
 }
 
 #[derive(Debug, Clone, Serialize)]
-
 pub struct AppSettingsFile {
     pub config_dir: String,
     pub config_path: String,
@@ -163,6 +158,8 @@ impl Default for MemorySettings {
 pub struct ConversationsSettings {
     #[serde(default = "default_conversation_full_sync")]
     pub auto_full_sync_on_startup: bool,
+    #[serde(default)]
+    pub web_account_keep_alive_enabled: bool,
 }
 
 fn default_conversation_full_sync() -> bool {
@@ -173,6 +170,7 @@ impl Default for ConversationsSettings {
     fn default() -> Self {
         Self {
             auto_full_sync_on_startup: DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
+            web_account_keep_alive_enabled: false,
         }
     }
 }
@@ -264,7 +262,7 @@ impl BackendSettings {
         );
         root.insert(
             "locale".to_string(),
-            serde_json::to_value(&self.locale).map_err(InfraError::external)?,
+            serde_json::to_value(self.locale).map_err(InfraError::external)?,
         );
         root.insert(
             "columnLayouts".to_string(),
@@ -300,6 +298,10 @@ impl BackendSettings {
         self.conversations.auto_full_sync_on_startup
     }
 
+    pub fn web_account_keep_alive_enabled(&self) -> bool {
+        self.conversations.web_account_keep_alive_enabled
+    }
+
     pub fn resolve_agent_for_action(&self, action: &str) -> Option<(&str, Option<&str>)> {
         if let Some(assignment) = self.agent_assignments.get(action) {
             return Some((assignment.agent_id.as_str(), assignment.model_id.as_deref()));
@@ -320,9 +322,19 @@ impl BackendSettings {
 }
 
 pub async fn get_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    get_app_settings_with_home_sqlx(pool, None).await
+}
+
+pub async fn get_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
-    let settings = read_app_settings_value_sqlx(pool).await?;
+    let settings = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     Ok(paths.into_file(settings))
 }
 
@@ -330,7 +342,40 @@ pub async fn save_app_settings_sqlx(
     pool: &sqlx::SqlitePool,
     settings: Value,
 ) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    save_app_settings_with_home_sqlx(pool, settings, None).await
+}
+
+pub async fn save_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    save_app_settings_inner(pool, None, settings, explicit_home).await
+}
+
+/// Settings save that also bumps `tenant_id`'s `settings` revision (#345).
+///
+/// Used by the business boundary (`AppService::save_app_settings`); internal
+/// startup/agent-market writes keep the plain variant and bump nothing.
+pub async fn save_app_settings_for_tenant_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    tenant_id: &str,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    save_app_settings_inner(pool, Some(tenant_id), settings, explicit_home).await
+}
+
+async fn save_app_settings_inner(
+    pool: &sqlx::SqlitePool,
+    tenant_id: Option<&str>,
+    settings: Value,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
     let settings = canonicalize_settings(settings)?;
     // Validate known typed slices
@@ -339,8 +384,21 @@ pub async fn save_app_settings_sqlx(
     let document = AppSettingsDocument::new(settings);
     let merged = typed.merge_into_document(document)?;
 
-    store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?;
-    let persisted = read_app_settings_value_sqlx(pool).await?;
+    match tenant_id {
+        Some(tenant_id) => {
+            store::save_app_settings_for_tenant_sqlx(
+                pool,
+                tenant_id,
+                SETTINGS_SCHEMA_VERSION,
+                &merged.settings,
+            )
+            .await?
+        }
+        None => {
+            store::save_app_settings_sqlx(pool, SETTINGS_SCHEMA_VERSION, &merged.settings).await?
+        }
+    }
+    let persisted = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let canonical = canonicalize_settings(persisted)?;
     Ok(paths.into_file(canonical))
 }
@@ -349,9 +407,20 @@ pub async fn initialize_app_locale_sqlx(
     pool: &sqlx::SqlitePool,
     locale: AppLocale,
 ) -> InfraResult<AppSettingsFile> {
-    let paths = app_settings_paths()?;
+    initialize_app_locale_with_home_sqlx(pool, locale, None).await
+}
+
+pub async fn initialize_app_locale_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    locale: AppLocale,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<AppSettingsFile> {
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
-    let _ = read_app_settings_value_sqlx(pool).await?;
+    let _ = load_or_import_app_settings_with_home_sqlx(pool, explicit_home).await?;
     let settings = store::initialize_app_locale_sqlx(pool, locale.as_str()).await?;
     let canonical = canonicalize_settings(settings)?;
     Ok(paths.into_file(canonical))
@@ -364,6 +433,13 @@ pub async fn read_app_settings_value_sqlx(pool: &sqlx::SqlitePool) -> InfraResul
 /// Load the authoritative SQLite settings row. The legacy JSON document is
 /// consulted exactly once, only when the row does not exist yet.
 pub async fn load_or_import_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraResult<Value> {
+    load_or_import_app_settings_with_home_sqlx(pool, None).await
+}
+
+pub async fn load_or_import_app_settings_with_home_sqlx(
+    pool: &sqlx::SqlitePool,
+    explicit_home: Option<&std::path::Path>,
+) -> InfraResult<Value> {
     if let Some((schema_version, stored)) = store::load_app_settings_sqlx(pool).await? {
         if schema_version > SETTINGS_SCHEMA_VERSION {
             return Err(InfraError::Validation(format!(
@@ -377,7 +453,10 @@ pub async fn load_or_import_app_settings_sqlx(pool: &sqlx::SqlitePool) -> InfraR
         return Ok(settings);
     }
 
-    let paths = app_settings_paths()?;
+    let paths = match explicit_home {
+        Some(home) => app_settings_paths_at(home),
+        None => app_settings_paths()?,
+    };
     ensure_settings_dirs(&paths)?;
     let document = match read_settings_document(&paths.config_path) {
         Ok(doc) => doc,

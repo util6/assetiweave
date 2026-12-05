@@ -82,6 +82,38 @@ fn every_builtin_app_icon_has_a_profile_and_shortcut() {
 }
 
 #[test]
+fn default_shortcuts_match_the_previous_seed_guide() {
+    assert_eq!(
+        default_app_shortcuts(),
+        vec![
+            ("claude", "app:claude", "#d97757", true),
+            ("codex", "app:codex", "#10b981", true),
+            ("gemini", "app:gemini", "#8e75b2", true),
+            ("opencode", "app:opencode", "#6366f1", true),
+            ("cursor", "app:cursor", "#94a3b8", true),
+            ("antigravity", "app:antigravity", "#a78bfa", false),
+            ("openclaw", "app:openclaw", "#f43f5e", false),
+            ("kiro", "app:kiro", "#0ea5e9", false),
+            ("zcode", "app:zcode", "#f59e0b", false),
+            ("qoder", "app:qoder", "#14b8a6", false),
+            ("hermes", "app:hermes", "#f97316", false),
+            ("codebuddy", "app:codebuddy", "#6c4dff", false),
+            ("workbuddy", "app:workbuddy", "#2b66ff", false),
+            ("custom", "+", "#8c909f", false),
+        ]
+    );
+}
+
+#[test]
+fn web_only_brands_never_enter_the_default_guide() {
+    let shortcuts = default_app_shortcuts();
+    assert!(!shortcuts.iter().any(|shortcut| shortcut.0 == "chatgpt"));
+    assert!(!shortcuts.iter().any(|shortcut| shortcut.0 == "qwen"));
+    assert!(!super::is_default_app_profile_id("chatgpt"));
+    assert!(!super::is_default_app_profile_id("qwen"));
+}
+
+#[test]
 fn skill_sources_scope_only_assetiweave_library_path_by_tenant() {
     let tenant_a_sources = default_sources_for_tenant("tenant-a");
     let tenant_b_sources = default_sources_for_tenant("tenant-b");
@@ -96,19 +128,29 @@ fn skill_sources_scope_only_assetiweave_library_path_by_tenant() {
         .expect("tenant b skill library source");
     assert_eq!(
         tenant_a_library.root_path,
-        "~/.assetiweave/tenants/tenant-a/library/skills"
+        "~/.assetiweave/tenants/tenant-a/skills"
     );
     assert_eq!(
         tenant_b_library.root_path,
-        "~/.assetiweave/tenants/tenant-b/library/skills"
+        "~/.assetiweave/tenants/tenant-b/skills"
     );
     assert!(tenant_a_library
         .root_path
-        .ends_with(".assetiweave/tenants/tenant-a/library/skills"));
+        .ends_with(".assetiweave/tenants/tenant-a/skills"));
     assert!(tenant_b_library
         .root_path
-        .ends_with(".assetiweave/tenants/tenant-b/library/skills"));
+        .ends_with(".assetiweave/tenants/tenant-b/skills"));
     assert_ne!(tenant_a_library.root_path, tenant_b_library.root_path);
+    assert!(tenant_a_library
+        .exclude_globs
+        .contains(&"**/.system/**".to_string()));
+
+    let default_sources = default_sources_for_tenant("default");
+    let default_library = default_sources
+        .iter()
+        .find(|source| source.id == "assetiweave-library-skills")
+        .expect("default skill library source");
+    assert_eq!(default_library.root_path, "~/.assetiweave/skills");
 
     let tenant_a_codex = tenant_a_sources
         .iter()

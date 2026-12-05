@@ -1,7 +1,7 @@
 {
   "schema": "assetiweave.agent-market/release-evidence/v1",
-  "catalogVersion": "2026.08.29.1",
-  "catalogContentSha256": "72a10a6ecc9c8647a0cb86a91764d9e8fde00851f993880e0cc9602e2b445a50",
+  "catalogVersion": "2026.10.15.1",
+  "catalogContentSha256": "4a48c228861c73da5358d721e63d59f3fb1bebef75421f2d2517334967a74e55",
   "coreVersion": "0.7.0",
   "capturedAt": "2026-09-06T12:20:40Z",
   "upstream": {
@@ -294,17 +294,17 @@
       }
     },
     {
-      "evidenceId": "acp-registry-066208e4-codex-1.6.2-npx",
+      "evidenceId": "acp-registry-codex-2.2.2-npx",
       "catalogItemId": "codex",
       "upstreamAgentId": "codex-acp",
-      "agentVersion": "1.6.2",
+      "agentVersion": "2.2.2",
       "distributionId": "npx-codex",
       "distributionType": "npx",
       "package": "@agentclientprotocol/codex-acp",
       "bin": "codex-acp",
       "sourceAgentUrl": "https://raw.githubusercontent.com/agentclientprotocol/registry/066208e41d95e12108fcd7d282b601ed8b2b53c8/codex-acp/agent.json",
-      "packageMetadataUrl": "https://registry.npmjs.org/@agentclientprotocol%2fcodex-acp/1.6.2",
-      "packageIntegrity": "sha512-2eF1mbs1gTqkZJSLYOun/pFDx37sYa7W63HOPezC37b/R8AYms5O1nfQu8lrqFSGDrwDZkASVORymLcqjCNqyA==",
+      "packageMetadataUrl": "https://registry.npmjs.org/@agentclientprotocol%2fcodex-acp/2.2.2",
+      "packageIntegrity": "sha512-vNdeNV3jxbqaH7MYvVWzyB6cMOz+YGIV9W1xyBDsQfoii92DulZLM+ahCL2T2G6uohlaB1Yma347p2kLfAab2w==",
       "install": { "status": "passed", "method": "npm install --ignore-scripts --save-exact" },
       "acpConformance": {
         "status": "passed",

@@ -9,7 +9,14 @@ import {
   Square,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  memoryKeys,
+  memoryRecallSessionQueryOptions,
+} from "../../app/query/memoryQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
+import type { QueryScope } from "../../app/query/catalogQueries";
 import {
   cancelMemoryRecallTurn,
   createMemoryRecallSession,
@@ -18,6 +25,7 @@ import {
   searchMemoryRecall,
   sendMemoryRecallTurn,
 } from "../../services/memory";
+import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type {
   MemoryNavigationTarget,
   MemoryRecallContentReference,
@@ -27,8 +35,14 @@ import type {
 import type { Translator } from "../../i18n/I18nProvider";
 import { EmptyState } from "../foundation/EmptyState";
 import { Panel } from "../foundation/Panel";
+import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
+
+/** 会话已失效（后端清理/重启）时的自动重建上限，避免异常态下无限建会话。 */
+const MAX_AUTO_CREATE_ATTEMPTS = 2;
 
 export function MemoryRecallWorkspace({
   onNavigate,
@@ -37,45 +51,114 @@ export function MemoryRecallWorkspace({
   onNavigate?: (target: MemoryNavigationTarget) => void;
   t: Translator;
 }) {
-  const [session, setSession] = useState<MemoryRecallSession | null>(null);
-  const [projectPath, setProjectPath] = useState("");
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
+  const activeScope = queryScope ?? FALLBACK_SCOPE;
 
+  const recallSessionId = useMemoryUiStore((state) => state.recallSessionId);
+  const setRecallSessionId = useMemoryUiStore(
+    (state) => state.setRecallSessionId,
+  );
+  const projectPath = useMemoryUiStore((state) => state.recallProjectPath);
+  const setProjectPath = useMemoryUiStore(
+    (state) => state.setRecallProjectPath,
+  );
+  const query = useMemoryUiStore((state) => state.recallDraft);
+  const setQuery = useMemoryUiStore((state) => state.setRecallDraft);
+
+  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(!recallSessionId);
+  const [error, setError] = useState<string | null>(null);
+  const autoCreateAttemptsRef = useRef(0);
+  const handledExpiredSessionsRef = useRef<Set<string>>(new Set());
+
+  const sessionQuery = useQuery({
+    ...memoryRecallSessionQueryOptions(activeScope, recallSessionId ?? "none"),
+    enabled: Boolean(recallSessionId),
+  });
+  const session = recallSessionId ? (sessionQuery.data ?? null) : null;
+  const loading = recallSessionId
+    ? sessionQuery.isLoading && !session
+    : creating;
+
+  const cacheSession = useCallback(
+    (next: MemoryRecallSession) => {
+      queryClient.setQueryData(
+        memoryKeys.recallSession(activeScope, next.id),
+        next,
+      );
+      setRecallSessionId(next.id);
+    },
+    [activeScope, queryClient, setRecallSessionId],
+  );
+
+  // 首次进入（或用户显式新建后）才创建会话，切走再回来直接复用活跃会话。
   useEffect(() => {
+    if (recallSessionId) return;
+    if (autoCreateAttemptsRef.current >= MAX_AUTO_CREATE_ATTEMPTS) {
+      setCreating(false);
+      return;
+    }
+    autoCreateAttemptsRef.current += 1;
     let cancelled = false;
+    setCreating(true);
     void createMemoryRecallSession(emptyMemoryScope())
       .then((nextSession) => {
-        if (!cancelled) setSession(nextSession);
+        if (cancelled) return;
+        queryClient.setQueryData(
+          memoryKeys.recallSession(activeScope, nextSession.id),
+          nextSession,
+        );
+        setRecallSessionId(nextSession.id);
       })
-      .catch((loadError) => {
-        if (!cancelled) setError(errorMessage(loadError));
+      .catch((createError) => {
+        if (!cancelled) setError(errorMessage(createError));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setCreating(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeScope, queryClient, recallSessionId, setRecallSessionId]);
+
+  // 后端会话已被清理时回退重建，而不是把用户永久钉在失效会话上。
+  useEffect(() => {
+    if (!recallSessionId) return;
+    if (!sessionQuery.isSuccess || sessionQuery.data !== null) return;
+    if (handledExpiredSessionsRef.current.has(recallSessionId)) return;
+    handledExpiredSessionsRef.current.add(recallSessionId);
+    setRecallSessionId(null);
+  }, [
+    recallSessionId,
+    sessionQuery.data,
+    sessionQuery.isSuccess,
+    setRecallSessionId,
+  ]);
 
   useEffect(() => {
     if (!session?.activeTurnId) return;
+    const sessionId = session.id;
     let polling = false;
     const interval = window.setInterval(() => {
       if (polling) return;
       polling = true;
-      void getMemoryRecallSession(session.id)
-        .then(setSession)
+      void getMemoryRecallSession(sessionId)
+        .then((next) => {
+          if (next) {
+            queryClient.setQueryData(
+              memoryKeys.recallSession(activeScope, next.id),
+              next,
+            );
+          }
+        })
         .catch((pollError) => setError(errorMessage(pollError)))
         .finally(() => {
           polling = false;
         });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [session?.activeTurnId, session?.id]);
+  }, [activeScope, queryClient, session?.activeTurnId, session?.id]);
 
   async function startSession() {
     setBusy(true);
@@ -85,7 +168,7 @@ export function MemoryRecallWorkspace({
         ...emptyMemoryScope(),
         project_path: projectPath.trim() || null,
       });
-      setSession(nextSession);
+      cacheSession(nextSession);
       setQuery("");
     } catch (startError) {
       setError(errorMessage(startError));
@@ -99,7 +182,7 @@ export function MemoryRecallWorkspace({
     setBusy(true);
     setError(null);
     try {
-      setSession(await sendMemoryRecallTurn(session.id, query));
+      cacheSession(await sendMemoryRecallTurn(session.id, query));
       setQuery("");
     } catch (sendError) {
       setError(errorMessage(sendError));
@@ -114,7 +197,7 @@ export function MemoryRecallWorkspace({
     setBusy(true);
     setError(null);
     try {
-      setSession(await cancelMemoryRecallTurn(turnId));
+      cacheSession(await cancelMemoryRecallTurn(turnId));
     } catch (cancelError) {
       setError(errorMessage(cancelError));
     } finally {
@@ -134,7 +217,7 @@ export function MemoryRecallWorkspace({
   if (!session) {
     return (
       <EmptyState
-        description={t("memory.recall.browserDescription")}
+        description={error ?? t("memory.recall.browserDescription")}
         icon={<Search size={20} />}
         title={t("memory.recall.browserTitle")}
       />
@@ -146,10 +229,21 @@ export function MemoryRecallWorkspace({
   );
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 overflow-hidden xl:grid-cols-[minmax(20rem,0.75fr)_minmax(32rem,1.65fr)]">
+    <ResizableColumns
+      className="min-h-0 flex-1"
+      columns={[
+        { defaultWeight: 0.75, maxSize: "48%", minSize: 260 },
+        { defaultWeight: 1.65, minSize: 360 },
+      ]}
+      handleClassName="max-xl:hidden"
+      responsiveClassName="max-xl:!grid max-xl:!w-full max-xl:grid-cols-1 max-xl:gap-4"
+      scrollBarMode="auto"
+      separatorVariant="gap"
+      storageKey="assetiweave.memoryRecallColumns.v1"
+    >
       {/* 左栏：会话范围控制面板 */}
       <Panel
-        className="flex min-h-0 flex-col overflow-y-auto p-4"
+        className="flex h-full min-h-0 flex-col overflow-y-auto p-4"
         variant="default"
       >
         <div className="flex items-center gap-2 border-b border-theme-control-border/60 pb-3 text-title-sm font-semibold text-on-surface">
@@ -232,7 +326,7 @@ export function MemoryRecallWorkspace({
 
       {/* 右栏：对话回溯工作区 */}
       <Panel
-        className="flex min-h-0 flex-1 flex-col overflow-hidden p-4"
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden p-4"
         variant="default"
       >
         <div className="flex items-center gap-2 border-b border-theme-control-border/60 pb-3 text-title-sm font-semibold text-on-surface">
@@ -241,7 +335,10 @@ export function MemoryRecallWorkspace({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 pt-3">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
+            data-collapsible-scroll="primary"
+          >
             {session.turns.length === 0 ? (
               <EmptyState
                 description={t("memory.recall.emptyDescription")}
@@ -306,7 +403,7 @@ export function MemoryRecallWorkspace({
           </div>
         </div>
       </Panel>
-    </div>
+    </ResizableColumns>
   );
 }
 
@@ -415,7 +512,7 @@ async function openReference(
     const hit = result?.hits.find(
       (item) =>
         item.block_id === reference.blockId &&
-        item.question_id === reference.questionId,
+        item.turn_id === reference.turnId,
     );
     if (!hit) {
       setError(t("memory.recall.referenceUnavailable"));
@@ -425,7 +522,6 @@ async function openReference(
       record_kind: hit.record_kind,
       source_id: hit.source_id,
       session_id: hit.session_id,
-      question_id: hit.question_id,
       turn_id: hit.turn_id,
       part_id: hit.part_id,
       block_id: hit.block_id,

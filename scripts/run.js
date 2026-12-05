@@ -42,7 +42,7 @@ const result = spawnSync(cli, args, {
   env,
 });
 if (result.error) {
-  console.error(`assetiweave-cli failed: ${result.error.message}`);
+  console.error(`aiwc failed: ${result.error.message}`);
   process.exit(1);
 }
 process.exit(result.status ?? 1);

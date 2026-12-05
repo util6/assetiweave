@@ -2,16 +2,11 @@ use super::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppService;
 use crate::backend::domain::{
-    ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
-};
-use crate::backend::infrastructure::conversations::{
-    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
+    ConversationAdapterRuntimeGateStatus,
 };
 use chrono::Utc;
 use std::fs;
-use std::path::{Path, PathBuf};
 
 impl AppService {
     pub async fn switch_conversation_adapter_package_version(
@@ -81,7 +76,8 @@ impl AppService {
             ));
         }
         let runtime_registered = self
-            .list_conversation_adapters()?
+            .list_conversation_adapters()
+            .await?
             .iter()
             .any(|adapter| adapter.id == package.adapter_id);
         if package.version == version && runtime_registered {
@@ -113,8 +109,7 @@ impl AppService {
         };
         let delete_package =
             package.version == version && !runtime_registered && remaining_versions.is_empty();
-        let managed_root =
-            crate::backend::infrastructure::app_settings::conversation_adapter_dir()?;
+        let managed_root = self.runtime.config().conversation_adapter_dir();
         let target_install_dir =
             crate::backend::infrastructure::path_utils::expand_path(&target.install_dir)?;
         let version_dir = validate_managed_package_version_delete_target(
@@ -161,7 +156,6 @@ impl AppService {
                 return Err(AppError::from(error));
             }
         }
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(json!({
             "dry_run": false,
             "deleted": true,
@@ -268,7 +262,6 @@ impl AppService {
         )
         .await
         .map_err(AppError::external)?;
-        self.runtime.refresh_conversation_adapter_catalog().await?;
         Ok(
             json!({"dry_run": false, "activated": true, "package_id": package_id, "version": version}),
         )
@@ -282,6 +275,20 @@ impl AppService {
             .load_conversation_adapter_package_by_adapter(&adapter.id)
             .await?
         else {
+            // #195：没有受管包记录时，只有显式建立过信任的适配器才能运行。
+            // 受管目录里刚被发现的包（trusted_hash 为空）必须走显式注册/晋升，
+            // 不能因为「没有包记录」就被直接放行。
+            let trusted = adapter
+                .trusted_hash
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|hash| !hash.is_empty());
+            if !trusted || !adapter_has_runtime_trust(adapter) {
+                return Err(AppError::Validation(format!(
+                    "conversation adapter {} has no trusted content hash; register or promote it explicitly before it can run",
+                    adapter.id
+                )));
+            }
             return Ok(());
         };
         self.refresh_conversation_adapter_package_runtime(&mut package, Some(adapter))
@@ -300,16 +307,6 @@ impl AppService {
     ) -> AppResult<()> {
         let install_dir =
             crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)?;
-        let is_official = crate::backend::infrastructure::conversations::is_official_adapter_id(
-            &package.adapter_id,
-        );
-        if is_official {
-            let _ =
-                crate::backend::infrastructure::conversations::sync_official_adapter_to_package_dir(
-                    &package.adapter_id,
-                    &install_dir,
-                );
-        }
         let evaluated = crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
             &install_dir,
         )
@@ -322,14 +319,10 @@ impl AppService {
                 )));
             }
             if validation.manifest.version != package.version {
-                if is_official {
-                    package.version = validation.manifest.version.clone();
-                } else {
-                    return Err(AppError::Validation(format!(
-                        "conversation adapter package manifest version {} does not match active version {}",
-                        validation.manifest.version, package.version
-                    )));
-                }
+                return Err(AppError::Validation(format!(
+                    "conversation adapter package manifest version {} does not match active version {}",
+                    validation.manifest.version, package.version
+                )));
             }
             let adapter = adapter.ok_or_else(|| {
                 AppError::NotFound(format!(
@@ -343,28 +336,23 @@ impl AppService {
                     package.package_id, validation.adapter_validation.manifest.id, adapter.id
                 )));
             }
-            if package.origin != ConversationAdapterPackageOrigin::DevOverride {
-                if is_official {
-                    package.trusted_package_hash = Some(validation.content_hash.clone());
-                    package.installed_content_hash = Some(validation.content_hash.clone());
-                } else {
-                    let trusted_hash = package
-                        .trusted_package_hash
-                        .as_deref()
-                        .or(package.installed_content_hash.as_deref())
-                        .ok_or_else(|| {
-                            AppError::Validation(format!(
-                                "conversation adapter package has no trusted hash: {}",
-                                package.package_id
-                            ))
-                        })?;
-                    if validation.content_hash != trusted_hash {
-                        return Err(AppError::Validation(format!(
-                            "conversation adapter package content hash mismatch: {}",
-                            package.package_id
-                        )));
-                    }
-                }
+            // #199: every package is gated by its recorded trusted hash. There is no
+            // origin that may skip this check or self-sign a new hash from disk.
+            let trusted_hash = package
+                .trusted_package_hash
+                .as_deref()
+                .or(package.installed_content_hash.as_deref())
+                .ok_or_else(|| {
+                    AppError::Validation(format!(
+                        "conversation adapter package has no trusted hash: {}",
+                        package.package_id
+                    ))
+                })?;
+            if validation.content_hash != trusted_hash {
+                return Err(AppError::Validation(format!(
+                    "conversation adapter package content hash mismatch: {}",
+                    package.package_id
+                )));
             }
             Ok(validation.content_hash)
         });
@@ -373,7 +361,6 @@ impl AppService {
         let previous_gate_status = package.runtime_gate_status;
         let previous_installed_content_hash = package.installed_content_hash.clone();
         let previous_trusted_package_hash = package.trusted_package_hash.clone();
-        let previous_version = package.version.clone();
         let previous_error_message = package.error_message.clone();
 
         let now = Utc::now().to_rfc3339();
@@ -396,7 +383,6 @@ impl AppService {
             || package.runtime_gate_status != previous_gate_status
             || package.installed_content_hash != previous_installed_content_hash
             || package.trusted_package_hash != previous_trusted_package_hash
-            || package.version != previous_version
             || package.error_message != previous_error_message;
 
         package.runtime_validated_at = Some(now.clone());

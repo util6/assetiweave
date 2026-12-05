@@ -32,14 +32,28 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
     }
 
     fn handle<'a>(&'a self, batch: &'a [SequencedEvent], cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
-        let tenants = batch
-            .iter()
-            .filter_map(|item| match &item.event {
-                DomainEvent::ConversationSourceCommitted { tenant_id, .. } => {
-                    Some(tenant_id.clone())
-                }
-            })
-            .collect::<BTreeSet<_>>();
+        struct TenantAdvance {
+            session_ids: BTreeSet<String>,
+            requires_rebuild: bool,
+        }
+        let mut tenants = std::collections::BTreeMap::<String, TenantAdvance>::new();
+        for item in batch {
+            let DomainEvent::ConversationSourceCommitted {
+                tenant_id,
+                changed_session_ids,
+                ..
+            } = &item.event;
+            let plan = tenants.entry(tenant_id.clone()).or_insert(TenantAdvance {
+                session_ids: BTreeSet::new(),
+                requires_rebuild: false,
+            });
+            match changed_session_ids {
+                Some(session_ids) => plan.session_ids.extend(session_ids.iter().cloned()),
+                // 事件载荷没有携带会话清单（变更超出可可靠承载的边界）：不能猜，
+                // 只能请求一次受控整代重建，否则会静默漏掉更新。
+                None => plan.requires_rebuild = true,
+            }
+        }
         let database = self.database.clone();
         let db_path = cx.db_path.clone();
         let consumer_id = cx.consumer_id.clone();
@@ -48,13 +62,26 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
             let Some(database) = database else {
                 return Ok(());
             };
-            for tenant_id in tenants {
-                super::conversation_search::rebuild_conversation_search_index_with_offset(
+            for (tenant_id, plan) in tenants {
+                let session_ids = plan.session_ids.into_iter().collect::<Vec<_>>();
+                if plan.requires_rebuild || session_ids.is_empty() {
+                    super::conversation_search::rebuild_conversation_search_index_with_offset(
+                        database.pool(),
+                        &db_path,
+                        &tenant_id,
+                        &consumer_id,
+                        batch_last_seq,
+                    )
+                    .await
+                    .map_err(InfraError::external)?;
+                    continue;
+                }
+                super::conversation_search::advance_conversation_search_index(
                     database.pool(),
                     &db_path,
                     &tenant_id,
-                    &consumer_id,
-                    batch_last_seq,
+                    &session_ids,
+                    Some((&consumer_id, batch_last_seq)),
                 )
                 .await
                 .map_err(InfraError::external)?;
@@ -65,7 +92,6 @@ impl DomainEventConsumer for SearchIndexAdvanceConsumer {
 }
 
 pub struct SessionMemoryConsumer;
-
 impl DomainEventConsumer for SessionMemoryConsumer {
     fn id(&self) -> &'static str {
         "memory.session_enqueue"
@@ -75,68 +101,20 @@ impl DomainEventConsumer for SessionMemoryConsumer {
         InitialPosition::BackfillThenCutoff
     }
 
-    fn backfill<'a>(&'a self, cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
-        let internal_agent_workspace =
-            crate::backend::infrastructure::agent_execution::agent_execution_workspace_root(
-                &cx.db_path,
-            );
-        let pool = cx.pool.clone();
-        let tenant_id = cx.tenant_id.clone();
-        Box::pin(async move {
-            crate::backend::store::backfill_session_memory_jobs_sqlx(
-                &pool,
-                &tenant_id,
-                &internal_agent_workspace,
-                &chrono::Utc::now().to_rfc3339(),
-            )
-            .await?;
-            Ok(())
-        })
+    fn backfill<'a>(&'a self, _cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
+        Box::pin(async move { Ok(()) })
     }
 
     fn interested(&self, event: &DomainEvent) -> bool {
         matches!(event, DomainEvent::ConversationSourceCommitted { .. })
     }
 
-    fn handle<'a>(&'a self, batch: &'a [SequencedEvent], cx: &'a ConsumerCx) -> ConsumerFuture<'a> {
-        let internal_agent_workspace =
-            crate::backend::infrastructure::agent_execution::agent_execution_workspace_root(
-                &cx.db_path,
-            );
-        let pool = cx.pool.clone();
-        let cx_tenant_id = cx.tenant_id.clone();
-        let events = batch.to_vec();
-        Box::pin(async move {
-            for item in events {
-                let DomainEvent::ConversationSourceCommitted {
-                    event_id,
-                    tenant_id,
-                    sync_run_id,
-                    source_id,
-                    revision_end,
-                    changed_session_ids,
-                    ..
-                } = &item.event;
-                if tenant_id != &cx_tenant_id {
-                    return Err(InfraError::Conflict(
-                        "领域事件租户与消费者租户不一致".to_string(),
-                    ));
-                }
-                crate::backend::store::enqueue_session_memory_jobs_sqlx(
-                    &pool,
-                    &cx_tenant_id,
-                    source_id,
-                    sync_run_id,
-                    *revision_end,
-                    event_id,
-                    changed_session_ids.as_deref(),
-                    &internal_agent_workspace,
-                    &chrono::Utc::now().to_rfc3339(),
-                )
-                .await?;
-            }
-            Ok(())
-        })
+    fn handle<'a>(
+        &'a self,
+        _batch: &'a [SequencedEvent],
+        _cx: &'a ConsumerCx,
+    ) -> ConsumerFuture<'a> {
+        Box::pin(async move { Ok(()) })
     }
 }
 

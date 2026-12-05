@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { sourceFormSchema } from "./sourceFormSchema";
+import {
+  sourceFormResolver,
+  validateSourceFormValues,
+} from "./sourceFormSchema";
 import type { SourceImportFormValues } from "../../utils/sourceImport";
 
 const valid: SourceImportFormValues = {
@@ -12,41 +15,48 @@ const valid: SourceImportFormValues = {
 };
 
 describe("sourceFormSchema", () => {
-  it("空路径和小数priority属于字段错误", () => {
-    const result = sourceFormSchema.safeParse({
+  it("空路径和小数priority属于字段错误", async () => {
+    const invalidValues = {
       ...valid,
       rootPath: " ",
       priority: "1.5",
+    };
+    const errors = validateSourceFormValues(invalidValues);
+    expect(Object.keys(errors).sort()).toEqual(["priority", "rootPath"]);
+
+    const result = await sourceFormResolver(invalidValues, undefined, {
+      fields: {},
+      shouldUseNativeValidation: false,
     });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.issues.map((i) => i.path[0]).sort()).toEqual([
-        "priority",
-        "rootPath",
-      ]);
+    expect(result.values).toEqual({});
+    expect(Object.keys(result.errors).sort()).toEqual(["priority", "rootPath"]);
+  });
+
+  it("空priority或整数字符串为合法输入", async () => {
+    for (const priority of ["", "0", "-5"]) {
+      const candidate = { ...valid, priority };
+      expect(validateSourceFormValues(candidate)).toEqual({});
+      const result = await sourceFormResolver(candidate, undefined, {
+        fields: {},
+        shouldUseNativeValidation: false,
+      });
+      expect(result).toEqual({ values: candidate, errors: {} });
     }
   });
 
-  it("空priority或整数字符串为合法输入", () => {
-    expect(sourceFormSchema.safeParse({ ...valid, priority: "" }).success).toBe(
-      true,
-    );
-    expect(
-      sourceFormSchema.safeParse({ ...valid, priority: "0" }).success,
-    ).toBe(true);
-    expect(
-      sourceFormSchema.safeParse({ ...valid, priority: "-5" }).success,
-    ).toBe(true);
-  });
-
-  it("非数字priority判定为错误", () => {
-    const result = sourceFormSchema.safeParse({
+  it("非数字priority判定为错误", async () => {
+    const invalidValues = {
       ...valid,
       priority: "abc",
+    };
+    const errors = validateSourceFormValues(invalidValues);
+    expect(Object.keys(errors)).toEqual(["priority"]);
+
+    const result = await sourceFormResolver(invalidValues, undefined, {
+      fields: {},
+      shouldUseNativeValidation: false,
     });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.issues[0]?.path[0]).toBe("priority");
-    }
+    expect(result.values).toEqual({});
+    expect(Object.keys(result.errors)).toEqual(["priority"]);
   });
 });

@@ -6,6 +6,10 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryScopeProvider, useQueryScope } from "./QueryScopeProvider";
 import { useTenantController } from "../../hooks/tenants/useTenantController";
+import { useConversationUiStore } from "../../store/ui/conversationUiStore";
+import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
+import { useUsageUiStore } from "../../store/ui/usageUiStore";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type { Tenant } from "../../types";
 
 const listTenantsMock = vi.hoisted(() => vi.fn());
@@ -42,6 +46,7 @@ describe("QueryScopeProvider", () => {
   };
 
   beforeEach(() => {
+    resetWorkspaceUiStores();
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -56,6 +61,7 @@ describe("QueryScopeProvider", () => {
 
   afterEach(() => {
     queryClient.clear();
+    resetWorkspaceUiStores();
   });
 
   function wrapper({ children }: { children: ReactNode }) {
@@ -161,5 +167,46 @@ describe("QueryScopeProvider", () => {
       epoch: 2,
     });
     expect(result.current.controller.error).toBe("switch failed");
+  });
+
+  it("切换租户后清空全部保活 UI 状态，避免跨租户串选", async () => {
+    switchTenantMock.mockResolvedValue(tenantB);
+    useConversationUiStore.getState().updateSlice("session", (slice) => ({
+      ...slice,
+      selectedAppId: "codex",
+      selectedSessionId: "session-1",
+      sessionView: "detail",
+    }));
+    useMemoryUiStore.getState().setRecallSessionId("recall-1");
+    useMemoryUiStore.getState().setSearchQuery("旧租户搜索词");
+    useUsageUiStore.getState().setSelectedInstance("src-1");
+
+    const { result } = renderHook(
+      () => ({
+        scope: useQueryScope(),
+        controller: useTenantController(),
+      }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.scope?.tenantId).toBe("tenant-a");
+    });
+    // 首次初始化不会误清空当前租户的保活状态
+    expect(
+      useConversationUiStore.getState().slices.session.selectedSessionId,
+    ).toBe("session-1");
+
+    await act(async () => {
+      await result.current.controller.switchActiveTenant("tenant-b");
+    });
+
+    const conversationSlice = useConversationUiStore.getState().slices.session;
+    expect(conversationSlice.selectedSessionId).toBeNull();
+    expect(conversationSlice.selectedAppId).toBeNull();
+    expect(conversationSlice.sessionView).toBe("browser");
+    expect(useMemoryUiStore.getState().recallSessionId).toBeNull();
+    expect(useMemoryUiStore.getState().searchQuery).toBe("");
+    expect(useUsageUiStore.getState().selectedInstance).toBe("all");
   });
 });

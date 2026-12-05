@@ -1,11 +1,21 @@
 [workspace]
 members = [
     "desktop",
+    "backend/agent_contracts",
     "backend/agent_engine",
+    "backend/agent_providers",
     "backend/asset_core",
     "backend/cli",
+    "backend/plugin_manager",
 ]
 resolver = "2"
+
+[workspace.lints.clippy]
+# 工作区基线 lint 口径：各 crate 通过 `[lints] workspace = true` 继承。
+# CI 以 `cargo clippy --workspace --all-targets -- -D warnings` 把告警升级为硬门禁。
+all = { level = "warn", priority = -1 }
+# 调试宏不得进入交付代码。
+dbg_macro = "deny"
 
 [profile.dev]
 debug = 1

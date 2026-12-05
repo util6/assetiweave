@@ -1,196 +1,215 @@
 ---
 name: assetiweave-memory
-description: 通过 AssetIWeave 的统一 Memory API 与会话逐级取证体系（Outline 骨架还原、意图透视、卡片按需单点下钻）查询近期工作、历史会话与项目上下文。
+description: 通过 AssetIWeave 的纯读写 Memory CLI 与会话逐级取证体系（三档 --layer 分层探索、轮次摘要透视、读时纯粹时间段切片与单卡精准下钻）查询近期工作、历史会话、项目悬空分支并管理节点状态。
 ---
 
 # AssetIWeave Memory
 
-所有操作都通过 AssetIWeave CLI 的 Engine 合同完成。脚本不直接读写底层 SQLite，不绕过 Engine 访问第三方会话数据库，也不自行决定工具权限。
+所有操作均通过 AssetIWeave 原生 CLI（`aiwc`）纯读写契约完成。Agent 不直接读写底层 SQLite，也不绕过 CLI 直接修改 `.state/` 内部文件。
+
+> **参数以 CLI 自省为准，本 Skill 只讲工作流**：CLI 语法随版本演进，本文件刻意**不再手抄参数表**。需要核对某条命令的可见参数、JSON 扩展参数、默认值与冲突关系时，跑一次域级自省即可（零副作用、一次输出全部子树）：
+>
+> ```bash
+> aiwc conversation --help-all      # 对话域全景（含别名、参数分级、Output 契约）
+> aiwc memory --help-all            # 记忆域全景
+> aiwc memory recent get --help-all # 只收敛到单条命令的子树
+> ```
+>
+> `--help-all` 默认输出 Markdown；加 `--format json` 得到结构化命令树。它与 `--help` 的分工是：**`--help` 只给当前命令的显式参数，`--help-all` 给整棵子树的递归语法与隐藏参数**。
+
+## 0. AI 调用最高铁律 (Mandatory JSON Output Rule)
+
+- **所有命令强制携带 `--format json`**：
+  AI 调用任何 `aiwc` CLI 命令时，**必须显式附加 `--format json` 参数**，统一解析标准 JSON 信封 `{"ok": true, "data": ...}`（错误时为 `{"ok": false, "error": ...}`）。严禁在不带 `--format json` 的默认终端表格（Table）模式下调用。
+- **人模式极简 = JSON 扩展参数必须显式开门**：
+  部分低频精密参数（如 `conversation list` 的 `--unprocessed`、`--parent`、`--adapter`、`--current-project`）在人模式下被隐藏，它们只在带 `--format json` 时可用；漏加会得到 `JSON_MODE_REQUIRED` 错误与可直接照抄的修复提示。看到该错误时补 `--format json`，不要去掉参数。
+- **乐观执行与零试探原则**：
+  默认假设运行时正常，直接按本文档契约调用业务命令；**严禁在启动时执行 `doctor` 或逐条 `--help` 试探**。只有契约确实存疑时，才跑一次 `--help-all` 自省。
+- **执行 `conversation` 命令前必须先增量同步（Sync-Before-Read）**：
+  在单次任务中，首次执行任何 `aiwc conversation ...` 命令（`list`、`search`、`outline`、`card get`）前，**必须先执行一次 `aiwc conversation sync --incremental --format json`**，确保本地 SQLite 会话库与索引已纳入最新对话与新增轮次。同一轮任务内同步一次即可，后续连续 `outline`/`card get` 下钻无需重复同步；如仅需排查本地编程会话可附加 `--kind session`；常规场景严禁擅自使用 `--full` / `--force`；若遇 SQLite 瞬时锁占用按第 5 节间隔 3~5 秒重试。
+
+
+---
 
 ## 1. 逐级取证事实求证协议 (Progressive Evidence & Fact Verification Protocol)
 
-### 乐观执行原则 (Optimistic Execution)
-- 默认假设运行时与合同环境正常，直接调用各业务命令执行，**严禁在启动时强制执行 `doctor` 诊断**！
-- 只有在遇到不可恢复的环境报错、CLI 缺失或版本/契约断裂时，才跳转至文末的“故障排查”章节。
-
 ### 双入口取证流 (Dual-Entry Verification Flow)
-用户的使用场景分为两种入口，**两者必须最终无缝汇入 4-Tier 逐级取证链路**：
+> **前置同步铁律**：只要本次任务会调用任何 `aiwc conversation` 命令（无论走入口 A 还是入口 B），在首次调用前**必须先执行一次** `aiwc conversation sync --incremental --format json`（同一轮任务内同步一次即可）。
+
+用户的使用场景分为两种入口，**两者必须最终无缝汇入三档逐级取证链路**：
 
 1. **入口 A：精确短 ID 入口 (Direct Short-ID Entry)**
-   - 当用户 Prompt、问题输入或上下文中已提供 8 位十六进制会话短 ID（例如 `2e003a42`）或完整 Session ID 时：
-   - **第一步直接调用**骨架还原命令：
+   - 当用户 Prompt、问题输入或记忆锚点中已提供 8 位十六进制短 ID（例如 `dff13ef0`）或完整 Session/Turn/Card ID 时（支持一次传入 1 个或多个 ID）：
+   - **完成前置增量同步后，直接调用**骨架还原命令（推荐 L1 骨架档）：
      ```bash
-     aiwc conversation outline <session-id>
+     aiwc conversation sync --incremental --format json
+     aiwc conversation outline <id1> [<id2> ...] --layer outline --format json
      ```
 
-2. **入口 B：自然语言模糊回忆入口 (Natural Language Recall Entry · 用户核心场景)**
-   - 当用户用自然语言提问回忆历史事实、排查经过或技术方案时，用户**不可能预先知道短 ID**。
-   - **第 1 步：快速定位**：
+2. **入口 B：自然语言模糊回忆与近期工作入口 (Natural Language Recall Entry · 用户核心场景)**
+   - 当用户用自然语言提问回忆历史事实、近期研发进展、待探索悬空分支或排查经过时：
+   - **第 1 步：前置增量同步并定位候选会话或记忆分支**：
+     若本次流程需要检索或读取 `conversation` 记录，**先执行一次增量同步**再执行 `search` / `list`（纯调用 `aiwc memory recent get` / `aiwc memory project get` 读取已沉淀的记忆缓存视图时可不前置 `sync`，但一旦衔接任何 `conversation` 命令必须先完成一次增量同步）：
      ```bash
-     aiwc memory context resolve --current-project --query "<关键词/描述>" --token-budget 2000
+     # 首次执行 conversation 命令前必须先增量同步（同轮任务内一次即可）
+     aiwc conversation sync --incremental --format json
+
+     # 按关键词跨会话检索命中卡片
+     aiwc conversation search --query "<关键词>" --limit 10 --format json
+
+     # 或查看近期活跃会话列表（含 project_slug 与水位）
+     aiwc conversation list --time 48h --format json
+
+     # 或读取近期工作（读时时间段纯粹切片：--time <N>h|<N>d，或 --all）
+     aiwc memory recent get --time 48h --format json
+     aiwc memory project get --current-project --format json
      ```
-     （或使用 `aiwc conversation search --query "<关键词>" --current-project --limit 5`）
    - **第 2 步：提取 Session 短 ID 并立刻衔接取证**：
-     `context resolve` 输出包含明确的会话标记 `## Session Memory [Session: <short-id>]`（且 references 中附带 `session_id`）。
-     **强制规则**：一旦定位到候选会话，**必须当场提取其 8 位短 ID，并立即无缝触发 Tier 0 骨架还原**：
+     一旦从搜索命中结果、会话列表或记忆锚点（`[<short-id>#T<turn>]`）中定位到候选会话，**必须当场提取其 8 位短 ID，立即无缝触发 L1 骨架还原**（若有多个候选短 ID，可一次批量传入）：
      ```bash
-     aiwc conversation outline <short-id>
+     aiwc conversation outline <short-id-1> [<short-id-2> ...] --layer outline --format json
      ```
    - **严禁二手摘要交差 (No Second-hand Summary)**：
-     对于任何涉及技术方案、Bug 修复细节、关键配置或历史讨论的提问，**严禁仅凭 `context resolve` 的 3 行粗略摘要草草回复**！必须在第 1 轮对话内完成取证核实，将原始验证细节连同 **Session 短 ID** 一同交付给用户！
+     对于任何涉及技术方案、Bug 修复细节、关键配置或历史讨论的提问，**严禁仅凭记忆文件中的单行结论草草回复**！必须在第 1 轮对话内下钻到会话骨架或过程卡片完成核实，将原始验证细节连同 **Session 短 ID 与轮次时间** 一同交付给用户。
 
-### 命令拓扑 (Agent-Facing Command Map)
+---
 
-| 目的 | 命令 | 说明 |
+### 命令拓扑与选型标准 (Which Subcommand, and Why)
+
+> 每条命令的完整参数请用 `aiwc <domain> --help-all` 一跳获取。下表只回答「**什么时候用哪条、为什么**」。以下调用无一例外都要带 `--format json`。
+
+| 何时用 | 用哪条 | 为什么是它 |
 | --- | --- | --- |
-| 骨架（唯一入口） | `aiwc conversation outline <id>` | 按 ID 类型自适应返回 **session / turn / card** 三级骨架，支持 8 位短 ID |
-| 单卡正文 | `aiwc conversation card get <card_id>` | O(1) 直读正文；`--raw` 直接输出纯文本到 stdout |
-| 定位会话 | `aiwc conversation list [--window 24h]` | 人读表格，用于拿到短 ID |
-| 跨会话检索 | `aiwc conversation search --query <q>` | 关键词命中卡片 |
+| 本轮第一次要碰 `conversation` 数据 | `aiwc conversation sync`（默认 `--incremental`） | 不先同步就会读到旧索引，甚至把「还没落库」误判成「历史里没有」；常规严禁 `--full` / `--force` |
+| 只知道关键词，不知道落在哪个会话 | `aiwc conversation search` | 跨全部索引做卡片级检索；命中子代理内部会附带父会话面包屑 |
+| 知道大概主题/项目，要挑会话 | `aiwc conversation list` | 会话粒度清单，带 `project_slug`、`watermark`、`unprocessed_turns`；时间一律用 `--time <N>h` / `<N>d` |
+| 已拿到 session / turn / card ID（含 8 位短 ID） | `aiwc conversation outline` | 唯一的结构骨架入口，按 `--layer` 选信息量档位 |
+| 已定位到某张卡片，要看正文 | `aiwc conversation card get` | O(1) 直读单卡正文，避免为一张卡片展开整个会话 |
+| 想先看记忆层已经沉淀了什么，再决定是否下钻原始会话 | `aiwc memory recent get` / `aiwc memory project get` | 读时切片与项目投影，零写入，比扫原始会话省一个数量级 Token |
+| 需要强类型状态树做程序化判断 | `aiwc memory state get` | 直接给 `.state/projects/<slug>.json` 的树结构，不受 Markdown 投影裁剪 |
+| 要把某个悬空叶子打勾或作废 | `aiwc memory status` | 严格二态的唯一写入口，自动重绘 Markdown |
+| 要把一轮提炼结果落盘 | `aiwc memory commit` | 批量、原子，并自动推进水位（详见 `assetiweave-memory-generation` Skill） |
 
-- `card get` 默认输出 `{card_id, session_id, turn_id, kind, label?, status?, content}`；加 `--raw` 则只吐 `content` 纯文本，适合管道与代码/日志提取。
+**选型判断标准**：能命中关键词就别遍历列表；能从记忆层读到结论就别下钻原始会话；能读骨架就别拉正文；能批量传 ID 就别逐个 `outline`。
+
+---
 
 ### 输出形态：列式 Matrix JSON (Columnar Matrix)
 
-所有骨架统一为 `{"columns": [...], "rows": [[...]]}`：列名只声明一次，行是**定长元组数组**。
-必须按 **columns 的列序**取值，不要指望行内出现字段名。
+所有骨架统一为 `{"columns": [...], "rows": [[...]]}`：列名只声明一次，行是**定长元组数组**。必须严格按 **columns 的列序**取值。
 
-**Session 级**（`level: "session"`）：`session_id`、`source_id`、`total_turns`、`created_at?`，以及
-`turns.columns = ["index","turn_id","question","activities","cards","answer_id"]`
-- `activities`：该轮工具/命令活动的**连续去重**摘要（如 `["Git status check","Build desktop crate"]`），不是逐条流水。
-- `cards`：该轮卡片数量（整数），据此判断是否需要放大到 Turn 级。
-- `answer_id`：该轮最终答案卡 ID，可直接下钻，无需扫描全部卡片。
-- `index` 为 **1-based** 轮次序号。
+#### 1. 三档探索协议（`--layer` 参数体系）
+通过 `--layer <LAYER>` 获得最精确、体积可控的信息阶梯：
+- **`--layer outline`（L1 骨架档，主力首选，5 列）**：
+  `turns.columns = ["index", "turn_id", "prompt", "answer", "started_at"]`
+  返回问答摘要与真实轮次时间戳，不带任何过程卡片噪音，防爆上下文。
+- **`--layer process`（L2 精炼过程档，6 列）**：
+  `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
+  `activities` 精炼收录关键开发行为：`file_change`（改动文件路径）、`plan`（执行计划）、`command`（运行命令及退出状态）、`subagent`（子代理委派）。**已全面过滤掉只读读文件/搜索等 `ambient` 噪音及 `result` 大文本**。
+- **`--layer detail`（L3 细节探查档，6 列）**：
+  `turns.columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]`
+  完整包含 `ambient`（只读环境探查/搜索）与 `result` 卡片及详细内容。用于深入排查特定文件上下文。
 
-**Turn 级**（`level: "turn"`）：`session_id`、`turn_id`、`turn_index`、`total_turns`、`user_question`，以及
-`cards.columns = ["order","card_id","kind","label","status","chars"]`
-- `label`：命令/工具的语义标签（Agent 设计里的 command_label），是判断卡片价值的最强信号。
-- `chars`：正文长度预估。**先看 chars 再决定是否下钻**，避免把超长输出拉进上下文。
-- 本层**绝不输出正文**。
+> **兼容开关说明**：传统详细度开关（`--prompts`、`--full`）与 `--layer` 互斥，在新代码与日常取证中**推荐统一使用 `--layer` 体系**。
 
-**Card 级**（`level: "card"`）：`session_id`、`turn_id`、`turn_index`、`turn_user_question`，以及
-`target { card_id, order, kind, label?, status?, chars }`，以及
-`neighborhood.columns = ["order","card_id","kind","label","is_target"]`
-- 邻域给出该卡在轮内的前后文坐标，用 `is_target` 定位自身。
+列语义说明：
+- `index`：**1-based** 轮次序号。
+- `turn_id`：8 位轮次短 ID。
+- `prompt`：轮次起始触发输入（中性概念，不绑定 User）。
+- `activities`：该轮关键活动的精炼摘要（如 `["src/db.rs", "cargo check", "Subagent(auth -> 4a7c2b)"]`）。
+- `cards`：该轮卡片总数量（整数）。
+- `started_at`：该交互轮次真实的开始时间戳（RFC3339）。
 
-**统一信封与体积基线**
-- 所有命令输出统一为 `{"ok": true, "data": ...}`，`data` 才是骨架主体。
-- `outline` / `card get` **恒为 JSON**，`--format` 对它们无效，不要传（传了也不会改变形态）。
-- 体积参考：20 轮左右会话的 Session 级骨架约 **10~15 KB**，可直接整段读入；再往上放大才需要预算控制。
-
-### 4 级逐级取证梯级 (4-Tier Progressive Evidence Protocol)
-
-1. **Tier 0 · 会话骨架**：`aiwc conversation outline <session-id>` → 一轮一行的全景地图。
-2. **Tier 1 · 意图透视**：只读 `question` 列自顶向下扫一遍，多数事实追溯/方案回顾在此即可定论。
-3. **Tier 2 · 门禁判定**：
-   - **推断充足** → 立即输出结论，**严禁多余下钻**；
-   - **事实缺失**（需要 diff、堆栈、配置、精确回复）→ 才进入 Tier 3。
-4. **Tier 3 · 逐级放大（三级缩放进阶，禁止跳级 dump）**：
-   ```bash
-   aiwc conversation outline <turn-id>    # 该轮卡片清单：kind/label/status/chars
-   aiwc conversation outline <card-id>    # 单卡邻域坐标（可选，用于确认上下文）
-   aiwc conversation card get <card-id>   # 仅此时才取正文
-   ```
-   - **严禁全量 dump 会话正文**，每次仅 `card get` 1~2 张关键卡片，查完即止。
-   - 优先按 `label` 与 `chars` 选卡：语义标签明确、体积适中的卡片命中率最高。
-
-### 开发模式环境指引 (Development Mode Guidance)
-在 `assetiweave` 源码工作区内开发联调时，设置环境变量：
-```bash
-export ASSETIWEAVE_ENV=development
+#### 2. 批量模式（`level: "batch"`）
+当向 `aiwc conversation outline` 传入 2 个及以上 ID 时，`data` 返回：
+```json
+{
+  "level": "batch",
+  "items": [
+    { "level": "session", "session_id": "dff13ef0", ... },
+    { "level": "session", "session_id": "21c6034c", ... }
+  ],
+  "truncated": false
+}
 ```
-设置后，CLI、Engine 与脚本将强制锁定工作区 `./target/debug/` 编译产物，杜绝与系统全局安装版本冲突。
 
-## 2. 严格防逃逸与爬虫熔断规约 (Anti-Crawling & Circuit Breaker)
+#### 3. 单卡精确直读（`conversation card get`）
+顶层字段：`card_id`、`session_id`、`turn_id`、`kind`、`command_label`、`status`、`chars`、`content`。配合 `--raw` 可直接获取纯文本。
+
+---
+
+### 三档逐级取证梯级 (3-Tier Progressive Evidence Protocol)
+
+1. **Tier 1 · 会话全景骨架**：
+   `aiwc conversation outline <session-id> --layer outline --format json`
+   扫描 `prompt` 与 `answer` 摘要及 `started_at` 时间戳。多数事实追溯与方案回顾在此即可定论。
+2. **Tier 2 · 精炼过程核实**：
+   若仅凭问答无法确认改了哪些文件或运行了哪些命令，升级调用：
+   `aiwc conversation outline <session-id> --layer process --format json`
+   查看 `activities` 中的精炼操作轨迹（文件变动、命令、子代理委派）。
+3. **Tier 3 · 深入下钻与环境探查**：
+   仅在需要查看完整卡片正文、只读读文件/搜索记录（`ambient`）或排查深层原因时调用：
+   ```bash
+   aiwc conversation outline <session-id> --layer detail --format json
+   aiwc conversation card get <card-id> --format json
+   ```
+   查完即止，严禁无节制拉取海量正文。
+
+---
+
+## 2. 严格防逃逸与检索熔断规约 (Anti-Crawling & Circuit Breaker)
 
 - **翻页深度熔断 (Pagination Hard Limit)**：
-  调用 `aiwc conversation search` 时，**严禁无节制深度翻页**！
-  `--offset` 参数**严禁超过 50**（即最多只允许查看第 1 页 offset 0 和第 2 页 offset 25/50，上限 2 页）。
+  调用 `aiwc conversation search` 时，**严禁无节制深度翻页**！`--offset` 参数**严禁超过 50**（最多查看 2 页）。
 - **逃逸熔断 (Search Escape Circuit Breaker)**：
-  如果在 2 页（offset <= 50）内仍未找到目标记录，必须**立即熔断停止检索**，向用户如实反馈未检索到相关内容，并引导用户提供更具体的关键词、时间范围或 8 字符短 ID。**严禁以自作主张的机械翻页替代向用户反馈**。
-- **范围与边界意识**：
-  结果严格带有租户和范围（scope）边界，严禁跨租户拼接结果；当指定范围返回为空时，说明该范围无记录，不擅自扩大到全局范围。
+  若在 2 页（`offset <= 50`）内仍未找到目标记录，必须**立即熔断停止检索**，向用户如实反馈并引导提供更具体的关键词、时间范围或 8 位短 ID。
 
-## 3. 常规 Memory 读取与上下文编译
+---
 
-### 最近工作
+## 3. 记忆节点状态管理（严格二态与清理契约）
+
+记忆系统采用严格二态（已完成 / 待办）与墓碑机制：
+- `unexplored`（- [ ] 待探索悬空叶子）：代表未完成待办或悬空分支，在 Markdown 与 GUI 中常驻展示；
+- `completed`（- [x] 已完成闭环）：代表已彻底完成的任务，直接打勾；
+- `dismissed`（🗑️ 已废弃/误报墓碑）：在 `.state/` JSON 中保留墓碑防止后续重扫复活，但在 Markdown 与 GUI 主视图中自动隐藏。
+- 🚨 **`continued` 已彻底废弃**：严禁将节点状态更新为 `continued`。
+
+当用户指示某个悬空叶子“其实已经解决”或“是个废案不再考虑”时，直接调用：
 ```bash
-aiwc memory recent get
-```
-需要限定当前项目时增加 `--current-project`。
+# 标记为已完成闭环（打勾）
+aiwc memory status <node_id> completed --format json
 
-### 编译上下文 (Context Resolve)
-```bash
-aiwc memory context resolve --current-project --query "<主题>" --token-budget 2000
-```
-上下文为有界投影。回答时必须区分返回的直接内容与基于内容作出的推断，并保留 `revision`。
+# 标记为废案/忽略（立即从 Markdown 悬空列表中隐藏）
+aiwc memory status <node_id> dismissed --format json
 
-### 项目投影与维护重建
-```bash
-aiwc memory project get "<PROJECT_PATH>"
-aiwc memory rebuild --target project --project "<PROJECT_PATH>"
-aiwc memory rebuild --target global
-aiwc memory rebuild --target recent
-aiwc memory rebuild --target all
-aiwc memory rebuild --target all --reason projection_repair
-aiwc memory task list --active-only
-```
-重建立即返回任务状态快照；使用 `aiwc memory task get <task-id>` 跟踪，不阻塞宿主。
-
-## 4. Recall 结构化多轮工作流
-
-### 快速单次检索
-```bash
-aiwc memory recall search --query "<QUERY>" --current-project --limit 24
+# 标记为待探索悬空
+aiwc memory status <node_id> unexplored --format json
 ```
 
-### 结构化多轮问答 (使用 recall.py)
-```bash
-python3 "$MEMORY_SKILL_DIR/scripts/recall.py" recall \
-  --query "<QUERY>" \
-  --current-project
-```
-脚本按顺序创建 Session、发送 Turn、轮询直到完成或失败。后续追问复用返回的 `session_id`：
-```bash
-aiwc memory recall turn send <SESSION_ID> --query "<FOLLOW_UP>"
-aiwc memory recall session get <SESSION_ID>
-```
-同一 Session 同时仅允许一个活动 Turn。取消使用：
-```bash
-aiwc memory recall turn cancel <TURN_ID>
-```
-只将 Recall 输出中的 `answer`、`sessionReferences`、`contentReferences` 和 `followUpSuggestions` 作为产品结果。
+---
 
-## 5. 故障排查 (Troubleshooting)
+## 4. 读时时间段切片查询说明 (Read-Time Slicing Reference)
 
-### 瞬时故障先重试，不要急着诊断
-
-- `error returned from database: (code: 5) database is locked`：桌面版 AssetIWeave 正在写 `app.db`，属**瞬时占用**。
-  直接重试同一命令（建议间隔 3~20 秒、最多 10 次左右），通常第 2~5 次即成功，**不要**因此改走其他命令或放弃取证。
-
-### 环境诊断
-
-仅在 CLI 报错、Engine 连通性异常或怀疑协议契约不匹配时，按需执行环境诊断：
+`aiwc memory recent get` 是读时纯粹时间段机械切片，不修改磁盘持久化文件。时间只有一种写法：**`--time <N>h` 或 `--time <N>d`**（正整数 + `h`/`d`，大小写不敏感），或者用 `--all` 完全不过滤时间。
 
 ```bash
-MEMORY_SKILL_DIR="${ASSETIWEAVE_MEMORY_SKILL_DIR:-}"
-if [ -z "$MEMORY_SKILL_DIR" ]; then
-  for candidate in \
-    "${CODEX_HOME:-$HOME/.codex}/skills/assetiweave-memory" \
-    "$HOME/.claude/skills/assetiweave-memory" \
-    "$HOME/.assetiweave/skills/.system/assetiweave-memory"; do
-    if [ -f "$candidate/scripts/recall.py" ]; then MEMORY_SKILL_DIR="$candidate"; break; fi
-  done
-fi
-python3 "$MEMORY_SKILL_DIR/scripts/recall.py" doctor
+# 1. 相对时间切片（小时 / 天）
+aiwc memory recent get --time 24h --format json
+aiwc memory recent get --time 7d --format json
+
+# 2. 读取全量历史时间段（不过滤时间）
+aiwc memory recent get --all --format json
 ```
 
-`doctor` 会单次聚合校验 Engine 协议契约与以下能力方法：
-- `memory.recent.snapshot.get`
-- `memory.context.resolve`
-- `memory.project.get`
-- `memory.recall.search`
-- `memory.recall.session.create`
-- `memory.recall.session.get`
-- `memory.recall.turn.send`
-- `memory.recall.turn.cancel`
+- **互斥规则**：`--all` 与 `--time` 互斥，二选一；两者都不给时取后端默认窗口。
+- **已移除的旧写法**：绝对日期、起止区间与「窗口」类开关都已从该命令物理移除，`--time 2026-11-01` 会直接报错并提示只能用 `<N>h` / `<N>d`。需要按绝对日期复盘时，改用 `conversation list` / `outline` 定位会话，再用 `recent get` 的粗粒度切片复核。
+
+
+---
+
+## 5. 开发模式与瞬时锁重试指引
+
+- **开发模式环境变量**：
+  在 `assetiweave` 源码工作区内开发联调时，设置 `export ASSETIWEAVE_ENV=development` 以锁定 `./target/debug/` 编译产物。
+- **SQLite 瞬时占用重试**：
+  若遇到 `error returned from database: (code: 5) database is locked`，说明桌面版正在写库，属瞬时占用；直接间隔 3~5 秒重试同一命令即可，不要放弃取证。

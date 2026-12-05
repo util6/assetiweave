@@ -1,4 +1,3 @@
-use super::super::conversation_sync_pipeline::*;
 use super::super::conversation_sync_support::*;
 use super::*;
 
@@ -20,33 +19,10 @@ fn adapter(id: &str, capabilities: &[&str]) -> ConversationAdapter {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-06-23T00:00:00Z".to_string(),
         updated_at: "2026-06-23T00:00:00Z".to_string(),
     }
-}
-
-#[test]
-fn conversation_session_descriptors_map_to_domain_observations() {
-    let descriptors = vec![
-        crate::backend::infrastructure::conversations::ConversationSessionDescriptor {
-            external_id: "session-1".to_string(),
-            updated_at: Some("2026-09-23T00:00:00Z".to_string()),
-            source_locator: Some("sessions/session-1.json".to_string()),
-            version_token: "source-v1".to_string(),
-        },
-    ];
-
-    assert_eq!(
-        persistable_conversation_session_observations(&descriptors),
-        vec![
-            crate::backend::domain::conversations::ConversationSessionObservation {
-                external_id: "session-1".to_string(),
-                updated_at: Some("2026-09-23T00:00:00Z".to_string()),
-                source_locator: Some("sessions/session-1.json".to_string()),
-                version_token: "source-v1".to_string(),
-            }
-        ]
-    );
 }
 
 #[test]

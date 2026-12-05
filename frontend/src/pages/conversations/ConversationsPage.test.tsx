@@ -10,6 +10,7 @@ import {
 import { Profiler, useState, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import {
   ConversationContentCards as ProductionConversationContentCards,
   buildConversationContentBlocks,
@@ -17,10 +18,7 @@ import {
   type ConversationContentBlock,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
-import {
-  ConversationBackgroundTaskIndicator,
-  ConversationContentFilter,
-} from "../../components/conversations/ConversationToolbarControls";
+import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { I18nProvider } from "../../i18n/I18nProvider";
@@ -32,21 +30,23 @@ import type {
   AppShortcut,
   ConversationAdapter,
   ConversationContentNode,
-  ConversationQuestionDetail,
+  ConversationPart,
   ConversationSearchHit,
   ConversationSessionDetail,
+  ConversationTurn as ConversationTurnRecord,
+  ConversationTurnDetail,
 } from "../../types";
 import {
   AppSessionBrowser,
   ConversationContentSearchResults,
-  conversationContentTypesForQuestions,
+  conversationContentTypesForTurns,
   groupConversationSessionsByApp,
   ConversationExportDialog,
   loadAllConversationSessionPages,
   MarkdownContent,
-  QuestionPreview,
-  SessionQuestionWorkspace,
-  preferredConversationQuestionId,
+  TurnPreview,
+  SessionTurnWorkspace,
+  preferredConversationTurnId,
   resolveConversationNavigationTarget,
 } from "./ConversationsPage";
 
@@ -55,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWorkspaceUiStores();
   cleanup();
   globalThis.localStorage?.clear();
   vi.restoreAllMocks();
@@ -95,7 +96,7 @@ describe("MarkdownContent", () => {
           "- Question",
           "",
           "```sh",
-          "assetiweave-cli conversation sync --dry-run",
+          "aiwc conversation sync --dry-run",
           "```",
         ].join("\n")}
       />,
@@ -107,7 +108,7 @@ describe("MarkdownContent", () => {
     expect(html).toContain("<strong");
     expect(html).toContain("dry run");
     expect(html).toContain("<li>Session</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).toContain("aiwc conversation sync --dry-run");
   });
 
   it("renders markdown tables and mermaid diagrams", () => {
@@ -247,13 +248,13 @@ describe("MarkdownContent", () => {
     expect(html).not.toContain("$$");
   });
 
-  it("renders a question-based preview with markdown parts", () => {
+  it("renders a single turn preview with markdown parts", () => {
     const html = renderToStaticMarkup(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetail}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -261,20 +262,131 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain("Conversation fixture");
-    expect(html).toContain("用户问题");
+    expect(html).toContain("Prompt");
     expect(html).toContain("回复与活动");
     expect(html).toContain("同步流程");
     expect(html).toContain("<li>按 Session 导入</li>");
-    expect(html).toContain("assetiweave-cli conversation sync --dry-run");
   });
 
-  it("omits project path from web record question previews", () => {
+  it("renders one human turn with portal cards per dispatched subagent", () => {
+    const turnDetail = subagentPortalFixture();
+    const onOpenSubagent = vi.fn();
+    const { container } = render(
+      <TurnPreview
+        onExport={async () => undefined}
+        onOpenSubagent={onOpenSubagent}
+        onPickOutputRoot={async () => null}
+        outputRoot="/tmp/conversation-export"
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
+        setOutputRoot={vi.fn()}
+        t={t}
+      />,
+    );
+
+    // 一问一轮：伪轮次不再作为独立 Turn 平铺。
+    expect(
+      container.querySelectorAll("[data-conversation-turn-id]"),
+    ).toHaveLength(1);
+    expect(
+      container.querySelector('[data-conversation-turn-id="turn-root"]'),
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain(
+      "Continue following subagent execution",
+    );
+
+    // 每个派发锚点就地渲染为一张紧凑传送门卡片。
+    const portals = container.querySelectorAll("[data-subagent-portal]");
+    expect(portals).toHaveLength(2);
+    expect(container.textContent).toContain("Explore");
+    expect(container.textContent).toContain("梳理同步入口");
+    expect(container.textContent).toContain("定位到三处同步入口");
+    // 长篇委派 Prompt 不得平铺进父轮次正文。
+    expect(container.textContent).not.toContain("请梳理同步入口，不要只列文件");
+    expect(screen.getAllByRole("button", { name: /查看子会话/ })).toHaveLength(
+      2,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "查看子会话：梳理同步入口" }),
+    );
+    expect(onOpenSubagent).toHaveBeenCalledWith(
+      expect.objectContaining({ childSessionId: "child-1" }),
+      expect.objectContaining({ id: "turn-root" }),
+    );
+  });
+
+  it("renders the parent breadcrumb and returns with the parent turn context", () => {
+    const turnDetail = subagentPortalFixture();
+    const onReturnToParentSession = vi.fn();
+    render(
+      <TurnPreview
+        onExport={async () => undefined}
+        onPickOutputRoot={async () => null}
+        onReturnToParentSession={onReturnToParentSession}
+        outputRoot="/tmp/conversation-export"
+        parentBreadcrumb={{
+          agentRole: "Explore",
+          parentSessionId: "conversation-session-parent",
+          parentShortId: "abcdef12",
+          parentTurnIndex: 0,
+          parentTurnNumber: 1,
+        }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
+        setOutputRoot={vi.fn()}
+        t={t}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "返回父会话 abcdef12 · #1" }),
+    );
+
+    expect(onReturnToParentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentSessionId: "conversation-session-parent",
+        parentTurnIndex: 0,
+      }),
+    );
+  });
+
+  it("keeps deep links to subagent anchors scrollable inside the parent turn", async () => {
+    const turnDetail = subagentPortalFixture();
+    const { container } = render(
+      <TurnPreview
+        activeSearchTarget={{
+          blockId: "part-anchor-node-1",
+          cardType: "answer",
+          turnId: turnDetail.turn.id,
+          sessionId: sessionDetail.session.id,
+        }}
+        onExport={async () => undefined}
+        onPickOutputRoot={async () => null}
+        outputRoot="/tmp/conversation-export"
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
+        setOutputRoot={vi.fn()}
+        t={t}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(
+          '[data-conversation-card-id="part-anchor-node-1"]',
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("omits project path from web record turn previews", () => {
     const html = renderToStaticMarkup(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/web-record-export"
-        question={questionDetail}
+        turnDetail={questionDetail}
         recordKind="web"
         session={sessionDetail}
         setOutputRoot={vi.fn()}
@@ -286,45 +398,38 @@ describe("MarkdownContent", () => {
     expect(html).not.toContain("无项目路径");
   });
 
-  it("selects the first question with adapter-declared content by default", () => {
-    const emptyImportedQuestion: ConversationQuestionDetail = {
-      question: {
-        ...questionDetail.question,
-        id: "empty-imported-question",
+  it("selects the first turn with adapter-declared content by default", () => {
+    const emptyImportedQuestion: ConversationTurnDetail = {
+      turn: {
+        ...questionDetail.turn,
+        id: "empty-turn",
+        prompt: "Imported context without assistant content",
       },
-      turns: [
-        {
-          ...questionDetail.turns[0],
-          id: "empty-turn",
-          prompt: "Imported context without assistant content",
-        },
-      ],
-      question_turns: [],
       projected_content_nodes: [],
       parts: [],
     };
 
     expect(
-      preferredConversationQuestionId(
+      preferredConversationTurnId(
         [emptyImportedQuestion, questionDetail],
         null,
       ),
-    ).toBe(questionDetail.question.id);
+    ).toBe(questionDetail.turn.id);
     expect(
-      preferredConversationQuestionId(
+      preferredConversationTurnId(
         [emptyImportedQuestion, questionDetail],
-        emptyImportedQuestion.question.id,
+        emptyImportedQuestion.turn.id,
       ),
-    ).toBe(questionDetail.question.id);
+    ).toBe(questionDetail.turn.id);
   });
 
-  it("renders a compact session title in the question preview header without inline path picker", () => {
+  it("renders a compact session title in the turn preview header without inline path picker", () => {
     const { container } = render(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetail}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -344,14 +449,12 @@ describe("MarkdownContent", () => {
     const groups = groupConversationSessionsByApp(adapters, [
       {
         ...sessionDetail.session,
-        question_count: 1,
         turn_count: 2,
       },
       {
         ...sessionDetail.session,
         id: "session-2",
         adapter_id: "opencode",
-        question_count: 4,
         turn_count: 7,
       },
     ]);
@@ -363,7 +466,7 @@ describe("MarkdownContent", () => {
       ["opencode", 1],
       ["claude-code", 0],
     ]);
-    expect(groups[0].questionCount).toBe(1);
+    expect(groups[0].turnCount).toBe(2);
     expect(groups[1].turnCount).toBe(7);
   });
 
@@ -403,7 +506,6 @@ describe("MarkdownContent", () => {
         id: "cb-cli-1",
         adapter_id: "codebuddy",
         execution_origin: "codebuddy-cli",
-        question_count: 1,
         turn_count: 2,
       },
       {
@@ -411,7 +513,6 @@ describe("MarkdownContent", () => {
         id: "wb-gui-1",
         adapter_id: "workbuddy",
         execution_origin: "workbuddy",
-        question_count: 3,
         turn_count: 4,
       },
     ]);
@@ -426,7 +527,6 @@ describe("MarkdownContent", () => {
       "cb-cli-1",
       "wb-gui-1",
     ]);
-    expect(groups[0].questionCount).toBe(4);
     expect(groups[0].turnCount).toBe(6);
   });
 
@@ -438,14 +538,12 @@ describe("MarkdownContent", () => {
           ...sessionDetail.session,
           id: "session-app",
           adapter_id: "custom-app",
-          question_count: 1,
           turn_count: 1,
         },
         {
           ...sessionDetail.session,
           id: "session-web",
           adapter_id: "custom-web",
-          question_count: 1,
           turn_count: 1,
         },
       ],
@@ -460,14 +558,12 @@ describe("MarkdownContent", () => {
           ...sessionDetail.session,
           id: "session-app",
           adapter_id: "custom-app",
-          question_count: 1,
           turn_count: 1,
         },
         {
           ...sessionDetail.session,
           id: "session-web",
           adapter_id: "custom-web",
-          question_count: 1,
           turn_count: 1,
         },
       ],
@@ -482,21 +578,18 @@ describe("MarkdownContent", () => {
         ...sessionDetail.session,
         id: "codex-1",
         project_path: "/Users/util6/code-space/assetiweave",
-        question_count: 2,
         turn_count: 5,
       },
       {
         ...sessionDetail.session,
         id: "codex-2",
         project_path: "/Users/util6/code-space/assetiweave",
-        question_count: 3,
         turn_count: 8,
       },
       {
         ...sessionDetail.session,
         id: "codex-no-project",
         project_path: null,
-        question_count: 1,
         turn_count: 1,
       },
     ]);
@@ -510,7 +603,6 @@ describe("MarkdownContent", () => {
       ["/Users/util6/code-space/assetiweave", 2],
       [null, 1],
     ]);
-    expect(groups[0].projectGroups[0].questionCount).toBe(5);
     expect(groups[0].projectGroups[0].turnCount).toBe(13);
   });
 
@@ -518,8 +610,6 @@ describe("MarkdownContent", () => {
     const allSessions = Array.from({ length: 153 }, (_, index) => ({
       ...sessionDetail.session,
       id: `session-${index + 1}`,
-      external_id: `external-${index + 1}`,
-      question_count: 1,
       turn_count: 1,
     }));
     const listSessions = vi.fn(async ({ limit = 100, offset = 0 }) =>
@@ -544,7 +634,6 @@ describe("MarkdownContent", () => {
         groups={groupConversationSessionsByApp(adapters, [
           {
             ...sessionDetail.session,
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -584,7 +673,6 @@ describe("MarkdownContent", () => {
           {
             ...sessionDetail.session,
             id: "conversation-session-abcdef1234567890abcdef1234567890",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -597,15 +685,72 @@ describe("MarkdownContent", () => {
       />,
     );
     const hashId = screen.getByText("abcdef12");
+    const turnChip = screen.getByText("2 个轮次");
 
     expect(hashId.className).toContain("font-mono");
-    expect(screen.getByText("1 个问题").className).toContain("rounded-xl");
-    expect(screen.getByText("2 个 Turn").className).toContain("rounded-xl");
-    expect(hashId.parentElement?.getAttribute("aria-label")).toBe(
-      "1 个问题 · 2 个 Turn",
+    expect(hashId.closest("button")?.getAttribute("aria-label")).toBe(
+      "复制会话短 ID abcdef12，可直接在 Agent 中使用",
     );
+    expect(screen.queryByText("1 个问题")).toBeNull();
+    expect(turnChip.className).toContain("rounded-xl");
+    expect(turnChip.parentElement?.getAttribute("aria-label")).toBe("2 个轮次");
     expect(screen.queryByText(/Hash ID/)).toBeNull();
     expect(screen.queryByText(/abcdef123/)).toBeNull();
+  });
+
+  it("renders session model tags before the short id and skips them for unconfigured sessions", () => {
+    const baseSession = {
+      ...sessionDetail.session,
+      id: "conversation-session-abcdef1234567890abcdef1234567890",
+      turn_count: 2,
+    };
+    const withTags = renderToStaticMarkup(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [
+          {
+            ...baseSession,
+            model_tags: [
+              {
+                id: "tag-plan",
+                name: "规划",
+                colorTone: "primary",
+                turnCount: 2,
+                matchedModels: ["o3"],
+              },
+            ],
+          },
+        ])}
+        onAppSelect={vi.fn()}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
+    );
+
+    expect(withTags).toContain("规划");
+    expect(withTags.indexOf("规划")).toBeLessThan(
+      withTags.indexOf("复制会话短 ID"),
+    );
+
+    const withoutTags = renderToStaticMarkup(
+      <AppSessionBrowser
+        appShortcuts={[]}
+        columnMinWidth={300}
+        groups={groupConversationSessionsByApp(adapters, [baseSession])}
+        onAppSelect={vi.fn()}
+        onProjectSelect={vi.fn()}
+        onSessionOpen={vi.fn()}
+        selectedAppId="codex"
+        selectedProjectKey="/Users/util6/code-space/assetiweave"
+        t={t}
+      />,
+    );
+
+    expect(withoutTags).not.toContain("data-model-tag-group");
   });
 
   it("shows app and session id chips on content search result entries", () => {
@@ -613,14 +758,12 @@ describe("MarkdownContent", () => {
       block_id: "part-1-answer",
       card_type: "answer",
       part_id: "part-1",
-      question_id: "question-1",
-      question_index: 0,
-      question_title: "同步流程",
+      turn_index: 0,
+      prompt_title: "同步流程",
       score: 100,
       session: {
         ...sessionDetail.session,
         id: "conversation-session-abcdef1234567890abcdef1234567890",
-        question_count: 1,
         turn_count: 2,
       },
       snippet: "导入后按问题预览。",
@@ -633,17 +776,17 @@ describe("MarkdownContent", () => {
           new Map([["codex", { accentColor: "#10b981", name: "Codex" }]])
         }
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={false}
+        includePrompts={false}
         loading={false}
         onCardKindToggle={vi.fn()}
         onOpenHit={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         result={{
           cardKinds: ["answer"],
           semanticRoles: [],
-          includeQuestions: false,
+          includePrompts: false,
           hits: [hit],
           query: "导入",
           recordKind: "session",
@@ -655,10 +798,15 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    const appChip = screen.getByTitle("Codex");
+    const appChip = screen
+      .getAllByText("Codex")
+      .find((el) => el.className.includes("rounded-md"));
 
-    expect(appChip.className).toContain("rounded-md");
-    expect(appChip.getAttribute("style")).toContain("rgb(16, 185, 129)");
+    expect(appChip).toBeDefined();
+    expect(appChip?.getAttribute("title")).toBeNull();
+    expect(appChip?.className).toContain("truncate");
+    expect(appChip?.className).toContain("rounded-md");
+    expect(appChip?.getAttribute("style")).toContain("rgb(16, 185, 129)");
     expect(screen.queryByText("APP Codex")).toBeNull();
     expect(screen.getByText("abcdef12").className).toContain("font-mono");
     expect(screen.queryByText("Session abcdef12")).toBeNull();
@@ -670,11 +818,10 @@ describe("MarkdownContent", () => {
       block_id: "part-reasoning",
       card_type: "claude-code.reasoning",
       part_id: "part-reasoning",
-      question_id: "question-1",
-      question_index: 0,
-      question_title: "选择执行路径",
+      turn_index: 0,
+      prompt_title: "选择执行路径",
       score: 100,
-      session: { ...sessionDetail.session, question_count: 1, turn_count: 1 },
+      session: { ...sessionDetail.session, turn_count: 1 },
       snippet: "比较两个执行路径。",
       turn_id: "turn-1",
     };
@@ -682,17 +829,17 @@ describe("MarkdownContent", () => {
     render(
       <ConversationContentSearchResults
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        includeQuestions={true}
+        includePrompts={true}
         loading={false}
         onCardKindToggle={vi.fn()}
         onOpenHit={vi.fn()}
-        onQuestionToggle={vi.fn()}
+        onPromptToggle={vi.fn()}
         onSemanticRoleToggle={vi.fn()}
         onShowAllCardTypes={vi.fn()}
         result={{
           cardKinds: ["claude-code.reasoning"],
           semanticRoles: ["reasoning"],
-          includeQuestions: true,
+          includePrompts: true,
           hits: [hit],
           query: "路径",
           recordKind: "session",
@@ -722,7 +869,6 @@ describe("MarkdownContent", () => {
             ...sessionDetail.session,
             id: "web-session-1",
             project_path: "/Users/util6/code-space/assetiweave",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -760,7 +906,6 @@ describe("MarkdownContent", () => {
           {
             ...sessionDetail.session,
             id: "conversation-session-abcdef1234567890abcdef1234567890",
-            question_count: 1,
             turn_count: 2,
           },
         ])}
@@ -775,7 +920,7 @@ describe("MarkdownContent", () => {
 
     fireEvent.click(screen.getByText("Conversation fixture"));
     fireEvent.click(screen.getByText("abcdef12"));
-    fireEvent.click(screen.getByText("1 个问题"));
+    fireEvent.click(screen.getByText("2 个轮次"));
 
     expect(onSessionOpen).not.toHaveBeenCalled();
 
@@ -801,7 +946,6 @@ describe("MarkdownContent", () => {
     const groups = groupConversationSessionsByApp(adapters, [
       {
         ...sessionDetail.session,
-        question_count: 1,
         turn_count: 2,
       },
     ]);
@@ -902,7 +1046,10 @@ describe("MarkdownContent", () => {
   });
 
   it("splits commands and execution results into independently filterable cards", () => {
-    const blocks = buildConversationContentBlocks(questionDetail.parts);
+    const blocks = buildConversationContentBlocks([
+      ...questionDetail.parts,
+      ...questionDetailTurnTwo.parts,
+    ]);
 
     expect(blocks.map((block) => block.type)).toEqual([
       "answer",
@@ -927,7 +1074,7 @@ describe("MarkdownContent", () => {
     expect(html).toContain("同步流程");
     expect(html).toContain("命令执行结果");
     expect(html).toContain("tests passed");
-    expect(html).not.toContain("assetiweave-cli conversation sync --dry-run");
+    expect(html).not.toContain("aiwc conversation sync --dry-run");
 
     const commandOnlyHtml = renderToStaticMarkup(
       <ConversationContentCards
@@ -943,9 +1090,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(commandOnlyHtml).toContain(
-      "assetiweave-cli conversation sync --dry-run",
-    );
+    expect(commandOnlyHtml).toContain("aiwc conversation sync --dry-run");
     expect(commandOnlyHtml).not.toContain("tests passed");
     expect(commandOnlyHtml).not.toContain("completed");
     expect(commandOnlyHtml).toContain("退出码 0");
@@ -960,7 +1105,10 @@ describe("MarkdownContent", () => {
 
     render(
       <ConversationContentCards
-        blocks={buildConversationContentBlocks(questionDetail.parts)}
+        blocks={buildConversationContentBlocks([
+          ...questionDetail.parts,
+          ...questionDetailTurnTwo.parts,
+        ])}
         t={t}
         visibility={{
           answer: true,
@@ -976,7 +1124,7 @@ describe("MarkdownContent", () => {
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        "assetiweave-cli conversation sync --dry-run",
+        "aiwc conversation sync --dry-run",
       ),
     );
     await waitFor(() => {
@@ -984,7 +1132,7 @@ describe("MarkdownContent", () => {
     });
   });
 
-  it("copies user prompt text from the user question card", async () => {
+  it("copies prompt text from the prompt card", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -992,18 +1140,18 @@ describe("MarkdownContent", () => {
     });
 
     render(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetail}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
       />,
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: "复制用户问题" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "复制 Prompt" })[0]);
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith("AssetIWeave 如何同步对话记录？"),
@@ -1012,55 +1160,62 @@ describe("MarkdownContent", () => {
 
   it("renders stable card anchors for search-result navigation", () => {
     const html = renderToStaticMarkup(
-      <QuestionPreview
+      <TurnPreview
         activeSearchTarget={{
           blockId: "part-1-node-0",
           cardType: "answer",
-          questionId: "question-1",
+          turnId: "turn-1",
           sessionId: "session-1",
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetail}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
       />,
     );
 
-    expect(html).toContain('id="conversation-card-turn-1-question"');
+    expect(html).toContain('id="conversation-card-turn-1-prompt"');
     expect(html).toContain('id="conversation-card-part-1-node-0"');
     expect(html).toContain('data-conversation-card-id="part-1-node-0"');
     expect(html).toContain("ring-2 ring-primary/70");
   });
 
-  it("shows the derived turn fragment on the user question card", () => {
+  it("shows the derived turn fragment on the prompt card", () => {
     const turnId =
       "conversation-turn-abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
-    const question = {
+    const turnDetail: ConversationTurnDetail = {
       ...questionDetail,
-      turns: [{ ...questionDetail.turns[0], id: turnId }],
+      turn: { ...questionDetail.turn, id: turnId },
       parts: questionDetail.parts.map((part) => ({ ...part, turn_id: turnId })),
+      projected_content_nodes: questionDetail.projected_content_nodes.map(
+        (node) => ({
+          ...node,
+          turn_id: turnId,
+          locator: { ...node.locator, turn_id: turnId },
+        }),
+      ),
     };
     const html = renderToStaticMarkup(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={question}
-        session={{ ...sessionDetail, questions: [question] }}
+        turnDetail={turnDetail}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
     );
 
     expect(html).toContain(">abcdef12<");
-    expect(html).toContain(`data-conversation-card-id="${turnId}-question"`);
+    expect(html).toContain(`data-conversation-card-id="${turnId}-prompt"`);
   });
 
   it.each([
-    ["question", "turn-1-question"],
+    ["prompt", "turn-1-prompt"],
     ["answer", "part-1-node-0"],
     ["tool", "part-4-node-0"],
     ["command", "part-2-node-0"],
@@ -1070,18 +1225,18 @@ describe("MarkdownContent", () => {
     "highlights the exact %s card for Memory evidence navigation",
     (_cardType, blockId) => {
       render(
-        <QuestionPreview
+        <TurnPreview
           activeSearchTarget={{
             blockId,
             cardType: _cardType,
-            questionId: richQuestionDetail.question.id,
+            turnId: richQuestionDetail.turn.id,
             sessionId: sessionDetail.session.id,
           }}
           onExport={async () => undefined}
           onPickOutputRoot={async () => null}
           outputRoot="/tmp/conversation-export"
-          question={richQuestionDetail}
-          session={{ ...sessionDetail, questions: [richQuestionDetail] }}
+          turnDetail={richQuestionDetail}
+          session={{ ...sessionDetail, turns: [richQuestionDetail] }}
           setOutputRoot={vi.fn()}
           t={t}
         />,
@@ -1268,12 +1423,12 @@ describe("MarkdownContent", () => {
       />,
     );
     const previewHtml = renderToStaticMarkup(
-      <QuestionPreview
+      <TurnPreview
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={richQuestionDetail}
-        session={{ ...sessionDetail, questions: [richQuestionDetail] }}
+        turnDetail={richQuestionDetail}
+        session={{ ...sessionDetail, turns: [richQuestionDetail] }}
         setOutputRoot={vi.fn()}
         t={t}
       />,
@@ -1291,8 +1446,8 @@ describe("MarkdownContent", () => {
     expect(previewHtml).not.toContain("回答内容显示设置");
   });
 
-  it("derives filter types from only the cards present in the selected question", () => {
-    const types = conversationContentTypesForQuestions([
+  it("derives filter types from only the cards present in the selected turn", () => {
+    const types = conversationContentTypesForTurns([
       {
         ...questionDetail,
         projected_content_nodes: [
@@ -1319,7 +1474,7 @@ describe("MarkdownContent", () => {
     expect(types).not.toContain("result");
   });
 
-  it("projects all command Parts for the visible Question through one service boundary", async () => {
+  it("projects all command Parts for the visible turn through one service boundary", async () => {
     const projector = vi
       .spyOn(
         conversationCommandProjectionService,
@@ -1340,12 +1495,12 @@ describe("MarkdownContent", () => {
         },
       ]);
     render(
-      <QuestionPreview
+      <TurnPreview
         adapterVersion="1.0.0"
         onExport={vi.fn()}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetailTurnTwo}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1362,7 +1517,7 @@ describe("MarkdownContent", () => {
       parts: [
         {
           partId: "part-2",
-          command: "assetiweave-cli conversation sync --dry-run",
+          command: "aiwc conversation sync --dry-run",
           commandLabel: undefined,
         },
       ],
@@ -1379,27 +1534,52 @@ describe("MarkdownContent", () => {
     ).mockRejectedValueOnce(new Error("projector exited"));
     const onCopyError = vi.fn();
     render(
-      <QuestionPreview
+      <TurnPreview
         adapterVersion="1.0.0"
         onCopyError={onCopyError}
         onExport={vi.fn()}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetailTurnTwo}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
       />,
     );
 
-    expect(
-      screen.getByText("assetiweave-cli conversation sync --dry-run"),
-    ).toBeTruthy();
+    expect(screen.getByText("aiwc conversation sync --dry-run")).toBeTruthy();
     await waitFor(() =>
       expect(onCopyError).toHaveBeenCalledWith(
         "命令展示解析失败，已保留原始命令：projector exited",
       ),
     );
+  });
+
+  it("renders the resolved model tags beside the prompt model badge", () => {
+    const turnWithModel: ConversationTurnDetail = {
+      ...questionDetail,
+      turn: { ...questionDetail.turn, model: "o3" },
+    };
+    const html = renderToStaticMarkup(
+      <TurnPreview
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        outputRoot="/tmp/conversation-export"
+        session={{
+          ...sessionDetail,
+          resolved_model_tags: {
+            o3: [{ id: "tag-plan", name: "规划", colorTone: "primary" }],
+          },
+        }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turnDetail={turnWithModel}
+      />,
+    );
+
+    expect(html).toContain("o3");
+    expect(html).toContain('data-model-tag-badge="tag-plan"');
+    expect(html.indexOf("o3")).toBeLessThan(html.indexOf("规划"));
   });
 
   it("reports the message from a structured Tauri projector error", async () => {
@@ -1414,13 +1594,13 @@ describe("MarkdownContent", () => {
     });
     const onCopyError = vi.fn();
     render(
-      <QuestionPreview
+      <TurnPreview
         adapterVersion="1.0.0"
         onCopyError={onCopyError}
         onExport={vi.fn()}
         onPickOutputRoot={async () => null}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
+        turnDetail={questionDetailTurnTwo}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1434,9 +1614,9 @@ describe("MarkdownContent", () => {
     );
   });
 
-  it("renders question checkboxes for batch export selection", () => {
+  it("renders turn checkboxes for batch export selection", () => {
     const html = renderToStaticMarkup(
-      <SessionQuestionWorkspace
+      <SessionTurnWorkspace
         contentCardColors={{
           answer: "#facc15",
           code: "#60a5fa",
@@ -1446,16 +1626,16 @@ describe("MarkdownContent", () => {
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
-        onQuestionSelect={vi.fn()}
-        onQuestionSelectionChange={vi.fn()}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        question={richQuestionDetail}
-        questions={[questionDetail, richQuestionDetail]}
-        selectedQuestionId={richQuestionDetail.question.id}
-        selectedQuestionIds={new Set([richQuestionDetail.question.id])}
+        turns={[questionDetail, questionDetailTurnTwo]}
+        selectedTurnDetail={richQuestionDetail}
+        selectedTurnId={richQuestionDetail.turn.id}
+        selectedTurnIds={new Set([richQuestionDetail.turn.id])}
         session={{
           ...sessionDetail,
-          questions: [questionDetail, richQuestionDetail],
+          turns: [questionDetail, questionDetailTurnTwo],
         }}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1470,28 +1650,487 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain('type="checkbox"');
-    expect(html).toContain("选择问题");
+    expect(html).toContain("选择轮次");
+    expect(html).not.toContain("自动合并");
+    expect(html).not.toContain("1 个轮次");
     expect(html).toContain('checked=""');
     expect(html).toContain("水平浏览分栏");
     expect(html).toContain('role="scrollbar"');
     expect(html).toContain("sticky bottom-0");
-    expect(html).toContain("flex h-48 flex-col overflow-hidden");
+    expect(html).toContain("flex min-h-48 flex-col overflow-hidden");
     expect(html).toContain("line-clamp-2 min-w-0 break-words");
+    expect(html).toContain("#1");
+    expect(html).toContain("#2");
+  });
+
+  it("migrates turn list and session header truncation off native title attributes", () => {
+    const html = renderToStaticMarkup(
+      <SessionTurnWorkspace
+        contentCardColors={{
+          answer: "#facc15",
+          code: "#60a5fa",
+          command: "#f59e0b",
+          result: "#34d399",
+          tool: "#22c55e",
+        }}
+        onExport={async () => undefined}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        turns={[questionDetail, questionDetailTurnTwo]}
+        selectedTurnDetail={richQuestionDetail}
+        selectedTurnId={richQuestionDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{
+          ...sessionDetail,
+          session: {
+            ...sessionDetail.session,
+            project_path: "/Users/example/work/assetiweave",
+          },
+          turns: [questionDetail, questionDetailTurnTwo],
+        }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(html).not.toContain(`title="${questionDetail.turn.title}"`);
+    expect(html).not.toContain(`title="${sessionDetail.session.title}"`);
+    expect(html).not.toContain('title="/Users/example/work/assetiweave"');
+    expect(html).toContain("~/work/assetiweave");
+  });
+
+  it("only shows the system turn filter when the session has system turns", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={questionDetail}
+        selectedTurnId={questionDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{
+          ...sessionDetail,
+          turns: [questionDetail, questionDetailTurnTwo],
+        }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={[questionDetail, questionDetailTurnTwo]}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(screen.queryByText("隐藏系统")).toBeNull();
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
+  it("hides system turns behind the lightweight sidebar filter", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const systemTurn: ConversationTurnDetail = {
+      ...questionDetailTurnTwo,
+      turn: {
+        ...questionDetailTurnTwo.turn,
+        id: "turn-system",
+        turn_index: 2,
+        prompt:
+          "<task-notification>\n<status>completed</status>\n</task-notification>",
+        prompt_kind: "system",
+        prompt_tag: "task-notification",
+      },
+    };
+    const turns = [questionDetail, systemTurn];
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={questionDetail}
+        selectedTurnId={questionDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{ ...sessionDetail, turns }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={turns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+
+    const renderedRowIds = [
+      ...container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ].map((node) => node.getAttribute("data-conversation-turn-row-id"));
+    expect(renderedRowIds).toEqual([questionDetail.turn.id]);
+
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
+  it("switches away from a selected system turn when hiding system turns and resets on session or search target changes", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const systemTurn: ConversationTurnDetail = {
+      ...questionDetailTurnTwo,
+      turn: {
+        ...questionDetailTurnTwo.turn,
+        id: "turn-system",
+        turn_index: 2,
+        prompt:
+          "<task-notification>\n<status>completed</status>\n</task-notification>",
+        prompt_kind: "system",
+        prompt_tag: "task-notification",
+      },
+    };
+    const turns = [questionDetail, systemTurn];
+    const onTurnSelect = vi.fn();
+    const baseProps = {
+      contentCardColors: DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
+      onExport: vi.fn(),
+      onPickOutputRoot: async () => null,
+      onTurnSelect,
+      onTurnSelectionChange: vi.fn(),
+      outputRoot: "/tmp/conversation-export",
+      selectedTurnIds: new Set<string>(),
+      setOutputRoot: vi.fn(),
+      t,
+      visibility: {
+        answer: true,
+        code: true,
+        command: true,
+        result: true,
+        tool: true,
+      },
+    };
+
+    const { container, rerender } = render(
+      <SessionTurnWorkspace
+        {...baseProps}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{ ...sessionDetail, turns }}
+        turns={turns}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+    expect(onTurnSelect).toHaveBeenCalledWith(questionDetail.turn.id);
+
+    rerender(
+      <SessionTurnWorkspace
+        {...baseProps}
+        activeSearchTarget={{
+          blockId: "turn-system-prompt",
+          sessionId: sessionDetail.session.id,
+          turnId: systemTurn.turn.id,
+        }}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{ ...sessionDetail, turns }}
+        turns={turns}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏系统" }));
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(1);
+
+    rerender(
+      <SessionTurnWorkspace
+        {...baseProps}
+        selectedTurnDetail={systemTurn}
+        selectedTurnId={systemTurn.turn.id}
+        session={{
+          ...sessionDetail,
+          session: { ...sessionDetail.session, id: "session-2" },
+          turns,
+        }}
+        turns={turns}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll("[data-conversation-turn-row-id]"),
+    ).toHaveLength(2);
+  });
+
+  it("shows the subagent pill on a single turn and drills into chips", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const turnDetail = subagentPortalFixture();
+    const onOpenSubagentSession = vi.fn();
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onOpenSubagentSession={onOpenSubagentSession}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        turns={[turnDetail]}
+        selectedTurnDetail={turnDetail}
+        selectedTurnId={turnDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    // 一问一轮：单轮问题的子代理胶囊直接挂在问题卡片上，不再出现伪轮次行。
+    expect(container.querySelector("[data-turn-rail-id]")).toBeNull();
+    expect(container.textContent).not.toContain(
+      "Continue following subagent execution",
+    );
+
+    // 胶囊展开后是该轮派发的子代理芯片。
+    fireEvent.click(screen.getByRole("button", { name: "展开 2 个子代理" }));
+    expect(
+      screen.getByRole("button", {
+        name: "打开子代理会话：Explore 梳理同步入口",
+      }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "打开子代理会话：Explore 梳理同步入口",
+      }),
+    );
+    expect(onOpenSubagentSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        childSessionId: "child-1",
+        parentSessionId: sessionDetail.session.id,
+        parentTurnId: "turn-root",
+        parentTurnIndex: 0,
+      }),
+    );
+  });
+
+  it("returns to the parent turn after a subagent drill-down", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const turnDetail = subagentPortalFixture();
+    const onTurnSelect = vi.fn();
+    const onFocusTurnConsumed = vi.fn();
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        focusTurn={{ sessionId: sessionDetail.session.id, turnIndex: 0 }}
+        onExport={vi.fn()}
+        onFocusTurnConsumed={onFocusTurnConsumed}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={onTurnSelect}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        turns={[turnDetail]}
+        selectedTurnDetail={turnDetail}
+        selectedTurnId={turnDetail.turn.id}
+        selectedTurnIds={new Set()}
+        session={{ ...sessionDetail, turns: [turnDetail] }}
+        setOutputRoot={vi.fn()}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(onTurnSelect).toHaveBeenCalledWith(turnDetail.turn.id);
+    expect(onFocusTurnConsumed).toHaveBeenCalled();
+    const renderedTurnIds = [
+      ...container.querySelectorAll("[data-conversation-turn-id]"),
+    ].map((node) => node.getAttribute("data-conversation-turn-id"));
+    expect(renderedTurnIds).toEqual(["turn-root"]);
+  });
+
+  it("renders sidebar model tag filters and per-turn tag badges", () => {
+    const taggedTurns = taggedWorkspaceTurns();
+    const html = renderToStaticMarkup(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={taggedTurns[0]!}
+        selectedTurnId={taggedTurns[0]!.turn.id}
+        selectedTurnIds={new Set()}
+        session={taggedSessionDetail(taggedTurns)}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={taggedTurns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(html).toContain("全部 (2)");
+    expect(html).toContain("规划 (1)");
+    expect(html).toContain("执行 (1)");
+    expect(html).toContain('aria-label="按模型标签筛选轮次"');
+    expect(html).toContain('data-model-tag-badge="tag-plan"');
+    expect(html).toContain('data-model-tag-badge="tag-exec"');
+  });
+
+  it("narrows the sidebar to a model tag and auto-selects the first visible turn", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const taggedTurns = taggedWorkspaceTurns();
+    const onTurnSelect = vi.fn();
+    const { container } = render(
+      <SessionTurnWorkspace
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        onExport={vi.fn()}
+        onPickOutputRoot={async () => null}
+        onTurnSelect={onTurnSelect}
+        onTurnSelectionChange={vi.fn()}
+        outputRoot="/tmp/conversation-export"
+        selectedTurnDetail={taggedTurns[1]!}
+        selectedTurnId={taggedTurns[1]!.turn.id}
+        selectedTurnIds={new Set()}
+        session={taggedSessionDetail(taggedTurns)}
+        setOutputRoot={vi.fn()}
+        t={t}
+        turns={taggedTurns}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    const rowIds = () =>
+      [...container.querySelectorAll("[data-conversation-turn-row-id]")].map(
+        (node) => node.getAttribute("data-conversation-turn-row-id"),
+      );
+    expect(rowIds()).toEqual(["turn-1", "turn-2"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "规划 (1)" }));
+
+    expect(rowIds()).toEqual(["turn-1"]);
+    expect(onTurnSelect).toHaveBeenCalledWith("turn-1");
+    expect(
+      screen
+        .getByRole("button", { name: "规划 (1)" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "全部 (2)" }));
+    expect(rowIds()).toEqual(["turn-1", "turn-2"]);
   });
 
   it("renders structured loading surfaces before a session detail arrives", () => {
     const html = renderToStaticMarkup(
-      <SessionQuestionWorkspace
+      <SessionTurnWorkspace
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
         onExport={vi.fn()}
         onPickOutputRoot={async () => null}
-        onQuestionSelect={vi.fn()}
-        onQuestionSelectionChange={vi.fn()}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        question={null}
-        questions={[]}
-        selectedQuestionId={null}
-        selectedQuestionIds={new Set()}
+        selectedTurnDetail={null}
+        turns={[]}
+        selectedTurnId={null}
+        selectedTurnIds={new Set()}
         session={null}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1514,18 +2153,18 @@ describe("MarkdownContent", () => {
 
   it("uses a calm selection state after the session is ready", () => {
     const html = renderToStaticMarkup(
-      <SessionQuestionWorkspace
+      <SessionTurnWorkspace
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
         onExport={vi.fn()}
         onPickOutputRoot={async () => null}
-        onQuestionSelect={vi.fn()}
-        onQuestionSelectionChange={vi.fn()}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        question={null}
-        questions={[]}
-        selectedQuestionId={null}
-        selectedQuestionIds={new Set()}
-        session={{ ...sessionDetail, questions: [] }}
+        selectedTurnDetail={null}
+        turns={[]}
+        selectedTurnId={null}
+        selectedTurnIds={new Set()}
+        session={{ ...sessionDetail, turns: [] }}
         setOutputRoot={vi.fn()}
         t={t}
         visibility={{
@@ -1539,11 +2178,11 @@ describe("MarkdownContent", () => {
     );
 
     expect(html).toContain("conversation-selection-state");
-    expect(html).toContain("选择一个问题以查看 Markdown 预览。");
+    expect(html).toContain("选择一个轮次以查看 Markdown 预览。");
     expect(html).not.toContain("app-skeleton-root");
   });
 
-  it("collapses the question list so the selected question preview can use the full width", () => {
+  it("collapses the turn list so the selected turn preview can use the full width", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -1554,7 +2193,7 @@ describe("MarkdownContent", () => {
     );
 
     render(
-      <SessionQuestionWorkspace
+      <SessionTurnWorkspace
         contentCardColors={{
           answer: "#facc15",
           code: "#60a5fa",
@@ -1564,13 +2203,13 @@ describe("MarkdownContent", () => {
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
-        onQuestionSelect={vi.fn()}
-        onQuestionSelectionChange={vi.fn()}
+        onTurnSelect={vi.fn()}
+        onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        question={questionDetail}
-        questions={[questionDetail]}
-        selectedQuestionId={questionDetail.question.id}
-        selectedQuestionIds={new Set()}
+        turns={[questionDetail]}
+        selectedTurnDetail={questionDetail}
+        selectedTurnId={questionDetail.turn.id}
+        selectedTurnIds={new Set()}
         session={sessionDetail}
         setOutputRoot={vi.fn()}
         t={t}
@@ -1584,29 +2223,35 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "问题" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "轮次" })).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "预览问题 同步流程" }),
+      screen.getByRole("button", {
+        name: "复制会话短 ID session-，可直接在 Agent 中使用",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "预览轮次 同步流程" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("scrollbar", { name: "水平浏览分栏" }),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "收起问题列表" }));
+    fireEvent.click(screen.getByRole("button", { name: "收起轮次列表" }));
 
-    expect(screen.queryByRole("heading", { name: "问题" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "轮次" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^复制会话短 ID/ })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "预览问题 同步流程" }),
+      screen.queryByRole("button", { name: "预览轮次 同步流程" }),
     ).toBeNull();
     expect(
       screen.queryByRole("scrollbar", { name: "水平浏览分栏" }),
     ).toBeNull();
-    expect(screen.getByRole("button", { name: "展开问题列表" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "展开轮次列表" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "展开问题列表" }));
+    fireEvent.click(screen.getByRole("button", { name: "展开轮次列表" }));
 
-    expect(screen.getByRole("heading", { name: "问题" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "收起问题列表" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "轮次" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "收起轮次列表" })).toBeTruthy();
   });
 
   it("renders an export dialog that reuses content visibility controls", () => {
@@ -1621,14 +2266,14 @@ describe("MarkdownContent", () => {
           tool: "#22c55e",
         }}
         exporting={false}
-        mode="questions"
+        mode="turns"
         onClose={vi.fn()}
         onConfirm={async () => undefined}
         onOutputRootChange={vi.fn()}
         onPickOutputRoot={async () => "/tmp/selected-export-root"}
         onVisibilityChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        questionCount={2}
+        turnCount={2}
         t={t}
         visibility={{
           answer: true,
@@ -1642,7 +2287,7 @@ describe("MarkdownContent", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain("导出 Markdown");
-    expect(html).toContain("2 个问题");
+    expect(html).toContain("2 个轮次");
     expect(html).toContain("/tmp/conversation-export");
     expect(html).toContain('aria-label="选择导出根目录"');
     for (const label of ["回答文字", "代码"]) {
@@ -1676,7 +2321,7 @@ describe("MarkdownContent", () => {
         onPickOutputRoot={onPickOutputRoot}
         onVisibilityChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
-        questionCount={3}
+        turnCount={3}
         t={t}
         visibility={{
           answer: true,
@@ -1719,31 +2364,6 @@ describe("MarkdownContent", () => {
     expect(screen.queryByLabelText("插件 manifest")).toBeNull();
     expect(screen.getByRole("tab", { name: /已接入/ })).toBeTruthy();
   });
-
-  it("renders a global background sync indicator without blocking other controls", () => {
-    const html = renderToStaticMarkup(
-      <ConversationBackgroundTaskIndicator
-        task={{
-          id: "sync-1",
-          status: "running",
-          source_id: null,
-          adapter_id: null,
-          record_kind: "web",
-          dry_run: false,
-          started_at: "2026-06-15T00:00:00Z",
-          finished_at: null,
-          result: null,
-          error: null,
-        }}
-        t={t}
-      />,
-    );
-
-    expect(html).toContain('role="status"');
-    expect(html).toContain("后台同步网页记录");
-    expect(html).toContain("可继续使用其他功能");
-    expect(html).not.toContain("disabled");
-  });
 });
 
 const now = "2026-06-05T00:00:00Z";
@@ -1785,12 +2405,10 @@ function createProjectedNode({
   return {
     node_id: resolvedNodeId,
     locator: {
-      question_id: "question-1",
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
     },
-    question_id: "question-1",
     turn_id: turnId,
     part_id: partId,
     turn_order: turnId === "turn-1" ? 0 : 1,
@@ -1844,7 +2462,7 @@ describe("conversation navigation compatibility", () => {
   it("resolves a legacy type anchor to the stable namespaced card id", () => {
     const namespaced: ConversationSessionDetail = {
       ...sessionDetail,
-      questions: [
+      turns: [
         {
           ...questionDetail,
           projected_content_nodes: [
@@ -1866,7 +2484,7 @@ describe("conversation navigation compatibility", () => {
       resolveConversationNavigationTarget(namespaced, {
         blockId: "part-1-answer",
         nonce: "legacy-anchor",
-        questionId: "question-1",
+        turnId: "turn-1",
         recordKind: "session",
         sessionId: "session-1",
       }),
@@ -1875,39 +2493,184 @@ describe("conversation navigation compatibility", () => {
       blockId: "part-1",
       cardType: "claude-code.answer",
     });
+
+    expect(
+      resolveConversationNavigationTarget(namespaced, {
+        blockId: "turn-1-question",
+        nonce: "legacy-prompt-suffix",
+        turnId: "turn-1",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "turn-1-prompt",
+      cardType: "prompt",
+      turnId: "turn-1",
+    });
+
+    expect(
+      resolveConversationNavigationTarget(namespaced, {
+        blockId: "T0",
+        nonce: "turn-index-anchor",
+        turnId: "turn-1",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "turn-1-prompt",
+      cardType: "prompt",
+      turnId: "turn-1",
+    });
+
+    const legacyPrefixedSession: ConversationSessionDetail = {
+      ...namespaced,
+      turns: [
+        {
+          ...namespaced.turns[0]!,
+          turn: {
+            ...namespaced.turns[0]!.turn,
+            id: "conversation-turn-abc",
+          },
+        },
+      ],
+    };
+
+    expect(
+      resolveConversationNavigationTarget(legacyPrefixedSession, {
+        blockId: "conversation-question-abc-question",
+        nonce: "legacy-question-prefix",
+        turnId: "conversation-question-abc",
+        recordKind: "session",
+        sessionId: "session-1",
+      }),
+    ).toMatchObject({
+      blockFound: true,
+      blockId: "conversation-turn-abc-prompt",
+      cardType: "prompt",
+      turnId: "conversation-turn-abc",
+    });
   });
 });
 
-const questionDetail: ConversationQuestionDetail = {
-  question: {
-    id: "question-1",
+/**
+ * ADR-0022 形态的父会话：1 个人类轮次 + 2 个内联子代理委派锚点。
+ * 锚点元数据全部内联在父会话详情里，渲染时不需要任何子会话请求。
+ */
+function subagentPortalFixture(): ConversationTurnDetail {
+  const anchors = [
+    {
+      agentRole: "Explore",
+      childSessionId: "child-1",
+      nodeId: "part-anchor-node-1",
+      partId: "part-anchor-1",
+      summary: "定位到三处同步入口",
+      title: "梳理同步入口",
+    },
+    {
+      agentRole: "Coder",
+      childSessionId: "child-2",
+      nodeId: "part-anchor-node-2",
+      partId: "part-anchor-2",
+      summary: "补充了缺失索引",
+      title: "补齐索引",
+    },
+  ];
+
+  const turn: ConversationTurnRecord = {
+    id: "turn-root",
+    session_id: "session-1",
+    title: "子代理委派",
+    turn_index: 0,
+    prompt: "帮我梳理同步链路",
+    started_at: now,
+    imported_at: now,
+    process: JSON.stringify({
+      items: anchors.map((anchor, index) => ({
+        content: anchor.childSessionId,
+        kind: "subagent",
+        label: anchor.title,
+        seq: index + 1,
+        status: "completed",
+        summary: anchor.summary,
+      })),
+    }),
+  };
+
+  return {
+    turn,
+    parts: [
+      {
+        id: "part-root-answer",
+        turn_id: "turn-root",
+        part_index: 0,
+        role: "assistant",
+        kind: "text",
+        text: "同步链路已梳理完毕。",
+        content_card: {
+          kind: "answer",
+          renderer: "markdown",
+          schema_version: 1,
+          semantic_role: "answer",
+        },
+      },
+      ...anchors.map((anchor, index) => ({
+        id: anchor.partId,
+        turn_id: "turn-root",
+        part_index: index + 1,
+        role: "assistant" as const,
+        kind: "subagent" as const,
+        // 委派 Prompt 很长，但传送门卡片绝不展开它。
+        text: `请梳理同步入口，不要只列文件。${"补充上下文。".repeat(40)}`,
+        metadata_json: JSON.stringify({
+          agent_role: anchor.agentRole,
+          child_session_id: anchor.childSessionId,
+          status: "completed",
+          step_count: 12,
+          title: anchor.title,
+        }),
+        content_card: {
+          kind: "claude-code.subagent",
+          renderer: "subagent_tree" as const,
+          schema_version: 1,
+          semantic_role: "subagent",
+        },
+      })),
+    ],
+    projected_content_nodes: [
+      createProjectedNode({
+        content: "同步链路已梳理完毕。",
+        nodeType: "answer",
+        partId: "part-root-answer",
+        semanticRole: "answer",
+        turnId: "turn-root",
+      }),
+      ...anchors.map((anchor) => ({
+        ...createProjectedNode({
+          content: "",
+          nodeType: "claude-code.subagent",
+          partId: anchor.partId,
+          semanticRole: "subagent",
+          turnId: "turn-root",
+        }),
+        node_id: anchor.nodeId,
+        renderer: "subagent_tree" as const,
+      })),
+    ],
+  };
+}
+
+const questionDetail: ConversationTurnDetail = {
+  turn: {
+    id: "turn-1",
     session_id: "session-1",
     title: "同步流程",
-    created_at: now,
-    updated_at: now,
+    turn_index: 0,
+    prompt: "AssetIWeave 如何同步对话记录？",
+    started_at: now,
+    imported_at: now,
   },
-  turns: [
-    {
-      id: "turn-1",
-      session_id: "session-1",
-      external_id: "turn-1",
-      turn_index: 0,
-      prompt: "AssetIWeave 如何同步对话记录？",
-      fingerprint: "turn-1",
-      missing: false,
-      imported_at: now,
-    },
-    {
-      id: "turn-2",
-      session_id: "session-1",
-      external_id: "turn-2",
-      turn_index: 1,
-      prompt: "继续",
-      fingerprint: "turn-2",
-      missing: false,
-      imported_at: now,
-    },
-  ],
   parts: [
     {
       id: "part-1",
@@ -1915,22 +2678,46 @@ const questionDetail: ConversationQuestionDetail = {
       part_index: 0,
       role: "assistant",
       kind: "text",
-      text: ["# 同步流程", "", "- 按 Session 导入", "- 按用户问题预览"].join(
-        "\n",
-      ),
+      text: ["# 同步流程", "", "- 按 Session 导入", "- 按轮次预览"].join("\n"),
       content_card: {
         schema_version: 1,
         kind: "answer",
         renderer: "markdown",
       },
     },
+  ],
+  projected_content_nodes: [
+    createProjectedNode({
+      content: ["# 同步流程", "", "- 按 Session 导入", "- 按轮次预览"].join(
+        "\n",
+      ),
+      legacyAnchorIds: ["part-1-answer"],
+      nodeType: "answer",
+      partId: "part-1",
+      semanticRole: "answer",
+      turnId: "turn-1",
+    }),
+  ],
+};
+
+const questionDetailTurnTwo: ConversationTurnDetail = {
+  turn: {
+    id: "turn-2",
+    session_id: "session-1",
+    title: "继续",
+    turn_index: 1,
+    prompt: "继续",
+    started_at: now,
+    imported_at: now,
+  },
+  parts: [
     {
       id: "part-2",
       turn_id: "turn-2",
       part_index: 0,
       role: "tool",
       kind: "command",
-      command: "assetiweave-cli conversation sync --dry-run",
+      command: "aiwc conversation sync --dry-run",
       status: "completed",
       exit_code: 0,
       content_card: {
@@ -1953,37 +2740,9 @@ const questionDetail: ConversationQuestionDetail = {
       },
     },
   ],
-  question_turns: [
-    {
-      question_id: "question-1",
-      turn_id: "turn-1",
-      turn_order: 0,
-      assignment_origin: "auto_merged",
-      assigned_at: now,
-      updated_at: now,
-    },
-    {
-      question_id: "question-1",
-      turn_id: "turn-2",
-      turn_order: 1,
-      assignment_origin: "auto_merged",
-      assigned_at: now,
-      updated_at: now,
-    },
-  ],
   projected_content_nodes: [
     createProjectedNode({
-      content: ["# 同步流程", "", "- 按 Session 导入", "- 按用户问题预览"].join(
-        "\n",
-      ),
-      legacyAnchorIds: ["part-1-answer"],
-      nodeType: "answer",
-      partId: "part-1",
-      semanticRole: "answer",
-      turnId: "turn-1",
-    }),
-    createProjectedNode({
-      content: "assetiweave-cli conversation sync --dry-run",
+      content: "aiwc conversation sync --dry-run",
       legacyAnchorIds: ["part-2-command"],
       nodeType: "command",
       partId: "part-2",
@@ -2001,8 +2760,12 @@ const questionDetail: ConversationQuestionDetail = {
   ],
 };
 
-const richQuestionDetail: ConversationQuestionDetail = {
-  ...questionDetail,
+function remapToTurnOne<T extends { turn_id: string }>(item: T): T {
+  return { ...item, turn_id: "turn-1" };
+}
+
+const richQuestionDetail: ConversationTurnDetail = {
+  turn: questionDetail.turn,
   parts: [
     ...questionDetail.parts,
     {
@@ -2032,6 +2795,10 @@ const richQuestionDetail: ConversationQuestionDetail = {
         renderer: "plain",
       },
     },
+    ...questionDetailTurnTwo.parts.map((part) => ({
+      ...remapToTurnOne(part),
+      part_index: part.part_index + 2,
+    })),
   ],
   projected_content_nodes: [
     ...questionDetail.projected_content_nodes,
@@ -2052,6 +2819,10 @@ const richQuestionDetail: ConversationQuestionDetail = {
       semanticRole: "tool",
       turnId: "turn-1",
     }),
+    ...questionDetailTurnTwo.projected_content_nodes.map((node) => ({
+      ...remapToTurnOne(node),
+      locator: remapToTurnOne(node.locator),
+    })),
   ],
 };
 
@@ -2060,15 +2831,41 @@ const sessionDetail: ConversationSessionDetail = {
     id: "session-1",
     source_id: "codex-live",
     adapter_id: "codex",
-    external_id: "external-session-1",
     title: "Conversation fixture",
     project_path: "/Users/util6/code-space/assetiweave",
+    external_id: "session-1",
     missing: false,
     created_at: now,
     imported_at: now,
   },
-  questions: [questionDetail],
+  turns: [questionDetail, questionDetailTurnTwo],
 };
+
+function taggedWorkspaceTurns(): ConversationTurnDetail[] {
+  return [
+    {
+      ...questionDetail,
+      turn: { ...questionDetail.turn, model: "o3" },
+    },
+    {
+      ...questionDetailTurnTwo,
+      turn: { ...questionDetailTurnTwo.turn, model: "gpt-5" },
+    },
+  ];
+}
+
+function taggedSessionDetail(
+  turns: ConversationTurnDetail[],
+): ConversationSessionDetail {
+  return {
+    ...sessionDetail,
+    turns,
+    resolved_model_tags: {
+      "gpt-5": [{ id: "tag-exec", name: "执行", colorTone: "neutral" }],
+      o3: [{ id: "tag-plan", name: "规划", colorTone: "primary" }],
+    },
+  };
+}
 
 const adapters: ConversationAdapter[] = [
   {

@@ -11,6 +11,37 @@ fn registry_methods_are_unique() {
     assert_eq!(methods.len(), command_specs().len());
 }
 
+/// `aiwc account list` / `aiwc account verify` 有真实 CLI 子命令，必须在引擎表面
+/// 契约里声明 `cli` verb（否则生成的 surface-matrix 会显示为 `—`，与 CLI 脱节）。
+/// 语义与 `list_agent_market` 等既有「桌面可调 + CLI 可达」命令一致：exposure 保持
+/// `App`（它们仍是 Tauri handler），仅补 `cli` 槽位。
+#[test]
+fn account_list_and_verify_declare_cli_verbs() {
+    let list = find("list_accounts").expect("list_accounts spec");
+    assert_eq!(list.exposure, CommandExposure::App);
+    assert_eq!(list.cli, Some("aiwc account list"));
+
+    let verify = find("verify_account").expect("verify_account spec");
+    assert_eq!(verify.exposure, CommandExposure::App);
+    assert_eq!(verify.cli, Some("aiwc account verify <account-id>"));
+}
+
+/// 其余 5 条账号命令没有 CLI 子命令，不得伪造 CLI verb。
+#[test]
+fn account_admin_commands_do_not_fake_cli_verbs() {
+    for method in [
+        "get_account",
+        "create_account",
+        "update_account",
+        "set_account_enabled",
+        "delete_account",
+    ] {
+        let spec = find(method).unwrap_or_else(|| panic!("{method} spec"));
+        assert_eq!(spec.exposure, CommandExposure::App, "{method} 保持 App");
+        assert_eq!(spec.cli, None, "{method} 无 CLI 子命令，不得伪造 CLI verb");
+    }
+}
+
 #[test]
 fn system_version_is_registered_as_system_command() {
     let spec = find("system.version").expect("system.version spec");
@@ -180,6 +211,24 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
     for field in ["provider", "model", "prompt"] {
         assert!(required.contains(&json!(field)), "missing field {field}");
     }
+}
+
+#[test]
+fn conversation_turn_tauri_methods_expose_turn_contract() {
+    let list = find("list_conversation_turns").expect("list_conversation_turns spec");
+    assert_eq!(list.exposure, CommandExposure::App);
+    let get = find("get_conversation_turn").expect("get_conversation_turn spec");
+    assert_eq!(get.exposure, CommandExposure::App);
+
+    let contract = schema_get("get_conversation_turn");
+    let required = contract["params_schema"]["required"]
+        .as_array()
+        .expect("turn get required fields");
+    assert!(required.contains(&json!("turn_id")));
+    let properties = contract["params_schema"]["properties"]
+        .as_object()
+        .expect("turn get properties");
+    assert!(!properties.contains_key("question_id"));
 }
 
 #[test]

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import type { Tenant, TenantCreateParams } from "../types";
 
 const fallbackTenant: Tenant = {
@@ -96,8 +97,4 @@ function slugifyTenantName(name: string) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || "tenant"
   );
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

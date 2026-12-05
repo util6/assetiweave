@@ -4,6 +4,8 @@
 //! 包含应用配置、数据源管理、资产挂载、会话同步与翻译、Memory 以及 CLI 安装等 IPC 交互逻辑。
 
 #[macro_use]
+pub(crate) mod accounts;
+#[macro_use]
 pub(crate) mod agents;
 #[macro_use]
 pub(crate) mod catalog;
@@ -16,8 +18,7 @@ pub(crate) mod mounting;
 #[macro_use]
 pub(crate) mod system;
 
-pub(crate) const BASELINE_COMMAND_COUNT: usize = 200;
-
+pub(crate) use self::accounts::*;
 pub(crate) use self::agents::*;
 pub(crate) use self::catalog::*;
 pub(crate) use self::conversations::*;
@@ -42,6 +43,9 @@ pub(crate) fn command_handler(
         list_assets,
         list_source_assets,
         get_memory_recent_snapshot,
+        refresh_memory_recent_state,
+        update_memory_node_status,
+        get_memory_project_state,
         duplicate_memory_generation_skill,
         reset_memory_generation_skill_to_default,
         resolve_memory_context,
@@ -155,10 +159,9 @@ pub(crate) fn command_handler(
         register_conversation_adapter,
         unregister_conversation_adapter,
         try_run_conversation_adapter,
+        enable_conversation_adapter,
+        disable_conversation_adapter,
         project_conversation_command_parts,
-        list_conversation_sources,
-        upsert_conversation_source,
-        disable_conversation_source,
         list_conversation_script_catalog,
         register_conversation_adapter_local,
         inspect_conversation_adapter_package,
@@ -183,14 +186,20 @@ pub(crate) fn command_handler(
         list_conversation_sync_tasks,
         cancel_conversation_sync,
         get_conversation_usage_dashboard,
-        get_conversation_usage_scan_status,
-        scan_conversation_usage,
         update_model_pricing_catalog,
         get_model_pricing_status,
         get_model_pricing_catalog,
         get_model_pricing_sync_task,
         set_model_pricing_exchange_rate,
         save_model_price_entry,
+        rebind_model_pricing_alias,
+        set_model_pricing_lock,
+        set_model_pricing_ignored,
+        list_model_tags,
+        upsert_model_tag,
+        delete_model_tag,
+        reorder_model_tags,
+        set_model_tags,
         audit_conversation_data,
         repair_conversation_data,
         get_conversation_data_maintenance_task,
@@ -205,20 +214,18 @@ pub(crate) fn command_handler(
         list_web_record_sessions,
         get_web_record_session,
         search_conversation_records,
+        start_conversation_content_search_task,
+        get_conversation_content_search_task_result,
         search_recent_incremental_conversation_records,
         get_conversation_search_index_status,
-        get_conversation_part_index_status,
-        start_conversation_part_index_rebuild,
         start_conversation_search_index_rebuild,
         get_conversation_search_index_task,
         export_web_record_session,
-        list_conversation_questions,
-        get_conversation_question,
+        list_conversation_turns,
+        get_conversation_turn,
         list_conversation_blocks,
         get_conversation_block,
         update_conversation_part_translation,
-        create_plan,
-        execute_plan,
         get_cli_tools_status,
         install_cli_tools,
         logs_get_snapshot,
@@ -231,7 +238,22 @@ pub(crate) fn command_handler(
         cancel_public_task,
         retry_public_task,
         clear_terminal_tasks,
-        agent_session_get
+        agent_session_get,
+        list_accounts,
+        get_account,
+        create_account,
+        update_account,
+        set_account_enabled,
+        verify_account,
+        delete_account,
+        list_system_browser_profiles,
+        import_web_account_from_browser_profile,
+        start_web_account_browser_import_task,
+        import_web_account_from_manual_input,
+        start_web_accounts_sync_task,
+        start_web_account_login,
+        set_web_account_keepalive,
+        start_web_account_verify_task
     ]
 }
 

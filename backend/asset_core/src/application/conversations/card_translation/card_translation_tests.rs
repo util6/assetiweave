@@ -1,34 +1,30 @@
 use super::workflow::parse_model_lines;
 use super::*;
+use crate::backend::infrastructure::agent_execution::{
+    AiExecutionCancellation, AiExecutionError, AiExecutionPhase, AiExecutionProgressSink,
+};
 use crate::backend::infrastructure::host_process::{
     host_executable_name, host_executable_search_candidates,
     resolve_host_executable_from_sources as resolve_cli_executable_from_sources,
 };
-use crate::backend::{
-    domain::agents::definition::{AgentId, AgentProtocol},
-    infrastructure::agent_execution::{
-        backends::native::*,
-        executor::BackendFuture,
-        registry::{AgentAvailability, AgentProbeError},
-        AgentExecutionRuntime, AiExecutionCancellation, AiExecutionError, AiExecutionLimits,
-        AiExecutionPhase, AiExecutionProgressSink, AiExecutionPurpose, AiExecutionRequest,
-        AiExecutionResult, SessionCleanupStatus,
-    },
+use agent_contracts::{
+    AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose,
+    AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, ModelDescriptor,
 };
+use async_trait::async_trait;
 use std::{
     env,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 const OPENCODE_COMMAND: &str = "opencode";
 const GEMINI_COMMAND: &str = "gemini";
 
 fn check_opencode_translation_availability(
-    runtime: &dyn AgentExecutionRuntime,
+    port: &dyn AgentExecutionPort,
 ) -> OpencodeTranslationAvailability {
     let settings = crate::backend::infrastructure::runtime::current_process_runtime()
         .map(|r| r.app_settings_value())
@@ -38,7 +34,7 @@ fn check_opencode_translation_availability(
             ))
             .unwrap_or_default()
         });
-    check_opencode_translation_availability_with_settings(runtime, &settings)
+    check_opencode_translation_availability_with_settings(port, &settings)
 }
 
 fn opencode_executable_name() -> OsString {
@@ -75,7 +71,7 @@ fn ai_protocol_detail_keeps_retryability_and_detail() {
 }
 
 struct FakeRuntime {
-    requests: Mutex<Vec<AiExecutionRequest>>,
+    requests: Mutex<Vec<AgentExecutionRequest>>,
     result_text: String,
 }
 
@@ -88,41 +84,55 @@ impl FakeRuntime {
     }
 }
 
-impl AgentExecutionRuntime for FakeRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
-        Box::pin(async move {
-            self.requests.lock().unwrap().push(request.clone());
-            Ok(AiExecutionResult {
-                text: self.result_text.clone(),
-                agent_id: request.agent_id,
-                protocol: AgentProtocol::Acp,
-                requested_model: request.model,
-                elapsed_ms: 1,
-                persistent_binding: None,
-                replay_text: None,
-                session_cleanup: SessionCleanupStatus::Deleted,
-            })
+#[async_trait]
+impl AgentExecutionPort for FakeRuntime {
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        self.requests.lock().unwrap().push(request.clone());
+        Ok(AgentExecutionResponse {
+            text: self.result_text.clone(),
+            resolved_instance_id: request.target.provider_instance_id.clone(),
+            resolved_agent_id: request
+                .target
+                .preferred_target_id()
+                .unwrap_or("opencode")
+                .to_string(),
+            protocol: "acp".to_string(),
+            requested_model: request.target.model,
+            elapsed_ms: 1,
+            replay_text: None,
+            usage: None,
         })
     }
 
-    fn check_availability(&self, agent_id: &AgentId) -> AgentAvailability {
-        assert_eq!(agent_id.as_str(), "opencode");
-        AgentAvailability {
+    fn check_availability_cached(
+        &self,
+        target: &AgentExecutionTarget,
+    ) -> AgentAvailabilitySnapshot {
+        assert_eq!(target.preferred_target_id(), Some("opencode"));
+        AgentAvailabilitySnapshot {
+            target_id: "opencode".to_string(),
             available: true,
             installed: true,
+            connected: true,
             version: Some("opencode-test 1.0".to_string()),
+            error_code: None,
             error: None,
         }
     }
 
-    fn discover_models(
+    fn discover_models_cached(
         &self,
-        agent_id: &AgentId,
-        timeout: Duration,
-    ) -> Result<Vec<u8>, AgentProbeError> {
-        assert_eq!(agent_id.as_str(), "opencode");
-        assert_eq!(timeout, Duration::from_secs(20));
-        Ok(b"model/z\nmodel/a\nmodel/z\n".to_vec())
+        target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        assert_eq!(target.preferred_target_id(), Some("opencode"));
+        Ok(
+            crate::backend::infrastructure::agent_execution::parse_model_descriptors_from_bytes(
+                b"model/z\nmodel/a\nmodel/z\n",
+            ),
+        )
     }
 }
 
@@ -168,9 +178,9 @@ async fn tr_01_02_03_opencode_translation_maps_to_agent_runtime_without_legacy_r
     assert_eq!(result.translated_text, "译文");
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].agent_id.as_str(), "opencode");
-    assert_eq!(requests[0].purpose, AiExecutionPurpose::Translation);
-    assert_eq!(requests[0].model.as_deref(), Some("model/a"));
+    assert_eq!(requests[0].target.preferred_target_id(), Some("opencode"));
+    assert_eq!(requests[0].purpose, AgentExecutionPurpose::Translation);
+    assert_eq!(requests[0].target.model.as_deref(), Some("model/a"));
     assert_eq!(requests[0].prompt, "translate this");
 }
 
@@ -194,9 +204,9 @@ async fn tr_01_gemini_translation_maps_to_agent_runtime_without_special_process_
     assert_eq!(result.translated_text, "Gemini 译文");
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].agent_id.as_str(), "gemini");
-    assert_eq!(requests[0].purpose, AiExecutionPurpose::Translation);
-    assert_eq!(requests[0].model.as_deref(), Some("gemini-2.5-pro"));
+    assert_eq!(requests[0].target.preferred_target_id(), Some("gemini"));
+    assert_eq!(requests[0].purpose, AgentExecutionPurpose::Translation);
+    assert_eq!(requests[0].target.model.as_deref(), Some("gemini-2.5-pro"));
 }
 
 #[tokio::test]
@@ -219,7 +229,10 @@ async fn prompt_optimization_has_a_distinct_execution_purpose_and_result_contrac
     assert_eq!(result.optimized_text, "优化后的提示词");
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].purpose, AiExecutionPurpose::PromptOptimization);
+    assert_eq!(
+        requests[0].purpose,
+        AgentExecutionPurpose::PromptOptimization
+    );
     assert_eq!(requests[0].prompt, "optimize this prompt");
 }
 
@@ -242,8 +255,8 @@ async fn tr_01_gemini_connection_test_uses_the_same_agent_runtime() {
     assert!(availability.available);
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].agent_id.as_str(), "gemini");
-    assert_eq!(requests[0].purpose, AiExecutionPurpose::ConnectionTest);
+    assert_eq!(requests[0].target.preferred_target_id(), Some("gemini"));
+    assert_eq!(requests[0].purpose, AgentExecutionPurpose::ConnectionTest);
 }
 
 #[tokio::test]
@@ -261,8 +274,8 @@ async fn tr_03_compatibility_opencode_request_maps_runtime_text() {
 
     assert_eq!(result.translated_text, "compat result");
     let requests = runtime.requests.lock().unwrap();
-    assert_eq!(requests[0].agent_id.as_str(), "opencode");
-    assert_eq!(requests[0].model, None);
+    assert_eq!(requests[0].target.preferred_target_id(), Some("opencode"));
+    assert_eq!(requests[0].target.model, None);
 }
 
 #[tokio::test]
@@ -322,8 +335,8 @@ async fn tr_06_connection_test_uses_agent_runtime_and_shorter_limit() {
     assert!(availability.available);
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].purpose, AiExecutionPurpose::ConnectionTest);
-    assert_eq!(requests[0].limits.total_timeout, Duration::from_secs(30));
+    assert_eq!(requests[0].purpose, AgentExecutionPurpose::ConnectionTest);
+    assert_eq!(requests[0].limits.total_timeout_ms, 30_000);
 }
 
 #[test]
@@ -430,7 +443,7 @@ fn resolves_opencode_from_search_candidates_when_path_is_empty() {
         OPENCODE_COMMAND,
         Some(std::ffi::OsStr::new("")),
         None,
-        &[executable.clone()],
+        std::slice::from_ref(&executable),
     )
     .unwrap();
 
@@ -447,7 +460,7 @@ fn ignores_missing_login_shell_candidate() {
         OPENCODE_COMMAND,
         Some(std::ffi::OsStr::new("")),
         Some(dir.path().join("missing-opencode")),
-        &[fallback.clone()],
+        std::slice::from_ref(&fallback),
     )
     .unwrap();
 
@@ -522,9 +535,10 @@ async fn app_service_translation_uses_the_injected_runtime() {
         requests: Mutex::new(Vec::new()),
         result_text: "译文".to_string(),
     });
-    let service = AppService::open_with_db_path_and_runtime(root.join("app.db"), runtime.clone())
-        .await
-        .unwrap();
+    let service =
+        AppService::open_with_db_path_and_execution_port(root.join("app.db"), runtime.clone())
+            .await
+            .unwrap();
 
     let result = service
         .translate_conversation_card(ConversationTranslationRequest {
@@ -540,7 +554,7 @@ async fn app_service_translation_uses_the_injected_runtime() {
     assert_eq!(result.translated_text, "译文");
     let requests = runtime.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].agent_id.as_str(), "opencode");
+    assert_eq!(requests[0].target.preferred_target_id(), Some("opencode"));
     assert_eq!(requests[0].prompt, "translate this");
 }
 
@@ -555,9 +569,10 @@ async fn app_service_prepare_and_execute_separated_translation() {
         requests: Mutex::new(Vec::new()),
         result_text: "流式译文".to_string(),
     });
-    let service = AppService::open_with_db_path_and_runtime(root.join("app.db"), runtime.clone())
-        .await
-        .unwrap();
+    let service =
+        AppService::open_with_db_path_and_execution_port(root.join("app.db"), runtime.clone())
+            .await
+            .unwrap();
 
     let prepared =
         AppService::prepare_conversation_card_translation(ConversationTranslationRequest {

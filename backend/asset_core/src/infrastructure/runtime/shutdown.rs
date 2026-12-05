@@ -114,6 +114,10 @@ impl AppRuntime {
         if !clean {
             self.coordinator_timed_out.store(true, Ordering::Release);
         }
+        let keepalive_clean = self.stop_web_keepalive_coordinator_until(deadline).await;
+        if !keepalive_clean {
+            self.coordinator_timed_out.store(true, Ordering::Release);
+        }
         self.task_runtime.stop_accepting();
         self.task_runtime
             .shutdown_until(deadline)
@@ -124,6 +128,19 @@ impl AppRuntime {
     pub(super) async fn stop_session_memory_coordinator_until(&self, deadline: Instant) -> bool {
         let handle = self
             .session_memory_coordinator
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some(mut handle) = handle {
+            handle.stop_until(deadline).await
+        } else {
+            true
+        }
+    }
+
+    pub(super) async fn stop_web_keepalive_coordinator_until(&self, deadline: Instant) -> bool {
+        let handle = self
+            .web_keepalive_coordinator
             .lock()
             .ok()
             .and_then(|mut slot| slot.take());
@@ -147,6 +164,19 @@ impl AppRuntime {
         }
     }
 
+    pub fn register_web_keepalive_coordinator(
+        &self,
+        cancellation: CancellationToken,
+        join: tokio::task::JoinHandle<()>,
+    ) {
+        if let Ok(mut slot) = self.web_keepalive_coordinator.lock() {
+            *slot = Some(SessionMemoryCoordinatorHandle {
+                cancellation,
+                join: Some(join),
+            });
+        }
+    }
+
     pub async fn shutdown_until(&self, deadline: Instant) -> ShutdownReport {
         let _gate = self.shutdown_gate.lock().await;
         if let Some(report) = self.shutdown.get_finished_report() {
@@ -158,9 +188,13 @@ impl AppRuntime {
 
         let mut unfinished_stages = Vec::new();
 
-        // 1. Session memory coordinator
+        // 1. Session memory coordinator & web keepalive coordinator
         let coordinator_clean = self.stop_session_memory_coordinator_until(deadline).await;
-        if !coordinator_clean || self.coordinator_timed_out.load(Ordering::Acquire) {
+        let keepalive_clean = self.stop_web_keepalive_coordinator_until(deadline).await;
+        if !coordinator_clean
+            || !keepalive_clean
+            || self.coordinator_timed_out.load(Ordering::Acquire)
+        {
             unfinished_stages.push("session_memory_coordinator".to_string());
         }
 

@@ -94,7 +94,7 @@ fi
 require_path "$BACKEND_ROOT/infrastructure/runtime"
 require_path "$BACKEND_ROOT/infrastructure/extensions"
 require_path "$BACKEND_ROOT/domain/memory/evidence"
-require_path "$BACKEND_ROOT/domain/mounting/planning.rs"
+require_path "$BACKEND_ROOT/domain/mounting/read_models.rs"
 
 # Enable only for the final structural acceptance; the migration phase keeps
 # this disabled until the legacy roots have actually been retired.
@@ -377,9 +377,26 @@ if [ -n "$NON_ENTRY_BRIDGE_HITS" ]; then
   fail=1
 fi
 
-# Backend line limit check: enforce max 500 lines for production files
+# Backend line limit check: warn above 500 lines, fail above 1000 lines for production files
 if [ -d "$BACKEND_ROOT" ]; then
   if ! node "$SCRIPT_DIR/check-backend-line-limits.mjs" "$ROOT"; then
+    fail=1
+  fi
+fi
+
+# Frontend line limit check: same 500/1000 thresholds over .ts/.tsx business
+# sources, with a ratchet baseline for existing oversize modules.
+if [ -d "$ROOT/frontend/src" ]; then
+  if ! node "$SCRIPT_DIR/check-frontend-line-limits.mjs" "$ROOT"; then
+    fail=1
+  fi
+fi
+
+# ADR-0017 私有任务事件棘轮：桌面宿主里的私有 *-task-updated 通道只准收缩。
+# 扫描 Rust 源码字符串字面量，因此 const 定义的通道与内联 emit 同等受管；
+# 事件名按精确白名单匹配，统一出口 task-updated 豁免。
+if [ -d "$DESKTOP_ROOT" ]; then
+  if ! node "$SCRIPT_DIR/check-private-task-events.mjs" "$ROOT"; then
     fail=1
   fi
 fi

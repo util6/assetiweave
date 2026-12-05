@@ -1,25 +1,28 @@
-import { z } from "zod";
+import type { FieldErrors, Resolver } from "react-hook-form";
 import type { SourceImportFormValues } from "../../utils/sourceImport";
 
-export const sourceFormSchema = z.object({
-  enabled: z.boolean(),
-  excludeGlobsText: z.string(),
-  includeGlobsText: z.string(),
-  name: z.string(),
-  priority: z.string().refine(
-    (value) => {
-      const trimmed = value.trim();
-      if (trimmed === "") {
-        return true;
-      }
-      const num = Number(trimmed);
-      return Number.isInteger(num);
-    },
-    { message: "invalid" },
-  ),
-  rootPath: z
-    .string()
-    .refine((value) => value.trim().length > 0, { message: "required" }),
-}) satisfies z.ZodType<SourceImportFormValues>;
+export type SourceFormValues = SourceImportFormValues;
 
-export type SourceFormValues = z.infer<typeof sourceFormSchema>;
+export function validateSourceFormValues(
+  values: SourceFormValues,
+): FieldErrors<SourceFormValues> {
+  const errors: FieldErrors<SourceFormValues> = {};
+  if (values.rootPath.trim().length === 0) {
+    errors.rootPath = { type: "validate", message: "required" };
+  }
+  const trimmedPriority = values.priority.trim();
+  if (trimmedPriority !== "" && !Number.isInteger(Number(trimmedPriority))) {
+    errors.priority = { type: "validate", message: "invalid" };
+  }
+  return errors;
+}
+
+export const sourceFormResolver: Resolver<SourceFormValues> = async (
+  values,
+) => {
+  const errors = validateSourceFormValues(values);
+  if (Object.keys(errors).length > 0) {
+    return { values: {}, errors };
+  }
+  return { values, errors: {} };
+};

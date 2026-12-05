@@ -17,8 +17,8 @@ async fn seed(pool: &SqlitePool, statements: &[&str]) {
 
 fn source_fixture(adapter_id: &str) -> String {
     format!(
-        "INSERT INTO conversation_sources (tenant_id, id, adapter_id, name, kind, location, enabled, created_at, updated_at) \
-         VALUES ('{TENANT}', '{SOURCE}', '{adapter_id}', 'Source', 'fs', '/path', 1, '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')"
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('{TENANT}', '{SOURCE}', '{adapter_id}', 'Source', 'fs', '/path', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')"
     )
 }
 
@@ -40,17 +40,14 @@ fn turn_fixture(
     turn_id: &str,
     session_id: &str,
     turn_index: i64,
-    _question_id: &str,
+    _prompt: &str,
     started_at: Option<&str>,
     imported_at: &str,
 ) -> String {
-    let started_at = match started_at {
-        Some(value) => format!("'{value}'"),
-        None => "NULL".to_string(),
-    };
+    let started_at = format!("'{}'", started_at.unwrap_or(imported_at));
     format!(
-        "INSERT INTO conversation_turns (tenant_id, id, session_id, external_id, turn_index, prompt, started_at, fingerprint, missing, imported_at) \
-         VALUES ('{TENANT}', '{turn_id}', '{session_id}', 'ext-{turn_id}', {turn_index}, 'prompt {turn_id}', {started_at}, 'fp-{turn_id}', 0, '{imported_at}')"
+        "INSERT INTO conversation_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
+         VALUES ('{TENANT}', '{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
     )
 }
 
@@ -58,17 +55,14 @@ fn web_turn_fixture(
     turn_id: &str,
     session_id: &str,
     turn_index: i64,
-    _question_id: &str,
+    _prompt: &str,
     started_at: Option<&str>,
     imported_at: &str,
 ) -> String {
-    let started_at = match started_at {
-        Some(value) => format!("'{value}'"),
-        None => "NULL".to_string(),
-    };
+    let started_at = format!("'{}'", started_at.unwrap_or(imported_at));
     format!(
-        "INSERT INTO web_record_turns (tenant_id, id, session_id, external_id, turn_index, prompt, started_at, fingerprint, missing, imported_at) \
-         VALUES ('{TENANT}', '{turn_id}', '{session_id}', 'ext-{turn_id}', {turn_index}, 'prompt {turn_id}', {started_at}, 'fp-{turn_id}', 0, '{imported_at}')"
+        "INSERT INTO web_record_turns (tenant_id, id, session_id, turn_index, prompt, started_at, imported_at) \
+         VALUES ('{TENANT}', '{turn_id}', '{session_id}', {turn_index}, 'prompt {turn_id}', {started_at}, '{imported_at}')"
     )
 }
 
@@ -88,8 +82,8 @@ async fn recall(
     until: Option<&str>,
     limit: usize,
     offset: usize,
-) -> (usize, Vec<MemoryRecallQuestionRef>) {
-    list_memory_recall_question_refs_sqlx(pool, TENANT, scope, since, until, true, limit, offset)
+) -> (usize, Vec<MemoryRecallTurnRef>) {
+    list_memory_recall_turn_refs_sqlx(pool, TENANT, scope, since, until, true, limit, offset)
         .await
         .expect("list recall refs")
 }
@@ -122,18 +116,25 @@ async fn recall_units_locate_by_first_turn_started_at_not_import_time() {
     let (total, refs) = recall(&pool, &scope(), Some("2026-10-20T09:00:00Z"), None, 10, 0).await;
     assert_eq!(total, 1);
     assert_eq!(refs.len(), 1);
-    assert_eq!(refs[0].question_id, "q-1");
+    assert_eq!(refs[0].turn_id, "q-1");
 }
 
 #[tokio::test]
-async fn recall_units_fall_back_to_import_time_and_count_each_group_once() {
+async fn recall_units_are_positioned_by_started_at_and_count_each_group_once() {
     let pool = create_test_pool().await;
     seed(
         &pool,
         &[
             &source_fixture(ADAPTER),
             &session_fixture("s-1", "2026-10-22T10:00:00Z"),
-            &turn_fixture("q-a", "s-1", 0, "q-a", None, "2026-10-22T10:00:00Z"),
+            &turn_fixture(
+                "q-a",
+                "s-1",
+                0,
+                "q-a",
+                Some("2026-10-22T10:00:00Z"),
+                "2026-10-22T10:00:00Z",
+            ),
             &turn_fixture(
                 "q-b",
                 "s-1",
@@ -142,8 +143,14 @@ async fn recall_units_fall_back_to_import_time_and_count_each_group_once() {
                 Some("2026-10-22T11:00:00Z"),
                 "2026-10-22T11:00:00Z",
             ),
-            // 空白开始时间与缺失同义，同样回退到导入时间。
-            &turn_fixture("q-c", "s-1", 2, "q-c", Some("   "), "2026-10-22T12:00:00Z"),
+            &turn_fixture(
+                "q-c",
+                "s-1",
+                2,
+                "q-c",
+                Some("2026-10-22T12:00:00Z"),
+                "2026-10-22T12:00:00Z",
+            ),
         ],
     )
     .await;
@@ -160,14 +167,14 @@ async fn recall_units_fall_back_to_import_time_and_count_each_group_once() {
     // 三个分组各计一次，组内多轮不重复计入。
     assert_eq!(total, 3);
     assert_eq!(refs.len(), 3);
-    assert_eq!(refs[0].question_id, "q-c");
-    assert_eq!(refs[0].question_index, 2);
-    assert_eq!(refs[1].question_id, "q-b");
-    assert_eq!(refs[1].question_index, 1);
-    assert_eq!(refs[2].question_id, "q-a");
-    assert_eq!(refs[2].question_index, 0);
+    assert_eq!(refs[0].turn_id, "q-c");
+    assert_eq!(refs[0].turn_index, 2);
+    assert_eq!(refs[1].turn_id, "q-b");
+    assert_eq!(refs[1].turn_index, 1);
+    assert_eq!(refs[2].turn_id, "q-a");
+    assert_eq!(refs[2].turn_index, 0);
 
-    // 落在导入时间之前一秒的窗口不应命中回退分组。
+    // 窗口上界早于首轮开始时间时不应命中任何分组。
     let (total, refs) = recall(&pool, &scope(), None, Some("2026-10-22T09:59:59Z"), 10, 0).await;
     assert_eq!(total, 0);
     assert!(refs.is_empty());
@@ -252,7 +259,7 @@ async fn recall_window_compares_normalized_utc_instants() {
     )
     .await;
     assert_eq!(total, 1);
-    assert_eq!(refs[0].question_id, "q-utc");
+    assert_eq!(refs[0].turn_id, "q-utc");
 
     // 文本序会把 00:30+08:00 误判进 10-20 的窗口；按真实时刻它属于前一日。
     let (total, refs) = recall(
@@ -265,7 +272,7 @@ async fn recall_window_compares_normalized_utc_instants() {
     )
     .await;
     assert_eq!(total, 1);
-    assert_eq!(refs[0].question_id, "q-offset");
+    assert_eq!(refs[0].turn_id, "q-offset");
 
     let (total, _) = recall(&pool, &scope(), Some("2026-10-20T00:00:00Z"), None, 10, 0).await;
     assert_eq!(total, 1, "偏移时刻归一后只有 s-utc 落在 10-20 之后");
@@ -307,7 +314,7 @@ async fn recall_pagination_is_stable_for_same_second_units() {
     let (_, second) = recall(&pool, &scope(), None, None, 2, 2).await;
     let (_, repeated) = recall(&pool, &scope(), None, None, 2, 0).await;
 
-    let order = |refs: &[MemoryRecallQuestionRef]| {
+    let order = |refs: &[MemoryRecallTurnRef]| {
         refs.iter()
             .map(|item| item.session_id.clone())
             .collect::<Vec<_>>()
@@ -353,7 +360,7 @@ async fn recall_enumerates_web_records_symmetrically_and_skips_them_for_project_
     let (total, refs) = recall(&pool, &scope(), None, None, 10, 0).await;
     assert_eq!(total, 2);
     assert_eq!(refs[0].record_kind, MemoryRecordKind::Web);
-    assert_eq!(refs[0].question_id, "q-web");
+    assert_eq!(refs[0].turn_id, "q-web");
     assert_eq!(refs[1].record_kind, MemoryRecordKind::Session);
 
     let project_scope = MemoryScope {
@@ -366,7 +373,7 @@ async fn recall_enumerates_web_records_symmetrically_and_skips_them_for_project_
 }
 
 #[tokio::test]
-async fn load_recall_parts_derives_matching_question_id_for_both_session_and_web() {
+async fn load_recall_parts_matches_turn_ids_for_both_session_and_web() {
     let pool = create_test_pool().await;
     seed(
         &pool,
@@ -398,35 +405,35 @@ async fn load_recall_parts_derives_matching_question_id_for_both_session_and_web
     )
     .await;
 
-    // 1. Session parts lookup by question id
-    let parts = load_recall_parts_for_questions_sqlx(
+    // 1. Session parts lookup by turn id
+    let parts = load_recall_parts_for_turns_sqlx(
         &pool,
         TENANT,
         MemoryRecordKind::Session,
-        &["conversation-question-part-001".to_string()],
+        &["conversation-turn-part-001".to_string()],
     )
     .await
     .expect("load session recall parts");
     assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].question_id, "conversation-question-part-001");
+    assert_eq!(parts[0].turn_id, "conversation-turn-part-001");
     assert_eq!(parts[0].text.as_deref(), Some("hello world"));
 
-    // 2. Web parts lookup by question id
-    let web_parts = load_recall_parts_for_questions_sqlx(
+    // 2. Web parts lookup by turn id
+    let web_parts = load_recall_parts_for_turns_sqlx(
         &pool,
         TENANT,
         MemoryRecordKind::Web,
-        &["web-record-question-part-001".to_string()],
+        &["web-record-turn-part-001".to_string()],
     )
     .await
     .expect("load web recall parts");
     assert_eq!(web_parts.len(), 1);
-    assert_eq!(web_parts[0].question_id, "web-record-question-part-001");
+    assert_eq!(web_parts[0].turn_id, "web-record-turn-part-001");
     assert_eq!(web_parts[0].text.as_deref(), Some("web response"));
 
-    // 3. Question ref list derives matching question id
+    // 3. Recall ref list returns the same turn id
     let (_, refs) = recall(&pool, &scope(), None, None, 10, 0).await;
-    let question_ids: Vec<_> = refs.iter().map(|r| r.question_id.as_str()).collect();
-    assert!(question_ids.contains(&"conversation-question-part-001"));
-    assert!(question_ids.contains(&"web-record-question-part-001"));
+    let turn_ids: Vec<_> = refs.iter().map(|r| r.turn_id.as_str()).collect();
+    assert!(turn_ids.contains(&"conversation-turn-part-001"));
+    assert!(turn_ids.contains(&"web-record-turn-part-001"));
 }

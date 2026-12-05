@@ -4,8 +4,7 @@ use super::dispatch::*;
 use super::types::*;
 use crate::adapters::engine::protocol;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
@@ -18,7 +17,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.overview().await,
         &[],
-        Some("assetiweave-cli overview")
+        Some("aiwc overview")
     ),
     command!(
         "tenant.list",
@@ -30,7 +29,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_tenants().await,
         &[],
-        Some("assetiweave-cli tenant list")
+        Some("aiwc tenant list")
     ),
     command!(
         "tenant.active",
@@ -42,7 +41,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.active_tenant().await,
         &[],
-        Some("assetiweave-cli tenant active")
+        Some("aiwc tenant active")
     ),
     command!(
         "tenant.create",
@@ -58,7 +57,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("slug", "Tenant stable slug"),
             param!("set_active", "Switch to the created tenant", ["setActive"]),
         ],
-        Some("assetiweave-cli tenant create <name>")
+        Some("aiwc tenant create <name>")
     ),
     command!(
         "tenant.switch",
@@ -70,7 +69,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::IdParams,
         ServiceAsync => |service, params| service.switch_tenant(params.id).await,
         &[param!("id", "Tenant identifier")],
-        Some("assetiweave-cli tenant switch <tenant-id>")
+        Some("aiwc tenant switch <tenant-id>")
     ),
     command!(
         "doctor.run",
@@ -82,7 +81,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.run_doctor().await,
         &[],
-        Some("assetiweave-cli doctor")
+        Some("aiwc doctor")
     ),
     command!(
         "system.version",
@@ -94,7 +93,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         System => |_params| protocol::version_info(),
         &[],
-        Some("assetiweave-cli version")
+        Some("aiwc version")
     ),
     command!(
         "schema.list",
@@ -106,7 +105,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         System => |_params| schema_index(),
         &[],
-        Some("assetiweave-cli schema")
+        Some("aiwc schema")
     ),
     command!(
         "schema.get",
@@ -118,7 +117,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         SchemaGetParams,
         System => |params| params.method.as_deref().map_or_else(schema_index, schema_get),
         &[param!("method", "Method name to inspect")],
-        Some("assetiweave-cli schema <method>")
+        Some("aiwc schema <method>")
     ),
     command!(
         "get_app_overview",
@@ -194,7 +193,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.get_app_settings().await,
         &[],
-        Some("assetiweave-cli settings show")
+        Some("aiwc settings show")
     ),
     command!(
         "save_app_settings",
@@ -206,7 +205,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         crate::backend::application::SaveAppSettingsParams,
         ServiceAsync => |service, params| service.save_app_settings(Value::Object(params.settings.into_iter().collect())).await,
         &[param!("settings", "Normalized application settings object")],
-        Some("assetiweave-cli settings save --json <json>")
+        Some("aiwc settings save --json <json>")
     ),
     command!(
         "initialize_app_locale_if_unset",

@@ -20,7 +20,25 @@ import type { TaskView } from "../../types/taskCenter";
 import { useQueryScope } from "../query/QueryScopeProvider";
 import { taskKeys } from "../query/taskKeys";
 import { useAppSettings } from "../../store/settings/useAppSettings";
+import { useAppUiStore } from "../../store/ui/appUiStore";
+import type { SettingsPanelId } from "../../store/settings/settingsSchema";
+import { useI18n } from "../../i18n/I18nProvider";
+import type { Translator } from "../../i18n/types";
 import { taskInvalidationRegistry } from "./taskInvalidationRegistry";
+import {
+  conversationSyncNotice,
+  readConversationSyncDiagnostics,
+} from "./conversationSyncDiagnostics";
+
+/**
+ * Actionable next step attached to a notification. Rendered by
+ * `TaskNotificationBubble` so the same unified channel that announces a task can
+ * also send the user to the surface that fixes it (#352).
+ */
+export interface TaskNotificationAction {
+  label: string;
+  panel: SettingsPanelId;
+}
 
 export interface TaskNotificationItem {
   id: string;
@@ -30,6 +48,67 @@ export interface TaskNotificationItem {
   isFailure: boolean;
   durationMs: number;
   createdAt: number;
+  action?: TaskNotificationAction;
+}
+
+/** Task kind emitted for `aiwc conversation sync` / the desktop sync command. */
+const CONVERSATION_SYNC_KIND = "conversationsync";
+
+/**
+ * #352: the structured sync diagnostics (`outcome` + `skippedPlugins`) reach the
+ * task center as `task.result`. Turn them into notification copy so an empty run
+ * can never be announced as a generic "(已完成)".
+ */
+function conversationSyncCopy(
+  task: TaskView,
+  t: Translator,
+): {
+  title: string;
+  message: string;
+  action?: TaskNotificationAction;
+  isEmptyRun: boolean;
+} | null {
+  if (task.kind !== CONVERSATION_SYNC_KIND) {
+    return null;
+  }
+  const diagnostics = readConversationSyncDiagnostics(task.result);
+  if (!diagnostics) {
+    return null;
+  }
+  const notice = conversationSyncNotice(diagnostics);
+  if (!notice) {
+    return null;
+  }
+
+  const body = t(notice.bodyKey, notice.bodyParams);
+  // The bubble already truncates to two lines and expands on demand, so the
+  // per-plugin reasons ride along in the same message (#352 "可展开原因").
+  const message =
+    notice.skippedPlugins.length > 0
+      ? [
+          body,
+          ...notice.skippedPlugins.map((plugin) =>
+            plugin.reason
+              ? `${plugin.pluginId} — ${plugin.reason}`
+              : plugin.pluginId,
+          ),
+        ].join("\n")
+      : body;
+
+  const action =
+    notice.guideTarget && notice.guideLabelKey
+      ? {
+          label: t(notice.guideLabelKey),
+          panel: notice.guideTarget,
+        }
+      : undefined;
+
+  return {
+    title: t(notice.titleKey, notice.titleParams),
+    message,
+    action,
+    isEmptyRun: notice.isEmptyRun,
+  };
 }
 
 export interface TaskCenterContextValue {
@@ -47,6 +126,7 @@ export interface TaskCenterContextValue {
   refresh: () => Promise<void>;
   currentNotification: TaskNotificationItem | null;
   dismissNotification: (id: string) => void;
+  suppressTaskNotification: (taskId: string) => void;
 }
 
 const TaskCenterContext = createContext<TaskCenterContextValue | null>(null);
@@ -65,6 +145,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const queryKey = taskKeys.resource(activeScope, "task_center_all");
   const { settings } = useAppSettings();
+  const { t } = useI18n();
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const lastSelectedIdRef = useRef<string | null>(null);
@@ -74,6 +155,11 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
 
   // Track previous task states to detect transitions into terminal
   const prevTasksRef = useRef<Map<string, TaskView>>(new Map());
+  const suppressedNotificationTaskIdsRef = useRef<Set<string>>(new Set());
+
+  const suppressTaskNotification = useCallback((taskId: string) => {
+    suppressedNotificationTaskIdsRef.current.add(taskId);
+  }, []);
 
   const query = useQuery<TaskView[]>({
     queryKey,
@@ -172,14 +258,22 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         task.failures[0]?.message ||
         (isFailure ? "任务执行遇到异常" : "任务已顺利完成");
 
+      // #352: a conversation sync that ran out of plugins must name the concrete
+      // reason and offer the fixing entry point instead of a generic "done".
+      const syncCopy = conversationSyncCopy(task, t);
+
       const item: TaskNotificationItem = {
         id: `${task.id}-${task.revision}`,
         task,
-        title,
-        message,
+        title: syncCopy?.title ?? title,
+        message: syncCopy?.message ?? message,
         isFailure,
-        durationMs,
+        durationMs:
+          syncCopy?.isEmptyRun && !isFailure
+            ? Math.max(durationMs, 12000)
+            : durationMs,
         createdAt: Date.now(),
+        ...(syncCopy?.action ? { action: syncCopy.action } : {}),
       };
 
       setNotificationQueue((prev) => {
@@ -193,7 +287,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [settings?.showTaskNotifications],
+    [settings?.showTaskNotifications, t],
   );
 
   const dismissNotification = useCallback((id: string) => {
@@ -224,7 +318,20 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       const nowTerminal = isTerminalState(snapshot.state);
 
       if (wasActive && nowTerminal) {
-        enqueueNotification(snapshot);
+        const isSuppressed = suppressedNotificationTaskIdsRef.current.has(
+          snapshot.id,
+        );
+        if (isSuppressed) {
+          suppressedNotificationTaskIdsRef.current.delete(snapshot.id);
+        }
+        const isSearchTask = snapshot.kind === "conversationcontentsearch";
+        const shouldSkipSearchNotification =
+          isSearchTask &&
+          (snapshot.state === "canceled" ||
+            useAppUiStore.getState().conversationSearchDialogOpen);
+        if (!isSuppressed && !shouldSkipSearchNotification) {
+          enqueueNotification(snapshot);
+        }
       }
 
       const isStructural =
@@ -335,6 +442,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       refresh,
       currentNotification,
       dismissNotification,
+      suppressTaskNotification,
     }),
     [
       tasks,
@@ -351,6 +459,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       refresh,
       currentNotification,
       dismissNotification,
+      suppressTaskNotification,
     ],
   );
 

@@ -2,30 +2,16 @@
 
 use super::super::BackgroundTaskRegistry;
 use super::super::{
-    background_task_status, dedupe_non_empty, extension_lifecycle_key, impl_basic_projection,
-    runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
+    background_task_status, runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
 };
 use crate::backend::{
-    application::{
-        AgentMarketRefreshResult, AppResult, ConversationAdapterPackageInstallParams,
-        ConversationAdapterPackageUninstallParams, ConversationScriptInstallParams,
-        ConversationSyncMode, ConversationSyncParams, SkillAcquireParams,
-    },
-    domain::{AppErrorView, CatalogAsset},
-    infrastructure::agent_market::{AgentLifecycleTaskSnapshot, ProgressSnapshot},
-    infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
-    },
-    infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
-        TaskState,
-    },
+    application::{AppResult, ConversationSyncMode, ConversationSyncParams},
+    domain::AppErrorView,
+    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
 use uuid::Uuid;
 
 /// 会话同步任务进度快照
@@ -160,8 +146,10 @@ impl BackgroundTaskRegistry {
             Some(tenant_id),
             TaskKind::ConversationSync,
             &snapshot.id,
-            Some(title.to_string()),
-            Some(category.to_string()),
+            super::super::ProjectionRegistrationMeta {
+                title: Some(title.to_string()),
+                category: Some(category.to_string()),
+            },
             Some(format!("{tenant_id}:{}", scope.dedup_key())),
             scope
                 .conflict_keys()
@@ -173,7 +161,7 @@ impl BackgroundTaskRegistry {
             ExternalRegistrationOutcome::Started(ref runtime)
             | ExternalRegistrationOutcome::Existing(ref runtime)
             | ExternalRegistrationOutcome::Conflict(ref runtime) => Ok((
-                self.projection_from_runtime(&runtime)?,
+                self.projection_from_runtime(runtime)?,
                 matches!(&registration, ExternalRegistrationOutcome::Started(_)),
             )),
         }
@@ -215,7 +203,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn conversation_sync_snapshot(
         &self,
     ) -> AppResult<Option<ConversationSyncTaskSnapshot>> {
@@ -239,7 +226,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn conversation_sync_snapshots(
         &self,
     ) -> AppResult<Vec<ConversationSyncTaskSnapshot>> {

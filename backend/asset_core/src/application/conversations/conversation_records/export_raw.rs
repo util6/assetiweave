@@ -1,87 +1,45 @@
-use super::*;
 use crate::backend::application::prelude::*;
-use crate::backend::application::AppService;
-use crate::backend::domain::conversations::{ConversationExportFormat, ConversationSource};
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use crate::backend::domain::conversations::{ConversationExportFormat, ConversationStream};
+use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[derive(Debug, Serialize)]
-pub struct ConversationRawQuestion {
-    id: String,
-    session_id: String,
-    pub title: Option<String>,
-    created_at: String,
-    updated_at: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct ConversationRawExport<'a> {
     schema_version: u32,
     format: &'static str,
     record_kind: &'a str,
-    source: &'a ConversationSource,
+    source: &'a ConversationStream,
     pub session: &'a crate::backend::domain::ConversationSession,
-    questions: Vec<ConversationRawQuestion>,
-    question_turns: Vec<crate::backend::domain::ConversationQuestionTurn>,
     turns: Vec<crate::backend::domain::ConversationTurn>,
     parts: Vec<crate::backend::domain::ConversationPart>,
 }
 
-pub fn question_detail_matches_export_selection(
-    question: &crate::backend::domain::conversations::ConversationQuestionDetail,
+pub fn turn_detail_matches_export_selection(
+    detail: &crate::backend::domain::conversations::ConversationTurnDetail,
     selected: &BTreeSet<&String>,
 ) -> bool {
-    if selected.is_empty() {
-        return true;
-    }
-    selected.contains(&question.question.id)
-        || question
-            .turns
-            .iter()
-            .any(|turn| selected.contains(&turn.id))
+    selected.is_empty() || selected.contains(&detail.turn.id)
 }
 
 pub fn export_conversation_raw_json(
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-    source: &ConversationSource,
-    question_ids: &[String],
+    source: &ConversationStream,
+    turn_ids: &[String],
     record_kind: &str,
 ) -> AppResult<String> {
-    let selected = question_ids.iter().collect::<BTreeSet<_>>();
-    let selected_questions = detail
-        .questions
+    let selected = turn_ids.iter().collect::<BTreeSet<_>>();
+    let selected_turns = detail
+        .turns
         .iter()
-        .filter(|question| question_detail_matches_export_selection(question, &selected))
+        .filter(|turn| turn_detail_matches_export_selection(turn, &selected))
         .collect::<Vec<_>>();
-    let questions = selected_questions
+    let turns = selected_turns
         .iter()
-        .map(|question| ConversationRawQuestion {
-            id: question.question.id.clone(),
-            session_id: question.question.session_id.clone(),
-            title: question.question.title.clone(),
-            created_at: question.question.created_at.clone(),
-            updated_at: question.question.updated_at.clone(),
-        })
+        .map(|detail| detail.turn.clone())
         .collect();
-    let question_turns = detail
-        .questions
+    let parts = selected_turns
         .iter()
-        .filter(|question| question_detail_matches_export_selection(question, &selected))
-        .flat_map(|question| question.question_turns.iter().cloned())
-        .collect();
-    let turns = detail
-        .questions
-        .iter()
-        .filter(|question| question_detail_matches_export_selection(question, &selected))
-        .flat_map(|question| question.turns.iter().cloned())
-        .collect();
-    let parts = detail
-        .questions
-        .iter()
-        .filter(|question| question_detail_matches_export_selection(question, &selected))
-        .flat_map(|question| question.parts.iter().cloned())
+        .flat_map(|detail| detail.parts.iter().cloned())
         .collect();
     serde_json::to_string_pretty(&ConversationRawExport {
         schema_version: 1,
@@ -89,32 +47,26 @@ pub fn export_conversation_raw_json(
         record_kind,
         source,
         session: &detail.session,
-        questions,
-        question_turns,
         turns,
         parts,
     })
     .map_err(AppError::external)
 }
 
-pub fn export_question_title(
-    question: &crate::backend::domain::conversations::ConversationQuestionDetail,
+pub fn export_turn_title(
+    detail: &crate::backend::domain::conversations::ConversationTurnDetail,
 ) -> String {
-    question
-        .question
+    detail
+        .turn
         .title
         .as_deref()
         .filter(|title| !title.trim().is_empty())
         .map(str::to_string)
         .or_else(|| {
-            question
-                .turns
-                .iter()
-                .map(|turn| turn.prompt.trim())
-                .find(|text| !text.is_empty())
-                .map(|text| text.chars().take(96).collect())
+            let prompt = detail.turn.prompt.trim();
+            (!prompt.is_empty()).then(|| prompt.chars().take(96).collect())
         })
-        .unwrap_or_else(|| "Question".to_string())
+        .unwrap_or_else(|| "Prompt".to_string())
 }
 
 pub fn humanize_card_kind(kind: &str) -> String {
@@ -124,21 +76,18 @@ pub fn humanize_card_kind(kind: &str) -> String {
         .replace(['-', '_'], " ")
 }
 
-pub fn validate_export_question_ids(
+pub fn validate_export_turn_ids(
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-    question_ids: &[String],
+    turn_ids: &[String],
 ) -> AppResult<()> {
-    if question_ids.is_empty() {
+    if turn_ids.is_empty() {
         return Ok(());
     }
-    for id in question_ids {
-        let found = detail
-            .questions
-            .iter()
-            .any(|q| q.question.id == *id || q.turns.iter().any(|turn| turn.id == *id));
+    for id in turn_ids {
+        let found = detail.turns.iter().any(|detail| detail.turn.id == *id);
         if !found {
             return Err(AppError::NotFound(format!(
-                "conversation question not found in session: {id}"
+                "conversation turn not found in session: {id}"
             )));
         }
     }
@@ -147,7 +96,7 @@ pub fn validate_export_question_ids(
 
 pub fn default_export_relative_path(
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
-    question_ids: &[String],
+    turn_ids: &[String],
     fallback_project_segment: &str,
     format: ConversationExportFormat,
 ) -> PathBuf {
@@ -168,12 +117,12 @@ pub fn default_export_relative_path(
         .chars()
         .rev()
         .collect::<String>();
-    let question_count = question_ids.len();
-    let file_stem = if question_count == 0 {
+    let turn_count = turn_ids.len();
+    let file_stem = if turn_count == 0 {
         sanitize_path_segment(&detail.session.title)
     } else {
         format!(
-            "{}-selected-{question_count}",
+            "{}-selected-{turn_count}",
             sanitize_path_segment(&detail.session.title)
         )
     };

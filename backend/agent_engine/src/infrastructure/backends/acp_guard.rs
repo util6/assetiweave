@@ -174,15 +174,12 @@ impl AcpExecutionGuard {
         }
         self.process.take();
 
-        if !self.preserve_session
-            && self.session_id.is_some()
-            && report.session_deleted != Some(true)
+        if let Some(session_id) = self
+            .session_id
+            .as_ref()
+            .filter(|_| !self.preserve_session && report.session_deleted != Some(true))
+            .map(ToString::to_string)
         {
-            let session_id = self
-                .session_id
-                .as_ref()
-                .expect("session checked before fallback")
-                .to_string();
             if let Some(cleanup) = definition.session_cleanup.as_ref() {
                 let args = cleanup
                     .args

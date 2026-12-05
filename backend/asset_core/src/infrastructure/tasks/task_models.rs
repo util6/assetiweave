@@ -7,13 +7,14 @@ use std::time::Duration;
 pub const TASK_TERMINAL_RETENTION: Duration = Duration::from_secs(10 * 60);
 pub const TASK_TERMINAL_LIMIT: usize = 50;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "PascalCase")]
 pub enum TaskKind {
     ConversationSync,
-    ConversationUsageScan,
+    ConversationContentSearch,
     ConversationDataMaintenance,
     SearchIndexRebuild,
+    /// 保留任务类型：供未来脚本自动化安装链路迁移接入，当前无独立后台流水线。
     ScriptInstall,
     ExtensionLifecycle,
     AiExecution,
@@ -25,6 +26,21 @@ pub enum TaskKind {
     BatchMount,
     GitSourcePull,
     ModelPricingSync,
+    /// 主库空间紧实（`auto_vacuum = INCREMENTAL` + 渐进 `incremental_vacuum`）。
+    /// 只在显式维护入口触发，绝不进入启动或热读路径。
+    DatabaseSpaceReclaim,
+    /// 会话搜索索引的孤儿代际与漂移目录回收（启动期影子任务）。
+    SearchIndexReclaim,
+    /// 网页账号受管浏览器登录。
+    WebAccountLogin,
+    /// 网页账号从浏览器 Profile / 手动凭据导入。
+    WebAccountImport,
+    /// 网页账号在线校验（whoami）。
+    WebAccountVerify,
+    /// 网页账号在线同步（含 L1→L2→L3 串行接管排队）。
+    WebAccountSync,
+    /// 网页账号 24h 后台静默保活（Shadow 准入，绝不弹窗）。
+    WebAccountKeepalive,
     #[serde(other)]
     Other,
 }
@@ -32,7 +48,7 @@ pub enum TaskKind {
 /// 任务准入与托管策略 (ADR-0017 / Issue #79)
 ///
 /// 将业务“功能适配”与运行期“准入管理”彻底解耦：
-/// - `Managed`：全量托管，分配后台协程，实时广播 UI 事件，关键帧持久化到 task_journal；
+/// - `Managed`：全量托管，分配后台协程，实时广播 UI 事件（纯内存真相源，不做 DB 写盘）；
 /// - `Shadow`：灰度观察，后台执行并记录 P95 耗时与失败指标，但对 UI 隐形 (user_visible = false)，用于数据驱动准入决策；
 /// - `Direct`：受控穿透直跑，使用 TaskContext::direct() 零开销内联执行，跳过任务中心调度、锁与持久化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -48,7 +64,7 @@ impl TaskKind {
     pub fn default_category_string(&self) -> &'static str {
         match self {
             Self::ConversationSync => "conversation/sync",
-            Self::ConversationUsageScan => "conversation/usage_scan",
+            Self::ConversationContentSearch => "conversation/search",
             Self::ConversationDataMaintenance => "conversation/maintenance",
             Self::SearchIndexRebuild => "search/rebuild",
             Self::ScriptInstall => "script/install",
@@ -62,6 +78,13 @@ impl TaskKind {
             Self::BatchMount => "mount/batch",
             Self::GitSourcePull => "source/git_pull",
             Self::ModelPricingSync => "conversation/pricing_sync",
+            Self::DatabaseSpaceReclaim => "system/database_space",
+            Self::SearchIndexReclaim => "search/index_reclaim",
+            Self::WebAccountLogin => "account/web_login",
+            Self::WebAccountImport => "account/web_import",
+            Self::WebAccountVerify => "account/web_verify",
+            Self::WebAccountSync => "account/web_sync",
+            Self::WebAccountKeepalive => "account/web_keepalive",
             Self::Other => "other",
         }
     }
@@ -71,6 +94,7 @@ impl TaskKind {
         match self {
             // 外部进程、网络 IO、递归文件系统扫描、批量软链接建立
             Self::ConversationSync
+            | Self::ConversationContentSearch
             | Self::Scan
             | Self::Backup
             | Self::BatchMount
@@ -78,14 +102,25 @@ impl TaskKind {
             | Self::SearchIndexRebuild
             | Self::AiExecution
             | Self::RemoteSkillAcquire
-            | Self::ExtensionLifecycle => TaskAdmission::Managed,
+            | Self::ExtensionLifecycle
+            | Self::WebAccountLogin
+            | Self::WebAccountImport
+            | Self::WebAccountVerify
+            | Self::WebAccountSync
+            // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
+            | Self::DatabaseSpaceReclaim => TaskAdmission::Managed,
+
+            // 长耗时后台同步 / 网络任务：已升级为任务中心全量托管 (Issue #194)，
+            // 显式 `.with_admission(TaskAdmission::Shadow)` 仍可退回影子观测语义。
+            Self::ModelPricingSync => TaskAdmission::Managed,
 
             // 观察期或后台维护操作
-            Self::ConversationUsageScan
-            | Self::ConversationDataMaintenance
+            Self::ConversationDataMaintenance
             | Self::AgentMarketRefresh
             | Self::Memory
-            | Self::ModelPricingSync => TaskAdmission::Shadow,
+            | Self::WebAccountKeepalive
+            // 索引空间回收是启动期的静默收尾，不该在任务中心制造噪音。
+            | Self::SearchIndexReclaim => TaskAdmission::Shadow,
 
             // 纯内联计算或其它操作
             Self::ScriptInstall | Self::Other => TaskAdmission::Direct,
@@ -238,6 +273,8 @@ pub struct TaskStage {
     pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
     #[serde(default)]
     pub steps: Vec<TaskStageStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +305,7 @@ pub struct TaskProgress {
 pub struct TaskSpec {
     pub kind: TaskKind,
     pub admission: TaskAdmission,
+    pub resource_pool: Option<super::task_pool::ResourcePool>,
     pub task_id: Option<String>,
     pub tenant_id: Option<String>,
     pub title: Option<String>,
@@ -286,6 +324,7 @@ impl TaskSpec {
         Self {
             kind,
             admission: kind.default_admission(),
+            resource_pool: None,
             task_id: None,
             tenant_id: None,
             title: None,
@@ -307,6 +346,25 @@ impl TaskSpec {
     pub fn with_admission(mut self, admission: TaskAdmission) -> Self {
         self.admission = admission;
         self
+    }
+
+    pub fn with_resource_pool(mut self, resource_pool: super::task_pool::ResourcePool) -> Self {
+        self.resource_pool = Some(resource_pool);
+        self
+    }
+
+    pub fn resolved_resource_pool(&self) -> super::task_pool::ResourcePool {
+        self.resource_pool
+            .unwrap_or_else(|| self.kind.default_resource_pool())
+    }
+
+    pub fn resolved_user_visible(&self) -> bool {
+        if self.admission == TaskAdmission::Shadow {
+            false
+        } else {
+            self.user_visible
+                .unwrap_or(!matches!(self.kind, TaskKind::Other))
+        }
     }
 
     pub fn with_task_id(mut self, task_id: impl Into<String>) -> Self {
@@ -372,6 +430,8 @@ pub struct TaskSnapshot {
     pub task_id: String,
     pub kind: TaskKind,
     #[serde(default)]
+    pub resource_pool: super::task_pool::ResourcePool,
+    #[serde(default)]
     pub category: String,
     #[serde(skip)]
     pub tenant_id: Option<String>,
@@ -398,6 +458,8 @@ pub struct TaskSnapshot {
     pub change_class: TaskChangeClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_ref: Option<crate::backend::domain::agents::AgentSessionRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
 }
 
 impl TaskSnapshot {
@@ -405,6 +467,7 @@ impl TaskSnapshot {
         Self {
             task_id: task_id.to_string(),
             kind: TaskKind::Other,
+            resource_pool: super::task_pool::ResourcePool::Unbounded,
             category: "noop".to_string(),
             tenant_id: None,
             title: None,
@@ -428,6 +491,7 @@ impl TaskSnapshot {
             result: None,
             change_class: TaskChangeClass::Structural,
             agent_session_ref: None,
+            metadata: None,
         }
     }
 }
@@ -461,3 +525,7 @@ pub struct TaskFilter {
 pub struct ShutdownReport {
     pub unfinished_task_ids: Vec<String>,
 }
+
+#[cfg(test)]
+#[path = "task_models_tests.rs"]
+mod tests;

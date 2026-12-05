@@ -44,12 +44,12 @@ impl LogAccessError {
 
 impl PartialEq<&str> for LogAccessError {
     fn eq(&self, other: &&str) -> bool {
-        self.to_string() == *other
+        crate::backend::domain::system::error::display_eq(self, other)
     }
 }
 
 impl PartialEq<String> for LogAccessError {
     fn eq(&self, other: &String) -> bool {
-        self.to_string() == *other
+        crate::backend::domain::system::error::display_eq(self, other)
     }
 }

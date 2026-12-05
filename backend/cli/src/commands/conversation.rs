@@ -1,14 +1,15 @@
 use crate::args::conversation::{
     ConversationAdapterCommands, ConversationArgs, ConversationCardCommands, ConversationCommands,
-    ConversationDataCommands, ConversationSourceCommands,
+    ConversationDataCommands,
 };
-use crate::args::OutputFormat;
 use crate::error::CliError;
-use crate::render;
+use crate::render::{self, CommandOutput, OutputRenderer};
 use crate::service::CliService;
+use crate::view_models::{AdapterToggleViewModel, AdapterUpgradeViewModel};
 use anyhow::Result;
 
-pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -> Result<()> {
+pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRenderer) -> Result<()> {
+    let format = renderer.format();
     let service = CliService::bootstrap().await?;
     match args.command {
         ConversationCommands::Search(s) => {
@@ -16,10 +17,21 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 Some(ref q) if !q.trim().is_empty() => q.trim().to_string(),
                 _ => return Err(CliError::search_query_required().into()),
             };
+            let since = s
+                .time
+                .resolve()
+                .map_err(|err| *err)?
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
             let res = service
-                .search_conversations(
-                    query, s.kinds, s.limit, s.offset, s.since, s.until, s.timeline,
-                )
+                .search_conversations(crate::service::ConversationSearchCliRequest {
+                    query,
+                    kinds: s.kinds,
+                    limit: s.limit,
+                    offset: s.offset,
+                    since,
+                    until: None,
+                    timeline: s.timeline,
+                })
                 .await
                 .map_err(|err| {
                     CliError::new_with_hint(
@@ -31,38 +43,39 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
             render::render_conversation_search(&res, format);
         }
         ConversationCommands::List(l) => {
-            let (since, until, window_desc) = if !l.time.is_empty() {
-                let time_strs: Vec<&str> = l.time.iter().map(String::as_str).collect();
-                let (s, u, desc) = asset_core::application::resolve_unified_time(&time_strs)?;
-                (s, u, desc)
-            } else {
-                let desc = if let Some(r) = l.range.as_deref() {
-                    Some(format!("in range {r}"))
-                } else if let (Some(s), Some(u)) = (l.since.as_deref(), l.until.as_deref()) {
-                    Some(format!("between {s} and {u}"))
-                } else if let Some(s) = l.since.as_deref() {
-                    if s.contains("..") || s.contains(" - ") || s.contains(" to ") {
-                        Some(format!("in range {s}"))
-                    } else {
-                        Some(format!("since {s}"))
-                    }
-                } else if let Some(u) = l.until.as_deref() {
-                    Some(format!("until {u}"))
-                } else {
-                    l.window.as_deref().map(|w| format!("in past {w}"))
-                };
-                (l.since.clone(), l.until.clone(), desc)
-            };
-            let mut list_args = l;
-            if since.is_some() || until.is_some() {
-                list_args.since = since;
-                list_args.until = until;
-            }
-            let sessions = service.list_conversation_sessions(&list_args).await?;
-            render::render_conversation_sessions(&sessions, format, window_desc.as_deref());
+            let window = l.time.resolve().map_err(|err| *err)?;
+            let since = window
+                .as_ref()
+                .map(|window| window.since(chrono::Utc::now()).to_rfc3339());
+            let window_desc = window.as_ref().map(|window| window.describe());
+            let sessions = service.list_conversation_sessions(&l, since).await?;
+            let watermarks = service.memory_session_watermark_index().await?;
+            render::render_conversation_sessions(
+                &sessions,
+                format,
+                window_desc.as_deref(),
+                &watermarks,
+            );
         }
         ConversationCommands::Outline(o) => {
-            let outline = match service.conversation().get_outline(o.id.clone()).await {
+            if let Some(ref layer_id) = o.layer {
+                if asset_core::backend::domain::conversations::find_layer(layer_id).is_none() {
+                    let available =
+                        asset_core::backend::domain::conversations::available_layer_ids()
+                            .join(", ");
+                    return Err(CliError::new_with_hint(
+                        "INVALID_LAYER",
+                        format!("Unknown layer '{layer_id}'. Available layers: {available}"),
+                        format!("pass one of: {available}"),
+                    )
+                    .into());
+                }
+            }
+            let outline = match service
+                .conversation()
+                .get_outlines(o.ids.clone(), o.detail_level(), o.layer.clone())
+                .await
+            {
                 Ok(outline) => outline,
                 Err(err) => {
                     let full_err = format!("{err:#}");
@@ -70,7 +83,12 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                         || full_err.contains("NotFound")
                         || full_err.contains("no session")
                     {
-                        return Err(CliError::outline_not_found(&o.id).into());
+                        let id_label = if o.ids.len() == 1 {
+                            o.ids[0].clone()
+                        } else {
+                            o.ids.join(", ")
+                        };
+                        return Err(CliError::outline_not_found(&id_label).into());
                     } else {
                         return Err(CliError::new_with_hint(
                             "OUTLINE_FAILED",
@@ -130,11 +148,11 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     .into());
                 }
             };
-            render::render_json_value(&res);
+            render::render_conversation_sync(&res, format);
         }
         ConversationCommands::Adapter(a) => match a.command {
             ConversationAdapterCommands::List => {
-                let adapters = service.list_conversation_adapters()?;
+                let adapters = service.list_conversation_adapters().await?;
                 render::render_conversation_adapters(&adapters, format);
             }
             ConversationAdapterCommands::Inspect(i) => {
@@ -160,29 +178,45 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                 };
                 render::render_json_value(&res);
             }
-        },
-        ConversationCommands::Source(s) => match s.command {
-            ConversationSourceCommands::List => {
-                let res = service.conversation().list_sources().await?;
-                render::render_json_value(&res);
-            }
-            ConversationSourceCommands::Sync(sc) => {
+            ConversationAdapterCommands::Upgrade(u) => {
+                let params = asset_core::application::ConversationAdapterWorkspaceUpgradeParams {
+                    package_dir: u.package_dir,
+                    source_dir: u.source_dir,
+                    developer: u.developer,
+                    dry_run: u.dry_run,
+                    yes: u.yes,
+                };
                 let res = match service
                     .conversation()
-                    .sync_source(sc.source_id.clone(), sc.full)
+                    .upgrade_adapter_workspace(params)
                     .await
                 {
                     Ok(res) => res,
-                    Err(err) => {
-                        let full_err = format!("{err:#}");
-                        if full_err.contains("not found") || full_err.contains("NotFound") {
-                            return Err(CliError::source_not_found(&sc.source_id).into());
-                        } else {
-                            return Err(err);
-                        }
-                    }
+                    Err(err) => return Err(CliError::from_anyhow(&err).into()),
                 };
+                let model = AdapterUpgradeViewModel::from_value(&res);
+                renderer.emit(CommandOutput::structured(model))?;
+            }
+            ConversationAdapterCommands::Unregister(u) => {
+                if !u.dry_run && !u.yes {
+                    return Err(CliError::new_with_hint(
+                        "CONFIRMATION_REQUIRED",
+                        "conversation adapter unregister requires --yes or --dry-run",
+                        "pass --yes to confirm or --dry-run to preview",
+                    )
+                    .into());
+                }
+                let res = service
+                    .conversation()
+                    .unregister_adapter(u.adapter_id, u.dry_run, u.yes)
+                    .await?;
                 render::render_json_value(&res);
+            }
+            ConversationAdapterCommands::Enable(e) => {
+                render_adapter_toggle(&service, e.adapter_id, true, renderer).await?;
+            }
+            ConversationAdapterCommands::Disable(d) => {
+                render_adapter_toggle(&service, d.adapter_id, false, renderer).await?;
             }
         },
         ConversationCommands::Data(d) => match d.command {
@@ -191,7 +225,7 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     .conversation()
                     .audit_data(a.source, a.record_kind)
                     .await?;
-                render::render_json_value(&res);
+                render::render_conversation_data_audit(&res, format);
             }
             ConversationDataCommands::Repair(r) => {
                 let res = service
@@ -207,7 +241,41 @@ pub async fn handle_conversation(args: ConversationArgs, format: OutputFormat) -
                     .await?;
                 render::render_json_value(&res);
             }
+            ConversationDataCommands::Compact(c) => {
+                let res = service
+                    .conversation()
+                    .compact_database_space(c.health_only, c.yes)
+                    .await?;
+                render::render_json_value(&res);
+            }
+            ConversationDataCommands::Candidates(c) => {
+                let res = service.conversation().list_cleanup_candidates(&c).await?;
+                render::render_conversation_cleanup_candidates(&res, format);
+            }
+            ConversationDataCommands::Cleanup(c) => {
+                let res = service.conversation().cleanup_conversations(&c).await?;
+                render::render_conversation_cleanup(&res, format);
+            }
         },
     }
+    Ok(())
+}
+
+/// Enable/disable share one path: flip `plugins.json`, then render the exact
+/// state the backend persisted (never an optimistic local guess).
+async fn render_adapter_toggle(
+    service: &CliService,
+    adapter_id: String,
+    enabled: bool,
+    renderer: &OutputRenderer,
+) -> Result<()> {
+    let state = service
+        .conversation()
+        .set_adapter_enabled(adapter_id, enabled)
+        .await
+        .map_err(|err| CliError::from_anyhow(&err))?;
+    renderer.emit(CommandOutput::structured(
+        AdapterToggleViewModel::from_enablement(state),
+    ))?;
     Ok(())
 }

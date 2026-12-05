@@ -5,12 +5,6 @@ pub(super) const ORGANIZER_SKILL: &[u8] = include_bytes!(
 pub(super) const ORGANIZER_MANIFEST: &[u8] = include_bytes!(
     "../../../../../builtin-assets/skills/assetiweave-conversation-organizer/assetiweave.skill.json"
 );
-pub(super) const ORGANIZER_ZCODE_MANIFEST: &[u8] =
-    include_bytes!("../../../../../builtin-assets/adapters/zcode/conversation-adapter.json");
-pub(super) const ORGANIZER_ZCODE_ADAPTER: &[u8] =
-    include_bytes!("../../../../../builtin-assets/adapters/zcode/adapter.mjs");
-pub(super) const ORGANIZER_ZCODE_SHELL_PROJECTOR: &[u8] =
-    include_bytes!("../../../../../builtin-assets/adapters/zcode/shell-projector.cjs");
 pub(super) const RECALL_SKILL: &[u8] =
     include_bytes!("../../../../../builtin-assets/skills/assetiweave-conversation-recall/SKILL.md");
 pub(super) const RECALL_MANIFEST: &[u8] = include_bytes!(
@@ -50,21 +44,6 @@ pub(super) const EMBEDDED_FILES: &[EmbeddedFile] = &[
     EmbeddedFile {
         relative_path: "assetiweave-conversation-organizer/assetiweave.skill.json",
         contents: ORGANIZER_MANIFEST,
-        executable: false,
-    },
-    EmbeddedFile {
-        relative_path: "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/conversation-adapter.json",
-        contents: ORGANIZER_ZCODE_MANIFEST,
-        executable: false,
-    },
-    EmbeddedFile {
-        relative_path: "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/adapter.mjs",
-        contents: ORGANIZER_ZCODE_ADAPTER,
-        executable: true,
-    },
-    EmbeddedFile {
-        relative_path: "assetiweave-conversation-organizer/scripts/zcode-conversation-adapter/shell-projector.cjs",
-        contents: ORGANIZER_ZCODE_SHELL_PROJECTOR,
         executable: false,
     },
     EmbeddedFile {

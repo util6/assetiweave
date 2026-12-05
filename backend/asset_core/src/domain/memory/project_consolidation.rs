@@ -32,7 +32,6 @@ pub struct L2CandidateReferenceView {
     pub session_id: String,
     pub reference_key: String,
     pub role: Option<String>,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub part_id: Option<String>,
     pub node_id: Option<String>,
@@ -104,6 +103,8 @@ pub struct ProjectConsolidationResult {
 pub struct L2ProjectMemoryView {
     pub project_key: String,
     pub project_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
     pub items: Vec<L2MemoryItemView>,
     pub last_successful_consolidation_at: Option<String>,
     pub revision_hash: String,

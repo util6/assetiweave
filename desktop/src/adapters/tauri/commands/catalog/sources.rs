@@ -185,7 +185,7 @@ pub(crate) fn cancel_source_scan(
     let snapshot = match state.runtime.task_runtime().cancel(&task_id) {
         CancelOutcome::Requested(s) | CancelOutcome::AlreadyFinished(s) => s,
         CancelOutcome::NotFound => {
-            return Err(AppError::NotFound(format!("任务未找到: {}", task_id)).into())
+            return Err(AppError::NotFound(format!("任务未找到: {}", task_id)))
         }
     };
     Ok(TaskView::from_snapshot(&snapshot))

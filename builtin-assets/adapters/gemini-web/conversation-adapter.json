@@ -2,11 +2,35 @@
   "schema_version": 1,
   "id": "gemini-web",
   "name": "Gemini Web",
-  "version": "0.5.0",
+  "version": "0.6.2",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
     "entry": "adapter.js",
+    "version": ">=20"
+  },
+  "web_plugin_protocol": 2,
+  "site_url": "https://gemini.google.com/app",
+  "target_domains": [
+    "gemini.google.com",
+    "accounts.google.com",
+    "google.com",
+    "www.google.com",
+    "ogs.google.com"
+  ],
+  "web_capabilities": [
+    "login",
+    "whoami",
+    "sync"
+  ],
+  "web_modes": [
+    "http",
+    "headless",
+    "interactive"
+  ],
+  "web_runtime": {
+    "type": "node",
+    "entry": "web-plugin.cjs",
     "version": ">=20"
   },
   "capabilities": [
@@ -20,6 +44,7 @@
     "directory"
   ],
   "card_contract_version": 1,
+  "app_kind": "gemini",
   "card_kinds": [
     {
       "id": "gemini-web.answer",

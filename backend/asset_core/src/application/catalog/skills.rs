@@ -18,7 +18,13 @@ impl AppService {
     }
 
     pub async fn get_skill_backup_settings(&self) -> AppResult<SkillBackupSettings> {
-        super::catalog_ops::skill_backup_settings_sqlx(self.db.pool(), self.tenant_id()).await
+        let home = self.runtime.config().home_dir.clone();
+        super::catalog_ops::skill_backup_settings_with_home_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            Some(&home),
+        )
+        .await
     }
 
     pub async fn update_skill_backup_settings(
@@ -34,9 +40,13 @@ impl AppService {
         let root_path =
             crate::backend::infrastructure::path_utils::normalize_path_for_storage(raw_root_path)?;
 
-        let current =
-            super::catalog_ops::skill_backup_settings_sqlx(self.db.pool(), self.tenant_id())
-                .await?;
+        let home = self.runtime.config().home_dir.clone();
+        let current = super::catalog_ops::skill_backup_settings_with_home_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            Some(&home),
+        )
+        .await?;
         let current_root = PathBuf::from(&current.expanded_root_path);
         let next_root = crate::backend::infrastructure::path_utils::expand_path(&root_path)?;
         if crate::backend::infrastructure::filesystem::same_path_or_text(&current_root, &next_root)
@@ -44,9 +54,10 @@ impl AppService {
             let source = super::catalog_ops::assetiweave_library_source_with_root(root_path);
             crate::backend::store::upsert_source_sqlx(self.db.pool(), self.tenant_id(), &source)
                 .await?;
-            return super::catalog_ops::skill_backup_settings_sqlx(
+            return super::catalog_ops::skill_backup_settings_with_home_sqlx(
                 self.db.pool(),
                 self.tenant_id(),
+                Some(&home),
             )
             .await;
         }
@@ -76,7 +87,12 @@ impl AppService {
             fs::remove_dir_all(&current_root)?;
         }
 
-        super::catalog_ops::skill_backup_settings_sqlx(self.db.pool(), self.tenant_id()).await
+        super::catalog_ops::skill_backup_settings_with_home_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            Some(&home),
+        )
+        .await
     }
 
     pub async fn backup_skill(&self, asset_id: String) -> AppResult<CatalogAsset> {
@@ -143,7 +159,7 @@ impl AppService {
             }
             let source_is_library = source.source_origin == SourceOrigin::AssetiweaveLibrary;
             let target_dir = if source_is_library {
-                PathBuf::from(&asset.absolute_path)
+                crate::backend::infrastructure::path_utils::resolve_asset_path(asset)?
             } else {
                 let asset_name =
                     crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
@@ -167,7 +183,8 @@ impl AppService {
         for index in 0..targets.len() {
             let target = &targets[index];
             if !target.source_is_library {
-                let source_path = Path::new(&target.asset.absolute_path);
+                let source_path =
+                    &crate::backend::infrastructure::path_utils::resolve_asset_path(&target.asset)?;
                 if target.target_dir.exists() {
                     let source_hash =
                         crate::backend::infrastructure::path_utils::hash_path(source_path)?;
@@ -192,8 +209,9 @@ impl AppService {
             on_progress(index + 1, next_asset_id);
         }
 
+        let home = self.runtime.config().home_dir.clone();
         let library_source = super::catalog_ops::assetiweave_library_source_with_root(
-            super::catalog_ops::skill_backup_settings_sqlx(pool, tenant_id)
+            super::catalog_ops::skill_backup_settings_with_home_sqlx(pool, tenant_id, Some(&home))
                 .await?
                 .root_path,
         );
@@ -210,7 +228,10 @@ impl AppService {
                 .iter()
                 .find(|candidate| {
                     candidate.asset.id == target.asset.id
-                        || std::path::Path::new(&candidate.asset.absolute_path) == target_dir
+                        || crate::backend::infrastructure::path_utils::resolve_asset_path(
+                            &candidate.asset,
+                        )
+                        .is_ok_and(|path| path == target_dir)
                         || (target.asset.content_hash.is_some()
                             && candidate.asset.content_hash.as_deref()
                                 == target.asset.content_hash.as_deref())
@@ -267,11 +288,15 @@ impl AppService {
             })?;
         let name = crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
             .validate_path_segment(&name)?;
-        let target_dir =
-            super::catalog_ops::skill_backup_root_sqlx(self.db.pool(), self.tenant_id())
-                .await?
-                .join("downloaded")
-                .join(&name);
+        let home = self.runtime.config().home_dir.clone();
+        let target_dir = super::catalog_ops::skill_backup_root_with_home_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            Some(&home),
+        )
+        .await?
+        .join("downloaded")
+        .join(&name);
         if target_dir.exists() {
             return Err(AppError::Conflict(format!(
                 "downloaded skill already exists: {}",
@@ -293,9 +318,13 @@ impl AppService {
             phase_sink("scanning");
         }
         let library_source = super::catalog_ops::assetiweave_library_source_with_root(
-            super::catalog_ops::skill_backup_settings_sqlx(self.db.pool(), self.tenant_id())
-                .await?
-                .root_path,
+            super::catalog_ops::skill_backup_settings_with_home_sqlx(
+                self.db.pool(),
+                self.tenant_id(),
+                Some(&home),
+            )
+            .await?
+            .root_path,
         );
         let pool = self.db.pool();
         let tenant_id = self.tenant_id();
@@ -313,7 +342,8 @@ impl AppService {
         let asset = library_assets
             .into_iter()
             .find(|candidate| {
-                std::path::Path::new(&candidate.absolute_path) == target_dir.as_path()
+                crate::backend::infrastructure::path_utils::resolve_asset_path(candidate)
+                    .is_ok_and(|path| path == target_dir.as_path())
             })
             .ok_or_else(|| {
                 AppError::NotFound(
@@ -373,7 +403,7 @@ impl AppService {
             )
             .await?;
         }
-        let asset_path = PathBuf::from(&asset.absolute_path);
+        let asset_path = crate::backend::infrastructure::path_utils::resolve_asset_path(&asset)?;
         if asset_path.exists() {
             crate::backend::infrastructure::host_filesystem::HostFilesystem::current()
                 .remove_path(&asset_path)?;

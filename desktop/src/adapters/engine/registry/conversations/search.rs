@@ -1,10 +1,7 @@
 //! Engine 命令注册表：Conversations / Search
 
-use super::super::dispatch::*;
 use super::super::types::*;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
@@ -30,7 +27,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("offset", "Pagination offset"),
             param!("search_options", "Optional retrieval settings", ["searchOptions"]),
         ],
-        Some("assetiweave-cli conversation search --query <query>")
+        Some("aiwc conversation search --query <query>")
     ),
     command!(
         "conversation.search.incremental",
@@ -53,7 +50,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("offset", "Pagination offset"),
             param!("search_options", "Optional retrieval settings", ["searchOptions"]),
         ],
-        Some("assetiweave-cli conversation search incremental --query <query>")
+        Some("aiwc conversation search incremental --query <query>")
     ),
     command!(
         "conversation.search.index.status",
@@ -65,7 +62,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.get_conversation_search_index_status().await,
         &[],
-        Some("assetiweave-cli conversation search index status")
+        Some("aiwc conversation search index status")
     ),
     command!(
         "conversation.search.index.rebuild",
@@ -77,31 +74,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.rebuild_conversation_search_index().await,
         &[],
-        Some("assetiweave-cli conversation search index rebuild")
-    ),
-    command!(
-        "conversation.part.index.status",
-        "conversation.part.index.status",
-        "Get the local conversation part index status",
-        Read,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.get_conversation_part_index_status().await,
-        &[],
-        Some("assetiweave-cli conversation part index status")
-    ),
-    command!(
-        "conversation.part.index.rebuild",
-        "conversation.part.index.rebuild",
-        "Rebuild the derived local conversation part index",
-        Write,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.start_conversation_part_index_rebuild().await,
-        &[],
-        Some("assetiweave-cli conversation part index rebuild")
+        Some("aiwc conversation search index rebuild")
     ),
     command!(
         "conversation.part.translation.update",
@@ -117,7 +90,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("part_id", "Conversation part identifier", ["partId"]),
             param!("translated_text", "Translated content to store", ["translatedText"]),
         ],
-        Some("assetiweave-cli conversation part translation update <part-id> --text <text>")
+        Some("aiwc conversation part translation update <part-id> --text <text>")
     ),
     command!(
         "conversation.card.translation.run",
@@ -261,30 +234,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         false,
         NoParams,
         ServiceAsync => |service, _params| service.rebuild_conversation_search_index().await,
-        &[],
-        None
-    ),
-    command!(
-        "get_conversation_part_index_status",
-        "conversation.part.index.status",
-        "Get the local conversation part index status",
-        Read,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.get_conversation_part_index_status().await,
-        &[],
-        None
-    ),
-    command!(
-        "start_conversation_part_index_rebuild",
-        "conversation.part.index.rebuild",
-        "Rebuild the conversation part index",
-        Write,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.start_conversation_part_index_rebuild().await,
         &[],
         None
     ),

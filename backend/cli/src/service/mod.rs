@@ -8,11 +8,22 @@ use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
 };
 
+pub mod account;
 pub mod agent;
 pub mod conversation;
 pub mod harvester;
 pub mod memory;
 pub mod system;
+
+pub struct ConversationSearchCliRequest {
+    pub query: String,
+    pub kinds: Vec<String>,
+    pub limit: usize,
+    pub offset: usize,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub timeline: bool,
+}
 
 pub struct CliService {
     app_service: AppService,
@@ -51,6 +62,21 @@ impl CliService {
                 "in_process_runtime".to_string(),
             ],
         }
+    }
+
+    /// 批量会话水位索引，供列表渲染与未处理判定共用（一次遍历全部项目状态）。
+    pub async fn memory_session_watermark_index(
+        &self,
+    ) -> Result<std::collections::HashMap<String, u32>> {
+        self.app_service
+            .memory_session_watermark_index()
+            .await
+            .context("failed to build memory watermark index")
+    }
+
+    #[allow(dead_code)]
+    pub fn app_service(&self) -> &AppService {
+        &self.app_service
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {
@@ -334,30 +360,24 @@ impl CliService {
 
     pub async fn search_conversations(
         &self,
-        query: String,
-        kinds: Vec<String>,
-        limit: usize,
-        offset: usize,
-        since: Option<String>,
-        until: Option<String>,
-        timeline: bool,
+        request: ConversationSearchCliRequest,
     ) -> Result<asset_core::application::ConversationSearchResult> {
         let params = asset_core::application::ConversationSearchParams {
             record_kind: None,
             adapter_id: None,
             source_id: None,
             project_path: None,
-            query,
+            query: request.query,
             content_types: vec![],
-            card_kinds: kinds,
+            card_kinds: request.kinds,
             semantic_roles: vec![],
-            include_questions: None,
+            include_prompts: None,
             include_cards: None,
-            since,
-            until,
-            timeline,
-            limit: Some(limit),
-            offset: Some(offset),
+            since: request.since,
+            until: request.until,
+            timeline: request.timeline,
+            limit: Some(request.limit),
+            offset: Some(request.offset),
             search_options: None,
         };
         self.app_service
@@ -369,6 +389,7 @@ impl CliService {
     pub async fn list_conversation_sessions(
         &self,
         args: &crate::args::conversation::ConversationListArgs,
+        since: Option<String>,
     ) -> Result<Vec<asset_core::domain::conversations::ConversationSessionListItem>> {
         let project_path = if args.current_project {
             std::env::current_dir()
@@ -377,29 +398,49 @@ impl CliService {
         } else {
             args.project.clone()
         };
-        let params = asset_core::application::ConversationSessionListParams {
+        let base_params = asset_core::application::ConversationSessionListParams {
             adapter_id: args.adapter.clone(),
             source_id: None,
             query: args.query.clone(),
             limit: Some(args.limit),
             offset: Some(args.offset),
             project_path,
-            since: args.since.clone(),
-            until: args.until.clone(),
-            window: args.window.clone(),
-            range: args.range.clone(),
+            since,
+            until: None,
+            window: None,
+            range: None,
+            parent_session_id: args.parent.clone(),
+            order_asc: false,
+            model_tag_ids: None,
         };
+
+        if !args.unprocessed {
+            return self
+                .app_service
+                .list_conversation_sessions(base_params)
+                .await
+                .context("failed to list conversation sessions");
+        }
+
+        // 未处理过滤与分页顺序由后端统一收口（过滤在分页之前完成）。
         self.app_service
-            .list_conversation_sessions(params)
+            .list_unprocessed_conversation_sessions(
+                asset_core::application::memory::UnprocessedSessionScanParams {
+                    list: base_params,
+                    limit: args.limit,
+                    offset: args.offset,
+                },
+            )
             .await
-            .context("failed to list conversation sessions")
+            .context("failed to list unprocessed conversation sessions")
     }
 
-    pub fn list_conversation_adapters(
+    pub async fn list_conversation_adapters(
         &self,
     ) -> Result<Vec<asset_core::domain::conversations::ConversationAdapter>> {
         self.app_service
             .list_conversation_adapters()
+            .await
             .context("failed to list conversation adapters")
     }
 
@@ -411,6 +452,10 @@ impl CliService {
 
     pub fn memory(&self) -> memory::MemoryOperations<'_> {
         memory::MemoryOperations::new(&self.app_service)
+    }
+
+    pub fn account(&self) -> account::AccountOperations<'_> {
+        account::AccountOperations::new(&self.app_service)
     }
 
     pub fn agent(&self) -> agent::AgentOperations<'_> {

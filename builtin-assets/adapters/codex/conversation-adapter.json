@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "codex",
   "name": "Codex",
-  "version": "1.7.0",
+  "version": "1.9.5",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -13,15 +13,17 @@
     "probe",
     "list_sessions",
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "input_kinds": [
     "live",
-    "file"
+    "file",
+    "sqlite",
+    "directory"
   ],
   "card_contract_version": 1,
   "projection_version": 1,
+  "app_kind": "codex",
   "card_kinds": [
     {
       "id": "codex.answer",
@@ -106,6 +108,25 @@
         "json"
       ],
       "icon_hint": "book-open"
+    },
+    {
+      "id": "codex.subagent",
+      "semantic_role": "subagent",
+      "label": "子代理",
+      "default_renderer": "subagent_tree",
+      "allowed_renderers": [
+        "subagent_tree"
+      ]
+    },
+    {
+      "id": "codex.ambient",
+      "semantic_role": "ambient",
+      "label": "环境探查",
+      "default_renderer": "compact_action",
+      "allowed_renderers": [
+        "compact_action",
+        "plain"
+      ]
     }
   ]
 }

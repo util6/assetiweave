@@ -1,6 +1,4 @@
-import { RefreshCw } from "lucide-react";
 import type { Translator } from "../../i18n/I18nProvider";
-import type { ConversationSyncTaskSnapshot } from "../../services/conversations";
 import {
   DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
   type ConversationContentCardColorSettings,
@@ -20,42 +18,6 @@ import {
   isRedundantConversationCardKind,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
-
-export function ConversationBackgroundTaskIndicator({
-  task,
-  t,
-}: {
-  task: ConversationSyncTaskSnapshot | null;
-  t: Translator;
-}) {
-  if (task?.status !== "running" && task?.status !== "cancelling") {
-    return null;
-  }
-
-  return (
-    <section
-      aria-live="polite"
-      className="ui-task-indicator pointer-events-auto flex w-[min(24rem,calc(100vw-2.5rem))] items-center gap-3 rounded-2xl border px-4 py-3 text-on-surface"
-      role="status"
-    >
-      <span className="ui-task-indicator-icon grid size-9 shrink-0 place-items-center rounded-xl text-status-update">
-        <RefreshCw className="animate-spin" size={17} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-body-sm font-semibold">
-          {t(
-            task.record_kind === "web"
-              ? "conversation.sync.background.webTitle"
-              : "conversation.sync.background.title",
-          )}
-        </span>
-        <span className="mt-0.5 block text-code-sm text-on-surface-variant">
-          {t("conversation.sync.background.description")}
-        </span>
-      </span>
-    </section>
-  );
-}
 
 const contentFilterOptions: ConversationContentType[] = [
   "answer",

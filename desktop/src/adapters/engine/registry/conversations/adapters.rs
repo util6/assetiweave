@@ -1,10 +1,7 @@
 //! Engine 命令注册表：Conversations / Adapters
 
-use super::super::dispatch::*;
 use super::super::types::*;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
@@ -15,7 +12,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        Service => |service, _params| service.list_conversation_adapters(),
+        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
         &[],
         None
     ),
@@ -96,6 +93,34 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
+        "conversation.adapter.enable",
+        "conversation.adapter.enable",
+        "Enable a conversation adapter in plugins.json",
+        Write,
+        Friendly,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, true)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
+        Some("aiwc conversation adapter enable <adapter-id>")
+    ),
+    command!(
+        "conversation.adapter.disable",
+        "conversation.adapter.disable",
+        "Disable a conversation adapter in plugins.json",
+        Write,
+        Friendly,
+        false,
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, false)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
+        Some("aiwc conversation adapter disable <adapter-id>")
+    ),
+    command!(
         "conversation.adapter.try-run",
         "conversation.adapter.try-run",
         "Run a conversation adapter manifest once and validate its NDJSON output",
@@ -112,63 +137,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("yes", "Confirm executing this adapter"),
         ],
         None
-    ),
-    command!(
-        "conversation.source.list",
-        "conversation.source.list",
-        "List conversation sources",
-        Read,
-        Friendly,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
-        &[],
-        Some("assetiweave-cli conversation source list")
-    ),
-    command!(
-        "conversation.source.add",
-        "conversation.source.add",
-        "Create or update a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
-        Some("assetiweave-cli conversation source add --source-json <json>")
-    ),
-    command!(
-        "conversation.source.update",
-        "conversation.source.update",
-        "Update a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
-        Some("assetiweave-cli conversation source update --source-json <json>")
-    ),
-    command!(
-        "conversation.source.disable",
-        "conversation.source.disable",
-        "Disable a conversation source",
-        Write,
-        Friendly,
-        true,
-        crate::backend::application::ConversationSourceDisableParams,
-        ServiceAsync => |service, params| service.disable_conversation_source(params).await,
-        &[
-            param!("id", "Conversation source identifier"),
-            param!("dry_run", "Preview without disabling", ["dryRun"]),
-        ],
-        Some("assetiweave-cli conversation source disable <source-id>")
     ),
     command!(
         "conversation.script.catalog",
@@ -215,7 +183,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| service.list_conversation_adapters(),
+        ServiceAsync => |service, _params| service.list_conversation_adapters().await,
         &[],
         None
     ),
@@ -314,45 +282,31 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
-        "list_conversation_sources",
-        "conversation.source.list",
-        "List conversation sources",
-        Read,
-        App,
-        false,
-        NoParams,
-        ServiceAsync => |service, _params| service.list_conversation_sources().await,
-        &[],
-        None
-    ),
-    command!(
-        "upsert_conversation_source",
-        "conversation.source.add",
-        "Create or update a conversation source",
+        "enable_conversation_adapter",
+        "conversation.adapter.enable",
+        "Enable a conversation adapter in plugins.json",
         Write,
         App,
         false,
-        crate::backend::application::ConversationSourceUpsertParams,
-        ServiceAsync => |service, params| service.upsert_conversation_source(params).await,
-        &[
-            param!("source", "Conversation source record"),
-            param!("dry_run", "Preview without persisting", ["dryRun"]),
-        ],
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, true)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
         None
     ),
     command!(
-        "disable_conversation_source",
-        "conversation.source.disable",
-        "Disable a conversation source",
+        "disable_conversation_adapter",
+        "conversation.adapter.disable",
+        "Disable a conversation adapter in plugins.json",
         Write,
         App,
         false,
-        crate::backend::application::ConversationSourceDisableParams,
-        ServiceAsync => |service, params| service.disable_conversation_source(params).await,
-        &[
-            param!("id", "Conversation source identifier"),
-            param!("dry_run", "Preview without disabling", ["dryRun"]),
-        ],
+        crate::backend::application::ConversationAdapterToggleParams,
+        ServiceAsync => |service, params| service
+            .set_conversation_adapter_enabled(&params.adapter_id, false)
+            .await,
+        &[param!("adapter_id", "Adapter identifier", ["adapterId"])],
         None
     ),
     command!(

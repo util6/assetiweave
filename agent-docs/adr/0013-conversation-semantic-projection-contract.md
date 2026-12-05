@@ -52,5 +52,4 @@ Question 合并/拆分、Shell Execution 一对多展示、搜索重建和历史
 - 搜索、导出、深链接和前端读取共享同一层级 DTO 与 Content Node locator。
 - UI 可以扩展展示节点数量，但持久化 Part 数量仍按真实执行单元计算。
 - Memory 的领域行为不在本决策范围；其后续整体重写应重新定义证据与 Question 消费契约。
-- 本 ADR 记录目标 contract，不等同于最终验收通过；施工后未完成项以
-  `agent-docs/feature-plans/conversation-semantic-projection-refactor/07-post-luna-audit.md` 为准。
+- 本 ADR 记录目标 contract，不等同于最终验收通过；历史验收与收口状态详见 GitHub Issues `#3`～`#16`（均已关闭完成）。

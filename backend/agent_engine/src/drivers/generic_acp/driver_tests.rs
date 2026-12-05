@@ -1,0 +1,465 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use agent_contracts::{
+    DriverKind, ProbeMode, ProviderAdapter, ProviderError, ProviderInstanceConfig,
+    ProviderInstanceId,
+};
+use async_trait::async_trait;
+use serde_json::Value;
+
+use super::{generic_capabilities, GenericAcpDriver, GenericAcpRuntimeConnector};
+use crate::acp::{
+    replay_transport, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, ReplayHandle,
+    ReplayScript, SharedAcpFlavorHook,
+};
+
+/// Connector that replays a recorded ACP frame stream at the subprocess stdio boundary.
+struct ReplayConnector {
+    script: ReplayScript,
+    spawns: Arc<AtomicUsize>,
+    workspaces: Arc<Mutex<Vec<PathBuf>>>,
+    handles: Arc<Mutex<Vec<ReplayHandle>>>,
+    hooked: Arc<Mutex<Vec<bool>>>,
+}
+
+impl ReplayConnector {
+    fn new(script: ReplayScript) -> Self {
+        Self {
+            script,
+            spawns: Arc::new(AtomicUsize::new(0)),
+            workspaces: Arc::new(Mutex::new(Vec::new())),
+            handles: Arc::new(Mutex::new(Vec::new())),
+            hooked: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn spawns(&self) -> usize {
+        self.spawns.load(Ordering::SeqCst)
+    }
+
+    fn hooked(&self) -> Vec<bool> {
+        self.hooked
+            .lock()
+            .map(|hooked| hooked.clone())
+            .unwrap_or_default()
+    }
+
+    fn workspaces(&self) -> Vec<PathBuf> {
+        self.workspaces
+            .lock()
+            .map(|workspaces| workspaces.clone())
+            .unwrap_or_default()
+    }
+
+    fn handles(&self) -> Vec<ReplayHandle> {
+        self.handles
+            .lock()
+            .map(|handles| handles.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl GenericAcpRuntimeConnector for ReplayConnector {
+    async fn connect(
+        &self,
+        options: AcpRuntimeOptions,
+        _spawn: AcpSpawnSpec,
+        flavor: Option<SharedAcpFlavorHook>,
+    ) -> Result<AcpSessionRuntime, ProviderError> {
+        self.spawns.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut workspaces) = self.workspaces.lock() {
+            workspaces.push(options.workspace_root.clone());
+        }
+        if let Ok(mut hooked) = self.hooked.lock() {
+            hooked.push(flavor.is_some());
+        }
+        let (transport, handle) = replay_transport(self.script.clone());
+        if let Ok(mut handles) = self.handles.lock() {
+            handles.push(handle);
+        }
+        AcpSessionRuntime::connect_with_hook(options, transport, None, flavor).await
+    }
+}
+
+/// Connector that fails the handshake after the workspace has been prepared.
+struct FailingConnector {
+    workspaces: Mutex<Vec<PathBuf>>,
+}
+
+impl FailingConnector {
+    fn new() -> Self {
+        Self {
+            workspaces: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn workspaces(&self) -> Vec<PathBuf> {
+        self.workspaces
+            .lock()
+            .map(|workspaces| workspaces.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl GenericAcpRuntimeConnector for FailingConnector {
+    async fn connect(
+        &self,
+        options: AcpRuntimeOptions,
+        _spawn: AcpSpawnSpec,
+        _flavor: Option<SharedAcpFlavorHook>,
+    ) -> Result<AcpSessionRuntime, ProviderError> {
+        if let Ok(mut workspaces) = self.workspaces.lock() {
+            workspaces.push(options.workspace_root.clone());
+        }
+        Err(ProviderError::Protocol {
+            operation: "initialize".to_string(),
+            message: "agent handshake failed".to_string(),
+            retryable: false,
+        })
+    }
+}
+
+fn config(source: serde_json::Value) -> ProviderInstanceConfig {
+    let mut config = ProviderInstanceConfig::new(
+        ProviderInstanceId::parse("generic-one").expect("instance"),
+        DriverKind::GenericAcp,
+    );
+    config.driver_config = Some(source);
+    config
+}
+
+/// Recorded `session/new` config options: a `model` select plus reasoning and mode options.
+fn config_options_fixture() -> Vec<Value> {
+    vec![
+        serde_json::json!({
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "model-beta",
+            "options": [
+                {"value": "model-alpha", "name": "Model Alpha"},
+                {"value": "model-beta", "name": "Model Beta"},
+                {"value": "model-alpha", "name": "Model Alpha Duplicate"}
+            ]
+        }),
+        serde_json::json!({
+            "id": "thought_level",
+            "name": "Reasoning",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "medium",
+            "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "medium", "name": "Medium"}
+            ]
+        }),
+        serde_json::json!({
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "code",
+            "options": [
+                {"value": "code", "name": "Code"},
+                {"value": "ask", "name": "Ask"}
+            ]
+        }),
+    ]
+}
+
+fn option_ids(models: &[agent_contracts::ModelDescriptor]) -> Vec<String> {
+    models
+        .iter()
+        .flat_map(|model| model.option_descriptors.iter())
+        .map(|descriptor| match descriptor {
+            agent_contracts::ProviderOptionDescriptor::Select { id, .. } => id.clone(),
+            agent_contracts::ProviderOptionDescriptor::Boolean { id, .. } => id.clone(),
+        })
+        .collect()
+}
+
+/// Hook that records how often the capability seam ran, proving the hook is wired.
+#[derive(Default)]
+struct RecordingFlavorHook {
+    supplements: Arc<AtomicUsize>,
+}
+
+impl agent_contracts::AcpFlavorHook for RecordingFlavorHook {
+    fn supplement_capabilities(
+        &self,
+        _capabilities: &mut agent_contracts::ProviderCapabilities,
+        _negotiated: &serde_json::Value,
+    ) {
+        self.supplements.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn sent_method(handle: &ReplayHandle, method: &str) -> bool {
+    handle
+        .sent_frames()
+        .iter()
+        .any(|frame| frame.get("method").and_then(Value::as_str) == Some(method))
+}
+
+#[tokio::test]
+async fn reports_generic_acp_driver_kind() {
+    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+    assert_eq!(driver.driver_kind(), DriverKind::GenericAcp);
+}
+
+#[tokio::test]
+async fn capabilities_are_honest_and_stable() {
+    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+    let caps = driver
+        .capabilities(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("capabilities");
+    assert!(caps.supports_streaming);
+    assert!(caps.supports_tool_approval);
+    assert!(caps.supports_structured_questions);
+    assert!(caps.supports_interrupt);
+    assert!(!caps.supports_usage_query);
+    assert!(!caps.supports_native_fork);
+    assert_eq!(caps.supported_permission_modes.len(), 1);
+}
+
+#[tokio::test]
+async fn capabilities_reject_missing_configuration() {
+    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+    let mut instance = config(serde_json::json!({"command": "true"}));
+    instance.driver_config = None;
+    assert!(driver.capabilities(&instance).await.is_err());
+}
+
+#[tokio::test]
+async fn passive_probe_reports_missing_executable() {
+    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+    let instance = config(serde_json::json!({"command": "definitely-not-an-agent-binary"}));
+    let status = driver
+        .probe_status(&instance, ProbeMode::Passive)
+        .await
+        .expect("status");
+    assert!(!status.installed);
+    assert!(!status.available);
+    assert!(status.message.unwrap_or_default().contains("was not found"));
+}
+
+#[tokio::test]
+async fn passive_probe_resolves_installed_command() {
+    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+    let instance = config(serde_json::json!({"command": "echo"}));
+    let status = driver
+        .probe_status(&instance, ProbeMode::Passive)
+        .await
+        .expect("status");
+    assert!(status.installed);
+    assert!(status.available);
+}
+
+#[tokio::test]
+async fn discover_models_drives_models_and_options_from_replayed_frames() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let models = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("models");
+
+    assert_eq!(models.len(), 2, "duplicate slugs must be collapsed");
+    assert_eq!(models[0].slug, "model-alpha");
+    assert_eq!(models[0].name, "Model Alpha");
+    assert_eq!(models[1].slug, "model-beta");
+    assert!(models[1].is_default, "currentValue marks the default model");
+    assert!(!models[0].is_default);
+
+    let option_ids = option_ids(&models);
+    assert!(option_ids.iter().any(|id| id == "thought_level"));
+    assert!(option_ids.iter().any(|id| id == "mode"));
+    assert!(!option_ids.iter().any(|id| id == "model"));
+}
+
+#[tokio::test]
+async fn discover_models_negotiates_through_the_injected_flavor_hook() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let hook = Arc::new(RecordingFlavorHook::default());
+    // All three constructors compose: registry + dialect hook + injected connector.
+    let driver = GenericAcpDriver::new(root.path())
+        .with_registry(super::AcpRegistry::builtin())
+        .with_connector(connector.clone())
+        .with_flavor_hook(Some(hook.clone()));
+    let models = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("models");
+
+    assert_eq!(models.len(), 2);
+    assert_eq!(
+        connector.hooked(),
+        vec![true],
+        "discovery must hand the dialect hook to the connector"
+    );
+    assert_eq!(
+        hook.supplements.load(Ordering::SeqCst),
+        1,
+        "the discovery handshake must run the capability seam"
+    );
+}
+
+#[tokio::test]
+async fn discover_models_closes_the_session_and_removes_the_workspace() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("models");
+
+    assert_eq!(connector.spawns(), 1);
+    let handles = connector.handles();
+    assert!(sent_method(&handles[0], "session/new"));
+    assert!(
+        sent_method(&handles[0], "session/close"),
+        "the throwaway discovery session must be closed"
+    );
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "the temporary discovery workspace must be removed"
+    );
+}
+
+#[tokio::test]
+async fn discover_models_reports_a_structured_error_without_a_model_option() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: vec![serde_json::json!({
+            "id": "thought_level",
+            "name": "Reasoning",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "low",
+            "options": [{"value": "low", "name": "Low"}]
+        })],
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let error = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect_err("missing model option must fail");
+
+    assert!(matches!(error, ProviderError::UnsupportedCapability { .. }));
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "failed discovery must not leave its workspace behind"
+    );
+}
+
+#[tokio::test]
+async fn discover_models_cleans_up_when_the_handshake_fails() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(FailingConnector::new());
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let error = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect_err("handshake failure must surface");
+
+    assert!(matches!(error, ProviderError::Protocol { .. }));
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "a failed handshake must not leak its workspace"
+    );
+}
+
+#[tokio::test]
+async fn passive_probe_never_connects_to_an_agent() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "echo"})),
+            ProbeMode::Passive,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.installed);
+    assert_eq!(
+        connector.spawns(),
+        0,
+        "passive probing must not start any subprocess"
+    );
+}
+
+#[tokio::test]
+async fn active_refresh_probe_stays_passive_until_models_are_discovered() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "echo"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.models.is_empty());
+    assert_eq!(
+        connector.spawns(),
+        0,
+        "status probing stays passive; active discovery runs through discover_models"
+    );
+}
+
+#[tokio::test]
+async fn open_session_rejects_missing_executable() {
+    let root = tempfile::tempdir().expect("root");
+    let driver = GenericAcpDriver::new(root.path());
+    let workspace = tempfile::tempdir().expect("workspace");
+    let input = agent_contracts::OpenSessionRequest {
+        thread_id: agent_contracts::ThreadId::parse("thread-1").expect("thread"),
+        provider_session_id: agent_contracts::ProviderSessionId::parse("session-1")
+            .expect("session"),
+        instance_config: config(serde_json::json!({"command": "definitely-not-an-agent-binary"})),
+        storage_layout: agent_contracts::StorageLayout::T3Isolated,
+        cwd: workspace.path().to_string_lossy().into_owned(),
+        extra_roots: Vec::new(),
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+        interaction_mode: agent_contracts::provider::InteractionMode::default(),
+        model_selection: None,
+        resume_native_thread_id: None,
+    };
+    let error = driver.open_session(input).await.err().expect("spawn fails");
+    assert!(error.to_string().contains("was not found"));
+}
+
+#[test]
+fn generic_capabilities_have_no_native_permission_enforcement() {
+    assert!(!generic_capabilities().native_permission_enforcement);
+    assert!(generic_capabilities().supports_mcp_tools);
+}

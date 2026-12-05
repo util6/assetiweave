@@ -20,13 +20,13 @@ fn test_account_creation() {
 
 #[test]
 fn test_provider_from_str() {
-    assert_eq!(AccountProvider::from_str("Codex"), AccountProvider::Codex);
+    assert_eq!(AccountProvider::parse("Codex"), AccountProvider::Codex);
     assert_eq!(
-        AccountProvider::from_str("antigravity"),
+        AccountProvider::parse("antigravity"),
         AccountProvider::Antigravity
     );
     assert_eq!(
-        AccountProvider::from_str("other_bot"),
+        AccountProvider::parse("other_bot"),
         AccountProvider::Custom("other_bot".into())
     );
 }

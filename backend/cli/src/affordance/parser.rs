@@ -9,6 +9,8 @@ pub struct CommandAffordance {
     pub examples: Vec<String>,
     pub related_skills: Vec<String>,
     pub risk: String,
+    /// 可选的 `### Output` 小节：描述该命令的返回字段契约。
+    pub output: String,
 }
 
 impl CommandAffordance {
@@ -22,6 +24,7 @@ impl CommandAffordance {
             examples: vec![format!("aiwc {} --help", name)],
             related_skills: vec![],
             risk: "Standard CLI command execution.".to_string(),
+            output: String::new(),
         }
     }
 
@@ -35,6 +38,7 @@ impl CommandAffordance {
         append_list_section(&mut out, "Examples", &self.examples);
         append_list_section(&mut out, "Related skills", &self.related_skills);
         append_text_section(&mut out, "Risk", &self.risk);
+        append_text_section(&mut out, "Output", &self.output);
 
         out.trim_end().to_string()
     }
@@ -85,6 +89,7 @@ enum CurrentSection {
     Examples,
     RelatedSkills,
     Risk,
+    Output,
 }
 
 impl AffordanceRegistry {
@@ -136,6 +141,7 @@ impl AffordanceRegistry {
     /// - `### Examples`
     /// - `### Related skills`
     /// - `### Risk`
+    /// - `### Output`（可选，返回字段契约；兼容 `### Output notes`）
     pub fn parse(markdown: &str) -> Self {
         let mut registry = Self::new();
         let mut current_cmd: Option<CommandAffordance> = None;
@@ -183,6 +189,9 @@ impl AffordanceRegistry {
                     current_sec = CurrentSection::RelatedSkills;
                 } else if heading_text.starts_with("risk") {
                     current_sec = CurrentSection::Risk;
+                } else if heading_text.starts_with("output") {
+                    // 同时兼容既有的 `### Output notes` 写法。
+                    current_sec = CurrentSection::Output;
                 } else {
                     current_sec = CurrentSection::None;
                 }
@@ -233,6 +242,14 @@ impl AffordanceRegistry {
                                 cmd.risk.push('\n');
                             }
                             cmd.risk.push_str(line);
+                        }
+                    }
+                    CurrentSection::Output => {
+                        if !trimmed.is_empty() {
+                            if !cmd.output.is_empty() {
+                                cmd.output.push('\n');
+                            }
+                            cmd.output.push_str(line);
                         }
                     }
                     CurrentSection::None => {}

@@ -1,12 +1,9 @@
 use tauri::{AppHandle, State};
 
 use crate::adapters::app_state::AppState;
-use crate::adapters::tauri::agent_market;
-use crate::adapters::tauri::background_tasks::AgentMarketRefreshTaskSnapshot;
 use crate::backend::application::prelude::*;
-use crate::backend::application::{AgentMarketItemView, AppResult as RuntimeAppResult};
+use crate::backend::application::AppResult as RuntimeAppResult;
 use crate::backend::domain::AgentCatalogEntry;
-use crate::backend::infrastructure::agent_market::AgentMarketListRequest;
 
 #[tauri::command]
 pub(crate) async fn list_agent_catalog(

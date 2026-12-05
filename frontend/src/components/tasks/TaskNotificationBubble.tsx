@@ -9,11 +9,15 @@ import {
   Check,
 } from "lucide-react";
 import clsx from "clsx";
+import { useNavigate } from "@tanstack/react-router";
 import {
   useOptionalTaskCenter,
   type TaskNotificationItem,
 } from "../../app/backgroundTasks/TaskCenterProvider";
+import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import { Button } from "../ui/button";
+import { TruncatedText } from "../foundation/TruncatedText";
 
 export function TaskNotificationBubble() {
   const taskCenter = useOptionalTaskCenter();
@@ -42,15 +46,48 @@ function TaskNotificationBubbleContent({
   setSelectedTaskId: (id: string | null) => void;
 }) {
   const setTaskCenterOpen = useAppUiStore((state) => state.setTaskCenterOpen);
+  const openSettings = useAppUiStore((state) => state.openSettings);
+  const setConversationSearchDialogOpen = useAppUiStore(
+    (state) => state.setConversationSearchDialogOpen,
+  );
+  const navigate = useNavigate();
+  const conversationSearch = useOptionalConversationSearch();
 
   return (
     <NotificationItem
       key={currentNotification.id}
       notification={currentNotification}
+      onAction={
+        currentNotification.action
+          ? () => {
+              dismissNotification(currentNotification.id);
+              openSettings(currentNotification.action!.panel);
+            }
+          : undefined
+      }
       onDismiss={() => dismissNotification(currentNotification.id)}
       onSelect={() => {
-        setSelectedTaskId(currentNotification.task.id);
         dismissNotification(currentNotification.id);
+        if (currentNotification.task.kind === "conversationcontentsearch") {
+          const recordKind =
+            conversationSearch?.getTaskRecordKind(
+              currentNotification.task.id,
+            ) ?? "session";
+          const targetPath =
+            recordKind === "web"
+              ? "/conversations/web-records"
+              : "/conversations/sessions";
+          void navigate({ to: targetPath });
+          if (conversationSearch) {
+            void conversationSearch.openResultForTask(
+              currentNotification.task.id,
+            );
+          } else {
+            setConversationSearchDialogOpen(true);
+          }
+          return;
+        }
+        setSelectedTaskId(currentNotification.task.id);
         setTaskCenterOpen(true);
       }}
     />
@@ -59,10 +96,12 @@ function TaskNotificationBubbleContent({
 
 function NotificationItem({
   notification,
+  onAction,
   onDismiss,
   onSelect,
 }: {
   notification: TaskNotificationItem;
+  onAction?: () => void;
   onDismiss: () => void;
   onSelect: () => void;
 }) {
@@ -128,7 +167,7 @@ function NotificationItem({
       }}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 overflow-hidden">
+        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
           {isFailed ? (
             <AlertCircle className="size-4 shrink-0 text-status-remove" />
           ) : isPartial ? (
@@ -136,9 +175,9 @@ function NotificationItem({
           ) : (
             <CheckCircle2 className="size-4 shrink-0 text-status-create" />
           )}
-          <span className="text-body-sm font-semibold truncate leading-tight">
+          <TruncatedText className="text-body-sm font-semibold leading-tight">
             {notification.title}
-          </span>
+          </TruncatedText>
         </div>
         <button
           aria-label="关闭通知"
@@ -154,14 +193,13 @@ function NotificationItem({
       </div>
 
       <div className="flex flex-col gap-1 pl-6">
-        <p
-          className={clsx(
-            "text-body-xs text-on-surface-variant break-all leading-relaxed whitespace-pre-wrap font-mono",
-            !expanded && "line-clamp-2",
-          )}
+        <TruncatedText
+          as="p"
+          className="text-body-xs text-on-surface-variant break-all leading-relaxed whitespace-pre-wrap font-mono"
+          lines={expanded ? false : 2}
         >
           {notification.message}
-        </p>
+        </TruncatedText>
 
         {hasLongMessage ? (
           <div className="flex items-center justify-between pt-1">
@@ -205,6 +243,22 @@ function NotificationItem({
           </div>
         ) : null}
       </div>
+
+      {notification.action && onAction ? (
+        <div className="flex justify-end pl-6">
+          <Button
+            onClick={(event) => {
+              event.stopPropagation();
+              onAction();
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {notification.action.label}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-between pl-6 pt-1 text-[11px] text-on-surface-variant/60 font-mono">
         <span>点击进入任务中心</span>

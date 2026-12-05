@@ -1,11 +1,52 @@
 use super::conversation_adapters::conversation_storage_error;
+use super::conversation_sync_outcome::{apply_sync_task_outcome, diagnose_sync};
 use super::conversation_sync_support::*;
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
+use crate::backend::domain::conversations::pricing::canonical_base_model;
 use crate::backend::infrastructure::tasks::{
-    StageStatus, TaskActivity, TaskFailure, TaskOutcome, TaskStage,
+    stages, StageStatus, TaskActivity, TaskFailure, TaskStage,
 };
+use crate::backend::store::{upsert_auto_bindings_sqlx, AutoBindingInput, AutoBindingWriteMode};
 use serde_json::{json, Value};
+
+/// Whether the caller explicitly asked for a specific source or adapter.
+///
+/// An explicit target that matches nothing is a real miss; no filter at all is
+/// just "nothing installed yet" and must degrade to a no-op (#196).
+fn has_explicit_target(params: &ConversationSyncParams) -> bool {
+    params.source_id.is_some() || params.adapter_id.is_some()
+}
+
+/// Human-readable description of the explicit target for the NotFound message.
+fn describe_explicit_target(params: &ConversationSyncParams) -> String {
+    match (params.adapter_id.as_deref(), params.source_id.as_deref()) {
+        (Some(adapter_id), _) => format!("adapter '{adapter_id}'"),
+        (None, Some(source_id)) => format!("source '{source_id}'"),
+        (None, None) => "the requested target".to_string(),
+    }
+}
+
+/// 从单源同步结果里按记录前缀还原本次真正落库的会话主键。
+fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Vec<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for item in results {
+        let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(external_ids) = item.get("succeeded_external_ids").and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for external_id in external_ids.iter().filter_map(Value::as_str) {
+            ids.insert(crate::backend::domain::stable_id(
+                prefix,
+                &[source_id, external_id],
+            ));
+        }
+    }
+    ids.into_iter().collect()
+}
 
 impl AppService {
     pub async fn sync_conversations_with_control<F>(
@@ -28,7 +69,10 @@ impl AppService {
             .into_iter()
             .map(|adapter| (adapter.id.clone(), adapter))
             .collect();
-        let sources = super::conversation_sources::list_sources(self.db.pool(), self.tenant_id())
+        let enablement = self.load_plugin_enablement().await?;
+        let mut skipped = Vec::new();
+        let mut matched_any_source = false;
+        let sources = super::conversation_streams::list_sources(self.db.pool(), self.tenant_id())
             .await
             .map_err(conversation_storage_error)?
             .into_iter()
@@ -39,7 +83,6 @@ impl AppService {
                     .as_deref()
                     .is_none_or(|id| id == source.adapter_id)
             })
-            .filter(|source| source.enabled)
             .filter(|source| {
                 sync_source_matches_record_kind(
                     adapter_map.get(&source.adapter_id),
@@ -47,14 +90,45 @@ impl AppService {
                     record_kind,
                 )
             })
+            .filter_map(|source| {
+                matched_any_source = true;
+                // #346: participation is the user's `plugins.json` declaration,
+                // never the legacy `conversation_streams.enabled` column. A declared
+                // plugin whose disk directory is missing/corrupt is reported as an
+                // "unavailable" skip instead of being silently dropped or flipping
+                // the declaration back to 0.
+                match enablement
+                    .skip_for_source(&source.adapter_id, adapter_map.get(&source.adapter_id))
+                {
+                    Some(reason) => {
+                        skipped.push(reason.to_value(&source.id, &source.adapter_id));
+                        None
+                    }
+                    None => Some(source),
+                }
+            })
             .collect::<Vec<_>>();
-        if sources.is_empty() {
+        if sources.is_empty()
+            && has_explicit_target(&params)
+            && skipped.is_empty()
+            && matched_any_source
+        {
+            // An explicitly requested source/adapter that matches nothing is a real
+            // miss. With no filter at all the user simply has no adapter installed
+            // yet (#196 stopped shipping built-in adapters), so sync is a no-op.
             return Err(AppError::NotFound(
                 "no matching conversation sources".to_string(),
             ));
         }
 
-        let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationSource>> =
+        // #349: classify the run (ran vs an empty run) and collect plugin-level
+        // skips once the participating sources are known. `adapter_map` still owns
+        // every installed adapter and `skipped` is already complete here, so the
+        // diagnostics never introduce a second enablement/unavailable check.
+        let diagnostics = diagnose_sync(adapter_map.values(), &enablement, &skipped);
+        let empty_run = diagnostics.outcome.is_empty_run();
+
+        let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationStream>> =
             std::collections::BTreeMap::new();
         for source in sources {
             adapter_groups
@@ -87,6 +161,7 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:sync"),
@@ -102,10 +177,11 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
                 stages.push(TaskStage {
                     id: format!("adapter:{adapter_id}:persist"),
-                    name: format!("{prefix}数据入库与索引"),
+                    name: format!("{prefix}会话事实入库"),
                     status: StageStatus::Pending,
                     started_at: None,
                     finished_at: None,
@@ -117,9 +193,32 @@ impl AppService {
                     skipped: Vec::new(),
                     agent_session_ref: None,
                     steps: Vec::new(),
+                    metadata: None,
                 });
             }
-            let _ = task_runtime.set_stages(task_id, stages);
+            if !params.dry_run && !empty_run {
+                // 收尾的按需查价是同步的最后一个阶段，必须在任务描述符里显式声明，
+                // 否则 Task Center 会在它仍运行时显示全部阶段已完成。
+                stages.push(TaskStage {
+                    id: stages::PRICE_USAGE_MODELS.into(),
+                    name: "补齐新模型参考价".into(),
+                    status: StageStatus::Pending,
+                    started_at: None,
+                    finished_at: None,
+                    duration_ms: None,
+                    progress: None,
+                    current_activities: Vec::new(),
+                    metrics: Vec::new(),
+                    failures: Vec::new(),
+                    skipped: Vec::new(),
+                    agent_session_ref: None,
+                    steps: Vec::new(),
+                    metadata: None,
+                });
+            }
+            if !stages.is_empty() {
+                let _ = task_runtime.set_stages(task_id, stages);
+            }
         }
 
         let total_source_count = adapter_groups.values().map(|g| g.len()).sum::<usize>();
@@ -142,7 +241,6 @@ impl AppService {
             let on_progress_mutex = on_progress_mutex.clone();
             let params = &params;
             let settings = &settings;
-            let cancellation = cancellation;
             let task_runtime = task_runtime.clone();
 
             group_futures.push(async move {
@@ -304,7 +402,7 @@ impl AppService {
                         .await;
 
                     // source 完成后平滑清理 worker activity
-                    if let Some(ref tid) = task_id {
+                    if let Some(tid) = task_id {
                         let _ = task_runtime.remove_activity(tid, &sync_stage_id, &worker_id);
                         let _ = task_runtime.remove_activity(tid, &scan_stage_id, &worker_id);
                     }
@@ -326,7 +424,7 @@ impl AppService {
                         }
                         Ok(None) => {}
                         Err(error) => {
-                            if let Some(ref tid) = task_id {
+                            if let Some(tid) = task_id {
                                 let _ = task_runtime.update_stage_status(tid, &sync_stage_id, StageStatus::Failed);
                             }
                             if params.source_id.is_some() {
@@ -401,14 +499,14 @@ impl AppService {
                 };
 
                 // 所有 source 处理完成后，按真实结果推进各阶段状态与错误记录
-                if let Some(ref tid) = task_id {
+                if let Some(tid) = task_id {
                     let _ = task_runtime.update_stage_status(tid, &scan_stage_id, StageStatus::Succeeded);
                     let _ = task_runtime.finish_stage(
                         tid,
                         &sync_stage_id,
                         sync_status,
                         Vec::new(),
-                        task_failures.clone(),
+                        task_failures,
                         Vec::new(),
                     );
 
@@ -427,7 +525,7 @@ impl AppService {
                             &persist_stage_id,
                             1,
                             Some(1),
-                            Some("会话记录已安全入库，搜索索引更新完毕".to_string()),
+                            Some("会话事实已安全入库；搜索索引由后台异步追平".to_string()),
                         );
                         let persist_status = if total_failures == 0 {
                             StageStatus::Succeeded
@@ -439,7 +537,7 @@ impl AppService {
                             &persist_stage_id,
                             persist_status,
                             Vec::new(),
-                            task_failures,
+                            Vec::new(),
                             Vec::new(),
                         );
                     } else {
@@ -492,10 +590,18 @@ impl AppService {
             self.runtime.notify_domain_events();
         }
 
-        if results.is_empty() && errors.is_empty() {
-            return Err(AppError::NotFound(
-                "no matching conversation sources".to_string(),
-            ));
+        if results.is_empty()
+            && errors.is_empty()
+            && skipped.is_empty()
+            && has_explicit_target(&params)
+        {
+            // An explicitly requested source/adapter that matches nothing is a
+            // real, actionable miss — never swallowed by the #349 empty-run
+            // outcome. Name the target so the user can fix it.
+            return Err(AppError::NotFound(format!(
+                "no matching conversation sources for {}; install the plugin or enable it in plugins.json",
+                describe_explicit_target(&params)
+            )));
         }
 
         let total_session_failures = results
@@ -503,48 +609,72 @@ impl AppService {
             .filter_map(|r| r.get("session_failures").and_then(Value::as_array))
             .map(|arr| arr.len())
             .sum::<usize>();
-        let total_failure_count = errors.len() + total_session_failures;
 
         if let Some(task_id) = task_id {
-            if !results.is_empty() && total_failure_count == 0 {
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::Success,
-                    Some(format!("成功同步 {} 个数据源", results.len())),
-                    None,
-                );
-            } else if !results.is_empty() && total_failure_count > 0 {
-                let mut notes = Vec::new();
-                if !errors.is_empty() {
-                    notes.push(format!("{} 个数据源异常", errors.len()));
+            // #349: empty runs report the reason instead of a misleading
+            // "成功同步 0 个数据源"; real runs keep the success/partial/failure text.
+            apply_sync_task_outcome(
+                task_runtime,
+                task_id,
+                &diagnostics,
+                results.len(),
+                errors.len(),
+                total_session_failures,
+            );
+        }
+
+        let mut legacy_reprojection = crate::backend::store::LegacyReprojectionReport::default();
+        if !params.dry_run
+            && !empty_run
+            && matches!(params.mode, ConversationSyncMode::Full)
+            && !matches!(
+                record_kind,
+                Some(crate::backend::domain::conversations::ConversationRecordKind::Web)
+            )
+            && !cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+        {
+            let mut visited_ids = std::collections::BTreeSet::new();
+            for item in &results {
+                let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if let Some(ext_ids) = item.get("succeeded_external_ids").and_then(Value::as_array)
+                {
+                    for ext in ext_ids.iter().filter_map(Value::as_str) {
+                        visited_ids.insert(crate::backend::domain::stable_id(
+                            "conversation-session",
+                            &[source_id, ext],
+                        ));
+                    }
                 }
-                if total_session_failures > 0 {
-                    notes.push(format!("{} 个会话导入失败", total_session_failures));
+            }
+            match self
+                .reproject_legacy_stored_sessions(
+                    params.source_id.as_deref(),
+                    params.adapter_id.as_deref(),
+                    &visited_ids,
+                    cancellation,
+                )
+                .await
+            {
+                Ok(report) => {
+                    if report.updated_sessions > 0 {
+                        self.runtime.notify_domain_events();
+                    }
+                    legacy_reprojection = report;
                 }
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::PartialSuccess,
-                    Some(format!(
-                        "部分成功：{} 个数据源处理完成，{}",
-                        results.len(),
-                        notes.join("，")
-                    )),
-                    Some(format!("同步过程中出现异常：{}", notes.join("，"))),
-                );
-            } else if results.is_empty() && total_failure_count > 0 {
-                let _ = task_runtime.set_outcome(
-                    task_id,
-                    TaskOutcome::Failure,
-                    None,
-                    Some(format!(
-                        "所有数据源同步均失败（{} 个错误）",
-                        total_failure_count
-                    )),
-                );
+                Err(error) => {
+                    tracing::warn!(
+                        action = "conversation.legacy_reproject",
+                        error = %error,
+                        "legacy stored session reprojection failed after full sync"
+                    );
+                }
             }
         }
 
         if !params.dry_run
+            && !empty_run
             && params.source_id.is_none()
             && params.adapter_id.is_none()
             && record_kind.is_none()
@@ -562,9 +692,44 @@ impl AppService {
             .iter()
             .filter_map(|result| result.get("legacy_cards_upgraded").and_then(Value::as_u64))
             .sum::<u64>();
+        // 本次同步新落库轮次里出现的模型按需查价：这是尽力而为的副作用，
+        // 拉价失败只记 warn，绝不让同步整体失败，也不阻塞主同步流程。
+        let newly_priced_models = if params.dry_run || empty_run {
+            0
+        } else {
+            let task_ctx = task_id.and_then(|tid| task_runtime.task_context(tid).ok());
+            let guard = task_ctx
+                .as_ref()
+                .map(|ctx| ctx.enter_stage(stages::PRICE_USAGE_MODELS));
+            if let Some(ref guard) = guard {
+                guard.record_step(
+                    "price_models",
+                    Some("正在补齐新模型参考价".to_string()),
+                    None,
+                    None,
+                );
+            }
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                self.price_newly_synced_usage_models(&results, record_kind),
+            )
+            .await
+            {
+                Ok(count) => count,
+                Err(_) => {
+                    tracing::warn!(
+                        action = "conversation.pricing_lookup",
+                        "on-demand pricing exceeded 8s after conversation sync; continuing"
+                    );
+                    0
+                }
+            }
+        };
         tracing::info!(
             action = "conversation.sync",
             legacy_cards_upgraded = %legacy_cards_upgraded,
+            reprojected_legacy_sessions = %legacy_reprojection.updated_sessions,
+            newly_priced_models = %newly_priced_models,
             source_count = %results.len(),
             error_count = %errors.len(),
             dry_run = %params.dry_run,
@@ -574,13 +739,236 @@ impl AppService {
         Ok(json!({
             "dry_run": params.dry_run,
             "mode": params.mode,
+            "outcome": diagnostics.outcome.as_str(),
+            "skippedPlugins": diagnostics.skipped_plugins_value(),
             "record_kind": record_kind.map(|kind| match kind {
                 crate::backend::domain::conversations::ConversationRecordKind::Session => "session",
                 crate::backend::domain::conversations::ConversationRecordKind::Web => "web",
             }),
             "results": results,
             "errors": errors,
-            "legacy_cards_upgraded": legacy_cards_upgraded
+            "skipped": skipped,
+            "legacy_cards_upgraded": legacy_cards_upgraded,
+            "reprojected_legacy_sessions": legacy_reprojection.updated_sessions,
+            "scanned_legacy_sessions": legacy_reprojection.scanned_sessions,
+            "newly_priced_models": newly_priced_models
         }))
     }
+
+    /// 本次同步实际落库的会话里出现过哪些 `(provider, model)`，落入台账并按需补齐定价。
+    ///
+    /// - 台账收录覆盖所有带非空 `model` 的本地轮次（无论是否有 `usage_json`）与网页记录；
+    /// - 按需查价仅对非网页记录且实际带 `usage_json` 的模型发起，避免无谓查价与假费用。
+    pub(crate) async fn price_newly_synced_usage_models(
+        &self,
+        results: &[Value],
+        record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
+    ) -> usize {
+        use crate::backend::domain::conversations::ConversationRecordKind;
+
+        let mut observed: Vec<(String, String)> = Vec::new();
+        let mut session_ids: Vec<String> = Vec::new();
+
+        if record_kind != Some(ConversationRecordKind::Web) {
+            session_ids = collect_synced_session_ids_with_prefix(results, "conversation-session");
+            observed.extend(
+                self.collect_observed_models_for_kind(
+                    &session_ids,
+                    ConversationRecordKind::Session,
+                )
+                .await,
+            );
+        }
+
+        if record_kind != Some(ConversationRecordKind::Session) {
+            let web_session_ids =
+                collect_synced_session_ids_with_prefix(results, "web-record-session");
+            observed.extend(
+                self.collect_observed_models_for_kind(
+                    &web_session_ids,
+                    ConversationRecordKind::Web,
+                )
+                .await,
+            );
+        }
+
+        if !observed.is_empty() {
+            // 先把本次观测到的原始模型全部落进台账（只插不改，人工 rebind / ignore 不受影响）。
+            // 脏文本原始模型同样入账，只是 target 为 NULL —— 「本机确实见过这个名字」必须
+            // 在台账里可见，不能因为无法自动归并就消失。台账失败只告警，不影响同步主流程。
+            let binding_inputs: Vec<AutoBindingInput> = observed
+                .iter()
+                .map(|(provider, model)| AutoBindingInput {
+                    raw_model: model.clone(),
+                    provider: provider.clone(),
+                    target_base_model_id: canonical_base_model(model),
+                })
+                .collect();
+            if let Err(error) = upsert_auto_bindings_sqlx(
+                self.db.pool(),
+                self.tenant_id(),
+                &binding_inputs,
+                AutoBindingWriteMode::InsertMissingOnly,
+            )
+            .await
+            {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "failed to record auto bindings after conversation sync; continuing"
+                );
+            }
+        }
+
+        if record_kind == Some(ConversationRecordKind::Web) || session_ids.is_empty() {
+            return 0;
+        }
+
+        let usage_observed =
+            match crate::backend::store::load_usage_provider_models_for_sessions_sqlx(
+                self.db.pool(),
+                self.tenant_id(),
+                &session_ids,
+            )
+            .await
+            {
+                Ok(rows) => rows,
+                Err(error) => {
+                    tracing::warn!(
+                        action = "conversation.pricing_lookup",
+                        error = %error,
+                        "failed to collect synced usage models"
+                    );
+                    return 0;
+                }
+            };
+        if usage_observed.is_empty() {
+            return 0;
+        }
+
+        // 查价直接吃原始 `(provider, raw_model)`：台账解析（rebind 目标优先、ignore 跳过、
+        // 其余走规范底座）统一由 `ensure_models_priced` 负责。若在这里先规范化，人工改绑
+        // 与忽略规则会因为查不到原始名而全部失效。
+        match self.ensure_models_priced(&usage_observed).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    error = %error,
+                    "on-demand pricing failed after conversation sync"
+                );
+                0
+            }
+        }
+    }
+
+    async fn collect_observed_models_for_kind(
+        &self,
+        session_ids: &[String],
+        record_kind: crate::backend::domain::conversations::ConversationRecordKind,
+    ) -> Vec<(String, String)> {
+        if session_ids.is_empty() {
+            return Vec::new();
+        }
+        match crate::backend::store::load_observed_provider_models_for_sessions_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            session_ids,
+            record_kind,
+        )
+        .await
+        {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(
+                    action = "conversation.pricing_lookup",
+                    ?record_kind,
+                    error = %error,
+                    "failed to collect synced observed models"
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    pub(crate) async fn reproject_legacy_stored_sessions(
+        &self,
+        source_id: Option<&str>,
+        adapter_id: Option<&str>,
+        exclude_session_ids: &std::collections::BTreeSet<String>,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+    ) -> AppResult<crate::backend::store::LegacyReprojectionReport> {
+        ensure_conversation_sync_not_cancelled(cancellation)?;
+        let origins = crate::backend::store::load_sessions_for_reprojection_sqlx(
+            self.db.pool(),
+            self.tenant_id(),
+            source_id,
+            adapter_id,
+            exclude_session_ids,
+        )
+        .await
+        .map_err(conversation_storage_error)?;
+        if origins.is_empty() {
+            return Ok(crate::backend::store::LegacyReprojectionReport::default());
+        }
+
+        let runner_path =
+            crate::backend::infrastructure::conversations::ensure_reproject_runner_scripts()
+                .map_err(|error| AppError::External(error.to_string()))?;
+        let settings = self.app_settings_value();
+        let node_program =
+            crate::backend::infrastructure::conversations::runtime_requirements::configured_runtime_program(
+                &crate::backend::infrastructure::conversations::ConversationAdapterRuntimeKind::Node,
+                &settings,
+            );
+
+        #[derive(serde::Serialize)]
+        struct BatchInput<'a> {
+            sessions: Vec<&'a crate::backend::store::ReprojectStoredSessionPayload>,
+        }
+        #[derive(serde::Deserialize)]
+        struct BatchOutput {
+            sessions: Vec<crate::backend::store::ReprojectStoredSessionPayload>,
+        }
+
+        let mut total_report = crate::backend::store::LegacyReprojectionReport::default();
+        const REPROJECT_BATCH_SIZE: usize = 64;
+
+        for chunk in origins.chunks(REPROJECT_BATCH_SIZE) {
+            ensure_conversation_sync_not_cancelled(cancellation)?;
+            let batch_input = BatchInput {
+                sessions: chunk.iter().map(|o| &o.payload).collect(),
+            };
+            let input_bytes = serde_json::to_vec(&batch_input)
+                .map_err(|err| AppError::External(err.to_string()))?;
+            let output_bytes = crate::backend::infrastructure::conversations::run_reproject_runner(
+                &runner_path,
+                &node_program,
+                &input_bytes,
+            )
+            .await
+            .map_err(|err| AppError::External(err.to_string()))?;
+            let parsed: BatchOutput = serde_json::from_slice(&output_bytes).map_err(|err| {
+                AppError::External(format!("invalid reproject runner output: {err}"))
+            })?;
+            let report = crate::backend::store::apply_reprojected_sessions_sqlx(
+                self.db.pool(),
+                self.tenant_id(),
+                chunk,
+                &parsed.sessions,
+            )
+            .await
+            .map_err(conversation_storage_error)?;
+            total_report.scanned_sessions += report.scanned_sessions;
+            total_report.updated_sessions += report.updated_sessions;
+            total_report.skipped_unchanged_sessions += report.skipped_unchanged_sessions;
+            total_report.failed_sessions += report.failed_sessions;
+        }
+
+        Ok(total_report)
+    }
 }
+
+#[cfg(test)]
+#[path = "conversation_sync_pipeline_tests.rs"]
+mod tests;

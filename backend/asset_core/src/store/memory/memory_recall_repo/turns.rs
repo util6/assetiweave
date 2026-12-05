@@ -1,5 +1,5 @@
 use chrono::Utc;
-use sqlx::{Sqlite, SqlitePool};
+use sqlx::SqlitePool;
 
 use crate::backend::{
     domain::{

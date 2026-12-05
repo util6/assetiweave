@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::agents::{AgentCatalogEntry, AgentConnectionCheckMode, AgentId};
-use crate::backend::infrastructure::agent_execution::{
-    AgentConnectionResult, AgentModelOption, AgentModelsResult,
-};
+use crate::backend::infrastructure::agent_execution::{AgentConnectionResult, AgentModelsResult};
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct AgentConnectionCheckRequest {
@@ -64,15 +62,6 @@ impl AppService {
             }) {
             self.agent_runtime_manager
                 .refresh_acp_connection(agent_id.as_str())
-                .await
-                .map_err(AppError::external)?
-        } else if matches!(mode, AgentConnectionCheckMode::Connection)
-            && existing_installation.as_ref().is_some_and(|installation| {
-                installation.protocol == crate::backend::domain::agents::AgentMarketProtocol::Native
-            })
-        {
-            self.agent_runtime_manager
-                .refresh_native_health(agent_id.as_str())
                 .await
                 .map_err(AppError::external)?
         } else {
@@ -156,15 +145,6 @@ impl AppService {
             return self
                 .agent_runtime_manager
                 .get_or_refresh_acp_models(agent_id.as_str())
-                .await
-                .map_err(AppError::external);
-        }
-        if existing_installation.as_ref().is_some_and(|installation| {
-            installation.protocol == crate::backend::domain::agents::AgentMarketProtocol::Native
-        }) {
-            return self
-                .agent_runtime_manager
-                .refresh_native_models(agent_id.as_str())
                 .await
                 .map_err(AppError::external);
         }

@@ -1,15 +1,6 @@
 use tauri::{AppHandle, State};
 
 use crate::adapters::app_state::AppState;
-use crate::adapters::tauri::agent_market;
-use crate::backend::application::prelude::*;
-use crate::backend::application::{
-    AgentInstallPreview, AgentUninstallPreview, AppResult as RuntimeAppResult,
-};
-use crate::backend::infrastructure::agent_market::{
-    AgentInstallPreviewRequest, AgentInstallStartRequest, AgentInstallationView,
-    AgentLifecycleTaskSnapshot, AgentUninstallStartRequest,
-};
 
 #[tauri::command]
 pub(crate) async fn preview_agent_installation(

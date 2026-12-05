@@ -1,4 +1,4 @@
-import { setAppWindowIcon } from "./appWindowIcon";
+import { isTauriRuntime } from "./runtime";
 
 export type WindowAction = "close" | "minimize" | "toggleMaximize";
 
@@ -12,7 +12,6 @@ export async function runWindowAction(action: WindowAction) {
     const currentWindow = getCurrentWindow();
 
     if (action === "minimize") {
-      await setAppWindowIcon("minimized");
       await currentWindow.minimize();
       return;
     }
@@ -26,8 +25,4 @@ export async function runWindowAction(action: WindowAction) {
   } catch (error) {
     console.error("Window action failed", error);
   }
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

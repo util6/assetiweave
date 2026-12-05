@@ -64,6 +64,7 @@ pub struct MemoryWorkOrder {
 }
 
 impl MemoryWorkOrder {
+    #[allow(clippy::too_many_arguments)]
     pub fn compute_input_fingerprint(
         purpose: MemoryJobPurpose,
         target_watermark_utc: &str,
@@ -96,6 +97,7 @@ impl MemoryWorkOrder {
         format!("{:x}", Sha256::digest(combined.as_bytes()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         work_order_id: String,
         tenant_id: String,

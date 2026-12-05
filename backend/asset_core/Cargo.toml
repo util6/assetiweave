@@ -6,13 +6,14 @@ authors = ["AssetIWeave"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.96.0"
+publish = false
 
 [lib]
 name = "asset_core"
 crate-type = ["rlib"]
 
 [dependencies]
-agent-client-protocol = { version = "=2.0.0", default-features = false }
+agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"
@@ -26,6 +27,7 @@ dirs = "6"
 futures = "0.3"
 globset = "0.4"
 libc = "0.2"
+plugin_manager = { path = "../plugin_manager" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 regex = "1"
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
@@ -53,4 +55,24 @@ validator = { version = "=0.21.0", features = ["derive"] }
 walkdir = "2"
 process-wrap = { version = "=10.0.0", features = ["tokio1"] }
 which = "=8.0.6"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# Chromium Cookie 解密底座（Issue #262）：AES-CBC 适用于 macOS/Linux v10 载荷，
+# AES-GCM 适用于 Windows v10/v11 载荷，PBKDF2-HMAC-SHA1 负责派生 Safe Storage 密钥。
+aes = "0.8"
+aes-gcm = "0.10"
+cbc = "0.1"
+pbkdf2 = "0.12"
+plist = "1.10"
+sha1 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 仅第二步显式导入时读取 "Chrome Safe Storage" 钥匙串条目，第一步枚举不触碰。
+security-framework = "3.7"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# DPAPI 解开 os_crypt.encrypted_key；注册表读取系统默认浏览器标识。
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+winreg = "0.55"
+
+[lints]
+workspace = true

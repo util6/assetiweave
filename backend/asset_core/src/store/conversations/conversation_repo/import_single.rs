@@ -1,104 +1,85 @@
 use super::*;
+use crate::backend::store::conversations::snapshot::{
+    load_existing_session_snapshot_sqlx_tx, prepare_session_snapshot, preserve_qa_and_translations,
+    replace_session_snapshot_sqlx_tx,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn import_single_session_sqlx_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     normalized: &NormalizedConversationSession,
     session: &ConversationSession,
     now: &str,
-    sync_run_id: &str,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
+    _sync_run_id: &str,
+    // 载荷解析策略版本发生上移、契约变化或 Full 同步时，源文件指纹不会变化，
+    // 仅靠会话级 unchanged 判定会跳过存量会话，此时强制重解析并写回新结构。
+    force_reparse: bool,
 ) -> StoreResult<Option<String>> {
     if is_droppable_internal_session(normalized, session) {
         return Ok(None);
     }
-    let change_kind =
-        if conversation_session_exists_sqlx_tx(&mut *tx, tenant_id, &session.id).await? {
-            "updated"
-        } else {
-            "new"
-        };
-    if conversation_session_is_unchanged_sqlx_tx(&mut *tx, tenant_id, session, normalized).await? {
-        upsert_single_session_observation_clean_sqlx_tx(
-            &mut *tx,
-            tenant_id,
-            &source.id,
-            "session",
-            &session.external_id,
-            session.source_fingerprint.as_deref().unwrap_or(now),
-            now,
-            adapter_content_hash,
-            card_contract_version,
-            payload_policy_version,
-            projection_version,
-        )
-        .await?;
+    // 人工清理过的会话不再复活：墓碑与删除同事务落库，这里只读判定。
+    if conversation_cleanup_tombstone_exists_sqlx_tx(
+        &mut *tx,
+        tenant_id,
+        &source.id,
+        &normalized.external_id,
+    )
+    .await?
+    {
         return Ok(None);
     }
-    sqlx::query(
-        "UPDATE session_memories SET status = 'invalid', updated_at = ?1 WHERE tenant_id = ?2 AND session_id = ?3 AND status = 'active'",
-    )
-    .bind(now)
-    .bind(tenant_id)
-    .bind(&session.id)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-    upsert_conversation_session_sqlx_tx(&mut *tx, tenant_id, session).await?;
-    for turn in &normalized.turns {
-        if turn.user_text.trim().is_empty() {
-            continue;
-        }
-        let (stored_turn, triad_parts) = prepare_turn_for_import_sqlx_tx(
-            &mut *tx,
-            tenant_id,
-            &session.id,
-            &session.adapter_id,
-            turn,
-            now,
-        )
-        .await?;
-        upsert_conversation_turn_sqlx_tx(&mut *tx, tenant_id, &stored_turn).await?;
-        replace_conversation_parts_sqlx_tx(&mut *tx, tenant_id, &stored_turn.id, &triad_parts)
-            .await?;
+    if !force_reparse
+        && conversation_session_is_unchanged_sqlx_tx(&mut *tx, tenant_id, session).await?
+    {
+        return Ok(None);
     }
+
+    let (existing_source_fp, existing_turns) = load_existing_session_snapshot_sqlx_tx(
+        &mut *tx,
+        tenant_id,
+        ConversationRecordKind::Session,
+        &session.id,
+    )
+    .await?;
+
+    let mut prepared = prepare_session_snapshot(
+        ConversationRecordKind::Session,
+        &source.id,
+        &session.id,
+        &session.adapter_id,
+        normalized.execution_origin.as_deref(),
+        session.started_at.as_deref(),
+        session.updated_at.as_deref(),
+        &normalized.turns,
+        now,
+    );
+    preserve_qa_and_translations(
+        existing_source_fp.as_deref(),
+        session.source_fingerprint.as_deref(),
+        force_reparse,
+        &existing_turns,
+        &mut prepared,
+    );
+
+    upsert_conversation_session_sqlx_tx(&mut *tx, tenant_id, session).await?;
+    replace_session_snapshot_sqlx_tx(
+        &mut *tx,
+        tenant_id,
+        ConversationRecordKind::Session,
+        session,
+        &prepared,
+    )
+    .await?;
+
     let last_cwd = derive_session_last_cwd(&normalized.turns);
     update_conversation_session_last_cwd_sqlx_tx(
         &mut *tx,
         tenant_id,
         &session.id,
         last_cwd.as_deref(),
-    )
-    .await?;
-    prune_conversation_turns_sqlx_tx(&mut *tx, tenant_id, &session.id, normalized).await?;
-    insert_conversation_sync_delta_sqlx_tx(
-        &mut *tx,
-        tenant_id,
-        sync_run_id,
-        "session",
-        &session.id,
-        change_kind,
-        now,
-    )
-    .await?;
-
-    upsert_single_session_observation_clean_sqlx_tx(
-        &mut *tx,
-        tenant_id,
-        &source.id,
-        "session",
-        &session.external_id,
-        session.source_fingerprint.as_deref().unwrap_or(now),
-        now,
-        adapter_content_hash,
-        card_contract_version,
-        payload_policy_version,
-        projection_version,
     )
     .await?;
 

@@ -2,65 +2,6 @@ import { Archive, RefreshCw } from "lucide-react";
 import type { Translator } from "../../i18n/I18nProvider";
 import type { SkillBackupTaskSnapshot } from "../../services/catalog";
 
-export function SkillBackupBackgroundTaskIndicator({
-  task,
-  t,
-}: {
-  task: SkillBackupTaskSnapshot | null;
-  t: Translator;
-}) {
-  if (task?.status !== "running") {
-    return null;
-  }
-
-  const progress = taskProgress(task);
-  return (
-    <section
-      aria-live="polite"
-      className="ui-task-indicator pointer-events-auto w-[min(24rem,calc(100vw-2.5rem))] rounded-xl border px-4 py-3 text-on-surface"
-      role="status"
-    >
-      <div className="flex items-center gap-3">
-        <span className="ui-task-indicator-icon grid size-9 shrink-0 place-items-center rounded-xl text-status-update">
-          <RefreshCw className="animate-spin" size={17} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-body-sm font-semibold">
-            {t("backup.background.title")}
-          </span>
-          <span className="mt-0.5 block text-code-sm text-on-surface-variant">
-            {t("backup.background.description", {
-              completed: task.completed_count,
-              total: task.total_count,
-            })}
-          </span>
-        </span>
-        <span className="shrink-0 text-code-sm font-semibold text-status-update">
-          {progress}%
-        </span>
-      </div>
-      <div
-        aria-label={t("backup.background.title")}
-        aria-valuemax={task.total_count}
-        aria-valuemin={0}
-        aria-valuenow={task.completed_count}
-        className="mt-3 h-1.5 overflow-hidden rounded-full bg-theme-control"
-        role="progressbar"
-      >
-        <div
-          className="h-full rounded-full bg-status-update transition-[width] duration-300"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-      {task.current_asset_id ? (
-        <p className="mt-2 truncate text-code-sm text-on-surface-muted">
-          {t("backup.background.current", { name: task.current_asset_id })}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
 export function SkillBackupInlineProgress({
   assetIds,
   task,

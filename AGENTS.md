@@ -4,7 +4,8 @@
 
 - **产品定位**：AssetIWeave 是本地优先（Local-first）的 AI 文件资产挂载管理器，统一管理 Prompt、Rule、Memory、Skill、MCP、Agent 等本地文件资产与会话记录。
 - **业务唯一收口**：`backend/asset_core/src/application/AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 Engine 直接读写 SQLite 或操作文件挂载。
-- **持久化真相源**：SQLite 是应用状态、配置与挂载意图（`asset_mounts`）的唯一真相源。数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读，严禁向第三方仓库写入应用状态。
+- **持久化真相源**：SQLite 是应用状态、配置、业务记录与挂载意图（`asset_mounts`）的唯一真相源。数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读，严禁向第三方仓库写入应用状态。
+- **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 `$ASSETIWEAVE_HOME/plugins.json` 为**唯一声明式真相源**，经 `plugin_manager::EnabledPluginsStore` 原子读写。SQLite 只承载业务记录、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面），**严禁**把启用开关重新写回数据库列、在常驻进程缓存启用集合，或让启动对账/包异常检测反向改写用户声明。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
 - **单层直接软链接**：默认采用从目标 App 目录直连真实源资产的单层直接软链接，禁止私自引入中间软链接池。
 - **长任务与并发安全**：目录扫描、大批量挂载、远程拉取、会话同步等 I/O 密集操作必须后台化，禁止在耗时任务期间持有全局应用锁阻塞 UI 或核心读写。
 - **前端视觉规范红线**：所有页面与组件必须严格遵循 ADR-0009 与 `agent-docs/governance/frontend-design-system.md` (AssetIWeave UI)。严禁自由发挥、严禁在交互控件上使用 `rounded-sm`/`rounded-md` 等生硬方角破坏流体质感、严禁 Ad-hoc 拼凑未经设计系统收口的按钮与输入框。新 UI 必须以“对话记录”与“Skill 目录总览”为黄金参考系。
@@ -27,9 +28,13 @@
 - **常用命令**：
   - 前端开发/校验：`pnpm dev`（纯前端预览，1420 端口）、`pnpm typecheck && pnpm test && pnpm build`。
   - 桌面端联调：`pnpm tauri:dev`。
-  - Rust 校验：`cargo fmt --all -- --check && cargo test --workspace`。
+  - Rust 校验：`pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test`（nextest 并行运行，禁止再用 `--test-threads=1` 串行压制）。
+  - Rust 依赖门禁：`pnpm rust:deny`（cargo-deny advisories/bans）。
+  - 前端无用代码门禁：`pnpm knip`。
+  - 守卫自测：`pnpm guards:test`（应用图标守卫与 Agent 目录发布检查自测）。
   - CLI 校验：`cargo test -p cli`（或 `pnpm cli:test`）。
   - E2E 验证：`pnpm cli:test:e2e`。
+  - Adapter 校验与真机验收：`pnpm conversation-adapters:check && pnpm conversation-adapters:test`（离线）；`pnpm conversation-adapters:verify-live`（真机开发态升级 `aiwc conversation adapter upgrade --developer`、增量同步并核验当前会话 T3 信息，支持 `-- --adapter <id>` / `-- --dry-run`）。
 - **环境基线**：Node 22, pnpm 10, Rust 1.96.0+（Go 仅为历史归档代码保留，不计入日常编译与构建依赖）。
 
 ## 4. 架构规范与开发模式 (Engineering Patterns)
@@ -54,17 +59,21 @@
     ```
     `tests` 保持作为原模块直接子模块，使用 `use super::*;` 访问私有项；严禁为了测试拆分而人为扩大业务 API 可见性（不要把原本 private 改成 `pub`）。
   - **命名与结构镜像**：普通文件 `xxx.rs` 对应 `xxx_tests.rs`；目录模块 `dir/mod.rs` 对应 `dir/<dir>_tests.rs`。测试辅助代码（fixtures/mocks/builders）如仅本模块使用放对应 `*_tests.rs`，多处复用抽到 `test_support`。
-  - **文件规模硬性红线**：单个业务实现文件（不计测试代码）严格控制在 **500 行以内**；当业务实现接近或超过 **800 行** 时必须优先拆分出新的子业务模块，严禁以剥离测试为借口继续在原文件膨胀业务代码。
+  - **文件规模红线**：单个业务实现文件（不计测试代码）宜控制在 **500~1000 行** 的区间内。**500 行是关注线**，越过它不算违规，但应在评审中说明理由并优先评估拆分；**1000 行是硬上限**，越过必须拆出新的子业务模块，严禁以剥离测试为借口继续在原文件膨胀业务代码。
   - **演进策略（童子军规则）**：存量轻量小文件（< 500 行）无需全库机械刷库；但在功能迭代被实质修改、测试继续增长或接近规模红线时，必须顺带将其测试迁移至同级独立 `*_tests.rs`。
 - **长耗时功能与后台流水线规范 (ADR-0017 红线)**：
   - **>1s 强制流水线化**：凡涉及目录扫描、文件哈希、Git/网络拉取、大批量数据迁移、批量软链接建立或 AI 推理等长耗时操作（预期 >1s），严禁直接在同步请求或裸 async 中阻塞执行，必须通过 `AppService::spawn_pipeline_task` 纳管为后台流水线任务。
   - **严禁单阶段黑盒与字符串漂移**：任务必须前置声明至少 2 个阶段的 `PipelineDescriptor`；阶段标识必须使用 `stages::*` 编译期常量，禁止手写裸字符串；阶段生命周期必须使用 `let mut stage = cx.enter_stage(...)` RAII 守卫，严禁手动维护孤立状态。
   - **严禁无理由逃逸**：`TaskContext::untracked()` 仅限 `#[cfg(test)]`；生产环境中内部无状态任务必须显式使用 `TaskContext::detached(reason)`。
   - **严禁私造事件轨道**：严禁定义 `*-task-updated` 私有事件，统一发射 `task-updated`（附带 `TaskChangeClass { Structural, Cosmetic }` 信封），高频数值帧 150ms 节流，结构帧即刻保序冲刷。
+  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025）**：六个存储域（`conversations` / `adapters` / `accounts` / `asset_sources` / `settings` / `tenants`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { tenantId, domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
   - **大产物轻量引用**：`snapshot.result` 仅允许存放状态摘要或文件路径/行 ID 引用，严禁回传数百 KB 以上的大列表。
   - **黄金参考样板**：以 `ADR-0017` 与 `scan_sources` 实现为全仓标准实现样板。
   - 前端必须通过统一 `TaskCenterProvider` 管理任务状态，结合事件订阅与轮询兜底，领域模块通过 `taskInvalidationRegistry` 自主注册缓存失效。
   - 批量操作必须在前端完成去重，共享数据一次性装载，完成时触发单次聚合刷新。任务进行中仅禁用冲突操作，保留无关浏览与查看能力。
+- **Adapter 迭代与 `aiwc` 契约同步约束**：
+  - **Adapter 改完必须跑真机验收**：凡修改 `builtin-assets/adapters/` 下任意适配器或 `common/` 脚本，离线单测通过不等于验收完成；必须执行 `pnpm conversation-adapters:verify-live`（完成开发态 `adapter upgrade --developer` 脚本升级、增量同步及当前会话 T3 信息核验），并在交付中给出核验摘要。
+  - **`aiwc` 变更必须同步 `package.json` 流程与内置 Skill**：凡修改 `backend/cli/` 变更 `aiwc` 子命令、参数或 JSON 输出契约（尤其是 `conversation` / `memory` 相关命令），必须同步检查并更新 `package.json` 绑定的验证脚本（含 `scripts/verify-adapter-live.mjs`）及 `builtin-assets/skills/` 对应内置 Skill，并重新跑通相关验证。
 - **提交规范**：
   - 采用 Conventional Commits（如 `feat: add source filter` 或 `fix: refresh mount state`），保持原子提交。禁止提交临时日志、秘密凭证与编译产物。
 
@@ -96,7 +105,5 @@
 
 ### 活跃专项执行路由 (Active Feature Routers)
 
-- **Memory 架构重写 (Issue #20)**：涉及 Recent Work、Session/Project/Global Memory、Context Resolver、Recall Agent 或旧版 Memory 切换时，先读取 `agent-docs/feature-plans/memory-rewrite/00-execution-router.md`。
-- **后端基础设施收口 (Issue #24)**：涉及 Database Runtime、Event Dispatcher、HostProcess、后端 Settings、tracing、路径契约或 SQLx row 收口时，先读取 `agent-docs/feature-plans/backend-infrastructure-convergence-v2/00-execution-router.md`。
-- **统一任务中心与并发同步 (Issue #33)**：涉及 Task Center、TaskRuntime 阶段/活动/保留、Conversation Adapter 分组并发、Adapter 结构化进度、气泡通知或任务设置时，先读取 `agent-docs/feature-plans/task-center-and-sync/00-execution-router.md`。
-- **共享 Agent Session 与 AionUi 聊天工作区 (Issue #31)**：涉及 Agent Session View、Team 聊天/并行成员、Thinking/Tool Steps、Memory Agent 执行现场或旧 Team Session 呈现收缩时，先读取 `agent-docs/feature-plans/agent-session-workspace/00-execution-router.md`。
+- **新规格与进行中工单**：统一以 GitHub Issues 为准（`gh issue list --state open`），不再在 `agent-docs/feature-plans/` 长期堆积已留档 Spec。
+- **T3 控制面并行执行总图 (Issues #274–#284)**：推进 Wave 2–4（`#279`–`#284`）时，先读取 [00-parallel-execution-map.md](agent-docs/feature-plans/t3-control-plane/00-parallel-execution-map.md)，并结合对应 Issue（`gh issue view <n> --comments`）执行。

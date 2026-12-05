@@ -1,0 +1,71 @@
+//! Stateful provider control plane for AssetIWeave.
+//!
+//! `agent_providers` owns the independent `control_plane.sqlite` database (M001),
+//! multi-account provider instance lifecycle, runtime discovery/maintenance,
+//! offline model manifests, usage aggregation, Cockpit Tools import, and the
+//! [`AssetCoreExecutionBridge`] that implements `agent_contracts::AgentExecutionPort`.
+//!
+//! Dependency boundary: `agent_contracts` is the only seam this crate exposes to
+//! the rest of the app, and `plugin_manager` is the single lower-level dependency
+//! it is allowed to call down into. That dependency exists solely so every byte
+//! that touches the disk — registry fetch/revalidation, artifact download and
+//! extraction, package-runner environments, boundary-checked version removal and
+//! the enabled-plugin store — is delegated to `plugin_manager` instead of being
+//! hand-rolled here (ADR-0017/0020/0024). `agent_providers` never depends on
+//! `agent_engine` or `asset_core`.
+
+pub mod acp_market;
+pub mod cockpit;
+pub mod coordinator;
+pub mod credentials;
+pub mod db;
+pub mod domain;
+pub mod error;
+pub mod execution_bridge;
+mod execution_bridge_support;
+mod execution_workspace;
+pub mod manifest;
+pub mod paths;
+pub mod quota;
+pub mod registry;
+pub mod repository;
+pub mod runtime;
+pub mod service;
+pub mod session_leases;
+pub mod status;
+
+pub use acp_market::{
+    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent,
+    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketService,
+    AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
+};
+pub use cockpit::{
+    CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
+    CockpitImportPreviewItem, CockpitImportReport, CockpitImporter,
+};
+pub use coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator};
+pub use credentials::ProviderCredentialStore;
+pub use db::open_control_plane_pool;
+pub use domain::{
+    ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeForm, RuntimeSource,
+};
+pub use error::ProviderServiceError;
+pub use execution_bridge::AssetCoreExecutionBridge;
+pub use manifest::ModelManifestStore;
+pub use paths::{ControlPlanePaths, PathAnchors};
+pub use quota::{
+    HttpQuotaClient, ProviderUsageAggregate, ProviderUsagePool, ProviderUsagePoolMember,
+    UsageAccount, UsageAggregator,
+};
+pub use registry::ProviderAdapterRegistry;
+pub use repository::ProviderRepository;
+pub use runtime::{
+    BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime, ManagedRuntimeRequest,
+    PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
+};
+pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use session_leases::{SessionLease, SessionLeaseRegistry};
+pub use status::ProviderStatusCache;
+
+#[cfg(test)]
+pub mod test_support;

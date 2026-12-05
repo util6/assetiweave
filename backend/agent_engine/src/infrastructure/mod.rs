@@ -1,6 +1,7 @@
 pub mod backends;
 pub mod error;
 pub mod executor;
+pub mod executor_probes;
 pub mod executor_support;
 pub mod executor_traits;
 pub mod host_process;
@@ -15,11 +16,10 @@ pub mod session_events;
 pub mod types;
 pub mod validation;
 
+#[allow(ambiguous_glob_reexports)] // 同名项由多个 glob 同时导出，消费方走显式路径
 pub use backends::*;
 pub use error::*;
 pub use executor::*;
-pub use executor_support::*;
-pub use executor_traits::*;
 pub use host_process::*;
 pub use launcher::*;
 pub use launcher_error::*;

@@ -1,12 +1,9 @@
 use anyhow::{Context, Result};
-use asset_core::application::AppService;
-use asset_core::application::{
-    MemoryContextResolveParams, MemoryProjectGetParams, MemoryRecallSearchParams,
-    MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams, MemoryRecallTurnCancelParams,
-    MemoryRecallTurnSendParams, MemoryScopeRebuildParams, MemoryTaskGetParams,
-    MemoryTaskListParams, MemoryTaskRetryParams,
+use asset_core::application::{AppService, MemoryRecentQueryParams};
+use asset_core::domain::{
+    LastSyncReceipt, MemoryCommitResult, MemoryTreeNode, NodeStatus, RecentMemoryStatus,
+    TopicEvolutionCommitPayload,
 };
-use asset_core::domain::MemoryScope;
 use serde_json::Value;
 
 pub struct MemoryOperations<'a> {
@@ -18,136 +15,145 @@ impl<'a> MemoryOperations<'a> {
         Self { app_service }
     }
 
-    pub async fn get_recent_snapshot(&self) -> Result<Value> {
-        let snapshot = self
+    pub async fn get_recent_snapshot(&self, params: MemoryRecentQueryParams) -> Result<Value> {
+        let (view, md) = self
             .app_service
-            .get_recent_memory_snapshot()
+            .query_recent_memory_markdown_and_snapshot(params)
             .await
-            .context("failed to get recent memory snapshot")?;
-        Ok(serde_json::to_value(snapshot)?)
-    }
-
-    pub async fn resolve_context(
-        &self,
-        project_path: Option<String>,
-        query: Option<String>,
-        token_budget: usize,
-    ) -> Result<Value> {
-        let params = MemoryContextResolveParams {
-            project_path,
-            query,
-            token_budget: Some(token_budget),
-        };
-        let result = self
-            .app_service
-            .resolve_memory_context(params)
-            .await
-            .context("failed to resolve memory context")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to query recent memory snapshot")?;
+        let exists = view.status == RecentMemoryStatus::Ready && !md.trim().is_empty();
+        let mut val = serde_json::to_value(&view)?;
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("exists".to_string(), Value::Bool(exists));
+            obj.insert("content".to_string(), Value::String(md));
+        }
+        Ok(val)
     }
 
     pub async fn get_project(&self, project_path: String) -> Result<Value> {
-        let params = MemoryProjectGetParams { project_path };
-        let result = self
+        let view = self
             .app_service
-            .get_memory_project(params)
+            .get_project_memory_markdown_view(&project_path)
             .await
-            .context("failed to get memory project")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to get project memory markdown")?;
+        Ok(serde_json::to_value(view)?)
     }
 
-    pub async fn rebuild(&self, params: MemoryScopeRebuildParams) -> Result<Value> {
+    pub async fn get_state(&self, project: Option<String>) -> Result<Value> {
+        if let Some(raw_slug) = project {
+            let slug = if raw_slug.contains('/') || raw_slug.contains('\\') {
+                asset_core::application::memory::project_path_to_slug(&raw_slug)
+            } else {
+                raw_slug
+            };
+            let state = self
+                .app_service
+                .get_project_memory_state(&slug)
+                .await
+                .context("failed to get project memory state")?;
+            Ok(serde_json::to_value(state)?)
+        } else {
+            let state = self
+                .app_service
+                .query_recent_memory_state(MemoryRecentQueryParams::default())
+                .await
+                .context("failed to get recent memory state")?;
+            Ok(serde_json::to_value(state)?)
+        }
+    }
+
+    pub async fn commit_evolution(
+        &self,
+        payload: TopicEvolutionCommitPayload,
+        scanned_to_turn: Option<u32>,
+    ) -> Result<MemoryCommitResult> {
         let result = self
             .app_service
-            .rebuild_memory_scope(params)
+            .commit_memory_topic_evolution_with_scanned_to_turn(payload, scanned_to_turn)
             .await
-            .context("failed to rebuild memory")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to commit memory topic evolution")?;
+        Ok(result)
     }
 
-    pub fn list_tasks(&self, active_only: bool) -> Result<Value> {
-        let params = MemoryTaskListParams { active_only };
-        let result = self
+    pub async fn update_node_status(
+        &self,
+        node_id: &str,
+        status: NodeStatus,
+        project_slug: Option<&str>,
+    ) -> Result<MemoryTreeNode> {
+        let node = self
             .app_service
-            .list_memory_task_views(params)
-            .context("failed to list memory tasks")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub fn get_task(&self, task_id: String) -> Result<Value> {
-        let params = MemoryTaskGetParams { task_id };
-        let result = self
-            .app_service
-            .get_memory_task_view(params)
-            .context("failed to get memory task")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub fn cancel_task(&self, task_id: String) -> Result<Value> {
-        let params = MemoryTaskGetParams { task_id };
-        let result = self
-            .app_service
-            .cancel_memory_task_view(params)
-            .context("failed to cancel memory task")?;
-        Ok(serde_json::to_value(result)?)
-    }
-
-    pub async fn retry_task(&self, task_id: String) -> Result<Value> {
-        let params = MemoryTaskRetryParams { task_id };
-        let result = self
-            .app_service
-            .retry_memory_task(params)
+            .update_memory_node_status(node_id, status, project_slug, None)
             .await
-            .context("failed to retry memory task")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to update memory node status")?;
+        Ok(node)
     }
 
-    pub async fn search_recall(&self, params: MemoryRecallSearchParams) -> Result<Value> {
-        let result = self
-            .app_service
-            .search_memory_recall(params)
+    pub async fn record_last_sync(&self, receipt: &LastSyncReceipt) -> Result<()> {
+        self.app_service
+            .record_memory_last_sync(receipt)
             .await
-            .context("failed to search memory recall")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to record memory last sync receipt")?;
+        Ok(())
     }
 
-    pub async fn create_recall_session(&self, scope: MemoryScope) -> Result<Value> {
-        let params = MemoryRecallSessionCreateParams { scope };
-        let result = self
-            .app_service
-            .create_memory_recall_session(params)
-            .await
-            .context("failed to create memory recall session")?;
-        Ok(serde_json::to_value(result)?)
+    pub async fn resolve_session_id(&self, session_id: &str) -> String {
+        let trimmed = session_id.trim();
+        if trimmed.len() == 36 && trimmed.contains('-') {
+            return trimmed.to_string();
+        }
+        let params = asset_core::application::ConversationOutlineParams::new(trimmed.to_string());
+        if let Ok(outline) = self.app_service.get_conversation_outline(params).await {
+            match outline {
+                asset_core::domain::ConversationOutline::Session(s) => return s.session_id,
+                asset_core::domain::ConversationOutline::Turn(t) => return t.session_id,
+                _ => {}
+            }
+        }
+        trimmed.to_string()
     }
 
-    pub async fn get_recall_session(&self, session_id: String) -> Result<Value> {
-        let params = MemoryRecallSessionGetParams { session_id };
-        let result = self
+    pub async fn check_watermark(&self, project: &str, session_id: &str) -> Result<Value> {
+        let turn = self
             .app_service
-            .get_memory_recall_session(params)
+            .check_memory_session_watermark(project, session_id)
             .await
-            .context("failed to get memory recall session")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to check memory session watermark")?;
+        Ok(serde_json::json!({
+            "project_slug": project,
+            "session_id": session_id,
+            "watermark": turn,
+            "has_watermark": turn.is_some(),
+        }))
     }
 
-    pub async fn send_recall_turn(&self, session_id: String, query: String) -> Result<Value> {
-        let params = MemoryRecallTurnSendParams { session_id, query };
-        let result = self
-            .app_service
-            .send_memory_recall_turn(params)
+    pub async fn advance_watermark(
+        &self,
+        project: &str,
+        session_id: &str,
+        turn: u32,
+    ) -> Result<Value> {
+        self.app_service
+            .advance_memory_session_watermark(project, session_id, turn)
             .await
-            .context("failed to send memory recall turn")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to advance memory session watermark")?;
+        Ok(serde_json::json!({
+            "project_slug": project,
+            "session_id": session_id,
+            "advanced_to_turn": turn,
+            "success": true,
+        }))
     }
 
-    pub async fn cancel_recall_turn(&self, turn_id: String) -> Result<Value> {
-        let params = MemoryRecallTurnCancelParams { turn_id };
-        let result = self
-            .app_service
-            .cancel_memory_recall_turn(params)
+    pub async fn reset_watermarks(&self, project: Option<&str>) -> Result<Value> {
+        self.app_service
+            .reset_memory_watermarks(project)
             .await
-            .context("failed to cancel memory recall turn")?;
-        Ok(serde_json::to_value(result)?)
+            .context("failed to reset memory watermarks")?;
+        Ok(serde_json::json!({
+            "project_slug": project,
+            "reset": true,
+            "success": true,
+        }))
     }
 }

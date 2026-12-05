@@ -27,6 +27,7 @@ import {
   type ConversationPartTranslationUpdateRequest,
 } from "../../services/cardTranslation";
 import { revealPath } from "../../services/catalog";
+import { TruncatedText } from "../foundation/TruncatedText";
 import {
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
   type ConversationCardRenderer,
@@ -51,13 +52,15 @@ import {
 } from "../../store/settings/settingsSchema";
 
 import { abbreviateHomePath } from "../../utils/path";
-import { conversationIdFragment } from "../../utils/conversationIds";
+import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
 import {
   ConversationCardKindIcon,
   conversationCardPresentationKind,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
+import type { SubagentDispatchPortalViewModel } from "./conversationSubagents";
+import { SubagentPortalCard } from "./SubagentPortalCard";
 import {
   ConversationDiff,
   summarizeConversationDiff,
@@ -76,6 +79,11 @@ import {
   type ConversationTranslationTaskController,
   type TranslationAvailabilityStatus,
 } from "./useConversationContentController";
+import {
+  isAmbientActionBlock,
+  parseCompactActionItems,
+  type ParsedCompactAction,
+} from "./compactActionParser";
 
 export type {
   ConversationTranslationTaskController,
@@ -101,6 +109,8 @@ export interface ConversationContentBlock {
   signal?: "ambient" | "focus" | string | null;
   filePath?: string | null;
   toolName?: string | null;
+  /** 子代理锚点卡片的内联视图模型；仅 `subagent_portal` 渲染器使用。 */
+  portal?: SubagentDispatchPortalViewModel | null;
 }
 
 export type ConversationContentBlockSeed = {
@@ -229,7 +239,8 @@ function conversationContentBlockSeedToBlock(
     translatedText: card.translated_body,
     format: card.renderer === "markdown" ? "markdown" : "plain",
     signal:
-      card.renderer === "compact_action" || card.semantic_role === "ambient"
+      card.renderer !== "accordion" &&
+      (card.renderer === "compact_action" || card.semantic_role === "ambient")
         ? "ambient"
         : undefined,
   };
@@ -255,92 +266,20 @@ function conversationContentNodeToBlock(
     translatedText: node.translated_content,
     format: node.renderer === "markdown" ? "markdown" : "plain",
     signal:
-      node.signal ??
-      (node.renderer === "compact_action" || node.semantic_role === "ambient"
-        ? "ambient"
-        : undefined),
+      node.renderer === "accordion"
+        ? undefined
+        : (node.signal ??
+          (node.renderer === "compact_action" ||
+          node.semantic_role === "ambient"
+            ? "ambient"
+            : undefined)),
     filePath: node.file_path,
     toolName: node.tool_name,
   };
 }
 
-interface ParsedCompactAction {
-  action: string;
-  target: string;
-  icon: "search" | "read" | "tool";
-  hasDetails: boolean;
-  details?: string;
-}
-
-function parseCompactActionText(
-  text: string,
-  block: ConversationContentBlock,
-): ParsedCompactAction {
-  const trimmed = text.trim();
-  const colonMatch = trimmed.match(/^([a-zA-Z0-9_-]+):\s*(.+)$/s);
-  if (colonMatch) {
-    const act = colonMatch[1];
-    const rest = colonMatch[2].trim();
-    const isSearch = /grep|search|find/i.test(act);
-    const isRead = /view|read|cat|head|tail/i.test(act);
-    return {
-      action: act,
-      target: rest.split("\n", 1)[0],
-      icon: isSearch ? "search" : isRead ? "read" : "tool",
-      hasDetails: rest.includes("\n"),
-      details: rest.includes("\n")
-        ? rest.slice(rest.indexOf("\n") + 1).trim()
-        : undefined,
-    };
-  }
-
-  if (trimmed.startsWith("Tool: ")) {
-    const lines = trimmed.split("\n").filter(Boolean);
-    const firstLine = lines[0].replace(/^Tool:\s*/, "").trim();
-    const details = lines.slice(1).join("\n").trim();
-    const isSearch = /grep|search|find/i.test(firstLine);
-    const isRead = /view|read|cat|head|tail/i.test(firstLine);
-    const pathMatch = details.match(
-      /(?:AbsolutePath|path|TargetFile):\s*(.+)$/m,
-    );
-    const target = pathMatch
-      ? pathMatch[1].trim()
-      : block.filePath || firstLine;
-    return {
-      action: block.toolName || firstLine,
-      target,
-      icon: isSearch ? "search" : isRead ? "read" : "tool",
-      hasDetails: details.length > 0,
-      details: details.length > 0 ? details : undefined,
-    };
-  }
-
-  const isSearch =
-    /grep|search|find|rg/i.test(trimmed) || /search/i.test(block.kind || "");
-  return {
-    action: block.commandLabel || (isSearch ? "search" : "read"),
-    target: block.filePath || trimmed.split("\n", 1)[0],
-    icon: isSearch ? "search" : "read",
-    hasDetails: trimmed.includes("\n"),
-    details: trimmed.includes("\n")
-      ? trimmed.slice(trimmed.indexOf("\n") + 1).trim()
-      : undefined,
-  };
-}
-
 function isAmbientBlock(block: ConversationContentBlock): boolean {
-  if (block.renderer === "compact_action") return true;
-  if (block.signal === "ambient") return true;
-  const kind = (block.kind || "").toLowerCase();
-  const cmd = (block.text || "").toLowerCase();
-  if (kind.includes("read") || kind.includes("search")) return true;
-  if (
-    /^(?:view_file|read_file|grep_search|list_directory|read_url_content):/i.test(
-      cmd,
-    )
-  )
-    return true;
-  return false;
+  return isAmbientActionBlock(block);
 }
 
 function isAmbientNode(node: ConversationDisplayNode): boolean {
@@ -354,95 +293,188 @@ function isAmbientNode(node: ConversationDisplayNode): boolean {
   );
 }
 
+function isBlockHighlighted(
+  block: ConversationContentBlock,
+  activeBlockId?: string | null,
+): boolean {
+  if (!activeBlockId) return false;
+  return (
+    activeBlockId === block.id ||
+    block.legacyAnchorIds?.includes(activeBlockId) === true
+  );
+}
+
+function isDisplayNodeHighlighted(
+  node: ConversationDisplayNode,
+  activeBlockId?: string | null,
+): boolean {
+  if (!activeBlockId) return false;
+  if (node.type === "card") {
+    return isBlockHighlighted(node.block, activeBlockId);
+  }
+  return (
+    node.commands.some((b) => isBlockHighlighted(b, activeBlockId)) ||
+    node.results.some((b) => isBlockHighlighted(b, activeBlockId))
+  );
+}
+
+function CompactActionRowSummary({ item }: { item: ParsedCompactAction }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {item.icon === "search" ? (
+        <Search className="h-3.5 w-3.5 shrink-0 text-on-surface-muted group-hover:text-primary transition-colors" />
+      ) : (
+        <Eye className="h-3.5 w-3.5 shrink-0 text-on-surface-muted group-hover:text-primary transition-colors" />
+      )}
+      <span className="shrink-0 rounded-full bg-theme-control/60 px-2 py-0.5 text-label-caps font-mono text-on-surface-variant">
+        {item.action}
+      </span>
+      <TruncatedText
+        className="font-mono text-code-xs text-on-surface/90"
+        tooltip={abbreviateHomePath(item.rawTarget ?? item.target)}
+      >
+        {item.target}
+      </TruncatedText>
+      {item.lineRange ? (
+        <span className="shrink-0 rounded-full border border-theme-card-border/50 bg-theme-control/45 px-2 py-0.5 font-mono text-code-xs text-on-surface-muted">
+          {item.lineRange}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+const COMPACT_BATCH_PREVIEW_LIMIT = 4;
+
 function CompactActionCard({
   block,
   copied,
+  highlighted,
   onCopy,
   t,
 }: {
   block: ConversationContentBlock;
   copied?: boolean;
+  highlighted?: boolean;
   onCopy?: () => void;
   t: Translator;
 }) {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const parsed = parseCompactActionText(
+  const [batchExpanded, setBatchExpanded] = useState(Boolean(highlighted));
+  const items = parseCompactActionItems(
     block.text || block.commandLabel || "",
     block,
+    t,
   );
+  const firstItem = items[0];
+  const isBatch = items.length > 1;
+  const hiddenCount =
+    isBatch && !batchExpanded
+      ? Math.max(0, items.length - COMPACT_BATCH_PREVIEW_LIMIT)
+      : 0;
+  const visibleItems =
+    hiddenCount > 0 ? items.slice(0, COMPACT_BATCH_PREVIEW_LIMIT) : items;
   const isSuccess =
     block.status !== "failed" && (!block.exitCode || block.exitCode === 0);
 
   return (
     <div
-      className="group relative flex flex-col rounded-xl border border-theme-card-border/60 bg-theme-card/50 backdrop-blur-xs transition-all hover:border-theme-control-border hover:bg-theme-card/80 shadow-xs"
+      className={`group relative flex scroll-mt-32 flex-col rounded-xl border border-theme-card-border/60 bg-theme-card/50 backdrop-blur-xs transition-all hover:border-theme-control-border hover:bg-theme-card/80 shadow-xs ${
+        highlighted
+          ? "ring-2 ring-primary/70 shadow-[0_0_0_4px_rgb(var(--color-primary)/0.16)]"
+          : ""
+      }`}
       data-content-type="compact_action"
       data-conversation-card-id={block.id}
       id={conversationCardDomId(block.id)}
     >
-      <div className="flex h-9 items-center justify-between gap-2.5 px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {parsed.icon === "search" ? (
-            <Search className="h-3.5 w-3.5 shrink-0 text-on-surface-muted group-hover:text-primary transition-colors" />
-          ) : (
-            <Eye className="h-3.5 w-3.5 shrink-0 text-on-surface-muted group-hover:text-primary transition-colors" />
-          )}
-          <span className="shrink-0 rounded-full bg-theme-control/60 px-2 py-0.5 text-label-caps font-mono text-on-surface-variant">
-            {parsed.action}
-          </span>
-          <span
-            className="truncate font-mono text-code-xs text-on-surface/90"
-            title={parsed.target}
+      {visibleItems.map((item, idx) => (
+        <div
+          className={`flex items-center justify-between gap-2.5 px-3 ${
+            isBatch ? "h-8" : "h-9"
+          }`}
+          key={`${block.id}-row-${idx}`}
+        >
+          <CompactActionRowSummary item={item} />
+          {idx === 0 ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ShortIdChip
+                className="hidden opacity-0 transition-opacity group-hover:opacity-100 sm:inline-flex"
+                id={block.partId ?? block.id}
+                idKind="block"
+                size="sm"
+                t={t}
+              />
+              {isSuccess ? (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-status-create"
+                  title="Success"
+                />
+              ) : (
+                <span className="flex items-center gap-1 font-mono text-label-caps text-status-remove">
+                  <span className="h-1.5 w-1.5 rounded-full bg-status-remove" />
+                  error
+                </span>
+              )}
+              {onCopy && (
+                <button
+                  className="opacity-0 group-hover:opacity-100 rounded-lg p-1 text-on-surface-muted hover:text-on-surface hover:bg-theme-control/50 transition-all"
+                  onClick={onCopy}
+                  title={
+                    copied ? t("conversation.content.copied") : t("common.copy")
+                  }
+                  type="button"
+                >
+                  {copied ? (
+                    <Check className="h-3 w-3 text-status-create" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              )}
+              {!isBatch && firstItem?.hasDetails && (
+                <button
+                  className="rounded-lg p-1 text-on-surface-muted hover:text-on-surface hover:bg-theme-control/50 transition-all"
+                  onClick={() => setDetailsExpanded((prev) => !prev)}
+                  type="button"
+                >
+                  {detailsExpanded ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </button>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ))}
+      {isBatch && items.length > COMPACT_BATCH_PREVIEW_LIMIT ? (
+        <div className="flex items-center border-t border-theme-card-border/40 px-3 py-1">
+          <button
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-code-xs font-medium text-on-surface-muted hover:bg-theme-control/45 hover:text-on-surface transition-colors"
+            onClick={() => setBatchExpanded((prev) => !prev)}
+            type="button"
           >
-            {parsed.target}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {isSuccess ? (
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-status-create"
-              title="Success"
-            />
-          ) : (
-            <span className="flex items-center gap-1 font-mono text-label-caps text-status-remove">
-              <span className="h-1.5 w-1.5 rounded-full bg-status-remove" />
-              error
-            </span>
-          )}
-          {onCopy && (
-            <button
-              className="opacity-0 group-hover:opacity-100 rounded p-1 text-on-surface-muted hover:text-on-surface hover:bg-theme-control/50 transition-all"
-              onClick={onCopy}
-              title={
-                copied ? t("conversation.content.copied") : t("common.copy")
-              }
-              type="button"
-            >
-              {copied ? (
-                <Check className="h-3 w-3 text-status-create" />
-              ) : (
-                <Copy className="h-3 w-3" />
-              )}
-            </button>
-          )}
-          {parsed.hasDetails && (
-            <button
-              className="rounded p-1 text-on-surface-muted hover:text-on-surface hover:bg-theme-control/50 transition-all"
-              onClick={() => setDetailsExpanded((prev) => !prev)}
-              type="button"
-            >
-              {detailsExpanded ? (
+            {batchExpanded ? (
+              <>
                 <ChevronUp className="h-3 w-3" />
-              ) : (
+                <span>{t("common.collapse")}</span>
+              </>
+            ) : (
+              <>
                 <ChevronDown className="h-3 w-3" />
-              )}
-            </button>
-          )}
+                <span>
+                  {t("common.expand")} (+{hiddenCount})
+                </span>
+              </>
+            )}
+          </button>
         </div>
-      </div>
-      {detailsExpanded && parsed.details ? (
+      ) : null}
+      {!isBatch && detailsExpanded && firstItem?.details ? (
         <div className="border-t border-theme-card-border/40 px-3 py-2 text-code-xs font-mono text-on-surface-variant bg-theme-card/30 whitespace-pre-wrap break-all">
-          {parsed.details}
+          {firstItem.details}
         </div>
       ) : null}
     </div>
@@ -450,19 +482,27 @@ function CompactActionCard({
 }
 
 function AmbientActionGroup({
+  hasHighlightedNode = false,
   nodes,
   renderNode,
   t,
 }: {
+  hasHighlightedNode?: boolean;
   nodes: ConversationDisplayNode[];
   renderNode: (node: ConversationDisplayNode) => ReactNode;
   t: Translator;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(hasHighlightedNode);
   const count = nodes.length;
 
+  useEffect(() => {
+    if (hasHighlightedNode) {
+      setExpanded(true);
+    }
+  }, [hasHighlightedNode]);
+
   return (
-    <div className="flex flex-col gap-1.5 rounded-2xl border border-theme-card-border/70 bg-theme-card/35 p-2 backdrop-blur-xs transition-all shadow-xs">
+    <div className="flex flex-col gap-1.5 overflow-hidden rounded-2xl border border-theme-card-border/70 bg-theme-card/35 p-2 backdrop-blur-xs transition-all shadow-xs">
       <div
         className="flex h-8 cursor-pointer items-center justify-between rounded-xl px-2.5 transition-colors hover:bg-theme-card/60"
         onClick={() => setExpanded((prev) => !prev)}
@@ -474,7 +514,7 @@ function AmbientActionGroup({
           </span>
         </div>
         <button
-          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-body-xs font-medium text-theme-control-fg hover:bg-theme-control/40 transition-colors"
+          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-body-xs font-medium text-theme-control-fg hover:bg-theme-control/40 transition-colors"
           onClick={(e) => {
             e.stopPropagation();
             setExpanded((prev) => !prev);
@@ -506,6 +546,7 @@ export function ConversationContentCards({
   controller,
   onCopyError,
   onCommandPartsVisible,
+  onOpenSubagent,
   onTranslationError,
   nodes,
   recordKind = "session",
@@ -523,6 +564,7 @@ export function ConversationContentCards({
   controller?: ConversationContentController;
   onCopyError?: (message: string) => void;
   onCommandPartsVisible?: (partIds: string[]) => void;
+  onOpenSubagent?: (portal: SubagentDispatchPortalViewModel) => void;
   onTranslationError?: (message: string) => void;
   nodes: ConversationDisplayNode[];
   recordKind?: ConversationRecordKind;
@@ -664,11 +706,16 @@ export function ConversationContentCards({
   }
 
   return (
-    <div className="grid gap-3">
+    // 显式声明单列 minmax(0, 1fr)：隐式 auto 轨道会被卡片正文里的超长不可断 token
+    // （哈希、base64、单行日志）按 min-content 撑宽，导致整个卡片列溢出内容面板。
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {groupedDisplayItems.map((item) => {
         if (item.type === "ambient_group") {
           return (
             <AmbientActionGroup
+              hasHighlightedNode={item.nodes.some((node) =>
+                isDisplayNodeHighlighted(node, activeBlockId),
+              )}
               key={item.key}
               nodes={item.nodes}
               renderNode={renderDisplayNode}
@@ -698,11 +745,28 @@ export function ConversationContentCards({
 
   function renderDisplayNode(node: ConversationDisplayNode) {
     if (node.type === "card") {
+      if (node.block.renderer === "subagent_portal" && node.block.portal) {
+        return (
+          <div
+            className="scroll-mt-32"
+            data-conversation-card-id={node.block.id}
+            id={conversationCardDomId(node.block.id)}
+            key={node.block.id}
+          >
+            <SubagentPortalCard
+              onOpen={onOpenSubagent}
+              portal={node.block.portal}
+              t={t}
+            />
+          </div>
+        );
+      }
       if (isAmbientBlock(node.block)) {
         return (
           <CompactActionCard
             block={node.block}
             copied={contentController.isCopied(node.block.id)}
+            highlighted={isBlockHighlighted(node.block, activeBlockId)}
             key={node.block.id}
             onCopy={() => void contentController.copyBlock(node.block)}
             t={t}
@@ -719,6 +783,7 @@ export function ConversationContentCards({
           <CompactActionCard
             block={firstCommand}
             copied={contentController.isCopied(firstCommand.id)}
+            highlighted={isDisplayNodeHighlighted(node, activeBlockId)}
             key={executionKey}
             onCopy={() => void contentController.copyBlock(firstCommand)}
             t={t}
@@ -743,10 +808,7 @@ export function ConversationContentCards({
         colors={colors}
         copied={contentController.isCopied(block.id)}
         expanded={contentController.expandedBlockIds.has(block.id)}
-        highlighted={
-          activeBlockId === block.id ||
-          block.legacyAnchorIds?.includes(activeBlockId ?? "") === true
-        }
+        highlighted={isBlockHighlighted(block, activeBlockId)}
         key={block.id}
         onCopy={() => void contentController.copyBlock(block)}
         onCancelTranslation={() =>
@@ -1026,13 +1088,13 @@ function ConversationContentCard({
             </span>
           ) : null}
           {block.commandLabel ? (
-            <span
-              className="max-w-72 truncate rounded-full border border-status-create/55 bg-status-create/10 px-2.5 py-0.5 text-label-caps text-status-create sm:max-w-96"
+            <TruncatedText
+              className="max-w-72 rounded-full border border-status-create/55 bg-status-create/10 px-2.5 py-0.5 text-label-caps text-status-create sm:max-w-96"
               data-command-label={block.commandLabel}
-              title={block.commandLabel}
+              inline
             >
               {block.commandLabel}
-            </span>
+            </TruncatedText>
           ) : null}
           {block.type === "command" && block.exitCode != null ? (
             block.exitCode === 0 ? (
@@ -1063,12 +1125,12 @@ function ConversationContentCard({
           ) : null}
         </div>
         <div className="flex items-center gap-1.5 text-label-caps">
-          <span
-            className="select-text rounded-full border border-inherit bg-theme-card/45 px-2 py-0.5 font-mono text-code-sm normal-case text-on-surface-muted"
-            title={block.partId ?? block.id}
-          >
-            {conversationIdFragment(block.partId ?? block.id)}
-          </span>
+          <ShortIdChip
+            id={block.partId ?? block.id}
+            idKind="block"
+            size="sm"
+            t={t}
+          />
           <span className="text-label-caps text-on-surface-muted">{role}</span>
           <button
             aria-label={copyLabel}
@@ -1269,16 +1331,16 @@ function SubagentTreeCard({
   const childSessionId = payload?.child_session_id;
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-theme-card/45 p-3.5 space-y-3 transition-[border-color,background-color] duration-150">
+    <div className="overflow-hidden rounded-2xl border border-border/60 bg-theme-card/45 p-3.5 space-y-3 transition-[border-color,background-color] duration-150">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-theme-control text-on-surface-variant border border-border/40">
             <GitFork size={14} />
           </span>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="truncate text-body-sm font-semibold text-on-surface">
+            <TruncatedText className="text-body-sm font-semibold text-on-surface">
               {roleName}
-            </span>
+            </TruncatedText>
             <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-label-caps bg-theme-control/80 text-on-surface-variant border border-border/30">
               <span className="size-1.5 rounded-full bg-status-success" />
               <span>{status}</span>
@@ -1308,7 +1370,7 @@ function SubagentTreeCard({
           {block.format === "markdown" ? (
             <MarkdownContent value={taskText} />
           ) : (
-            <div className="whitespace-pre-wrap break-words text-body-sm leading-relaxed">
+            <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-body-sm leading-relaxed">
               {taskText}
             </div>
           )}
@@ -1320,9 +1382,7 @@ function SubagentTreeCard({
           <span className="text-on-surface-muted text-label-caps">
             Child Session:
           </span>
-          <span className="font-mono text-code-sm text-on-surface-variant bg-theme-control px-2 py-0.5 rounded-md border border-border/30">
-            {childSessionId}
-          </span>
+          <ShortIdChip id={childSessionId} idKind="session" size="sm" t={t} />
         </div>
       ) : null}
 
@@ -1561,12 +1621,9 @@ function FileChangeResultSummary({
               <span className="w-4 shrink-0 text-center text-on-surface-muted">
                 {fileStatusMark(file.status, file.binary)}
               </span>
-              <span
-                className="min-w-0 flex-1 truncate text-on-surface"
-                title={file.path}
-              >
-                {file.path}
-              </span>
+              <TruncatedText className="min-w-0 flex-1 text-on-surface">
+                {abbreviateHomePath(file.path)}
+              </TruncatedText>
               <span className="shrink-0 text-status-create">
                 +{file.additions}
               </span>
@@ -1623,10 +1680,9 @@ function LocalPathCardBody({
         aria-label={revealLabel}
         className="flex min-w-0 items-center rounded-xl border border-inherit bg-theme-card/45 px-3 py-2.5 text-left font-mono text-code-sm text-primary transition-[transform,background-color,border-color,color] duration-200 hover:-translate-y-px hover:bg-theme-control hover:text-primary-strong active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55"
         onClick={() => void handleReveal()}
-        title={path}
         type="button"
       >
-        <span className="truncate">{abbreviateHomePath(path)}</span>
+        <TruncatedText>{abbreviateHomePath(path)}</TruncatedText>
       </button>
       {error ? (
         <div className="text-body-sm text-status-remove" role="alert">
@@ -1648,6 +1704,9 @@ const builtInCardKinds = new Set([
 ]);
 
 export function conversationCardLabel(kind: string, t: Translator) {
+  if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
+    return t("conversation.content.promptEnvelope");
+  }
   if (builtInCardKinds.has(kind)) {
     return t(`conversation.content.${kind}` as TranslationKey);
   }

@@ -1,14 +1,12 @@
 use crate::backend::application::prelude::*;
-use crate::backend::application::{AppError, AppResult};
+use crate::backend::application::AppError;
 use crate::backend::domain::agents::{
     market::CatalogCapabilities, market::Verification, AgentInstallation, AgentMarketProtocol,
-    CatalogItem, Distribution, DistributionCandidate, DistributionSelectionContext,
-    DistributionSelector, DistributionType, InstallationStatus, Ownership, ProtocolStatus,
-    RuntimeStatus, SystemObservation,
+    CatalogItem, DistributionCandidate, DistributionSelectionContext, DistributionType,
+    InstallationStatus, Ownership, ProtocolStatus, RuntimeStatus,
 };
 use crate::backend::infrastructure::agent_market::{
-    AgentInstallationView, AgentMarketError, AgentMarketErrorView, CatalogCache,
-    CatalogRefreshOutcome, InstallContext, Installer, SystemInstaller,
+    AgentInstallationView, AgentMarketError, AgentMarketErrorView,
 };
 use serde_json::Value;
 
@@ -27,10 +25,10 @@ impl From<crate::backend::domain::agents::market::distribution::DistributionErro
                 code,
                 message,
                 retryable: false,
-                details: Some(serde_json::json!({
+                details: Some(Box::new(serde_json::json!({
                     "agentId": agent_id,
                     "distributionId": distribution_id,
-                })),
+                }))),
             },
             DistributionError::RuntimeMissing {
                 agent_id,
@@ -41,22 +39,10 @@ impl From<crate::backend::domain::agents::market::distribution::DistributionErro
                     "The selected Agent distribution requires a runtime that is not installed."
                         .to_string(),
                 retryable: false,
-                details: Some(serde_json::json!({
+                details: Some(Box::new(serde_json::json!({
                     "agentId": agent_id,
                     "distributionId": distribution_id,
-                })),
-            },
-            DistributionError::SystemVersionIncompatible {
-                agent_id,
-                distribution_id,
-            } => Self::Domain {
-                code: "system_version_incompatible".to_string(),
-                message: "The selected system Agent runtime could not be used.".to_string(),
-                retryable: false,
-                details: Some(serde_json::json!({
-                    "agentId": agent_id,
-                    "distributionId": distribution_id,
-                })),
+                }))),
             },
         }
     }
@@ -80,10 +66,10 @@ impl From<AgentMarketError> for AppError {
             } => {
                 let structured = details.or_else(|| {
                     if agent_id.is_some() || field.is_some() {
-                        Some(serde_json::json!({
+                        Some(Box::new(serde_json::json!({
                             "agentId": agent_id,
                             "field": field,
-                        }))
+                        })))
                     } else {
                         None
                     }
@@ -99,7 +85,7 @@ impl From<AgentMarketError> for AppError {
                 code: "agent_not_installed".to_string(),
                 message: format!("Agent installation '{agent_id}' not found"),
                 retryable: false,
-                details: Some(serde_json::json!({ "agentId": agent_id })),
+                details: Some(Box::new(serde_json::json!({ "agentId": agent_id }))),
             },
             AgentMarketError::Distribution {
                 code,
@@ -114,10 +100,10 @@ impl From<AgentMarketError> for AppError {
                 );
                 let structured = details.or_else(|| {
                     if agent_id.is_some() || distribution_id.is_some() {
-                        Some(serde_json::json!({
+                        Some(Box::new(serde_json::json!({
                             "agentId": agent_id,
                             "distributionId": distribution_id,
-                        }))
+                        })))
                     } else {
                         None
                     }
@@ -134,7 +120,7 @@ impl From<AgentMarketError> for AppError {
                 code: "timeout".to_string(),
                 message,
                 retryable: true,
-                details: agent_id.map(|id| serde_json::json!({ "agentId": id })),
+                details: agent_id.map(|id| Box::new(serde_json::json!({ "agentId": id }))),
             },
             AgentMarketError::Lifecycle {
                 code,
@@ -147,11 +133,11 @@ impl From<AgentMarketError> for AppError {
             } => {
                 let structured = details.or_else(|| {
                     if agent_id.is_some() || phase.is_some() || action.is_some() {
-                        Some(serde_json::json!({
+                        Some(Box::new(serde_json::json!({
                             "agentId": agent_id,
                             "phase": phase,
                             "action": action,
-                        }))
+                        })))
                     } else {
                         None
                     }
@@ -241,14 +227,15 @@ pub struct AgentMarketRefreshResult {
 }
 
 pub fn host_distribution_context() -> DistributionSelectionContext {
-    let mut context = DistributionSelectionContext::default();
-    context.node_available =
-        crate::backend::infrastructure::host_process::resolve_host_executable("node").is_some();
-    context.npm_available =
-        crate::backend::infrastructure::host_process::resolve_host_executable("npm").is_some();
-    context.uv_available =
-        crate::backend::infrastructure::host_process::resolve_host_executable("uv").is_some();
-    context
+    DistributionSelectionContext {
+        node_available: crate::backend::infrastructure::host_process::resolve_host_executable(
+            "node",
+        )
+        .is_some(),
+        npm_available: crate::backend::infrastructure::host_process::resolve_host_executable("npm")
+            .is_some(),
+        ..DistributionSelectionContext::default()
+    }
 }
 
 pub fn installability(_item: &CatalogItem, candidates: &[DistributionCandidate]) -> String {
@@ -265,45 +252,9 @@ pub fn installability(_item: &CatalogItem, candidates: &[DistributionCandidate])
 }
 
 pub async fn probe_item_system_distributions(
-    item: &CatalogItem,
-    context: &mut DistributionSelectionContext,
+    _item: &CatalogItem,
+    _context: &mut DistributionSelectionContext,
 ) {
-    for distribution in &item.distributions {
-        let Distribution::System {
-            command_candidates, ..
-        } = distribution
-        else {
-            continue;
-        };
-        for command in command_candidates {
-            let Some(program) =
-                crate::backend::infrastructure::host_process::resolve_host_executable(&command)
-            else {
-                continue;
-            };
-            let install_context = InstallContext::new(
-                std::env::temp_dir().join("assetiweave-agent-market-preview"),
-                item.version.clone(),
-            );
-            let result = SystemInstaller {
-                resolver: Some(program.clone()),
-            };
-            let observation =
-                match Installer::materialize(&result, &distribution, &install_context).await {
-                    Ok(runtime) => SystemObservation {
-                        resolved_program: Some(runtime.resolved_program),
-                        version: Some(runtime.version),
-                        error_code: None,
-                    },
-                    Err(error) => SystemObservation {
-                        resolved_program: Some(program),
-                        version: None,
-                        error_code: Some(error.to_string()),
-                    },
-                };
-            context.system.insert(command.clone(), observation);
-        }
-    }
 }
 
 pub fn installation_view(installation: &AgentInstallation) -> AgentInstallationView {
@@ -325,10 +276,10 @@ pub fn installation_view(installation: &AgentInstallation) -> AgentInstallationV
         agent_id: installation.agent_id.clone(),
         display_name: installation.display_name.clone(),
         version: installation.agent_version.clone(),
-        protocol: installation.protocol.clone(),
+        protocol: installation.protocol,
         distribution_id: installation.distribution_id.clone(),
-        distribution_type: installation.distribution_type.clone(),
-        ownership: installation.ownership.clone(),
+        distribution_type: installation.distribution_type,
+        ownership: installation.ownership,
         capabilities: installation.catalog_capabilities(),
         display_install_path: installation.install_dir.as_ref().map(|path| {
             crate::backend::infrastructure::path_utils::display_path_or_original(

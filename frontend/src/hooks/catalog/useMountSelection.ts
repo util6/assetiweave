@@ -4,6 +4,7 @@ import {
   unmountAssetMount,
 } from "../../services/catalog";
 import type { BatchMountTaskSnapshot } from "../../services/catalog";
+import { isTauriRuntime } from "../../services/runtime";
 import type { AssetMountStatus } from "../../types";
 import { getMountDisplayState } from "../../utils/mountState";
 
@@ -80,10 +81,6 @@ export function useMountSelection(
   }
 
   return { setMountProfiles, toggleMountProfile };
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 function fallbackMountStatus(

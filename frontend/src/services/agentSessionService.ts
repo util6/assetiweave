@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "./runtime";
 import type {
   AgentSessionGetParams,
   AgentSessionGetResult,
@@ -7,12 +8,7 @@ import type {
   AgentSessionUpdatedEvent,
 } from "../types/agentSession";
 
-export function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
-  );
-}
+export { isTauriRuntime };
 
 export async function getAgentSession(
   params: AgentSessionGetParams,

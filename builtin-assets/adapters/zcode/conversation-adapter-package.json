@@ -1,20 +1,68 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.zcode-session",
+  "package_id": "com.assetiweave.zcode-session",
   "name": "ZCode Session Parser",
-  "version": "0.6.0",
+  "version": "0.8.3",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": [
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "runtime": {
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.8.3",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution."
+      ]
+    },
+    {
+      "version": "0.8.2",
+      "date": "2026-12-03",
+      "notes": [
+        "Sync shared payload-policy outcome/result filtering refinements."
+      ]
+    },
+    {
+      "version": "0.8.1",
+      "date": "2026-12-01",
+      "notes": [
+        "Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release."
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-11-30",
+      "notes": [
+        "Adopt shared payload-policy and declare zcode.ambient compact actions for consecutive read/search tools and safe read-only shell pipelines."
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-11-29",
+      "notes": [
+        "Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral."
+      ]
+    },
+    {
+      "version": "0.6.2",
+      "date": "2026-11-26",
+      "notes": [
+        "Modularize the ZCode adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes."
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "date": "2026-11-22",
+      "notes": [
+        "Emit per-turn token usage on read_session turns and retire the read_usage capability."
+      ]
+    },
     {
       "version": "0.6.0",
       "date": "2026-10-04",

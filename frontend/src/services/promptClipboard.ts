@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 
 export interface PromptClipboardAttachment {
   dataUrl: string;
@@ -82,8 +83,4 @@ function promptImageAttachmentToBlob(attachment: PromptClipboardAttachment) {
     bytes[index] = rawData.charCodeAt(index);
   }
   return new Blob([bytes], { type: mimeType });
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

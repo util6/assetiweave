@@ -1,5 +1,5 @@
 use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 mod adapter_path;
 pub mod events;
@@ -7,13 +7,20 @@ pub mod fingerprint;
 pub mod grouping;
 pub mod id;
 pub mod links;
+pub mod local_pricing;
+pub mod model_tags;
 mod normalized;
 pub mod outline;
+pub mod outline_layers;
+mod outline_semantics;
 pub mod pricing;
+pub mod pricing_normalize;
 pub mod projection;
 pub mod read_models;
 mod search;
+pub mod search_corpus;
 mod serde_utils;
+pub mod subagent;
 pub mod triad;
 pub mod usage;
 
@@ -25,12 +32,15 @@ pub use fingerprint::*;
 pub use grouping::*;
 pub use id::*;
 pub use links::*;
+pub use model_tags::*;
 pub use normalized::*;
 pub use outline::*;
+pub use outline_layers::*;
 pub use projection::*;
 pub use read_models::*;
 pub use search::*;
-use serde_utils::deserialize_optional_metadata_json;
+pub use search_corpus::*;
+pub use subagent::*;
 pub use triad::*;
 pub use usage::*;
 
@@ -82,6 +92,47 @@ pub enum ConversationAdapterPackageOrigin {
     GitRef,
     LegacyExternal,
     DevOverride,
+}
+
+/// 插件安装来源三态（#339）。
+///
+/// 前端此前只能从 `local_directory` / `dev_override` 之类的安装记录里猜「这是不是
+/// 开发者来源」。三态把这个判断固化在后端：市场读路径直接给出结果，前端不再推导。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallSourceKind {
+    /// 从市场（发布目录）安装的正式包。
+    Registry,
+    /// 开发者工作区来源：本地目录注册 / 开发态升级 / 历史 dev_override 行。
+    Developer,
+    /// 外部本地导入：Git 跟踪的目录与 legacy 外部包。
+    Custom,
+}
+
+impl InstallSourceKind {
+    /// 由安装记录里的 origin 推导三态。
+    ///
+    /// 这是唯一映射点：`managed_release` 与内置包属于市场侧，`local_directory`
+    /// 与 `dev_override` 属于开发者工作区，`git_ref` 与 `legacy_external` 属于
+    /// 外部导入的三类来源。
+    pub fn from_origin(origin: ConversationAdapterPackageOrigin) -> Self {
+        match origin {
+            ConversationAdapterPackageOrigin::ManagedRelease
+            | ConversationAdapterPackageOrigin::BuiltIn => Self::Registry,
+            ConversationAdapterPackageOrigin::LocalDirectory
+            | ConversationAdapterPackageOrigin::DevOverride => Self::Developer,
+            ConversationAdapterPackageOrigin::GitRef
+            | ConversationAdapterPackageOrigin::LegacyExternal => Self::Custom,
+        }
+    }
+
+    /// 该来源的「上游」是否为受管工作区。
+    ///
+    /// 只有这类来源的待晋升本地内容才构成用户动作；市场安装的包以发布目录为准，
+    /// 受管目录里残留的同 id 副本不得凭空造出更新。
+    pub fn promotes_from_workspace(self) -> bool {
+        matches!(self, Self::Developer)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -171,14 +222,6 @@ impl ConversationPartKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ConversationGroupingOrigin {
-    Imported,
-    AutoMerged,
-    Manual,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationSyncStatus {
@@ -225,6 +268,11 @@ pub struct ConversationAdapter {
     pub card_kinds: Vec<ConversationCardKindDefinition>,
     #[serde(default, alias = "projectionVersion")]
     pub projection_version: Option<u32>,
+    /// 适配器清单自声明的品牌归属（如 `claude`、`chatgpt`）。
+    ///
+    /// 未声明时保持 `None`，对存量与第三方清单完全向后兼容。
+    #[serde(default, alias = "appKind")]
+    pub app_kind: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -315,19 +363,25 @@ pub struct ConversationAdapterCatalogRelease {
     pub source_json: Option<String>,
     pub etag: Option<String>,
     pub fetched_at: String,
+    /// #339：该包在此次读取时的四态判定。
+    ///
+    /// 由市场读路径填充（唯一实现为 `decide_market_update`），不进入数据库：
+    /// 同一份发布记录在不同安装状态下会有不同的判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_status: Option<plugin_manager::UpdateStatus>,
+    /// #339：该包当前安装来源三态；未安装时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_source: Option<InstallSourceKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationSource {
+pub struct ConversationStream {
     pub id: String,
     pub adapter_id: String,
     pub name: String,
     pub kind: ConversationSourceKind,
     pub location: String,
     pub config_json: Option<String>,
-    pub enabled: bool,
-    pub last_synced_at: Option<String>,
-    pub last_sync_status: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -357,14 +411,6 @@ pub struct ConversationSession {
     pub last_cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConversationSessionObservation {
-    pub external_id: String,
-    pub updated_at: Option<String>,
-    pub source_locator: Option<String>,
-    pub version_token: String,
-}
-
 fn default_execution_origin() -> String {
     "user".to_string()
 }
@@ -373,19 +419,20 @@ fn default_user_visible() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationTurn {
     pub id: String,
     pub session_id: String,
-    pub external_id: String,
     pub turn_index: i64,
     #[serde(alias = "user_text")]
     pub prompt: String,
     pub title: Option<String>,
-    pub started_at: Option<String>,
+    /// 该轮交互真实发生的时刻。
+    ///
+    /// 落库强制非空：回滚重聊后总轮数可能不增反减，消费方只能靠时间戳
+    /// 分辨哪些轮次是回滚后新产生的。
+    pub started_at: String,
     pub ended_at: Option<String>,
-    pub fingerprint: String,
-    pub missing: bool,
     pub imported_at: String,
     #[serde(default)]
     pub model: Option<String>,
@@ -393,11 +440,37 @@ pub struct ConversationTurn {
     pub process: Option<String>,
     #[serde(default)]
     pub response: Option<String>,
+    #[serde(default, alias = "execution_origin")]
+    pub turn_kind: Option<String>,
+    #[serde(default, alias = "subagent_name")]
+    pub agent_role: Option<String>,
+    #[serde(default)]
+    pub parent_turn_id: Option<String>,
+    /// 当轮 Token 用量事实（紧凑落 `conversation_turns.usage_json`；网页记录恒为 `None`）。
+    #[serde(default)]
+    pub usage: Option<TurnUsage>,
+    /// 系统触发轮标记：当前唯一合法非空值 `"system"`，普通轮次缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
+    /// 系统触发的根标签名（如 `"task-notification"`），仅在系统轮时附带。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tag: Option<String>,
 }
 
 impl ConversationTurn {
     pub fn user_text(&self) -> &str {
         &self.prompt
+    }
+
+    pub fn is_subagent(&self) -> bool {
+        matches!(self.turn_kind.as_deref(), Some("subagent") | Some("agent"))
+    }
+
+    pub fn is_continuation(&self) -> bool {
+        matches!(
+            self.turn_kind.as_deref(),
+            Some("continuation") | Some("main_continuation")
+        )
     }
 }
 
@@ -422,25 +495,6 @@ pub struct ConversationPart {
     pub signal: Option<String>,
     pub tool_name: Option<String>,
     pub file_path: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationQuestion {
-    pub id: String,
-    pub session_id: String,
-    pub title: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConversationQuestionTurn {
-    pub question_id: String,
-    pub turn_id: String,
-    pub turn_order: i64,
-    pub assignment_origin: ConversationGroupingOrigin,
-    pub assigned_at: String,
-    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

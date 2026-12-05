@@ -1,3 +1,4 @@
+import { findAppShortcut, normalizeAppKind } from "../../config/appIdentity";
 import {
   appShortcutIconAccentColors,
   appShortcutIcons as APP_ICONS,
@@ -37,7 +38,7 @@ export function AppShortcutIcon({
         className={className}
         style={{ ...style, borderRadius: "22%", overflow: "hidden" }}
       >
-        {displayIcon.slice(0, 4)}
+        {appIconFallbackText(displayIcon)}
       </span>
     );
   }
@@ -82,10 +83,8 @@ export function AppShortcutIconForShortcut({
 }
 
 export function appIconToken(appKindOrKey: AppKind | string) {
-  const normalized = appKindOrKey.toLowerCase();
-  return supportsAppIcon(normalized)
-    ? `${APP_ICON_TOKEN_PREFIX}${normalized}`
-    : "";
+  const normalized = normalizeAppKind(appKindOrKey);
+  return normalized in APP_ICONS ? `${APP_ICON_TOKEN_PREFIX}${normalized}` : "";
 }
 
 export function shortcutUsesAppIcon(shortcut: AppShortcut) {
@@ -107,7 +106,7 @@ export function shortcutCustomIconText(shortcut: AppShortcut) {
 }
 
 export function supportsAppIcon(appKindOrKey: string): boolean {
-  return appKindOrKey.toLowerCase() in APP_ICONS;
+  return normalizeAppKind(appKindOrKey) in APP_ICONS;
 }
 
 export function resolveAppIconKey(
@@ -129,7 +128,7 @@ export function resolveAppIconKey(
   if (typeof target === "string") {
     const token = parseAppIconToken(target);
     if (token) return token;
-    const normalized = target.trim().toLowerCase();
+    const normalized = normalizeAppKind(target);
     if (normalized in APP_ICONS) return normalized;
     return null;
   }
@@ -140,24 +139,27 @@ export function resolveAppIconKey(
     if (token) return token;
   }
 
-  if (appKind && appKind.toLowerCase() in APP_ICONS) {
-    return appKind.toLowerCase();
+  if (appKind) {
+    const normalized = normalizeAppKind(appKind);
+    if (normalized in APP_ICONS) return normalized;
   }
 
-  if (profileId && profileId.toLowerCase() in APP_ICONS) {
-    return profileId.toLowerCase();
+  if (profileId) {
+    const normalized = normalizeAppKind(profileId);
+    if (normalized in APP_ICONS) return normalized;
   }
 
-  if (profileName && profileName.trim().toLowerCase() in APP_ICONS) {
-    return profileName.trim().toLowerCase();
+  if (profileName) {
+    const normalized = normalizeAppKind(profileName);
+    if (normalized in APP_ICONS) return normalized;
   }
 
   if (displayIcon) {
     for (const [key, asset] of Object.entries(APP_ICONS)) {
       if (displayIcon === asset.legacyIcon) {
         if (
-          (profileId && profileId.toLowerCase().includes(key)) ||
-          (profileName && profileName.toLowerCase().includes(key))
+          (profileId && normalizeAppKind(profileId).includes(key)) ||
+          (profileName && normalizeAppKind(profileName).includes(key))
         ) {
           return key;
         }
@@ -182,17 +184,7 @@ export function resolveAppShortcutAccentColor(
   shortcuts: AppShortcut[] = [],
 ) {
   const appKey = resolveAppIconKey(target);
-  const targetValues = targetValuesFor(target);
-  const configuredShortcut = shortcuts.find((shortcut) => {
-    const shortcutKey = resolveAppIconKey(shortcut);
-    if (appKey && shortcutKey === appKey) {
-      return true;
-    }
-
-    return targetValues.some((value) =>
-      shortcutValues(shortcut).includes(value),
-    );
-  });
+  const configuredShortcut = findAppShortcut(shortcuts, target);
 
   return (
     configuredShortcut?.accentColor ??
@@ -268,7 +260,7 @@ function parseAppIconToken(displayIcon: string): AppIconKey | null {
     return null;
   }
 
-  const key = displayIcon.slice(APP_ICON_TOKEN_PREFIX.length);
+  const key = normalizeAppKind(displayIcon.slice(APP_ICON_TOKEN_PREFIX.length));
   return isAppIconKey(key) ? key : null;
 }
 
@@ -276,20 +268,15 @@ function isAppIconKey(value: string): value is AppIconKey {
   return value in APP_ICONS;
 }
 
-function targetValuesFor(
-  target: Parameters<typeof resolveAppShortcutAccentColor>[0],
-) {
-  if (!target || typeof target === "string") {
-    return target ? [target.trim().toLowerCase()] : [];
-  }
-
-  return [target.appKind, target.profileId, target.profileName]
-    .filter((value): value is string => Boolean(value))
-    .map((value) => value.trim().toLowerCase());
-}
-
-function shortcutValues(shortcut: AppShortcut) {
-  return [shortcut.appKind, shortcut.profileId, shortcut.profileName]
-    .filter(Boolean)
-    .map((value) => value.trim().toLowerCase());
+/**
+ * Safe text fallback for unknown apps: at most two meaningful characters so a
+ * full display name never gets sliced into a cutoff fragment such as "Cla".
+ */
+export function appIconFallbackText(value: string): string {
+  const trimmed = value.trim();
+  const text = trimmed.startsWith(APP_ICON_TOKEN_PREFIX)
+    ? trimmed.slice(APP_ICON_TOKEN_PREFIX.length)
+    : trimmed;
+  const characters = Array.from(text.replace(/\s+/g, ""));
+  return characters.slice(0, 2).join("") || "?";
 }

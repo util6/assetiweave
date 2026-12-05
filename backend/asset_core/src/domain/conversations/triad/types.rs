@@ -13,6 +13,14 @@ pub struct TurnProcess {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_seq: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_translated_text: Option<String>,
@@ -22,8 +30,32 @@ pub struct TurnProcess {
     pub response_card_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_signal: Option<String>,
+    /// 系统触发轮标记：唯一合法非空值 `"system"`，普通轮次缺省不序列化。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
+    /// 系统触发的根标签名，仅在系统轮时稀疏写入。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tag: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TurnProcessItem>,
+}
+
+impl TurnProcess {
+    pub fn is_empty(&self) -> bool {
+        self.cwd.is_none()
+            && self.title.is_none()
+            && self.turn_kind.is_none()
+            && self.agent_role.is_none()
+            && self.parent_turn_id.is_none()
+            && self.response_seq.is_none()
+            && self.response_translated_text.is_none()
+            && self.response_card.is_none()
+            && self.response_card_kind.is_none()
+            && self.response_signal.is_none()
+            && self.prompt_kind.is_none()
+            && self.prompt_tag.is_none()
+            && self.items.is_empty()
+    }
 }
 
 /// A compact command execution node within a turn's process chain.
@@ -117,16 +149,19 @@ impl<'a> Default for TriadRawPart<'a> {
     }
 }
 
+/// 部件自定义字段：(kind, semantic_role, renderer)。
+type PartCustomFields<'a> = (
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+);
+
 fn extract_part_custom_fields<'a>(
     content_card: Option<
         &'a crate::backend::domain::conversations::ConversationContentCardDescriptor,
     >,
     metadata_json: Option<&'a str>,
-) -> (
-    Option<Cow<'a, str>>,
-    Option<Cow<'a, str>>,
-    Option<Cow<'a, str>>,
-) {
+) -> PartCustomFields<'a> {
     let mut custom_kind = content_card.map(|c| Cow::Borrowed(c.kind.as_str()));
     let mut semantic_role =
         content_card.and_then(|c| c.semantic_role.as_deref().map(Cow::Borrowed));
@@ -253,10 +288,24 @@ pub(crate) fn is_command_part(part: &TriadRawPart<'_>) -> bool {
 }
 
 pub(crate) fn is_result_part(part: &TriadRawPart<'_>) -> bool {
-    if let Some(kind) = part.custom_kind.as_deref() {
+    if part.semantic_role.as_deref() == Some("result") {
+        return true;
+    }
+    if let Some(kind) = part
+        .custom_kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
         if kind == "result" || kind.ends_with(".result") {
             return true;
         }
+        // Explicitly typed non-result cards (tool invocations, ambient batches, diffs, plans, subagents)
+        // must never be hijacked into shell command results or rebound to an unrelated command's cmd_seq.
+        return false;
+    }
+    if part.semantic_role.is_some() {
+        return false;
     }
     part.role == ConversationPartRole::Tool
         && part.command.is_none()

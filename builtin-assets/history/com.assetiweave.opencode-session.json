@@ -1,0 +1,362 @@
+{
+  "schema_version": 2,
+  "package_id": "com.assetiweave.opencode-session",
+  "adapter_id": "opencode",
+  "name": "OpenCode Session Parser",
+  "publisher": "util6",
+  "record_kind": "session",
+  "releases": [
+    {
+      "version": "1.7.3",
+      "channel": "stable",
+      "released_at": "2026-12-04T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.3-universal.zip",
+      "artifact_size": 227835,
+      "artifact_sha256": "a9927845af6923e94c32ed846b25fc8f0ae99dc5b0426ecdb3f58e26f4ea83a1",
+      "changelog_markdown": "## 1.7.3\n\n- Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.7.2",
+      "channel": "stable",
+      "released_at": "2026-12-03T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.2-universal.zip",
+      "artifact_size": 227643,
+      "artifact_sha256": "dd8aa9bfddf116567f95eb4bac03c3063ec488f81f54f19d81cc27acac525e25",
+      "changelog_markdown": "## 1.7.2\n\n- Adopt shared T3 Code runOrdinal ordering, timestamp-based turnMeta alignment without turnMeta[0] fallback, single-use clean prompt backfilling, and tightened payload-policy outcome/result filtering.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.7.1",
+      "channel": "stable",
+      "released_at": "2026-12-01T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.1-universal.zip",
+      "artifact_size": 218305,
+      "artifact_sha256": "fd9aaa8c85956d67818a022f21359dbc1771bb0dffaf786bb260f7564c836a33",
+      "changelog_markdown": "## 1.7.1\n\n- Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.7.0",
+      "channel": "stable",
+      "released_at": "2026-11-30T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.7.0-universal.zip",
+      "artifact_size": 218066,
+      "artifact_sha256": "ca333ea8a8123818bc09e300b5a018cdd7c20efd3a056003581c9f5abb800ab5",
+      "changelog_markdown": "## 1.7.0\n\n- Declare opencode.ambient compact actions and compact consecutive read/search tools and safe read-only shell pipelines into single ambient IDs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.6.0",
+      "channel": "stable",
+      "released_at": "2026-11-29T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.6.0-universal.zip",
+      "artifact_size": 196631,
+      "artifact_sha256": "889912d54901dacfe79675c124ae3a678dfca10debe31319d0952b6da8586365",
+      "changelog_markdown": "## 1.6.0\n\n- Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.5.1",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.5.1-universal.zip",
+      "artifact_size": 187942,
+      "artifact_sha256": "798c316a3c6a08c6e0154f024bc97738e796d33f31864ea92456be13ca6ca992",
+      "changelog_markdown": "## 1.5.1\n\n- Fix T3 Code host review findings: stitch imported-thread continuation segments without claiming their native base, and resolve multi-account databases through OPENCODE_DATA_DIR / XDG_DATA_HOME / OPENCODE_DB using opcode’s <dataHome>/opencode path rule.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.5.0",
+      "channel": "stable",
+      "released_at": "2026-11-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.5.0-universal.zip",
+      "artifact_size": 184969,
+      "artifact_sha256": "2fe6dbdab4a396dd45d6f814156b3058fea21b7d45cff90f2d14c83be9f75182",
+      "changelog_markdown": "## 1.5.0\n\n- Add T3 Code host with claimed native-session shielding, multi-account XDG_DATA_HOME database aggregation, and multi-segment stitching for opaque ses_ ids.\n- Fold native child sessions under t3code:<threadId>, keep delegate_task subthreads visible with lineage metadata, and support explicit T3 directory/SQLite sources.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.4.2",
+      "channel": "stable",
+      "released_at": "2026-11-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.4.2-universal.zip",
+      "artifact_size": 135255,
+      "artifact_sha256": "8dec7cc47cb968ba0d5af6f520b5ef2389ac24c201a5a3cf1c23d971791b1e0c",
+      "changelog_markdown": "## 1.4.2\n\n- Modularize the OpenCode adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.4.1",
+      "channel": "stable",
+      "released_at": "2026-11-22T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.4.1-universal.zip",
+      "artifact_size": 130482,
+      "artifact_sha256": "6dcd08811c66f22d19e4860fb2595c6f93c5afdfdf739ac40ec7d2204600d0e1",
+      "changelog_markdown": "## 1.4.1\n\n- Emit per-turn token usage on read_session turns and retire the read_usage capability.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.4.0",
+      "channel": "stable",
+      "released_at": "2026-10-04T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.4.0-universal.zip",
+      "artifact_size": 131398,
+      "artifact_sha256": "ec66029c79bc47d767705973636d3222b8aa71192da299912b4a0f3d166da3a8",
+      "changelog_markdown": "## 1.4.0\n\n- Remove deprecated code card kind and preserve complete markdown answers without splitting code fences into separate cards.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.8",
+      "channel": "stable",
+      "released_at": "2026-09-08T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.8-universal.zip",
+      "artifact_size": 78526,
+      "artifact_sha256": "315521fae2d2729baaef107af5e39b9c461185e65f7ebdc094b9a7fc0d7e83a5",
+      "changelog_markdown": "## 1.3.8\n\n- Extract only required summary diff fields (file, path, status, patch) from OpenCode SQLite to eliminate hydration timeouts on oversized diffs without patch content.\n- Degrade oversized patch payloads exceeding protocol safety budgets to file paths, summary statistics, and truncation metadata with structured warnings.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.7",
+      "channel": "stable",
+      "released_at": "2026-08-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.7-universal.zip",
+      "artifact_size": 65097,
+      "artifact_sha256": "8c98852289ee1857ba01e43b0a51ba629e0d49f5adebabba0e33b251eafa325f",
+      "changelog_markdown": "## 1.3.7\n\n- Keep each raw command block as one persisted Part and expose versioned project_command_parts display projection through the external Adapter protocol.\n- Remove legacy shell_execution_projection metadata at the ingestion boundary.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.6",
+      "channel": "stable",
+      "released_at": "2026-08-25T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.6-universal.zip",
+      "artifact_size": 64756,
+      "artifact_sha256": "55dccef9f4a0843c68047bd099d03b3588b941b5bf2383747136bdae1f64d462",
+      "changelog_markdown": "## 1.3.6\n\n- Preserve raw shell execution Parts and project display-only command nodes without splitting source IDs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.5",
+      "channel": "stable",
+      "released_at": "2026-08-10T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.5-universal.zip",
+      "artifact_size": 58238,
+      "artifact_sha256": "fe0dabf7c8fa8af7bb42221ef3d9209efce702b083d0893f84e8cdeda1d2b1f2",
+      "changelog_markdown": "## 1.3.5\n\n- Split multi-file unified diffs into one independent File Change card per file.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.4",
+      "channel": "stable",
+      "released_at": "2026-08-09T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.4-universal.zip",
+      "artifact_size": 54504,
+      "artifact_sha256": "0f1b81662d10c21af2bd03af37ba4abcd8d23bf0221fa1d454bfafe00246e385",
+      "changelog_markdown": "## 1.3.4\n\n- Emit canonical diffs as independent manifest-defined File Change cards instead of command Result cards.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.3",
+      "channel": "stable",
+      "released_at": "2026-08-09T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.3-universal.zip",
+      "artifact_size": 50694,
+      "artifact_sha256": "e6c1bf734c1a72755d1f806965980042b6f306e3a26003b08cd0452444d44803",
+      "changelog_markdown": "## 1.3.3\n\n- Persist message summary patches once in the original file-change Part and apply semantic execution payload trimming without changing Part positions.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.2",
+      "channel": "stable",
+      "released_at": "2026-08-02T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.2-universal.zip",
+      "artifact_size": 41552,
+      "artifact_sha256": "b1120bf17b05ae75dfa95bc5af99b2b1374643bcd4ba07f573357d65c4c3d683",
+      "changelog_markdown": "## 1.3.2\n\n- Decode structured execution output, remove runner noise, and render plain results as terminal output.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.1",
+      "channel": "stable",
+      "released_at": "2026-08-02T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.1-universal.zip",
+      "artifact_size": 25979,
+      "artifact_sha256": "7705b51e02f7ef7d3b31538802e8009a2df6d410cb15d152fa7ed266a040a3f2",
+      "changelog_markdown": "## 1.3.1\n\n- Preserve source tool part IDs across split Command and Result cards.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.3.0",
+      "channel": "stable",
+      "released_at": "2026-07-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.3.0-universal.zip",
+      "artifact_size": 24959,
+      "artifact_sha256": "80e7d6e16fcee6aeed9faf9e9aaee394a63d804c804411e444d7c67997b5075b",
+      "changelog_markdown": "## 1.3.0\n\n- Emit Card Contract v1 descriptors directly and remove current legacy Adapter exporters.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.2.0",
+      "channel": "stable",
+      "released_at": "2026-07-27T00:00:00Z",
+      "core_compatibility": ">=0.5.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.2.0-universal.zip",
+      "artifact_size": 27891,
+      "artifact_sha256": "ed2b3a49b34b087f0ba9e856b82ab532dcde89a6b8d160be7d8f47ffd916ab0b",
+      "changelog_markdown": "## 1.2.0\n\n- Declare namespaced conversation card kinds and Core-controlled renderers.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.1.0",
+      "channel": "stable",
+      "released_at": "2026-07-16T00:00:00Z",
+      "core_compatibility": ">=0.5.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.1.0-universal.zip",
+      "artifact_size": 26540,
+      "artifact_sha256": "3e8944a66dd16bb42be2a269d717ba18b10fbd2ea4bb7ca1bc40581d8a675a1e",
+      "changelog_markdown": "## 1.1.0\n\n- Add safe incremental session discovery and version-aware reads.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.0.0",
+      "channel": "stable",
+      "released_at": "2026-07-06T00:00:00Z",
+      "core_compatibility": ">=0.5.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.0.0-universal.zip",
+      "artifact_size": 7006,
+      "artifact_sha256": "d2ea8046adb3f848960a63b8f98ef8341a7a48e26f8d701bbe5d52451199ab16",
+      "changelog_markdown": "## 1.0.0\n\n- Initial stable OpenCode package release.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    }
+  ]
+}

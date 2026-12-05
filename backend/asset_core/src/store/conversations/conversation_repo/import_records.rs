@@ -15,20 +15,19 @@ pub(super) struct ConversationSessionListItemRow {
     missing: i64,
     created_at: String,
     imported_at: String,
-    question_count: i64,
     turn_count: i64,
     #[sqlx(default)]
-    latest_user_prompt: Option<String>,
+    latest_prompt: Option<String>,
     #[sqlx(default)]
     window_turn_count: Option<i64>,
     #[sqlx(default)]
     window_start_turn_index: Option<i64>,
     #[sqlx(default)]
-    window_start_user_prompt: Option<String>,
+    window_start_prompt: Option<String>,
     #[sqlx(default)]
     window_end_turn_index: Option<i64>,
     #[sqlx(default)]
-    window_end_user_prompt: Option<String>,
+    window_end_prompt: Option<String>,
     #[sqlx(default)]
     execution_origin: Option<String>,
     #[sqlx(default)]
@@ -41,8 +40,6 @@ pub(super) struct ConversationSessionListItemRow {
 
 impl ConversationSessionListItemRow {
     pub(super) fn into_item(self) -> StoreResult<ConversationSessionListItem> {
-        let question_count = usize::try_from(self.question_count)
-            .map_err(|_| StoreError::external("invalid conversation question count"))?;
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid conversation turn count"))?;
         let session = ConversationSession {
@@ -73,14 +70,14 @@ impl ConversationSessionListItemRow {
             .and_then(|c| usize::try_from(c).ok());
         Ok(ConversationSessionListItem {
             session,
-            question_count,
             turn_count,
-            latest_user_prompt: self.latest_user_prompt,
+            latest_prompt: self.latest_prompt,
             window_turn_count,
             window_start_turn_index,
-            window_start_user_prompt: self.window_start_user_prompt,
+            window_start_prompt: self.window_start_prompt,
             window_end_turn_index,
-            window_end_user_prompt: self.window_end_user_prompt,
+            window_end_prompt: self.window_end_prompt,
+            model_tags: Vec::new(),
         })
     }
 }
@@ -100,7 +97,6 @@ pub(super) struct RecentConversationSessionRecordRow {
     missing: i64,
     created_at: String,
     imported_at: String,
-    question_count: i64,
     turn_count: i64,
     last_activity_at: String,
     cwd: Option<String>,
@@ -115,8 +111,6 @@ pub(super) struct RecentConversationSessionRecordRow {
 
 impl RecentConversationSessionRecordRow {
     pub(super) fn into_record(self) -> StoreResult<RecentConversationSessionRecord> {
-        let question_count = usize::try_from(self.question_count)
-            .map_err(|_| StoreError::external("invalid recent question count"))?;
         let turn_count = usize::try_from(self.turn_count)
             .map_err(|_| StoreError::external("invalid recent turn count"))?;
         let session = ConversationSession {
@@ -141,14 +135,14 @@ impl RecentConversationSessionRecordRow {
         Ok(RecentConversationSessionRecord {
             session: ConversationSessionListItem {
                 session,
-                question_count,
                 turn_count,
-                latest_user_prompt: None,
+                latest_prompt: None,
                 window_turn_count: None,
                 window_start_turn_index: None,
-                window_start_user_prompt: None,
+                window_start_prompt: None,
                 window_end_turn_index: None,
-                window_end_user_prompt: None,
+                window_end_prompt: None,
+                model_tags: Vec::new(),
             },
             last_activity_at: self.last_activity_at,
             cwd: self.cwd,
@@ -158,30 +152,24 @@ impl RecentConversationSessionRecordRow {
     }
 }
 
+/// 会话是否未发生变化。
+///
+/// 版本凭据是**不透明**的：只比较"本轮发现到的业务版本令牌"与"上次成功导入时落库的令牌"，
+/// 相等即未变化、不等即需要整包重扫。这里刻意不看标题、路径、起止时间等展示属性，
+/// 也不做全局单调时间戳比较——只要宿主业务记录没给出新令牌，就说明会话内容没有变化。
+///
+/// 没有落库令牌（首次导入、或上次失败未推进水线）一律视为已变化，保证失败可重试。
 pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tenant_id: &str,
     session: &ConversationSession,
-    normalized: &NormalizedConversationSession,
 ) -> StoreResult<bool> {
-    let Some(source_fingerprint) = session.source_fingerprint.as_deref() else {
+    let Some(discovered) = session.source_fingerprint.as_deref() else {
         return Ok(false);
     };
-    #[derive(Debug, FromRow)]
-    struct ConversationSessionUnchangedCheckRow {
-        title: String,
-        project_path: Option<String>,
-        started_at: Option<String>,
-        updated_at: Option<String>,
-        source_locator: Option<String>,
-        source_fingerprint: Option<String>,
-        missing: i64,
-    }
-
-    let Some(row) = sqlx::query_as::<_, ConversationSessionUnchangedCheckRow>(
+    let stored: Option<Option<String>> = sqlx::query_scalar(
         r#"
-        SELECT title, project_path, started_at, updated_at, source_locator,
-               source_fingerprint, missing
+        SELECT source_fingerprint
         FROM conversation_sessions
         WHERE tenant_id = ?1 AND source_id = ?2 AND external_id = ?3
         "#,
@@ -191,79 +179,12 @@ pub(super) async fn conversation_session_is_unchanged_sqlx_tx(
     .bind(&session.external_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(StoreError::external)?
-    else {
-        return Ok(false);
-    };
-
-    Ok(row.title == session.title
-        && row.project_path == session.project_path
-        && row.started_at == session.started_at
-        && row.updated_at == session.updated_at
-        && row.source_locator == session.source_locator
-        && row.source_fingerprint.as_deref() == Some(source_fingerprint)
-        && row.missing == 0
-        && conversation_session_turns_are_unchanged_sqlx_tx(tx, tenant_id, &session.id, normalized)
-            .await?)
-}
-
-pub(super) async fn conversation_session_exists_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    session_id: &str,
-) -> StoreResult<bool> {
-    let exists = sqlx::query_scalar::<_, i64>(
-        "SELECT EXISTS(SELECT 1 FROM conversation_sessions WHERE tenant_id = ?1 AND id = ?2)",
-    )
-    .bind(tenant_id)
-    .bind(session_id)
-    .fetch_one(&mut **tx)
-    .await
     .map_err(StoreError::external)?;
-    Ok(exists != 0)
+
+    Ok(stored.flatten().as_deref() == Some(discovered))
 }
 
-pub(super) async fn conversation_session_turns_are_unchanged_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    session_id: &str,
-    normalized: &NormalizedConversationSession,
-) -> StoreResult<bool> {
-    #[derive(Debug, FromRow)]
-    struct ConversationTurnUnchangedCheckRow {
-        external_id: String,
-        fingerprint: String,
-        missing: i64,
-    }
-
-    let rows = sqlx::query_as::<_, ConversationTurnUnchangedCheckRow>(
-        r#"
-        SELECT external_id, fingerprint, missing
-        FROM conversation_turns
-        WHERE tenant_id = ?1 AND session_id = ?2
-        ORDER BY turn_index ASC, external_id ASC
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(session_id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-    if rows.len() != normalized.turns.len() {
-        return Ok(false);
-    }
-    for (row, turn) in rows.iter().zip(&normalized.turns) {
-        if row.external_id != turn.external_id
-            || row.fingerprint != conversation_turn_fingerprint(turn)
-            || row.missing != 0
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-pub(super) async fn upsert_conversation_session_sqlx_tx(
+pub(crate) async fn upsert_conversation_session_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
     tenant_id: &str,
     session: &ConversationSession,
@@ -313,52 +234,3 @@ pub(super) async fn upsert_conversation_session_sqlx_tx(
     .map_err(StoreError::external)?;
     Ok(())
 }
-
-pub(super) async fn upsert_conversation_turn_sqlx_tx(
-    tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    turn: &ConversationTurn,
-) -> StoreResult<()> {
-    sqlx::query(
-        r#"
-        INSERT INTO conversation_turns (
-            tenant_id, id, session_id, external_id, turn_index, prompt, process, response,
-            title, started_at, ended_at, fingerprint, missing, imported_at, model
-        )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-        ON CONFLICT(tenant_id, session_id, external_id) DO UPDATE SET
-            turn_index = excluded.turn_index,
-            prompt = excluded.prompt,
-            process = excluded.process,
-            response = excluded.response,
-            title = excluded.title,
-            started_at = excluded.started_at,
-            ended_at = excluded.ended_at,
-            fingerprint = excluded.fingerprint,
-            missing = 0,
-            imported_at = excluded.imported_at,
-            model = excluded.model
-        "#,
-    )
-    .bind(tenant_id)
-    .bind(&turn.id)
-    .bind(&turn.session_id)
-    .bind(&turn.external_id)
-    .bind(turn.turn_index)
-    .bind(&turn.prompt)
-    .bind(&turn.process)
-    .bind(&turn.response)
-    .bind(&turn.title)
-    .bind(&turn.started_at)
-    .bind(&turn.ended_at)
-    .bind(&turn.fingerprint)
-    .bind(if turn.missing { 1_i64 } else { 0_i64 })
-    .bind(&turn.imported_at)
-    .bind(&turn.model)
-    .execute(&mut **tx)
-    .await
-    .map_err(StoreError::external)?;
-    Ok(())
-}
-
-pub(super) use super::import_parts::replace_conversation_parts_sqlx_tx;

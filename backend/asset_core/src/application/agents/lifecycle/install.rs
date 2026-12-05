@@ -11,7 +11,6 @@ use crate::backend::{
         layout::{ensure_runtime_root, is_safe_managed_install_path},
         materialize::materialize_and_activate,
         types::AgentInstallStartRequest,
-        CatalogCache,
     },
 };
 
@@ -26,7 +25,7 @@ pub async fn run(
     request: AgentInstallStartRequest,
     cancellation: Option<Arc<AtomicBool>>,
     phase_sink: Option<Arc<dyn Fn(LifecycleTaskPhase) + Send + Sync>>,
-    progress_sink: Option<Arc<dyn Fn(u64, Option<u64>) + Send + Sync>>,
+    progress_sink: Option<crate::backend::infrastructure::extensions::installers::ProgressSink>,
 ) -> Result<InstallOutcome, AgentMarketError> {
     coordinator
         .runtime_manager
@@ -125,9 +124,22 @@ pub async fn run(
         ));
     }
 
+    let repo = crate::backend::store::system::ExtensionCatalogReleaseRepository::new(
+        coordinator.repository.pool().clone(),
+    );
+    let release_meta = repo
+        .get_latest_agent_meta(&item.id)
+        .await
+        .ok()
+        .flatten()
+        .map(|(_, meta)| meta);
+
+    let upstream_info = release_meta.as_ref().and_then(|m| m.upstream_info.clone());
+
     let target_version = if request.action == "update" {
-        CatalogCache::in_app_cache()
-            .and_then(|c| c.get_upstream_version(&item.id))
+        upstream_info
+            .as_ref()
+            .map(|u| u.version.clone())
             .filter(|up_ver| {
                 if let Some(cur) = current.as_ref() {
                     crate::backend::infrastructure::agent_market::UpstreamProbe::semver_is_newer(
@@ -151,9 +163,6 @@ pub async fn run(
             Distribution::Npx { version, .. } => {
                 *version = target_version.clone();
             }
-            Distribution::Uvx { version, .. } => {
-                *version = target_version.clone();
-            }
             Distribution::Binary {
                 url,
                 size,
@@ -163,8 +172,6 @@ pub async fn run(
                 launch_args,
                 ..
             } => {
-                let upstream_info =
-                    CatalogCache::in_app_cache().and_then(|c| c.get_upstream_info(&item.id));
                 let matched_target = upstream_info
                     .as_ref()
                     .and_then(|info| info.find_binary_target(&target.os, &target.arch));
@@ -185,20 +192,16 @@ pub async fn run(
                     }
                     *size = None;
                 } else {
-                    let mut new_url = url.clone();
-                    if new_url.contains(&item.version) {
-                        new_url = new_url.replace(&item.version, &target_version);
-                    }
-                    if new_url.contains("agy-acp-server-agy_acp_server_") {
-                        new_url =
-                            new_url.replace("agy-acp-server-agy_acp_server_", "agy-acp-server-");
-                    }
-                    *url = new_url;
-                    *size = None;
-                    *sha256 = String::new();
+                    return Err(market_error(
+                        "upstream_target_unavailable",
+                        format!(
+                            "No upstream binary target available for {}-{}",
+                            target.os, target.arch
+                        ),
+                        false,
+                    ));
                 }
             }
-            _ => {}
         }
     }
 
@@ -238,10 +241,10 @@ pub async fn run(
         display_name: item.display_name.clone(),
         catalog_item_version: target_version.clone(),
         agent_version: outcome.version.clone(),
-        protocol: item.protocol.clone(),
+        protocol: item.protocol,
         distribution_id: distribution.id().to_string(),
         distribution_type: distribution.distribution_type(),
-        ownership: outcome.ownership.clone(),
+        ownership: outcome.ownership,
         install_dir: outcome.active_dir.clone(),
         resolved_program: outcome.active_program.clone(),
         args: outcome.args.clone(),
@@ -255,7 +258,7 @@ pub async fn run(
         runtime_error_code: None,
         runtime_error_message: None,
         runtime_checked_at: Some(now.clone()),
-        protocol_status: outcome.protocol_status.clone(),
+        protocol_status: outcome.protocol_status,
         protocol_error_code: outcome.protocol_error_code,
         protocol_error_message: outcome.protocol_error_message,
         protocol_checked_at: Some(now.clone()),

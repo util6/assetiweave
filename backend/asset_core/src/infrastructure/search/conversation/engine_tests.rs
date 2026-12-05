@@ -1,15 +1,17 @@
 use super::*;
+use crate::backend::infrastructure::search::conversation::schema::JIEBA_TOKENIZER;
 use tantivy::query::AllQuery;
+use tantivy::query::TermQuery;
+use tantivy::schema::IndexRecordOption;
 
 impl ConversationSearchDocument {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn scoped_card(
         record_kind: &str,
         session_id: &str,
-        question_id: &str,
         document_id: &str,
         card_kind: &str,
-        question_title: &str,
+        prompt_title: &str,
         content: &str,
         adapter_id: &str,
         source_id: &str,
@@ -21,11 +23,10 @@ impl ConversationSearchDocument {
             "card",
             record_kind,
             session_id,
-            question_id,
             document_id,
             card_kind,
             "",
-            question_title,
+            prompt_title,
             content,
             adapter_id,
             source_id,
@@ -42,12 +43,11 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
     index
         .replace_documents(&[
             ConversationSearchDocument::scoped_document(
-                "question",
+                "prompt",
                 "session",
                 "session-1",
-                "question-1",
-                "card-1",
-                "",
+                "turn-1-prompt",
+                "prompt",
                 "",
                 "Tantivy 本地搜索",
                 "如何实现中文全文搜索",
@@ -61,8 +61,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
                 "card",
                 "web",
                 "session-2",
-                "question-2",
-                "card-2",
+                "turn-2:answer",
                 "answer",
                 "answer",
                 "Deploy pipeline",
@@ -110,7 +109,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             record_kind: "session".to_string(),
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: true,
+            include_prompts: true,
             include_cards: false,
             limit: 20,
             offset: 0,
@@ -120,9 +119,11 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
         })
         .expect("search Chinese card");
     assert_eq!(chinese.total_count, 1);
-    assert_eq!(chinese.hits[0].document_id, "card-1");
+    assert_eq!(chinese.hits[0].document_id, "turn-1-prompt");
     assert_eq!(chinese.hits[0].session_id, "session-1");
-    assert_eq!(chinese.content_type_counts.get("question"), Some(&1));
+    assert_eq!(chinese.hits[0].card_type, "prompt");
+    assert_eq!(chinese.content_type_counts.get("prompt"), Some(&1));
+    assert_eq!(chinese.content_type_counts.get("question"), None);
     assert_eq!(chinese.content_type_counts.get("answer"), None);
 
     let partial_title = index
@@ -131,7 +132,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             record_kind: "session".to_string(),
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: true,
+            include_prompts: true,
             include_cards: false,
             limit: 20,
             offset: 0,
@@ -148,7 +149,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             record_kind: "web".to_string(),
             card_kinds: Vec::new(),
             semantic_roles: Vec::new(),
-            include_questions: true,
+            include_prompts: true,
             include_cards: false,
             limit: 20,
             offset: 0,
@@ -164,7 +165,6 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
 fn in_memory_index_searches_cards_by_related_id_fragments() {
     let index = InMemoryConversationIndex::new().expect("create conversation index");
     let session_id = format!("conversation-session-{}", "1".repeat(64));
-    let question_id = format!("conversation-question-{}", "2".repeat(64));
     let turn_id = format!("conversation-turn-{}", "3".repeat(64));
     let part_id = format!("conversation-part-{}", "4".repeat(64));
     let block_id = format!("{part_id}-answer");
@@ -172,7 +172,6 @@ fn in_memory_index_searches_cards_by_related_id_fragments() {
         .replace_documents(&[ConversationSearchDocument::scoped_card(
             "session",
             &session_id,
-            &question_id,
             &block_id,
             "answer",
             "Unrelated title",
@@ -185,14 +184,14 @@ fn in_memory_index_searches_cards_by_related_id_fragments() {
         )])
         .expect("index conversation card");
 
-    for fragment in ["11111111", "22222222", "33333333", "44444444"] {
+    for fragment in ["11111111", "33333333", "44444444"] {
         let matches = index
             .search_cards(&ConversationCardQuery {
                 query: fragment.to_string(),
                 record_kind: "session".to_string(),
                 card_kinds: Vec::new(),
                 semantic_roles: Vec::new(),
-                include_questions: true,
+                include_prompts: true,
                 include_cards: true,
                 limit: 20,
                 offset: 0,
@@ -215,8 +214,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
                 "card",
                 "session",
                 "session-1",
-                "question-1",
-                "part-1",
+                "turn-1:reasoning",
                 "claude-code.reasoning",
                 "reasoning",
                 "Claude",
@@ -231,8 +229,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
                 "card",
                 "session",
                 "session-2",
-                "question-2",
-                "part-2",
+                "turn-2:reasoning",
                 "codex.analysis",
                 "reasoning",
                 "Codex",
@@ -252,7 +249,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
             record_kind: "session".to_string(),
             card_kinds: vec!["claude-code.reasoning".to_string()],
             semantic_roles: Vec::new(),
-            include_questions: false,
+            include_prompts: false,
             include_cards: true,
             limit: 20,
             offset: 0,
@@ -270,7 +267,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
             record_kind: "session".to_string(),
             card_kinds: Vec::new(),
             semantic_roles: vec!["reasoning".to_string()],
-            include_questions: false,
+            include_prompts: false,
             include_cards: true,
             limit: 20,
             offset: 0,
@@ -297,8 +294,7 @@ fn empty_and_non_empty_indexes_consistently_reject_unsearchable_queries() {
             "card",
             "session",
             "session-1",
-            "question-1",
-            "part-1",
+            "turn-1:answer",
             "card",
             "answer",
             "title",
@@ -316,7 +312,7 @@ fn empty_and_non_empty_indexes_consistently_reject_unsearchable_queries() {
         record_kind: "session".to_string(),
         card_kinds: Vec::new(),
         semantic_roles: Vec::new(),
-        include_questions: true,
+        include_prompts: true,
         include_cards: true,
         limit: 10,
         offset: 0,
@@ -339,4 +335,65 @@ fn empty_and_non_empty_indexes_consistently_reject_unsearchable_queries() {
         }
         (err1, err2) => panic!("expected Validation error for both, got ({err1:?}, {err2:?})"),
     }
+}
+
+/// 子代理会话的正文命中必须在检索层归集到可见父会话，且只归集一次。
+#[test]
+fn session_search_aggregates_child_hits_to_the_visible_parent() {
+    let index = InMemoryConversationIndex::new().expect("create in-memory index");
+    let child = ConversationSearchDocument::scoped_card(
+        "session",
+        "child-session",
+        "child-session:answer",
+        "answer",
+        "",
+        "nested execution conclusion",
+        "",
+        "",
+        "",
+        "",
+        "",
+    )
+    .with_session_scope("Child", Some("parent-session"));
+    let parent = ConversationSearchDocument::scoped_card(
+        "session",
+        "parent-session",
+        "parent-session:answer",
+        "answer",
+        "",
+        "parent conclusion",
+        "",
+        "",
+        "",
+        "",
+        "",
+    )
+    .with_session_scope("Parent", None);
+    index
+        .replace_documents(&[child, parent])
+        .expect("index documents");
+
+    let aggregated = index
+        .search_session_ids(&ConversationSessionQuery {
+            query: "nested execution".to_string(),
+            record_kind: "session".to_string(),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            aggregate_to_parent: true,
+        })
+        .expect("search sessions with aggregation");
+    assert_eq!(aggregated, vec!["parent-session".to_string()]);
+
+    let direct = index
+        .search_session_ids(&ConversationSessionQuery {
+            query: "nested execution".to_string(),
+            record_kind: "session".to_string(),
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+            aggregate_to_parent: false,
+        })
+        .expect("search sessions without aggregation");
+    assert_eq!(direct, vec!["child-session".to_string()]);
 }

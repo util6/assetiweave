@@ -1,11 +1,7 @@
 //! Engine 命令注册表：Mounting 领域
 
-use super::dispatch::*;
 use super::types::*;
-use crate::adapters::engine::protocol;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
@@ -18,7 +14,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_profiles().await,
         &[],
-        Some("assetiweave-cli profile list")
+        Some("aiwc profile list")
     ),
     command!(
         "list_target_profile_descriptors",
@@ -292,41 +288,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("profile_id", "Target profile identifier", ["profileId"]),
             param!("enabled", "Requested mount state"),
             param!("strategy", "Optional deployment strategy"),
-        ],
-        None
-    ),
-    command!(
-        "create_plan",
-        "create_plan",
-        "Create a deployment plan",
-        Read,
-        App,
-        false,
-        crate::backend::application::ProfileIdParams,
-        ServiceAsync => |service, params| service.create_plan(params.profile_id.as_deref()).await,
-        &[param!(
-            "profile_id",
-            "Optional target profile identifier",
-            ["profileId"]
-        )],
-        None
-    ),
-    command!(
-        "execute_plan",
-        "execute_plan",
-        "Execute deployment plan actions",
-        HighRiskWrite,
-        App,
-        false,
-        crate::backend::application::ExecutePlanParams,
-        ServiceAsync => |service, params| service.execute_plan(params.plan, params.action_ids).await,
-        &[
-            param!("plan", "Deployment plan"),
-            param!(
-                "action_ids",
-                "Optional selected action identifiers",
-                ["actionIds"]
-            ),
         ],
         None
     ),

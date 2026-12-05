@@ -6,16 +6,16 @@ pub(super) fn push_search_hit_if_matching(
     needle: &str,
     allowed_types: &BTreeSet<ConversationSearchCardType>,
     session: &ConversationSessionListItem,
-    question: &ConversationQuestion,
-    question_index: i64,
-    question_title: &str,
-    turn_id: Option<String>,
+    turn_id: String,
+    turn_index: usize,
+    prompt_title: &str,
     part_id: Option<String>,
     block_id: String,
     card_type: ConversationSearchCardType,
     text: &str,
     id_fragment: Option<&str>,
     related_ids: &[&str],
+    prompt_kind: Option<&str>,
 ) {
     if !allowed_types.is_empty()
         && !allowed_types.contains(&card_type)
@@ -37,12 +37,15 @@ pub(super) fn push_search_hit_if_matching(
         return;
     }
 
+    let link = crate::backend::domain::conversations::subagent_session_link(&session.session);
+    let hit_prompt_kind = (card_type.as_str() == "prompt")
+        .then(|| prompt_kind.map(str::to_string))
+        .flatten();
     hits.push(ConversationSearchHit {
         session: session.clone(),
-        question_id: question.id.clone(),
-        question_index,
-        question_title: question_title.to_string(),
         turn_id,
+        turn_index,
+        prompt_title: prompt_title.to_string(),
         part_id,
         block_id,
         card_type,
@@ -56,8 +59,11 @@ pub(super) fn push_search_hit_if_matching(
         } else {
             match_count(text, needle) * 100
         },
+        parent_session_id: link.as_ref().map(|link| link.parent_session_id.clone()),
+        parent_turn_index: link.as_ref().and_then(|link| link.parent_turn_index),
         incremental: None,
         highlight_segments: None,
+        prompt_kind: hit_prompt_kind,
     });
 }
 

@@ -1,32 +1,17 @@
 //! Agents Background Tasks: Execution
 
 use super::super::BackgroundTaskRegistry;
-use super::super::{
-    background_task_status, dedupe_non_empty, extension_lifecycle_key, impl_basic_projection,
-    runtime_error_message, BackgroundTaskProjection, BackgroundTaskStatus,
-};
+use super::super::{runtime_error_message, BackgroundTaskProjection};
 use crate::backend::{
-    application::{AgentMarketRefreshResult, AppResult},
-    domain::{AppErrorView, CatalogAsset},
+    application::AppResult,
     infrastructure::agent_execution::{
         AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionErrorView,
         AiExecutionPhase, AiExecutionPurpose, AiExecutionResult,
     },
-    infrastructure::agent_market::{
-        AgentLifecycleTaskSnapshot, AgentMarketError, LifecycleTaskPhase, LifecycleTaskState,
-        ProgressSnapshot,
-    },
-    infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
-    },
-    infrastructure::tasks::{
-        ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
-        TaskState,
-    },
+    infrastructure::tasks::{ExternalRegistrationOutcome, TaskKind, TaskSnapshot, TaskState},
 };
 use chrono::Utc;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 use uuid::Uuid;
@@ -164,7 +149,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn finish_ai_execution(
         &self,
         task_id: &str,
@@ -188,7 +172,9 @@ impl BackgroundTaskRegistry {
                     code: view.code,
                     message: view.message,
                     retryable: view.retryable,
-                    details: view.phase.map(|phase| serde_json::json!({"phase": phase})),
+                    details: view
+                        .phase
+                        .map(|phase| Box::new(serde_json::json!({"phase": phase}))),
                 }
             });
         self.finish_external_result(task_id, runtime_result)?;
@@ -212,7 +198,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn cancel_ai_execution(&self, task_id: &str) -> AppResult<AiExecutionTaskSnapshot> {
         self.cancel_external_task(task_id)?;
         self.projection(task_id)
@@ -228,7 +213,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn ai_execution_snapshot(
         &self,
         task_id: &str,
@@ -251,7 +235,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     pub(crate) fn ai_execution_snapshots(&self) -> AppResult<Vec<AiExecutionTaskSnapshot>> {
         let mut snapshots =
             self.list_projections::<AiExecutionTaskSnapshot>(TaskKind::AiExecution)?;

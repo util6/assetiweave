@@ -1,577 +1,730 @@
 use super::*;
-use crate::backend::domain::memory::{
-    RecentMemoryStatus, RecentSnapshotPublicationKind, SourceAvailability,
-};
-use crate::backend::store::memory::recent_snapshot_repo::{
-    save_fixture_recent_snapshot_sqlx, FixtureRecentSnapshotInput, FixtureSessionReferenceInput,
-    FixtureSnapshotItemInput, FixtureSnapshotProjectInput,
-};
+use std::fs;
+use uuid::Uuid;
 
-#[tokio::test(flavor = "multi_thread")]
-async fn test_recent_memory_snapshot_empty_and_fixture_ready() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-memory-snapshot-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).expect("create test root");
-    let db_path = root.join("app.db");
+struct TestHarness {
+    tmp_dir: std::path::PathBuf,
+    db_path: std::path::PathBuf,
+    mem_dir: std::path::PathBuf,
+}
 
-    let service = AppService::open_with_db_path(db_path.clone())
+impl TestHarness {
+    fn new(prefix: &str) -> Self {
+        let tmp =
+            std::env::temp_dir().join(format!("aiw-snapshot-test-{prefix}-{}", Uuid::new_v4()));
+        let db_dir = tmp.join("db");
+        // 记忆根目录由运行时锚定在数据库同级目录，测试不再写全局环境变量。
+        let mem_dir = db_dir.join("memories");
+        fs::create_dir_all(&db_dir).unwrap();
+        fs::create_dir_all(&mem_dir).unwrap();
+        let db_path = db_dir.join("app.db");
+        Self {
+            tmp_dir: tmp,
+            db_path,
+            mem_dir,
+        }
+    }
+
+    async fn create_service(&self) -> AppService {
+        AppService::open_with_db_path(self.db_path.clone())
+            .await
+            .unwrap()
+    }
+
+    fn state_recent_file(&self, tenant_id: &str) -> std::path::PathBuf {
+        let path = self
+            .mem_dir
+            .join(tenant_id)
+            .join(".state")
+            .join("recent.json");
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        path
+    }
+    fn storage(
+        &self,
+        tenant_id: &str,
+    ) -> crate::backend::infrastructure::memory::storage::MemoryStorage {
+        crate::backend::infrastructure::memory::storage::MemoryStorage::new_with_root(
+            self.mem_dir.clone(),
+            tenant_id,
+        )
+    }
+}
+
+impl Drop for TestHarness {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.tmp_dir).ok();
+    }
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_missing_file() {
+    let harness = TestHarness::new("missing");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
         .await
-        .expect("open service");
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
 
-    // 1. Initial state should be empty
-    let initial_state = service
-        .get_recent_memory_snapshot()
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_empty_file() {
+    let harness = TestHarness::new("empty");
+    let service = harness.create_service().await;
+    let path = harness.state_recent_file(service.tenant_id());
+    let storage = harness.storage(service.tenant_id());
+
+    fs::write(&path, "   \n\t  ").unwrap();
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
         .await
-        .expect("get initial state");
-    assert_eq!(initial_state.status, RecentMemoryStatus::Empty);
-    assert!(initial_state.snapshot.is_none());
-    assert!(initial_state.latest_attempt_task_id.is_none());
-    assert!(initial_state.latest_attempt_error.is_none());
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
 
-    // 2. Insert a fixture snapshot
-    let pool = service.db.pool();
-    let tenant_id = service.tenant_id().to_string();
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_malformed_json() {
+    let harness = TestHarness::new("malformed");
+    let service = harness.create_service().await;
+    let path = harness.state_recent_file(service.tenant_id());
+    let storage = harness.storage(service.tenant_id());
 
-    let fixture = FixtureRecentSnapshotInput {
-        tenant_id: tenant_id.clone(),
-        snapshot_id: "snap-001".to_string(),
-        sequence: 1,
-        target_watermark_utc: "2026-09-15T14:00:00Z".to_string(),
-        local_watermark_date: "2026-09-15".to_string(),
-        local_watermark_time: "14:00".to_string(),
-        timezone_offset_minutes: 480,
-        window_hours: 48,
-        window_start_utc: "2026-09-13T14:00:00Z".to_string(),
-        window_end_utc: "2026-09-15T14:00:00Z".to_string(),
-        publication_kind: RecentSnapshotPublicationKind::Generated,
-        reused_from_snapshot_id: None,
-        target_fingerprint: "tfp-001".to_string(),
-        content_fingerprint: "cfp-001".to_string(),
-        generation_skill_asset_id: None,
-        generation_skill_revision: None,
-        generation_skill_content_hash: None,
-        contract_version: "memory.contract.v2".to_string(),
-        budget_policy_version: "budget.v1".to_string(),
-        projection_policy_version: "projection.v1".to_string(),
-        content_generated_at: "2026-09-15T14:01:00Z".to_string(),
-        published_at: "2026-09-15T14:01:05Z".to_string(),
-        projects: vec![FixtureSnapshotProjectInput {
-            project_key: "assetiweave".to_string(),
-            project_title: "AssetIWeave Core".to_string(),
-            project_path: Some("/code/assetiweave".to_string()),
-            summary: "Implemented memory rewrite foundation schema".to_string(),
-            no_material_change: false,
-            latest_activity_at: "2026-09-15T13:50:00Z".to_string(),
-            source_session_count: 2,
-            sort_order: 0,
-            items: vec![FixtureSnapshotItemInput {
-                item_id: "item-001".to_string(),
-                revision_id: "rev-001".to_string(),
-                category: "decision".to_string(),
-                status: "active".to_string(),
-                title: "Adopt expand-migrate-contract for v2 schema".to_string(),
-                summary: "Preserved legacy tables and added clean v2 foundation".to_string(),
-                rationale: "Ensures zero-downtime and compatibility".to_string(),
-                occurred_at: "2026-09-15T13:30:00Z".to_string(),
-                recommendation_rank: Some(1),
-                evidence_fingerprint: "ev-001".to_string(),
-                display_date: "2026-09-15".to_string(),
-                sort_order: 0,
-                session_references: vec![FixtureSessionReferenceInput {
-                    id: "ref-001".to_string(),
-                    source_id: "src-001".to_string(),
-                    session_id: "session-001".to_string(),
-                    session_title: "Memory Architecture Session".to_string(),
-                    source_agent: "codex".to_string(),
-                    last_activity_at: "2026-09-15T13:30:00Z".to_string(),
-                    reference_key: "k-001".to_string(),
-                    source_revision: 1,
-                    availability: SourceAvailability::Available,
-                    unavailable_reason: None,
-                }],
+    fs::write(&path, "{\"invalid\": [not json").unwrap();
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
+        .await
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_valid_json_recent_state_file() {
+    let state_file_json = r#"{
+        "schema_version": 1,
+        "updated_at": "2026-11-02T12:00:00Z",
+        "projects": [
+            {
+                "project_key": "assetiweave-core",
+                "project_path": "/Users/test/assetiweave",
+                "updated_at": "2026-11-02T12:00:00Z",
+                "topics": [
+                    {
+                        "topic_id": "migration-164",
+                        "topic": "Memory Subsystem Refactor",
+                        "updated_at": "2026-11-02T12:00:00Z",
+                        "nodes": [
+                            {
+                                "id": "098b0c4b#T13",
+                                "parent_id": null,
+                                "status": "completed",
+                                "label": "Implement .state/ schema",
+                                "summary": "Direct JSON DTO storage",
+                                "recorded_at": "2026-11-02T11:00:00Z"
+                            },
+                            {
+                                "id": "098b0c4b#T14",
+                                "parent_id": "098b0c4b#T13",
+                                "status": "continued",
+                                "label": "Tree UI visualization",
+                                "summary": "Multi-way tree rendering",
+                                "recorded_at": "2026-11-02T11:30:00Z"
+                            },
+                            {
+                                "id": "098b0c4b#T14.1",
+                                "parent_id": "098b0c4b#T13",
+                                "status": "unexplored",
+                                "label": "Explore SQLite cache",
+                                "summary": "Investigate fast SQLite query cache",
+                                "recorded_at": "2026-11-02T11:45:00Z"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }"#;
+
+    let state_file: RecentStateFile = serde_json::from_str(state_file_json).unwrap();
+    let res = convert_recent_state_file_to_view(state_file);
+    assert_eq!(res.status, RecentMemoryStatus::Ready);
+
+    let snapshot = res.snapshot.expect("snapshot must be present");
+    assert_eq!(snapshot.projects.len(), 1);
+
+    let proj = &snapshot.projects[0];
+    assert_eq!(proj.project_key, "assetiweave-core");
+    assert_eq!(proj.project_title, "/Users/test/assetiweave");
+    assert_eq!(proj.topics.len(), 1);
+
+    let topic = &proj.topics[0];
+    assert_eq!(topic.topic_id, "migration-164");
+    assert_eq!(topic.topic, "Memory Subsystem Refactor");
+    assert_eq!(topic.nodes.len(), 3);
+
+    // Verify nodes
+    assert_eq!(topic.nodes[0].id, "098b0c4b#T13");
+    assert_eq!(topic.nodes[0].status, RecentNodeStatus::Completed);
+    assert_eq!(topic.nodes[1].id, "098b0c4b#T14");
+    assert_eq!(topic.nodes[1].parent_id, Some("098b0c4b#T13".to_string()));
+    assert_eq!(topic.nodes[1].status, RecentNodeStatus::Continued);
+    assert_eq!(topic.nodes[2].id, "098b0c4b#T14.1");
+    assert_eq!(topic.nodes[2].status, RecentNodeStatus::Unexplored);
+
+    // Verify backward-compatible items fallback
+    assert_eq!(proj.items.len(), 3);
+    assert_eq!(proj.items[0].item_id, "assetiweave-core-1");
+    assert_eq!(proj.items[0].status, "completed");
+    assert_eq!(proj.items[1].status, "continued");
+    assert_eq!(proj.items[2].status, "unexplored");
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_trailing_comma() {
+    let harness = TestHarness::new("trailing-comma");
+    let service = harness.create_service().await;
+    let path = harness.state_recent_file(service.tenant_id());
+    let storage = harness.storage(service.tenant_id());
+
+    fs::write(&path, r#"{"schema_version": 1, "projects": [],}"#).unwrap();
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
+        .await
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_truncated_braces() {
+    let harness = TestHarness::new("truncated-braces");
+    let service = harness.create_service().await;
+    let path = harness.state_recent_file(service.tenant_id());
+    let storage = harness.storage(service.tenant_id());
+
+    fs::write(
+        &path,
+        r#"{"schema_version": 1, "projects": [{"project_key": "core""#,
+    )
+    .unwrap();
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
+        .await
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_non_utf8_bytes() {
+    let harness = TestHarness::new("non-utf8");
+    let service = harness.create_service().await;
+    let path = harness.state_recent_file(service.tenant_id());
+    let storage = harness.storage(service.tenant_id());
+
+    // Write raw invalid UTF-8 byte sequence
+    let invalid_bytes = [0xFF, 0xFE, 0xFD, 0x80, 0x81, 0xC0, 0xAF];
+    fs::write(&path, invalid_bytes).unwrap();
+
+    let res = service
+        .get_recent_memory_snapshot_with_storage(&storage)
+        .await
+        .unwrap();
+    assert_eq!(res.status, RecentMemoryStatus::Empty);
+    assert!(res.snapshot.is_none());
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_circular_references() {
+    let state_file_json = r#"{
+        "schema_version": 1,
+        "updated_at": "2026-11-02T12:00:00Z",
+        "projects": [
+            {
+                "project_key": "assetiweave-circular",
+                "project_path": "/Users/test/circular",
+                "updated_at": "2026-11-02T12:00:00Z",
+                "topics": [
+                    {
+                        "topic_id": "topic-cycle",
+                        "topic": "Cycle Topic",
+                        "updated_at": "2026-11-02T12:00:00Z",
+                        "nodes": [
+                            {
+                                "id": "node-A#T1",
+                                "parent_id": "node-B#T2",
+                                "status": "continued",
+                                "label": "Node A",
+                                "summary": "Points to B",
+                                "recorded_at": "2026-11-02T11:00:00Z"
+                            },
+                            {
+                                "id": "node-B#T2",
+                                "parent_id": "node-A#T1",
+                                "status": "continued",
+                                "label": "Node B",
+                                "summary": "Points to A",
+                                "recorded_at": "2026-11-02T11:30:00Z"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }"#;
+
+    let state_file: RecentStateFile = serde_json::from_str(state_file_json).unwrap();
+    let res = convert_recent_state_file_to_view(state_file);
+    assert_eq!(res.status, RecentMemoryStatus::Ready);
+    let snapshot = res.snapshot.unwrap();
+    assert_eq!(snapshot.projects.len(), 1);
+    assert_eq!(snapshot.projects[0].topics[0].nodes.len(), 2);
+    assert_eq!(snapshot.projects[0].items.len(), 2);
+}
+
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_deep_tree_hierarchy() {
+    // Generate a 12-level deep hierarchy chain with branching siblings
+    let mut nodes = Vec::new();
+    let mut parent_id: Option<String> = None;
+    for depth in 0..12 {
+        let node_id = format!("sess-{depth:02}#T{depth}");
+        nodes.push(RecentTreeNodeView {
+            id: node_id.clone(),
+            parent_id: parent_id.clone(),
+            status: if depth % 3 == 0 {
+                RecentNodeStatus::Completed
+            } else if depth % 3 == 1 {
+                RecentNodeStatus::Continued
+            } else {
+                RecentNodeStatus::Unexplored
+            },
+            label: format!("Deep Level {depth}"),
+            summary: format!("Summary for depth {depth} under parent {parent_id:?}"),
+            recorded_at: Some("2026-11-02T10:00:00Z".to_string()),
+            source_session_id: None,
+            turn_index: None,
+            session_title: None,
+            source_agent: None,
+            session_available: None,
+            parent_summary: None,
+        });
+
+        // Add sibling branch
+        if depth > 0 && depth % 2 == 0 {
+            nodes.push(RecentTreeNodeView {
+                id: format!("sess-{depth:02}#T{depth}.sibling"),
+                parent_id: parent_id.clone(),
+                status: RecentNodeStatus::Unexplored,
+                label: format!("Sibling Level {depth}"),
+                summary: format!("Sibling summary for depth {depth}"),
+                recorded_at: Some("2026-11-02T10:15:00Z".to_string()),
+                source_session_id: None,
+                turn_index: None,
+                session_title: None,
+                source_agent: None,
+                session_available: None,
+                parent_summary: None,
+            });
+        }
+
+        parent_id = Some(node_id);
+    }
+
+    let state_file = RecentStateFile {
+        schema_version: 1,
+        updated_at: "2026-11-02T12:00:00Z".to_string(),
+        projects: vec![RecentStateProject {
+            project_key: "deep-project".to_string(),
+            project_path: Some("/Users/test/deep".to_string()),
+            updated_at: "2026-11-02T12:00:00Z".to_string(),
+            topics: vec![RecentTopicView {
+                topic_id: "deep-topic".to_string(),
+                topic: "Deep Tree Hierarchy Topic".to_string(),
+                updated_at: "2026-11-02T12:00:00Z".to_string(),
+                nodes,
             }],
         }],
     };
 
-    save_fixture_recent_snapshot_sqlx(pool, &fixture)
-        .await
-        .expect("save fixture snapshot");
+    let res = convert_recent_state_file_to_view(state_file);
+    assert_eq!(res.status, RecentMemoryStatus::Ready);
+    let snapshot = res.snapshot.unwrap();
+    let topic = &snapshot.projects[0].topics[0];
+    assert_eq!(topic.nodes.len(), 17); // 12 mainline + 5 siblings
+    assert_eq!(snapshot.projects[0].items.len(), 17);
+    assert_eq!(snapshot.projects[0].source_session_count, 12);
+}
 
-    // 3. Read state again, should be Ready with full snapshot
-    let ready_state = service
-        .get_recent_memory_snapshot()
+#[tokio::test]
+async fn test_get_recent_memory_snapshot_enriches_sqlite_parent_summary_and_turn_started_at() {
+    use crate::backend::domain::memory::{
+        MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree,
+    };
+
+    let harness = TestHarness::new("enrich");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
+
+    // Insert a conversation source + session into SQLite
+    sqlx::query(
+        "INSERT INTO conversation_streams (tenant_id, id, adapter_id, name, kind, location, created_at, updated_at) \
+         VALUES ('default', 'src-1', 'claude-code', 'Claude Code', 'local', '/tmp', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    )
+    .execute(service.db.pool())
+    .await
+    .unwrap();
+
+    let full_sess_id =
+        "conversation-session-098b0c4b11223344556677889900aabbccddeeff00112233445566778899001122";
+    sqlx::query(
+        "INSERT INTO conversation_sessions (tenant_id, id, source_id, adapter_id, external_id, title, project_path, last_cwd, missing, created_at, imported_at) \
+         VALUES ('default', ?1, 'src-1', 'claude-code', 'ext-1', 'Refactor Recent UI', '/Users/test/assetiweave', '/Users/test/assetiweave', 0, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
+    )
+    .bind(full_sess_id)
+    .execute(service.db.pool())
+    .await
+    .unwrap();
+
+    // Write full project state (with a Continued parent node and a Dismissed node)
+    let mut full_tree = TopicTree::new("ui-rewrite", "UI 重写");
+    full_tree.insert_node(
+        MemoryTreeNode {
+            id: "098b0c4b#T1".to_string(),
+            parent_id: None,
+            topic_id: "ui-rewrite".to_string(),
+            summary: "旧版前端与 .state 结构脱节".to_string(),
+            status: NodeStatus::Continued,
+            source_session_id: full_sess_id.to_string(),
+            turn_index: 1,
+            turn_started_at: Some("2026-11-01T08:00:00Z".to_string()),
+            created_at: "2026-11-05T00:00:00Z".to_string(),
+            updated_at: "2026-11-05T00:00:00Z".to_string(),
+        },
+        true,
+    );
+    full_tree.insert_node(
+        MemoryTreeNode {
+            id: "098b0c4b#T2".to_string(),
+            parent_id: Some("098b0c4b#T1".to_string()),
+            topic_id: "ui-rewrite".to_string(),
+            summary: "按 .state JSON 重写前端工作区".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: full_sess_id.to_string(),
+            turn_index: 2,
+            turn_started_at: Some("2026-11-02T09:30:00Z".to_string()),
+            created_at: "2026-11-05T00:00:00Z".to_string(),
+            updated_at: "2026-11-05T00:00:00Z".to_string(),
+        },
+        false,
+    );
+    full_tree.insert_node(
+        MemoryTreeNode {
+            id: "098b0c4b#T3".to_string(),
+            parent_id: None,
+            topic_id: "ui-rewrite".to_string(),
+            summary: "被废弃的旧方案".to_string(),
+            status: NodeStatus::Dismissed,
+            source_session_id: full_sess_id.to_string(),
+            turn_index: 3,
+            turn_started_at: Some("2026-11-02T10:00:00Z".to_string()),
+            created_at: "2026-11-05T00:00:00Z".to_string(),
+            updated_at: "2026-11-05T00:00:00Z".to_string(),
+        },
+        true,
+    );
+
+    let mut full_proj = ProjectMemoryState::new("users-test-assetiweave");
+    full_proj
+        .topic_trees
+        .insert("ui-rewrite".to_string(), full_tree);
+    full_proj
+        .session_watermarks
+        .insert(full_sess_id.to_string(), 3);
+    storage
+        .write_project_state_atomic("users-test-assetiweave", &full_proj)
+        .unwrap();
+
+    // Query purely from .state/projects/*.json without any .state/recent.json
+    // Window [09:00, 09:45] includes child (09:30) but excludes parent (08:00) and dismissed (10:00)
+    assert!(!storage.state_recent_file().exists());
+    let view = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: None,
+                since: Some("2026-11-02T09:00:00Z".to_string()),
+                until: Some("2026-11-02T09:45:00Z".to_string()),
+                all: false,
+            },
+            &storage,
+        )
         .await
-        .expect("get ready state");
-    assert_eq!(ready_state.status, RecentMemoryStatus::Ready);
-    let snap = ready_state.snapshot.expect("snapshot exists");
-    assert_eq!(snap.snapshot_id, "snap-001");
-    assert_eq!(snap.sequence, 1);
-    assert_eq!(snap.window_hours, 48);
+        .unwrap();
+    assert_eq!(view.status, RecentMemoryStatus::Ready);
+    let snap = view.snapshot.unwrap();
     assert_eq!(snap.projects.len(), 1);
 
     let proj = &snap.projects[0];
-    assert_eq!(proj.project_key, "assetiweave");
-    assert_eq!(proj.project_title, "AssetIWeave Core");
-    assert_eq!(proj.items.len(), 1);
-
-    let item = &proj.items[0];
-    assert_eq!(item.item_id, "item-001");
-    assert_eq!(item.category, "decision");
-    assert_eq!(item.recommendation_rank, Some(1));
-    assert_eq!(item.session_references.len(), 1);
-    assert_eq!(item.session_references[0].session_id, "session-001");
-
-    // 4. Clean up
-    drop(service);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn test_memory_schema_constraints() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-memory-constraints-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).expect("create test root");
-    let db_path = root.join("app.db");
-
-    let service = AppService::open_with_db_path(db_path.clone())
-        .await
-        .expect("open service");
-
-    let pool = service.db.pool();
-    let tenant_id = service.tenant_id().to_string();
-
-    // 1. CHECK constraint: layer on memory_items must be l1, l2, or l3
-    let bad_layer = sqlx::query(
-        "INSERT INTO memory_items (tenant_id, id, layer, lifecycle, first_seen_at, last_seen_at, created_at, updated_at) \
-         VALUES (?1, 'bad-item', 'invalid_layer', 'current', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await;
-    assert!(bad_layer.is_err(), "layer CHECK constraint must fail");
-
-    // 2. CHECK constraint: window_hours on recent_memory_snapshots must be 24, 48, or 72
-    let bad_window = sqlx::query(
-        "INSERT INTO recent_memory_snapshots (\
-            tenant_id, id, sequence, target_watermark_utc, local_watermark_date, local_watermark_time, \
-            timezone_offset_minutes, window_hours, window_start_utc, window_end_utc, publication_kind, \
-            target_fingerprint, content_fingerprint, contract_version, budget_policy_version, \
-            projection_policy_version, content_generated_at, published_at\
-         ) VALUES (?1, 'snap-bad', 1, '2026-09-15T14:00:00Z', '2026-09-15', '14:00', 480, 99, \
-                   '2026-09-13T14:00:00Z', '2026-09-15T14:00:00Z', 'generated', 'tfp', 'cfp', \
-                   'contract.v2', 'budget.v1', 'proj.v1', '2026-09-15T14:00:00Z', '2026-09-15T14:00:00Z')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await;
-    assert!(
-        bad_window.is_err(),
-        "window_hours CHECK constraint must fail"
+    assert_eq!(proj.project_title, "assetiweave");
+    assert_eq!(
+        proj.project_path.as_deref(),
+        Some("/Users/test/assetiweave")
     );
 
-    // 3. CHECK constraint: category on memory_item_revisions
-    // First insert valid memory_item
-    sqlx::query(
-        "INSERT INTO memory_items (tenant_id, id, layer, lifecycle, first_seen_at, last_seen_at, created_at, updated_at) \
-         VALUES (?1, 'item-valid', 'l1', 'current', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await
-    .expect("insert valid item");
-
-    let bad_cat = sqlx::query(
-        "INSERT INTO memory_item_revisions (\
-            tenant_id, id, item_id, revision_number, category, status, title, summary, \
-            rationale, occurred_at, evidence_fingerprint, created_at, promotion_nomination\
-         ) VALUES (?1, 'rev-bad', 'item-valid', 1, 'unsupported_category', 'active', 'title', 'summary', \
-                   'rationale', '2026-09-15T00:00:00Z', 'ev', '2026-09-15T00:00:00Z', 'none')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await;
-    assert!(bad_cat.is_err(), "category CHECK constraint must fail");
-
-    // 4. Source Reference non-cascade:
-    // Creating a conversation session, referencing it in memory_item_source_references,
-    // and deleting the conversation session must NOT delete the source reference.
-    let valid_rev = sqlx::query(
-        "INSERT INTO memory_item_revisions (\
-            tenant_id, id, item_id, revision_number, category, status, title, summary, \
-            rationale, occurred_at, evidence_fingerprint, created_at, promotion_nomination\
-         ) VALUES (?1, 'rev-valid', 'item-valid', 1, 'decision', 'active', 'title', 'summary', \
-                   'rationale', '2026-09-15T00:00:00Z', 'ev', '2026-09-15T00:00:00Z', 'none')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await
-    .expect("insert valid revision");
-    assert_eq!(valid_rev.rows_affected(), 1);
-
-    sqlx::query(
-        "INSERT INTO memory_item_source_references (\
-            tenant_id, id, item_revision_id, record_kind, source_id, session_id, \
-            reference_key, source_revision, availability, created_at\
-         ) VALUES (?1, 'ref-non-cascade', 'rev-valid', 'session', 'src-1', 'session-phantom', \
-                   'k-ref', 1, 'available', '2026-09-15T00:00:00Z')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await
-    .expect("insert reference with phantom session must succeed (no cascade FK to sessions)");
-
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM memory_item_source_references WHERE tenant_id = ?1 AND id = 'ref-non-cascade'",
-    )
-    .bind(&tenant_id)
-    .fetch_one(pool)
-    .await
-    .expect("count reference");
-    assert_eq!(count, 1, "source reference remains intact");
-
-    // 5. UNIQUE constraint: memory_item_revisions (tenant_id, item_id, revision_number)
-    let dup_rev = sqlx::query(
-        "INSERT INTO memory_item_revisions (\
-            tenant_id, id, item_id, revision_number, category, status, title, summary, \
-            rationale, occurred_at, evidence_fingerprint, created_at, promotion_nomination\
-         ) VALUES (?1, 'rev-dup', 'item-valid', 1, 'decision', 'active', 'title2', 'summary2', \
-                   'rationale2', '2026-09-15T00:00:00Z', 'ev2', '2026-09-15T00:00:00Z', 'none')",
-    )
-    .bind(&tenant_id)
-    .execute(pool)
-    .await;
-    assert!(
-        dup_rev.is_err(),
-        "duplicate revision_number must violate UNIQUE"
+    let node = &proj.topics[0].nodes[0];
+    assert_eq!(node.recorded_at.as_deref(), Some("2026-11-02T09:30:00Z"));
+    assert_eq!(node.source_session_id.as_deref(), Some(full_sess_id));
+    assert_eq!(node.session_title.as_deref(), Some("Refactor Recent UI"));
+    assert_eq!(node.source_agent.as_deref(), Some("claude-code"));
+    assert_eq!(node.session_available, Some(true));
+    assert_eq!(
+        node.parent_summary.as_deref(),
+        Some("旧版前端与 .state 结构脱节")
     );
 
-    drop(service);
-    let _ = std::fs::remove_dir_all(root);
+    // Full project state view should include Continued parent and exclude Dismissed
+    let full_view = service
+        .get_memory_project_state_view_with_storage("users-test-assetiweave", &storage)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(full_view.project_title, "assetiweave");
+    assert_eq!(full_view.watermark_count, 1);
+    assert_eq!(full_view.topics[0].nodes.len(), 2);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore]
-async fn test_real_recent_generation() {
-    use crate::backend::store;
+#[tokio::test]
+async fn test_pure_time_range_slicing_does_not_leak_old_unexplored_or_parent_timestamp() {
+    use crate::backend::domain::memory::{
+        MemoryTreeNode, NodeStatus, ProjectMemoryState, TopicTree,
+    };
 
-    let db_path = crate::backend::infrastructure::path_utils::app_db_path().expect("db path");
-    let service = AppService::open_with_db_path(db_path)
-        .await
-        .expect("open service");
+    let harness = TestHarness::new("pure-slice");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
+
     let now = chrono::Utc::now();
-    let prep = service
-        .prepare_recent_snapshot_generation_with_options(Some(now), true)
-        .await
-        .expect("prepare");
-    println!("Preparation is_some: {}", prep.is_some());
-    let prep = prep.expect("has preparation");
-    let job_id = service
-        .enqueue_recent_snapshot_generation(&prep, now)
-        .await
-        .expect("enqueue");
-    println!("Job ID: {}", job_id);
-    let _ = sqlx::query(
-        "UPDATE recent_memory_jobs SET status = 'queued', retry_count = 0, ownership_token = NULL, lease_expires_at = NULL WHERE id = ?1",
-    )
-    .bind(&job_id)
-    .execute(service.db.pool())
-    .await;
-    let token = format!("test-owner-{}", uuid::Uuid::new_v4());
-    let claimed = store::claim_recent_memory_job_with_lease_sqlx(
-        service.db.pool(),
-        service.tenant_id(),
-        &job_id,
-        &token,
-        &now.to_rfc3339(),
-    )
-    .await
-    .expect("claim job");
-    assert!(claimed);
-    let job = store::load_recent_memory_job_sqlx(service.db.pool(), service.tenant_id(), &job_id)
-        .await
-        .expect("load job")
-        .expect("job exists");
-    let result = service
-        .run_recent_snapshot_generation_job(
-            &job,
-            tokio_util::sync::CancellationToken::new(),
-            None,
-            None,
+    let ten_days_ago = (now - chrono::Duration::days(10)).to_rfc3339();
+    let five_days_ago = (now - chrono::Duration::days(5)).to_rfc3339();
+    let two_hours_ago = (now - chrono::Duration::hours(2)).to_rfc3339();
+
+    let mut tree = TopicTree::new("topic-1", "Pure Slice");
+    // 1. Old unexplored node from 10 days ago (should NOT leak into 48h window)
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "old001#T1.1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "10-day-old hanging unexplored branch".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-old-1".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(ten_days_ago.clone()),
+            created_at: ten_days_ago.clone(),
+            updated_at: ten_days_ago.clone(),
+        },
+        true,
+    );
+
+    // 2. Old unexplored parent from 10 days ago, inherited by today's child
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "old002#T1.1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "10-day-old parent branch".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-old-2".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(ten_days_ago.clone()),
+            created_at: ten_days_ago.clone(),
+            updated_at: ten_days_ago,
+        },
+        true,
+    );
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "new003#T1".to_string(),
+            parent_id: Some("old002#T1.1".to_string()),
+            topic_id: "topic-1".to_string(),
+            summary: "Today's child continuing 10-day-old parent".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "sess-new-3".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(two_hours_ago.clone()),
+            created_at: two_hours_ago.clone(),
+            updated_at: two_hours_ago,
+        },
+        false,
+    );
+
+    // 3. 5-day-old completed node (outside 48h, inside 7d)
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "mid004#T1".to_string(),
+            parent_id: None,
+            topic_id: "topic-1".to_string(),
+            summary: "5-day-old completed milestone".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "sess-mid-4".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(five_days_ago.clone()),
+            created_at: five_days_ago.clone(),
+            updated_at: five_days_ago,
+        },
+        true,
+    );
+
+    let mut proj = ProjectMemoryState::new("slice-proj");
+    proj.topic_trees.insert("topic-1".to_string(), tree);
+    storage
+        .write_project_state_atomic("slice-proj", &proj)
+        .unwrap();
+
+    // Verify 48h: ONLY today's node is returned, with parent_summary from 10-day-old parent
+    let view_48h = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("48h".to_string()),
+                ..Default::default()
+            },
+            &storage,
         )
-        .await;
-    match &result {
-        Ok(view) => {
-            println!(
-                "SUCCESS! snapshot_id={}, projects={}",
-                view.snapshot_id,
-                view.projects.len()
-            );
-        }
-        Err(err) => {
-            println!("ERROR: {:?}", err);
-        }
-    }
-    assert!(result.is_ok());
+        .await
+        .unwrap();
+    assert_eq!(view_48h.status, RecentMemoryStatus::Ready);
+    let nodes_48h = &view_48h.snapshot.unwrap().projects[0].topics[0].nodes;
+    assert_eq!(nodes_48h.len(), 1);
+    assert_eq!(nodes_48h[0].id, "new003#T1");
+    assert_eq!(
+        nodes_48h[0].parent_summary.as_deref(),
+        Some("10-day-old parent branch")
+    );
+
+    // Verify 7d: today's node + 5-day-old node, still NO 10-day-old nodes
+    let view_7d = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("7d".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    let snap_7d = view_7d.snapshot.unwrap();
+    let ids_7d: Vec<&str> = snap_7d.projects[0].topics[0]
+        .nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(ids_7d.len(), 2);
+    assert!(ids_7d.contains(&"new003#T1"));
+    assert!(ids_7d.contains(&"mid004#T1"));
+
+    // Verify all: returns old001#T1.1 (unablated), mid004#T1, new003#T1; old002#T1.1 is ablated!
+    let view_all = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .unwrap();
+    let snap_all = view_all.snapshot.unwrap();
+    let ids_all: Vec<&str> = snap_all.projects[0].topics[0]
+        .nodes
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(ids_all.len(), 3);
+    assert!(ids_all.contains(&"old001#T1.1"));
+    assert!(ids_all.contains(&"mid004#T1"));
+    assert!(ids_all.contains(&"new003#T1"));
+    assert!(!ids_all.contains(&"old002#T1.1"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn test_recent_memory_non_retryable_error_persists_and_reloads_as_false() {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-memory-retryable-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).expect("create test root");
-    let db_path = root.join("app.db");
+#[tokio::test]
+async fn test_last_sync_receipt_attached_and_reflects_manual_status_update() {
+    use crate::backend::domain::memory::{MemoryTreeNode, NodeStatus, TopicEvolutionCommitPayload};
 
-    let service = AppService::open_with_db_path(db_path.clone())
-        .await
-        .expect("open service");
+    let harness = TestHarness::new("last-sync-update");
+    let service = harness.create_service().await;
+    let storage = harness.storage(service.tenant_id());
 
-    // 1. 写入不可重试错误 (MEMORY_BUDGET_EXHAUSTED)
+    let now = chrono::Utc::now().to_rfc3339();
+    let payload = TopicEvolutionCommitPayload {
+        project_slug: "sync-proj".to_string(),
+        topic_id: "t1".to_string(),
+        topic_name: Some("Sync Topic".to_string()),
+        parent_node_id: None,
+        parent_new_status: None,
+        new_node: MemoryTreeNode {
+            id: "sync01#T1".to_string(),
+            parent_id: None,
+            topic_id: "t1".to_string(),
+            summary: "Initial explored node".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "sess-sync-1".to_string(),
+            turn_index: 1,
+            turn_started_at: Some(now.clone()),
+            created_at: now.clone(),
+            updated_at: now,
+        },
+        unexplored_siblings: vec![],
+    };
+
     service
-        .record_recent_memory_failure(
-            "MEMORY_BUDGET_EXHAUSTED",
-            "Memory generation budget exhausted, refusing publication",
-            false,
+        .commit_memory_topic_evolution_to(payload, &storage)
+        .await
+        .unwrap();
+
+    // Must not create .state/recent.json or recent/latest.md
+    assert!(!storage.state_recent_file().exists());
+    assert!(storage.read_markdown("recent/latest.md").unwrap().is_none());
+
+    // Update node status manually to completed
+    service
+        .update_memory_node_status_in(
+            "sync01#T1",
+            NodeStatus::Completed,
+            Some("sync-proj"),
+            None,
+            &storage,
         )
         .await
-        .expect("record failure");
+        .unwrap();
 
-    // 2. 立即读取 API，验证返回 retryable == false
-    let state = service
-        .get_recent_memory_snapshot()
+    // Query immediately reflects completed status AND includes last_sync receipt
+    let view = service
+        .query_recent_memory_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                window: Some("24h".to_string()),
+                ..Default::default()
+            },
+            &storage,
+        )
         .await
-        .expect("get recent memory state");
-    assert_eq!(state.status, RecentMemoryStatus::UpdateFailed);
-    let err = state.latest_attempt_error.expect("error present");
-    assert_eq!(err.code, "MEMORY_BUDGET_EXHAUSTED");
-    assert_eq!(err.retryable, false, "in-memory read must be non-retryable");
-
-    // 3. 模拟应用重启：关闭 service 实例，重新打开数据库
-    drop(service);
-    let reloaded_service = AppService::open_with_db_path(db_path.clone())
-        .await
-        .expect("reopen service");
-
-    let reloaded_state = reloaded_service
-        .get_recent_memory_snapshot()
-        .await
-        .expect("get reloaded state");
-    assert_eq!(reloaded_state.status, RecentMemoryStatus::UpdateFailed);
-    let reloaded_err = reloaded_state
-        .latest_attempt_error
-        .expect("error present after reload");
-    assert_eq!(reloaded_err.code, "MEMORY_BUDGET_EXHAUSTED");
+        .unwrap();
+    assert_eq!(view.status, RecentMemoryStatus::Ready);
+    let receipt = view.last_sync.expect("last_sync receipt must be attached");
+    assert_eq!(receipt.nodes.len(), 1);
+    assert_eq!(receipt.nodes[0].node_id, "sync01#T1");
     assert_eq!(
-        reloaded_err.retryable, false,
-        "reloaded from sqlite must remain non-retryable"
+        view.snapshot.unwrap().projects[0].topics[0].nodes[0].status,
+        RecentNodeStatus::Completed
     );
-
-    // 4. 历史记录兼容性测试：模拟旧版本数据库（latest_attempt_error_retryable 为 NULL）
-    let pool = reloaded_service.db.pool();
-    let tenant_id = reloaded_service.tenant_id();
-
-    // 4a. 历史数据为不可重试错误（如 MEMORY_BUDGET_EXHAUSTED）时，根据语义来源解析为 retryable=false
-    sqlx::query(
-        "UPDATE recent_memory_state SET latest_attempt_error_retryable = NULL, \
-         latest_attempt_error_code = 'MEMORY_BUDGET_EXHAUSTED', \
-         latest_attempt_error_message = 'Budget exhausted in legacy record' \
-         WHERE tenant_id = ?1",
-    )
-    .bind(tenant_id)
-    .execute(pool)
-    .await
-    .expect("update legacy row");
-
-    let legacy_state = reloaded_service
-        .get_recent_memory_snapshot()
-        .await
-        .expect("get legacy state");
-    let legacy_err = legacy_state
-        .latest_attempt_error
-        .expect("legacy error present");
-    assert_eq!(legacy_err.code, "MEMORY_BUDGET_EXHAUSTED");
-    assert_eq!(
-        legacy_err.retryable, false,
-        "legacy row with budget exhausted must be non-retryable"
-    );
-
-    // 4b. 历史数据为已知可重试错误（包括 Agent 执行与系统瞬态错误）时，兼容推断为 retryable=true
-    let retryable_db_cases = [
-        (
-            "MEMORY_COVERAGE_INCOMPLETE",
-            "Temporary incomplete coverage",
-        ),
-        ("TASK_ALREADY_EXISTS", "Task already in progress"),
-        ("timeout", "Execution timed out"),
-        ("storage_error", "Storage operation failed"),
-        ("process_error", "Process crashed"),
-        ("external_error", "External service error"),
-        ("conflict", "Optimistic lock conflict"),
-        ("agent_unavailable", "Agent runtime unavailable"),
-        ("spawn_failed", "Agent process spawn failed"),
-        ("process_output_failed", "Agent stdout read failed"),
-        ("protocol_failed", "ACP protocol error"),
-        ("agent_exited", "Agent exited prematurely"),
-        ("workspace_failed", "Isolated workspace setup failed"),
-    ];
-    for (code, msg) in retryable_db_cases {
-        sqlx::query(
-            "UPDATE recent_memory_state SET latest_attempt_error_retryable = NULL, \
-             latest_attempt_error_code = ?1, latest_attempt_error_message = ?2 \
-             WHERE tenant_id = ?3",
-        )
-        .bind(code)
-        .bind(msg)
-        .bind(tenant_id)
-        .execute(pool)
-        .await
-        .expect("update legacy retryable row");
-
-        let state = reloaded_service
-            .get_recent_memory_snapshot()
-            .await
-            .expect("get state");
-        let err = state.latest_attempt_error.expect("error present");
-        assert_eq!(err.code, code);
-        assert_eq!(
-            err.retryable, true,
-            "legacy row with {code} must be retryable"
-        );
-    }
-
-    // 4c. 历史数据为不可重试错误（包括 Agent 确定性错误、业务门禁错误、取消错误）及未知错误时，必须解析为 retryable=false
-    let non_retryable_cases = [
-        ("cleanup_failed", "Post-execution cleanup failed"),
-        ("MEMORY_BUDGET_EXHAUSTED", "Budget exhausted"),
-        ("MEMORY_RESULT_STALE", "Stale result from changed skill"),
-        ("VALIDATION_FAILED", "Generation output schema invalid"),
-        ("validation_error", "Validation error occurred"),
-        ("cancelled", "Operation was cancelled"),
-        ("agent_not_found", "Requested agent not registered"),
-        ("unsupported_session_mode", "Session mode not supported"),
-        ("invalid_request", "Invalid execution request parameters"),
-        ("resume_unavailable", "Saved execution session lost"),
-        ("recall_tools_unavailable", "Missing recall capabilities"),
-        (
-            "memory_generation_tools_unavailable",
-            "Missing memory tools",
-        ),
-        ("output_limit", "Output size limit exceeded"),
-        ("empty_output", "Process returned empty output"),
-        ("permission_denied", "Permission was denied"),
-        ("tool_use_denied", "Tool invocation was forbidden"),
-        ("model_selection_failed", "Could not select AI model"),
-        ("model_unavailable", "Selected model is unavailable"),
-        ("not_found", "Entity not found"),
-        ("UNKNOWN_UNRECOGNIZED_ERROR", "Unknown failure code"),
-        ("", "Empty code"),
-    ];
-    for (code, msg) in non_retryable_cases {
-        sqlx::query(
-            "UPDATE recent_memory_state SET latest_attempt_error_retryable = NULL, \
-             latest_attempt_error_code = ?1, latest_attempt_error_message = ?2 \
-             WHERE tenant_id = ?3",
-        )
-        .bind(code)
-        .bind(msg)
-        .bind(tenant_id)
-        .execute(pool)
-        .await
-        .expect("update legacy non-retryable row");
-
-        let state = reloaded_service
-            .get_recent_memory_snapshot()
-            .await
-            .expect("get state");
-        let err = state.latest_attempt_error.expect("error present");
-        assert_eq!(err.code, code);
-        assert_eq!(
-            err.retryable, false,
-            "legacy row with '{code}' must be non-retryable"
-        );
-    }
-
-    drop(reloaded_service);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn test_infer_recent_memory_error_retryable_matrix() {
-    use super::super::recent_snapshot_view::infer_recent_memory_error_retryable;
-
-    // 1. 明确已知的可重试错误：推断为 true（包括 Agent 基础设施瞬态故障）
-    let retryable_codes = [
-        "MEMORY_COVERAGE_INCOMPLETE",
-        "TASK_ALREADY_EXISTS",
-        "timeout",
-        "storage_error",
-        "process_error",
-        "external_error",
-        "conflict",
-        "agent_unavailable",
-        "spawn_failed",
-        "process_output_failed",
-        "protocol_failed",
-        "agent_exited",
-        "workspace_failed",
-    ];
-    for code in retryable_codes {
-        assert!(
-            infer_recent_memory_error_retryable(code),
-            "expected {code} to be inferred as retryable"
-        );
-    }
-
-    // 2. 明确已知的不可重试错误：必须推断为 false
-    let non_retryable_codes = [
-        "cleanup_failed",
-        "MEMORY_BUDGET_EXHAUSTED",
-        "MEMORY_RESULT_STALE",
-        "MEMORY_WORK_ORDER_INVALID",
-        "VALIDATION_FAILED",
-        "validation_error",
-        "cancelled",
-        "NOT_FOUND",
-        "not_found",
-        "AGENT_DEFINITION_ERROR",
-        "agent_not_found",
-        "unsupported_session_mode",
-        "invalid_request",
-        "resume_unavailable",
-        "recall_tools_unavailable",
-        "memory_generation_tools_unavailable",
-        "output_limit",
-        "empty_output",
-        "permission_denied",
-        "tool_use_denied",
-        "model_selection_failed",
-        "model_unavailable",
-        "SESSION_MEMORY_VALIDATION_FAILED",
-        "session_memory_validation_failed",
-    ];
-    for code in non_retryable_codes {
-        assert!(
-            !infer_recent_memory_error_retryable(code),
-            "expected {code} to be inferred as non-retryable"
-        );
-    }
-
-    // 3. 未知或空错误码：坚决保守推断为 false，严禁误报为可重试
-    let unknown_codes = [
-        "RANDOM_UNKNOWN_CODE",
-        "some_future_unrecognized_error",
-        "INTERNAL_UNEXPECTED",
-        "",
-    ];
-    for code in unknown_codes {
-        assert!(
-            !infer_recent_memory_error_retryable(code),
-            "expected unknown code '{code}' to be inferred as non-retryable"
-        );
-    }
 }

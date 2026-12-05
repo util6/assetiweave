@@ -5,10 +5,9 @@
 use crate::backend::{
     application::AppResult,
     domain::AppErrorView,
-    infrastructure::agent_market::AgentLifecycleTaskSnapshot,
     infrastructure::extensions::{
-        LifecycleOp, LifecycleRequestKey, LifecycleReservationOutcome, LifecycleTaskCoordinator,
-        PackageIdentity, PackageKind, ResourceKey,
+        LifecycleOp, LifecycleRequestKey, LifecycleTaskCoordinator, PackageIdentity, PackageKind,
+        ResourceKey,
     },
     infrastructure::tasks::{
         ExternalRegistrationOutcome, TaskFn, TaskKind, TaskRuntime, TaskSnapshot, TaskSpec,
@@ -17,8 +16,6 @@ use crate::backend::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
-use std::time::Duration;
-use uuid::Uuid;
 
 macro_rules! impl_basic_projection {
     ($ty:ty) => {
@@ -41,8 +38,6 @@ macro_rules! impl_basic_projection {
         }
     };
 }
-
-pub(crate) use impl_basic_projection;
 
 pub(crate) trait BackgroundTaskProjection: DeserializeOwned {
     fn project_with_runtime(self, runtime: &TaskSnapshot) -> Self;
@@ -128,6 +123,12 @@ pub(crate) struct BackgroundTaskRegistry {
     lifecycle: LifecycleTaskCoordinator,
 }
 
+#[derive(Default)]
+struct ProjectionRegistrationMeta {
+    title: Option<String>,
+    category: Option<String>,
+}
+
 impl Default for BackgroundTaskRegistry {
     fn default() -> Self {
         Self::with_task_runtime(TaskRuntime::new())
@@ -147,7 +148,6 @@ impl BackgroundTaskRegistry {
     }
 
     #[allow(dead_code)]
-
     fn register_external_task(
         &self,
         kind: TaskKind,
@@ -223,21 +223,20 @@ impl BackgroundTaskRegistry {
             tenant_id,
             kind,
             task_id,
-            None,
-            None,
+            ProjectionRegistrationMeta::default(),
             dedup_key,
             conflict_keys,
             projection,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn register_projection_for_tenant_with_meta<T: Serialize>(
         &self,
         tenant_id: Option<&str>,
         kind: TaskKind,
         task_id: &str,
-        title: Option<String>,
-        category: Option<String>,
+        meta: ProjectionRegistrationMeta,
         dedup_key: Option<String>,
         conflict_keys: impl IntoIterator<Item = String>,
         projection: &T,
@@ -250,10 +249,10 @@ impl BackgroundTaskRegistry {
         }
         .with_task_id(task_id.to_string())
         .with_conflict_keys(conflict_keys);
-        if let Some(t) = title {
+        if let Some(t) = meta.title {
             spec = spec.with_title(t);
         }
-        if let Some(c) = category {
+        if let Some(c) = meta.category {
             spec = spec.with_category(c);
         }
         spec.detail = detail;

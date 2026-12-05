@@ -1,20 +1,83 @@
 {
   "schema_version": 1,
-  "package_id": "io.github.util6.opencode-session",
+  "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.4.0",
+  "version": "1.7.3",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": [
     "read_session",
-    "project_command_parts",
-    "read_usage"
+    "project_command_parts"
   ],
   "runtime": {
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.3",
+      "date": "2026-12-04",
+      "notes": [
+        "Unify package_id under the com.assetiweave.* namespace for dual-repo plugin distribution."
+      ]
+    },
+    {
+      "version": "1.7.2",
+      "date": "2026-12-03",
+      "notes": [
+        "Adopt shared T3 Code runOrdinal ordering, timestamp-based turnMeta alignment without turnMeta[0] fallback, single-use clean prompt backfilling, and tightened payload-policy outcome/result filtering."
+      ]
+    },
+    {
+      "version": "1.7.1",
+      "date": "2026-12-01",
+      "notes": [
+        "Declare the app_kind brand ownership so the desktop app can resolve brand identity without a frontend release."
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-11-30",
+      "notes": [
+        "Declare opencode.ambient compact actions and compact consecutive read/search tools and safe read-only shell pipelines into single ambient IDs."
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "date": "2026-11-29",
+      "notes": [
+        "Classify system-triggered prompts, strip host XML envelopes into collapsed prompt_envelope parts, and keep subagent delegation prompts neutral."
+      ]
+    },
+    {
+      "version": "1.5.1",
+      "date": "2026-11-27",
+      "notes": [
+        "Fix T3 Code host review findings: stitch imported-thread continuation segments without claiming their native base, and resolve multi-account databases through OPENCODE_DATA_DIR / XDG_DATA_HOME / OPENCODE_DB using opcode’s <dataHome>/opencode path rule."
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-11-27",
+      "notes": [
+        "Add T3 Code host with claimed native-session shielding, multi-account XDG_DATA_HOME database aggregation, and multi-segment stitching for opaque ses_ ids.",
+        "Fold native child sessions under t3code:<threadId>, keep delegate_task subthreads visible with lineage metadata, and support explicit T3 directory/SQLite sources."
+      ]
+    },
+    {
+      "version": "1.4.2",
+      "date": "2026-11-26",
+      "notes": [
+        "Modularize the OpenCode adapter into self-contained internal layers (lib, domain, raw, hosts) with zero behavioral changes."
+      ]
+    },
+    {
+      "version": "1.4.1",
+      "date": "2026-11-22",
+      "notes": [
+        "Emit per-turn token usage on read_session turns and retire the read_usage capability."
+      ]
+    },
     {
       "version": "1.4.0",
       "date": "2026-10-04",

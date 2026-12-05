@@ -1,4 +1,5 @@
 mod adapters;
+mod state_invalidation;
 pub use asset_core as backend;
 
 use crate::{
@@ -85,10 +86,6 @@ where
 
 pub fn has_memory_recall_mcp_stdio_arg() -> bool {
     std::env::args().any(|argument| argument == "--memory-recall-mcp-stdio")
-}
-
-pub fn has_memory_generation_mcp_stdio_arg() -> bool {
-    std::env::args().any(|argument| argument == "--memory-generation-mcp-stdio")
 }
 
 fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), String> {
@@ -221,6 +218,7 @@ pub fn run() {
         }
     };
     let consumers: Vec<std::sync::Arc<dyn backend::infrastructure::events::DomainEventConsumer>> = vec![
+        // 事实提交后按变化会话推进唯一派生索引。
         std::sync::Arc::new(
             backend::application::conversations::SearchIndexAdvanceConsumer::new(
                 runtime.db().clone(),
@@ -234,6 +232,27 @@ pub fn run() {
             error = %error,
             "failed to start EventDispatcher in resident AppRuntime"
         );
+    }
+    {
+        // 语料口径或索引代际落后时，派生索引必须整体换代才能继续对外提供正文匹配。
+        // 这里只做一次廉价判定，真正的重建纳管到统一后台任务流水线（ADR-0017），
+        // 绝不在启动路径里同步跑全表。
+        let corpus_runtime = runtime.clone();
+        tauri::async_runtime::spawn(async move {
+            let service = AppService::from_runtime(&corpus_runtime);
+            match service.ensure_conversation_search_index_current().await {
+                Ok(true) => tracing::info!(
+                    action = "app.startup.search_index",
+                    "scheduled a controlled conversation search index rebuild"
+                ),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    action = "app.startup.search_index",
+                    error = %error,
+                    "failed to schedule conversation search index rebuild"
+                ),
+            }
+        });
     }
     crate::backend::application::memory::session_coordinator::start_session_memory_coordinator(
         &runtime,
@@ -265,11 +284,24 @@ pub fn run() {
             "failed to write AssetIWeave startup log"
         );
     }
+    // #350: the window callback only pushes a wake-up into this channel; every
+    // database read happens in the resident state-sync pump, never on the UI thread.
+    let (state_invalidation_focus, state_invalidation_focus_rx) =
+        state_invalidation::focus_signal();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            if let Err(error) =
+                crate::adapters::tauri::app_icon::apply_default_application_icon(app.handle())
+            {
+                tracing::warn!(
+                    action = "app.startup.icon",
+                    error = %error,
+                    "failed to apply default application icon"
+                );
+            }
             #[cfg(desktop)]
             {
                 app.handle()
@@ -278,6 +310,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(move |window, event| {
+            // #350: regaining focus is the "read the truth now" trigger. A minimised
+            // window still gets its 2 s ticks skipped; focus is the only event that
+            // can be missed, so it is handled unconditionally.
+            if let tauri::WindowEvent::Focused(true) = event {
+                if window.label() == "main" {
+                    state_invalidation_focus.notify_focus();
+                }
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
                 if state.allow_close.swap(false, Ordering::SeqCst) {
@@ -389,6 +430,13 @@ pub fn run() {
             );
             panic!("error while running AssetIWeave: {error}");
         });
+    // #350: become the cross-process observer. Both channels degrade to a warning
+    // instead of blocking startup, so a missing watch never costs the user a launch.
+    state_invalidation::spawn(
+        app.handle().clone(),
+        runtime.clone(),
+        state_invalidation_focus_rx,
+    );
     let mut task_events = runtime.task_runtime().subscribe();
     let task_event_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {
@@ -397,34 +445,13 @@ pub fn run() {
         loop {
             match task_events.recv().await {
                 Ok(snapshot) => {
-                    if snapshot.user_visible {
-                        let should_emit = if snapshot.state.is_terminal() {
-                            last_emitted.remove(&snapshot.task_id);
-                            true
-                        } else {
-                            let now = std::time::Instant::now();
-                            match last_emitted.get(&snapshot.task_id) {
-                                Some(last) => {
-                                    if now.duration_since(*last)
-                                        >= std::time::Duration::from_millis(100)
-                                    {
-                                        last_emitted.insert(snapshot.task_id.clone(), now);
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                }
-                                None => {
-                                    last_emitted.insert(snapshot.task_id.clone(), now);
-                                    true
-                                }
-                            }
-                        };
-                        if should_emit {
-                            let view =
-                                backend::application::system::TaskView::from_snapshot(&snapshot);
-                            let _ = task_event_app.emit("task-updated", &view);
-                        }
+                    if should_emit_task_snapshot(
+                        &snapshot,
+                        &mut last_emitted,
+                        std::time::Instant::now(),
+                    ) {
+                        let view = backend::application::system::TaskView::from_snapshot(&snapshot);
+                        let _ = task_event_app.emit("task-updated", &view);
                     }
 
                     if snapshot.kind == backend::infrastructure::tasks::TaskKind::Memory {
@@ -720,146 +747,6 @@ pub fn run_memory_recall_mcp_stdio() {
     }
 }
 
-/// Runs the Work Order- and lease-scoped read-only MCP bridge used by the
-/// background Memory Generation Agent.
-pub fn run_memory_generation_mcp_stdio() {
-    let _logging_guard = init_app_logging();
-    let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(error) => {
-            eprintln!("failed to initialize Memory Generation MCP async runtime: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let db_path = backend::infrastructure::path_utils::app_db_path();
-    let runtime = match db_path {
-        Ok(path) => {
-            match tokio_runtime.block_on(backend::application::AppService::bootstrap_runtime(
-                path,
-                backend::infrastructure::runtime::RuntimeRole::OneShot,
-            )) {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    eprintln!("failed to initialize Memory Generation MCP runtime: {error}");
-                    drop(_logging_guard);
-                    std::process::exit(1);
-                }
-            }
-        }
-        Err(error) => {
-            eprintln!("failed to resolve Memory Generation MCP db path: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let tenant_id = match crate::adapters::mcp::memory_generation::required_env(
-        "ASSETIWEAVE_MEMORY_GENERATION_TENANT_ID",
-    ) {
-        Ok(id) => id,
-        Err(error) => {
-            eprintln!("{error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let job_id = match crate::adapters::mcp::memory_generation::required_env(
-        "ASSETIWEAVE_MEMORY_GENERATION_JOB_ID",
-    ) {
-        Ok(id) => id,
-        Err(error) => {
-            eprintln!("{error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let ownership_token = match crate::adapters::mcp::memory_generation::required_env(
-        "ASSETIWEAVE_MEMORY_GENERATION_OWNERSHIP_TOKEN",
-    ) {
-        Ok(token) => token,
-        Err(error) => {
-            eprintln!("{error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let service = backend::application::AppService::from_runtime(&runtime);
-    if let Err(error) = tokio_runtime.block_on(service.activate_tenant(&tenant_id)) {
-        eprintln!("failed to activate Memory Generation MCP tenant: {error}");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
-    if let Err(error) =
-        run_memory_generation_mcp_loop(&tokio_runtime, &service, &job_id, &ownership_token)
-    {
-        eprintln!("Memory Generation MCP bridge stopped: {error}");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
-}
-
-fn run_memory_generation_mcp_loop(
-    tokio_runtime: &tokio::runtime::Runtime,
-    service: &backend::application::AppService,
-    job_id: &str,
-    ownership_token: &str,
-) -> Result<(), String> {
-    use std::io::{BufRead, Write};
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::BufWriter::new(std::io::stdout());
-    let mut budget = crate::adapters::mcp::memory_generation::ToolBudget::default();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|error| error.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let request: serde_json::Value =
-            serde_json::from_str(&line).map_err(|error| error.to_string())?;
-        let id = request.get("id").cloned();
-        let method = request
-            .get("method")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        if method.starts_with("notifications/") {
-            continue;
-        }
-        let result = match method {
-            "initialize" => Ok(crate::adapters::mcp::memory_generation::initialize_result()),
-            "tools/list" => Ok(crate::adapters::mcp::memory_generation::tools_result()),
-            "tools/call" => budget.begin_call().and_then(|()| {
-                let value =
-                    tokio_runtime.block_on(crate::adapters::mcp::memory_generation::call_tool(
-                        service,
-                        job_id,
-                        ownership_token,
-                        request.get("params").unwrap_or(&serde_json::Value::Null),
-                    ))?;
-                budget.record_response(&value)?;
-                Ok(value)
-            }),
-            _ => Err("unsupported Memory Generation MCP method".to_string()),
-        };
-        let response = match (id, result) {
-            (Some(id), Ok(result)) => {
-                serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result })
-            }
-            (Some(id), Err(error)) => serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32001, "message": error }
-            }),
-            (None, _) => continue,
-        };
-        serde_json::to_writer(&mut stdout, &response).map_err(|error| error.to_string())?;
-        stdout.write_all(b"\n").map_err(|error| error.to_string())?;
-        stdout.flush().map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
 fn run_memory_recall_mcp_loop(
     tokio_runtime: &tokio::runtime::Runtime,
     service: &backend::application::AppService,
@@ -949,11 +836,10 @@ fn memory_recall_mcp_tools_result() -> serde_json::Value {
                 "inputSchema": object(serde_json::json!({
                     "record_kind": { "type": "string", "enum": ["session", "web"] },
                     "session_id": { "type": "string" },
-                    "question_id": { "type": "string" },
-                    "turn_id": { "type": ["string", "null"] },
+                    "turn_id": { "type": "string" },
                     "part_id": { "type": ["string", "null"] },
                     "block_id": { "type": "string" }
-                }), &["record_kind", "session_id", "question_id", "block_id"])
+                }), &["record_kind", "session_id", "turn_id", "block_id"])
             }
         ]
     })
@@ -1011,14 +897,12 @@ async fn memory_recall_mcp_call(
                     string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
                 ))
                 .map_err(|error| error.to_string())?;
-            let question_id =
-                string("question_id").ok_or_else(|| "missing question_id".to_string())?;
+            let turn_id = string("turn_id").ok_or_else(|| "missing turn_id".to_string())?;
             let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
             let reference = backend::domain::MemoryRecallContentReference {
                 record_kind,
                 session_id: string("session_id").unwrap_or_default(),
-                question_id,
-                turn_id: string("turn_id"),
+                turn_id,
                 part_id: string("part_id"),
                 block_id,
             };
@@ -1053,6 +937,31 @@ fn install_engine_termination_handlers(
         });
     }
     Ok(())
+}
+
+pub(crate) fn should_emit_task_snapshot(
+    snapshot: &backend::infrastructure::tasks::TaskSnapshot,
+    last_emitted: &mut std::collections::HashMap<String, std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    if !snapshot.user_visible {
+        return false;
+    }
+    if snapshot.state.is_terminal() {
+        last_emitted.remove(&snapshot.task_id);
+        return true;
+    }
+    if snapshot.change_class == backend::infrastructure::tasks::TaskChangeClass::Structural {
+        last_emitted.insert(snapshot.task_id.clone(), now);
+        return true;
+    }
+    match last_emitted.get(&snapshot.task_id) {
+        Some(last) if now.duration_since(*last) < std::time::Duration::from_millis(100) => false,
+        _ => {
+            last_emitted.insert(snapshot.task_id.clone(), now);
+            true
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::AssertSqlSafe;
 
 pub async fn list_web_record_sessions_sqlx(
     pool: &SqlitePool,
@@ -9,20 +10,38 @@ pub async fn list_web_record_sessions_sqlx(
     limit: usize,
     offset: usize,
 ) -> StoreResult<Vec<ConversationSessionListItem>> {
+    list_web_record_sessions_with_body_matches_sqlx(
+        pool, tenant_id, adapter_id, source_id, query, None, None, limit, offset,
+    )
+    .await
+}
+
+/// Web 记录列表：正文命中由检索层给出会话集合（Tantivy 或事实回退）。
+#[allow(clippy::too_many_arguments)]
+pub async fn list_web_record_sessions_with_body_matches_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    adapter_id: Option<&str>,
+    source_id: Option<&str>,
+    query: Option<&str>,
+    body_match_session_ids: Option<&[String]>,
+    matching_raw_models_norm: Option<&[String]>,
+    limit: usize,
+    offset: usize,
+) -> StoreResult<Vec<ConversationSessionListItem>> {
     let needle = normalize_query(query);
     let id_needle = query.and_then(crate::backend::domain::conversation_id_search_term);
-    // 正文索引重建期间正文匹配不可用，列表搜索降级为标题级，避免给出误导性的空结果。
-    let body_search_ready = conversation_part_index_ready_sqlx(pool, tenant_id).await?;
-    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(
+    let body_matches = body_match_session_ids
+        .map(|session_ids| serde_json::to_string(session_ids).unwrap_or_else(|_| "[]".to_string()));
+    let matching_models_json = matching_raw_models_norm
+        .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
+    let model_tag_predicate =
+        crate::backend::store::model_tag_filter_sql_predicate("web_record_turns", 9);
+    let sql = format!(
         r#"
         SELECT s.id, s.source_id, s.adapter_id, s.external_id, s.title, NULL AS project_path,
                s.started_at, s.updated_at, s.source_locator, s.source_fingerprint,
                s.missing, s.created_at, s.imported_at,
-               (
-                   SELECT COUNT(*)
-                   FROM web_record_turns t
-                   WHERE t.tenant_id = s.tenant_id AND t.session_id = s.id
-               ) AS question_count,
                (
                    SELECT COUNT(*)
                    FROM web_record_turns t
@@ -37,50 +56,38 @@ pub async fn list_web_record_sessions_sqlx(
               OR instr(lower(s.title), ?4) > 0
               OR instr(lower(s.external_id), ?4) > 0
               OR (?5 IS NOT NULL AND instr(lower(s.id), ?5) > 0)
-              OR (?8 = 1 AND ?4 IS NOT NULL AND EXISTS (
-                  SELECT 1
-                  FROM conversation_part_fts f
-                  WHERE f.tenant_id = s.tenant_id
-                    AND f.session_id = s.id
-                    AND instr(lower(f.text), ?4) > 0
-              ))
-              OR (?8 = 1 AND ?4 IS NOT NULL AND EXISTS (
-                  SELECT 1
-                  FROM web_record_turns t
-                  WHERE t.tenant_id = s.tenant_id
-                    AND t.session_id = s.id
-                    AND instr(lower(t.prompt), ?4) > 0
-              ))
+              OR (?8 IS NOT NULL AND s.id IN (SELECT value FROM json_each(?8)))
           )
+          -- 模型标签筛选：与列表卡片展示聚合共用「非系统轮优先、全系统轮回退」口径。
+          AND {model_tag_predicate}
         ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, s.title ASC
         LIMIT ?6 OFFSET ?7
         "#,
-    )
-    .bind(tenant_id)
-    .bind(adapter_id)
-    .bind(source_id)
-    .bind(needle.as_deref())
-    .bind(id_needle.as_deref())
-    .bind(
-        i64::try_from(limit)
-            .map_err(|_| format!("invalid web record limit: {limit}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(
-        i64::try_from(offset)
-            .map_err(|_| format!("invalid web record offset: {offset}"))
-            .map_err(StoreError::external)?,
-    )
-    .bind(i64::from(body_search_ready))
-    .fetch_all(pool)
-    .await
-    .map_err(StoreError::external)?;
+    );
+    let rows = sqlx::query_as::<_, WebRecordSessionListItemRow>(AssertSqlSafe(sql))
+        .bind(tenant_id)
+        .bind(adapter_id)
+        .bind(source_id)
+        .bind(needle.as_deref())
+        .bind(id_needle.as_deref())
+        .bind(
+            i64::try_from(limit)
+                .map_err(|_| format!("invalid web record limit: {limit}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(
+            i64::try_from(offset)
+                .map_err(|_| format!("invalid web record offset: {offset}"))
+                .map_err(StoreError::external)?,
+        )
+        .bind(body_matches.as_deref())
+        .bind(matching_models_json.as_deref())
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
 
     rows.into_iter()
         .map(|row| {
-            let question_count = usize::try_from(row.question_count)
-                .map_err(|_| "invalid web record question count".to_string())
-                .map_err(StoreError::external)?;
             let turn_count = usize::try_from(row.turn_count)
                 .map_err(|_| "invalid web record turn count".to_string())
                 .map_err(StoreError::external)?;
@@ -104,14 +111,14 @@ pub async fn list_web_record_sessions_sqlx(
                     user_visible: true,
                     last_cwd: None,
                 },
-                question_count,
                 turn_count,
-                latest_user_prompt: None,
+                latest_prompt: None,
                 window_turn_count: None,
                 window_start_turn_index: None,
-                window_start_user_prompt: None,
+                window_start_prompt: None,
                 window_end_turn_index: None,
-                window_end_user_prompt: None,
+                window_end_prompt: None,
+                model_tags: Vec::new(),
             })
         })
         .collect()
@@ -217,13 +224,12 @@ pub async fn resolve_web_record_part_id_prefix_sqlx(
                 part_index,
             );
             let hash_part = full_id.strip_prefix("web-record-part-").unwrap_or(&full_id);
-            if hash_part.starts_with(&parsed.normalized_hex)
+            if (hash_part.starts_with(&parsed.normalized_hex)
                 || full_id.starts_with(input)
-                || full_id == input
+                || full_id == input)
+                && !rows.contains(&full_id)
             {
-                if !rows.contains(&full_id) {
-                    rows.push(full_id);
-                }
+                rows.push(full_id);
             }
         }
 
@@ -282,8 +288,8 @@ pub async fn load_web_record_session_detail_sqlx(
 
     let turn_rows = sqlx::query_as::<_, ConversationTurnRow>(
         r#"
-        SELECT t.id, t.session_id, t.external_id, t.turn_index, t.prompt, t.process, t.response, t.title,
-               t.started_at, t.ended_at, t.model, t.fingerprint, t.missing, t.imported_at
+        SELECT t.id, t.session_id, t.turn_index, t.prompt, t.process, t.response,
+               t.started_at, t.ended_at, t.model, t.imported_at
         FROM web_record_turns t
         WHERE t.tenant_id = ?1 AND t.session_id = ?2
         ORDER BY t.turn_index ASC, t.id ASC
@@ -361,21 +367,13 @@ pub async fn load_web_record_session_detail_sqlx(
     .unwrap_or_else(|| "[]".to_string());
     let card_kinds: Vec<crate::backend::domain::ConversationCardKindDefinition> =
         decode_json_app(card_kinds_json)?;
-    let groups = crate::backend::domain::conversations::group_turns_by_dynamic_projection(
-        "web-record-question",
-        turns,
-        |turn| &turn.prompt,
-        |turn| &turn.id,
-    );
-    let question_details = build_question_details_from_dynamic_groups(
-        groups,
-        parts_by_turn,
-        &session.adapter_id,
-        &card_kinds,
-    )?;
+    let groups = crate::backend::domain::conversations::fold_legacy_pseudo_turns(turns);
+    let turn_details =
+        build_turn_details_from_groups(groups, parts_by_turn, &session.adapter_id, &card_kinds)?;
     Ok(ConversationSessionDetail {
         session,
-        questions: question_details,
+        turns: turn_details,
+        resolved_model_tags: BTreeMap::new(),
     })
 }
 
@@ -418,4 +416,25 @@ pub async fn update_web_record_part_translation_sqlx(
     }
 
     Ok(())
+}
+
+/// 按来源聚合已导入的网页会话数量：`web_sync.source_id` -> 会话数。
+///
+/// 只读统计，供账号读模型补齐「已同步会话数」而无需新增迁移。
+pub async fn count_web_record_sessions_by_source_sqlx(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> StoreResult<std::collections::HashMap<String, u64>> {
+    let rows = sqlx::query_as::<_, (String, i64)>(
+        "SELECT source_id, COUNT(*) FROM web_record_sessions WHERE tenant_id = ?1 GROUP BY source_id",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(source_id, count)| (source_id, count.max(0) as u64))
+        .collect())
 }

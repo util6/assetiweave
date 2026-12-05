@@ -1,4 +1,5 @@
 /* @vitest-environment jsdom */
+import type { ConversationSessionDetail } from "../../types";
 
 import {
   act,
@@ -10,13 +11,13 @@ import {
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { ConversationNavigationTarget } from "../../router/navigationTargets";
 import type {
   ConversationAdapter,
-  ConversationSessionDetail,
   ConversationSessionListItem,
 } from "../../types";
 import { ConversationsPage } from "./ConversationsPage";
@@ -127,7 +128,7 @@ describe("ConversationsPage sync scope", () => {
     exportConversationSessionMock.mockReset().mockResolvedValue({
       dry_run: false,
       output_path: "/tmp/export/export-target.md",
-      question_ids: [],
+      turn_ids: [],
       session_id: "session-export-target",
     });
     getConversationSessionMock
@@ -148,7 +149,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         offset: 0,
@@ -164,6 +165,7 @@ describe("ConversationsPage sync scope", () => {
   });
 
   afterEach(() => {
+    resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
     vi.unstubAllGlobals();
@@ -327,9 +329,9 @@ describe("ConversationsPage sync scope", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Open session Export target" }),
     );
-    expect(
-      (await screen.findAllByText("Export question")).length,
-    ).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Export turn")).length).toBeGreaterThan(
+      0,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Back to apps / sessions" }),
@@ -338,13 +340,13 @@ describe("ConversationsPage sync scope", () => {
       await screen.findByRole("button", { name: "Open session Second target" }),
     );
 
-    expect(screen.queryByText("Export question")).toBeNull();
+    expect(screen.queryByText("Export turn")).toBeNull();
     expect(screen.getByText("Loading session...")).toBeTruthy();
     expect(document.querySelector(".app-skeleton-root")).toBeTruthy();
 
     resolveSecondSession(secondConversationSessionDetail);
     await waitFor(() =>
-      expect(screen.getAllByText("Second question").length).toBeGreaterThan(0),
+      expect(screen.getAllByText("Second turn").length).toBeGreaterThan(0),
     );
   });
 
@@ -376,11 +378,11 @@ describe("ConversationsPage sync scope", () => {
 
     firstSessionLoad.resolve(conversationSessionDetail);
     await act(async () => undefined);
-    expect(screen.queryByText("Export question")).toBeNull();
+    expect(screen.queryByText("Export turn")).toBeNull();
 
     secondSessionLoad.resolve(secondConversationSessionDetail);
     await waitFor(() =>
-      expect(screen.getAllByText("Second question").length).toBeGreaterThan(0),
+      expect(screen.getAllByText("Second turn").length).toBeGreaterThan(0),
     );
   });
 
@@ -396,7 +398,7 @@ describe("ConversationsPage sync scope", () => {
       const navigationTarget: ConversationNavigationTarget = {
         blockId: "part-export-target-answer-node-0",
         nonce: `target-${recordKind}`,
-        questionId: "question-export-target",
+        turnId: "turn-export-target",
         recordKind,
         sessionId: targetSession.id,
       };
@@ -555,7 +557,7 @@ describe("ConversationsPage sync scope", () => {
   });
 
   it.each(["session", "web"] as const)(
-    "coalesces content card typing before searching on %s pages",
+    "does not auto-search while typing on %s pages, only submits on explicit Enter",
     async (recordKind) => {
       vi.useFakeTimers();
       try {
@@ -577,20 +579,21 @@ describe("ConversationsPage sync scope", () => {
         expect(searchConversationRecordsMock).not.toHaveBeenCalled();
 
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(699);
+          await vi.advanceTimersByTimeAsync(1000);
         });
 
         expect(searchConversationRecordsMock).not.toHaveBeenCalled();
 
+        fireEvent.keyDown(searchInput, { key: "Enter", keyCode: 13 });
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(1);
+          await Promise.resolve();
         });
 
         expect(searchConversationRecordsMock).toHaveBeenCalledWith({
           card_kinds: [],
           content_types: [],
           include_cards: true,
-          include_questions: true,
+          include_prompts: true,
           semantic_roles: [],
           limit: 50,
           query: "deploy",
@@ -617,7 +620,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -640,7 +643,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "rollback",
@@ -680,7 +683,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         offset: 0,
@@ -712,7 +715,6 @@ describe("ConversationsPage sync scope", () => {
     const opencodeSession: ConversationSessionListItem = {
       ...conversationSession,
       adapter_id: "opencode",
-      external_id: "opencode-external-target",
       id: "opencode-session-target",
       project_path: "/Users/util6/code-space/other-project",
       source_id: "opencode-live",
@@ -733,9 +735,8 @@ describe("ConversationsPage sync scope", () => {
           block_id: "part-export-target-answer",
           card_type: "answer",
           part_id: "part-export-target-answer",
-          question_id: "question-export-target",
-          question_index: 0,
-          question_title: "Export question",
+          turn_index: 0,
+          prompt_title: "Export turn",
           score: 100,
           session: conversationSession,
           snippet: "Export-ready answer.",
@@ -745,7 +746,7 @@ describe("ConversationsPage sync scope", () => {
       query: "export",
       record_kind: "session",
       scope: searchScope("export", [
-        "question",
+        "prompt",
         "answer",
         "tool",
         "command",
@@ -777,7 +778,7 @@ describe("ConversationsPage sync scope", () => {
         "session-export-target",
       ),
     );
-    expect(await screen.findAllByText("Export question")).toHaveLength(1);
+    expect(await screen.findAllByText("Export turn")).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Export target" })).toBeTruthy();
     expect(screen.getAllByText("Export-ready answer.")).toHaveLength(2);
   });
@@ -792,7 +793,7 @@ describe("ConversationsPage sync scope", () => {
       query: "deploy",
       record_kind: "session",
       scope: searchScope("deploy", [
-        "question",
+        "prompt",
         "answer",
         "tool",
         "command",
@@ -843,7 +844,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: ["command"],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -870,7 +871,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: ["command", "answer"],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: [],
         limit: 50,
         query: "deploy",
@@ -904,12 +905,12 @@ describe("ConversationsPage sync scope", () => {
     expect(screen.getAllByText("command match")[0]).toBeTruthy();
   });
 
-  it("sends semantic roles and question visibility independently from card kinds", async () => {
+  it("sends semantic roles and prompt visibility independently from card kinds", async () => {
     searchConversationRecordsMock.mockResolvedValueOnce({
-      content_type_counts: { "claude-code.reasoning": 1, question: 1 },
+      content_type_counts: { "claude-code.reasoning": 1, prompt: 1 },
       semantic_role_counts: { reasoning: 1 },
       hits: [
-        searchHit("question-hit", "question", "question match"),
+        searchHit("prompt-hit", "prompt", "prompt match"),
         searchHit("reasoning-hit", "claude-code.reasoning", "reasoning match"),
       ],
       query: "reasoning",
@@ -921,6 +922,7 @@ describe("ConversationsPage sync scope", () => {
     renderConversationsPage("session");
     const searchInput = openContentSearchDialog();
     fireEvent.change(searchInput, { target: { value: "reasoning" } });
+    fireEvent.keyDown(searchInput, { key: "Enter", keyCode: 13 });
     await screen.findByRole(
       "button",
       { name: /Reasoning search result/ },
@@ -935,7 +937,7 @@ describe("ConversationsPage sync scope", () => {
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: true,
+        include_prompts: true,
         semantic_roles: ["reasoning"],
         limit: 50,
         query: "reasoning",
@@ -943,21 +945,21 @@ describe("ConversationsPage sync scope", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "User question" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prompt" }));
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
     await waitFor(() =>
       expect(searchConversationRecordsMock).toHaveBeenLastCalledWith({
         card_kinds: [],
         content_types: [],
         include_cards: true,
-        include_questions: false,
+        include_prompts: false,
         semantic_roles: ["reasoning"],
         limit: 50,
         query: "reasoning",
         record_kind: "session",
       }),
     );
-    expect(screen.queryByText("question match")).toBeNull();
+    expect(screen.queryByText("prompt match")).toBeNull();
     expect(
       screen.getAllByText(
         (_, el) => el?.textContent?.includes("reasoning match") ?? false,
@@ -995,18 +997,42 @@ describe("ConversationsPage sync scope", () => {
 
         expect(searchInput.value).toBe("中");
 
+        // Single Chinese character should not prematurely trigger search while typing a word
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(700);
+          await vi.advanceTimersByTimeAsync(1500);
+        });
+        expect(searchConversationRecordsMock).not.toHaveBeenCalled();
+
+        fireEvent.compositionStart(searchInput);
+        fireEvent.change(searchInput, {
+          target: { value: "中wen" },
+          nativeEvent: { isComposing: true },
+        });
+        fireEvent.compositionEnd(searchInput, {
+          data: "文",
+          target: { value: "中文" },
+        });
+
+        expect(searchInput.value).toBe("中文");
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1200);
+        });
+        expect(searchConversationRecordsMock).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(searchInput, { key: "Enter", keyCode: 13 });
+        await act(async () => {
+          await Promise.resolve();
         });
 
         expect(searchConversationRecordsMock).toHaveBeenCalledWith({
           card_kinds: [],
           content_types: [],
           include_cards: true,
-          include_questions: true,
+          include_prompts: true,
           semantic_roles: [],
           limit: 50,
-          query: "中",
+          query: "中文",
           record_kind: recordKind,
         });
       } finally {
@@ -1140,11 +1166,11 @@ function createDeferred<T>() {
 function searchScope(query: string, contentTypes: string[]) {
   return {
     adapter_id: null,
-    card_kinds: contentTypes.filter((kind) => kind !== "question"),
+    card_kinds: contentTypes.filter((kind) => kind !== "prompt"),
     content_types: contentTypes,
     include_cards: true,
-    include_questions:
-      contentTypes.length === 0 || contentTypes.includes("question"),
+    include_prompts:
+      contentTypes.length === 0 || contentTypes.includes("prompt"),
     limit: 50,
     offset: 0,
     project_path: null,
@@ -1163,9 +1189,8 @@ function searchHit(id: string, cardType: string, snippet: string) {
     block_id: id,
     card_type: cardType,
     part_id: `${id}-part`,
-    question_id: `${id}-question`,
-    question_index: 0,
-    question_title: `${snippet} question`,
+    turn_index: 0,
+    prompt_title: `${snippet} question`,
     score: 100,
     session: conversationSession,
     snippet,
@@ -1194,12 +1219,11 @@ const conversationAdapter: ConversationAdapter = {
 const conversationSession: ConversationSessionListItem = {
   adapter_id: "codex",
   created_at: "2026-06-15T00:00:00Z",
-  external_id: "external-export-target",
+  external_id: "session-export-target",
   id: "session-export-target",
   imported_at: "2026-06-15T00:00:00Z",
   missing: false,
   project_path: "/Users/util6/code-space/assetiweave",
-  question_count: 1,
   source_id: "codex-live",
   title: "Export target",
   turn_count: 1,
@@ -1222,7 +1246,8 @@ const webConversationSession: ConversationSessionListItem = {
 };
 
 const conversationSessionDetail: ConversationSessionDetail = {
-  questions: [
+  session: conversationSession,
+  turns: [
     {
       parts: [
         {
@@ -1239,45 +1264,23 @@ const conversationSessionDetail: ConversationSessionDetail = {
           turn_id: "turn-export-target",
         },
       ],
-      question: {
-        created_at: "2026-06-15T00:00:00Z",
-        id: "question-export-target",
+      turn: {
+        id: "turn-export-target",
+        imported_at: "2026-06-15T00:00:00Z",
         session_id: "session-export-target",
-        title: "Export question",
-        updated_at: "2026-06-15T00:00:00Z",
+        started_at: "2026-06-15T00:00:00Z",
+        title: "Export turn",
+        turn_index: 0,
+        prompt: "Can this be exported?",
       },
-      turns: [
-        {
-          external_id: "turn-export-target-external",
-          fingerprint: "turn-export-target",
-          id: "turn-export-target",
-          imported_at: "2026-06-15T00:00:00Z",
-          missing: false,
-          session_id: "session-export-target",
-          turn_index: 0,
-          prompt: "Can this be exported?",
-        },
-      ],
-      question_turns: [
-        {
-          question_id: "question-export-target",
-          turn_id: "turn-export-target",
-          turn_order: 0,
-          assignment_origin: "imported",
-          assigned_at: "2026-06-15T00:00:00Z",
-          updated_at: "2026-06-15T00:00:00Z",
-        },
-      ],
       projected_content_nodes: [
         {
           node_id: "part-export-target-answer-node-0",
           locator: {
-            question_id: "question-export-target",
             turn_id: "turn-export-target",
             part_id: "part-export-target-answer",
             node_order: 0,
           },
-          question_id: "question-export-target",
           turn_id: "turn-export-target",
           part_id: "part-export-target-answer",
           turn_order: 0,
@@ -1300,7 +1303,6 @@ const conversationSessionDetail: ConversationSessionDetail = {
       ],
     },
   ],
-  session: conversationSession,
 };
 
 const secondConversationSession: ConversationSessionListItem = {
@@ -1310,29 +1312,21 @@ const secondConversationSession: ConversationSessionListItem = {
 };
 
 const secondConversationSessionDetail: ConversationSessionDetail = {
-  ...conversationSessionDetail,
-  questions: conversationSessionDetail.questions.map((question) => ({
-    ...question,
-    parts: question.parts.map((part) => ({
+  session: secondConversationSession,
+  turns: conversationSessionDetail.turns.map((turnDetail) => ({
+    ...turnDetail,
+    parts: turnDetail.parts.map((part) => ({
       ...part,
       id: "part-second-target-answer",
       text: "Second answer.",
       turn_id: "turn-second-target",
     })),
-    question: {
-      ...question.question,
-      id: "question-second-target",
-      session_id: "session-second-target",
-      title: "Second question",
-    },
-    turns: question.turns.map((turn) => ({
-      ...turn,
-      external_id: "turn-second-target-external",
-      fingerprint: "turn-second-target",
+    turn: {
+      ...turnDetail.turn,
       id: "turn-second-target",
       session_id: "session-second-target",
+      title: "Second turn",
       prompt: "What is the second session?",
-    })),
+    },
   })),
-  session: secondConversationSession,
 };

@@ -6,25 +6,22 @@ use crate::backend::{
 };
 use arc_swap::ArcSwap;
 use std::{
+    collections::VecDeque,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
 };
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
-    domain::{ConversationAdapter, ConversationAdapterCatalog, RequestContext, Tenant},
-    infrastructure::agent_execution::AgentExecutionRuntime,
+    domain::{ConversationAdapter, RequestContext, Tenant},
+    infrastructure::agent_execution::{execution_port_from_runtime, AgentExecutionRuntime},
     infrastructure::agent_market::AgentRuntimeManager,
-    infrastructure::events::{
-        EventDispatcher, EventDispatcherHandle, EventDispatcherShutdownReport,
-    },
+    infrastructure::events::{EventDispatcher, EventDispatcherHandle},
     infrastructure::extensions::RegistrySnapshot,
     store::{self, Database},
 };
+use agent_contracts::AgentExecutionPort;
 
 #[cfg(test)]
 use crate::backend::domain::ConversationAdapterTrustState;
@@ -42,7 +39,42 @@ pub struct RequestContextSnapshot {
     pub request_context: RequestContext,
     pub agent_runtime_manager: Arc<AgentRuntimeManager>,
     pub agent_runtime: Arc<dyn AgentExecutionRuntime>,
-    pub conversation_adapter_catalog: Arc<ConversationAdapterCatalog>,
+    pub agent_execution_port: Arc<dyn AgentExecutionPort>,
+}
+
+const CONVERSATION_SEARCH_CACHE_LIMIT: usize = 20;
+
+#[derive(Default)]
+struct ConversationSearchResultCache {
+    entries: VecDeque<(
+        String,
+        crate::backend::domain::conversations::ConversationSearchResult,
+    )>,
+}
+
+impl ConversationSearchResultCache {
+    fn insert(
+        &mut self,
+        task_id: String,
+        result: crate::backend::domain::conversations::ConversationSearchResult,
+    ) {
+        self.entries.retain(|(id, _)| id != &task_id);
+        if self.entries.len() >= CONVERSATION_SEARCH_CACHE_LIMIT {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((task_id, result));
+    }
+
+    fn get(
+        &self,
+        task_id: &str,
+    ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|(id, _)| id == task_id)
+            .map(|(_, result)| result.clone())
+    }
 }
 
 /// 进程级共享资源宿主。所有请求复用其中的数据库池与 tokio Runtime。
@@ -58,12 +90,19 @@ pub struct AppRuntime {
     pub(super) coordinator_timed_out: AtomicBool,
     pub(super) dispatcher: Mutex<Option<EventDispatcherHandle>>,
     pub(super) session_memory_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
+    pub(super) web_keepalive_coordinator: Mutex<Option<SessionMemoryCoordinatorHandle>>,
     pub(super) session_streams: session_streams::SessionStreamRegistry,
+    pub(super) browser_runtime:
+        Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,
+    pub(super) system_browser_reader:
+        Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader>,
+    pub(super) web_takeover_gate: Arc<tokio::sync::Mutex<()>>,
     pub(super) target_catalog_dir: PathBuf,
     pub(super) target_catalog: RegistrySnapshot<TargetCatalog>,
     pub(super) builtin_conversation_adapters: Arc<Vec<ConversationAdapter>>,
     pub(super) config: Arc<super::config::RuntimeConfig>,
     pub(super) settings: ArcSwap<serde_json::Value>,
+    conversation_search_results: Mutex<ConversationSearchResultCache>,
 }
 
 static PROCESS_RUNTIME: OnceLock<Arc<AppRuntime>> = OnceLock::new();
@@ -76,13 +115,35 @@ impl AppRuntime {
         target_catalog: TargetCatalog,
         builtin_conversation_adapters: Vec<ConversationAdapter>,
     ) -> InfraResult<Arc<Self>> {
+        let config = Arc::new(super::config::RuntimeConfig::from_environment_or_isolated(
+            &db_path,
+        )?);
+        Self::bootstrap_with_config(
+            db_path,
+            pool,
+            target_catalog_dir,
+            target_catalog,
+            builtin_conversation_adapters,
+            config,
+        )
+        .await
+    }
+
+    pub async fn bootstrap_with_config(
+        db_path: PathBuf,
+        pool: sqlx::SqlitePool,
+        target_catalog_dir: PathBuf,
+        target_catalog: TargetCatalog,
+        builtin_conversation_adapters: Vec<ConversationAdapter>,
+        config: Arc<super::config::RuntimeConfig>,
+    ) -> InfraResult<Arc<Self>> {
         let context = store::load_local_request_context_sqlx(&pool).await?;
-        let tenant_id = context.tenant.id.clone();
-        let conversation_adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(&pool, &tenant_id).await?;
-        let workspace_root =
-            crate::backend::infrastructure::agent_execution::resolve_agent_execution_workspace_root(
-            );
+        let workspace_root = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.home_dir.join("agent-runs"));
         let agent_runtime_manager =
             Arc::new(AgentRuntimeManager::new(pool.clone(), workspace_root));
         let initial_settings =
@@ -91,18 +152,27 @@ impl AppRuntime {
                 .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
         let db = Database::from_pool(pool);
+        let agent_runtime = agent_runtime_manager.runtime();
         let snapshot = RequestContextSnapshot {
             tenant: context.tenant.clone(),
             request_context: context,
-            agent_runtime: agent_runtime_manager.runtime(),
+            agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
+            agent_runtime,
             agent_runtime_manager,
-            conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(
-                conversation_adapters,
-            )),
         };
-        let mut config = super::config::RuntimeConfig::from_environment()?;
-        config.db_path = db_path.clone();
-        let config = Arc::new(config);
+        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
+            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
+        let browser_runtime = Arc::new(
+            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
+                browser_host,
+                config.web_profiles_root.clone(),
+            ),
+        );
+        let system_browser_reader: Arc<
+            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
+        > = Arc::new(
+            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
+        );
 
         let app_runtime = Arc::new(Self {
             db_path,
@@ -116,12 +186,17 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
+            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
+            browser_runtime,
+            system_browser_reader,
+            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
             config,
             settings: ArcSwap::from_pointee(initial_settings),
+            conversation_search_results: Mutex::new(ConversationSearchResultCache::default()),
         });
 
         Ok(app_runtime)
@@ -130,7 +205,6 @@ impl AppRuntime {
     /// Test-only runtime builder. Tests still construct the same resident
     /// runtime boundary as production, but inject their temporary database and
     /// agent backend instead of reopening a second application service path.
-
     #[cfg(test)]
     pub async fn for_test(
         db_path: PathBuf,
@@ -183,15 +257,31 @@ impl AppRuntime {
                 )
                 .unwrap_or_else(|_| serde_json::json!({}))
             });
+        let config = Arc::new(super::config::RuntimeConfig::for_isolated_db(
+            db_path.clone(),
+        ));
+        let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
+            Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
+        let browser_runtime = Arc::new(
+            crate::backend::infrastructure::browser_host::BrowserSessionRuntime::new(
+                browser_host,
+                config.web_profiles_root.clone(),
+            ),
+        );
+        let system_browser_reader: Arc<
+            dyn crate::backend::infrastructure::system_browser::SystemBrowserReader,
+        > = Arc::new(
+            crate::backend::infrastructure::system_browser::ChromeEdgeSystemBrowserReader::host(),
+        );
         Arc::new(Self {
-            db_path: db_path.clone(),
+            db_path,
             db,
             context: ArcSwap::from_pointee(RequestContextSnapshot {
                 tenant: context.tenant.clone(),
                 request_context: context,
                 agent_runtime_manager,
+                agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
                 agent_runtime,
-                conversation_adapter_catalog: Arc::new(ConversationAdapterCatalog::new(adapters)),
             }),
             task_runtime: TaskRuntime::new(),
             context_update_gate: tokio::sync::Mutex::new(()),
@@ -201,24 +291,17 @@ impl AppRuntime {
             coordinator_timed_out: AtomicBool::new(false),
             dispatcher: Mutex::new(None),
             session_memory_coordinator: Mutex::new(None),
+            web_keepalive_coordinator: Mutex::new(None),
             session_streams: session_streams::SessionStreamRegistry::default(),
+            browser_runtime,
+            system_browser_reader,
+            web_takeover_gate: Arc::new(tokio::sync::Mutex::new(())),
             target_catalog_dir,
             target_catalog: RegistrySnapshot::new(target_catalog),
             builtin_conversation_adapters: Arc::new(builtin_conversation_adapters),
-            config: {
-                let mut config =
-                    super::config::RuntimeConfig::from_environment().unwrap_or_else(|_| {
-                        let defaults = super::config::RuntimeConfigDefaults {
-                            home_dir: PathBuf::from("/fixture/home"),
-                            data_dir: PathBuf::from("/fixture/data"),
-                        };
-                        super::config::RuntimeConfig::from_env_map(&Default::default(), &defaults)
-                            .unwrap()
-                    });
-                config.db_path = db_path;
-                Arc::new(config)
-            },
+            config,
             settings: ArcSwap::from_pointee(initial_settings),
+            conversation_search_results: Mutex::new(ConversationSearchResultCache::default()),
         })
     }
 
@@ -247,42 +330,15 @@ impl AppRuntime {
                 *slot = Some(handle);
             }
         }
-        let mut rx = self.task_runtime.subscribe();
-        let pool = self.db.pool().clone();
-        tokio::spawn(async move {
-            while let Ok(snap) = rx.recv().await {
-                if snap.change_class
-                    == crate::backend::infrastructure::tasks::TaskChangeClass::Structural
-                {
-                    let entry = crate::backend::store::TaskJournalEntry {
-                        task_id: snap.task_id.clone(),
-                        tenant_id: snap.tenant_id.clone(),
-                        kind: snap.kind.to_string(),
-                        state: format!("{:?}", snap.state).to_lowercase(),
-                        stage_id: snap
-                            .stages
-                            .iter()
-                            .find(|s| s.status.is_active())
-                            .map(|s| s.id.clone()),
-                        error_summary: snap.error_summary.clone(),
-                        result_ref: snap.result_summary.clone(),
-                        created_at: chrono::Utc::now().to_rfc3339(),
-                    };
-                    let _ =
-                        crate::backend::store::append_task_journal_entry_sqlx(&pool, &entry).await;
-                }
-            }
-        });
     }
 
     pub async fn start_event_dispatcher(
         &self,
         consumers: Vec<Arc<dyn crate::backend::infrastructure::events::DomainEventConsumer>>,
     ) -> Result<(), InfraError> {
-        if let Ok(mut slot) = self.dispatcher.lock() {
-            if let Some(mut existing) = slot.take() {
-                existing.stop().await;
-            }
+        let existing = self.dispatcher.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(mut existing) = existing {
+            existing.stop().await;
         }
         let dispatcher = Arc::new(EventDispatcher::with_consumers(
             self.db.pool().clone(),
@@ -397,12 +453,69 @@ impl AppRuntime {
     pub fn agent_runtime(&self) -> Arc<dyn AgentExecutionRuntime> {
         self.context().agent_runtime.clone()
     }
+
+    pub fn agent_execution_port(&self) -> Arc<dyn AgentExecutionPort> {
+        self.context().agent_execution_port.clone()
+    }
+
+    #[cfg(test)]
+    pub async fn for_test_with_execution_port(
+        db_path: PathBuf,
+        db: Database,
+        context: RequestContext,
+        agent_runtime_manager: Arc<AgentRuntimeManager>,
+        agent_runtime: Arc<dyn AgentExecutionRuntime>,
+        agent_execution_port: Arc<dyn AgentExecutionPort>,
+    ) -> Arc<Self> {
+        let runtime =
+            Self::for_test(db_path, db, context, agent_runtime_manager, agent_runtime).await;
+        let mut snapshot = (*runtime.context()).clone();
+        snapshot.agent_execution_port = agent_execution_port;
+        runtime.context.store(Arc::new(snapshot));
+        runtime
+    }
     pub fn task_runtime(&self) -> &TaskRuntime {
         &self.task_runtime
     }
 
     pub fn session_streams(&self) -> &session_streams::SessionStreamRegistry {
         &self.session_streams
+    }
+
+    pub fn browser_runtime(
+        &self,
+    ) -> Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime> {
+        Arc::clone(&self.browser_runtime)
+    }
+
+    pub fn system_browser_reader(
+        &self,
+    ) -> Arc<dyn crate::backend::infrastructure::system_browser::SystemBrowserReader> {
+        Arc::clone(&self.system_browser_reader)
+    }
+
+    pub fn web_takeover_gate(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.web_takeover_gate)
+    }
+
+    pub fn store_conversation_search_result(
+        &self,
+        task_id: impl Into<String>,
+        result: crate::backend::domain::conversations::ConversationSearchResult,
+    ) {
+        if let Ok(mut cache) = self.conversation_search_results.lock() {
+            cache.insert(task_id.into(), result);
+        }
+    }
+
+    pub fn get_conversation_search_result(
+        &self,
+        task_id: &str,
+    ) -> Option<crate::backend::domain::conversations::ConversationSearchResult> {
+        self.conversation_search_results
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(task_id))
     }
 
     pub fn target_catalog(&self) -> Arc<TargetCatalog> {
@@ -419,26 +532,8 @@ impl AppRuntime {
         self.target_catalog.load()
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn conversation_adapter_catalog(&self) -> Arc<ConversationAdapterCatalog> {
-        self.context().conversation_adapter_catalog.clone()
-    }
-
     pub fn builtin_conversation_adapters(&self) -> Arc<Vec<ConversationAdapter>> {
         self.builtin_conversation_adapters.clone()
-    }
-
-    pub async fn refresh_conversation_adapter_catalog(&self) -> InfraResult<()> {
-        let _update_guard = self.context_update_gate.lock().await;
-        let current = self.context();
-        let tenant_id = current.tenant.id.clone();
-        let pool = self.pool().clone();
-        let adapters =
-            crate::backend::store::list_conversation_adapters_sqlx(&pool, &tenant_id).await?;
-        let mut next = (*current).clone();
-        next.conversation_adapter_catalog = Arc::new(ConversationAdapterCatalog::new(adapters));
-        self.context.store(Arc::new(next));
-        Ok(())
     }
 
     pub fn notify_domain_events(&self) {

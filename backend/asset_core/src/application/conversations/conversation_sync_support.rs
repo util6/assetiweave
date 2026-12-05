@@ -36,9 +36,10 @@ impl AppService {
             .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn sync_single_conversation_source(
         &self,
-        source: &ConversationSource,
+        source: &ConversationStream,
         params: &ConversationSyncParams,
         record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
         settings: &Value,
@@ -49,7 +50,7 @@ impl AppService {
         on_progress_detail: &mut (dyn FnMut(String) + Send),
     ) -> AppResult<Option<Value>> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
-        let adapter = super::conversation_storage::load_adapter(
+        let mut adapter = super::conversation_storage::load_adapter(
             self.db.pool(),
             self.tenant_id(),
             &source.adapter_id,
@@ -59,15 +60,42 @@ impl AppService {
         if !sync_source_matches_record_kind(adapter.as_ref(), &source.adapter_id, record_kind) {
             return Ok(None);
         }
+        let ready_check = match adapter.as_ref() {
+            Some(current_adapter) => self
+                .ensure_conversation_adapter_package_runtime_ready(current_adapter)
+                .await
+                .map_err(|error| AppError::External(error.to_string())),
+            None => Ok(()),
+        };
+        if ready_check.is_ok() && adapter.is_some() {
+            if let Ok(Some(refreshed)) = super::conversation_storage::load_adapter(
+                self.db.pool(),
+                self.tenant_id(),
+                &source.adapter_id,
+            )
+            .await
+            {
+                adapter = Some(refreshed);
+            }
+        }
         let web_record_source = is_web_record_adapter(adapter.as_ref(), &source.adapter_id);
         let source_record_kind = if web_record_source {
             crate::backend::domain::conversations::ConversationRecordKind::Web
         } else {
             crate::backend::domain::conversations::ConversationRecordKind::Session
         };
+        // #204：水位身份令牌是「综合内容 Hash」——清单 + 主脚本 + 包内冻结的
+        // 公共脚本副本，或缺失时 `common/` 下的实时脚本内容。任一变化都会改变
+        // 令牌，从而在不改任何编译期常量的前提下驱动存量会话重解析。
         let adapter_content_hash = adapter
             .as_ref()
-            .and_then(|adapter| adapter.content_hash.clone());
+            .map(|adapter| {
+                crate::backend::infrastructure::conversations::adapter_runtime_content_hash(adapter)
+            })
+            .transpose()
+            .map_err(conversation_external_error)?
+            .flatten();
+
         let card_contract_version = adapter
             .as_ref()
             .and_then(|adapter| adapter.card_contract_version);
@@ -95,18 +123,24 @@ impl AppService {
         if !params.dry_run && web_record_source {
             on_progress_detail(format!("{} · 采集网页记录", source.name));
         }
-        let ready_check = match adapter.as_ref() {
-            Some(adapter) => self
-                .ensure_conversation_adapter_package_runtime_ready(adapter)
-                .await
-                .map_err(|error| AppError::External(error.to_string())),
-            None => Ok(()),
-        };
         let mut on_read_progress = |done: usize, total: usize| {
             on_progress_detail(format!("{} · 读取会话 {done}/{total}", source.name));
         };
         let read_result = match ready_check {
             Ok(()) => {
+                if web_record_source {
+                    if let Some(v2_value) = self
+                        .try_sync_web_account_via_v2_source(
+                            source,
+                            params.mode,
+                            params.dry_run,
+                            cancellation,
+                        )
+                        .await?
+                    {
+                        return Ok(Some(v2_value));
+                    }
+                }
                 if !params.dry_run && web_record_source {
                     crate::backend::infrastructure::conversations::run_conversation_harvester_with_control(
                         adapter.as_ref(),
@@ -152,18 +186,21 @@ impl AppService {
                 )
                 .await
                 .map_err(conversation_storage_error)?;
-                let retained_session_count = persist_successful_conversation_observation(
-                    pool,
-                    tenant_id,
-                    &source.id,
-                    source_record_kind,
-                    &read,
-                    &result.succeeded_external_ids,
-                    params.dry_run,
-                    adapter_content_hash.as_deref(),
+                let contract_stamp = SourceContractStamp {
+                    adapter_content_hash: adapter_content_hash.as_deref(),
                     card_contract_version,
                     payload_policy_version,
                     projection_version,
+                };
+                let retained_session_count = stamp_source_contract_after_sync(
+                    pool,
+                    tenant_id,
+                    &source.id,
+                    &source.adapter_id,
+                    source_record_kind,
+                    &read,
+                    params.dry_run,
+                    &contract_stamp,
                 )
                 .await
                 .map_err(conversation_storage_error)?;
@@ -183,16 +220,6 @@ impl AppService {
                         .map(|descriptor| descriptor.external_id.clone())
                         .collect::<std::collections::BTreeSet<_>>()
                 });
-                let descriptor_versions = {
-                    let mut map = std::collections::BTreeMap::new();
-                    for descriptor in &read.session_descriptors {
-                        map.insert(
-                            descriptor.external_id.clone(),
-                            descriptor.version_token.clone(),
-                        );
-                    }
-                    map
-                };
                 let mut on_import_progress = |done: usize, total: usize| {
                     on_progress_detail(format!(
                         "{} · {} {done}/{total}",
@@ -205,31 +232,34 @@ impl AppService {
                     source,
                     &read.sessions,
                     discovered_external_ids.as_ref(),
-                    Some(&descriptor_versions),
                     read.session_failures.clone(),
                     read.session_warnings.clone(),
                     adapter_content_hash.as_deref(),
                     card_contract_version,
                     payload_policy_version,
                     projection_version,
+                    params.mode,
                     params.dry_run,
                     cancellation,
                     &mut on_import_progress,
                 )
                 .await
                 .map_err(conversation_storage_error)?;
-                let retained_session_count = persist_successful_conversation_observation(
-                    pool,
-                    tenant_id,
-                    &source.id,
-                    source_record_kind,
-                    &read,
-                    &result.succeeded_external_ids,
-                    params.dry_run,
-                    adapter_content_hash.as_deref(),
+                let contract_stamp = SourceContractStamp {
+                    adapter_content_hash: adapter_content_hash.as_deref(),
                     card_contract_version,
                     payload_policy_version,
                     projection_version,
+                };
+                let retained_session_count = stamp_source_contract_after_sync(
+                    pool,
+                    tenant_id,
+                    &source.id,
+                    &source.adapter_id,
+                    source_record_kind,
+                    &read,
+                    params.dry_run,
+                    &contract_stamp,
                 )
                 .await
                 .map_err(conversation_storage_error)?;
@@ -257,57 +287,69 @@ pub fn ensure_conversation_sync_not_cancelled(
     Ok(())
 }
 
-async fn persist_successful_conversation_observation(
-    pool: &sqlx::SqlitePool,
-    tenant_id: &str,
-    source_id: &str,
-    record_kind: crate::backend::domain::conversations::ConversationRecordKind,
-    read: &crate::backend::infrastructure::conversations::ConversationSourceReadResult,
-    succeeded_external_ids: &[String],
-    dry_run: bool,
-    adapter_content_hash: Option<&str>,
+struct SourceContractStamp<'a> {
+    adapter_content_hash: Option<&'a str>,
     card_contract_version: Option<u32>,
     payload_policy_version: u32,
     projection_version: Option<u32>,
+}
+
+/// 同步收尾：标记失败会话，并回签数据源级同步契约。
+///
+/// 会话级版本指纹已随会话记录一同落库，这里不再逐条写水位行；
+/// 源级契约只占一行，记录本轮同步所依据的适配器契约版本。
+#[allow(clippy::too_many_arguments)]
+async fn stamp_source_contract_after_sync(
+    pool: &sqlx::SqlitePool,
+    tenant_id: &str,
+    source_id: &str,
+    adapter_id: &str,
+    record_kind: crate::backend::domain::conversations::ConversationRecordKind,
+    read: &crate::backend::infrastructure::conversations::ConversationSourceReadResult,
+    dry_run: bool,
+    stamp: &SourceContractStamp<'_>,
 ) -> AppResult<usize> {
+    let adapter_content_hash = stamp.adapter_content_hash;
+    let card_contract_version = stamp.card_contract_version;
+    let payload_policy_version = stamp.payload_policy_version;
+    let projection_version = stamp.projection_version;
     if dry_run || !read.incremental {
         return Ok(0);
     }
-    let hydrated_external_ids = succeeded_external_ids
-        .iter()
-        .cloned()
-        .collect::<std::collections::BTreeSet<_>>();
-    let observations = persistable_conversation_session_observations(&read.session_descriptors);
-    crate::backend::store::persist_conversation_session_observations_sqlx(
+
+    let kind_str = match record_kind {
+        crate::backend::domain::conversations::ConversationRecordKind::Session => "session",
+        crate::backend::domain::conversations::ConversationRecordKind::Web => "web",
+    };
+    for failure in &read.session_failures {
+        // 失败会话清空版本指纹，下一轮差集必然重新纳入。
+        let _ = crate::backend::store::record_conversation_session_failure_sqlx(
+            pool,
+            tenant_id,
+            source_id,
+            kind_str,
+            &failure.session_external_id,
+        )
+        .await;
+    }
+
+    crate::backend::store::stamp_source_sync_contract_sqlx(
         pool,
         tenant_id,
         source_id,
-        record_kind,
-        &observations,
-        &hydrated_external_ids,
+        adapter_id,
         adapter_content_hash,
         card_contract_version,
         payload_policy_version,
         projection_version,
     )
     .await
-    .map_err(conversation_storage_error)
-}
+    .map_err(conversation_storage_error)?;
 
-pub fn persistable_conversation_session_observations(
-    descriptors: &[crate::backend::infrastructure::conversations::ConversationSessionDescriptor],
-) -> Vec<crate::backend::domain::conversations::ConversationSessionObservation> {
-    descriptors
-        .iter()
-        .map(
-            |descriptor| crate::backend::domain::conversations::ConversationSessionObservation {
-                external_id: descriptor.external_id.clone(),
-                updated_at: descriptor.updated_at.clone(),
-                source_locator: descriptor.source_locator.clone(),
-                version_token: descriptor.version_token.clone(),
-            },
-        )
-        .collect()
+    // 本轮结束后，除失败会话外，所有被发现到的会话都已持有可用的版本指纹。
+    Ok(read
+        .discovered_session_count
+        .saturating_sub(read.session_failures.len()))
 }
 
 pub fn conversation_sync_result_value(

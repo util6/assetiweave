@@ -2,8 +2,7 @@ use super::helpers::*;
 use crate::backend::application::prelude::*;
 use crate::backend::domain::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageChangeRisk,
-    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind,
-    ConversationAdapterRuntimeGateStatus, ConversationPackageUpdatePolicy,
+    ConversationAdapterPackageOrigin, ConversationAdapterPackageRecordKind, InstallSourceKind,
 };
 use crate::backend::infrastructure::conversations::{
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
@@ -14,7 +13,7 @@ pub struct ConversationAdapterPackageInspection {
     pub origin: ConversationAdapterPackageOrigin,
     pub package: Option<ConversationAdapterPackage>,
     pub adapter: Option<ConversationAdapter>,
-    pub affected_sources: Vec<ConversationSource>,
+    pub affected_sources: Vec<ConversationStream>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -24,7 +23,7 @@ pub struct ConversationAdapterPackageChangePreflight {
     pub package_id: Option<String>,
     pub adapter_id: Option<String>,
     pub managed_paths: Vec<String>,
-    pub affected_sources: Vec<ConversationSource>,
+    pub affected_sources: Vec<ConversationStream>,
     pub task_conflicts: Vec<String>,
     pub preserves_conversation_records: bool,
     pub risk: ConversationAdapterPackageChangeRisk,
@@ -181,6 +180,10 @@ pub struct ConversationAdapterPackageCatalogEntry {
     pub ahead_of_release: bool,
     pub runtime_ready: bool,
     pub status: String,
+    /// #339：安装来源三态，由安装记录（或目录条目的取包方式）推导，前端不再猜。
+    pub install_source: InstallSourceKind,
+    /// #339：四态更新判定，唯一实现见 `market_status::decide_market_update`。
+    pub update_status: plugin_manager::UpdateStatus,
     pub installed_package: Option<ConversationAdapterPackage>,
     pub installed_adapter: Option<ConversationAdapter>,
     pub install_path: Option<String>,

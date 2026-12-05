@@ -4,25 +4,34 @@
 
 | canonical capability | Engine methods (aliases) | CLI verb | Tauri command(s) | risk | confirmation |
 | --- | --- | --- | --- | --- | --- |
+| `account.create` | `create_account` | — | `create_account` | `write` | `false` |
+| `account.delete` | `delete_account` | — | `delete_account` | `high-risk-write` | `true` |
+| `account.enabled.set` | `set_account_enabled` | — | `set_account_enabled` | `write` | `false` |
+| `account.get` | `get_account` | — | `get_account` | `read` | `false` |
+| `account.list` | `list_accounts` | `aiwc account list` | `list_accounts` | `read` | `false` |
+| `account.update` | `update_account` | — | `update_account` | `write` | `false` |
+| `account.verify` | `verify_account` | `aiwc account verify <account-id>` | `verify_account` | `write` | `false` |
 | `agent.catalog.list` | `list_agent_catalog` | — | `list_agent_catalog` | `read` | `false` |
 | `agent.connection.check` | `check_agent_connection` | — | `check_agent_connection` | `read` | `false` |
-| `agent.disable` | `disable_agent` | `assetiweave-cli agent disable <agent-id>` | `disable_agent` | `write` | `false` |
-| `agent.enable` | `enable_agent` | `assetiweave-cli agent enable <agent-id>` | `enable_agent` | `write` | `false` |
-| `agent.install.preview` | `preview_agent_installation` | `assetiweave-cli agent install preview` | `preview_agent_installation` | `read` | `false` |
-| `agent.install.run` | `install_agent` | `assetiweave-cli agent install` | — | `high-risk-write` | `true` |
-| `agent.installed.get` | `get_installed_agent` | `assetiweave-cli agent installed get` | `get_installed_agent` | `read` | `false` |
-| `agent.installed.list` | `list_installed_agents` | `assetiweave-cli agent installed` | `list_installed_agents` | `read` | `false` |
-| `agent.market.inspect` | `inspect_agent_market_item` | `assetiweave-cli agent market inspect` | `inspect_agent_market_item` | `read` | `false` |
-| `agent.market.list` | `list_agent_market` | `assetiweave-cli agent market list` | `list_agent_market` | `read` | `false` |
-| `agent.market.refresh.run` | `refresh_agent_market` | `assetiweave-cli agent market refresh` | `refresh_agent_market` | `high-risk-write` | `true` |
+| `agent.disable` | `disable_agent` | `aiwc agent disable <agent-id>` | `disable_agent` | `write` | `false` |
+| `agent.enable` | `enable_agent` | `aiwc agent enable <agent-id>` | `enable_agent` | `write` | `false` |
+| `agent.install.preview` | `preview_agent_installation` | `aiwc agent install preview` | `preview_agent_installation` | `read` | `false` |
+| `agent.install.run` | `install_agent` | `aiwc agent install` | — | `high-risk-write` | `true` |
+| `agent.installed.get` | `get_installed_agent` | `aiwc agent installed get` | `get_installed_agent` | `read` | `false` |
+| `agent.installed.list` | `list_installed_agents` | `aiwc agent installed` | `list_installed_agents` | `read` | `false` |
+| `agent.market.inspect` | `inspect_agent_market_item` | `aiwc agent market inspect` | `inspect_agent_market_item` | `read` | `false` |
+| `agent.market.list` | `list_agent_market` | `aiwc agent market list` | `list_agent_market` | `read` | `false` |
+| `agent.market.refresh.run` | `refresh_agent_market` | `aiwc agent market refresh` | `refresh_agent_market` | `high-risk-write` | `true` |
 | `agent.models.list` | `list_agent_models` | — | `list_agent_models` | `read` | `false` |
 | `agent.models.probe.cancel` | `cancel_agent_model_probe` | — | `cancel_agent_model_probe` | `write` | `false` |
-| `agent.runtime.check` | `check_agent_runtime` | `assetiweave-cli agent check` | `check_agent_runtime` | `read` | `false` |
-| `agent.uninstall.preview` | `preview_agent_uninstall` | `assetiweave-cli agent uninstall preview` | `preview_agent_uninstall` | `read` | `false` |
-| `agent.uninstall.run` | `uninstall_agent` | `assetiweave-cli agent uninstall` | — | `high-risk-write` | `true` |
+| `agent.runtime.check` | `check_agent_runtime` | `aiwc agent check` | `check_agent_runtime` | `read` | `false` |
+| `agent.uninstall.preview` | `preview_agent_uninstall` | `aiwc agent uninstall preview` | `preview_agent_uninstall` | `read` | `false` |
+| `agent.uninstall.run` | `uninstall_agent` | `aiwc agent uninstall` | — | `high-risk-write` | `true` |
 | `apply_skill_group_exclusive_mount` | `apply_skill_group_exclusive_mount` | — | — | `high-risk-write` | `true` |
 | `apply_skill_group_mount` | `apply_skill_group_mount` | — | — | `high-risk-write` | `true` |
-| `asset.list` | `asset.list`<br>`list_assets` | `assetiweave-cli asset list` | `list_assets` | `read` | `false` |
+| `asset.list` | `asset.list`<br>`list_assets` | `aiwc asset list` | `list_assets` | `read` | `false` |
+| `conversation.adapter.disable` | `conversation.adapter.disable`<br>`disable_conversation_adapter` | `aiwc conversation adapter disable <adapter-id>` | `disable_conversation_adapter` | `write` | `false` |
+| `conversation.adapter.enable` | `conversation.adapter.enable`<br>`enable_conversation_adapter` | `aiwc conversation adapter enable <adapter-id>` | `enable_conversation_adapter` | `write` | `false` |
 | `conversation.adapter.list` | `conversation.adapter.list`<br>`list_conversation_adapters` | — | `list_conversation_adapters` | `read` | `false` |
 | `conversation.adapter.register` | `conversation.adapter.register`<br>`register_conversation_adapter` | — | `register_conversation_adapter` | `high-risk-write` | `true` |
 | `conversation.adapter.runtime-status` | `conversation.adapter.runtime-status`<br>`list_conversation_adapter_runtime_statuses` | — | `list_conversation_adapter_runtime_statuses` | `read` | `false` |
@@ -30,10 +39,10 @@
 | `conversation.adapter.try-run` | `conversation.adapter.try-run`<br>`try_run_conversation_adapter` | — | `try_run_conversation_adapter` | `high-risk-write` | `true` |
 | `conversation.adapter.unregister` | `conversation.adapter.unregister`<br>`unregister_conversation_adapter` | — | `unregister_conversation_adapter` | `high-risk-write` | `true` |
 | `conversation.adapter.validate` | `conversation.adapter.validate`<br>`validate_conversation_adapter` | — | `validate_conversation_adapter` | `read` | `false` |
-| `conversation.adapter_package.catalog` | `conversation.adapter_package.catalog`<br>`list_conversation_adapter_packages` | `assetiweave-cli conversation adapter list` | `list_conversation_adapter_packages` | `read` | `false` |
+| `conversation.adapter_package.catalog` | `conversation.adapter_package.catalog`<br>`list_conversation_adapter_packages` | `aiwc conversation adapter list` | `list_conversation_adapter_packages` | `read` | `false` |
 | `conversation.adapter_package.check_updates` | `check_conversation_adapter_package_updates`<br>`conversation.adapter_package.check_updates` | — | `check_conversation_adapter_package_updates` | `read` | `false` |
 | `conversation.adapter_package.delete_version` | `conversation.adapter_package.delete_version`<br>`delete_conversation_adapter_package_version` | — | `delete_conversation_adapter_package_version` | `high-risk-write` | `true` |
-| `conversation.adapter_package.inspect` | `conversation.adapter_package.inspect`<br>`inspect_conversation_adapter_package` | `assetiweave-cli conversation adapter inspect <package-or-adapter-id>` | `inspect_conversation_adapter_package` | `read` | `false` |
+| `conversation.adapter_package.inspect` | `conversation.adapter_package.inspect`<br>`inspect_conversation_adapter_package` | `aiwc conversation adapter inspect <package-or-adapter-id>` | `inspect_conversation_adapter_package` | `read` | `false` |
 | `conversation.adapter_package.install` | `conversation.adapter_package.install`<br>`install_conversation_adapter_package` | — | `install_conversation_adapter_package` | `high-risk-write` | `true` |
 | `conversation.adapter_package.installed_versions` | `conversation.adapter_package.installed_versions`<br>`list_installed_conversation_adapter_package_versions` | — | `list_installed_conversation_adapter_package_versions` | `read` | `false` |
 | `conversation.adapter_package.prepare_change` | `conversation.adapter_package.prepare_change`<br>`prepare_conversation_adapter_package_change` | — | `prepare_conversation_adapter_package_change` | `read` | `false` |
@@ -45,50 +54,42 @@
 | `conversation.adapter_package.switch_version` | `conversation.adapter_package.switch_version`<br>`switch_conversation_adapter_package_version` | — | `switch_conversation_adapter_package_version` | `high-risk-write` | `true` |
 | `conversation.adapter_package.uninstall` | `conversation.adapter_package.uninstall`<br>`uninstall_conversation_adapter_package` | — | `uninstall_conversation_adapter_package` | `high-risk-write` | `true` |
 | `conversation.adapter_package.update` | `conversation.adapter_package.update`<br>`update_conversation_adapter_package` | — | `update_conversation_adapter_package` | `high-risk-write` | `true` |
-| `conversation.adapter_package.upgrade_workspace` | `conversation.adapter_package.upgrade_workspace` | `assetiweave-cli conversation adapter upgrade [adapter-directory]` | — | `high-risk-write` | `true` |
-| `conversation.block.get` | `conversation.block.get`<br>`get_conversation_block` | `assetiweave-cli conversation block get <block-id>` | `get_conversation_block` | `read` | `false` |
-| `conversation.block.list` | `conversation.block.list`<br>`list_conversation_blocks` | `assetiweave-cli conversation block list <question-id>` | `list_conversation_blocks` | `read` | `false` |
+| `conversation.adapter_package.upgrade_workspace` | `conversation.adapter_package.upgrade_workspace` | `aiwc conversation adapter upgrade [adapter-directory]` | — | `high-risk-write` | `true` |
+| `conversation.block.get` | `conversation.block.get`<br>`get_conversation_block` | `aiwc conversation block get <block-id>` | `get_conversation_block` | `read` | `false` |
+| `conversation.block.list` | `conversation.block.list`<br>`list_conversation_blocks` | `aiwc conversation block list <question-id>` | `list_conversation_blocks` | `read` | `false` |
 | `conversation.card.translation.connection-test` | `test_conversation_translation_connection` | — | `test_conversation_translation_connection` | `read` | `false` |
 | `conversation.card.translation.model-list` | `list_conversation_translation_models` | — | `list_conversation_translation_models` | `read` | `false` |
 | `conversation.card.translation.opencode-run` | `translate_conversation_card_with_opencode` | — | `translate_conversation_card_with_opencode` | `write` | `false` |
 | `conversation.card.translation.opencode-status` | `check_opencode_translation_availability` | — | `check_opencode_translation_availability` | `read` | `false` |
 | `conversation.card.translation.run` | `conversation.card.translation.run`<br>`translate_conversation_card` | — | `translate_conversation_card` | `write` | `false` |
 | `conversation.command_projection.project` | `conversation.command_projection.project`<br>`project_conversation_command_parts` | — | `project_conversation_command_parts` | `read` | `false` |
-| `conversation.data.audit` | `audit_conversation_data`<br>`conversation.data.audit` | `assetiweave-cli conversation data audit` | `audit_conversation_data` | `read` | `false` |
-| `conversation.data.repair` | `conversation.data.repair`<br>`repair_conversation_data` | `assetiweave-cli conversation data repair` | `repair_conversation_data` | `high-risk-write` | `true` |
-| `conversation.data.rollback` | `conversation.data.rollback`<br>`rollback_conversation_data` | `assetiweave-cli conversation data rollback` | `rollback_conversation_data` | `high-risk-write` | `true` |
-| `conversation.part.index.rebuild` | `conversation.part.index.rebuild`<br>`start_conversation_part_index_rebuild` | `assetiweave-cli conversation part index rebuild` | `start_conversation_part_index_rebuild` | `write` | `false` |
-| `conversation.part.index.status` | `conversation.part.index.status`<br>`get_conversation_part_index_status` | `assetiweave-cli conversation part index status` | `get_conversation_part_index_status` | `read` | `false` |
-| `conversation.part.translation.update` | `conversation.part.translation.update`<br>`update_conversation_part_translation` | `assetiweave-cli conversation part translation update <part-id> --text <text>` | `update_conversation_part_translation` | `write` | `false` |
-| `conversation.question.get` | `conversation.question.get`<br>`get_conversation_question` | `assetiweave-cli conversation question get <question-id>` | `get_conversation_question` | `read` | `false` |
-| `conversation.question.list` | `conversation.question.list`<br>`list_conversation_questions` | `assetiweave-cli conversation question list <session-id>` | `list_conversation_questions` | `read` | `false` |
+| `conversation.data.audit` | `audit_conversation_data`<br>`conversation.data.audit` | `aiwc conversation data audit` | `audit_conversation_data` | `read` | `false` |
+| `conversation.data.repair` | `conversation.data.repair`<br>`repair_conversation_data` | `aiwc conversation data repair` | `repair_conversation_data` | `high-risk-write` | `true` |
+| `conversation.data.rollback` | `conversation.data.rollback`<br>`rollback_conversation_data` | `aiwc conversation data rollback` | `rollback_conversation_data` | `high-risk-write` | `true` |
+| `conversation.part.translation.update` | `conversation.part.translation.update`<br>`update_conversation_part_translation` | `aiwc conversation part translation update <part-id> --text <text>` | `update_conversation_part_translation` | `write` | `false` |
 | `conversation.script.catalog` | `conversation.script.catalog`<br>`list_conversation_script_catalog` | — | `list_conversation_script_catalog` | `read` | `false` |
 | `conversation.script.install` | `conversation.script.install`<br>`install_conversation_script` | — | `install_conversation_script` | `high-risk-write` | `true` |
-| `conversation.search` | `conversation.search`<br>`search_conversation_records` | `assetiweave-cli conversation search --query <query>` | `search_conversation_records` | `read` | `false` |
-| `conversation.search.incremental` | `conversation.search.incremental`<br>`search_recent_incremental_conversation_records` | `assetiweave-cli conversation search incremental --query <query>` | `search_recent_incremental_conversation_records` | `read` | `false` |
-| `conversation.search.index.rebuild` | `conversation.search.index.rebuild` | `assetiweave-cli conversation search index rebuild` | — | `write` | `false` |
-| `conversation.search.index.status` | `conversation.search.index.status`<br>`get_conversation_search_index_status` | `assetiweave-cli conversation search index status` | `get_conversation_search_index_status` | `read` | `false` |
-| `conversation.session.export` | `conversation.session.export`<br>`export_conversation_session` | `assetiweave-cli conversation session export <session-id> --output-root <dir>` | `export_conversation_session` | `write` | `false` |
-| `conversation.session.get` | `conversation.session.get`<br>`get_conversation_session` | `assetiweave-cli conversation session get <session-id>` | `get_conversation_session` | `read` | `false` |
-| `conversation.session.list` | `conversation.session.list`<br>`list_conversation_sessions` | `assetiweave-cli conversation session list` | `list_conversation_sessions` | `read` | `false` |
-| `conversation.session.outline` | `conversation.session.outline`<br>`get_conversation_session_outline` | `assetiweave-cli conversation session outline <any-id>` | `get_conversation_session_outline` | `read` | `false` |
+| `conversation.search` | `conversation.search`<br>`search_conversation_records` | `aiwc conversation search --query <query>` | `search_conversation_records` | `read` | `false` |
+| `conversation.search.incremental` | `conversation.search.incremental`<br>`search_recent_incremental_conversation_records` | `aiwc conversation search incremental --query <query>` | `search_recent_incremental_conversation_records` | `read` | `false` |
+| `conversation.search.index.rebuild` | `conversation.search.index.rebuild` | `aiwc conversation search index rebuild` | — | `write` | `false` |
+| `conversation.search.index.status` | `conversation.search.index.status`<br>`get_conversation_search_index_status` | `aiwc conversation search index status` | `get_conversation_search_index_status` | `read` | `false` |
+| `conversation.session.export` | `conversation.session.export`<br>`export_conversation_session` | `aiwc conversation session export <session-id> --output-root <dir>` | `export_conversation_session` | `write` | `false` |
+| `conversation.session.get` | `conversation.session.get`<br>`get_conversation_session` | `aiwc conversation session get <session-id>` | `get_conversation_session` | `read` | `false` |
+| `conversation.session.list` | `conversation.session.list`<br>`list_conversation_sessions` | `aiwc conversation session list` | `list_conversation_sessions` | `read` | `false` |
+| `conversation.session.outline` | `conversation.session.outline`<br>`get_conversation_session_outline` | `aiwc conversation session outline <any-id>` | `get_conversation_session_outline` | `read` | `false` |
 | `conversation.session.reproject` | `replay_conversation_session_projection` | — | `replay_conversation_session_projection` | `write` | `false` |
-| `conversation.source.add` | `conversation.source.add`<br>`upsert_conversation_source` | `assetiweave-cli conversation source add --source-json <json>` | `upsert_conversation_source` | `write` | `false` |
-| `conversation.source.disable` | `conversation.source.disable`<br>`disable_conversation_source` | `assetiweave-cli conversation source disable <source-id>` | `disable_conversation_source` | `write` | `false` |
-| `conversation.source.list` | `conversation.source.list`<br>`list_conversation_sources` | `assetiweave-cli conversation source list` | `list_conversation_sources` | `read` | `false` |
-| `conversation.source.update` | `conversation.source.update` | `assetiweave-cli conversation source update --source-json <json>` | — | `write` | `false` |
-| `conversation.sync` | `conversation.sync`<br>`sync_conversations` | `assetiweave-cli conversation sync` | `sync_conversations` | `write` | `false` |
-| `conversation.web-record.export` | `conversation.web-record.export`<br>`export_web_record_session` | `assetiweave-cli conversation web-record export <record-id> --output-root <dir>` | `export_web_record_session` | `write` | `false` |
-| `conversation.web-record.get` | `conversation.web-record.get`<br>`get_web_record_session` | `assetiweave-cli conversation web-record get <record-id>` | `get_web_record_session` | `read` | `false` |
-| `conversation.web-record.list` | `conversation.web-record.list`<br>`list_web_record_sessions` | `assetiweave-cli conversation web-record list` | `list_web_record_sessions` | `read` | `false` |
-| `create_plan` | `create_plan` | — | `create_plan` | `read` | `false` |
+| `conversation.sync` | `conversation.sync`<br>`sync_conversations` | `aiwc conversation sync` | `sync_conversations` | `write` | `false` |
+| `conversation.turn.get` | `conversation.turn.get`<br>`get_conversation_turn` | `aiwc conversation outline <turn-id>` | `get_conversation_turn` | `read` | `false` |
+| `conversation.turn.list` | `conversation.turn.list`<br>`list_conversation_turns` | `aiwc conversation outline <session-id>` | `list_conversation_turns` | `read` | `false` |
+| `conversation.web-record.export` | `conversation.web-record.export`<br>`export_web_record_session` | `aiwc conversation web-record export <record-id> --output-root <dir>` | `export_web_record_session` | `write` | `false` |
+| `conversation.web-record.get` | `conversation.web-record.get`<br>`get_web_record_session` | `aiwc conversation web-record get <record-id>` | `get_web_record_session` | `read` | `false` |
+| `conversation.web-record.list` | `conversation.web-record.list`<br>`list_web_record_sessions` | `aiwc conversation web-record list` | `list_web_record_sessions` | `read` | `false` |
 | `create_profile` | `create_profile` | — | `create_profile` | `write` | `false` |
 | `create_skill_group` | `create_skill_group` | — | `create_skill_group` | `write` | `false` |
 | `create_source` | `create_source` | — | `create_source` | `write` | `false` |
 | `delete_profile` | `delete_profile` | — | `delete_profile` | `high-risk-write` | `true` |
 | `delete_skill_group` | `delete_skill_group` | — | `delete_skill_group` | `high-risk-write` | `true` |
-| `doctor.run` | `doctor.run` | `assetiweave-cli doctor` | — | `read` | `false` |
-| `execute_plan` | `execute_plan` | — | `execute_plan` | `high-risk-write` | `true` |
+| `doctor.run` | `doctor.run` | `aiwc doctor` | — | `read` | `false` |
 | `get_navigation_model` | `get_navigation_model` | — | `get_navigation_model` | `read` | `false` |
 | `get_skill_backup_settings` | `get_skill_backup_settings` | — | `get_skill_backup_settings` | `read` | `false` |
 | `list_app_shortcut_settings` | `list_app_shortcut_settings` | — | `list_app_shortcut_settings` | `read` | `false` |
@@ -99,64 +100,67 @@
 | `logs_get_snapshot` | `logs_get_snapshot` | — | `logs_get_snapshot` | `read` | `false` |
 | `logs_open_log_directory` | `logs_open_log_directory` | — | `logs_open_log_directory` | `read` | `false` |
 | `logs_write_operation` | `logs_write_operation` | — | `logs_write_operation` | `write` | `false` |
-| `memory.context.resolve` | `memory.context.resolve`<br>`resolve_memory_context` | `assetiweave-cli memory context resolve` | `resolve_memory_context` | `read` | `false` |
-| `memory.project.get` | `get_memory_project`<br>`memory.project.get` | `assetiweave-cli memory project get <project-path>` | `get_memory_project` | `read` | `false` |
-| `memory.rebuild` | `memory.rebuild`<br>`rebuild_memory_scope` | `assetiweave-cli memory rebuild --target <target>` | `rebuild_memory_scope` | `write` | `false` |
-| `memory.recall.search` | `memory.recall.search`<br>`search_memory_recall` | `assetiweave-cli memory recall search --query <query>` | `search_memory_recall` | `read` | `false` |
-| `memory.recall.session.create` | `create_memory_recall_session`<br>`memory.recall.session.create` | `assetiweave-cli memory recall session create` | `create_memory_recall_session` | `write` | `false` |
-| `memory.recall.session.get` | `get_memory_recall_session`<br>`memory.recall.session.get` | `assetiweave-cli memory recall session get <session-id>` | `get_memory_recall_session` | `read` | `false` |
-| `memory.recall.turn.cancel` | `cancel_memory_recall_turn`<br>`memory.recall.turn.cancel` | `assetiweave-cli memory recall turn cancel <turn-id>` | `cancel_memory_recall_turn` | `write` | `false` |
-| `memory.recall.turn.send` | `memory.recall.turn.send`<br>`send_memory_recall_turn` | `assetiweave-cli memory recall turn send <session-id> --query <query>` | `send_memory_recall_turn` | `write` | `false` |
-| `memory.recent.snapshot.get` | `get_memory_recent_snapshot`<br>`memory.recent.snapshot.get` | `assetiweave-cli memory recent get` | `get_memory_recent_snapshot` | `read` | `false` |
-| `memory.task.cancel` | `cancel_memory_public_task`<br>`memory.task.cancel` | `assetiweave-cli memory task cancel <task-id>` | `cancel_memory_public_task` | `write` | `false` |
-| `memory.task.get` | `get_memory_public_task`<br>`memory.task.get` | `assetiweave-cli memory task get <task-id>` | `get_memory_public_task` | `read` | `false` |
-| `memory.task.list` | `list_memory_public_tasks`<br>`memory.task.list` | `assetiweave-cli memory task list` | `list_memory_public_tasks` | `read` | `false` |
-| `memory.task.retry` | `memory.task.retry`<br>`retry_memory_public_task` | `assetiweave-cli memory task retry <task-id>` | `retry_memory_public_task` | `write` | `false` |
+| `memory.context.resolve` | `memory.context.resolve`<br>`resolve_memory_context` | `aiwc memory context resolve` | `resolve_memory_context` | `read` | `false` |
+| `memory.node.status.update` | `update_memory_node_status` | — | `update_memory_node_status` | `write` | `false` |
+| `memory.project.get` | `get_memory_project`<br>`memory.project.get` | `aiwc memory project get <project-path>` | `get_memory_project` | `read` | `false` |
+| `memory.project.state.get` | `get_memory_project_state` | — | `get_memory_project_state` | `read` | `false` |
+| `memory.rebuild` | `memory.rebuild`<br>`rebuild_memory_scope` | `aiwc memory rebuild --target <target>` | `rebuild_memory_scope` | `write` | `false` |
+| `memory.recall.search` | `memory.recall.search`<br>`search_memory_recall` | `aiwc memory recall search --query <query>` | `search_memory_recall` | `read` | `false` |
+| `memory.recall.session.create` | `create_memory_recall_session`<br>`memory.recall.session.create` | `aiwc memory recall session create` | `create_memory_recall_session` | `write` | `false` |
+| `memory.recall.session.get` | `get_memory_recall_session`<br>`memory.recall.session.get` | `aiwc memory recall session get <session-id>` | `get_memory_recall_session` | `read` | `false` |
+| `memory.recall.turn.cancel` | `cancel_memory_recall_turn`<br>`memory.recall.turn.cancel` | `aiwc memory recall turn cancel <turn-id>` | `cancel_memory_recall_turn` | `write` | `false` |
+| `memory.recall.turn.send` | `memory.recall.turn.send`<br>`send_memory_recall_turn` | `aiwc memory recall turn send <session-id> --query <query>` | `send_memory_recall_turn` | `write` | `false` |
+| `memory.recent.refresh` | `refresh_memory_recent_state` | — | `refresh_memory_recent_state` | `write` | `false` |
+| `memory.recent.snapshot.get` | `get_memory_recent_snapshot`<br>`memory.recent.snapshot.get` | `aiwc memory recent get` | `get_memory_recent_snapshot` | `read` | `false` |
+| `memory.task.cancel` | `cancel_memory_public_task`<br>`memory.task.cancel` | `aiwc memory task cancel <task-id>` | `cancel_memory_public_task` | `write` | `false` |
+| `memory.task.get` | `get_memory_public_task`<br>`memory.task.get` | `aiwc memory task get <task-id>` | `get_memory_public_task` | `read` | `false` |
+| `memory.task.list` | `list_memory_public_tasks`<br>`memory.task.list` | `aiwc memory task list` | `list_memory_public_tasks` | `read` | `false` |
+| `memory.task.retry` | `memory.task.retry`<br>`retry_memory_public_task` | `aiwc memory task retry <task-id>` | `retry_memory_public_task` | `write` | `false` |
 | `mount_asset_mount` | `mount_asset_mount` | — | `mount_asset_mount` | `write` | `false` |
-| `overview.get` | `get_app_overview`<br>`overview.get` | `assetiweave-cli overview` | `get_app_overview` | `read` | `false` |
+| `overview.get` | `get_app_overview`<br>`overview.get` | `aiwc overview` | `get_app_overview` | `read` | `false` |
 | `preview_skill_group_exclusive_mount` | `preview_skill_group_exclusive_mount` | — | `preview_skill_group_exclusive_mount` | `read` | `false` |
 | `probe_source_path` | `probe_source_path` | — | `probe_source_path` | `read` | `false` |
-| `profile.list` | `list_profiles`<br>`profile.list` | `assetiweave-cli profile list` | `list_profiles` | `read` | `false` |
+| `profile.list` | `list_profiles`<br>`profile.list` | `aiwc profile list` | `list_profiles` | `read` | `false` |
 | `prompt.optimization.availability` | `check_prompt_optimization_availability`<br>`prompt.optimization.availability` | — | `check_prompt_optimization_availability` | `read` | `false` |
 | `prompt.optimization.run` | `optimize_prompt`<br>`prompt.optimization.run` | — | `optimize_prompt` | `write` | `false` |
 | `refresh_asset_mount_statuses` | `refresh_asset_mount_statuses` | — | `refresh_asset_mount_statuses` | `write` | `false` |
 | `reveal_path` | `reveal_path` | — | `reveal_path` | `read` | `false` |
 | `scan_skill_sources` | `scan_skill_sources` | — | — | `write` | `false` |
-| `schema.get` | `schema.get` | `assetiweave-cli schema <method>` | — | `read` | `false` |
-| `schema.list` | `schema.list` | `assetiweave-cli schema` | — | `read` | `false` |
+| `schema.get` | `schema.get` | `aiwc schema <method>` | — | `read` | `false` |
+| `schema.list` | `schema.list` | `aiwc schema` | — | `read` | `false` |
 | `set_asset_mount` | `set_asset_mount` | — | `set_asset_mount` | `high-risk-write` | `true` |
 | `set_skill_group_manual_members` | `set_skill_group_manual_members` | — | `set_skill_group_manual_members` | `write` | `false` |
-| `settings.get` | `get_app_settings` | `assetiweave-cli settings show` | `get_app_settings` | `read` | `false` |
+| `settings.get` | `get_app_settings` | `aiwc settings show` | `get_app_settings` | `read` | `false` |
 | `settings.locale.initialize` | `initialize_app_locale_if_unset` | — | `initialize_app_locale_if_unset` | `write` | `false` |
-| `settings.save` | `save_app_settings` | `assetiweave-cli settings save --json <json>` | `save_app_settings` | `write` | `false` |
-| `skill.acquire` | `acquire_skill`<br>`skill.acquire` | `assetiweave-cli skill acquire --url <github-url> --yes` | `acquire_skill` | `high-risk-write` | `true` |
-| `skill.backup` | `backup_skill`<br>`skill.backup` | `assetiweave-cli skill backup <asset-id>` | `backup_skill` | `write` | `false` |
+| `settings.save` | `save_app_settings` | `aiwc settings save --json <json>` | `save_app_settings` | `write` | `false` |
+| `skill.acquire` | `acquire_skill`<br>`skill.acquire` | `aiwc skill acquire --url <github-url> --yes` | `acquire_skill` | `high-risk-write` | `true` |
+| `skill.backup` | `backup_skill`<br>`skill.backup` | `aiwc skill backup <asset-id>` | `backup_skill` | `write` | `false` |
 | `skill.backup.batch` | `backup_skills` | — | `backup_skills` | `write` | `false` |
-| `skill.delete` | `delete_asset`<br>`skill.delete` | `assetiweave-cli skill delete <asset-ref> --yes` | `delete_asset` | `high-risk-write` | `true` |
-| `skill.group.create` | `skill.group.create` | `assetiweave-cli skill group create --name <name>` | — | `write` | `false` |
-| `skill.group.delete` | `skill.group.delete` | `assetiweave-cli skill group delete <group-id> --yes` | — | `high-risk-write` | `true` |
-| `skill.group.exclusive.apply` | `skill.group.exclusive.apply` | `assetiweave-cli skill group exclusive apply --group <group-id> --profile <profile-id> --yes` | — | `high-risk-write` | `true` |
-| `skill.group.exclusive.preview` | `skill.group.exclusive.preview` | `assetiweave-cli skill group exclusive preview --group <group-id> --profile <profile-id>` | — | `read` | `false` |
-| `skill.group.get` | `skill.group.get` | `assetiweave-cli skill group show <group-id>` | — | `read` | `false` |
-| `skill.group.list` | `list_skill_groups`<br>`skill.group.list` | `assetiweave-cli skill group list` | `list_skill_groups` | `read` | `false` |
-| `skill.group.members.set` | `skill.group.members.set` | `assetiweave-cli skill group members set <group-id> --asset <asset-id>` | — | `write` | `false` |
-| `skill.group.mount` | `skill.group.mount` | `assetiweave-cli skill group mount <group-id> --profile <profile-id>` | — | `write` | `false` |
-| `skill.group.unmount` | `skill.group.unmount` | `assetiweave-cli skill group unmount <group-id> --profile <profile-id> --yes` | — | `high-risk-write` | `true` |
-| `skill.group.update` | `skill.group.update` | `assetiweave-cli skill group update <group-id> --json <json>` | — | `write` | `false` |
-| `skill.import` | `skill.import` | `assetiweave-cli skill import --from <dir>` | — | `write` | `false` |
-| `skill.list` | `skill.list` | `assetiweave-cli skill list` | — | `read` | `false` |
-| `skill.mount` | `skill.mount` | `assetiweave-cli skill mount <asset-ref> --profile <profile-id>` | — | `write` | `false` |
-| `skill.remote.check` | `check_skill_remote_sources`<br>`skill.remote.check` | `assetiweave-cli skill remote check [asset-id]` | `check_skill_remote_sources` | `write` | `false` |
-| `skill.remote.list` | `list_skill_remote_sources`<br>`skill.remote.list` | `assetiweave-cli skill remote list` | `list_skill_remote_sources` | `read` | `false` |
-| `skill.search` | `search_skills`<br>`skill.search` | `assetiweave-cli skill search --query <query>` | `search_skills` | `read` | `false` |
-| `skill.unmount` | `skill.unmount` | `assetiweave-cli skill unmount <asset-ref> --profile <profile-id>` | — | `write` | `false` |
-| `source.add` | `source.add` | `assetiweave-cli source add --name <name> --path <path>` | — | `write` | `false` |
-| `source.list` | `list_sources`<br>`source.list` | `assetiweave-cli source list` | `list_sources` | `read` | `false` |
-| `source.remove` | `delete_source`<br>`source.remove` | `assetiweave-cli source remove <source-id> --yes` | `delete_source` | `high-risk-write` | `true` |
-| `source.scan` | `scan_sources`<br>`source.scan` | `assetiweave-cli source scan` | — | `write` | `false` |
+| `skill.delete` | `delete_asset`<br>`skill.delete` | `aiwc skill delete <asset-ref> --yes` | `delete_asset` | `high-risk-write` | `true` |
+| `skill.group.create` | `skill.group.create` | `aiwc skill group create --name <name>` | — | `write` | `false` |
+| `skill.group.delete` | `skill.group.delete` | `aiwc skill group delete <group-id> --yes` | — | `high-risk-write` | `true` |
+| `skill.group.exclusive.apply` | `skill.group.exclusive.apply` | `aiwc skill group exclusive apply --group <group-id> --profile <profile-id> --yes` | — | `high-risk-write` | `true` |
+| `skill.group.exclusive.preview` | `skill.group.exclusive.preview` | `aiwc skill group exclusive preview --group <group-id> --profile <profile-id>` | — | `read` | `false` |
+| `skill.group.get` | `skill.group.get` | `aiwc skill group show <group-id>` | — | `read` | `false` |
+| `skill.group.list` | `list_skill_groups`<br>`skill.group.list` | `aiwc skill group list` | `list_skill_groups` | `read` | `false` |
+| `skill.group.members.set` | `skill.group.members.set` | `aiwc skill group members set <group-id> --asset <asset-id>` | — | `write` | `false` |
+| `skill.group.mount` | `skill.group.mount` | `aiwc skill group mount <group-id> --profile <profile-id>` | — | `write` | `false` |
+| `skill.group.unmount` | `skill.group.unmount` | `aiwc skill group unmount <group-id> --profile <profile-id> --yes` | — | `high-risk-write` | `true` |
+| `skill.group.update` | `skill.group.update` | `aiwc skill group update <group-id> --json <json>` | — | `write` | `false` |
+| `skill.import` | `skill.import` | `aiwc skill import --from <dir>` | — | `write` | `false` |
+| `skill.list` | `skill.list` | `aiwc skill list` | — | `read` | `false` |
+| `skill.mount` | `skill.mount` | `aiwc skill mount <asset-ref> --profile <profile-id>` | — | `write` | `false` |
+| `skill.remote.check` | `check_skill_remote_sources`<br>`skill.remote.check` | `aiwc skill remote check [asset-id]` | `check_skill_remote_sources` | `write` | `false` |
+| `skill.remote.list` | `list_skill_remote_sources`<br>`skill.remote.list` | `aiwc skill remote list` | `list_skill_remote_sources` | `read` | `false` |
+| `skill.search` | `search_skills`<br>`skill.search` | `aiwc skill search --query <query>` | `search_skills` | `read` | `false` |
+| `skill.unmount` | `skill.unmount` | `aiwc skill unmount <asset-ref> --profile <profile-id>` | — | `write` | `false` |
+| `source.add` | `source.add` | `aiwc source add --name <name> --path <path>` | — | `write` | `false` |
+| `source.list` | `list_sources`<br>`source.list` | `aiwc source list` | `list_sources` | `read` | `false` |
+| `source.remove` | `delete_source`<br>`source.remove` | `aiwc source remove <source-id> --yes` | `delete_source` | `high-risk-write` | `true` |
+| `source.scan` | `scan_sources`<br>`source.scan` | `aiwc source scan` | — | `write` | `false` |
 | `split_container_source` | `split_container_source` | — | `split_container_source` | `write` | `false` |
 | `start_conversation_search_index_rebuild` | `start_conversation_search_index_rebuild` | — | `start_conversation_search_index_rebuild` | `write` | `false` |
-| `system.version` | `system.version` | `assetiweave-cli version` | — | `read` | `false` |
+| `system.version` | `system.version` | `aiwc version` | — | `read` | `false` |
 | `target.catalog.list` | `list_target_profile_descriptors` | — | `list_target_profile_descriptors` | `read` | `false` |
 | `target.catalog.refresh` | `refresh_target_profile_descriptors` | — | `refresh_target_profile_descriptors` | `write` | `false` |
 | `task.cancel` | `cancel_public_task` | — | `cancel_public_task` | `write` | `false` |
@@ -164,10 +168,10 @@
 | `task.get` | `get_public_task` | — | `get_public_task` | `read` | `false` |
 | `task.list` | `list_public_tasks` | — | `list_public_tasks` | `read` | `false` |
 | `task.retry` | `retry_public_task` | — | `retry_public_task` | `write` | `false` |
-| `tenant.active` | `get_active_tenant`<br>`tenant.active` | `assetiweave-cli tenant active` | `get_active_tenant` | `read` | `false` |
-| `tenant.create` | `create_tenant`<br>`tenant.create` | `assetiweave-cli tenant create <name>` | `create_tenant` | `write` | `false` |
-| `tenant.list` | `list_tenants`<br>`tenant.list` | `assetiweave-cli tenant list` | `list_tenants` | `read` | `false` |
-| `tenant.switch` | `switch_tenant`<br>`tenant.switch` | `assetiweave-cli tenant switch <tenant-id>` | `switch_tenant` | `write` | `false` |
+| `tenant.active` | `get_active_tenant`<br>`tenant.active` | `aiwc tenant active` | `get_active_tenant` | `read` | `false` |
+| `tenant.create` | `create_tenant`<br>`tenant.create` | `aiwc tenant create <name>` | `create_tenant` | `write` | `false` |
+| `tenant.list` | `list_tenants`<br>`tenant.list` | `aiwc tenant list` | `list_tenants` | `read` | `false` |
+| `tenant.switch` | `switch_tenant`<br>`tenant.switch` | `aiwc tenant switch <tenant-id>` | `switch_tenant` | `write` | `false` |
 | `toggle_asset_mount` | `toggle_asset_mount` | — | `toggle_asset_mount` | `high-risk-write` | `true` |
 | `unmount_asset_mount` | `unmount_asset_mount` | — | `unmount_asset_mount` | `high-risk-write` | `true` |
 | `update_app_shortcuts` | `update_app_shortcuts` | — | `update_app_shortcuts` | `write` | `false` |

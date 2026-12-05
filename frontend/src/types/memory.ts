@@ -32,7 +32,6 @@ export interface RecentMemorySession {
   project_path: string | null;
   last_activity_at: string;
   source_agent: string;
-  question_count: number;
   turn_count: number;
   recent_events: RecentMemoryEvent[];
 }
@@ -40,7 +39,6 @@ export interface RecentMemorySession {
 export interface RecentMemoryEventTarget {
   record_kind: MemoryRecordKind;
   session_id: string;
-  question_id: string | null;
   turn_id: string | null;
   block_id: string | null;
 }
@@ -56,7 +54,6 @@ export interface MemoryNavigationTarget {
   record_kind: MemoryRecordKind;
   source_id: string | null;
   session_id: string;
-  question_id: string | null;
   turn_id: string | null;
   part_id: string | null;
   block_id: string | null;
@@ -68,9 +65,8 @@ export interface MemoryRecallSearchHit {
   session_id: string;
   session_title: string;
   project_path: string | null;
-  question_id: string;
-  question_index: number;
-  turn_id: string | null;
+  turn_id: string;
+  turn_index: number;
   part_id: string | null;
   block_id: string;
   card_type: string;
@@ -91,14 +87,13 @@ export interface MemoryRecallSearchResult {
 export interface MemoryRecallSessionReference {
   recordKind: MemoryRecordKind;
   sessionId: string;
-  questionId: string | null;
+  turnId: string | null;
 }
 
 export interface MemoryRecallContentReference {
   recordKind: MemoryRecordKind;
   sessionId: string;
-  questionId: string;
-  turnId: string | null;
+  turnId: string;
   partId: string | null;
   blockId: string;
 }
@@ -160,6 +155,7 @@ export interface MemoryContextResult {
 export interface MemoryProjectView {
   projectKey: string;
   projectPath: string | null;
+  content?: string | null;
   items: Record<string, unknown>[];
   lastSuccessfulConsolidationAt: string | null;
   revisionHash: string;
@@ -234,6 +230,53 @@ export interface RecentMemoryItemView {
   sessionReferences: RecentSessionReferenceView[];
 }
 
+export type RecentNodeStatus = "completed" | "continued" | "unexplored";
+export type MemoryNodeStatus = RecentNodeStatus | "dismissed";
+
+export interface MemoryTreeNode {
+  id: string;
+  parent_id: string | null;
+  topic_id: string;
+  summary: string;
+  status: MemoryNodeStatus;
+  source_session_id: string;
+  turn_index: number;
+  turn_started_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecentTreeNodeView {
+  id: string;
+  parentId: string | null;
+  status: MemoryNodeStatus;
+  label: string;
+  summary: string;
+  recordedAt?: string | null;
+  sourceSessionId?: string | null;
+  turnIndex?: number | null;
+  sessionTitle?: string | null;
+  sourceAgent?: string | null;
+  sessionAvailable?: boolean | null;
+  parentSummary?: string | null;
+}
+
+export interface RecentTopicView {
+  topicId: string;
+  topic: string;
+  updatedAt: string;
+  nodes: RecentTreeNodeView[];
+}
+
+export interface MemoryProjectStateView {
+  projectKey: string;
+  projectTitle: string;
+  projectPath: string | null;
+  updatedAt: string;
+  watermarkCount: number;
+  topics: RecentTopicView[];
+}
+
 export interface RecentProjectView {
   projectKey: string;
   projectTitle: string;
@@ -243,6 +286,7 @@ export interface RecentProjectView {
   latestActivityAt: string;
   sourceSessionCount: number;
   items: RecentMemoryItemView[];
+  topics?: RecentTopicView[];
 }
 
 export interface RecentMemorySnapshotView {
@@ -259,9 +303,34 @@ export interface RecentMemorySnapshotView {
   projects: RecentProjectView[];
 }
 
+export type LastSyncNodeAction = "created" | "updated";
+
+export interface LastSyncNodeEntry {
+  projectSlug: string;
+  topicId: string;
+  nodeId: string;
+  action: LastSyncNodeAction;
+}
+
+export interface LastSyncReceipt {
+  schemaVersion: number;
+  syncedAt: string;
+  scannedSessions: number;
+  committedCount: number;
+  nodes: LastSyncNodeEntry[];
+}
+
+export interface MemoryRecentQueryParams {
+  window?: string | null;
+  since?: string | null;
+  until?: string | null;
+  all?: boolean;
+}
+
 export interface RecentMemoryStateView {
   status: RecentMemoryStatus;
   snapshot: RecentMemorySnapshotView | null;
   latestAttemptTaskId: string | null;
   latestAttemptError: RecentMemoryErrorView | null;
+  lastSync?: LastSyncReceipt | null;
 }

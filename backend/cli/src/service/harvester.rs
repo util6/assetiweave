@@ -72,18 +72,11 @@ impl HarvesterOperations {
             return candidate1;
         }
 
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates");
-        if manifest_dir.is_dir() {
-            return manifest_dir;
-        }
-
-        // fallback to cli/internal/harvesters/templates
-        let root_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("cli/internal/harvesters/templates"))
-            .unwrap_or_else(|| PathBuf::from("templates"));
-        root_dir
+        // The archived Go CLI templates directory is intentionally never consulted
+        // anymore. Callers such as `install` surface a clear
+        // "template or source directory not found" error when this crate-local
+        // directory is absent.
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates")
     }
 
     pub fn list_templates(root_override: Option<String>) -> Result<Vec<TemplateSummary>> {

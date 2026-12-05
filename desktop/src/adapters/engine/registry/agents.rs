@@ -1,11 +1,7 @@
 //! Engine 命令注册表：Agents 领域
 
-use super::dispatch::*;
 use super::types::*;
-use crate::adapters::engine::protocol;
 use crate::backend::application::AppService;
-use crate::{command, param};
-use serde_json::{json, Value};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
@@ -63,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("protocol", "Optional Agent protocol filter"),
             param!("installedOnly", "Only return installed Agents", ["installed_only"])
         ],
-        Some("assetiweave-cli agent market list")
+        Some("aiwc agent market list")
     ),
     command!(
         "inspect_agent_market_item",
@@ -75,7 +71,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentMarketInspectParams,
         ServiceAsync => |service, params| service.inspect_agent_market_item(params.agent_id).await,
         &[param!("agentId", "Curated Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent market inspect")
+        Some("aiwc agent market inspect")
     ),
     command!(
         "refresh_agent_market",
@@ -85,9 +81,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        Service => |service, _params| service.refresh_agent_market_catalog(),
+        ServiceAsync => |service, _params| service.refresh_agent_market_catalog().await,
         &[],
-        Some("assetiweave-cli agent market refresh")
+        Some("aiwc agent market refresh")
     ),
     command!(
         "preview_agent_installation",
@@ -103,7 +99,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("distributionId", "Optional distribution identifier", ["distribution_id"]),
             param!("action", "install, update or reinstall")
         ],
-        Some("assetiweave-cli agent install preview")
+        Some("aiwc agent install preview")
     ),
     command!(
         "list_installed_agents",
@@ -115,7 +111,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.list_installed_agents().await,
         &[],
-        Some("assetiweave-cli agent installed")
+        Some("aiwc agent installed")
     ),
     command!(
         "get_installed_agent",
@@ -127,7 +123,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentInstalledGetParams,
         ServiceAsync => |service, params| service.get_installed_agent(params.agent_id).await,
         &[param!("agentId", "Installed Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent installed get")
+        Some("aiwc agent installed get")
     ),
     command!(
         "preview_agent_uninstall",
@@ -139,7 +135,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentUninstallPreviewParams,
         ServiceAsync => |service, params| service.preview_agent_uninstall(params.agent_id).await,
         &[param!("agentId", "Installed Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent uninstall preview")
+        Some("aiwc agent uninstall preview")
     ),
     command!(
         "install_agent",
@@ -158,7 +154,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("distributionId", "Selected distribution", ["distribution_id"]),
             param!("previewToken", "Preview confirmation token", ["preview_token"])
         ],
-        Some("assetiweave-cli agent install")
+        Some("aiwc agent install")
     ),
     command!(
         "uninstall_agent",
@@ -174,7 +170,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("clearCapabilityAssignments", "Explicit capability assignments to clear", ["clear_capability_assignments"]),
             param!("previewToken", "Preview confirmation token", ["preview_token"])
         ],
-        Some("assetiweave-cli agent uninstall")
+        Some("aiwc agent uninstall")
     ),
     command!(
         "enable_agent",
@@ -186,7 +182,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentToggleParams,
         ServiceAsync => |service, params| service.set_agent_enabled(params.agent_id, true).await,
         &[param!("agentId", "Installed Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent enable <agent-id>")
+        Some("aiwc agent enable <agent-id>")
     ),
     command!(
         "disable_agent",
@@ -198,7 +194,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentToggleParams,
         ServiceAsync => |service, params| service.set_agent_enabled(params.agent_id, false).await,
         &[param!("agentId", "Installed Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent disable <agent-id>")
+        Some("aiwc agent disable <agent-id>")
     ),
     command!(
         "check_agent_connection",
@@ -225,7 +221,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         AgentRuntimeCheckParams,
         ServiceAsync => |service, params| service.check_agent_runtime(params.agent_id).await,
         &[param!("agentId", "Installed Agent identifier", ["agent_id"])],
-        Some("assetiweave-cli agent check")
+        Some("aiwc agent check")
     ),
     command!(
         "list_agent_models",

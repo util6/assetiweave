@@ -1,6 +1,12 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -41,6 +47,7 @@ function createMockLocalStorage(): Storage {
 }
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 beforeEach(() => {
@@ -289,6 +296,120 @@ describe("ResizableColumns", () => {
         { defaultWeight: 1.4, minWidthScale: 1.45 },
       ]),
     ).toEqual([280, 308, 406]);
+  });
+
+  it("prefers explicit column minSize over the global minimumWidth", () => {
+    expect(
+      resolveColumnMinWidths(360, [
+        { defaultWeight: 0.3, minSize: 200 },
+        { defaultWeight: 0.7, minWidthScale: 1.2 },
+      ]),
+    ).toEqual([200, 432]);
+
+    expect(
+      resolveColumnMinWidths(0, [
+        { defaultWeight: 0.25, minSize: "22%" },
+        { defaultWeight: 0.75, minSize: "50%" },
+      ]),
+    ).toEqual(["22%", "50%"]);
+  });
+
+  it("supports omitting minimumWidth when columns declare structural minSize", () => {
+    const { container } = render(
+      <ResizableColumns
+        ariaLabel="Resize columns"
+        columns={[
+          { defaultWeight: 0.3, minSize: 200 },
+          { defaultWeight: 0.7, minSize: "320px" },
+        ]}
+        scrollBarLabel="Scroll columns"
+        scrollLeftLabel="Scroll columns left"
+        scrollRightLabel="Scroll columns right"
+      >
+        <div>Sidebar</div>
+        <div>Main</div>
+      </ResizableColumns>,
+      { wrapper: createWrapper() },
+    );
+
+    const group = container.querySelector(
+      "[style*='--resizable-columns-width']",
+    ) as HTMLElement | null;
+    expect(group).not.toBeNull();
+    expect(group?.style.getPropertyValue("--resizable-columns-min-width")).toBe(
+      "520px",
+    );
+    expect(group?.style.getPropertyValue("--resizable-columns-width")).toBe(
+      "520px",
+    );
+  });
+
+  it("hides scroll controls in auto mode when there is no horizontal overflow", () => {
+    const { container } = render(
+      <ResizableColumns
+        columns={[
+          { defaultWeight: 0.3, minSize: 200 },
+          { defaultWeight: 0.7, minSize: 320 },
+        ]}
+        scrollBarMode="auto"
+        separatorVariant="gap"
+      >
+        <div>Sidebar</div>
+        <div>Main</div>
+      </ResizableColumns>,
+      { wrapper: createWrapper() },
+    );
+
+    expect(
+      container.querySelector("[data-resizable-columns-scroll-controls]"),
+    ).toBeNull();
+    const separator = screen.getByRole("separator");
+    const separatorClasses = separator.className.split(" ");
+    expect(separatorClasses).toContain("w-3.5");
+    expect(separatorClasses).toContain("after:w-1.5");
+    expect(separatorClasses).toContain(
+      "data-[separator=active]:after:opacity-100",
+    );
+    expect(separatorClasses).toContain(
+      "data-[separator=hover]:after:opacity-100",
+    );
+    expect(separatorClasses).not.toContain("-translate-x-1/2");
+    expect(separator.getAttribute("aria-label")).toContain("1");
+  });
+
+  it("renders a single column without separators and adapts when columns grow dynamically", () => {
+    const Wrapper = createWrapper();
+    const { rerender } = render(
+      <Wrapper>
+        <ResizableColumns columns={[{ defaultWeight: 1 }]} scrollBarMode="auto">
+          <div>Lane 1</div>
+        </ResizableColumns>
+      </Wrapper>,
+    );
+
+    expect(screen.queryAllByRole("separator")).toHaveLength(0);
+    expect(screen.getByText("Lane 1")).toBeDefined();
+
+    rerender(
+      <Wrapper>
+        <ResizableColumns
+          columns={[
+            { defaultWeight: 1 },
+            { defaultWeight: 1 },
+            { defaultWeight: 1 },
+          ]}
+          minimumWidth={280}
+          scrollBarMode="auto"
+        >
+          <div>Lane 1</div>
+          <div>Lane 2</div>
+          <div>Lane 3</div>
+        </ResizableColumns>
+      </Wrapper>,
+    );
+
+    expect(screen.getAllByRole("separator")).toHaveLength(2);
+    expect(screen.getByText("Lane 3")).toBeDefined();
   });
 
   it("calculates a mac-style scrollbar thumb from viewport metrics", () => {

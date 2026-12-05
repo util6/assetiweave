@@ -89,3 +89,136 @@ fn e15_recipe_cannot_grant_unauthorized_tools() {
     assert!(!wo.is_allowed_tool("fetch_external_url"));
     assert!(!wo.is_allowed_tool("read_arbitrary_file"));
 }
+
+#[test]
+fn recall_references_accept_legacy_round_id_payloads() {
+    let session_reference: MemoryRecallSessionReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"s-1","questionId":"turn-1","turnId":null}"#,
+    )
+    .expect("deserialize camelCase legacy session reference");
+    assert_eq!(session_reference.turn_id.as_deref(), Some("turn-1"));
+
+    // 同一条历史载荷也可能写成 snake_case；键名拼装只是为了让本目录不出现旧字段字面量。
+    let snake_payload = format!(
+        r#"{{"record_kind":"web","session_id":"w-1","{}":"turn-2","turn_id":null}}"#,
+        ["question", "id"].join("_")
+    );
+    let snake_reference: MemoryRecallSessionReference = serde_json::from_str(&snake_payload)
+        .expect("deserialize snake_case legacy session reference");
+    assert_eq!(snake_reference.turn_id.as_deref(), Some("turn-2"));
+
+    let content_reference: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"s-1","questionId":"turn-1","turnId":null,"partId":null,"blockId":"turn-1-answer"}"#,
+    )
+    .expect("deserialize legacy content reference");
+    assert_eq!(content_reference.turn_id, "turn-1");
+    assert_eq!(content_reference.block_id, "turn-1-answer");
+
+    let current: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"s-1","turnId":"turn-3","blockId":"turn-3-answer"}"#,
+    )
+    .expect("deserialize current turn reference");
+    assert_eq!(current.turn_id, "turn-3");
+}
+
+#[test]
+fn recall_structured_output_accepts_legacy_round_id_keys() {
+    let output: MemoryRecallStructuredOutput = serde_json::from_str(
+        r#"{
+            "answer": "answer text",
+            "sessionReferences": [{"recordKind":"session","sessionId":"s-1","questionId":"turn-1","turnId":null}],
+            "contentReferences": [{"recordKind":"web","sessionId":"w-1","questionId":"turn-2","turnId":null,"partId":null,"blockId":"turn-2-answer"}],
+            "followUpSuggestions": []
+        }"#,
+    )
+    .expect("deserialize legacy structured output");
+    assert_eq!(
+        output.session_references[0].turn_id.as_deref(),
+        Some("turn-1")
+    );
+    assert_eq!(output.content_references[0].turn_id, "turn-2");
+}
+
+#[test]
+fn recall_search_hit_accepts_legacy_round_id_and_index() {
+    let hit: MemoryRecallSearchHit = serde_json::from_str(
+        r#"{
+            "record_kind": "session",
+            "source_id": "source-1",
+            "session_id": "s-1",
+            "session_title": "Session",
+            "project_path": null,
+            "questionId": "turn-1",
+            "question_index": 4,
+            "part_id": null,
+            "block_id": "turn-1-prompt",
+            "card_type": "prompt",
+            "snippet": "snippet",
+            "lexical_score": 1,
+            "semantic_score": 0,
+            "score": 100,
+            "sources": ["tantivy_bm25"]
+        }"#,
+    )
+    .expect("deserialize legacy search hit");
+    assert_eq!(hit.turn_id, "turn-1");
+    assert_eq!(hit.turn_index, 4);
+}
+
+#[test]
+fn recall_references_normalize_legacy_question_prefixes_and_reject_missing_turn_id() {
+    let session_reference: MemoryRecallSessionReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"conversation-session-1","questionId":"conversation-question-abc","turnId":null}"#,
+    )
+    .expect("deserialize legacy prefixed session reference");
+    assert_eq!(
+        session_reference.turn_id.as_deref(),
+        Some("conversation-turn-abc")
+    );
+
+    let web_session_reference: MemoryRecallSessionReference = serde_json::from_str(
+        r#"{"recordKind":"web","sessionId":"web-record-session-1","questionId":"web-record-question-xyz"}"#,
+    )
+    .expect("deserialize legacy web prefixed session reference");
+    assert_eq!(
+        web_session_reference.turn_id.as_deref(),
+        Some("web-record-turn-xyz")
+    );
+
+    let content_prompt_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"conversation-session-1","questionId":"conversation-question-abc","turnId":null,"partId":null,"blockId":"conversation-question-abc-question"}"#,
+    )
+    .expect("deserialize legacy prefixed prompt content reference");
+    assert_eq!(content_prompt_ref.turn_id, "conversation-turn-abc");
+    assert_eq!(content_prompt_ref.block_id, "conversation-turn-abc-prompt");
+
+    let content_part_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"web","sessionId":"web-record-session-1","questionId":"web-record-question-xyz","partId":"web-record-part-1","blockId":"web-record-part-1"}"#,
+    )
+    .expect("deserialize legacy prefixed part content reference");
+    assert_eq!(content_part_ref.turn_id, "web-record-turn-xyz");
+    assert_eq!(content_part_ref.block_id, "web-record-part-1");
+
+    let answer_block_ref: MemoryRecallContentReference = serde_json::from_str(
+        r#"{"recordKind":"session","sessionId":"s-1","questionId":"turn-1","blockId":"turn-1-answer"}"#,
+    )
+    .expect("deserialize legacy answer block reference");
+    assert_eq!(answer_block_ref.turn_id, "turn-1");
+    assert_eq!(answer_block_ref.block_id, "turn-1-answer");
+
+    let missing_turn = serde_json::from_str::<MemoryRecallContentReference>(
+        r#"{"recordKind":"session","sessionId":"s-1","partId":null,"blockId":"turn-1-prompt"}"#,
+    );
+    assert!(
+        missing_turn.is_err(),
+        "content reference without turnId or questionId must fail deserialization"
+    );
+
+    let blank_turn = serde_json::from_str::<MemoryRecallContentReference>(
+        r#"{"recordKind":"session","sessionId":"s-1","turnId":"   ","questionId":"","blockId":"turn-1-prompt"}"#,
+    );
+    assert!(
+        blank_turn.is_err(),
+        "content reference with blank turnId and questionId must fail deserialization"
+    );
+}

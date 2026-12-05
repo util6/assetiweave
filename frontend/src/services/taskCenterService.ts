@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import type {
   TaskView,
@@ -9,12 +10,7 @@ import type {
   TaskClearParams,
 } from "../types/taskCenter";
 
-export function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
-  );
-}
+export { isTauriRuntime };
 
 export async function listPublicTasks(
   params: TaskListParams = {},

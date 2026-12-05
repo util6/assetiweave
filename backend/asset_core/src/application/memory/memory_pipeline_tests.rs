@@ -4,7 +4,7 @@ use crate::backend::infrastructure::tasks::stages;
 use chrono::Utc;
 
 #[tokio::test]
-async fn test_start_memory_pipeline_creates_single_task_with_four_stages() {
+async fn test_start_memory_pipeline_creates_single_task_with_three_stages() {
     let db_path = std::env::temp_dir().join(format!(
         "memory-pipeline-test-1-{}.sqlite",
         uuid::Uuid::new_v4()
@@ -26,11 +26,14 @@ async fn test_start_memory_pipeline_creates_single_task_with_four_stages() {
         .await
         .expect("pipeline snapshot");
 
-    assert_eq!(snapshot.stages.len(), 4);
+    assert_eq!(snapshot.stages.len(), 3);
     assert_eq!(snapshot.stages[0].id, stages::SESSION_FACTS);
     assert_eq!(snapshot.stages[1].id, stages::RECENT_SNAPSHOT);
     assert_eq!(snapshot.stages[2].id, stages::GLOBAL_CONSOLIDATION);
-    assert_eq!(snapshot.stages[3].id, stages::MARKDOWN_PROJECTION);
+    assert_eq!(
+        snapshot.state,
+        crate::backend::infrastructure::tasks::TaskState::Succeeded
+    );
 }
 
 #[tokio::test]
@@ -42,7 +45,7 @@ async fn test_concurrency_rejection_returns_conflict() {
     let service = AppService::open_with_db_path(db_path).await.unwrap();
 
     let task_id = format!("memory-pipeline:{}", service.tenant_id());
-    // Manually register an active task to simulate running pipeline
+    // 手动注册一个活跃任务模拟并发
     let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
         crate::backend::infrastructure::tasks::TaskKind::Memory,
         Some(task_id.clone()),
@@ -65,104 +68,13 @@ async fn test_concurrency_rejection_returns_conflict() {
 
     assert!(service.is_memory_pipeline_active());
 
-    // Second spawn must return Conflict
+    // 第二次调用必须返回 Conflict
     let conflict_res = service
         .start_memory_pipeline(MemoryPipelineParams::background())
         .await;
 
     assert!(conflict_res.is_err());
     assert!(matches!(conflict_res.unwrap_err(), AppError::Conflict(_)));
-
-    // Rebuild scope must also return Conflict
-    let rebuild_conflict = service
-        .rebuild_memory_scope(MemoryScopeRebuildParams {
-            scope: MemoryScope::default(),
-            target: Some(MemoryRebuildTarget::Recent),
-            project_path: None,
-            reason: None,
-        })
-        .await;
-
-    assert!(rebuild_conflict.is_err());
-    assert!(matches!(
-        rebuild_conflict.unwrap_err(),
-        AppError::Conflict(_)
-    ));
-}
-
-#[tokio::test]
-async fn test_stage3_skipped_when_not_requested() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-3-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let service = AppService::open_with_db_path(db_path).await.unwrap();
-
-    let handle = service
-        .start_memory_pipeline(MemoryPipelineParams::rebuild(
-            MemoryRebuildTarget::Recent,
-            None,
-            None,
-        ))
-        .await
-        .unwrap();
-
-    let snapshot = handle
-        .wait_until_finished(service.runtime.task_runtime())
-        .await
-        .expect("pipeline snapshot");
-
-    let stage3 = snapshot
-        .stages
-        .iter()
-        .find(|s| s.id == stages::GLOBAL_CONSOLIDATION)
-        .expect("stage 3");
-
-    assert_eq!(stage3.status, StageStatus::Skipped);
-}
-
-#[tokio::test]
-async fn test_cold_start_reset_orphaned_running_jobs() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-4-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let pool = service.db.pool();
-
-    // Insert orphaned running jobs
-    let now = Utc::now().to_rfc3339();
-    sqlx::query(
-        "INSERT INTO session_memory_jobs (
-            tenant_id, id, session_id, source_id, source_revision,
-            source_fingerprint, contract_version, prompt_version,
-            source_event_id, source_sync_run_id, status, not_before,
-            attempt_count, created_at, updated_at
-        ) VALUES (
-            'default', 'sm-orphan', 'session-1', 'source-1', 1,
-            'fp-1', 'cv-1', 'pv-1',
-            'ev-1', 'sync-1', 'running', ?1,
-            1, ?1, ?1
-        )",
-    )
-    .bind(&now)
-    .execute(pool)
-    .await
-    .unwrap();
-
-    let reset_count = store::reset_orphaned_running_memory_jobs_sqlx(pool)
-        .await
-        .unwrap();
-
-    assert!(reset_count >= 1);
-
-    let status: String =
-        sqlx::query_scalar("SELECT status FROM session_memory_jobs WHERE id = 'sm-orphan'")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-
-    assert_eq!(status, "queued");
 }
 
 #[tokio::test]
@@ -199,438 +111,935 @@ async fn test_pipeline_records_steps_for_all_executed_stages() {
         .await
         .expect("pipeline snapshot");
 
-    // 阶段 1: 必须有步骤记录（即使会话为0，也记录了 check_session_facts）
+    // 阶段 1: SESSION_FACTS
     let stage1 = snapshot
         .stages
         .iter()
         .find(|s| s.id == stages::SESSION_FACTS)
         .expect("stage 1");
-    assert!(
-        !stage1.steps.is_empty(),
-        "stage 1 must record steps even when 0 sessions"
-    );
-    assert_eq!(stage1.steps[0].operation, "check_session_facts");
+    assert_eq!(stage1.status, StageStatus::Succeeded);
+    assert!(!stage1.steps.is_empty(), "stage 1 must record steps");
 
-    // 阶段 3: 跳过时记录 skipped
+    // 阶段 2: RECENT_SNAPSHOT
+    let stage2 = snapshot
+        .stages
+        .iter()
+        .find(|s| s.id == stages::RECENT_SNAPSHOT)
+        .expect("stage 2");
+    assert_eq!(stage2.status, StageStatus::Succeeded);
+    assert!(!stage2.steps.is_empty(), "stage 2 must record steps");
+
+    // 阶段 3: GLOBAL_CONSOLIDATION
     let stage3 = snapshot
         .stages
         .iter()
         .find(|s| s.id == stages::GLOBAL_CONSOLIDATION)
         .expect("stage 3");
-    assert_eq!(stage3.status, StageStatus::Skipped);
+    assert_eq!(stage3.status, StageStatus::Succeeded);
+    assert!(!stage3.steps.is_empty(), "stage 3 must record steps");
+}
 
-    // 阶段 4: 投影记录步骤
-    let stage4 = snapshot
-        .stages
-        .iter()
-        .find(|s| s.id == stages::MARKDOWN_PROJECTION)
-        .expect("stage 4");
-    assert_eq!(stage4.status, StageStatus::Succeeded);
-    assert!(
-        !stage4.steps.is_empty(),
-        "stage 4 must record markdown_projected step"
-    );
+fn cumulative_node(
+    id: &str,
+    status: crate::backend::domain::memory::NodeStatus,
+    summary: &str,
+    parent_id: Option<&str>,
+    turn_index: u32,
+) -> crate::backend::domain::memory::MemoryTreeNode {
+    crate::backend::domain::memory::MemoryTreeNode {
+        id: id.to_string(),
+        parent_id: parent_id.map(str::to_string),
+        topic_id: "memory-integrity".to_string(),
+        summary: summary.to_string(),
+        status,
+        source_session_id: "sess-cumulative".to_string(),
+        turn_index,
+        turn_started_at: Some("2026-10-20T10:00:00Z".to_string()),
+        created_at: "2026-10-20T10:00:00Z".to_string(),
+        updated_at: "2026-10-20T10:00:00Z".to_string(),
+    }
 }
 
 #[tokio::test]
-async fn test_orphaned_queued_jobs_marked_stale() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-7-{}.sqlite",
+async fn test_force_rebuild_preserves_cumulative_memory_state() {
+    use crate::backend::domain::memory::{NodeStatus, TopicEvolutionCommitPayload};
+
+    let tmp = std::env::temp_dir().join(format!(
+        "memory-pipeline-test-rebuild-{}",
         uuid::Uuid::new_v4()
     ));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
+    let _tenant_id = service.tenant_id().to_string();
+    let storage = service.memory_storage();
 
-    // 插入一个 >48h 的孤儿 queued job
-    let old_date = "2026-10-10T10:00:00Z";
-    sqlx::query(
-        "INSERT INTO recent_memory_jobs (
-            tenant_id, id, target_watermark_utc, window_hours,
-            target_fingerprint, content_fingerprint, status, retry_count,
-            work_order_json, created_at, updated_at
-        ) VALUES (
-            'default', 'job-stale-1', ?1, 24,
-            'fp-2', 'cp-2', 'queued', 0,
-            '{}', ?2, ?2
-        )",
-    )
-    .bind(old_date)
-    .bind(old_date)
-    .execute(pool)
-    .await
-    .unwrap();
+    // 0. 哨兵：旧版默认记忆根目录（<tmp>/memories）里的资产绝不能被触碰
+    let fallback_root = tmp.join("memories").join("default");
+    std::fs::create_dir_all(fallback_root.join(".state/projects")).unwrap();
+    let sentinel_state = fallback_root.join(".state/projects/sentinel-proj.json");
+    std::fs::write(&sentinel_state, "{\"sentinel\":true}").unwrap();
+    let sentinel_md = fallback_root.join("MEMORY.md");
+    std::fs::write(&sentinel_md, "# 旧默认根目录全局记忆哨兵").unwrap();
 
-    let has_work = service.has_pending_memory_work(Utc::now()).await.unwrap();
-    assert!(
-        !has_work,
-        "stale orphaned jobs must not trigger pending memory work"
+    // 1. 连续三次提交，覆盖 completed / in-progress(continued) / unexplored 三种分支。
+    //    三个节点都作为独立根节点挂载，父节点状态不会因下游演进被改写，
+    //    这样断言才只反映「重建是否保留」，而不是提交语义。
+    let commit =
+        |node: crate::backend::domain::memory::MemoryTreeNode| TopicEvolutionCommitPayload {
+            project_slug: "cumulative-proj".to_string(),
+            topic_id: "memory-integrity".to_string(),
+            topic_name: Some("记忆完整性".to_string()),
+            parent_node_id: None,
+            parent_new_status: None,
+            new_node: node,
+            unexplored_siblings: Vec::new(),
+        };
+
+    service
+        .commit_memory_topic_evolution_to(
+            commit(cumulative_node(
+                "deadbeef#T1",
+                NodeStatus::Completed,
+                "已闭环的历史结论",
+                None,
+                1,
+            )),
+            &storage,
+        )
+        .await
+        .expect("commit completed node");
+    service
+        .commit_memory_topic_evolution_to(
+            commit(cumulative_node(
+                "deadbeef#T2",
+                NodeStatus::Unexplored,
+                "仍在推进中的分支",
+                None,
+                2,
+            )),
+            &storage,
+        )
+        .await
+        .expect("commit in-progress node");
+    let mut unexplored_payload = commit(cumulative_node(
+        "deadbeef#T3",
+        NodeStatus::Completed,
+        "第三轮闭环结论",
+        None,
+        3,
+    ));
+    unexplored_payload.unexplored_siblings = vec![cumulative_node(
+        "deadbeef#T3.1",
+        NodeStatus::Unexplored,
+        "尚未闭环的悬空分支",
+        None,
+        3,
+    )];
+    service
+        .commit_memory_topic_evolution_to(unexplored_payload, &storage)
+        .await
+        .expect("commit unexplored sibling");
+    storage
+        .write_markdown_atomic("sessions/legacy-sess.md", "# Legacy session")
+        .unwrap();
+
+    let mut wm_ledger = storage.load_or_migrate_watermarks().unwrap();
+    wm_ledger.set_watermark("fake-sess-1", 2, None, true);
+    storage.write_watermarks_atomic(&wm_ledger).unwrap();
+
+    // 2. 带 force_rebuild 启动流水线
+    let handle = service
+        .start_memory_pipeline(MemoryPipelineParams::manual(true))
+        .await
+        .unwrap();
+    let _ = handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("pipeline snapshot");
+
+    // 3. 累计真源不得被清空：三种状态的分支与水位全部保留
+    let state = storage
+        .read_project_state("cumulative-proj")
+        .expect("read project state")
+        .expect("cumulative state must survive force rebuild");
+    let tree = state
+        .topic_trees
+        .get("memory-integrity")
+        .expect("topic tree must survive force rebuild");
+    assert_eq!(
+        tree.nodes.get("deadbeef#T1").map(|n| n.status),
+        Some(NodeStatus::Completed)
     );
+    assert_eq!(
+        tree.nodes.get("deadbeef#T2").map(|n| n.status),
+        Some(NodeStatus::Unexplored),
+        "待探索分支（unexplored）不得在重建中丢失"
+    );
+    assert_eq!(
+        tree.nodes.get("deadbeef#T3.1").map(|n| n.status),
+        Some(NodeStatus::Unexplored),
+        "悬空叶子（unexplored）不得在重建中丢失"
+    );
+    assert_eq!(state.get_watermark("sess-cumulative"), Some(3));
 
-    let stale_status: String =
-        sqlx::query_scalar("SELECT status FROM recent_memory_jobs WHERE id = 'job-stale-1'")
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    assert_eq!(stale_status, "stale");
-}
-
-#[tokio::test]
-async fn test_restart_recent_memory_job_resets_running_status() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-8-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let service = AppService::open_with_db_path(db_path).await.unwrap();
-    let pool = service.db.pool();
-
-    let now = Utc::now().to_rfc3339();
-    sqlx::query(
-        "INSERT INTO recent_memory_jobs (
-            tenant_id, id, target_watermark_utc, window_hours,
-            target_fingerprint, content_fingerprint, status, retry_count,
-            ownership_token, lease_expires_at, work_order_json, created_at, updated_at
-        ) VALUES (
-            'default', 'job-running-1', '2026-10-14T02:00:00Z', 24,
-            'fp-run', 'cp-run', 'running', 2,
-            'owner-ghost', '2026-10-14T10:00:00Z', '{}', ?1, ?1
-        )",
-    )
-    .bind(&now)
-    .execute(pool)
-    .await
-    .unwrap();
-
-    let restarted = store::restart_recent_memory_job_for_rebuild_sqlx(
-        pool,
-        service.tenant_id(),
-        "job-running-1",
-        &now,
-    )
-    .await
-    .unwrap();
-    assert!(restarted, "must successfully restart running orphaned job");
-
-    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT status, ownership_token, lease_expires_at FROM recent_memory_jobs WHERE id = 'job-running-1'",
+    // 4. 水位账本不得被清空，且旧 SQLite 水位表已清退
+    let wm_after = storage.load_or_migrate_watermarks().unwrap();
+    assert_eq!(wm_after.get_watermark("fake-sess-1"), Some(2));
+    let table_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_watermarks')",
     )
     .fetch_one(pool)
     .await
     .unwrap();
+    assert!(
+        !table_exists,
+        "memory_session_watermarks table must be dropped"
+    );
 
-    assert_eq!(row.0, "queued");
-    assert!(row.1.is_none(), "ownership_token must be cleared");
-    assert!(row.2.is_none(), "lease_expires_at must be cleared");
+    // 5. 派生视图被重新投影，且包含悬空分支内容；静态 recent/latest.md 不落盘
+    let project_md = storage
+        .read_markdown("projects/cumulative-proj.md")
+        .unwrap()
+        .expect("project markdown regenerated");
+    assert!(
+        project_md.contains("尚未闭环的悬空分支"),
+        "项目 Markdown 必须包含 unexplored 悬空分支"
+    );
+    assert!(
+        storage.read_markdown("recent/latest.md").unwrap().is_none(),
+        "recent/latest.md must NOT be generated on disk"
+    );
+    let (_, dynamic_recent_md) = service
+        .query_recent_memory_markdown_and_snapshot_with_storage(
+            MemoryRecentQueryParams {
+                all: true,
+                ..Default::default()
+            },
+            &storage,
+        )
+        .await
+        .expect("query recent memory");
+    assert!(
+        dynamic_recent_md.contains("尚未闭环的悬空分支"),
+        "近期工作动态切片必须在 all 模式下保留历史 unexplored 悬空分支"
+    );
+
+    // 6. 旧默认根目录哨兵资产毫发无损
+    assert!(sentinel_state.exists());
+    assert!(sentinel_md.exists());
+
+    std::fs::remove_dir_all(tmp).ok();
 }
 
 #[tokio::test]
-async fn test_pipeline_recovers_orphaned_running_job_without_claim_failure() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-9-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
+async fn test_unattended_pipeline_does_not_write_junk_to_disk() {
+    let tmp = std::env::temp_dir().join(format!("memory-pipeline-nojunk-{}", uuid::Uuid::new_v4()));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let storage = service.memory_storage();
 
-    // 预先运行一次提取
-    let now = Utc::now();
-    let prep = service
-        .prepare_recent_snapshot_generation_for_pipeline(Some(now), false)
+    // 运行无人值守流水线
+    let handle = service
+        .start_memory_pipeline(MemoryPipelineParams::background())
         .await
         .unwrap();
 
-    if let Some(prep) = prep {
-        let pool = service.db.pool();
-        let jid = service
-            .enqueue_recent_snapshot_generation(&prep, now)
-            .await
-            .unwrap();
-
-        // 模拟上一次流水线中断，将状态人工置为带有有效租约的 running
-        let future_lease = (now + chrono::Duration::minutes(5)).to_rfc3339();
-        let now_text = now.to_rfc3339();
-        sqlx::query(
-            "UPDATE recent_memory_jobs SET status = 'running', ownership_token = 'ghost-owner', \
-             lease_expires_at = ?1, updated_at = ?2 WHERE id = ?3",
-        )
-        .bind(&future_lease)
-        .bind(&now_text)
-        .bind(&jid)
-        .execute(pool)
+    let _ = handle
+        .wait_until_finished(service.runtime.task_runtime())
         .await
-        .unwrap();
+        .expect("pipeline snapshot");
 
-        // 启动流水线，阶段 2 必须自动接管该 running job，记录 recover_orphaned_job 步骤，绝不报错 'Job status running cannot be claimed'
-        let handle = service
-            .start_memory_pipeline(MemoryPipelineParams::background())
-            .await
-            .unwrap();
-
-        let snapshot = handle
-            .wait_until_finished(service.runtime.task_runtime())
-            .await
-            .expect("pipeline snapshot");
-
-        let stage2 = snapshot
-            .stages
-            .iter()
-            .find(|s| s.id == stages::RECENT_SNAPSHOT)
-            .expect("stage 2");
-
-        // 验证步骤中记录了 recover_orphaned_job
-        let recovered_step = stage2
-            .steps
-            .iter()
-            .find(|step| step.operation == "recover_orphaned_job");
-        assert!(
-            recovered_step.is_some(),
-            "stage 2 must record recover_orphaned_job step when encountering running job"
-        );
-
-        // 绝不可出现 recent_job_claim_failed 报错
-        let claim_failed = stage2
-            .failures
-            .iter()
-            .any(|f| f.code == "recent_job_claim_failed");
-        assert!(
-            !claim_failed,
-            "stage 2 must NOT fail with recent_job_claim_failed"
+    let sessions_dir = storage.sessions_dir();
+    if sessions_dir.exists() {
+        let entries: Vec<_> = std::fs::read_dir(&sessions_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(
+            entries.len(),
+            0,
+            "Unattended pipeline must NOT write sessions/*.md"
         );
     }
+
+    assert!(
+        !storage.recent_dir().join("latest.md").exists(),
+        "Unattended pipeline must NOT write recent/latest.md"
+    );
+    assert!(
+        !storage.global_file().exists(),
+        "Unattended pipeline must NOT write MEMORY.md"
+    );
+
+    std::fs::remove_dir_all(tmp).ok();
 }
 
 #[tokio::test]
-async fn test_memory_pipeline_stage1_attaches_agent_session_ref() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-session-ref-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
+async fn test_has_pending_memory_work_respects_window_and_internal_filter() {
+    let temp_dir =
+        std::env::temp_dir().join(format!("memory-pipeline-pending-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let db_path = temp_dir.join("pending.sqlite");
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
+    let tenant_id = service.tenant_id();
 
-    let now = Utc::now().to_rfc3339();
-    sqlx::query(
-        "INSERT INTO session_memory_jobs (
-                tenant_id, id, session_id, source_id, source_revision,
-                source_fingerprint, contract_version, prompt_version,
-                source_event_id, source_sync_run_id, status, not_before,
-                attempt_count, created_at, updated_at
-            ) VALUES (
-                'default', 'job-sample-1', 'session-1', 'source-1', 1,
-                'fp-1', 'cv-1', 'pv-1',
-                'ev-1', 'sync-1', 'queued', ?1,
-                0, ?1, ?1
-            )",
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "adapter-pending".to_string(),
+        name: "Test Adapter".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationStream {
+        id: "source-pending".to_string(),
+        adapter_id: "adapter-pending".to_string(),
+        name: "Test Source".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/fixture/path".to_string(),
+        config_json: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, tenant_id, &source)
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now();
+    // 1. Expired session (100h ago, outside 48h/72h window)
+    let ts_expired = (now - chrono::Duration::hours(100)).to_rfc3339();
+    let expired_session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-pending-expired".to_string(),
+        title: Some("Expired".to_string()),
+        project_path: Some("/code/expired".to_string()),
+        started_at: Some(ts_expired.clone()),
+        updated_at: Some(ts_expired.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![crate::backend::domain::NormalizedConversationTurn {
+            external_id: Some("t1".to_string()),
+            turn_index: 0,
+            prompt: "old work".to_string(),
+            title: None,
+            started_at: Some(ts_expired.clone()),
+            ended_at: Some(ts_expired.clone()),
+            model: None,
+            parts: vec![],
+            ..Default::default()
+        }],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    };
+
+    // 2. Internal agent session
+    let internal_root =
+        crate::backend::infrastructure::agent_execution::agent_execution_workspace_root(
+            &service.db_path,
+        );
+    let internal_session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-pending-internal".to_string(),
+        title: Some("Internal".to_string()),
+        project_path: Some(format!("{internal_root}/agent-run-1")),
+        started_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
+        updated_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![crate::backend::domain::NormalizedConversationTurn {
+            external_id: Some("t2".to_string()),
+            turn_index: 0,
+            prompt: "internal run".to_string(),
+            title: None,
+            started_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
+            ended_at: Some((now - chrono::Duration::hours(1)).to_rfc3339()),
+            model: None,
+            parts: vec![],
+            ..Default::default()
+        }],
+        execution_origin: Some("internal_agent".to_string()),
+        execution_purpose: None,
+        user_visible: Some(false),
+    };
+
+    // 1. Internal agent session (user_visible: false)
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[internal_session],
+        false,
     )
-    .bind(&now)
-    .execute(pool)
     .await
     .unwrap();
 
-    let handle = service
-        .start_memory_pipeline(MemoryPipelineParams::background())
+    // Internal sessions must be ignored -> has_pending_memory_work is FALSE
+    assert!(
+        !service.has_pending_memory_work(now).await.unwrap(),
+        "Internal sessions must not trigger pending memory work"
+    );
+
+    // 2. Old/expired session (100h ago, outside 48h/72h window)
+    // #247: 脱钩 48h 窗口，只要存在未处理轮次，即使是 100h / 10 天前的旧会话也必须触发 has_pending_memory_work
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[expired_session],
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        service.has_pending_memory_work(now).await.unwrap(),
+        "Sessions outside 48h window must still trigger pending memory work in #247"
+    );
+
+    let expired_id: String = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id = 's-pending-expired'",
+    )
+    .bind(tenant_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    service
+        .advance_memory_session_watermark("code-expired", &expired_id, 1)
         .await
         .unwrap();
 
-    let snapshot = handle
-        .wait_until_finished(service.runtime.task_runtime())
-        .await
-        .expect("pipeline snapshot");
-
-    let stage1 = snapshot
-        .stages
-        .iter()
-        .find(|s| s.id == stages::SESSION_FACTS)
-        .expect("stage 1");
-
-    assert_eq!(
-        stage1.agent_session_ref.as_ref().map(|r| r.value.as_str()),
-        Some("sm-job-sample-1")
-    );
-}
-
-#[tokio::test]
-async fn test_memory_pipeline_watchdog_activity_tracking() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-watchdog-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let service = AppService::open_with_db_path(db_path).await.unwrap();
-
-    // Verify session_streams elapsed_since_active_by_ref returns None for nonexistent session
-    assert!(service
-        .runtime
-        .session_streams()
-        .elapsed_since_active_by_ref("sm-nonexistent")
-        .is_none());
-
-    // Register a session stream and verify elapsed_since_active_by_ref works
-    let key = crate::backend::infrastructure::runtime::session_streams::SessionStreamKey {
-        tenant_id: "default".to_string(),
-        scope_id: "test".to_string(),
-        execution_id: "exec-1".to_string(),
-    };
-    let meta = crate::backend::infrastructure::runtime::session_streams::AgentSessionMetadata {
-        session_ref: crate::backend::domain::agents::AgentSessionRef::new("sm-test-job-1"),
-        execution_id: "exec-1".to_string(),
-        purpose: "test".to_string(),
-        mode: "oneshot".to_string(),
-        tenant_id: Some("default".to_string()),
-        agent: crate::backend::domain::agents::AgentInfoView {
-            id: "test".to_string(),
-            display_name: None,
-            model: None,
-            protocol: "builtin".to_string(),
-        },
-        context: crate::backend::domain::agents::AgentSessionContextView {
-            memory_scope: None,
-            memory_job_id: None,
-            task_id: None,
-        },
-        allow_stop: true,
-    };
-    let _projection = service
-        .runtime
-        .session_streams()
-        .register_with_metadata(key, meta);
-    assert!(service
-        .runtime
-        .session_streams()
-        .elapsed_since_active_by_ref("sm-test-job-1")
-        .is_some());
     assert!(
-        service
-            .runtime
-            .session_streams()
-            .elapsed_since_active_by_ref("sm-test-job-1")
-            .unwrap()
-            .as_secs()
-            < 5
+        !service.has_pending_memory_work(now).await.unwrap(),
+        "After advancing watermark, there should be no pending memory work"
+    );
+
+    // 3. Add an active session within recent window
+    let ts_active = (now - chrono::Duration::hours(2)).to_rfc3339();
+    let active_session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-pending-active".to_string(),
+        title: Some("Active".to_string()),
+        project_path: Some("/code/active".to_string()),
+        started_at: Some(ts_active.clone()),
+        updated_at: Some(ts_active.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![crate::backend::domain::NormalizedConversationTurn {
+            external_id: Some("t3".to_string()),
+            turn_index: 0,
+            prompt: "active recent work".to_string(),
+            title: None,
+            started_at: Some(ts_active.clone()),
+            ended_at: Some(ts_active.clone()),
+            model: None,
+            parts: vec![],
+            ..Default::default()
+        }],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    };
+
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        tenant_id,
+        &source,
+        &[active_session],
+        false,
+    )
+    .await
+    .unwrap();
+
+    // Now has_pending_memory_work should be TRUE
+    assert!(
+        service.has_pending_memory_work(now).await.unwrap(),
+        "Active session within recent window must trigger pending memory work"
     );
 }
 
+/// 第一阶段会话发现必须能回溯到早已滑出近期窗口、但水位仍为 0 的积压会话。
 #[tokio::test]
-async fn test_stage1_failure_sampling_caps_error_cards_and_adds_summary() {
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-sampling-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
+async fn test_pipeline_session_discovery_backfills_backlog_outside_recent_window() {
+    use crate::backend::application::memory::recent::{
+        RecentConversationSessionListParams, RecentConversationView,
+    };
+
+    let tmp =
+        std::env::temp_dir().join(format!("memory-pipeline-backlog-{}", uuid::Uuid::new_v4()));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let pool = service.db.pool();
+    let tenant_id = service.tenant_id().to_string();
+    let storage = service.memory_storage();
 
-    // 插入 5 个必然失败的 session_memory_jobs
-    let now = Utc::now();
-    let now_text = now.to_rfc3339();
-    for i in 1..=5 {
-        sqlx::query(
-            "INSERT INTO session_memory_jobs (
-                tenant_id, id, session_id, source_id, source_revision,
-                source_fingerprint, contract_version, prompt_version,
-                source_event_id, source_sync_run_id,
-                status, not_before, attempt_count, retry_count,
-                created_at, updated_at
-            ) VALUES (
-                $1, $2, $3, 'test-source', 1,
-                'fp', '1.0', '1.0',
-                'event-1', 'sync-1',
-                'queued', $4, 0, 0,
-                $4, $4
-            )",
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "adapter-backlog".to_string(),
+        name: "Backlog Adapter".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationStream {
+        id: "source-backlog".to_string(),
+        adapter_id: "adapter-backlog".to_string(),
+        name: "Backlog Source".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/fixture/path".to_string(),
+        config_json: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now();
+    let backlog_ts = (now - chrono::Duration::days(30)).to_rfc3339();
+    let active_ts = (now - chrono::Duration::hours(2)).to_rfc3339();
+
+    let build_turn =
+        |index: i64, ts: &str, text: &str| crate::backend::domain::NormalizedConversationTurn {
+            external_id: Some(format!("t{index}")),
+            turn_index: index,
+            prompt: text.to_string(),
+            title: None,
+            started_at: Some(ts.to_string()),
+            ended_at: Some(ts.to_string()),
+            model: None,
+            parts: vec![],
+            ..Default::default()
+        };
+
+    let backlog_session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-backlog-never-extracted".to_string(),
+        title: Some("Backlog".to_string()),
+        project_path: Some("~/code-space/backlog-project".to_string()),
+        started_at: Some(backlog_ts.clone()),
+        updated_at: Some(backlog_ts.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![
+            build_turn(0, &backlog_ts, "积压会话第一轮"),
+            build_turn(1, &backlog_ts, "积压会话第二轮"),
+        ],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    };
+    let active_session = crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-active-recent".to_string(),
+        title: Some("Active".to_string()),
+        project_path: Some("~/code-space/active-project".to_string()),
+        started_at: Some(active_ts.clone()),
+        updated_at: Some(active_ts.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![build_turn(0, &active_ts, "近期会话")],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    };
+
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool,
+        &tenant_id,
+        &source,
+        &[backlog_session, active_session],
+        false,
+    )
+    .await
+    .unwrap();
+
+    // 1. 默认近期窗口只会看到活跃会话，积压会话被窗口裁掉
+    let windowed = service
+        .list_recent_conversation_sessions_at(
+            RecentConversationSessionListParams {
+                view: RecentConversationView::Time,
+                window_hours: None,
+                limit: Some(100),
+                offset: Some(0),
+            },
+            now,
         )
-        .bind(service.tenant_id())
-        .bind(format!("sample-job-{}", i))
-        .bind(format!("sample-session-{}", i))
-        .bind(&now_text)
+        .await
+        .unwrap();
+    let windowed_ext: Vec<_> = windowed
+        .iter()
+        .map(|s| s.session.external_id.clone())
+        .collect();
+    assert!(windowed_ext.contains(&"s-active-recent".to_string()));
+    assert!(
+        !windowed_ext.contains(&"s-backlog-never-extracted".to_string()),
+        "默认近期窗口不应包含 30 天前的积压会话"
+    );
+
+    // 2. 不限窗口（回溯全部）时两个会话都必须被发现
+    let backfilled = service
+        .list_recent_conversation_sessions_at(
+            RecentConversationSessionListParams {
+                view: RecentConversationView::Time,
+                window_hours: Some(0),
+                limit: Some(100),
+                offset: Some(0),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let backfilled_ext: Vec<_> = backfilled
+        .iter()
+        .map(|s| s.session.external_id.clone())
+        .collect();
+    assert!(backfilled_ext.contains(&"s-active-recent".to_string()));
+    assert!(
+        backfilled_ext.contains(&"s-backlog-never-extracted".to_string()),
+        "回溯扫描必须发现从未提炼（水位 0）的历史积压会话"
+    );
+
+    // 3. 积压会话确实还没有任何水位记录
+    let backlog_item = backfilled
+        .iter()
+        .find(|s| s.session.external_id == "s-backlog-never-extracted")
+        .expect("backlog session discovered");
+    assert_eq!(backlog_item.turn_count, 2);
+    let slug = crate::backend::application::memory::project_path_to_slug(
+        backlog_item.project_path.as_deref().unwrap_or(""),
+    );
+    assert_eq!(
+        service
+            .check_memory_session_watermark_in(&slug, &backlog_item.session.id, &storage)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // 4. 流水线第一阶段必须按回溯扫描口径发现积压会话
+    let report = service
+        .run_session_branch_workflow_at(None, Some(&storage), now)
+        .await
+        .unwrap();
+    assert_eq!(
+        report.scanned_count, 2,
+        "流水线扫描必须同时覆盖窗口内与窗口外的积压会话"
+    );
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+/// 未处理会话发现必须在分页之前完成过滤：小 limit 不能把积压会话截断掉。
+#[tokio::test]
+async fn test_unprocessed_session_scan_filters_before_paging() {
+    use crate::backend::application::memory::UnprocessedSessionScanParams;
+
+    let tmp =
+        std::env::temp_dir().join(format!("memory-unprocessed-scan-{}", uuid::Uuid::new_v4()));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
+    let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let pool = service.db.pool();
+    let tenant_id = service.tenant_id().to_string();
+    let storage = service.memory_storage();
+
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "adapter-scan".to_string(),
+        name: "Scan Adapter".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationStream {
+        id: "source-scan".to_string(),
+        adapter_id: "adapter-scan".to_string(),
+        name: "Scan Source".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/fixture/scan".to_string(),
+        config_json: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now();
+    // 3 条「新近但已提炼完」的会话 + 1 条「最旧但从未提炼」的积压会话。
+    // 积压会话按 updated_at 倒序排在最后，只有分页前过滤才能被检出。
+    let mut sessions = Vec::new();
+    for index in 0..3 {
+        let ts = (now - chrono::Duration::minutes(index as i64 + 1)).to_rfc3339();
+        sessions.push(crate::backend::domain::NormalizedConversationSession {
+            external_id: format!("s-done-{index}"),
+            title: Some(format!("Done {index}")),
+            project_path: Some("~/code-space/scan-project".to_string()),
+            started_at: Some(ts.clone()),
+            updated_at: Some(ts.clone()),
+            source_locator: None,
+            source_fingerprint: None,
+            turns: vec![crate::backend::domain::NormalizedConversationTurn {
+                external_id: Some("t0".to_string()),
+                turn_index: 0,
+                prompt: "已提炼完成的会话".to_string(),
+                title: None,
+                started_at: Some(ts.clone()),
+                ended_at: Some(ts),
+                model: None,
+                parts: vec![],
+                ..Default::default()
+            }],
+            execution_origin: None,
+            execution_purpose: None,
+            user_visible: Some(true),
+        });
+    }
+    let backlog_ts = (now - chrono::Duration::days(20)).to_rfc3339();
+    sessions.push(crate::backend::domain::NormalizedConversationSession {
+        external_id: "s-backlog".to_string(),
+        title: Some("Backlog".to_string()),
+        project_path: Some("~/code-space/scan-project".to_string()),
+        started_at: Some(backlog_ts.clone()),
+        updated_at: Some(backlog_ts.clone()),
+        source_locator: None,
+        source_fingerprint: None,
+        turns: vec![crate::backend::domain::NormalizedConversationTurn {
+            external_id: Some("t0".to_string()),
+            turn_index: 0,
+            prompt: "从未提炼的积压会话".to_string(),
+            title: None,
+            started_at: Some(backlog_ts.clone()),
+            ended_at: Some(backlog_ts),
+            model: None,
+            parts: vec![],
+            ..Default::default()
+        }],
+        execution_origin: None,
+        execution_purpose: None,
+        user_visible: Some(true),
+    });
+
+    crate::backend::store::import_conversation_sessions_sqlx(
+        pool, &tenant_id, &source, &sessions, false,
+    )
+    .await
+    .unwrap();
+
+    // 把 3 条新近会话的水位推到满，只留下积压会话未处理
+    let mut project_state = crate::backend::domain::memory::ProjectMemoryState::new(
+        crate::backend::application::memory::project_path_to_slug("~/code-space/scan-project"),
+    );
+    let done_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM conversation_sessions WHERE tenant_id = ?1 AND external_id LIKE 's-done-%'",
+    )
+    .bind(&tenant_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for id in &done_ids {
+        project_state.set_watermark(id, 1);
+    }
+    storage
+        .write_project_state_atomic(
+            &crate::backend::application::memory::project_path_to_slug("~/code-space/scan-project"),
+            &project_state,
+        )
+        .unwrap();
+
+    let scanned = service
+        .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
+            list: asset_core_params(),
+            limit: 1,
+            offset: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(scanned.len(), 1);
+    assert_eq!(scanned[0].session.external_id, "s-backlog");
+
+    fn asset_core_params() -> crate::backend::application::ConversationSessionListParams {
+        crate::backend::application::ConversationSessionListParams {
+            limit: Some(1),
+            offset: Some(0),
+            ..Default::default()
+        }
+    }
+
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn list_unprocessed_sessions_does_not_collide_on_shared_8_hex_short_id() {
+    use crate::backend::application::memory::UnprocessedSessionScanParams;
+
+    let tmp = std::env::temp_dir().join(format!(
+        "assetiweave-unproc-collision-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let db_path = tmp.join("db").join("app.db");
+    std::fs::create_dir_all(tmp.join("db")).unwrap();
+
+    let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let pool = service.pool();
+    let tenant_id = service.tenant_id().to_string();
+    let storage = service.memory_storage();
+
+    let adapter = crate::backend::domain::ConversationAdapter {
+        id: "ad-wm-col".to_string(),
+        name: "Codex".to_string(),
+        kind: crate::backend::domain::ConversationAdapterKind::External,
+        version: "1.0.0".to_string(),
+        enabled: true,
+        manifest_path: None,
+        executable_path: None,
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: crate::backend::domain::ConversationAdapterTrustState::Trusted,
+        protocol_version: Some(1),
+        capabilities: vec!["read_session".to_string()],
+        input_kinds: vec![crate::backend::domain::ConversationSourceKind::Directory],
+        card_contract_version: None,
+        card_kinds: Vec::new(),
+        projection_version: Some(1),
+        app_kind: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    let source = crate::backend::domain::ConversationStream {
+        id: "src-wm-col".to_string(),
+        adapter_id: "ad-wm-col".to_string(),
+        name: "Local".to_string(),
+        kind: crate::backend::domain::ConversationSourceKind::Directory,
+        location: "/tmp".to_string(),
+        config_json: None,
+        created_at: "2026-10-21T10:00:00Z".to_string(),
+        updated_at: "2026-10-21T10:00:00Z".to_string(),
+    };
+    crate::backend::store::upsert_conversation_adapter_sqlx(pool, &tenant_id, &adapter)
+        .await
+        .unwrap();
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &tenant_id, &source)
+        .await
+        .unwrap();
+
+    let sess_done = format!("conversation-session-deadbeef{}", "a".repeat(56));
+    let sess_unprocessed = format!("conversation-session-deadbeef{}", "b".repeat(56));
+    let ts = chrono::Utc::now().to_rfc3339();
+
+    for (sess_id, ext_id, title) in [
+        (&sess_done, "ext-done", "Done Session"),
+        (&sess_unprocessed, "ext-unproc", "Unprocessed Session"),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_sessions (
+                id, tenant_id, source_id, adapter_id, external_id, title,
+                missing, created_at, imported_at, execution_origin, user_visible
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7, 'user', 1)",
+        )
+        .bind(sess_id)
+        .bind(&tenant_id)
+        .bind(&source.id)
+        .bind(&adapter.id)
+        .bind(ext_id)
+        .bind(title)
+        .bind(&ts)
+        .execute(pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO conversation_turns (
+                id, tenant_id, session_id, turn_index, prompt, started_at, imported_at
+            ) VALUES (?1, ?2, ?3, 0, 'hello', ?4, ?4)",
+        )
+        .bind(format!("conversation-turn-{}", ext_id))
+        .bind(&tenant_id)
+        .bind(sess_id)
+        .bind(&ts)
         .execute(pool)
         .await
         .unwrap();
     }
 
-    let handle = service
-        .start_memory_pipeline(MemoryPipelineParams::background())
+    service
+        .advance_memory_session_watermark_in("proj-col", &sess_done, 1, &storage)
         .await
         .unwrap();
 
-    let snapshot = handle
-        .wait_until_finished(service.runtime.task_runtime())
+    let watermarks = service
+        .memory_session_watermark_index_in(&storage)
         .await
-        .expect("pipeline snapshot");
-
-    let stage1 = snapshot
-        .stages
-        .iter()
-        .find(|s| s.id == stages::SESSION_FACTS)
-        .expect("stage 1");
-
-    // 验证失败卡片数量：最多 3 条采样 + 1 条汇总 = 4 条，绝不膨胀至 5 条或以上
-    assert!(
-        stage1.failures.len() <= 4,
-        "failures count should be capped, got {}",
-        stage1.failures.len()
+        .unwrap();
+    assert_eq!(
+        crate::backend::domain::memory::lookup_watermark_in_index(&watermarks, &sess_done),
+        Some(1)
     );
-    assert!(
-        stage1
-            .failures
-            .iter()
-            .any(|f| f.code == "session_facts_partial_failed"),
-        "must contain aggregate summary failure"
+    assert_eq!(
+        crate::backend::domain::memory::lookup_watermark_in_index(&watermarks, &sess_unprocessed),
+        None
     );
-}
 
-#[tokio::test]
-async fn test_queue_heartbeat_keeps_memory_agent_session_active_during_permit_wait() {
-    use crate::backend::infrastructure::agent_execution::AiExecutionProgressSink;
+    let unprocessed = service
+        .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {
+            list: Default::default(),
+            limit: 10,
+            offset: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(unprocessed.len(), 1);
+    assert_eq!(unprocessed[0].session.id, sess_unprocessed);
 
-    let db_path = std::env::temp_dir().join(format!(
-        "memory-pipeline-test-queue-{}.sqlite",
-        uuid::Uuid::new_v4()
-    ));
-    let service = AppService::open_with_db_path(db_path).await.unwrap();
-
-    let session =
-        crate::backend::application::memory::memory_agent_session::ActiveMemoryAgentSession::start(
-            &service.runtime,
-            crate::backend::application::memory::memory_agent_session::MemoryAgentSessionParams {
-                tenant_id: "default",
-                scope: "session",
-                job_id: "job-queue-test-1",
-                task_id: Some("task-1"),
-                agent_id: "builtin:assistant",
-                display_name: Some("Test Agent".to_string()),
-                model: None,
-                prompt_summary: "测试排队心跳保活",
-                custom_session_ref: Some(crate::backend::domain::agents::AgentSessionRef::new(
-                    "sm-job-queue-test-1",
-                )),
-                persistent: false,
-            },
-        );
-
-    // 初始活跃时间差应在极小范围内 (< 1s)
-    let initial_elapsed = session.elapsed_since_active();
-    assert!(initial_elapsed.as_millis() < 1000);
-
-    // 模拟在队列中排队，阶段心跳 Queued 触发
-    session
-        .sink
-        .set_phase(crate::backend::infrastructure::agent_execution::AiExecutionPhase::Queued);
-    let after_queued = session.elapsed_since_active();
-    assert!(after_queued.as_millis() < 500);
-
-    // 模拟拿到许可证，进入 Resolving 阶段触发 touch
-    session
-        .sink
-        .set_phase(crate::backend::infrastructure::agent_execution::AiExecutionPhase::Resolving);
-    let after_resolving = session.elapsed_since_active();
-    assert!(after_resolving.as_millis() < 500);
-
-    // 验证 session_streams 的 touch_by_ref
-    service
-        .runtime
-        .session_streams()
-        .touch_by_ref("sm-job-queue-test-1");
-    let after_touch = service
-        .runtime
-        .session_streams()
-        .elapsed_since_active_by_ref("sm-job-queue-test-1")
-        .expect("session stream exists");
-    assert!(after_touch.as_millis() < 500);
+    std::fs::remove_dir_all(tmp).ok();
 }

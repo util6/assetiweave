@@ -7,16 +7,37 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-fn extract_install_artifact_bytes(
+async fn extract_install_artifact_bytes(
     spec: &ConversationAdapterPackageInstallSpec,
     bytes: Vec<u8>,
     staging_dir: &Path,
 ) -> AppResult<PathBuf> {
-    super::super::conversation_adapter_installer::extract_install_artifact_reader(
-        spec,
-        Cursor::new(bytes),
-        staging_dir,
-    )
+    // #340：解压安全边界已收敛到 `plugin_manager::ArtifactInstaller`，这些用例
+    // 通过它验证 zip-slip / Windows 设备名 / 大小写碰撞仍被拒绝。
+    use sha2::{Digest, Sha256};
+
+    let _ = spec;
+    fs::create_dir_all(staging_dir).expect("create staging");
+    let artifact = staging_dir.join("artifact.zip");
+    fs::write(&artifact, &bytes).expect("write artifact");
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let target = staging_dir.join("extracted");
+    let artifact_spec = plugin_manager::ArtifactSpec::new(
+        plugin_manager::ArtifactSource::local(artifact),
+        plugin_manager::ArtifactFormat::Zip,
+        sha,
+    );
+    let installer =
+        plugin_manager::ArtifactInstaller::with_defaults().map_err(AppError::external)?;
+    installer
+        .install(
+            &artifact_spec,
+            &target,
+            plugin_manager::ProgressReporter::none(),
+        )
+        .await
+        .map_err(AppError::external)?;
+    Ok(target)
 }
 
 fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalogItem {
@@ -49,7 +70,7 @@ fn catalog_item(id: &str, adapter_id: Option<&str>) -> ConversationScriptCatalog
 
 #[test]
 fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
-    let mut item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let mut item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     item.expected_package_hash = Some("package-hash".to_string());
     item.expected_artifact_hash = Some("artifact-hash".to_string());
     item.artifact_size = Some(42);
@@ -74,7 +95,7 @@ fn legacy_catalog_item_reverse_maps_to_native_install_spec() {
 
 #[test]
 fn native_install_spec_github_source_preserves_tree_location() {
-    let item = catalog_item("io.github.util6.codex-session", Some("codex"));
+    let item = catalog_item("com.assetiweave.codex-session", Some("codex"));
     let spec = item.to_install_spec();
 
     let location =
@@ -110,6 +131,7 @@ fn adapter(id: &str, version: &str) -> ConversationAdapter {
         card_contract_version: None,
         card_kinds: Vec::new(),
         projection_version: Some(1),
+        app_kind: None,
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-01-01T00:00:00Z".to_string(),
     }
@@ -300,7 +322,7 @@ fn package_version(
     installed_at: &str,
 ) -> crate::backend::domain::ConversationAdapterPackageVersion {
     crate::backend::domain::ConversationAdapterPackageVersion {
-        package_id: "io.github.util6.test".to_string(),
+        package_id: "com.assetiweave.test".to_string(),
         version: version.to_string(),
         install_dir: format!("/tmp/versions/{version}"),
         artifact_hash: None,
@@ -310,8 +332,8 @@ fn package_version(
     }
 }
 
-#[test]
-fn artifact_zip_rejects_path_traversal() {
+#[tokio::test]
+async fn artifact_zip_rejects_path_traversal() {
     use std::io::Write;
 
     let root =
@@ -323,19 +345,19 @@ fn artifact_zip_rejects_path_traversal() {
         .expect("start unsafe zip entry");
     writer.write_all(b"escape").expect("write unsafe zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.escape-test", Some("escape-test"));
+    let mut item = catalog_item("com.assetiweave.escape-test", Some("escape-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
-    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"));
+    let result = extract_install_artifact_bytes(&spec, bytes, &root.join("staging")).await;
 
     assert!(result.is_err());
     assert!(!root.join("escape.txt").exists());
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_windows_reserved_file_names() {
+#[tokio::test]
+async fn artifact_zip_rejects_windows_reserved_file_names() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -349,19 +371,20 @@ fn artifact_zip_rejects_windows_reserved_file_names() {
         .expect("start reserved zip entry");
     writer.write_all(b"reserved").expect("write zip entry");
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.reserved-test", Some("reserved-test"));
+    let mut item = catalog_item("com.assetiweave.reserved-test", Some("reserved-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("reserved Windows name must be rejected");
 
     assert!(error.to_string().contains("reserved on Windows"));
     let _ = fs::remove_dir_all(root);
 }
 
-#[test]
-fn artifact_zip_rejects_case_insensitive_path_collisions() {
+#[tokio::test]
+async fn artifact_zip_rejects_case_insensitive_path_collisions() {
     use std::io::Write;
 
     let root = std::env::temp_dir().join(format!(
@@ -377,11 +400,12 @@ fn artifact_zip_rejects_case_insensitive_path_collisions() {
         writer.write_all(b"entry").expect("write zip entry");
     }
     let bytes = writer.finish().expect("finish zip").into_inner();
-    let mut item = catalog_item("io.github.util6.collision-test", Some("collision-test"));
+    let mut item = catalog_item("com.assetiweave.collision-test", Some("collision-test"));
     item.source.kind = ConversationScriptCatalogSourceKind::ArtifactZip;
 
     let spec = item.to_install_spec();
     let error = extract_install_artifact_bytes(&spec, bytes, &root.join("staging"))
+        .await
         .expect_err("case-insensitive collision must be rejected");
 
     assert!(error.to_string().contains("colliding paths"));
@@ -470,16 +494,13 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .await
         .expect("open service");
     let adapter = adapter("external-preflight", "1.0.0");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "external-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "External preflight source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
@@ -492,31 +513,21 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
     .await
     .map_err(AppError::external)
     .expect("seed adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(service.db.pool(), &tenant_id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(service.db.pool(), &tenant_id, &source)
         .await
         .map_err(AppError::external)
         .expect("seed source");
-    sqlx::query(
-        r#"
-            INSERT INTO conversation_sync_runs (
-                tenant_id, id, source_id, adapter_id, status, started_at,
-                session_count, turn_count, warning_count
-            ) VALUES (?1, 'running-sync', ?2, ?3, 'running',
-                      '2026-07-15T00:00:00Z', 0, 0, 0)
-            "#,
+    let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
+        crate::backend::infrastructure::tasks::TaskKind::ConversationSync,
+        None,
     )
-    .bind(&tenant_id)
-    .bind(&source.id)
-    .bind(&adapter.id)
-    .execute(service.db.pool())
-    .await
-    .map_err(AppError::external)
-    .expect("seed preflight records");
-    service
+    .with_tenant_id(tenant_id.clone());
+    let _ = service
         .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+        .task_runtime()
+        .register_external(spec)
+        .expect("seed preflight records");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -551,16 +562,13 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         .expect("open service");
     let current_tenant_id = service.tenant_id().to_string();
     let adapter = adapter("cross-tenant-preflight", "1.0.0");
-    let source = ConversationSource {
+    let source = ConversationStream {
         id: "cross-tenant-preflight-source".to_string(),
         adapter_id: adapter.id.clone(),
         name: "Cross-tenant preflight source".to_string(),
         kind: crate::backend::domain::ConversationSourceKind::Directory,
         location: root.join("sessions").to_string_lossy().to_string(),
         config_json: None,
-        enabled: true,
-        last_synced_at: None,
-        last_sync_status: None,
         created_at: "2026-07-15T00:00:00Z".to_string(),
         updated_at: "2026-07-15T00:00:00Z".to_string(),
     };
@@ -579,30 +587,20 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
     crate::backend::store::upsert_conversation_adapter_sqlx(pool, &other_tenant.id, &adapter)
         .await
         .expect("seed other tenant adapter");
-    crate::backend::store::upsert_conversation_source_sqlx(pool, &other_tenant.id, &source)
+    crate::backend::store::upsert_conversation_stream_sqlx(pool, &other_tenant.id, &source)
         .await
         .expect("seed other tenant source");
-    sqlx::query(
-        r#"
-            INSERT INTO conversation_sync_runs (
-                tenant_id, id, source_id, adapter_id, status, started_at,
-                session_count, turn_count, warning_count
-            ) VALUES (?1, 'running-sync', ?2, ?3, 'running',
-                      '2026-07-15T00:00:00Z', 0, 0, 0)
-            "#,
+    let spec = crate::backend::infrastructure::tasks::TaskSpec::new(
+        crate::backend::infrastructure::tasks::TaskKind::ConversationSync,
+        None,
     )
-    .bind(&other_tenant.id)
-    .bind(&source.id)
-    .bind(&source.adapter_id)
-    .execute(pool)
-    .await
-    .map_err(AppError::external)
-    .expect("seed sync run");
-    service
+    .with_tenant_id(other_tenant.id.clone());
+    let _ = service
         .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+        .task_runtime()
+        .register_external(spec)
+        .expect("seed sync run");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -639,11 +637,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
     )
     .await
     .expect("seed built-in adapter");
-    service
-        .runtime
-        .refresh_conversation_adapter_catalog()
-        .await
-        .expect("refresh test adapter catalog");
+    // Enablement is now read from plugins.json per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -665,6 +659,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
         .expect("disable built-in adapter");
     let retained = service
         .list_conversation_adapters()
+        .await
         .expect("list adapters")
         .into_iter()
         .find(|adapter| adapter.id == "builtin-preflight")
@@ -673,6 +668,21 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
 
     drop(service);
     let _ = fs::remove_dir_all(root);
+}
+
+/// 列出一个受管包当前的不可变快照目录名（排序后），用于断言「零写盘」。
+fn workspace_snapshot_dirs(package_root: &Path) -> Vec<String> {
+    let versions = package_root.join("versions");
+    let Ok(entries) = fs::read_dir(&versions) else {
+        return Vec::new();
+    };
+    let mut names = entries
+        .flatten()
+        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    names.sort();
+    names
 }
 
 #[cfg(unix)]
@@ -724,6 +734,24 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         permissions.set_mode(0o755);
         fs::set_permissions(&executable, permissions).expect("make adapter executable");
     };
+    // #322：内容变化必须同步递增两份清单的 `version`，因此每个新修订都要先升版本。
+    let set_version = |version: &str| {
+        for name in [
+            "conversation-adapter-package.json",
+            "conversation-adapter.json",
+        ] {
+            let path = package_dir.join(name);
+            let mut value: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).expect("read manifest"))
+                    .expect("parse manifest");
+            value["version"] = serde_json::Value::String(version.to_string());
+            fs::write(
+                &path,
+                serde_json::to_string_pretty(&value).expect("serialize manifest"),
+            )
+            .expect("write manifest");
+        }
+    };
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
         );
@@ -747,6 +775,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     assert_ne!(first_install, package_dir);
     assert!(first_install.join("adapter.sh").is_file());
 
+    set_version("1.0.1");
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
         );
@@ -767,6 +796,21 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
     assert!(!first_install.exists());
     assert!(second_install.is_dir());
 
+    let package_before_failure = service
+        .load_conversation_adapter_package("com.util6.external-test")
+        .await
+        .expect("load package before failed revision")
+        .expect("active package before failed revision");
+    let adapter_before_failure = crate::backend::store::load_conversation_adapter_sqlx(
+        service.pool(),
+        service.tenant_id(),
+        "external-test",
+    )
+    .await
+    .expect("load adapter before failed revision")
+    .expect("active adapter before failed revision");
+
+    set_version("1.0.2");
     write_executable("#!/bin/sh\ncat >/dev/null\nprintf 'invalid\\n'\n");
     let error = promote_conversation_adapter_workspace_package(
         &service,
@@ -782,45 +826,96 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         .await
         .expect("load retained package")
         .expect("retained package");
-    assert_eq!(PathBuf::from(retained.install_dir), second_install);
+    assert_eq!(PathBuf::from(&retained.install_dir), second_install);
     assert!(second_install.is_dir());
 
-    fs::write(
-        package_dir.join("conversation-adapter-package.json"),
-        fs::read_to_string(package_dir.join("conversation-adapter-package.json"))
-            .expect("read package manifest")
-            .replace("\"version\": \"1.0.0\"", "\"version\": \"0.9.0\""),
+    // #195：失败晋升不得留下任何半写入的受信任记录，DB 行必须与晋升前逐字段一致。
+    assert_eq!(
+        retained, package_before_failure,
+        "a failed promotion must not mutate the package row"
+    );
+    let adapter_after_failure = crate::backend::store::load_conversation_adapter_sqlx(
+        service.pool(),
+        service.tenant_id(),
+        "external-test",
     )
-    .expect("write older package manifest");
-    fs::write(
-        package_dir.join("conversation-adapter.json"),
-        fs::read_to_string(package_dir.join("conversation-adapter.json"))
-            .expect("read adapter manifest")
-            .replace("\"version\": \"1.0.0\"", "\"version\": \"0.9.0\""),
-    )
-    .expect("write older adapter manifest");
+    .await
+    .expect("load adapter after failed revision")
+    .expect("active adapter after failed revision");
+    assert_eq!(
+        adapter_after_failure, adapter_before_failure,
+        "a failed promotion must not mutate the adapter row"
+    );
+    let prepared_root = managed_root
+        .join("packages")
+        .join("com.util6.external-test")
+        .join("prepared");
+    let prepared_leftovers = fs::read_dir(&prepared_root)
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(
+        prepared_leftovers, 0,
+        "a failed promotion must not leave staging directories behind"
+    );
+
+    let snapshot_dirs_after_failure = workspace_snapshot_dirs(
+        &managed_root
+            .join("packages")
+            .join("com.util6.external-test"),
+    );
+
+    // #322：同版本改内容必须被阻断，并把变更文件与字节差一并报出。
+    set_version("1.0.1");
     write_executable(
             "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":3}}'\n",
         );
-    let skipped = promote_conversation_adapter_workspace_package(
+    let not_incremented = promote_conversation_adapter_workspace_package(
         &service,
         &package_dir,
         &managed_root,
         false,
     )
     .await
-    .expect("skip older workspace revision");
-    assert_eq!(skipped["upgraded"], false);
-    assert_eq!(skipped["skipped"], true);
-    assert_eq!(skipped["reason"], "active_version_newer");
-    assert_eq!(skipped["active_version"], "1.0.0");
-    let retained_after_skip = service
+    .expect_err("a changed package that keeps its version must be rejected");
+    assert_eq!(
+        not_incremented.code(),
+        "conversation_adapter_version_not_incremented"
+    );
+    let message = not_incremented.to_string();
+    assert!(message.contains("adapter.sh"), "{message}");
+    assert!(message.contains("increment `version`"), "{message}");
+    assert_eq!(
+        workspace_snapshot_dirs(
+            &managed_root
+                .join("packages")
+                .join("com.util6.external-test")
+        ),
+        snapshot_dirs_after_failure,
+        "a rejected version must not add a runtime snapshot"
+    );
+
+    // #322：版本倒退必须报错，而不是静默跳过。
+    set_version("0.9.0");
+    let downgrade = promote_conversation_adapter_workspace_package(
+        &service,
+        &package_dir,
+        &managed_root,
+        false,
+    )
+    .await
+    .expect_err("a downgrade must be rejected");
+    assert_eq!(downgrade.code(), "conversation_adapter_version_downgrade");
+    assert!(
+        downgrade.to_string().contains("lower than"),
+        "unexpected downgrade error: {downgrade}"
+    );
+    let retained_after_rejection = service
         .load_conversation_adapter_package("com.util6.external-test")
         .await
-        .expect("load package after skipped downgrade")
-        .expect("retained package after skipped downgrade");
+        .expect("load package after rejected downgrade")
+        .expect("retained package after rejected downgrade");
     assert_eq!(
-        PathBuf::from(retained_after_skip.install_dir),
+        PathBuf::from(retained_after_rejection.install_dir),
         second_install
     );
 
@@ -897,18 +992,21 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
-    service
-        .register_conversation_adapter_local(ConversationAdapterLocalRegisterParams {
-            package_dir: package_dir.to_string_lossy().to_string(),
-            origin: ConversationAdapterPackageOrigin::LocalDirectory,
-            source_url: None,
-            git_ref: None,
-            git_commit: None,
-            dry_run: false,
-            yes: true,
-        })
-        .await
-        .expect("register local package");
+    // Registration promotes into the managed runtime directory. Pin the managed root
+    // inside the test tree so the unit suite never writes to the real user home.
+    let managed_root = root.join("managed-adapters");
+    promote_conversation_adapter_workspace_package_with_options(
+        &service,
+        &package_dir,
+        &managed_root,
+        false,
+        &WorkspacePromotionOptions {
+            enforce_directory_name: false,
+            ..WorkspacePromotionOptions::default()
+        },
+    )
+    .await
+    .expect("register local package");
     let registered = service
         .load_conversation_adapter_package("com.util6.external-test")
         .await
@@ -951,32 +1049,6 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
 fn conversation_script_catalog_uses_reqwest_not_ureq() {
     let source = include_str!("conversation_script_catalog/legacy_catalog.rs");
     assert!(!source.contains(concat!("ur", "eq::")));
-}
-
-#[test]
-fn conversation_script_catalog_fetch_text_loopback() {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0u8; 4096];
-        let _ = stream.read(&mut request);
-        let body = "test catalog text";
-        let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-        let _ = stream.write_all(response.as_bytes());
-    });
-    let result = fetch_catalog_text(&format!("http://{address}/catalog.txt")).unwrap();
-    assert_eq!(result, "test catalog text");
-    server.join().unwrap();
 }
 
 #[tokio::test]
@@ -1113,4 +1185,143 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
         "DB write must be skipped when state is unchanged"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snapshot() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root =
+        std::env::temp_dir().join(format!("assetiweave-workspace-common-{}", Uuid::new_v4()));
+    let package_dir = root.join("workspace").join("common-policy");
+    let managed_root = root.join("managed");
+    fs::create_dir_all(&package_dir).expect("create workspace package");
+    fs::write(
+        package_dir.join("conversation-adapter-package.json"),
+        r#"{
+  "schema_version": 1,
+  "package_id": "com.util6.common-policy",
+  "name": "Common Policy",
+  "version": "1.0.0",
+  "min_core_version": "0.1.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": ["probe", "read_session"],
+  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "changelog": []
+}"#,
+    )
+    .expect("write package manifest");
+    fs::write(
+        package_dir.join("conversation-adapter.json"),
+        r#"{
+  "schema_version": 1,
+  "id": "common-policy",
+  "name": "Common Policy",
+  "version": "1.0.0",
+  "protocol_version": 1,
+  "command": ["adapter.sh"],
+  "capabilities": ["probe", "read_session"],
+  "input_kinds": ["directory"]
+}"#,
+    )
+    .expect("write adapter manifest");
+    let executable = package_dir.join("adapter.sh");
+    fs::write(
+        &executable,
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
+    )
+    .expect("write adapter executable");
+    let mut permissions = fs::metadata(&executable)
+        .expect("adapter metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&executable, permissions).expect("make adapter executable");
+    fs::write(package_dir.join("payload-policy.mjs"), "bundled policy\n")
+        .expect("write bundled policy");
+    fs::write(
+        package_dir.join("shell-projector.cjs"),
+        "bundled projector\n",
+    )
+    .expect("write bundled projector");
+
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open service");
+    let common_dir = managed_root.join("common");
+    fs::create_dir_all(&common_dir).expect("create managed common dir");
+    let effective_policy = "export const effective = \"common\";\n";
+    let effective_projector = "// effective common projector\n";
+    fs::write(common_dir.join("payload-policy.mjs"), effective_policy)
+        .expect("write effective policy");
+    fs::write(common_dir.join("shell-projector.cjs"), effective_projector)
+        .expect("write effective projector");
+
+    let promoted = promote_conversation_adapter_workspace_package(
+        &service,
+        &package_dir,
+        &managed_root,
+        false,
+    )
+    .await
+    .expect("promote workspace");
+    let install_dir = PathBuf::from(
+        promoted["package"]["install_dir"]
+            .as_str()
+            .expect("install dir"),
+    );
+
+    assert_eq!(
+        fs::read_to_string(install_dir.join("payload-policy.mjs")).expect("read snapshot policy"),
+        effective_policy,
+        "the snapshot must freeze the common payload policy in force at promotion time"
+    );
+    assert_eq!(
+        fs::read_to_string(install_dir.join("shell-projector.cjs"))
+            .expect("read snapshot projector"),
+        effective_projector,
+        "the snapshot must freeze the common shell projector in force at promotion time"
+    );
+    assert!(
+        common_dir.join("reproject-runner.mjs").is_file(),
+        "promotion must materialize missing common helpers without overwriting the edited ones"
+    );
+    assert_eq!(
+        fs::read_to_string(common_dir.join("payload-policy.mjs")).expect("read effective policy"),
+        effective_policy,
+        "promotion must never rewrite the effective common scripts"
+    );
+
+    drop(service);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn discover_workspace_dirs_skips_reserved_managed_entries() {
+    let root = std::env::temp_dir().join(format!("aiw-202-discover-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create managed root");
+    for name in [
+        "packages",
+        "staging",
+        "common",
+        "runtime",
+        ".dev-sync-temp",
+        "codex",
+    ] {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).expect("create candidate dir");
+        fs::write(dir.join("conversation-adapter-package.json"), "{}")
+            .expect("write package marker");
+    }
+
+    let discovered = discover_conversation_adapter_workspace_dirs(&root)
+        .expect("discover workspace directories");
+    assert_eq!(
+        discovered,
+        vec![root.join("codex")],
+        "reserved infrastructure directories and hidden transfer dirs must never be promoted as workspaces"
+    );
+
+    let _ = fs::remove_dir_all(root);
 }

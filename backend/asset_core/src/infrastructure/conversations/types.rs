@@ -9,6 +9,32 @@ pub(super) const DEFAULT_MAX_CONTROL_LINE_BYTES: usize = 8 * 1024 * 1024;
 pub(super) const DEFAULT_MAX_ITEM_LINE_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const DEFAULT_MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct WebPluginManifestSection {
+    #[serde(
+        default,
+        alias = "protocolVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub protocol: Option<u32>,
+    #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
+    #[serde(
+        default,
+        alias = "targetDomains",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub target_domains: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<ConversationAdapterRuntime>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationAdapterManifest {
     #[serde(alias = "schemaVersion")]
@@ -31,6 +57,44 @@ pub struct ConversationAdapterManifest {
     pub card_kinds: Vec<ConversationCardKindDefinition>,
     #[serde(default, alias = "projectionVersion")]
     pub projection_version: Option<u32>,
+    /// 清单自声明的品牌归属（如 `claude`、`chatgpt`）。
+    ///
+    /// 可选字段：未声明时保持 `None`，存量清单与第三方市场适配器无需声明也能正常工作。
+    #[serde(default, alias = "appKind", skip_serializing_if = "Option::is_none")]
+    pub app_kind: Option<String>,
+    #[serde(
+        default,
+        alias = "webPluginProtocol",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub web_plugin_protocol: Option<u32>,
+    #[serde(
+        default,
+        alias = "targetDomains",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub target_domains: Vec<String>,
+    #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
+    #[serde(
+        default,
+        alias = "webCapabilities",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub web_capabilities: Vec<String>,
+    #[serde(
+        default,
+        alias = "webModes",
+        alias = "modes",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub web_modes: Vec<String>,
+    #[serde(default, alias = "webEntry", skip_serializing_if = "Option::is_none")]
+    pub web_entry: Option<String>,
+    #[serde(default, alias = "webRuntime", skip_serializing_if = "Option::is_none")]
+    pub web_runtime: Option<ConversationAdapterRuntime>,
+    #[serde(default, alias = "webPlugin", skip_serializing_if = "Option::is_none")]
+    pub web_plugin: Option<WebPluginManifestSection>,
 }
 
 impl ConversationAdapterManifest {
@@ -221,14 +285,20 @@ pub struct ExternalAdapterRunResult {
     pub session_descriptors: Vec<ConversationSessionDescriptor>,
     pub snapshot_complete: bool,
     pub sessions: Vec<NormalizedConversationSession>,
+    /// 适配器显式声明的「结构性跳过」（子代理轨迹、内部工单等）。
+    /// 只有这类跳过才允许写入增量水位；没有信号的零产出按失败处理并重试。
+    pub skipped_sessions: Vec<AdapterSkippedSession>,
     pub command_projections: Vec<ConversationCommandProjection>,
     pub markdown_export: Option<ExternalMarkdownExport>,
-    pub usage_events: Vec<crate::backend::store::conversations::usage_repo::RawUsageEventInput>,
-    pub next_cursor: Option<String>,
-    pub decoder_profile: Option<String>,
     pub diagnostics: Vec<String>,
     pub warnings: Vec<String>,
     pub stderr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AdapterSkippedSession {
+    pub external_id: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -298,10 +368,6 @@ pub struct ExternalAdapterLine {
     pub kind: String,
     #[serde(default)]
     pub item: Option<Value>,
-    #[serde(default)]
-    pub event: Option<Value>,
-    #[serde(default)]
-    pub usage_event: Option<Value>,
     #[serde(default)]
     pub message: Option<String>,
     #[serde(default)]

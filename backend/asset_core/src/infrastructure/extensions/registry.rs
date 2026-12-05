@@ -1,6 +1,4 @@
-use std::{path::PathBuf, sync::Arc};
-
-use arc_swap::ArcSwap;
+use std::path::PathBuf;
 
 use super::{Compatibility, PackageIdentity, ProbeSpec, ProcessInvocation};
 

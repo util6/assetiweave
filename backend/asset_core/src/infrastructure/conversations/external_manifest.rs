@@ -3,7 +3,7 @@ use super::prelude::*;
 
 pub fn validate_external_adapter_for_method(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     method: &str,
 ) -> InfraResult<()> {
     if adapter.kind != ConversationAdapterKind::External {
@@ -27,7 +27,7 @@ pub fn validate_external_adapter_for_method(
             adapter.id
         )));
     }
-    if !adapter.input_kinds.iter().any(|kind| *kind == source.kind) {
+    if !adapter.input_kinds.contains(&source.kind) {
         return Err(InfraError::external(format!(
             "external conversation adapter {} does not support source kind {:?}",
             adapter.id, source.kind
@@ -79,7 +79,7 @@ pub fn validate_external_adapter_manifest_for_method(
     Ok(())
 }
 
-pub fn source_config_value(source: &ConversationSource) -> InfraResult<Option<Value>> {
+pub fn source_config_value(source: &ConversationStream) -> InfraResult<Option<Value>> {
     match source.config_json.as_deref() {
         Some(text) if !text.trim().is_empty() => Ok(Some(
             serde_json::from_str::<Value>(text).map_err(InfraError::external)?,
@@ -98,7 +98,7 @@ pub fn adapter_from_registration_preview(value: Value) -> InfraResult<Conversati
 
 pub async fn list_conversation_adapter_runtime_statuses_with_settings(
     adapters: &[ConversationAdapter],
-    sources: &[ConversationSource],
+    sources: &[ConversationStream],
     settings: &Value,
 ) -> InfraResult<Vec<ConversationAdapterRuntimeStatus>> {
     let mut requirements = adapter_runtime_requirements(adapters);
@@ -130,7 +130,16 @@ pub fn validate_external_adapter_manifest(
         None
     };
     let manifest_hash = hash_bytes(manifest_text.as_bytes());
-    let content_hash = adapter_content_hash(&manifest_hash, executable_hash.as_deref());
+    let policy_path = manifest_dir.join("payload-policy.mjs");
+    let policy_hash = if policy_path.is_file() {
+        Some(hash_file(&policy_path)?)
+    } else {
+        None
+    };
+    let mut content_hash = adapter_content_hash(&manifest_hash, executable_hash.as_deref());
+    if let Some(policy_hash) = policy_hash {
+        content_hash = hash_bytes(format!("{content_hash}\npolicy:{policy_hash}").as_bytes());
+    }
     let mut warnings = Vec::new();
     if executable_hash.is_none() {
         warnings.push(format!(
@@ -211,8 +220,42 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
         }
         None => validate_adapter_entry_path("adapter command", &manifest.command[0])?,
     }
+    let web_protocol = manifest.web_plugin_protocol.or_else(|| {
+        manifest
+            .web_plugin
+            .as_ref()
+            .and_then(|section| section.protocol)
+    });
+    if let Some(version) = web_protocol {
+        if version != 2 {
+            return Err(InfraError::external(format!(
+                "unsupported web_plugin_protocol: {version}"
+            )));
+        }
+    }
+    let is_web_v2 = web_protocol == Some(2);
+    if let Some(entry) = manifest.web_entry.as_deref() {
+        validate_adapter_entry_path("web plugin entry", entry)?;
+    }
+    if let Some(runtime) = manifest.web_runtime.as_ref() {
+        validate_adapter_entry_path("web plugin runtime entry", &runtime.entry)?;
+        if let Some(version) = runtime.version.as_deref() {
+            validate_runtime_version_constraint(version)?;
+        }
+    }
+    if let Some(section) = manifest.web_plugin.as_ref() {
+        if let Some(entry) = section.entry.as_deref() {
+            validate_adapter_entry_path("web plugin entry", entry)?;
+        }
+        if let Some(runtime) = section.runtime.as_ref() {
+            validate_adapter_entry_path("web plugin runtime entry", &runtime.entry)?;
+            if let Some(version) = runtime.version.as_deref() {
+                validate_runtime_version_constraint(version)?;
+            }
+        }
+    }
     for capability in &manifest.capabilities {
-        if !matches!(
+        let supported = matches!(
             capability.as_str(),
             "probe"
                 | "list_sessions"
@@ -220,8 +263,11 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
                 | "export_markdown"
                 | "web_records"
                 | "project_command_parts"
+                // legacy capability, declared by third-party adapters; ignored since #239
                 | "read_usage"
-        ) {
+        ) || (is_web_v2
+            && matches!(capability.as_str(), "login" | "whoami" | "sync"));
+        if !supported {
             return Err(InfraError::external(format!(
                 "unsupported adapter capability: {capability}"
             )));

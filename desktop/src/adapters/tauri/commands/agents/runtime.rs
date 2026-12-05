@@ -4,7 +4,6 @@ use crate::adapters::app_state::AppState;
 use crate::adapters::tauri::background_tasks::{AiExecutionTaskGetParams, AiExecutionTaskSnapshot};
 use crate::backend::application::agents::{
     AgentConnectionCheckRequest, AgentConnectionResult, AgentModelsRequest, AgentModelsResult,
-    AgentSessionGetParams, AgentSessionGetResult,
 };
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;

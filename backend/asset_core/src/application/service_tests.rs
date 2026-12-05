@@ -52,7 +52,7 @@ async fn test_execute_task_shadow_admission_is_not_user_visible() {
         .expect("open service");
 
     let spec =
-        TaskSpec::new(TaskKind::ConversationUsageScan, None).with_admission(TaskAdmission::Shadow);
+        TaskSpec::new(TaskKind::ModelPricingSync, None).with_admission(TaskAdmission::Shadow);
 
     let handle = service
         .execute_task(spec, |_cx| async move {

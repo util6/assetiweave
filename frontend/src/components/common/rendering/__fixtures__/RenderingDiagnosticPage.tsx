@@ -11,9 +11,11 @@ import {
   fallbackAssets,
 } from "../../../../mock/catalog";
 import {
+  AppSessionBrowser,
   ConversationShell,
   ConversationContentSearchResults,
-  SessionQuestionWorkspace,
+  SessionTurnWorkspace,
+  type ConversationAppSessionGroup,
 } from "../../../../pages/conversations/ConversationsPage";
 import { DEFAULT_CONVERSATION_CONTENT_VISIBILITY } from "../../../conversations/ConversationContentCards";
 import { DEFAULT_CONVERSATION_CONTENT_CARD_COLORS } from "../../../../store/settings/settingsSchema";
@@ -22,11 +24,18 @@ import { RenderSafeScrollSurface } from "../RenderSafeScrollSurface";
 import { createConversationRenderingStressFixture } from "./conversationRenderingStressFixture";
 import { readScrollCoverage, sampleScrollCoverage } from "./scrollCoverage";
 import { applyThemeToElement } from "../../../../theme/cssVars";
-import type { ConversationSessionDetail } from "../../../../types";
+import type { ConversationSessionListItem } from "../../../../types";
 import "../../../../styles/index.css";
 
-const question = createConversationRenderingStressFixture();
-const session: ConversationSessionDetail = {
+const fixture = createConversationRenderingStressFixture();
+const turnDetails = fixture.turns.map((turn) => ({
+  turn,
+  parts: [],
+  projected_content_nodes: fixture.projected_content_nodes.filter(
+    (node) => node.turn_id === turn.id,
+  ),
+}));
+const session = {
   session: {
     id: "rendering-stress-session",
     source_id: "fixture",
@@ -38,9 +47,48 @@ const session: ConversationSessionDetail = {
     created_at: "2026-08-16T00:00:00.000Z",
     imported_at: "2026-08-16T00:00:00.000Z",
   },
-  questions: [question],
+  turns: turnDetails,
 };
+const BROWSER_SESSION_COUNT = 130;
+const BROWSER_PROJECT_KEY = "/fixture/browser-project";
 const noop = () => {};
+
+function createBrowserSession(index: number): ConversationSessionListItem {
+  return {
+    adapter_id: "codex",
+    created_at: "2026-08-16T00:00:00.000Z",
+    external_id: `browser-${index + 1}`,
+    id: `browser-session-${index + 1}`,
+    imported_at: "2026-08-16T00:00:00.000Z",
+    missing: false,
+    project_path: BROWSER_PROJECT_KEY,
+    source_id: "fixture",
+    title: `Browser session ${String(index + 1).padStart(3, "0")}`,
+    turn_count: 1,
+    updated_at: "2026-08-16T00:00:00.000Z",
+  };
+}
+
+function createBrowserGroups(): ConversationAppSessionGroup[] {
+  const sessions = Array.from({ length: BROWSER_SESSION_COUNT }, (_, index) =>
+    createBrowserSession(index),
+  );
+  return [
+    {
+      app: { appKind: "codex", id: "codex", name: "Codex" },
+      projectGroups: [
+        {
+          key: BROWSER_PROJECT_KEY,
+          projectPath: BROWSER_PROJECT_KEY,
+          sessions,
+          turnCount: sessions.length,
+        },
+      ],
+      sessions,
+      turnCount: sessions.length,
+    },
+  ];
+}
 
 function DiagnosticPage() {
   const { t } = useI18n();
@@ -48,8 +96,13 @@ function DiagnosticPage() {
   const [count, setCount] = useState(130);
   const [grid, setGrid] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [browserDetailOpen, setBrowserDetailOpen] = useState(false);
+  const [browserAppId, setBrowserAppId] = useState("codex");
+  const [browserProjectKey, setBrowserProjectKey] =
+    useState(BROWSER_PROJECT_KEY);
   const [report, setReport] = useState("");
   const [running, setRunning] = useState(false);
+  const browserGroups = useMemo(createBrowserGroups, []);
   const assets = useMemo(
     () =>
       Array.from({ length: count }, (_, index) => ({
@@ -61,12 +114,25 @@ function DiagnosticPage() {
       })),
     [count],
   );
-  const surface = () =>
-    [
+  const surface = () => {
+    const surfaces = [
       ...document.querySelectorAll<HTMLElement>(
         "[data-diagnostic-content] [data-render-safe-scroll-surface]",
       ),
-    ].slice(-1)[0];
+    ];
+    if (mode === "browser") {
+      // 只有会话列挂了虚拟化集合；应用/项目列是普通列面板。
+      return surfaces
+        .filter(
+          (element) => element.closest("[data-diagnostic-browse]") !== null,
+        )
+        .filter((element) =>
+          element.querySelector("[data-virtualized-collection]"),
+        )
+        .slice(-1)[0];
+    }
+    return surfaces.slice(-1)[0];
+  };
   async function run() {
     const target = surface();
     if (!target) return;
@@ -104,11 +170,11 @@ function DiagnosticPage() {
   const searchResults = (
     <ConversationContentSearchResults
       contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-      includeQuestions
+      includePrompts
       loading={false}
       onCardKindToggle={noop}
       onOpenHit={noop}
-      onQuestionToggle={noop}
+      onPromptToggle={noop}
       onSemanticRoleToggle={noop}
       onShowAllCardTypes={noop}
       selectedCardKinds={[]}
@@ -117,7 +183,7 @@ function DiagnosticPage() {
       result={{
         cardKinds: ["answer"],
         semanticRoles: [],
-        includeQuestions: true,
+        includePrompts: true,
         query: "fixture",
         recordKind: "session",
         totalCount: 50,
@@ -125,21 +191,51 @@ function DiagnosticPage() {
           block_id: `hit-${index}`,
           card_type: "answer",
           part_id: `part-${index}`,
-          question_id: question.question.id,
-          question_index: 0,
-          question_title: `Result ${index + 1}`,
+          prompt_title: `Result ${index + 1}`,
           score: 100,
-          session: { ...session.session, question_count: 1, turn_count: 80 },
+          session: { ...session.session, turn_count: 80 },
           snippet: `Search fixture ${index + 1}`,
-          turn_id: question.turns[0]!.id,
+          turn_id: fixture.turns[0]!.id,
+          turn_index: 0,
         })),
       }}
+    />
+  );
+  const workspace = (
+    <SessionTurnWorkspace
+      session={session}
+      selectedTurnDetail={turnDetails[0]!}
+      turns={turnDetails}
+      selectedTurnId={turnDetails[0]!.turn.id}
+      selectedTurnIds={new Set()}
+      onTurnSelect={noop}
+      onTurnSelectionChange={noop}
+      onExport={noop}
+      onPickOutputRoot={async () => null}
+      outputRoot=""
+      setOutputRoot={noop}
+      t={t}
+      visibility={DEFAULT_CONVERSATION_CONTENT_VISIBILITY}
+      contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
     />
   );
   const controls = (
     <div className="flex flex-wrap gap-3 text-body-sm">
       <button onClick={() => setMode("conversation")}>Conversation</button>
       <button onClick={() => setMode("search")}>Search 50</button>
+      <button
+        onClick={() => {
+          setMode("browser");
+          setBrowserDetailOpen(false);
+        }}
+      >
+        Session browser 130
+      </button>
+      {mode === "browser" ? (
+        <button onClick={() => setBrowserDetailOpen((value) => !value)}>
+          {browserDetailOpen ? "Back to browser" : "Open session detail"}
+        </button>
+      ) : null}
       <button
         onClick={() => {
           setMode("assets");
@@ -180,7 +276,11 @@ function DiagnosticPage() {
         Measure
       </button>
       <button
-        disabled={running || (mode === "assets" && grid)}
+        disabled={
+          running ||
+          (mode === "assets" && grid) ||
+          (mode === "browser" && browserDetailOpen)
+        }
         onClick={() => void run()}
       >
         Run coverage
@@ -216,23 +316,40 @@ function DiagnosticPage() {
             onManualOpen={noop}
             headerActions={controls}
           >
+            {mode === "browser" ? (
+              <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
+                {/* 与 ConversationsPage 的保活结构一致：隐藏态只切 visibility，
+                    布局盒与滚动偏移都保留，避免虚拟测量在返回后归零。 */}
+                <div
+                  aria-hidden={browserDetailOpen}
+                  className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col"
+                  data-diagnostic-browse=""
+                  inert={browserDetailOpen}
+                  style={
+                    browserDetailOpen ? { visibility: "hidden" } : undefined
+                  }
+                >
+                  <AppSessionBrowser
+                    active={!browserDetailOpen}
+                    appShortcuts={fallbackAppShortcuts}
+                    groups={browserGroups}
+                    onAppSelect={setBrowserAppId}
+                    onProjectSelect={setBrowserProjectKey}
+                    onSessionOpen={() => setBrowserDetailOpen(true)}
+                    selectedAppId={browserAppId}
+                    selectedProjectKey={browserProjectKey}
+                    t={t}
+                  />
+                </div>
+                {browserDetailOpen ? (
+                  <div className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
+                    {workspace}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {mode === "search" ? searchResults : null}
-            <SessionQuestionWorkspace
-              session={session}
-              question={question}
-              questions={[question]}
-              selectedQuestionId={question.question.id}
-              selectedQuestionIds={new Set()}
-              onQuestionSelect={noop}
-              onQuestionSelectionChange={noop}
-              onExport={noop}
-              onPickOutputRoot={async () => null}
-              outputRoot=""
-              setOutputRoot={noop}
-              t={t}
-              visibility={DEFAULT_CONVERSATION_CONTENT_VISIBILITY}
-              contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-            />
+            {mode !== "browser" ? workspace : null}
           </ConversationShell>
         ) : (
           <section className="app-bounded-route flex flex-col gap-4 p-6">

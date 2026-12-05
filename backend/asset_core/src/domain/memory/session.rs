@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SessionMemoryJobStatus {
+    #[default]
     Queued,
     Running,
     Succeeded,
@@ -25,24 +27,14 @@ impl SessionMemoryJobStatus {
     }
 }
 
-impl Default for SessionMemoryJobStatus {
-    fn default() -> Self {
-        Self::Queued
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SessionMemoryStatus {
+    #[default]
     Active,
     Invalid,
     Failed,
-}
-
-impl Default for SessionMemoryStatus {
-    fn default() -> Self {
-        Self::Active
-    }
 }
 
 impl SessionMemoryStatus {
@@ -170,7 +162,6 @@ pub struct SessionMemorySourceReference {
     pub memory_id: String,
     pub source_id: String,
     pub session_id: String,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub part_id: Option<String>,
     pub node_id: Option<String>,

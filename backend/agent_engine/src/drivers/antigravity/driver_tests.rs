@@ -1,0 +1,585 @@
+use std::{
+    collections::VecDeque,
+    path::Path,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
+};
+
+use agent_client_protocol::schema::v1::{ContentBlock, SessionConfigOption, StopReason};
+use agent_contracts::{
+    provider::InteractionMode, ModelSelection, OpenSessionRequest, PermissionMode, PortablePath,
+    ProviderAdapter, ProviderAuthStatus, ProviderHealthState, ProviderInstanceId,
+    ProviderSessionId, StorageLayout, ThreadId,
+};
+use async_trait::async_trait;
+use serde_json::json;
+
+use super::{
+    super::{
+        acp_flavor::AntigravityClientInfo,
+        session::{
+            AntigravityNativeSession, AntigravityPermissionResponse,
+            AntigravityResumeSessionRequest, AntigravityUpdateSink,
+        },
+        spawn::{AntigravityResumeMode, ANTIGRAVITY_APP_DATA_DIR},
+        usage::{AntigravityAccessToken, AntigravityOAuthClient, AntigravityUsageTransport},
+    },
+    *,
+};
+
+struct StubTransport {
+    native: AntigravityNativeSession,
+    closed: Mutex<Vec<String>>,
+}
+
+impl StubTransport {
+    fn new() -> Self {
+        Self {
+            native: native_session(),
+            closed: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+fn native_session() -> AntigravityNativeSession {
+    let config_options: Vec<SessionConfigOption> = serde_json::from_value(json!([
+        {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-3-flash",
+            "options": [
+                { "value": "gemini-3-flash", "name": "Gemini 3 Flash" },
+                { "value": "claude-sonnet-4", "name": "Claude Sonnet 4" }
+            ]
+        }
+    ]))
+    .expect("config options");
+    AntigravityNativeSession {
+        session_id: "native-1".to_string(),
+        config_options,
+        available_modes: vec!["default".to_string()],
+    }
+}
+
+#[async_trait]
+impl AntigravityTransport for StubTransport {
+    async fn initialize(
+        &self,
+        _client_info: AntigravityClientInfo,
+    ) -> Result<(), agent_contracts::ProviderError> {
+        Ok(())
+    }
+
+    async fn new_session(
+        &self,
+        _request: AntigravityNewSessionRequest,
+    ) -> Result<AntigravityNativeSession, agent_contracts::ProviderError> {
+        Ok(self.native.clone())
+    }
+
+    async fn resume_session(
+        &self,
+        _request: AntigravityResumeSessionRequest,
+    ) -> Result<AntigravityNativeSession, agent_contracts::ProviderError> {
+        Ok(self.native.clone())
+    }
+
+    async fn prompt(
+        &self,
+        _session_id: &str,
+        _blocks: Vec<ContentBlock>,
+        _updates: AntigravityUpdateSink,
+    ) -> Result<StopReason, agent_contracts::ProviderError> {
+        Ok(StopReason::EndTurn)
+    }
+
+    async fn cancel(&self, _session_id: &str) -> Result<(), agent_contracts::ProviderError> {
+        Ok(())
+    }
+
+    async fn set_session_mode(
+        &self,
+        _session_id: &str,
+        _mode: &str,
+    ) -> Result<(), agent_contracts::ProviderError> {
+        Ok(())
+    }
+
+    async fn set_config_option(
+        &self,
+        _session_id: &str,
+        _config_id: &str,
+        _value: &str,
+    ) -> Result<(), agent_contracts::ProviderError> {
+        Ok(())
+    }
+
+    async fn respond_permission(
+        &self,
+        _response: AntigravityPermissionResponse,
+    ) -> Result<(), agent_contracts::ProviderError> {
+        Ok(())
+    }
+
+    async fn close_session(&self, session_id: &str) -> Result<(), agent_contracts::ProviderError> {
+        self.closed
+            .lock()
+            .expect("closed")
+            .push(session_id.to_string());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeFactory {
+    plans: Mutex<Vec<AntigravityLaunchPlan>>,
+    transports: Mutex<VecDeque<std::sync::Arc<StubTransport>>>,
+    spawns: AtomicUsize,
+}
+
+impl FakeFactory {
+    fn push(&self, transport: std::sync::Arc<StubTransport>) {
+        self.transports
+            .lock()
+            .expect("transports")
+            .push_back(transport);
+    }
+
+    fn spawns(&self) -> usize {
+        self.spawns.load(Ordering::SeqCst)
+    }
+
+    fn plans(&self) -> std::sync::MutexGuard<'_, Vec<AntigravityLaunchPlan>> {
+        self.plans.lock().expect("plans")
+    }
+}
+
+impl AntigravityTransportFactory for FakeFactory {
+    fn spawn(
+        &self,
+        plan: &AntigravityLaunchPlan,
+    ) -> Result<std::sync::Arc<dyn AntigravityTransport>, agent_contracts::ProviderError> {
+        self.plans.lock().expect("plans").push(plan.clone());
+        self.spawns.fetch_add(1, Ordering::SeqCst);
+        let transport = self
+            .transports
+            .lock()
+            .expect("transports")
+            .pop_front()
+            .unwrap_or_else(|| std::sync::Arc::new(StubTransport::new()));
+        Ok(transport)
+    }
+}
+
+fn executable_path(root: &Path) -> std::path::PathBuf {
+    let path = root.join("agy");
+    std::fs::write(&path, b"#!/bin/sh\n").expect("write executable");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod executable");
+    }
+    path
+}
+
+fn config(root: &Path, instance: &str) -> ProviderInstanceConfig {
+    let mut config = ProviderInstanceConfig::new(
+        ProviderInstanceId::parse(instance).expect("instance"),
+        DriverKind::Antigravity,
+    );
+    config.driver_config = Some(json!({ "auth_method": "oauth-personal" }));
+    config.binary_override_path =
+        Some(PortablePath::parse(executable_path(root).to_string_lossy()).expect("portable path"));
+    config
+}
+
+fn driver(root: &Path, factory: std::sync::Arc<FakeFactory>) -> AntigravityDriver {
+    AntigravityDriver::new(
+        root.join("state"),
+        AntigravityInstallation::new(root.join("managed")),
+        factory,
+    )
+    .with_platform(AntigravityPlatform::MacOs)
+    .with_environment(BTreeMap::new())
+}
+
+#[tokio::test]
+async fn passive_probe_never_spawns_a_transport_and_tracks_saved_sign_in() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let status = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("probe");
+    assert!(status.installed);
+    assert!(status.available);
+    assert_eq!(status.state, ProviderHealthState::Warning);
+    assert_eq!(status.auth_status, ProviderAuthStatus::Unauthenticated);
+    assert_eq!(status.error_code.as_deref(), Some("auth_required"));
+    assert_eq!(factory.spawns(), 0);
+
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(&token, b"{}").expect("write token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("probe");
+    assert_eq!(status.state, ProviderHealthState::Ready);
+    assert_eq!(status.auth_status, ProviderAuthStatus::Authenticated);
+    assert!(status.error_code.is_none());
+    assert_eq!(factory.spawns(), 0);
+}
+
+#[tokio::test]
+async fn passive_probe_reports_a_missing_runtime_without_failing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = AntigravityDriver::new(
+        temp.path().join("state"),
+        AntigravityInstallation::new(temp.path().join("managed")),
+        std::sync::Arc::clone(&factory) as std::sync::Arc<dyn AntigravityTransportFactory>,
+    )
+    .with_platform(AntigravityPlatform::MacOs)
+    .with_environment(BTreeMap::new());
+    let mut config = ProviderInstanceConfig::new(
+        ProviderInstanceId::parse("antigravity-work").expect("instance"),
+        DriverKind::Antigravity,
+    );
+    config.driver_config = Some(json!({ "auth_method": "oauth-personal" }));
+    let status = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("probe");
+    assert!(!status.installed);
+    assert!(!status.available);
+    assert_eq!(status.state, ProviderHealthState::Error);
+    assert_eq!(status.error_code.as_deref(), Some("runtime_unavailable"));
+    assert!(status.message.unwrap().contains("not installed"));
+    assert_eq!(factory.spawns(), 0);
+}
+
+#[tokio::test]
+async fn disabled_instances_report_disabled_even_when_installed() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let mut config = config(temp.path(), "antigravity-work");
+    config.enabled = false;
+    let status = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("probe");
+    assert!(status.installed);
+    assert!(!status.available);
+    assert_eq!(status.state, ProviderHealthState::Disabled);
+}
+
+#[tokio::test]
+async fn discover_models_opens_and_closes_a_temporary_native_session() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let transport = std::sync::Arc::new(StubTransport::new());
+    factory.push(std::sync::Arc::clone(&transport));
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let models = driver.discover_models(&config).await.expect("models");
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0].slug, "gemini-3-flash");
+    assert!(models[0].is_default);
+    assert_eq!(transport.closed.lock().expect("closed").len(), 1);
+    assert_eq!(factory.spawns(), 1);
+    let plan = &factory.plans()[0];
+    assert_eq!(plan.resume_mode, AntigravityResumeMode::Resume);
+    assert!(plan.env["GEMINI_HOME"].contains("/providers/antigravity/"));
+}
+
+#[tokio::test]
+async fn open_session_isolates_each_account_and_strips_host_credentials() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    factory.push(std::sync::Arc::new(StubTransport::new()));
+    factory.push(std::sync::Arc::new(StubTransport::new()));
+    let mut environment = BTreeMap::new();
+    environment.insert("GEMINI_API_KEY".to_string(), "host-secret".to_string());
+    environment.insert("PATH".to_string(), "/usr/bin".to_string());
+    let driver = AntigravityDriver::new(
+        temp.path().join("state"),
+        AntigravityInstallation::new(temp.path().join("managed")),
+        std::sync::Arc::clone(&factory) as std::sync::Arc<dyn AntigravityTransportFactory>,
+    )
+    .with_platform(AntigravityPlatform::MacOs)
+    .with_environment(environment);
+    let config_a = config(temp.path(), "antigravity-a");
+    let config_b = config(temp.path(), "antigravity-b");
+    for (config, thread) in [(config_a, "thread-a"), (config_b, "thread-b")] {
+        driver
+            .open_session(OpenSessionRequest {
+                thread_id: ThreadId::parse(thread).expect("thread"),
+                provider_session_id: ProviderSessionId::parse(format!("session-{thread}"))
+                    .expect("session"),
+                instance_config: config,
+                storage_layout: StorageLayout::T3Isolated,
+                cwd: "/tmp/work".to_string(),
+                extra_roots: vec!["/tmp/extra".to_string()],
+                permission_mode: PermissionMode::Supervised,
+                interaction_mode: InteractionMode::Default,
+                model_selection: None,
+                resume_native_thread_id: None,
+            })
+            .await
+            .expect("open session");
+    }
+    let plans = factory.plans();
+    assert_eq!(plans.len(), 2);
+    assert_ne!(plans[0].env["GEMINI_HOME"], plans[1].env["GEMINI_HOME"]);
+    assert!(plans[0].env["GEMINI_HOME"].contains("/providers/antigravity/"));
+    assert_eq!(plans[0].resume_mode, AntigravityResumeMode::Resume);
+    assert_eq!(plans[0].args[0], "acp");
+    assert_eq!(plans[0].args[1], "--gemini-dir");
+    assert_eq!(plans[0].args[3], "--app-data-dir");
+    assert_eq!(plans[0].args[4], ANTIGRAVITY_APP_DATA_DIR);
+    for plan in plans.iter() {
+        assert!(!plan.env.contains_key("GEMINI_API_KEY"));
+        assert_eq!(plan.env["AGY_ACP_FORCE_FILE_STORAGE"], "1");
+        assert_eq!(plan.env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"], "1");
+        assert_eq!(plan.env["SSH_CONNECTION"], "127.0.0.1 0 127.0.0.1 0");
+        assert_eq!(plan.env["BROWSER"], "/usr/bin/true");
+        assert_eq!(plan.cwd, std::path::PathBuf::from("/tmp/work"));
+    }
+}
+
+#[tokio::test]
+async fn open_session_rejects_the_unimplemented_native_layout() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let mut config = config(temp.path(), "antigravity-work");
+    config.storage_layout = StorageLayout::NativePrimary;
+    let result = driver
+        .open_session(OpenSessionRequest {
+            thread_id: ThreadId::parse("thread-1").expect("thread"),
+            provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
+            instance_config: config,
+            storage_layout: StorageLayout::T3Isolated,
+            cwd: "/tmp/work".to_string(),
+            extra_roots: Vec::new(),
+            permission_mode: PermissionMode::Supervised,
+            interaction_mode: InteractionMode::Default,
+            model_selection: None,
+            resume_native_thread_id: None,
+        })
+        .await;
+    let error = match result {
+        Ok(_) => panic!("native layout must be rejected"),
+        Err(error) => error,
+    };
+    assert!(matches!(
+        error,
+        agent_contracts::ProviderError::UnsupportedCapability { capability, .. }
+            if capability == "storage_layout.native_primary"
+    ));
+    assert_eq!(factory.spawns(), 0);
+}
+
+#[tokio::test]
+async fn capabilities_reflect_the_selected_auth_method() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let personal = config(temp.path(), "antigravity-work");
+    assert!(
+        driver
+            .capabilities(&personal)
+            .await
+            .expect("capabilities")
+            .supports_usage_query
+    );
+    let mut api_key = config(temp.path(), "antigravity-key");
+    api_key.driver_config = Some(json!({
+        "auth_method": "gemini-api-key",
+        "api_key": "key"
+    }));
+    assert!(
+        !driver
+            .capabilities(&api_key)
+            .await
+            .expect("capabilities")
+            .supports_usage_query
+    );
+}
+
+struct StubUsageTransport;
+
+#[async_trait]
+impl AntigravityUsageTransport for StubUsageTransport {
+    async fn refresh_access_token(
+        &self,
+        _client: &AntigravityOAuthClient,
+    ) -> Result<AntigravityAccessToken, agent_contracts::ProviderError> {
+        Ok(AntigravityAccessToken {
+            access_token: "access-token".to_string(),
+            expires_in_seconds: 3600,
+        })
+    }
+
+    async fn fetch_quota_summary(
+        &self,
+        _access_token: &str,
+        _project_id: Option<&str>,
+    ) -> Result<serde_json::Value, agent_contracts::ProviderError> {
+        Ok(json!({
+            "buckets": [
+                {
+                    "bucketId": "gemini-3-flash",
+                    "window": "5h",
+                    "remainingFraction": 0.25,
+                    "resetTime": "2026-11-26T18:00:00Z"
+                }
+            ]
+        }))
+    }
+
+    async fn fetch_available_models(
+        &self,
+        _access_token: &str,
+        _project_id: Option<&str>,
+    ) -> Result<serde_json::Value, agent_contracts::ProviderError> {
+        Ok(json!({}))
+    }
+}
+
+#[tokio::test]
+async fn usage_limits_are_read_from_the_saved_profile_without_a_process() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory)).with_usage_reader(
+        AntigravityUsageReader::new(std::sync::Arc::new(StubUsageTransport)),
+    );
+    let config = config(temp.path(), "antigravity-work");
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("create token dir");
+    std::fs::write(
+        &token,
+        br#"{"client_id":"id","client_secret":"secret","refresh_token":"refresh"}"#,
+    )
+    .expect("write token");
+    let limits = driver
+        .read_usage_limits(&config)
+        .await
+        .expect("limits")
+        .expect("configured reader");
+    assert_eq!(limits.windows.len(), 1);
+    assert_eq!(limits.windows[0].id, "gemini-3-flash");
+    assert!((limits.windows[0].used_percent - 75.0).abs() < f64::EPSILON);
+    assert_eq!(factory.spawns(), 0);
+}
+
+#[tokio::test]
+async fn sign_out_removes_only_the_saved_login_and_keeps_conversations() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    let directories = driver.instance_directories(&config).expect("directories");
+    std::fs::create_dir_all(directories.acp_directory()).expect("acp dir");
+    std::fs::write(directories.token_path(), b"{}").expect("token");
+    let conversation = directories.profile.join("conversations").join("chat.db");
+    std::fs::create_dir_all(conversation.parent().expect("conversation parent"))
+        .expect("conversation dir");
+    std::fs::write(&conversation, b"history").expect("conversation");
+    let outcome = driver.sign_out(&config, || 3).expect("sign out");
+    assert_eq!(outcome.stopped_sessions, 3);
+    assert!(!outcome.credentials_retained);
+    assert_eq!(
+        outcome.removed_sign_in_files,
+        vec![directories.token_path()]
+    );
+    assert!(!directories.token_path().exists());
+    assert!(conversation.exists());
+    assert_eq!(factory.spawns(), 0);
+}
+
+#[test]
+fn non_human_logout_prompts_are_rejected_before_dispatch() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), factory);
+    assert!(matches!(
+        driver.guard_prompt(AntigravityCommandOrigin::Agent, "/logout", false,),
+        Err(agent_contracts::ProviderError::Validation { .. })
+    ));
+    assert!(matches!(
+        driver.guard_prompt(AntigravityCommandOrigin::BackgroundTask, "/logout", false,),
+        Err(agent_contracts::ProviderError::Validation { .. })
+    ));
+    driver
+        .guard_prompt(AntigravityCommandOrigin::Human, "/logout", false)
+        .expect("human logout");
+    driver
+        .guard_prompt(
+            AntigravityCommandOrigin::Agent,
+            "please /logout this account",
+            false,
+        )
+        .expect("normal prompt");
+}
+
+#[tokio::test]
+async fn usage_limits_without_a_reader_are_reported_as_unsupported() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    assert!(driver
+        .read_usage_limits(&config)
+        .await
+        .expect("limits")
+        .is_none());
+}
+
+#[tokio::test]
+async fn plan_selection_transition_requires_handoff_across_instances() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let from = config(temp.path(), "antigravity-a");
+    let to = config(temp.path(), "antigravity-b");
+    let from_selection = model_selection(&from.instance_id);
+    let to_selection = model_selection(&to.instance_id);
+    let plan = driver
+        .plan_selection_transition(agent_contracts::SelectionTransitionRequest {
+            from_instance: from,
+            to_instance: to,
+            from_selection,
+            to_selection,
+        })
+        .await
+        .expect("transition");
+    assert_eq!(
+        plan.strategy,
+        agent_contracts::SelectionTransitionStrategy::PortableHandoff
+    );
+}
+
+fn model_selection(instance_id: &ProviderInstanceId) -> ModelSelection {
+    ModelSelection {
+        instance_id: instance_id.clone(),
+        model: "Default".to_string(),
+        options: Default::default(),
+    }
+}

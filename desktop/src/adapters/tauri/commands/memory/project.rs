@@ -15,7 +15,6 @@ pub(crate) async fn resolve_memory_context(
     AppService::from_runtime(&state.runtime)
         .resolve_memory_context(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -26,7 +25,6 @@ pub(crate) async fn get_memory_project(
     AppService::from_runtime(&state.runtime)
         .get_memory_project(params)
         .await
-        .into()
 }
 
 #[tauri::command]
@@ -37,5 +35,4 @@ pub(crate) async fn rebuild_memory_scope(
     AppService::from_runtime(&state.runtime)
         .rebuild_memory_scope(params)
         .await
-        .into()
 }

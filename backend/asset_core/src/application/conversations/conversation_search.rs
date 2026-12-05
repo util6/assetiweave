@@ -6,6 +6,10 @@ use chrono::{Duration, Utc};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use super::conversation_search_storage::{
+    cleanup_generations_async, persist_index_disk_metrics, refresh_index_owner_marker,
+    report_generation_cleanup,
+};
 use crate::backend::application::prelude::*;
 use crate::backend::application::{AppError, AppResult};
 use crate::backend::domain::conversations::{
@@ -13,8 +17,10 @@ use crate::backend::domain::conversations::{
 };
 use crate::backend::domain::ConversationSearchMatches;
 use crate::backend::infrastructure::search::conversation::{
-    cleanup_old_generations, conversation_search_index_root, materialize_index_generation,
-    search_generation_index, ConversationCardQuery, ConversationSearchDocument,
+    apply_session_documents_to_generation, cleanup_orphan_temporary_generations,
+    conversation_search_index_root, materialize_index_generation, search_generation_index,
+    search_generation_session_ids, ConversationCardQuery, ConversationSearchDocument,
+    ConversationSessionQuery,
 };
 
 pub async fn rebuild_conversation_search_index(
@@ -81,6 +87,7 @@ async fn rebuild_conversation_search_index_inner(
         ));
     }
     let root = conversation_search_index_root(db_path, tenant_id);
+    refresh_index_owner_marker(db_path);
     let mut staged_path = None;
 
     let result: AppResult<ConversationSearchIndexRebuildReport> = async {
@@ -91,27 +98,7 @@ async fn rebuild_conversation_search_index_inner(
         let rows =
             crate::backend::store::load_conversation_search_index_documents_sqlx(pool, tenant_id)
                 .await?;
-        let documents = rows
-            .into_iter()
-            .map(|row| {
-                ConversationSearchDocument::scoped_document(
-                    &row.document_kind,
-                    &row.record_kind,
-                    &row.session_id,
-                    &row.question_id,
-                    &row.block_id,
-                    &row.card_kind,
-                    &row.semantic_role,
-                    &row.question_title,
-                    &row.content,
-                    &row.adapter_id,
-                    &row.source_id,
-                    &row.project_path,
-                    &row.turn_id,
-                    &row.part_id,
-                )
-            })
-            .collect::<Vec<_>>();
+        let documents = rows.into_iter().map(document_from_row).collect::<Vec<_>>();
 
         let materialized = materialize_index_generation(&root, documents, cancellation).await?;
         staged_path = Some(materialized.generation_path.clone());
@@ -141,8 +128,33 @@ async fn rebuild_conversation_search_index_inner(
             size_bytes: materialized.size_bytes,
             duration_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
         };
-        cleanup_old_generations(&root, &report.generation);
+        let cleanup = cleanup_generations_async(root.clone(), report.generation.clone()).await;
+        report_generation_cleanup("rebuild", &cleanup);
         staged_path = None;
+        if let Some(usage) =
+            persist_index_disk_metrics(pool, db_path, tenant_id, Some(report.generation.clone()))
+                .await
+        {
+            tracing::info!(
+                active_size_bytes = usage.active_size_bytes,
+                total_disk_bytes = usage.total_disk_bytes,
+                orphan_generation_count = usage.orphan_generation_count,
+                document_count = report.document_count,
+                "conversation search index disk usage"
+            );
+            // 活跃代为 0 但磁盘有占用时是"全是孤儿"的最坏情况，必须与超阈值同等告警：
+            // 乘 2 的比值判据在 active == 0 时会假阴性。
+            if usage.total_disk_bytes > usage.active_size_bytes.saturating_mul(2)
+                || (usage.active_size_bytes == 0 && usage.total_disk_bytes > 0)
+            {
+                tracing::warn!(
+                    active_size_bytes = usage.active_size_bytes,
+                    total_disk_bytes = usage.total_disk_bytes,
+                    orphan_generation_count = usage.orphan_generation_count,
+                    "conversation search index disk usage exceeds twice the active generation"
+                );
+            }
+        }
         Ok(report)
     }
     .await;
@@ -151,6 +163,16 @@ async fn rebuild_conversation_search_index_inner(
         if let Some(path) = staged_path {
             let _ = fs::remove_dir_all(path);
         }
+        // 取消/中断可能让 `spawn_blocking` 里的临时目录来不及清理；这里只做
+        // 受 TTL 保护的 `.tmp` 回收，绝不触碰任何已发布代际。
+        let cleanup_root = root.clone();
+        if let Ok(cleanup) = tokio::task::spawn_blocking(move || {
+            cleanup_orphan_temporary_generations(&cleanup_root, None, std::time::SystemTime::now())
+        })
+        .await
+        {
+            report_generation_cleanup("rebuild-failure", &cleanup);
+        }
         let error_str = error.to_string();
         let _ = crate::backend::store::fail_conversation_search_index_rebuild_sqlx(
             pool, tenant_id, &owner, &error_str,
@@ -158,6 +180,214 @@ async fn rebuild_conversation_search_index_inner(
         .await;
     }
     result
+}
+
+/// 单行文档的统一构造。
+///
+/// 整代重建与增量推进必须产出同一形状的文档，否则同一个会话在两种路径下
+/// 会有不同的可检索性。
+fn document_from_row(
+    row: crate::backend::store::ConversationSearchIndexDocumentRow,
+) -> ConversationSearchDocument {
+    let parent = (!row.parent_session_id.trim().is_empty())
+        .then_some(row.parent_session_id.as_str())
+        .map(str::to_string);
+    ConversationSearchDocument::scoped_document(
+        &row.document_kind,
+        &row.record_kind,
+        &row.session_id,
+        &row.block_id,
+        &row.card_kind,
+        &row.semantic_role,
+        &row.prompt_title,
+        &row.content,
+        &row.adapter_id,
+        &row.source_id,
+        &row.project_path,
+        &row.turn_id,
+        &row.part_id,
+    )
+    .with_session_scope(&row.session_title, parent.as_deref())
+}
+
+/// 一次增量推进最多处理的会话数。
+///
+/// 超过这个边界说明事件载荷已经不适合小步推进（例如整源首次导入），
+/// 走受控整代重建比让索引长期落后更可靠。
+const MAX_INCREMENTAL_SESSIONS: usize = 512;
+
+/// 按变化会话推进当代索引。
+///
+/// 只读、只写列出的会话；索引不可用或批次过大时自动退回受控整代重建，
+/// 绝不以"跳过"的方式让更新静默丢失。
+pub async fn advance_conversation_search_index(
+    pool: &SqlitePool,
+    db_path: &Path,
+    tenant_id: &str,
+    session_ids: &[String],
+    consumer_offset: Option<(&str, i64)>,
+) -> AppResult<()> {
+    if session_ids.is_empty() {
+        return Ok(());
+    }
+    if session_ids.len() > MAX_INCREMENTAL_SESSIONS {
+        rebuild_conversation_search_index_inner(pool, db_path, tenant_id, consumer_offset, None)
+            .await?;
+        return Ok(());
+    }
+    let state =
+        crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool, tenant_id)
+            .await?;
+    let Some(generation) = state.active_generation.clone() else {
+        rebuild_conversation_search_index_inner(pool, db_path, tenant_id, consumer_offset, None)
+            .await?;
+        return Ok(());
+    };
+    let root = conversation_search_index_root(db_path, tenant_id);
+    if !state.is_compatible()
+        || state.health.as_str() != "ready"
+        || !root.join(&generation).is_dir()
+    {
+        rebuild_conversation_search_index_inner(pool, db_path, tenant_id, consumer_offset, None)
+            .await?;
+        return Ok(());
+    }
+
+    let owner = format!("advance-{}", Uuid::new_v4());
+    let now = Utc::now();
+    let expires_at = now + Duration::minutes(10);
+    let acquired = crate::backend::store::try_acquire_conversation_search_writer_lease_sqlx(
+        pool,
+        tenant_id,
+        &owner,
+        &now.to_rfc3339(),
+        &expires_at.to_rfc3339(),
+    )
+    .await?;
+    if !acquired {
+        return Err(AppError::Conflict(
+            "conversation search index is already being written".to_string(),
+        ));
+    }
+
+    let result: AppResult<()> = async {
+        // 拿到租约后重新读状态：上一轮可能刚完成整代重建并换了 generation。
+        let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+            pool, tenant_id,
+        )
+        .await?;
+        let generation = state.active_generation.clone().ok_or_else(|| {
+            AppError::Conflict("conversation search index generation is missing".to_string())
+        })?;
+        let rows =
+            crate::backend::store::load_conversation_search_index_documents_for_sessions_sqlx(
+                pool,
+                tenant_id,
+                session_ids,
+            )
+            .await?;
+        let documents = rows.into_iter().map(document_from_row).collect::<Vec<_>>();
+        let session_ids = session_ids.to_vec();
+        let path = conversation_search_index_root(db_path, tenant_id).join(&generation);
+        let (document_count, size_bytes) = tokio::task::spawn_blocking(move || {
+            apply_session_documents_to_generation(&path, &session_ids, &documents)
+        })
+        .await
+        .map_err(|error| AppError::external(error.to_string()))??;
+
+        crate::backend::store::complete_conversation_search_index_advance_sqlx(
+            pool,
+            tenant_id,
+            state.source_revision,
+            &generation,
+            document_count,
+            size_bytes,
+            consumer_offset,
+        )
+        .await?;
+        persist_index_disk_metrics(pool, db_path, tenant_id, Some(generation)).await;
+        Ok(())
+    }
+    .await;
+
+    if let Err(error) = &result {
+        let _ = crate::backend::store::fail_conversation_search_index_rebuild_sqlx(
+            pool,
+            tenant_id,
+            &owner,
+            &error.to_string(),
+        )
+        .await;
+    }
+    result
+}
+
+/// 用关键字检索会话身份。索引不可用时返回 `None`，由调用方走事实回退。
+#[allow(clippy::too_many_arguments)]
+pub async fn search_conversation_session_ids(
+    pool: &SqlitePool,
+    db_path: &Path,
+    tenant_id: &str,
+    query: &str,
+    record_kind: &str,
+    adapter_id: Option<&str>,
+    source_id: Option<&str>,
+    project_path: Option<&str>,
+    aggregate_to_parent: bool,
+) -> AppResult<Option<Vec<String>>> {
+    let state =
+        crate::backend::store::load_or_create_conversation_search_index_state_sqlx(pool, tenant_id)
+            .await?;
+    if state.health.as_str() != "ready" || state.indexed_revision != Some(state.source_revision) {
+        return Ok(None);
+    }
+    if !state.is_compatible() {
+        mark_index_unusable(
+            pool,
+            tenant_id,
+            "conversation search index schema or tokenizer version is incompatible",
+        )
+        .await;
+        return Ok(None);
+    }
+    let Some(generation) = state.active_generation else {
+        return Ok(None);
+    };
+    let path = conversation_search_index_root(db_path, tenant_id).join(generation);
+    if !path.is_dir() {
+        mark_index_unusable(
+            pool,
+            tenant_id,
+            "active conversation search index generation is missing",
+        )
+        .await;
+        return Ok(None);
+    }
+    let request = ConversationSessionQuery {
+        query: query.to_string(),
+        record_kind: record_kind.to_string(),
+        adapter_id: adapter_id.map(str::to_string),
+        source_id: source_id.map(str::to_string),
+        project_path: project_path.map(str::to_string),
+        aggregate_to_parent,
+    };
+    match search_generation_session_ids(&path, &request) {
+        Ok(session_ids) => Ok(Some(session_ids)),
+        // 查询本身不合法（空词、超长）不是索引故障：把它当成索引损坏会让一次
+        // 糟糕的输入直接废掉整代索引。校验错误原样上抛。
+        Err(crate::backend::infrastructure::InfraError::Validation(message)) => {
+            Err(AppError::Validation(message))
+        }
+        Err(error) => {
+            mark_index_unusable(
+                pool,
+                tenant_id,
+                &format!("cannot open conversation search index: {error}"),
+            )
+            .await;
+            Ok(None)
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -169,7 +399,7 @@ pub async fn search_ready_conversation_index(
     record_kind: String,
     card_kinds: Vec<String>,
     semantic_roles: Vec<String>,
-    include_questions: bool,
+    include_prompts: bool,
     include_cards: bool,
     adapter_id: Option<String>,
     source_id: Option<String>,
@@ -210,7 +440,7 @@ pub async fn search_ready_conversation_index(
         record_kind,
         card_kinds,
         semantic_roles,
-        include_questions,
+        include_prompts,
         include_cards,
         limit,
         offset,
@@ -220,6 +450,9 @@ pub async fn search_ready_conversation_index(
     };
     match search_generation_index(&path, &card_query) {
         Ok(matches) => Ok(Some(matches)),
+        Err(crate::backend::infrastructure::InfraError::Validation(message)) => {
+            Err(AppError::Validation(message))
+        }
         Err(error) => {
             mark_index_unusable(
                 pool,
@@ -270,6 +503,88 @@ impl AppService {
 
         Ok(status_from_state(state))
     }
+
+    /// 受控整代重建，走统一后台任务流水线（ADR-0017）。
+    ///
+    /// 启动期修复与用户显式重建共用它：整代重建要装载全租户语料并写一代新索引，
+    /// 属于秒级长任务，不能裸跑在请求或裸 async 里。
+    pub fn start_conversation_search_index_rebuild_task(
+        &self,
+    ) -> AppResult<
+        crate::backend::infrastructure::tasks::TaskHandle<ConversationSearchIndexRebuildReport>,
+    > {
+        use crate::backend::infrastructure::tasks;
+
+        let pipeline = tasks::PipelineDescriptor::builder()
+            .stage(tasks::stages::PREPARE, "检查索引代际与写者租约")
+            .stage(tasks::stages::PERSIST_INDEX, "装载并发布索引代际")
+            .stage(tasks::stages::VERIFY, "校验索引可用性")
+            .build();
+        let spec = tasks::TaskSpec::new(
+            tasks::TaskKind::SearchIndexRebuild,
+            Some(format!("conversation-search-index:{}", self.tenant_id())),
+        )
+        .with_pipeline(pipeline)
+        .with_title("重建会话搜索索引");
+
+        let service = self.clone();
+        self.spawn_pipeline_task(spec, move |cx| async move {
+            {
+                let stage = cx.enter_stage(tasks::stages::PREPARE);
+                stage.progress(0, None, Some("检查索引代际与租约".to_string()));
+            }
+            let report = rebuild_conversation_search_index(
+                service.pool(),
+                &service.db_path,
+                service.tenant_id(),
+            )
+            .await
+            .map_err(|error| {
+                crate::backend::infrastructure::error::InfraError::external(error.to_string())
+            })?;
+            let summary = format!("会话搜索索引重建完成，共 {} 份文档", report.document_count);
+            {
+                let mut stage = cx.enter_stage(tasks::stages::PERSIST_INDEX);
+                stage.record_metric(
+                    "documents",
+                    u64::try_from(report.document_count).unwrap_or(0),
+                );
+                stage.progress(1, Some(1), Some(summary.clone()));
+            }
+            {
+                let mut stage = cx.enter_stage(tasks::stages::VERIFY);
+                stage.record_metric(
+                    "indexed_revision",
+                    u64::try_from(report.indexed_revision).unwrap_or(0),
+                );
+                stage.progress(1, Some(1), Some("索引可用性已校验".to_string()));
+            }
+            Ok(tasks::TaskOutput::with_summary(report, summary))
+        })
+    }
+
+    /// 索引代际或语料口径落后时做一次受控整代重建。
+    ///
+    /// 判据只看"这一代索引是否还能对外服务"：模式代际/分词器/语料策略任一不一致，
+    /// 或索引尚未追平已提交事实，就重建一代并原子发布。返回是否发生了重建。
+    pub async fn ensure_conversation_search_index_current(&self) -> AppResult<bool> {
+        let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+            self.pool(),
+            self.tenant_id(),
+        )
+        .await?;
+        self.schedule_index_storage_reclaim(state.active_generation.clone())
+            .await;
+        let usable = state.is_compatible()
+            && state.health.as_str() == "ready"
+            && state.indexed_revision == Some(state.source_revision)
+            && state.active_generation.is_some();
+        if usable {
+            return Ok(false);
+        }
+        self.start_conversation_search_index_rebuild_task()?;
+        Ok(true)
+    }
 }
 
 fn status_from_state(
@@ -291,6 +606,9 @@ fn status_from_state(
         active_generation: state.active_generation,
         document_count: state.document_count,
         size_bytes: state.size_bytes,
+        active_size_bytes: state.active_size_bytes,
+        total_disk_bytes: state.total_disk_bytes,
+        orphan_generation_count: state.orphan_generation_count,
         last_built_at: state.last_built_at,
         last_error: state.last_error.or_else(|| {
             (!compatible).then(|| {

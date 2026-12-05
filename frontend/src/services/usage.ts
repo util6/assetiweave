@@ -1,49 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "./runtime";
+import type { TaskView } from "../types/taskCenter";
 import type {
+  BaseModelEntry,
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
-  ModelPricingSyncResult,
-  ModelPricingSyncTaskSnapshot,
+  ModelTagDefinition,
+  ModelTagUpsertInput,
+  RawModelBindingEntry,
+  RawModelMatchSource,
   UsageDashboardDto,
   UsageDashboardFilter,
-  UsageScanOptions,
-  UsageScanStatus,
 } from "../types/usage";
 
-export function isTauriRuntime(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
-  );
-}
-
-export const USAGE_SCAN_TASK_UPDATED_EVENT =
-  "conversation-usage-scan-task-updated";
-
-export interface UsageScanTaskSnapshot {
-  id: string;
-  status: "pending" | "running" | "completed" | "failed" | "cancelled" | string;
-  sourceId?: string | null;
-  mode: string;
-  startedAt: string;
-  finishedAt?: string | null;
-}
-
-export function subscribeUsageScanTask(
-  listener: (snapshot: UsageScanTaskSnapshot) => void,
-): Promise<() => void> {
-  if (!isTauriRuntime()) {
-    return Promise.resolve(() => undefined);
-  }
-  return listen<UsageScanTaskSnapshot>(
-    USAGE_SCAN_TASK_UPDATED_EVENT,
-    (event) => {
-      listener(event.payload);
-    },
-  );
-}
+export { isTauriRuntime };
 
 const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
   hero: {
@@ -127,6 +98,8 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
   models: [
     {
       model: "gpt-5.0-turbo",
+      matchedModelId: "gpt-5.0-turbo",
+      rawModels: ["gpt-5.0-turbo", "gpt-5.0-turbo-2026-08-01"],
       provider: "openai",
       requestsCount: 18450,
       totalTokens: 2741000000,
@@ -137,10 +110,17 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cost: 450.2,
       currency: "USD",
       costBasis: "official",
+      unitPricePerMillion: 18.13,
     },
     {
-      model: "gpt-4.5-preview",
-      provider: "openai",
+      model: "gemini-3.8-flash",
+      matchedModelId: "gemini-3.8-flash",
+      rawModels: [
+        "Flash -N",
+        "Gemini 3.8 Flash (High)",
+        "gemini-3.8-flash-free",
+      ],
+      provider: "google",
       requestsCount: 3800,
       totalTokens: 561000000,
       inputTokens: 561000000,
@@ -149,20 +129,24 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cacheTokens: 535000000,
       cost: 95.4,
       currency: "USD",
-      costBasis: "official",
+      costBasis: "catalog_estimated",
+      unitPricePerMillion: 0.54,
     },
     {
-      model: "gpt-4-turbo",
-      provider: "openai",
+      model: "qwen-2.5-free",
+      matchedModelId: "qwen-2.5-free",
+      rawModels: ["qwen-2.5-free"],
+      provider: "qwen",
       requestsCount: 688,
       totalTokens: 28000000,
       inputTokens: 28000000,
       outputTokens: 98000,
       reasoningTokens: 0,
       cacheTokens: 18000000,
-      cost: 10.09,
-      currency: "USD",
-      costBasis: "official",
+      cost: 0,
+      currency: "CNY",
+      costBasis: "catalog_estimated",
+      unitPricePerMillion: 0,
     },
   ],
   sources: [
@@ -178,7 +162,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cacheTokens: 3100000000,
       costsByCurrency: [{ currency: "USD", amount: 512.4 }],
       status: "active",
-      diagnostics: [],
     },
     {
       adapterId: "antigravity",
@@ -192,7 +175,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cacheTokens: 118000000,
       costsByCurrency: [{ currency: "USD", amount: 43.29 }],
       status: "active",
-      diagnostics: [],
     },
   ],
   dates: [
@@ -320,13 +302,6 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       costsByCurrency: [{ currency: "USD", amount: 25.19 }],
     },
   ],
-  scanStatus: {
-    scannedSourcesCount: 464,
-    totalEventsCount: 22938,
-    lastScannedAt: new Date().toISOString(),
-    activeScanTaskId: null,
-    sourceDiagnostics: [],
-  },
 };
 
 export async function getConversationUsageDashboard(
@@ -368,68 +343,542 @@ export async function getConversationUsageDashboard(
   });
 }
 
-export async function getConversationUsageScanStatus(): Promise<UsageScanStatus> {
-  if (!isTauriRuntime()) {
-    return DEFAULT_MOCK_DASHBOARD.scanStatus;
-  }
-  return invoke<UsageScanStatus>("get_conversation_usage_scan_status");
+const MOCK_REFERENCE_MODELS: ModelPriceEntry[] = [
+  {
+    provider: "openai",
+    modelPatterns: ["gpt-4o", "gpt-4o-*"],
+    rawModel: "gpt-4o",
+    matchedModelId: "gpt-4o",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 18.13,
+    cacheReadPerMillion: 9.06,
+    cacheWritePerMillion: 18.13,
+    outputPerMillion: 72.5,
+    reasoningPerMillion: 0,
+    rawCurrency: "USD",
+    rawInputPerMillion: 2.5,
+    rawOutputPerMillion: 10.0,
+  },
+  {
+    provider: "openai",
+    modelPatterns: ["gpt-5.0-turbo"],
+    rawModel: "gpt-5.0-turbo",
+    matchedModelId: "gpt-5.0-turbo",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 18.13,
+    cacheReadPerMillion: 9.06,
+    cacheWritePerMillion: 18.13,
+    outputPerMillion: 72.5,
+    reasoningPerMillion: 0,
+    rawCurrency: "USD",
+    rawInputPerMillion: 2.5,
+    rawOutputPerMillion: 10.0,
+  },
+  {
+    provider: "anthropic",
+    modelPatterns: ["claude-3-7-sonnet*"],
+    rawModel: "claude-3-7-sonnet*",
+    matchedModelId: "claude-3-7-sonnet*",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 21.75,
+    cacheReadPerMillion: 2.18,
+    cacheWritePerMillion: 27.19,
+    outputPerMillion: 108.75,
+    reasoningPerMillion: 108.75,
+    rawCurrency: "USD",
+    rawInputPerMillion: 3.0,
+    rawOutputPerMillion: 15.0,
+  },
+  {
+    provider: "deepseek",
+    modelPatterns: ["deepseek-chat", "deepseek-v3"],
+    rawModel: "deepseek-chat",
+    matchedModelId: "deepseek-chat",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 2.0,
+    cacheReadPerMillion: 0.5,
+    cacheWritePerMillion: 2.0,
+    outputPerMillion: 8.0,
+    reasoningPerMillion: 0,
+    rawCurrency: "CNY",
+    rawInputPerMillion: 2.0,
+    rawOutputPerMillion: 8.0,
+  },
+  {
+    provider: "google",
+    modelPatterns: ["gemini-3.8-flash"],
+    rawModel: "gemini-3.8-flash",
+    matchedModelId: "gemini-3.8-flash",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 0.54,
+    cacheReadPerMillion: 0.14,
+    cacheWritePerMillion: 0.54,
+    outputPerMillion: 2.18,
+    reasoningPerMillion: 0,
+    rawCurrency: "USD",
+    rawInputPerMillion: 0.075,
+    rawOutputPerMillion: 0.3,
+  },
+  {
+    provider: "qwen",
+    modelPatterns: ["qwen-2.5-free"],
+    rawModel: "qwen-2.5-free",
+    matchedModelId: "qwen-2.5-free",
+    matchSource: "reference",
+    priceLocked: false,
+    isIgnored: false,
+    isManualRebind: false,
+    currency: "CNY",
+    inputPerMillion: 1.0,
+    cacheReadPerMillion: 0.25,
+    cacheWritePerMillion: 1.0,
+    outputPerMillion: 4.0,
+    reasoningPerMillion: 0,
+    rawCurrency: "CNY",
+    rawInputPerMillion: 1.0,
+    rawOutputPerMillion: 4.0,
+  },
+];
+
+interface MockLocalUsageSeed {
+  rawModel: string;
+  provider: string;
 }
 
-export async function scanConversationUsage(
-  options: UsageScanOptions = {},
-): Promise<UsageScanStatus> {
-  if (!isTauriRuntime()) {
-    return {
-      scannedSourcesCount: 464,
-      totalEventsCount: 22938,
-      lastScannedAt: new Date().toISOString(),
-      activeScanTaskId: "mock-task-usage-scan",
-      sourceDiagnostics: [],
-    };
-  }
-  const snapshot = await invoke<{ id: string; status: string }>(
-    "scan_conversation_usage",
-    {
-      options: options ?? {},
+const MOCK_LOCAL_SEEDS: MockLocalUsageSeed[] = [
+  { rawModel: "custom-new-model-x", provider: "custom" },
+  { rawModel: "Gemini 3.8 Flash (High)", provider: "google" },
+  { rawModel: "Gemini 3.8 Flash (Low)", provider: "google" },
+  { rawModel: "gpt-4o", provider: "openai" },
+  { rawModel: "qwen-2.5-free", provider: "qwen" },
+  { rawModel: 'ERROR: {"model":"broken"} line\nbreak', provider: "unknown" },
+];
+
+const mockPricingState: {
+  exchangeRate: number;
+  activeChannel: string;
+  catalogVersion: string;
+  lastUpdatedAt: string;
+  manualAliases: Record<string, string>;
+  lockedOverrides: Record<string, ModelPriceEntry>;
+  ignoredRawModels: Record<string, boolean>;
+  modelTags: ModelTagDefinition[];
+  modelTagAssignments: Record<string, string[]>;
+} = {
+  exchangeRate: 7.25,
+  activeChannel: "litellm",
+  catalogVersion: "litellm-2026-10-05",
+  lastUpdatedAt: new Date().toISOString(),
+  manualAliases: {},
+  lockedOverrides: {
+    "qwen-2.5-free": {
+      provider: "qwen",
+      modelPatterns: ["qwen-2.5-free"],
+      rawModel: "qwen-2.5-free",
+      matchedModelId: "qwen-2.5-free",
+      matchSource: "user_override",
+      priceLocked: true,
+      isIgnored: false,
+      isManualRebind: false,
+      currency: "CNY",
+      inputPerMillion: 0,
+      cacheReadPerMillion: 0,
+      cacheWritePerMillion: 0,
+      outputPerMillion: 0,
+      reasoningPerMillion: 0,
     },
+  },
+  ignoredRawModels: {
+    'ERROR: {"model":"broken"} line\nbreak': true,
+  },
+  modelTags: [],
+  modelTagAssignments: {},
+};
+
+function getOrderedMockTagIds(baseModelId: string | null | undefined): string[] {
+  if (!baseModelId) return [];
+  const raw = mockPricingState.modelTagAssignments[baseModelId] ?? [];
+  if (raw.length === 0 || mockPricingState.modelTags.length === 0) return [];
+  const selected = new Set(raw);
+  return mockPricingState.modelTags
+    .filter((tag) => selected.has(tag.id))
+    .map((tag) => tag.id);
+}
+
+function findMockReferenceById(modelId: string): ModelPriceEntry | undefined {
+  return MOCK_REFERENCE_MODELS.find(
+    (m) =>
+      m.matchedModelId === modelId ||
+      m.rawModel === modelId ||
+      m.modelPatterns[0] === modelId,
   );
-  const status = await getConversationUsageScanStatus();
-  return {
-    ...status,
-    activeScanTaskId: snapshot?.id || status.activeScanTaskId,
+}
+
+function findMockPatternMatch(normalizedName: string): ModelPriceEntry | undefined {
+  return MOCK_REFERENCE_MODELS.find((m) =>
+    m.modelPatterns.some((pat) => {
+      const p = pat.toLowerCase();
+      if (p.endsWith("*")) {
+        return normalizedName.startsWith(p.slice(0, -1));
+      }
+      return p === normalizedName;
+    }),
+  );
+}
+
+function autoMatchMockReference(rawModel: string): ModelPriceEntry | undefined {
+  if (/["{}\n\r]/.test(rawModel)) return undefined;
+  const normalizedBase = rawModel
+    .replace(/\s*\((high|medium|low|minimal|thinking)\)\s*$/i, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  const stripped = normalizedBase.replace(/(-n|-tail|-free)$/i, "");
+  return (
+    findMockPatternMatch(normalizedBase) ??
+    (stripped !== normalizedBase ? findMockPatternMatch(stripped) : undefined)
+  );
+}
+
+function sortMockLocalEntries(entries: ModelPriceEntry[]): ModelPriceEntry[] {
+  return [...entries].sort((a, b) => {
+    const aUnpriced = !a.isIgnored && !a.matchedModelId ? 0 : 1;
+    const bUnpriced = !b.isIgnored && !b.matchedModelId ? 0 : 1;
+    if (aUnpriced !== bUnpriced) return aUnpriced - bUnpriced;
+    const pCmp = a.provider.localeCompare(b.provider);
+    if (pCmp !== 0) return pCmp;
+    const aName = a.rawModel || a.modelPatterns[0] || "";
+    const bName = b.rawModel || b.modelPatterns[0] || "";
+    return aName.localeCompare(bName);
+  });
+}
+
+function buildMockLocalModels(): ModelPriceEntry[] {
+  const entries: ModelPriceEntry[] = MOCK_LOCAL_SEEDS.map((seed) => {
+    if (mockPricingState.ignoredRawModels[seed.rawModel]) {
+      return {
+        provider: seed.provider,
+        modelPatterns: [seed.rawModel],
+        rawModel: seed.rawModel,
+        matchedModelId: null,
+        matchSource: "ignored",
+        priceLocked: true,
+        isIgnored: true,
+        isManualRebind: false,
+        tagIds: [],
+        currency: "CNY",
+        inputPerMillion: 0,
+        cacheReadPerMillion: 0,
+        cacheWritePerMillion: 0,
+        outputPerMillion: 0,
+        reasoningPerMillion: 0,
+      };
+    }
+
+    const manualTargetId = mockPricingState.manualAliases[seed.rawModel];
+    if (manualTargetId) {
+      const locked = mockPricingState.lockedOverrides[manualTargetId];
+      const ref = findMockReferenceById(manualTargetId);
+      const source = locked ?? ref;
+      return {
+        provider: source?.provider ?? seed.provider,
+        modelPatterns: [seed.rawModel],
+        rawModel: seed.rawModel,
+        matchedModelId: manualTargetId,
+        matchSource: "manual_rebind",
+        priceLocked: Boolean(locked?.priceLocked),
+        isIgnored: false,
+        isManualRebind: true,
+        tagIds: getOrderedMockTagIds(manualTargetId),
+        currency: "CNY",
+        inputPerMillion: source?.inputPerMillion ?? 0,
+        cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
+        cacheWritePerMillion: source?.cacheWritePerMillion ?? 0,
+        outputPerMillion: source?.outputPerMillion ?? 0,
+        reasoningPerMillion: source?.reasoningPerMillion ?? 0,
+      };
+    }
+
+    const directLocked = mockPricingState.lockedOverrides[seed.rawModel];
+    if (directLocked) {
+      const baseId = directLocked.matchedModelId ?? seed.rawModel;
+      return {
+        ...directLocked,
+        rawModel: seed.rawModel,
+        modelPatterns: [seed.rawModel],
+        matchedModelId: baseId,
+        matchSource: "user_override",
+        priceLocked: true,
+        isIgnored: false,
+        isManualRebind: false,
+        tagIds: getOrderedMockTagIds(baseId),
+      };
+    }
+
+    const autoRef = autoMatchMockReference(seed.rawModel);
+    if (autoRef) {
+      const baseId = autoRef.matchedModelId ?? autoRef.modelPatterns[0];
+      const baseLocked = mockPricingState.lockedOverrides[baseId];
+      const effective = baseLocked ?? autoRef;
+      return {
+        provider: effective.provider,
+        modelPatterns: [seed.rawModel],
+        rawModel: seed.rawModel,
+        matchedModelId: baseId,
+        matchSource: baseLocked ? "user_override" : "auto_matched",
+        priceLocked: Boolean(baseLocked?.priceLocked),
+        isIgnored: false,
+        isManualRebind: false,
+        tagIds: getOrderedMockTagIds(baseId),
+        currency: "CNY",
+        inputPerMillion: effective.inputPerMillion,
+        cacheReadPerMillion: effective.cacheReadPerMillion,
+        cacheWritePerMillion: effective.cacheWritePerMillion,
+        outputPerMillion: effective.outputPerMillion,
+        reasoningPerMillion: effective.reasoningPerMillion,
+      };
+    }
+
+    return {
+      provider: seed.provider,
+      modelPatterns: [seed.rawModel],
+      rawModel: seed.rawModel,
+      matchedModelId: null,
+      matchSource: "unmatched",
+      priceLocked: false,
+      isIgnored: false,
+      isManualRebind: false,
+      tagIds: [],
+      currency: "CNY",
+      inputPerMillion: 0,
+      cacheReadPerMillion: 0,
+      cacheWritePerMillion: 0,
+      outputPerMillion: 0,
+      reasoningPerMillion: 0,
+    };
+  });
+
+  return sortMockLocalEntries(entries);
+}
+
+function buildMockRawModels(): RawModelBindingEntry[] {
+  const rawEntries: RawModelBindingEntry[] = MOCK_LOCAL_SEEDS.map((seed) => {
+    if (mockPricingState.ignoredRawModels[seed.rawModel]) {
+      return {
+        provider: seed.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: null,
+        matchSource: "ignored" satisfies RawModelMatchSource,
+        isIgnored: true,
+        isManualRebind: false,
+      };
+    }
+
+    const manualTargetId = mockPricingState.manualAliases[seed.rawModel];
+    if (manualTargetId) {
+      const ref = findMockReferenceById(manualTargetId);
+      const locked = mockPricingState.lockedOverrides[manualTargetId];
+      return {
+        provider: (locked ?? ref)?.provider ?? seed.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: manualTargetId,
+        matchSource: "manual_rebind" satisfies RawModelMatchSource,
+        isIgnored: false,
+        isManualRebind: true,
+      };
+    }
+
+    const autoRef = autoMatchMockReference(seed.rawModel);
+    if (autoRef) {
+      const baseId = autoRef.matchedModelId ?? autoRef.modelPatterns[0];
+      return {
+        provider: autoRef.provider,
+        rawModel: seed.rawModel,
+        matchedModelId: baseId,
+        matchSource: "auto_matched" satisfies RawModelMatchSource,
+        isIgnored: false,
+        isManualRebind: false,
+      };
+    }
+
+    return {
+      provider: seed.provider,
+      rawModel: seed.rawModel,
+      matchedModelId: null,
+      matchSource: "unmatched" satisfies RawModelMatchSource,
+      isIgnored: false,
+      isManualRebind: false,
+    };
+  });
+
+  const rank = (entry: RawModelBindingEntry): number => {
+    if (!entry.isIgnored && !entry.matchedModelId) return 0;
+    if (!entry.isIgnored) return 1;
+    return 2;
   };
+  return rawEntries.sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    const p = a.provider.localeCompare(b.provider);
+    if (p !== 0) return p;
+    return a.rawModel.localeCompare(b.rawModel);
+  });
+}
+
+function buildMockBaseModels(
+  rawModels: RawModelBindingEntry[],
+): BaseModelEntry[] {
+  const byBase = new Map<
+    string,
+    { provider: string; rawModels: string[] }
+  >();
+
+  for (const raw of rawModels) {
+    if (raw.isIgnored || !raw.matchedModelId) continue;
+    const baseId = raw.matchedModelId;
+    const existing = byBase.get(baseId);
+    if (existing) {
+      if (!existing.provider && raw.provider) existing.provider = raw.provider;
+      if (!existing.rawModels.includes(raw.rawModel)) {
+        existing.rawModels.push(raw.rawModel);
+      }
+    } else {
+      byBase.set(baseId, {
+        provider: raw.provider,
+        rawModels: [raw.rawModel],
+      });
+    }
+  }
+
+  const supersededRawNorms = new Set(
+    rawModels
+      .filter((entry) => entry.isIgnored || entry.isManualRebind)
+      .map((entry) => entry.rawModel.trim().toLowerCase()),
+  );
+
+  for (const [baseId, locked] of Object.entries(
+    mockPricingState.lockedOverrides,
+  )) {
+    if (
+      !byBase.has(baseId) &&
+      !supersededRawNorms.has(baseId.trim().toLowerCase())
+    ) {
+      byBase.set(baseId, {
+        provider: locked.provider,
+        rawModels: [],
+      });
+    }
+  }
+
+  for (const [baseId, tagIds] of Object.entries(
+    mockPricingState.modelTagAssignments,
+  )) {
+    if (
+      tagIds.length > 0 &&
+      !byBase.has(baseId) &&
+      !supersededRawNorms.has(baseId.trim().toLowerCase())
+    ) {
+      const ref = findMockReferenceById(baseId);
+      byBase.set(baseId, {
+        provider: ref?.provider ?? "custom",
+        rawModels: [],
+      });
+    }
+  }
+
+  const baseEntries: BaseModelEntry[] = [];
+  for (const [baseModelId, info] of byBase.entries()) {
+    const locked = mockPricingState.lockedOverrides[baseModelId];
+    const ref = findMockReferenceById(baseModelId);
+    const source = locked ?? ref;
+    baseEntries.push({
+      baseModelId,
+      provider: source?.provider || info.provider || "",
+      rawModels: [...info.rawModels].sort((a, b) => a.localeCompare(b)),
+      currency: "CNY",
+      inputPerMillion: source?.inputPerMillion ?? 0,
+      cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
+      cacheWritePerMillion: source?.cacheWritePerMillion ?? 0,
+      outputPerMillion: source?.outputPerMillion ?? 0,
+      reasoningPerMillion: source?.reasoningPerMillion ?? 0,
+      rawCurrency: source?.rawCurrency ?? null,
+      rawInputPerMillion: source?.rawInputPerMillion ?? null,
+      rawOutputPerMillion: source?.rawOutputPerMillion ?? null,
+      priceLocked: Boolean(locked?.priceLocked),
+      tagIds: getOrderedMockTagIds(baseModelId),
+    });
+  }
+
+  const isUnpriced = (entry: BaseModelEntry) =>
+    !entry.priceLocked &&
+    entry.inputPerMillion <= 0 &&
+    entry.outputPerMillion <= 0;
+
+  return baseEntries.sort((a, b) => {
+    const u = Number(isUnpriced(b)) - Number(isUnpriced(a));
+    if (u !== 0) return u;
+    const p = a.provider.localeCompare(b.provider);
+    if (p !== 0) return p;
+    return a.baseModelId.localeCompare(b.baseModelId);
+  });
+}
+
+function buildMockPricingStatus(): ModelPricingStatus {
+  const localModels = buildMockLocalModels();
+  const rawModels = buildMockRawModels();
+  const baseModels = buildMockBaseModels(rawModels);
+  return {
+    localModelsCount: localModels.length,
+    rawModelsCount: rawModels.length,
+    baseModelsCount: baseModels.length,
+    exchangeRate: mockPricingState.exchangeRate,
+    activeChannel: mockPricingState.activeChannel,
+    catalogVersion: mockPricingState.catalogVersion,
+    lastUpdatedAt: mockPricingState.lastUpdatedAt,
+  };
+}
+
+/** 查询最近一次模型价格同步任务（任务中心不可用时的兜底）。 */
+export async function getModelPricingSyncTask(): Promise<TaskView | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<TaskView | null>("get_model_pricing_sync_task");
+}
+
+export interface PricingSyncTaskHandle {
+  id: string;
+  state: string;
 }
 
 export async function updateModelPricingCatalog(
   force = false,
   models?: string[],
-): Promise<ModelPricingSyncTaskSnapshot> {
+): Promise<PricingSyncTaskHandle> {
   if (!isTauriRuntime()) {
-    return {
-      id: "mock-task-pricing-sync",
-      status: "completed",
-      force,
-      progress: {
-        phase: "completed",
-        message: "价格同步完成",
-        channel: "litellm",
-        modelsCount: models ? models.length : 12,
-        recalculatedEventsCount: 22938,
-        exchangeRate: 7.25,
-      },
-      startedAt: new Date().toISOString(),
-      finishedAt: new Date().toISOString(),
-      result: {
-        channelUsed: "litellm",
-        modelsCount: models ? models.length : 12,
-        exchangeRate: 7.25,
-        recalculatedEventsCount: 22938,
-        catalogVersion: "litellm-2026-10-05",
-        updatedAt: new Date().toISOString(),
-      },
-    };
+    return { id: "mock-task-pricing-sync", state: "succeeded" };
   }
-  return invoke<ModelPricingSyncTaskSnapshot>("update_model_pricing_catalog", {
+  return invoke<PricingSyncTaskHandle>("update_model_pricing_catalog", {
     force,
     models,
   });
@@ -437,95 +886,38 @@ export async function updateModelPricingCatalog(
 
 export async function getModelPricingStatus(): Promise<ModelPricingStatus> {
   if (!isTauriRuntime()) {
-    return {
-      modelsCount: 1248,
-      exchangeRate: 7.25,
-      activeChannel: "litellm",
-      catalogVersion: "litellm-2026-10-05",
-      lastUpdatedAt: new Date().toISOString(),
-    };
+    return buildMockPricingStatus();
   }
   return invoke<ModelPricingStatus>("get_model_pricing_status");
 }
 
 export async function getModelPricingCatalog(): Promise<ModelPricingCatalog> {
   if (!isTauriRuntime()) {
+    const rawModels = buildMockRawModels();
+    const baseModels = buildMockBaseModels(rawModels);
     return {
-      catalogVersion: "bundled",
-      updatedAt: new Date().toISOString(),
-      usdToCnyRate: 7.25,
-      activeChannel: "litellm",
-      models: [
-        {
-          provider: "openai",
-          modelPatterns: ["gpt-4o", "gpt-4o-*"],
-          currency: "CNY",
-          inputPerMillion: 18.13,
-          cacheReadPerMillion: 9.06,
-          cacheWritePerMillion: 18.13,
-          outputPerMillion: 72.5,
-          reasoningPerMillion: 0,
-          rawCurrency: "USD",
-          rawInputPerMillion: 2.5,
-          rawOutputPerMillion: 10.0,
-        },
-        {
-          provider: "anthropic",
-          modelPatterns: ["claude-3-7-sonnet*"],
-          currency: "CNY",
-          inputPerMillion: 21.75,
-          cacheReadPerMillion: 2.18,
-          cacheWritePerMillion: 27.19,
-          outputPerMillion: 108.75,
-          reasoningPerMillion: 108.75,
-          rawCurrency: "USD",
-          rawInputPerMillion: 3.0,
-          rawOutputPerMillion: 15.0,
-        },
-        {
-          provider: "deepseek",
-          modelPatterns: ["deepseek-chat", "deepseek-v3"],
-          currency: "CNY",
-          inputPerMillion: 2.0,
-          cacheReadPerMillion: 0.5,
-          cacheWritePerMillion: 2.0,
-          outputPerMillion: 8.0,
-          reasoningPerMillion: 0,
-          rawCurrency: "CNY",
-          rawInputPerMillion: 2.0,
-          rawOutputPerMillion: 8.0,
-        },
-      ],
+      catalogVersion: mockPricingState.catalogVersion,
+      updatedAt: mockPricingState.lastUpdatedAt,
+      usdToCnyRate: mockPricingState.exchangeRate,
+      activeChannel: mockPricingState.activeChannel,
+      localModels: buildMockLocalModels(),
+      rawModels,
+      baseModels,
+      modelTags: [...mockPricingState.modelTags],
     };
   }
   return invoke<ModelPricingCatalog>("get_model_pricing_catalog");
-}
-
-export function subscribeModelPricingSyncTask(
-  listener: (snapshot: ModelPricingSyncTaskSnapshot) => void,
-): Promise<() => void> {
-  if (!isTauriRuntime()) {
-    return Promise.resolve(() => undefined);
-  }
-  return listen<ModelPricingSyncTaskSnapshot>(
-    "model-pricing-sync-task-updated",
-    (event) => {
-      listener(event.payload);
-    },
-  );
 }
 
 export async function setModelPricingExchangeRate(
   rate: number,
 ): Promise<ModelPricingStatus> {
   if (!isTauriRuntime()) {
-    return {
-      modelsCount: 1248,
-      exchangeRate: rate,
-      activeChannel: "custom",
-      catalogVersion: "custom",
-      lastUpdatedAt: new Date().toISOString(),
-    };
+    mockPricingState.exchangeRate = rate;
+    mockPricingState.activeChannel = "custom";
+    mockPricingState.catalogVersion = "custom";
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
   }
   return invoke<ModelPricingStatus>("set_model_pricing_exchange_rate", {
     rate,
@@ -536,15 +928,249 @@ export async function saveModelPriceEntry(
   entry: ModelPriceEntry,
 ): Promise<ModelPricingStatus> {
   if (!isTauriRuntime()) {
-    return {
-      modelsCount: 1248,
-      exchangeRate: 7.25,
-      activeChannel: "custom",
-      catalogVersion: "custom",
-      lastUpdatedAt: new Date().toISOString(),
-    };
+    const baseId =
+      entry.matchedModelId || entry.rawModel || entry.modelPatterns[0];
+    if (baseId) {
+      mockPricingState.lockedOverrides[baseId] = {
+        ...entry,
+        modelPatterns: [baseId],
+        matchedModelId: baseId,
+        matchSource: "user_override",
+        priceLocked: true,
+        isIgnored: false,
+      };
+    }
+    mockPricingState.activeChannel = "custom";
+    mockPricingState.catalogVersion = "custom";
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
   }
   return invoke<ModelPricingStatus>("save_model_price_entry", {
     entry,
+  });
+}
+
+export async function rebindModelPricingAlias(
+  rawModel: string,
+  targetModelId: string | null,
+): Promise<ModelPricingStatus> {
+  if (!isTauriRuntime()) {
+    if (targetModelId === null) {
+      delete mockPricingState.manualAliases[rawModel];
+    } else {
+      delete mockPricingState.ignoredRawModels[rawModel];
+      mockPricingState.manualAliases[rawModel] = targetModelId;
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
+  }
+  return invoke<ModelPricingStatus>("rebind_model_pricing_alias", {
+    rawModel,
+    targetModelId,
+  });
+}
+
+export async function setModelPricingLock(
+  modelId: string,
+  locked: boolean,
+): Promise<ModelPricingStatus> {
+  if (!isTauriRuntime()) {
+    if (!locked) {
+      delete mockPricingState.lockedOverrides[modelId];
+    } else if (!mockPricingState.lockedOverrides[modelId]) {
+      const ref = findMockReferenceById(modelId);
+      if (ref) {
+        mockPricingState.lockedOverrides[modelId] = {
+          ...ref,
+          matchedModelId: modelId,
+          matchSource: "user_override",
+          priceLocked: true,
+        };
+      }
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
+  }
+  return invoke<ModelPricingStatus>("set_model_pricing_lock", {
+    modelId,
+    locked,
+  });
+}
+
+export async function setModelPricingIgnored(
+  rawModel: string,
+  provider: string | null,
+  ignored: boolean,
+): Promise<ModelPricingStatus> {
+  if (!isTauriRuntime()) {
+    if (ignored) {
+      delete mockPricingState.manualAliases[rawModel];
+      mockPricingState.ignoredRawModels[rawModel] = true;
+    } else {
+      delete mockPricingState.ignoredRawModels[rawModel];
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
+  }
+  return invoke<ModelPricingStatus>("set_model_pricing_ignored", {
+    rawModel,
+    provider,
+    ignored,
+  });
+}
+
+export async function listModelTags(): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("list_model_tags");
+}
+
+export async function upsertModelTag(
+  input: ModelTagUpsertInput,
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("标签名称不能为空");
+    }
+    if (Array.from(name).length > 32) {
+      throw new Error("标签名称不能超过 32 个字符");
+    }
+    const editId = input.id?.trim() || null;
+    const duplicate = mockPricingState.modelTags.some(
+      (tag) =>
+        tag.id !== editId && tag.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (duplicate) {
+      throw new Error(`标签名称「${name}」已存在`);
+    }
+    if (editId) {
+      const idx = mockPricingState.modelTags.findIndex(
+        (tag) => tag.id === editId,
+      );
+      if (idx === -1) {
+        throw new Error(`未找到模型标签: ${editId}`);
+      }
+      mockPricingState.modelTags[idx] = {
+        ...mockPricingState.modelTags[idx],
+        name,
+        colorTone: input.colorTone,
+      };
+    } else {
+      if (mockPricingState.modelTags.length >= 50) {
+        throw new Error("最多只能创建 50 个模型标签");
+      }
+      const generatedId = `tag_${Math.random().toString(36).slice(2, 10)}`;
+      mockPricingState.modelTags.push({
+        id: generatedId,
+        name,
+        colorTone: input.colorTone,
+      });
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("upsert_model_tag", { input });
+}
+
+export async function deleteModelTag(
+  tagId: string,
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const cleanId = tagId.trim();
+    const idx = mockPricingState.modelTags.findIndex(
+      (tag) => tag.id === cleanId,
+    );
+    if (idx === -1) {
+      throw new Error(`未找到模型标签: ${cleanId}`);
+    }
+    mockPricingState.modelTags.splice(idx, 1);
+    for (const [baseId, ids] of Object.entries(
+      mockPricingState.modelTagAssignments,
+    )) {
+      const next = ids.filter((id) => id !== cleanId);
+      if (next.length === 0) {
+        delete mockPricingState.modelTagAssignments[baseId];
+      } else {
+        mockPricingState.modelTagAssignments[baseId] = next;
+      }
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("delete_model_tag", { tagId });
+}
+
+export async function reorderModelTags(
+  tagIds: string[],
+): Promise<ModelTagDefinition[]> {
+  if (!isTauriRuntime()) {
+    const cleaned = Array.from(
+      new Set(tagIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    if (cleaned.length !== mockPricingState.modelTags.length) {
+      throw new Error("重排标签列表与当前标签集合不一致");
+    }
+    const byId = new Map(mockPricingState.modelTags.map((t) => [t.id, t]));
+    const reordered: ModelTagDefinition[] = [];
+    for (const id of cleaned) {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`未知的模型标签 ID: ${id}`);
+      }
+      reordered.push(found);
+    }
+    mockPricingState.modelTags = reordered;
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return [...mockPricingState.modelTags];
+  }
+  return invoke<ModelTagDefinition[]>("reorder_model_tags", { tagIds });
+}
+
+export async function setModelTags(
+  modelId: string,
+  tagIds: string[],
+): Promise<ModelPricingStatus> {
+  if (!isTauriRuntime()) {
+    const cleanModelId = modelId.trim();
+    if (!cleanModelId) {
+      throw new Error("模型标识不能为空");
+    }
+    if (mockPricingState.ignoredRawModels[cleanModelId]) {
+      throw new Error("已忽略的模型不能设置标签");
+    }
+    const baseId =
+      mockPricingState.manualAliases[cleanModelId] ||
+      findMockReferenceById(cleanModelId)?.matchedModelId ||
+      autoMatchMockReference(cleanModelId)?.matchedModelId ||
+      (/["{}\n\r]/.test(cleanModelId) ? null : cleanModelId);
+    if (!baseId) {
+      throw new Error("该模型尚未归并到规范底座，请先手动改绑底座后再打标签");
+    }
+    const validSet = new Set(mockPricingState.modelTags.map((t) => t.id));
+    const requested = new Set<string>();
+    for (const rawId of tagIds) {
+      const id = rawId.trim();
+      if (!id) continue;
+      if (!validSet.has(id)) {
+        throw new Error(`未知的模型标签 ID: ${id}`);
+      }
+      requested.add(id);
+    }
+    const ordered = mockPricingState.modelTags
+      .filter((t) => requested.has(t.id))
+      .map((t) => t.id);
+    if (ordered.length === 0) {
+      delete mockPricingState.modelTagAssignments[baseId];
+    } else {
+      mockPricingState.modelTagAssignments[baseId] = ordered;
+    }
+    mockPricingState.lastUpdatedAt = new Date().toISOString();
+    return buildMockPricingStatus();
+  }
+  return invoke<ModelPricingStatus>("set_model_tags", {
+    modelId,
+    tagIds,
   });
 }

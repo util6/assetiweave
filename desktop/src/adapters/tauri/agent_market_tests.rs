@@ -74,7 +74,7 @@ async fn agent_market_error_parity_asserts_all_five_scenarios() {
     assert_eq!(tauri_view.code, engine_err.code);
     assert_eq!(tauri_view.message, engine_err.message);
     assert_eq!(tauri_view.retryable, engine_err.retryable);
-    assert_eq!(tauri_view.details, engine_err.details);
+    assert_eq!(tauri_view.details.as_deref(), engine_err.details.as_deref());
     assert_eq!(
         tauri_view.details.as_ref().unwrap()["agentId"],
         "agent_invalid"
@@ -96,7 +96,7 @@ async fn agent_market_error_parity_asserts_all_five_scenarios() {
     assert_eq!(tauri_view.code, engine_err.code);
     assert_eq!(tauri_view.message, engine_err.message);
     assert_eq!(tauri_view.retryable, engine_err.retryable);
-    assert_eq!(tauri_view.details, engine_err.details);
+    assert_eq!(tauri_view.details.as_deref(), engine_err.details.as_deref());
     assert_eq!(
         tauri_view.details.as_ref().unwrap()["agentId"],
         "missing_agent_404"
@@ -118,7 +118,7 @@ async fn agent_market_error_parity_asserts_all_five_scenarios() {
     assert_eq!(tauri_view.code, engine_err.code);
     assert_eq!(tauri_view.message, engine_err.message);
     assert_eq!(tauri_view.retryable, engine_err.retryable);
-    assert_eq!(tauri_view.details, engine_err.details);
+    assert_eq!(tauri_view.details.as_deref(), engine_err.details.as_deref());
     assert_eq!(
         tauri_view.details.as_ref().unwrap()["agentId"],
         "agent_hash_fail"

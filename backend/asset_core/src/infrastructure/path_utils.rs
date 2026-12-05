@@ -1,6 +1,6 @@
 use crate::backend::domain::{
-    AppKind, ConversationAdapter, ConversationAdapterPackage, ConversationAdapterPackageVersion,
-    GitRepositoryInfo,
+    AppKind, Asset, ConversationAdapter, ConversationAdapterPackage,
+    ConversationAdapterPackageVersion, GitRepositoryInfo,
 };
 use crate::backend::infrastructure::host_paths::HostPathResolver;
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
@@ -36,8 +36,13 @@ pub fn app_db_path() -> InfraResult<PathBuf> {
 }
 
 pub fn ensure_app_library_dirs() -> InfraResult<()> {
-    fs::create_dir_all(default_skill_backup_root()?)?;
-    fs::create_dir_all(default_database_backup_root()?)?;
+    let home = app_home_dir()?;
+    ensure_app_library_dirs_at(&home)
+}
+
+pub fn ensure_app_library_dirs_at(home: &Path) -> InfraResult<()> {
+    fs::create_dir_all(home.join("skills"))?;
+    fs::create_dir_all(home.join("library").join("database-backups"))?;
     Ok(())
 }
 
@@ -53,13 +58,19 @@ pub fn default_skill_backup_root() -> InfraResult<PathBuf> {
     default_skill_backup_root_for_tenant("default")
 }
 
+pub fn default_skill_backup_root_at(home: &Path, tenant_id: &str) -> PathBuf {
+    if tenant_id == "default" {
+        home.join("skills")
+    } else {
+        home.join("tenants")
+            .join(safe_tenant_path_segment(tenant_id))
+            .join("skills")
+    }
+}
+
 pub fn default_skill_backup_root_for_tenant(tenant_id: &str) -> InfraResult<PathBuf> {
     let home = app_home_dir()?;
-    Ok(home
-        .join("tenants")
-        .join(safe_tenant_path_segment(tenant_id))
-        .join("library")
-        .join("skills"))
+    Ok(default_skill_backup_root_at(&home, tenant_id))
 }
 
 pub fn legacy_skill_backup_root() -> InfraResult<PathBuf> {
@@ -88,6 +99,14 @@ pub fn normalize_path_for_storage(path: &str) -> InfraResult<String> {
     Ok(resolver.normalize_input(path)?.as_str().to_string())
 }
 
+/// 把资产记录的便携存储路径展开为当前主机可访问的真实路径。
+///
+/// `assets.stored_path` 只保存锚点形式（`~/`、`@config/` 等），任何文件 I/O、
+/// 存在性判断或路径相等比较都必须先经过本函数，严禁直接 `Path::new(&asset.stored_path)`。
+pub fn resolve_asset_path(asset: &Asset) -> InfraResult<PathBuf> {
+    expand_path(&asset.stored_path)
+}
+
 pub fn normalize_conversation_adapter_paths(adapter: &mut ConversationAdapter) -> InfraResult<()> {
     adapter.manifest_path = adapter
         .manifest_path
@@ -108,6 +127,13 @@ pub fn normalize_conversation_adapter_package_paths(
     package.install_dir = normalize_path_for_storage(&package.install_dir)?;
     package.manifest_path = normalize_path_for_storage(&package.manifest_path)?;
     package.adapter_manifest_path = normalize_path_for_storage(&package.adapter_manifest_path)?;
+    // `source_url` 既可能是本地目录（local_directory / 工作区提升），也可能是 https 或 git 地址。
+    // 折叠对 URL 是无操作（不匹配锚点前缀、不含反斜杠），因此统一走归一化。
+    package.source_url = package
+        .source_url
+        .as_deref()
+        .map(normalize_path_for_storage)
+        .transpose()?;
     Ok(())
 }
 
@@ -292,7 +318,7 @@ pub fn pull_git_repository(root: &Path) -> InfraResult<GitPullOutcome> {
     let git_root = find_git_root(&resolved_path).unwrap_or(resolved_path);
     let mut command = Command::new("git");
     command
-        .args(&["pull", "--ff-only"])
+        .args(["pull", "--ff-only"])
         .current_dir(&git_root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0");
@@ -386,15 +412,35 @@ pub fn detect_target_provider(
 pub fn is_app_library_path(path: &Path) -> bool {
     let filesystem = crate::backend::infrastructure::host_filesystem::HostFilesystem::current();
     if let Ok(home) = app_home_dir() {
+        let skills_root = home.join("skills");
+        if filesystem.is_within(path, &skills_root) {
+            let system_root = skills_root.join(".system");
+            if !filesystem.is_within(path, &system_root) {
+                return true;
+            }
+        }
         let tenants_root = home.join("tenants");
         if let Some(parts) = filesystem.relative_components(path, &tenants_root) {
+            if parts.len() >= 2 && parts[1] == "skills" {
+                return true;
+            }
             if parts.len() >= 3 && parts[1] == "library" && parts[2] == "skills" {
                 return true;
             }
         }
     } else if let Some(home) = dirs::home_dir() {
+        let skills_root = home.join(".assetiweave").join("skills");
+        if filesystem.is_within(path, &skills_root) {
+            let system_root = skills_root.join(".system");
+            if !filesystem.is_within(path, &system_root) {
+                return true;
+            }
+        }
         let tenants_root = home.join(".assetiweave").join("tenants");
         if let Some(parts) = filesystem.relative_components(path, &tenants_root) {
+            if parts.len() >= 2 && parts[1] == "skills" {
+                return true;
+            }
             if parts.len() >= 3 && parts[1] == "library" && parts[2] == "skills" {
                 return true;
             }

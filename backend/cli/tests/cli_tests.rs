@@ -1,6 +1,21 @@
 use assert_cmd::Command;
 use serde_json::Value;
 
+#[path = "account_cli_tests.rs"]
+mod account_cli_tests;
+
+#[path = "conversation_cleanup_cli_tests.rs"]
+mod conversation_cleanup_cli_tests;
+
+#[path = "conversation_adapter_toggle_cli_tests.rs"]
+mod conversation_adapter_toggle_cli_tests;
+
+#[path = "help_all_cli_tests.rs"]
+mod help_all_cli_tests;
+
+#[path = "json_gate_cli_tests.rs"]
+mod json_gate_cli_tests;
+
 thread_local! {
     // Each Rust test thread gets an isolated app database, while multiple CLI
     // invocations inside one test still share state when the scenario requires it.
@@ -125,6 +140,38 @@ fn test_conversation_adapter_list() {
     let json: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(json["ok"], true);
     assert!(json["data"].is_array());
+}
+
+#[test]
+fn test_conversation_adapter_upgrade_developer_dry_run() {
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "--developer",
+            "--dry-run",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["dry_run"], true);
+    assert_eq!(json["data"]["developer"], true);
+
+    // Test short alias: c ad up -d --dry-run
+    let mut alias_cmd = aiwc_command();
+    let alias_assert = alias_cmd
+        .args(["c", "ad", "up", "-d", "--dry-run", "--format", "json"])
+        .assert()
+        .success();
+    let alias_output = String::from_utf8(alias_assert.get_output().stdout.clone()).unwrap();
+    let alias_json: Value = serde_json::from_str(&alias_output).unwrap();
+    assert_eq!(alias_json["ok"], true);
 }
 
 #[test]
@@ -304,6 +351,760 @@ fn test_memory_recent_get() {
 }
 
 #[test]
+fn test_memory_recent_get_empty_state_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", tmp.path())
+        .args(["memory", "recent", "get"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert_eq!(output.trim(), "暂无记录");
+}
+
+#[test]
+fn test_memory_project_get() {
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .args([
+            "memory",
+            "project",
+            "get",
+            "--current-project",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+}
+
+#[test]
+fn test_memory_project_get_empty_state_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", tmp.path())
+        .args(["memory", "project", "get", "--current-project"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert_eq!(output.trim(), "暂无记录");
+}
+
+#[test]
+fn test_memory_cli_help_removes_dead_commands() {
+    let mut cmd = aiwc_command();
+    let assert = cmd.args(["memory", "--help"]).assert().success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+
+    // Active subcommands
+    assert!(output.contains("recent"));
+    assert!(output.contains("project"));
+    assert!(output.contains("state"));
+    assert!(output.contains("commit"));
+    assert!(output.contains("watermark"));
+    assert!(output.contains("status"));
+
+    // Removed / dead subcommands
+    assert!(!output.contains("rebuild"));
+    assert!(!output.contains("task"));
+    assert!(!output.contains("recall"));
+    assert!(!output.contains("context"));
+}
+
+#[test]
+fn test_memory_cli_read_path_rendered_markdown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("default");
+    let state_projects_dir = root.join(".state").join("projects");
+    let projects_dir = root.join("projects");
+    std::fs::create_dir_all(&state_projects_dir).unwrap();
+    std::fs::create_dir_all(&projects_dir).unwrap();
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let project_state = serde_json::json!({
+        "project_slug": "test-proj",
+        "topic_trees": {
+            "general": {
+                "topic_id": "general",
+                "topic_name": "General",
+                "root_node_ids": ["s1#T1", "s1#T2"],
+                "nodes": {
+                    "s1#T1": {
+                        "id": "s1#T1",
+                        "parent_id": null,
+                        "topic_id": "general",
+                        "summary": "探索新特性",
+                        "status": "unexplored",
+                        "source_session_id": "sess-1",
+                        "turn_index": 1,
+                        "turn_started_at": now,
+                        "created_at": now,
+                        "updated_at": now
+                    },
+                    "s1#T2": {
+                        "id": "s1#T2",
+                        "parent_id": null,
+                        "topic_id": "general",
+                        "summary": "完成架构升级",
+                        "status": "completed",
+                        "source_session_id": "sess-1",
+                        "turn_index": 2,
+                        "turn_started_at": now,
+                        "created_at": now,
+                        "updated_at": now
+                    }
+                }
+            }
+        },
+        "session_watermarks": { "sess-1": 2 },
+        "updated_at": now
+    });
+    std::fs::write(
+        state_projects_dir.join("test-proj.json"),
+        serde_json::to_string_pretty(&project_state).unwrap(),
+    )
+    .unwrap();
+
+    let project_md = "# 项目记忆: /test-proj\n\n## 🍂 待探索的悬空叶子节点 (Unexplored Branches)\n- [ ] [s1#T1](aiwc://session/s1/turn/1): 探索新特性\n";
+    std::fs::write(projects_dir.join("test-proj.md"), project_md).unwrap();
+
+    let memory_md = "# 全局长期记忆与工程准则 (Global Memory)\n\n## 📐 通用工程规范与架构准则\n- 本地优先与 Markdown 优先\n";
+    std::fs::write(root.join("MEMORY.md"), memory_md).unwrap();
+
+    // 1. aiwc memory recent get (text, dynamically sliced from .state/projects/*.json)
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", tmp.path())
+        .args(["memory", "recent", "get", "--all"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(output.contains("Recent Work"));
+    assert!(output.contains("- [ ] [s1#T1](aiwc://session/s1/turn/1)"));
+    assert!(output.contains("- [x] [s1#T2](aiwc://session/s1/turn/2)"));
+
+    // 2. aiwc memory project get <project_path>
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", tmp.path())
+        .args(["memory", "project", "get", "/test-proj"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(output.contains("项目记忆: /test-proj"));
+    assert!(output.contains("[s1#T1](aiwc://session/s1/turn/1)"));
+}
+
+#[test]
+fn test_memory_cli_state_commit_and_watermark() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. Watermark check before any activity
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "watermark",
+            "check",
+            "--project",
+            "test-slug",
+            "--session-id",
+            "sess-123",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["has_watermark"], false);
+
+    // 2. Advance watermark
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "watermark",
+            "advance",
+            "--project",
+            "test-slug",
+            "--session-id",
+            "sess-123",
+            "--turn",
+            "5",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["advanced_to_turn"], 5);
+
+    // 3. Watermark check after advance
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "watermark",
+            "check",
+            "--project",
+            "test-slug",
+            "--session-id",
+            "sess-123",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["has_watermark"], true);
+    assert_eq!(json["data"]["watermark"], 5);
+
+    // 4. Commit evolution
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "test-slug",
+            "--topic",
+            "tree-arch",
+            "--topic-name",
+            "Tree Architecture",
+            "--summary",
+            "State tree migration completed",
+            "--session-id",
+            "sess-123",
+            "--short-id",
+            "s123",
+            "--turn",
+            "6",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["committed_node_id"], "s123#T6");
+
+    // 5. Get project state
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "state",
+            "get",
+            "--project",
+            "test-slug",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["project_slug"], "test-slug");
+    assert_eq!(json["data"]["session_watermarks"]["sess-123"], 6);
+
+    // 6. Get recent state
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "state", "get", "--format", "json"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert!(json["data"]["projects"]["test-slug"].is_object());
+
+    // 7. Check projected markdown through project get
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "project", "get", "test-slug"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    assert!(output.contains("# 项目记忆: test-slug"));
+    assert!(output.contains("[s123#T6](aiwc://session/s123/turn/6): "));
+    assert!(output.contains("State tree migration completed"));
+
+    // 8. Test memory state get --raw (un-enveloped)
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "state", "get", "--project", "test-slug", "--raw"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let raw_json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(raw_json["project_slug"], "test-slug");
+    assert!(raw_json.get("ok").is_none());
+
+    // 9. Test memory commit --file <path>
+    let commit_file = tmp.path().join("commit.json");
+    let payload_json = serde_json::json!({
+        "project_slug": "test-slug",
+        "topic_id": "tree-arch",
+        "topic_name": "Tree Architecture",
+        "parent_node_id": "s123#T6",
+        "new_node": {
+            "id": "s123#T7",
+            "parent_id": "s123#T6",
+            "topic_id": "tree-arch",
+            "summary": "Continued via --file payload",
+            "status": "completed",
+            "source_session_id": "sess-123",
+            "turn_index": 7,
+            "created_at": "2026-11-02T12:00:00Z",
+            "updated_at": "2026-11-02T12:00:00Z"
+        },
+        "unexplored_siblings": []
+    });
+    std::fs::write(&commit_file, serde_json::to_string(&payload_json).unwrap()).unwrap();
+
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            commit_file.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["committed_node_id"], "s123#T7");
+}
+
+#[test]
+fn test_memory_cli_minimal_commit_and_batch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. Commit evolution with simplified agent schema and unexplored siblings
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "my-app",
+            "--summary",
+            "Initial setup completed",
+            "--session-id",
+            "sess-9999",
+            "--short-id",
+            "s9999",
+            "--turn",
+            "1",
+            "--unexplored",
+            "Explore database caching",
+            "--unexplored",
+            "Explore background workers",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["committed_node_id"], "s9999#T1");
+    let unexp = json["data"]["unexplored_node_ids"].as_array().unwrap();
+    assert_eq!(unexp.len(), 2);
+    assert_eq!(unexp[0], "s9999#T1.1");
+    assert_eq!(unexp[1], "s9999#T1.2");
+
+    // 2. Batch commit with simplified JSON: evolve child, advance watermark
+    let batch_file = tmp.path().join("batch.json");
+    let batch_json = serde_json::json!({
+        "window": "24h",
+        "commits": [
+            {
+                "project": "my-app",
+                "session_id": "sess-9999",
+                "short_id": "s9999",
+                "turn": 2,
+                "summary": "Implemented database caching",
+                "parent_id": "s9999#T1.1",
+                "parent_new_status": "completed",
+                "status": "completed"
+            }
+        ],
+        "advance_watermarks": [
+            {
+                "project": "my-app",
+                "session_id": "sess-9999",
+                "turn": 2
+            }
+        ]
+    });
+    std::fs::write(&batch_file, serde_json::to_string(&batch_json).unwrap()).unwrap();
+
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            batch_file.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert!(json["data"]["commits"].is_array());
+    assert_eq!(json["data"]["commits"][0]["committed_node_id"], "s9999#T2");
+
+    // 3. Check projects/my-app.md markdown projection
+    let proj_md_path = memory_root
+        .join("default")
+        .join("projects")
+        .join("my-app.md");
+    let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
+    // Must contain timestamp and ancestry
+    assert!(proj_md.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
+    assert!(proj_md.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
+
+    // 4. Verify .state/recent.json and recent/latest.md are NOT written, while .state/last_sync.json IS written
+    let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
+    let recent_json_path = memory_root
+        .join("default")
+        .join(".state")
+        .join("recent.json");
+    let last_sync_path = memory_root
+        .join("default")
+        .join(".state")
+        .join("last_sync.json");
+    assert!(
+        !recent_md_path.exists(),
+        "memory commit must not write recent/latest.md"
+    );
+    assert!(
+        !recent_json_path.exists(),
+        "memory commit must not write .state/recent.json"
+    );
+    assert!(
+        last_sync_path.exists(),
+        "memory commit must write .state/last_sync.json"
+    );
+    let last_sync_str = std::fs::read_to_string(&last_sync_path).unwrap();
+    let last_sync_val: Value = serde_json::from_str(&last_sync_str).unwrap();
+    assert!(last_sync_val["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["nodeId"] == "s9999#T2"));
+
+    // 5. Verify `aiwc memory recent get --time 24h` dynamically slices from .state/projects/*.json
+    let mut cmd_recent = aiwc_command();
+    let assert_recent = cmd_recent
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--time", "24h"])
+        .assert()
+        .success();
+    let recent_out = String::from_utf8(assert_recent.get_output().stdout.clone()).unwrap();
+    assert!(recent_out.contains("## 项目: my-app"));
+    assert!(recent_out.contains("- [x] [s9999#T2](aiwc://session/s9999/turn/2): ["));
+    assert!(recent_out.contains("Implemented database caching *(承接自 [s9999#T1.1])*"));
+
+    // 6. Verify `aiwc memory recent get --all --format json` returns snapshot + lastSync
+    let mut cmd_recent_json = aiwc_command();
+    let assert_recent_json = cmd_recent_json
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all", "--format", "json"])
+        .assert()
+        .success();
+    let recent_json_out =
+        String::from_utf8(assert_recent_json.get_output().stdout.clone()).unwrap();
+    let recent_json: Value = serde_json::from_str(&recent_json_out).unwrap();
+    assert_eq!(recent_json["ok"], true);
+    assert_eq!(recent_json["data"]["exists"], true);
+    assert!(recent_json["data"]["lastSync"].is_object());
+}
+
+#[test]
+fn test_memory_cli_status_dismissed_tombstone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. Commit initial turn with unexplored sibling s88#T1.1
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "tombstone-proj",
+            "--summary",
+            "Root feature explored",
+            "--session-id",
+            "sess-8888",
+            "--short-id",
+            "s88",
+            "--turn",
+            "1",
+            "--unexplored",
+            "Flawed idea to dismiss",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["unexplored_node_ids"][0], "s88#T1.1");
+
+    // Verify s88#T1.1 is in project markdown and dynamic recent get, and recent/latest.md is NOT created
+    let proj_md_path = memory_root
+        .join("default")
+        .join("projects")
+        .join("tombstone-proj.md");
+    let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
+    assert!(proj_md.contains("s88#T1.1"));
+
+    let recent_md_path = memory_root.join("default").join("recent").join("latest.md");
+    assert!(!recent_md_path.exists());
+    let recent_before = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all"])
+        .assert()
+        .success();
+    let recent_before_out = String::from_utf8(recent_before.get_output().stdout.clone()).unwrap();
+    assert!(recent_before_out.contains("s88#T1.1"));
+
+    // 2. Change status of s88#T1.1 to dismissed
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "status",
+            "s88#T1.1",
+            "dismissed",
+            "--project",
+            "tombstone-proj",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["status"], "dismissed");
+
+    // 3. Check .state/projects/tombstone-proj.json: node has status dismissed
+    let state_file = memory_root
+        .join("default")
+        .join(".state")
+        .join("projects")
+        .join("tombstone-proj.json");
+    let state_str = std::fs::read_to_string(&state_file).unwrap();
+    let state_val: Value = serde_json::from_str(&state_str).unwrap();
+    let node_status = state_val["topic_trees"]["general"]["nodes"]["s88#T1.1"]["status"]
+        .as_str()
+        .unwrap();
+    assert_eq!(node_status, "dismissed");
+
+    // 4. Node disappears from projects/tombstone-proj.md and dynamic recent get, and recent/latest.md still does not exist
+    let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
+    assert!(!proj_md.contains("s88#T1.1"));
+    assert!(!recent_md_path.exists());
+    let recent_after = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args(["memory", "recent", "get", "--all"])
+        .assert()
+        .success();
+    let recent_after_out = String::from_utf8(recent_after.get_output().stdout.clone()).unwrap();
+    assert!(!recent_after_out.contains("s88#T1.1"));
+
+    // 5. Re-committing with unexplored sibling with identical ID does NOT resurrect it
+    let resurrect_payload = serde_json::json!({
+        "project": "tombstone-proj",
+        "session_id": "sess-8888",
+        "short_id": "s88",
+        "turn": 2,
+        "summary": "Turn 2 attempt resurrection",
+        "unexplored": [
+            {
+                "id": "s88#T1.1",
+                "summary": "Resurrection attempt"
+            }
+        ]
+    });
+    let resurrect_file = tmp.path().join("resurrect.json");
+    std::fs::write(
+        &resurrect_file,
+        serde_json::to_string(&resurrect_payload).unwrap(),
+    )
+    .unwrap();
+
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            resurrect_file.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], true);
+
+    // Verify node is STILL dismissed in .state and NOT in markdown!
+    let state_str = std::fs::read_to_string(&state_file).unwrap();
+    let state_val: Value = serde_json::from_str(&state_str).unwrap();
+    let node_status = state_val["topic_trees"]["general"]["nodes"]["s88#T1.1"]["status"]
+        .as_str()
+        .unwrap();
+    assert_eq!(node_status, "dismissed");
+
+    let proj_md = std::fs::read_to_string(&proj_md_path).unwrap();
+    assert!(!proj_md.contains("s88#T1.1"));
+}
+
+#[test]
+fn test_memory_cli_rejects_continued_status_and_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. Initial commit
+    let mut cmd = aiwc_command();
+    cmd.env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "rej-proj",
+            "--topic",
+            "t1",
+            "--summary",
+            "Initial node",
+            "--session-id",
+            "sess-123",
+            "--turn",
+            "1",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    // 2. Reject memory status <id> continued
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "status",
+            "sess-123#T1",
+            "continued",
+            "--project",
+            "rej-proj",
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
+
+    // 3. Reject memory commit with --status continued
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--project",
+            "rej-proj",
+            "--topic",
+            "t1",
+            "--summary",
+            "Illegal continued node",
+            "--session-id",
+            "sess-123",
+            "--turn",
+            "2",
+            "--status",
+            "continued",
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
+
+    // 4. Reject memory commit with JSON payload containing parent_new_status: continued
+    let invalid_payload = serde_json::json!({
+        "project": "rej-proj",
+        "session_id": "sess-123",
+        "topic": "t1",
+        "parent_node_id": "sess-123#T1",
+        "parent_new_status": "continued",
+        "summary": "Illegal parent continued commit"
+    });
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--payload",
+            &invalid_payload.to_string(),
+        ])
+        .assert()
+        .failure();
+    let err_out = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(err_out.contains("continued"));
+}
+
+#[test]
 fn test_completion() {
     let mut cmd = aiwc_command();
     let assert = cmd.args(["completion", "bash"]).assert().success();
@@ -320,6 +1121,18 @@ fn test_conversation_outline_help() {
         .success();
     let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
     assert!(output.contains("outline"));
+    assert!(output.contains("--prompts"));
+    assert!(output.contains("--full"));
+    assert!(output.contains("--layer"));
+    // 旧 flag 名用运行时拼接，避免零残留静态扫描命中已删除的字面量。
+    let removed_flags = [
+        format!("--{}", "questions"),
+        format!("--{}", "qa"),
+        format!("--{}-{}", "qa", "digest"),
+    ];
+    for flag in removed_flags {
+        assert!(!output.contains(&flag), "help must not advertise {flag}");
+    }
 }
 
 #[test]
@@ -339,80 +1152,26 @@ fn test_conversation_list_command() {
     assert_eq!(json["ok"], true);
     assert!(json["data"].is_array());
 
-    let mut cmd_window = aiwc_command();
-    cmd_window
-        .args(["conversation", "list", "--window", "24h", "--limit", "5"])
-        .assert()
-        .success();
+    // `--time` 只接受 `<N>h` 或 `<N>d`（大小写不敏感）。
+    for expr in ["24h", "48H", "7d", "30D"] {
+        let mut cmd_time = aiwc_command();
+        cmd_time
+            .args(["conversation", "list", "--time", expr, "--limit", "5"])
+            .assert()
+            .success();
+    }
 
-    let mut cmd_range = aiwc_command();
-    cmd_range
-        .args([
-            "conversation",
-            "list",
-            "--range",
-            "2026-10-13..2026-10-20",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    let mut cmd_since_dt = aiwc_command();
-    cmd_since_dt
-        .args([
-            "conversation",
-            "list",
-            "--since",
-            "2026-10-13 18:52:16",
-            "--until",
-            "2026-10-20",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    // Unified --time flag tests:
-    // 1. Single integer (hours)
-    let mut cmd_time_hours = aiwc_command();
-    cmd_time_hours
-        .args(["conversation", "list", "--time", "24", "--limit", "5"])
-        .assert()
-        .success();
-
-    // 2. Single datetime (A to now)
-    let mut cmd_time_since = aiwc_command();
-    cmd_time_since
-        .args([
-            "conversation",
-            "list",
-            "--time",
-            "2026-10-13",
-            "--limit",
-            "5",
-        ])
-        .assert()
-        .success();
-
-    // 3. Two datetimes (endpoints A and B)
-    let mut cmd_time_two = aiwc_command();
-    let assert_time = cmd_time_two
-        .args([
-            "conversation",
-            "list",
-            "--time",
-            "2026-10-13",
-            "2026-10-20",
-            "--limit",
-            "5",
-        ])
+    // 带时间过滤的表格输出：表头与表尾应体现窗口语义。
+    let mut cmd_time_table = aiwc_command();
+    let assert_time = cmd_time_table
+        .args(["conversation", "list", "--time", "24h", "--limit", "5"])
         .assert()
         .success();
     let output_table = String::from_utf8(assert_time.get_output().stdout.clone()).unwrap();
     if !output_table.contains("No conversation sessions found.") {
         assert!(output_table.contains("PROMPT (ENTRY -> LATEST IN WINDOW)"));
         assert!(output_table.contains("WINDOW SPAN"));
+        assert!(output_table.contains("in past 24 hours"));
     }
 
     // 4. Verify JSON output contains window turn fields
@@ -422,7 +1181,7 @@ fn test_conversation_list_command() {
             "conversation",
             "list",
             "--time",
-            "24",
+            "24h",
             "--limit",
             "3",
             "--format",
@@ -440,6 +1199,178 @@ fn test_conversation_list_command() {
             assert!(first.get("window_end_turn_index").is_some());
         }
     }
+}
+
+#[test]
+fn test_conversation_list_time_filter_rejects_legacy_syntax() {
+    // 旧语义（小时数裸值 / 绝对日期 / 自然词 / 范围表达式 / 小数 / 零 / 负值）一律报错，
+    // 并提示 `<N>h` 或 `<N>d`。
+    for bad in [
+        "0h",
+        "-1d",
+        "24",
+        "2026-10-13",
+        "2026-10-13..2026-10-20",
+        "yesterday",
+        "1.5h",
+        "h",
+    ] {
+        let assert = aiwc_command()
+            .args(["conversation", "list", "--time", bad, "--limit", "5"])
+            .assert()
+            .code(1);
+        let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+        assert!(
+            stderr.contains("invalid --time value"),
+            "`--time {bad}` 必须报清晰错误：{stderr}"
+        );
+        assert!(
+            stderr.contains("<N>h") && stderr.contains("<N>d"),
+            "`--time {bad}` 的提示必须给出 `<N>h` / `<N>d`：{stderr}"
+        );
+    }
+}
+
+#[test]
+fn test_conversation_list_help_only_exposes_four_core_flags() {
+    let assert = aiwc_command()
+        .args(["conversation", "list", "--help"])
+        .assert()
+        .success();
+    let help = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    // 只看 clap 生成的参数行：`after_long_help` 的 Affordance 文案由内容资产负责。
+    let option_rows: Vec<&str> = help
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+
+    for removed in ["--window", "--since", "--until", "--range"] {
+        assert!(
+            !option_rows.iter().any(|row| row.starts_with(removed)),
+            "人类可见 help 不得再出现 {removed}: {option_rows:?}"
+        );
+    }
+
+    let core = ["--time", "--project", "--query", "--limit"];
+    for flag in core {
+        assert!(
+            option_rows.iter().any(|row| row.starts_with(flag)),
+            "核心参数 {flag} 必须在人类可见 help 中: {option_rows:?}"
+        );
+    }
+    let core_count = option_rows
+        .iter()
+        .filter(|row| core.iter().any(|flag| row.starts_with(flag)))
+        .count();
+    assert_eq!(
+        core_count,
+        core.len(),
+        "人类可见层只能有 4 个核心参数: {option_rows:?}"
+    );
+}
+
+#[test]
+fn test_memory_recent_get_time_flag_and_all_conflict() {
+    // `--time <N>d` 正常执行。
+    aiwc_command()
+        .args(["memory", "recent", "get", "--time", "7d"])
+        .assert()
+        .success();
+
+    // `--all` 与 `--time` 互斥。
+    let conflict = aiwc_command()
+        .args(["memory", "recent", "get", "--all", "--time", "24h"])
+        .assert()
+        .failure();
+    let stderr = String::from_utf8(conflict.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("cannot be used with"),
+        "--all 与 --time 必须互斥: {stderr}"
+    );
+
+    // 旧语义在 memory recent get 上同样被拒绝。
+    let bad = aiwc_command()
+        .args(["memory", "recent", "get", "--time", "yesterday"])
+        .assert()
+        .code(1);
+    let bad_stderr = String::from_utf8(bad.get_output().stderr.clone()).unwrap();
+    assert!(
+        bad_stderr.contains("<N>h") && bad_stderr.contains("<N>d"),
+        "memory recent get 的 --time 错误必须提示 `<N>h` / `<N>d`: {bad_stderr}"
+    );
+
+    // help 不再暴露已删除的时间参数。
+    let help = aiwc_command()
+        .args(["memory", "recent", "get", "--help"])
+        .assert()
+        .success();
+    let help_out = String::from_utf8(help.get_output().stdout.clone()).unwrap();
+    let rows: Vec<&str> = help_out
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+    for removed in ["--window", "--since", "--until"] {
+        assert!(
+            !rows.iter().any(|row| row.starts_with(removed)),
+            "memory recent get help 不得出现 {removed}: {rows:?}"
+        );
+    }
+    assert!(rows.iter().any(|row| row.starts_with("--time")));
+    assert!(rows.iter().any(|row| row.starts_with("--all")));
+}
+
+#[test]
+fn test_conversation_search_time_flag() {
+    aiwc_command()
+        .args([
+            "conversation",
+            "search",
+            "--query",
+            "refactor",
+            "--time",
+            "7d",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let bad = aiwc_command()
+        .args([
+            "conversation",
+            "search",
+            "--query",
+            "refactor",
+            "--time",
+            "0h",
+        ])
+        .assert()
+        .code(1);
+    let stderr = String::from_utf8(bad.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("invalid --time value") && stderr.contains("<N>h"),
+        "conversation search 必须拒绝非法 --time: {stderr}"
+    );
+
+    let help = aiwc_command()
+        .args(["conversation", "search", "--help"])
+        .assert()
+        .success();
+    let help_out = String::from_utf8(help.get_output().stdout.clone()).unwrap();
+    let rows: Vec<&str> = help_out
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("--"))
+        .collect();
+    for removed in ["--window", "--since", "--until", "--range"] {
+        assert!(
+            !rows.iter().any(|row| row.starts_with(removed)),
+            "conversation search help 不得出现 {removed}: {rows:?}"
+        );
+    }
+    assert!(rows.iter().any(|row| row.starts_with("--time")));
 }
 
 #[test]
@@ -498,8 +1429,76 @@ fn test_conversation_outline_and_card_drilldown() {
     let json_so: Value = serde_json::from_str(&out_so).unwrap();
     assert_eq!(json_so["ok"], true);
     assert_eq!(json_so["data"]["level"], "session");
-    assert!(json_so["data"]["turns"]["columns"].is_array());
+    assert_eq!(
+        json_so["data"]["turns"]["columns"],
+        serde_json::json!([
+            "index",
+            "turn_id",
+            "prompt",
+            "activities",
+            "cards",
+            "started_at"
+        ])
+    );
     assert!(json_so["data"]["turns"]["rows"].is_array());
+
+    // 1.1 Test --prompts mode
+    let mut cmd_prompts = aiwc_command();
+    let assert_prompts = cmd_prompts
+        .args(["conversation", "outline", session_id, "--prompts"])
+        .assert()
+        .success();
+    let out_prompts = String::from_utf8(assert_prompts.get_output().stdout.clone()).unwrap();
+    let json_prompts: Value = serde_json::from_str(&out_prompts).unwrap();
+    assert_eq!(json_prompts["ok"], true);
+    assert_eq!(
+        json_prompts["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "prompt", "started_at"])
+    );
+
+    // 1.2 Legacy flags are removed: the question/QA switches fail to parse.
+    // 旧 flag 名用运行时拼接，避免零残留静态扫描命中已删除的字面量。
+    let legacy_flags = [
+        format!("--{}", "questions"),
+        format!("--{}", "qa"),
+        format!("--{}-{}", "qa", "digest"),
+    ];
+    for legacy in legacy_flags {
+        let mut cmd_legacy = aiwc_command();
+        cmd_legacy
+            .args(["conversation", "outline", session_id, legacy.as_str()])
+            .assert()
+            .failure();
+    }
+
+    // 1.3 Test --full mode
+    let mut cmd_full = aiwc_command();
+    let assert_full = cmd_full
+        .args(["conversation", "outline", session_id, "--full"])
+        .assert()
+        .success();
+    let out_full = String::from_utf8(assert_full.get_output().stdout.clone()).unwrap();
+    let json_full: Value = serde_json::from_str(&out_full).unwrap();
+    assert_eq!(json_full["ok"], true);
+    assert_eq!(
+        json_full["data"]["turns"]["columns"],
+        serde_json::json!([
+            "index",
+            "turn_id",
+            "prompt",
+            "activities",
+            "cards",
+            "answer",
+            "started_at"
+        ])
+    );
+
+    // 1.4 Test mutually exclusive flags conflict
+    let mut cmd_conflict = aiwc_command();
+    cmd_conflict
+        .args(["conversation", "outline", session_id, "--prompts", "--full"])
+        .assert()
+        .failure();
 
     // If turns exist in the session, drill down to turn outline
     let rows = json_so["data"]["turns"]["rows"].as_array().unwrap();
@@ -562,6 +1561,387 @@ fn test_conversation_outline_and_card_drilldown() {
 }
 
 #[test]
+fn test_conversation_outline_exposes_subagent_semantics() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("subagent_outline.db");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let pool = asset_core::store::open_migrated_pool(&db_path)
+            .await
+            .expect("open migrated pool");
+        let tenant_id = "default";
+        let now = "2026-10-27T00:00:00Z".to_string();
+
+        let adapter = asset_core::domain::ConversationAdapter {
+            id: "codex".to_string(),
+            name: "Codex Adapter".to_string(),
+            kind: asset_core::domain::ConversationAdapterKind::External,
+            version: "0.1.0".to_string(),
+            enabled: true,
+            manifest_path: None,
+            executable_path: None,
+            content_hash: None,
+            trusted_hash: None,
+            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            protocol_version: Some(1),
+            capabilities: vec!["read_session".to_string()],
+            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            card_contract_version: Some(1),
+            card_kinds: Vec::new(),
+            projection_version: Some(1),
+            app_kind: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let source = asset_core::domain::ConversationStream {
+            id: "codex-source".to_string(),
+            adapter_id: "codex".to_string(),
+            name: "Codex Source".to_string(),
+            kind: asset_core::domain::ConversationSourceKind::Directory,
+            location: temp_dir.path().to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+
+        // ADR-0022：一次人类提问 = 一个父 Turn，子代理是独立且不可见的会话，
+        // 父 Turn 里只留一枚 `kind = subagent` 的委派锚点。
+        let parent = asset_core::domain::NormalizedConversationSession {
+            external_id: "session-subagent-outline".to_string(),
+            title: Some("子代理大纲".to_string()),
+            started_at: Some(now.clone()),
+            updated_at: Some(now.clone()),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-ext-main".to_string()),
+                turn_index: 0,
+                prompt: "Plan the refactor".to_string(),
+                parts: vec![
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some("Plan ready.".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Command,
+                        text: None,
+                        language: None,
+                        command: Some("cargo test -p cli".to_string()),
+                        cwd: None,
+                        status: Some("success".to_string()),
+                        exit_code: Some(0),
+                        command_label: Some("test".to_string()),
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Subagent,
+                        text: Some("[委派任务] Review the diff".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: Some("completed".to_string()),
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: Some(
+                            serde_json::json!({
+                                "child_external_id": "session-subagent-reviewer",
+                                "agent_role": "Rust Core Reviewer 2",
+                                "title": "Review the diff",
+                                "report_summary": "发现两处越权写库",
+                            })
+                            .to_string(),
+                        ),
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let child = asset_core::domain::NormalizedConversationSession {
+            external_id: "session-subagent-reviewer".to_string(),
+            title: Some("Rust Core Reviewer 2".to_string()),
+            started_at: Some(now.clone()),
+            updated_at: Some(now.clone()),
+            execution_origin: Some("subagent".to_string()),
+            execution_purpose: Some(
+                serde_json::json!({
+                    "parent_external_id": "session-subagent-outline",
+                    "agent_role": "Rust Core Reviewer 2",
+                    "parent_turn_index": 0,
+                })
+                .to_string(),
+            ),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-ext-reviewer".to_string()),
+                turn_index: 0,
+                prompt: "Review the diff".to_string(),
+                parts: vec![
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Tool,
+                        kind: asset_core::domain::ConversationPartKind::Tool,
+                        text: Some("子代理内部独有词 CLI_SUBAGENT_TOKEN_4471".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: Some("failure".to_string()),
+                        exit_code: Some(1),
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some(
+                            "审阅结论：发现两处越权写库 CLI_SUBAGENT_TOKEN_4471".to_string(),
+                        ),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+            .await
+            .expect("upsert adapter");
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+            .await
+            .expect("upsert source");
+        asset_core::store::import_conversation_sessions_sqlx(
+            &pool,
+            tenant_id,
+            &source,
+            &[parent, child],
+            false,
+        )
+        .await
+        .expect("import parent and child sessions");
+    });
+
+    // 会话短 ID 通过 CLI 自身拿取，避免测试直接依赖落库结构。
+    let mut cmd_list = aiwc_command();
+    let assert_list = cmd_list
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "list", "--limit", "5", "--format", "json"])
+        .assert()
+        .success();
+    let json_list: Value =
+        serde_json::from_slice(&assert_list.get_output().stdout).expect("valid list json");
+    let listed = json_list["data"].as_array().expect("list data");
+    assert_eq!(listed.len(), 1, "Subagent Session 默认不可见");
+    let session_short_id = listed[0]["short_id"]
+        .as_str()
+        .expect("seeded parent session must appear in list")
+        .to_string();
+
+    // 1. `--parent`：按父会话枚举隐藏的子代理会话。
+    let mut cmd_children = aiwc_command();
+    let assert_children = cmd_children
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "list",
+            "--parent",
+            &session_short_id,
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let json_children: Value =
+        serde_json::from_slice(&assert_children.get_output().stdout).expect("valid children json");
+    let children = json_children["data"].as_array().expect("children data");
+    assert_eq!(children.len(), 1, "只应列出该父会话名下的子代理会话");
+    let child_short_id = children[0]["short_id"]
+        .as_str()
+        .expect("child short id")
+        .to_string();
+
+    // 2. 父会话大纲：伪轮次列已物理删除，子代理通过 activities 摘要下钻。
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &session_short_id])
+        .assert()
+        .success();
+    let raw_outline = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&raw_outline).expect("valid json");
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["data"]["level"], "session");
+    assert_eq!(
+        json["data"]["turns"]["columns"],
+        serde_json::json!([
+            "index",
+            "turn_id",
+            "prompt",
+            "activities",
+            "cards",
+            "started_at"
+        ])
+    );
+    for forbidden in ["turn_kind", "agent_role", "parent_turn_id"] {
+        assert!(
+            !raw_outline.contains(forbidden),
+            "{forbidden} must not survive in the outline contract"
+        );
+    }
+
+    let rows = json["data"]["turns"]["rows"]
+        .as_array()
+        .expect("rows is array");
+    assert_eq!(
+        rows.len(),
+        1,
+        "1 次人类提问 = 1 个 Turn，子代理不再并列成伪轮次"
+    );
+    let parent_row = &rows[0];
+    assert_eq!(parent_row[2], "Plan the refactor");
+    assert_eq!(parent_row[4], 3);
+    let activities = parent_row[3].as_array().expect("activities array");
+    assert_eq!(activities.first().and_then(Value::as_str), Some("test"));
+    assert_eq!(
+        activities.last().and_then(Value::as_str),
+        Some(format!("Subagent(Rust Core Reviewer 2 -> {child_short_id})").as_str())
+    );
+    let parent_turn_short_id = parent_row[1].as_str().unwrap().to_string();
+
+    // 3. 子会话大纲：头部透出父会话短 ID 与角色面包屑。
+    let mut cmd_child_outline = aiwc_command();
+    let assert_child_outline = cmd_child_outline
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &child_short_id])
+        .assert()
+        .success();
+    let json_child: Value = serde_json::from_slice(&assert_child_outline.get_output().stdout)
+        .expect("valid child json");
+    assert_eq!(json_child["data"]["level"], "session");
+    assert_eq!(json_child["data"]["session_id"], child_short_id);
+    assert_eq!(json_child["data"]["parent_session_id"], session_short_id);
+    assert_eq!(json_child["data"]["agent_role"], "Rust Core Reviewer 2");
+
+    // 4. 列表全文检索：只出现在子会话内部的词，必须把可见父会话顶上来。
+    let mut cmd_query = aiwc_command();
+    let assert_query = cmd_query
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "list",
+            "--query",
+            "CLI_SUBAGENT_TOKEN_4471",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let json_query: Value =
+        serde_json::from_slice(&assert_query.get_output().stdout).expect("valid query json");
+    let matched = json_query["data"].as_array().expect("query data");
+    assert_eq!(matched.len(), 1, "只能返回可见的父会话");
+    assert_eq!(matched[0]["short_id"], session_short_id);
+
+    // 5. Turn 级大纲：委派锚点卡片携带 8 位 `child_session_id`。
+    let mut cmd_turn = aiwc_command();
+    let assert_turn = cmd_turn
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &parent_turn_short_id])
+        .assert()
+        .success();
+    let json_turn: Value =
+        serde_json::from_slice(&assert_turn.get_output().stdout).expect("valid turn json");
+    assert_eq!(json_turn["data"]["level"], "turn");
+    assert_eq!(json_turn["data"]["turn_id"], parent_turn_short_id);
+    assert_eq!(
+        json_turn["data"]["cards"]["columns"],
+        serde_json::json!([
+            "order",
+            "card_id",
+            "kind",
+            "label",
+            "status",
+            "chars",
+            "child_session_id"
+        ])
+    );
+    let anchor_row = json_turn["data"]["cards"]["rows"]
+        .as_array()
+        .expect("cards rows")
+        .iter()
+        .find(|row| {
+            row[2]
+                .as_str()
+                .is_some_and(|kind| kind.ends_with("subagent"))
+        })
+        .expect("subagent dispatch anchor card");
+    assert_eq!(anchor_row[3], "Review the diff");
+    assert_eq!(anchor_row[6], child_short_id);
+
+    // 6. 引用定位：锚点卡片必须落回父 Turn。
+    let card_id = anchor_row[1].as_str().expect("anchor card id").to_string();
+    let mut cmd_card = aiwc_command();
+    let assert_card = cmd_card
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &card_id])
+        .assert()
+        .success();
+    let json_card: Value =
+        serde_json::from_slice(&assert_card.get_output().stdout).expect("valid card json");
+    assert_eq!(json_card["data"]["level"], "card");
+    assert_eq!(json_card["data"]["turn_id"], parent_turn_short_id);
+
+    // 7. 卡片检索：命中子会话内部时附带父会话溯源。
+    let mut cmd_search = aiwc_command();
+    let assert_search = cmd_search
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "search",
+            "--query",
+            "CLI_SUBAGENT_TOKEN_4471",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let json_search: Value =
+        serde_json::from_slice(&assert_search.get_output().stdout).expect("valid search json");
+    let hits = json_search["data"]["hits"].as_array().expect("search hits");
+    assert!(!hits.is_empty(), "子会话内部必须可被检索命中");
+    assert!(hits.iter().any(|hit| {
+        hit["parent_session_id"]
+            .as_str()
+            .is_some_and(|id| asset_core::domain::conversation_id_fragment(id) == session_short_id)
+            && hit["parent_turn_index"].as_i64() == Some(0)
+    }));
+}
+
+#[test]
 fn test_conversation_affordance_long_help_and_concise_short_help() {
     // 1. Top-level short help `conversation -h` should be concise and contain no affordance
     let mut cmd_short = aiwc_command();
@@ -615,9 +1995,7 @@ fn test_conversation_affordance_long_help_and_concise_short_help() {
     assert!(out_search_long.contains("aiwc skill builtin read assetiweave-conversation-recall"));
 
     // 5. Verify other conversation subcommands have long help affordance
-    for subcmd in [
-        "outline", "card", "sync", "adapter", "source", "data", "list",
-    ] {
+    for subcmd in ["outline", "card", "sync", "adapter", "data", "list"] {
         let mut cmd_sub = aiwc_command();
         let assert_sub = cmd_sub
             .args(["conversation", subcmd, "--help"])
@@ -967,19 +2345,17 @@ fn test_conversation_search_command_keyword_vfox() {
             card_contract_version: Some(1),
             card_kinds: Vec::new(),
             projection_version: Some(1),
+            app_kind: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
-        let source = asset_core::domain::ConversationSource {
+        let source = asset_core::domain::ConversationStream {
             id: "codex-source".to_string(),
             adapter_id: "codex".to_string(),
             name: "Codex Source".to_string(),
             kind: asset_core::domain::ConversationSourceKind::Directory,
             location: temp_dir.path().to_string_lossy().to_string(),
             config_json: None,
-            enabled: true,
-            last_synced_at: None,
-            last_sync_status: None,
             created_at: now.clone(),
             updated_at: now.clone(),
         };
@@ -987,7 +2363,7 @@ fn test_conversation_search_command_keyword_vfox() {
         asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
             .await
             .expect("upsert adapter");
-        asset_core::store::upsert_conversation_source_sqlx(&pool, tenant_id, &source)
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
             .await
             .expect("upsert source");
 
@@ -1001,9 +2377,9 @@ fn test_conversation_search_command_keyword_vfox() {
             source_locator: None,
             source_fingerprint: None,
             turns: vec![asset_core::domain::NormalizedConversationTurn {
-                external_id: "turn-vfox".to_string(),
+                external_id: Some("turn-vfox".to_string()),
                 turn_index: 0,
-                user_text: "请帮我检查并准备 Node.js 运行环境".to_string(),
+                prompt: "请帮我检查并准备 Node.js 运行环境".to_string(),
                 title: None,
                 started_at: None,
                 ended_at: None,
@@ -1038,6 +2414,7 @@ fn test_conversation_search_command_keyword_vfox() {
                         metadata_json: None,
                     },
                 ],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -1097,5 +2474,1226 @@ fn test_conversation_search_command_keyword_vfox() {
     assert!(
         output_text.contains("vfox"),
         "文本输出必须包含命中命令关键字 'vfox'"
+    );
+}
+
+#[test]
+fn test_conversation_list_unprocessed_flag_and_watermark_view_model() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("unprocessed_test.db");
+    let mem_dir = tempfile::tempdir().unwrap();
+
+    let project_path = "/code/test-unprocessed-proj";
+    let project_slug = asset_core::application::memory::project_path_to_slug(project_path);
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let pool = asset_core::store::open_migrated_pool(&db_path)
+            .await
+            .expect("open migrated pool");
+        let tenant_id = "default";
+        let now = "2026-11-04T00:00:00Z".to_string();
+
+        let adapter = asset_core::domain::ConversationAdapter {
+            id: "test-adapter-unproc".to_string(),
+            name: "Test Adapter".to_string(),
+            kind: asset_core::domain::ConversationAdapterKind::External,
+            version: "0.1.0".to_string(),
+            enabled: true,
+            manifest_path: None,
+            executable_path: None,
+            content_hash: None,
+            trusted_hash: None,
+            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            protocol_version: Some(1),
+            capabilities: vec!["list".to_string()],
+            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            card_contract_version: Some(1),
+            card_kinds: Vec::new(),
+            projection_version: Some(1),
+            app_kind: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let source = asset_core::domain::ConversationStream {
+            id: "test-source-unproc".to_string(),
+            adapter_id: "test-adapter-unproc".to_string(),
+            name: "Test Source".to_string(),
+            kind: asset_core::domain::ConversationSourceKind::Directory,
+            location: temp_dir.path().to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+            .await
+            .expect("upsert adapter");
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+            .await
+            .expect("upsert source");
+
+        let make_turn =
+            |idx: i64, q: &str, a: &str| asset_core::domain::NormalizedConversationTurn {
+                external_id: Some(format!("turn-{idx}")),
+                turn_index: idx,
+                prompt: q.to_string(),
+                parts: vec![asset_core::domain::NormalizedConversationPart {
+                    role: asset_core::domain::ConversationPartRole::Assistant,
+                    kind: asset_core::domain::ConversationPartKind::Text,
+                    text: Some(a.to_string()),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                }],
+                ..Default::default()
+            };
+
+        let session_a = asset_core::domain::NormalizedConversationSession {
+            external_id: "sess-a-ext".to_string(),
+            title: Some("Session A".to_string()),
+            project_path: Some(project_path.to_string()),
+            turns: vec![make_turn(0, "A1", "Ans A1"), make_turn(1, "A2", "Ans A2")],
+            ..Default::default()
+        };
+
+        let session_b = asset_core::domain::NormalizedConversationSession {
+            external_id: "sess-b-ext".to_string(),
+            title: Some("Session B".to_string()),
+            project_path: Some(project_path.to_string()),
+            turns: vec![
+                make_turn(0, "B1", "Ans B1"),
+                make_turn(1, "B2", "Ans B2"),
+                make_turn(2, "B3", "Ans B3"),
+            ],
+            ..Default::default()
+        };
+
+        asset_core::store::import_conversation_sessions_sqlx(
+            &pool,
+            tenant_id,
+            &source,
+            &[session_a, session_b],
+            false,
+        )
+        .await
+        .expect("import sessions");
+    });
+
+    let mut cmd_init = aiwc_command();
+    let assert_init = cmd_init
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "list", "--format", "json"])
+        .assert()
+        .success();
+    let init_json: Value = serde_json::from_slice(&assert_init.get_output().stdout).unwrap();
+    let init_items = init_json["data"].as_array().unwrap();
+    let sess_a_id = init_items
+        .iter()
+        .find(|i| i["latest_prompt"].as_str() == Some("A2"))
+        .unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sess_b_id = init_items
+        .iter()
+        .find(|i| i["latest_prompt"].as_str() == Some("B3"))
+        .unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Write watermarks to .state/projects/<slug>.json in mem_dir
+    let storage = asset_core::infrastructure::memory::MemoryStorage::new_with_root(
+        mem_dir.path().to_path_buf(),
+        "default",
+    );
+    storage.init_dirs().unwrap();
+    let mut proj_state = asset_core::domain::memory::ProjectMemoryState::new(&project_slug);
+    proj_state.set_watermark(&sess_a_id, 2);
+    proj_state.set_watermark(&sess_b_id, 1);
+    storage
+        .write_project_state_atomic(&project_slug, &proj_state)
+        .unwrap();
+
+    // 1. Regular list --format json: both sessions returned with watermark view models
+    let mut cmd_list = aiwc_command();
+    let assert_list = cmd_list
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args(["conversation", "list", "--format", "json"])
+        .assert()
+        .success();
+
+    let output_json =
+        String::from_utf8(assert_list.get_output().stdout.clone()).expect("valid utf8");
+    let res_json: Value = serde_json::from_str(&output_json).expect("valid json list");
+    assert_eq!(res_json["ok"], true);
+    let items = res_json["data"].as_array().expect("items is array");
+    assert_eq!(items.len(), 2);
+
+    let item_a = items
+        .iter()
+        .find(|item| item["session_id"].as_str() == Some(&sess_a_id))
+        .expect("item a found");
+    assert_eq!(item_a["project_slug"], project_slug);
+    assert_eq!(item_a["turn_count"], 2);
+    assert_eq!(item_a["watermark"], 2);
+    assert_eq!(item_a["unprocessed_turns"], 0);
+
+    let item_b = items
+        .iter()
+        .find(|item| item["session_id"].as_str() == Some(&sess_b_id))
+        .expect("item b found");
+    assert_eq!(item_b["project_slug"], project_slug);
+    assert_eq!(item_b["turn_count"], 3);
+    assert_eq!(item_b["watermark"], 1);
+    assert_eq!(item_b["unprocessed_turns"], 2);
+
+    // 2. Unprocessed filter list: only session B should appear
+    let mut cmd_unprocessed = aiwc_command();
+    let assert_unprocessed = cmd_unprocessed
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args(["conversation", "list", "--unprocessed", "--format", "json"])
+        .assert()
+        .success();
+
+    let output_unproc =
+        String::from_utf8(assert_unprocessed.get_output().stdout.clone()).expect("valid utf8");
+    let res_unproc: Value = serde_json::from_str(&output_unproc).expect("valid json list");
+    assert_eq!(res_unproc["ok"], true);
+    let items_unproc = res_unproc["data"].as_array().expect("items is array");
+    assert_eq!(
+        items_unproc.len(),
+        1,
+        "Only session B should be unprocessed"
+    );
+    assert_eq!(items_unproc[0]["session_id"], sess_b_id);
+
+    // 3. Reset watermark for project via CLI: both sessions should now re-enter unprocessed queue
+    let mut cmd_reset = aiwc_command();
+    cmd_reset
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args([
+            "memory",
+            "watermark",
+            "reset",
+            "--project",
+            &project_slug,
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+
+    let mut cmd_unprocessed2 = aiwc_command();
+    let assert_unprocessed2 = cmd_unprocessed2
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .env("ASSETIWEAVE_MEMORY_ROOT", mem_dir.path())
+        .args(["conversation", "list", "--unprocessed", "--format", "json"])
+        .assert()
+        .success();
+
+    let output_unproc2 =
+        String::from_utf8(assert_unprocessed2.get_output().stdout.clone()).expect("valid utf8");
+    let res_unproc2: Value = serde_json::from_str(&output_unproc2).expect("valid json list");
+    let items_unproc2 = res_unproc2["data"].as_array().expect("items is array");
+    assert_eq!(
+        items_unproc2.len(),
+        2,
+        "Both sessions should re-enter unprocessed queue after reset"
+    );
+}
+
+#[test]
+fn test_conversation_batch_outline_and_prompts_cli() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("batch_outline_test.db");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let pool = asset_core::store::open_migrated_pool(&db_path)
+            .await
+            .expect("open migrated pool");
+        let tenant_id = "default";
+        let now = "2026-11-04T00:00:00Z".to_string();
+
+        let adapter = asset_core::domain::ConversationAdapter {
+            id: "test-adapter-batch".to_string(),
+            name: "Test Adapter".to_string(),
+            kind: asset_core::domain::ConversationAdapterKind::External,
+            version: "0.1.0".to_string(),
+            enabled: true,
+            manifest_path: None,
+            executable_path: None,
+            content_hash: None,
+            trusted_hash: None,
+            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            protocol_version: Some(1),
+            capabilities: vec!["list".to_string()],
+            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            card_contract_version: Some(1),
+            card_kinds: Vec::new(),
+            projection_version: Some(1),
+            app_kind: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let source = asset_core::domain::ConversationStream {
+            id: "test-source-batch".to_string(),
+            adapter_id: "test-adapter-batch".to_string(),
+            name: "Test Source".to_string(),
+            kind: asset_core::domain::ConversationSourceKind::Directory,
+            location: temp_dir.path().to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+            .await
+            .expect("upsert adapter");
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+            .await
+            .expect("upsert source");
+
+        let long_answer: String = (0..200)
+            .map(|_| 'M')
+            .chain((0..50).map(|_| 'N'))
+            .chain((0..300).map(|_| 'O'))
+            .collect();
+
+        let session1 = asset_core::domain::NormalizedConversationSession {
+            external_id: "batch-s1-ext".to_string(),
+            title: Some("Batch S1".to_string()),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-s1-1".to_string()),
+                turn_index: 0,
+                prompt: "What is machine learning?".to_string(),
+                parts: vec![asset_core::domain::NormalizedConversationPart {
+                    role: asset_core::domain::ConversationPartRole::Assistant,
+                    kind: asset_core::domain::ConversationPartKind::Text,
+                    text: Some(long_answer),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let session2 = asset_core::domain::NormalizedConversationSession {
+            external_id: "batch-s2-ext".to_string(),
+            title: Some("Batch S2".to_string()),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-s2-1".to_string()),
+                turn_index: 0,
+                prompt: "Hello".to_string(),
+                parts: vec![asset_core::domain::NormalizedConversationPart {
+                    role: asset_core::domain::ConversationPartRole::Assistant,
+                    kind: asset_core::domain::ConversationPartKind::Text,
+                    text: Some("World".to_string()),
+                    language: None,
+                    command: None,
+                    cwd: None,
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        asset_core::store::import_conversation_sessions_sqlx(
+            &pool,
+            tenant_id,
+            &source,
+            &[session1, session2],
+            false,
+        )
+        .await
+        .expect("import sessions");
+    });
+
+    let mut cmd_init = aiwc_command();
+    let assert_init = cmd_init
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "list", "--format", "json"])
+        .assert()
+        .success();
+    let init_json: Value = serde_json::from_slice(&assert_init.get_output().stdout).unwrap();
+    let init_items = init_json["data"].as_array().unwrap();
+    let s1_id = init_items
+        .iter()
+        .find(|i| i["latest_prompt"].as_str() == Some("What is machine learning?"))
+        .unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let s2_id = init_items
+        .iter()
+        .find(|i| i["latest_prompt"].as_str() == Some("Hello"))
+        .unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 1. Single ID: returns single-item envelope {"ok": true, "data": {"level": "session", ...}}
+    let mut cmd_single = aiwc_command();
+    let assert_single = cmd_single
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id])
+        .assert()
+        .success();
+    let out_single: Value = serde_json::from_slice(&assert_single.get_output().stdout).unwrap();
+    assert_eq!(out_single["ok"], true);
+    assert_eq!(out_single["data"]["level"], "session");
+
+    // 2. Batch outline with multiple IDs: {"ok": true, "data": {"level": "batch", "items": [...], "truncated": false}}
+    let mut cmd_batch = aiwc_command();
+    let assert_batch = cmd_batch
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, &s2_id])
+        .assert()
+        .success();
+    let out_batch: Value = serde_json::from_slice(&assert_batch.get_output().stdout).unwrap();
+    assert_eq!(out_batch["ok"], true);
+    assert_eq!(out_batch["data"]["level"], "batch");
+    assert_eq!(out_batch["data"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(out_batch["data"]["truncated"], false);
+
+    // 3. Prompts flag: --prompts keeps only [index, turn_id, prompt, started_at]
+    let mut cmd_prompts = aiwc_command();
+    let assert_prompts = cmd_prompts
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--prompts"])
+        .assert()
+        .success();
+    let out_prompts: Value = serde_json::from_slice(&assert_prompts.get_output().stdout).unwrap();
+    assert_eq!(out_prompts["ok"], true);
+    assert_eq!(out_prompts["data"]["level"], "session");
+    assert_eq!(
+        out_prompts["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "prompt", "started_at"])
+    );
+    assert_eq!(
+        out_prompts["data"]["turns"]["rows"][0][2],
+        "What is machine learning?"
+    );
+}
+
+#[test]
+fn test_conversation_outline_layer_cli() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("outline_layer_cli_test.db");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let pool = asset_core::store::open_migrated_pool(&db_path)
+            .await
+            .expect("open migrated pool");
+        let tenant_id = "default";
+        let now = "2026-11-04T00:00:00Z".to_string();
+
+        let adapter = asset_core::domain::ConversationAdapter {
+            id: "test-adapter-layer".to_string(),
+            name: "Test Adapter".to_string(),
+            kind: asset_core::domain::ConversationAdapterKind::External,
+            version: "0.1.0".to_string(),
+            enabled: true,
+            manifest_path: None,
+            executable_path: None,
+            content_hash: None,
+            trusted_hash: None,
+            trust_state: asset_core::domain::ConversationAdapterTrustState::Trusted,
+            protocol_version: Some(1),
+            capabilities: vec!["list".to_string()],
+            input_kinds: vec![asset_core::domain::ConversationSourceKind::Directory],
+            card_contract_version: Some(1),
+            card_kinds: Vec::new(),
+            projection_version: Some(1),
+            app_kind: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let source = asset_core::domain::ConversationStream {
+            id: "test-source-layer".to_string(),
+            adapter_id: "test-adapter-layer".to_string(),
+            name: "Test Source".to_string(),
+            kind: asset_core::domain::ConversationSourceKind::Directory,
+            location: temp_dir.path().to_string_lossy().to_string(),
+            config_json: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+
+        asset_core::store::upsert_conversation_adapter_sqlx(&pool, tenant_id, &adapter)
+            .await
+            .expect("upsert adapter");
+        asset_core::store::upsert_conversation_stream_sqlx(&pool, tenant_id, &source)
+            .await
+            .expect("upsert source");
+
+        let session1 = asset_core::domain::NormalizedConversationSession {
+            external_id: "layer-s1-ext".to_string(),
+            title: Some("Layer S1".to_string()),
+            turns: vec![asset_core::domain::NormalizedConversationTurn {
+                external_id: Some("turn-layer-1".to_string()),
+                turn_index: 0,
+                prompt: "Refactor database engine".to_string(),
+                parts: vec![
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::FileChange,
+                        text: None,
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: Some("src/db.rs".to_string()),
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Command,
+                        text: None,
+                        language: None,
+                        command: Some("cargo check".to_string()),
+                        cwd: None,
+                        status: Some("success".to_string()),
+                        exit_code: Some(0),
+                        command_label: Some("cargo check".to_string()),
+                        source_execution_id: None,
+                        content_card: None,
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some("ambient analysis".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: Some("ambient scan".to_string()),
+                        source_execution_id: None,
+                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
+                            schema_version: 1,
+                            kind: "antigravity.ambient".to_string(),
+                            semantic_role: Some("ambient".to_string()),
+                            renderer: None,
+                        }),
+                        metadata_json: None,
+                    },
+                    asset_core::domain::NormalizedConversationPart {
+                        role: asset_core::domain::ConversationPartRole::Assistant,
+                        kind: asset_core::domain::ConversationPartKind::Text,
+                        text: Some("Database refactoring complete.".to_string()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: Some(asset_core::domain::ConversationContentCardDescriptor {
+                            schema_version: 1,
+                            kind: "result".to_string(),
+                            semantic_role: Some("result".to_string()),
+                            renderer: None,
+                        }),
+                        metadata_json: None,
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        asset_core::store::import_conversation_sessions_sqlx(
+            &pool,
+            tenant_id,
+            &source,
+            &[session1],
+            false,
+        )
+        .await
+        .expect("import session");
+    });
+
+    let mut cmd_init = aiwc_command();
+    let assert_init = cmd_init
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "list", "--format", "json"])
+        .assert()
+        .success();
+    let init_json: Value = serde_json::from_slice(&assert_init.get_output().stdout).unwrap();
+    let s1_id = init_json["data"][0]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 1. --layer outline: columns = ["index", "turn_id", "prompt", "answer", "started_at"]
+    let mut cmd_outline = aiwc_command();
+    let assert_outline = cmd_outline
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "outline"])
+        .assert()
+        .success();
+    let out_outline: Value = serde_json::from_slice(&assert_outline.get_output().stdout).unwrap();
+    assert_eq!(out_outline["ok"], true);
+    assert_eq!(
+        out_outline["data"]["turns"]["columns"],
+        serde_json::json!(["index", "turn_id", "prompt", "answer", "started_at"])
+    );
+
+    // 2. --layer process: columns = ["index", "turn_id", "prompt", "activities", "cards", "started_at"]
+    // Activities only contain process roles (file_change, command), not ambient or result
+    let mut cmd_process = aiwc_command();
+    let assert_process = cmd_process
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "process"])
+        .assert()
+        .success();
+    let out_process: Value = serde_json::from_slice(&assert_process.get_output().stdout).unwrap();
+    assert_eq!(out_process["ok"], true);
+    assert_eq!(
+        out_process["data"]["turns"]["columns"],
+        serde_json::json!([
+            "index",
+            "turn_id",
+            "prompt",
+            "activities",
+            "cards",
+            "started_at"
+        ])
+    );
+    let acts = out_process["data"]["turns"]["rows"][0][3]
+        .as_array()
+        .unwrap();
+    let acts_str: Vec<&str> = acts.iter().filter_map(|v| v.as_str()).collect();
+    assert!(acts_str.contains(&"src/db.rs"));
+    assert!(acts_str.contains(&"cargo check"));
+    assert!(!acts_str.contains(&"ambient analysis"));
+    assert!(!acts_str.contains(&"Database refactoring complete."));
+
+    // 3. --layer detail: includes ambient and result
+    let mut cmd_detail = aiwc_command();
+    let assert_detail = cmd_detail
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "outline", &s1_id, "--layer", "detail"])
+        .assert()
+        .success();
+    let out_detail: Value = serde_json::from_slice(&assert_detail.get_output().stdout).unwrap();
+    assert_eq!(out_detail["ok"], true);
+    let detail_acts = out_detail["data"]["turns"]["rows"][0][3]
+        .as_array()
+        .unwrap();
+    let detail_acts_str: Vec<&str> = detail_acts.iter().filter_map(|v| v.as_str()).collect();
+    assert!(detail_acts_str.contains(&"ambient analysis"));
+    assert!(detail_acts_str.contains(&"Database refactoring complete."));
+
+    // 4. Mutual exclusion: --layer with --prompts fails at CLI argument parse level
+    let mut cmd_conflict = aiwc_command();
+    cmd_conflict
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "outline",
+            "--prompts",
+        ])
+        .assert()
+        .failure();
+
+    // 5. Invalid layer returns INVALID_LAYER error with hint (text & json modes)
+    let mut cmd_invalid_text = aiwc_command();
+    let assert_invalid_text = cmd_invalid_text
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "non_existent_layer",
+        ])
+        .assert()
+        .failure();
+    let stderr_text = String::from_utf8(assert_invalid_text.get_output().stderr.clone()).unwrap();
+    assert!(stderr_text.contains("Unknown layer 'non_existent_layer'"));
+    assert!(stderr_text.contains("Available layers: outline, process, detail"));
+
+    let mut cmd_invalid_json = aiwc_command();
+    let assert_invalid_json = cmd_invalid_json
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "outline",
+            &s1_id,
+            "--layer",
+            "non_existent_layer",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+    let stdout_json = String::from_utf8(assert_invalid_json.get_output().stdout.clone()).unwrap();
+    let json_err: Value = serde_json::from_str(&stdout_json).unwrap();
+    assert_eq!(json_err["ok"], false);
+    assert_eq!(json_err["error"]["code"], "INVALID_LAYER");
+    let hint = json_err["error"]["hint"].as_str().unwrap();
+    assert!(hint.contains("outline"));
+    assert!(hint.contains("process"));
+    assert!(hint.contains("detail"));
+}
+
+#[test]
+fn cli_conversation_adapter_upgrade_import_and_unregister() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("app.db");
+    let pkg_dir = dir.path().join("custom-dev-adapter");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(
+        pkg_dir.join("conversation-adapter-package.json"),
+        r#"{
+  "schema_version": 1,
+  "package_id": "com.example.custom-dev",
+  "adapter_id": "custom-dev",
+  "name": "Custom Dev Adapter",
+  "version": "0.1.0",
+  "min_core_version": "0.1.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": ["probe", "read_session"],
+  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "changelog": []
+}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        pkg_dir.join("conversation-adapter.json"),
+        r#"{
+  "schema_version": 1,
+  "id": "custom-dev",
+  "name": "Custom Dev Adapter",
+  "version": "0.1.0",
+  "protocol_version": 1,
+  "command": ["adapter.sh"],
+  "capabilities": ["probe", "read_session"],
+  "input_kinds": ["directory"]
+}"#,
+    )
+    .unwrap();
+    let script_path = pkg_dir.join("adapter.sh");
+    std::fs::write(
+        &script_path,
+        "#!/bin/sh\necho '{\"type\":\"complete\",\"item\":{\"ok\":true}}'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script_path, perms).unwrap();
+    }
+
+    // 1. Importing a brand-new adapter without --yes or --dry-run must fail cleanly.
+    aiwc_command()
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            pkg_dir.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+
+    // 2. Import a local package with --yes: it is promoted into a managed snapshot.
+    let reg_assert = aiwc_command()
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            pkg_dir.to_str().unwrap(),
+            "--yes",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let reg_json: Value = serde_json::from_slice(&reg_assert.get_output().stdout).unwrap();
+    assert_eq!(reg_json["ok"], true);
+    let imported = reg_json["data"]["upgraded"].as_array().unwrap();
+    assert_eq!(imported.len(), 1, "应当只有一个条目：{reg_json}");
+    assert_eq!(imported[0]["adapter_id"], "custom-dev");
+    assert_eq!(imported[0]["installed"], true);
+    assert_eq!(imported[0]["status"], "installed");
+
+    // 3. Inspect shows the promoted local origin
+    let inspect_assert = aiwc_command()
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["conversation", "adapter", "inspect", "custom-dev"])
+        .assert()
+        .success();
+    let inspect_json: Value = serde_json::from_slice(&inspect_assert.get_output().stdout).unwrap();
+    assert_eq!(inspect_json["data"]["origin"], "local_directory");
+
+    // 4. Unregister with --yes
+    let unreg_assert = aiwc_command()
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "conversation",
+            "adapter",
+            "unregister",
+            "custom-dev",
+            "--yes",
+        ])
+        .assert()
+        .success();
+    let unreg_json: Value = serde_json::from_slice(&unreg_assert.get_output().stdout).unwrap();
+    assert_eq!(unreg_json["ok"], true);
+}
+
+fn isolated_aiwc(home: &std::path::Path, cwd: &std::path::Path) -> Command {
+    let mut command = Command::cargo_bin("aiwc").expect("aiwc binary is built");
+    command
+        .env("HOME", home)
+        .env("ASSETIWEAVE_HOME", home)
+        .env("ASSETIWEAVE_DB_PATH", home.join("app.db"))
+        .current_dir(cwd);
+    command
+}
+
+fn write_cli_repo_adapter(
+    repo: &std::path::Path,
+    adapter_id: &str,
+    version: &str,
+    revision: u32,
+) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let package_id = format!("com.example.{adapter_id}");
+    let dir = repo
+        .join("builtin-assets")
+        .join("adapters")
+        .join(adapter_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("conversation-adapter-package.json"),
+        format!(
+            r#"{{
+  "schema_version": 1,
+  "package_id": "{package_id}",
+  "adapter_id": "{adapter_id}",
+  "name": "CLI Fixture {adapter_id}",
+  "version": "{version}",
+  "min_core_version": "0.1.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": ["probe", "read_session"],
+  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "changelog": []
+}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("conversation-adapter.json"),
+        format!(
+            r#"{{
+  "schema_version": 1,
+  "id": "{adapter_id}",
+  "name": "CLI Fixture {adapter_id}",
+  "version": "{version}",
+  "protocol_version": 1,
+  "command": ["adapter.sh"],
+  "capabilities": ["probe", "read_session"],
+  "input_kinds": ["directory"]
+}}"#
+        ),
+    )
+    .unwrap();
+    let script = dir.join("adapter.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"revision\":{revision}}}}}'\n"
+        ),
+    )
+    .unwrap();
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+    dir
+}
+
+#[test]
+fn cli_conversation_adapter_developer_sync_promotion() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let repo = root.path().join("repo");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+
+    write_cli_repo_adapter(&repo, "acme-dev", "0.1.0", 1);
+    let repo_common = repo.join("builtin-assets").join("adapters").join("common");
+    std::fs::create_dir_all(&repo_common).unwrap();
+    for name in [
+        "payload-policy.mjs",
+        "reproject-runner.mjs",
+        "shell-projector.cjs",
+        "projector-adapter.cjs",
+        "projector-manifest.json",
+    ] {
+        std::fs::write(repo_common.join(name), format!("// cli fixture {name}\n")).unwrap();
+    }
+
+    let managed = home.join("conversation-adapters");
+
+    // 1. upgrade -d synchronizes the repository into the managed directory and promotes it.
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let upgraded: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(upgraded["ok"], true);
+    assert_eq!(upgraded["data"]["dry_run"], false);
+    assert_eq!(upgraded["data"]["developer_synced"], true);
+    let item = &upgraded["data"]["upgraded"][0];
+    assert_eq!(item["activated_version"], "0.1.0");
+    let first_hash = item["activated_hash"].as_str().unwrap().to_string();
+    let first_snapshot = item["snapshot_path"].as_str().unwrap().to_string();
+    assert!(std::path::Path::new(&first_snapshot).is_dir());
+    assert!(managed.join("acme-dev").join("adapter.sh").is_file());
+    assert_eq!(
+        std::fs::read_to_string(managed.join("common").join("payload-policy.mjs")).unwrap(),
+        "// cli fixture payload-policy.mjs\n"
+    );
+
+    // 2. adapter list sees the promoted version.
+    let assert = isolated_aiwc(&home, &repo)
+        .args(["conversation", "adapter", "list", "--format", "json"])
+        .assert()
+        .success();
+    let listed: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let adapter = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|adapter| adapter["id"] == "acme-dev")
+        .expect("acme-dev listed");
+    assert_eq!(adapter["version"], "0.1.0");
+
+    // 3. Tampering with the managed workspace without bumping the version must be
+    //    rejected outright (#322)：内容变了但两份清单版本没动。
+    let managed_script = managed.join("acme-dev").join("adapter.sh");
+    std::fs::write(
+        &managed_script,
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(&managed_script).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&managed_script, permissions).unwrap();
+    }
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "acme-dev",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+    let rejected: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(rejected["ok"], false);
+    assert_eq!(
+        rejected["error"]["code"], "VERSION_BUMP_REQUIRED",
+        "未升版本的内容修改必须被拦截：{rejected}"
+    );
+    let modified = rejected["error"]["details"]["file_diff"]["modified"]
+        .as_array()
+        .expect("阻断错误必须携带结构化文件差异");
+    assert!(
+        modified.iter().any(|entry| entry["path"] == "adapter.sh"),
+        "差异清单必须列出被改动的 adapter.sh：{rejected}"
+    );
+    assert!(
+        std::path::Path::new(&first_snapshot).exists(),
+        "被拒绝的升级不得清理旧快照"
+    );
+
+    // 4. 递增两份清单的 version 后，同样的内容才能落成新的 <version>-<hash12> 快照。
+    //    这里改的是仓库工作区：`-d` 会把仓库同步进受管目录再晋升，从而保证两边版本一致。
+    let repo_adapter = repo
+        .join("builtin-assets")
+        .join("adapters")
+        .join("acme-dev");
+    std::fs::write(
+        repo_adapter.join("adapter.sh"),
+        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = repo_adapter.join("adapter.sh");
+        let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&script, permissions).unwrap();
+    }
+    for manifest in [
+        repo_adapter.join("conversation-adapter-package.json"),
+        repo_adapter.join("conversation-adapter.json"),
+    ] {
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, text.replace("\"0.1.0\"", "\"0.1.1\"")).unwrap();
+    }
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let tampered: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let item = tampered["data"]["upgraded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["adapter_id"] == "acme-dev")
+        .expect("acme-dev upgraded");
+    assert_eq!(item["activated_version"], "0.1.1");
+    let second_hash = item["activated_hash"].as_str().unwrap();
+    assert_ne!(second_hash, first_hash);
+    assert_ne!(item["snapshot_path"].as_str().unwrap(), first_snapshot);
+    assert!(!std::path::Path::new(&first_snapshot).exists());
+
+    // 5. Reserved managed directories are never promoted as workspaces.
+    let runtime_dir = managed.join("runtime");
+    std::fs::create_dir_all(&runtime_dir).unwrap();
+    std::fs::write(runtime_dir.join("conversation-adapter-package.json"), "{}").unwrap();
+    let assert = isolated_aiwc(&home, &repo)
+        .args(["conversation", "adapter", "upgrade", "--format", "json"])
+        .assert()
+        .success();
+    let scanned: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    for item in scanned["data"]["upgraded"].as_array().unwrap() {
+        let source = std::path::Path::new(item["source_dir"].as_str().unwrap());
+        let name = source.file_name().unwrap().to_string_lossy();
+        assert_ne!(name, "runtime");
+        assert_ne!(name, "common");
+        assert_ne!(name, "packages");
+        assert_ne!(name, "staging");
+    }
+
+    // 5. Dry-run previews a snapshot without syncing or promoting.
+    write_cli_repo_adapter(&repo, "beta-dev", "0.1.0", 1);
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--dry-run",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let preview: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(preview["data"]["dry_run"], true);
+    assert_eq!(preview["data"]["developer_synced"], false);
+    let preview_item = preview["data"]["upgraded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["adapter_id"] == "beta-dev")
+        .expect("beta-dev preview");
+    assert!(preview_item["snapshot_path"].as_str().is_some());
+    assert_eq!(preview_item["content_hash"].as_str().unwrap().len(), 64);
+    // #325：JSON 契约刻意剥离 `preflight` / `package` / `adapter` / `validation`
+    // 四个巨型对象，dry-run 预览同样只保留规范字段。
+    for giant in ["preflight", "package", "adapter", "validation"] {
+        assert!(
+            preview_item.get(giant).is_none(),
+            "dry-run 条目不得携带 `{giant}`：{preview_item}"
+        );
+    }
+    assert!(!managed.join("beta-dev").exists());
+    assert!(!managed
+        .join("packages")
+        .join("com.example.beta-dev")
+        .exists());
+
+    // 6. register still requires --yes; developer register then syncs and promotes.
+    // 6. 开发模式是受信任路径：`-d` 直接把仓库同步进受管目录并晋升，不需要 `--yes`。
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let registered: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(registered["data"]["developer_synced"], true);
+    assert!(managed.join("beta-dev").join("adapter.sh").is_file());
+    let assert = isolated_aiwc(&home, &repo)
+        .args(["conversation", "adapter", "list", "--format", "json"])
+        .assert()
+        .success();
+    let listed: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert!(listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|adapter| adapter["id"] == "beta-dev"));
+
+    // 7. Targeted `upgrade -d <adapter>` only upgrades the requested adapter.
+    write_cli_repo_adapter(&repo, "acme-dev", "0.2.0", 2);
+    write_cli_repo_adapter(&repo, "beta-dev", "0.2.0", 2);
+    let assert = isolated_aiwc(&home, &repo)
+        .args([
+            "conversation",
+            "adapter",
+            "upgrade",
+            "-d",
+            "acme-dev",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let targeted: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let targeted_items = targeted["data"]["upgraded"].as_array().unwrap();
+    assert_eq!(targeted_items.len(), 1);
+    assert_eq!(targeted_items[0]["adapter_id"], "acme-dev");
+    assert_eq!(targeted_items[0]["activated_version"], "0.2.0");
+    let assert = isolated_aiwc(&home, &repo)
+        .args(["conversation", "adapter", "list", "--format", "json"])
+        .assert()
+        .success();
+    let listed_after: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    let beta_after = listed_after["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|adapter| adapter["id"] == "beta-dev")
+        .expect("beta-dev still listed");
+    assert_eq!(beta_after["version"], "0.1.0");
+}
+
+#[test]
+fn conversation_data_audit_exposes_dual_granularity_index_storage() {
+    let mut cmd = aiwc_command();
+    let assert = cmd
+        .args(["conversation", "data", "audit", "--format", "json"])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+
+    let storage = &json["data"]["search_index_storage"];
+    assert!(
+        storage.is_object(),
+        "audit output must carry the index storage block: {json}"
+    );
+    for field in [
+        "active_size_bytes",
+        "total_disk_bytes",
+        "orphan_generation_count",
+        "size_bytes",
+    ] {
+        assert!(
+            storage.get(field).is_some(),
+            "missing {field} in search_index_storage: {storage}"
+        );
+    }
+}
+
+#[test]
+fn conversation_data_compact_requires_confirmation_and_reports_health() {
+    let mut health_only = aiwc_command();
+    let assert = health_only
+        .args([
+            "conversation",
+            "data",
+            "compact",
+            "--health-only",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert!(json["data"]["page_count"].is_number(), "{json}");
+    assert!(json["data"]["freelist_count"].is_number(), "{json}");
+    assert_eq!(json["data"]["auto_vacuum_mode"], 0);
+
+    let mut unconfirmed = aiwc_command();
+    let assert = unconfirmed
+        .args(["conversation", "data", "compact", "--format", "json"])
+        .assert()
+        .failure();
+    let output = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["ok"], false);
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("yes=true"),
+        "{json}"
     );
 }

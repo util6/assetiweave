@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::SourceAvailability;
+use super::{LastSyncReceipt, SourceAvailability};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -27,6 +27,8 @@ pub struct RecentMemoryStateView {
     pub snapshot: Option<RecentMemorySnapshotView>,
     pub latest_attempt_task_id: Option<String>,
     pub latest_attempt_error: Option<RecentMemoryErrorView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync: Option<LastSyncReceipt>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -52,6 +54,87 @@ pub struct RecentMemorySnapshotView {
     pub projects: Vec<RecentProjectView>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecentNodeStatus {
+    Completed,
+    Continued,
+    Unexplored,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentTreeNodeView {
+    pub id: String,
+    #[serde(default, alias = "parent_id")]
+    pub parent_id: Option<String>,
+    pub status: RecentNodeStatus,
+    #[serde(default)]
+    pub label: String,
+    pub summary: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "recorded_at"
+    )]
+    pub recorded_at: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "source_session_id"
+    )]
+    pub source_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "turn_index")]
+    pub turn_index: Option<u32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "session_title"
+    )]
+    pub session_title: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "source_agent"
+    )]
+    pub source_agent: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "session_available"
+    )]
+    pub session_available: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "parent_summary"
+    )]
+    pub parent_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryProjectStateView {
+    pub project_key: String,
+    pub project_title: String,
+    pub project_path: Option<String>,
+    pub updated_at: String,
+    pub watermark_count: usize,
+    pub topics: Vec<RecentTopicView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentTopicView {
+    #[serde(alias = "topic_id")]
+    pub topic_id: String,
+    pub topic: String,
+    #[serde(default, alias = "updated_at")]
+    pub updated_at: String,
+    #[serde(default)]
+    pub nodes: Vec<RecentTreeNodeView>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentProjectView {
@@ -62,7 +145,34 @@ pub struct RecentProjectView {
     pub no_material_change: bool,
     pub latest_activity_at: String,
     pub source_session_count: i64,
+    #[serde(default)]
     pub items: Vec<RecentMemoryItemView>,
+    #[serde(default)]
+    pub topics: Vec<RecentTopicView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentStateProject {
+    #[serde(alias = "project_key")]
+    pub project_key: String,
+    #[serde(default, alias = "project_path")]
+    pub project_path: Option<String>,
+    #[serde(default, alias = "updated_at")]
+    pub updated_at: String,
+    #[serde(default)]
+    pub topics: Vec<RecentTopicView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentStateFile {
+    #[serde(default, alias = "schema_version")]
+    pub schema_version: u32,
+    #[serde(default, alias = "updated_at")]
+    pub updated_at: String,
+    #[serde(default)]
+    pub projects: Vec<RecentStateProject>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -97,7 +207,6 @@ pub struct RecentSessionReferenceView {
 pub struct RecentMemoryEventTarget {
     pub record_kind: String,
     pub session_id: String,
-    pub question_id: Option<String>,
     pub turn_id: Option<String>,
     pub block_id: Option<String>,
 }

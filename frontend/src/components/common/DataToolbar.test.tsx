@@ -1,9 +1,16 @@
 /* @vitest-environment jsdom */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Download } from "lucide-react";
+import { TooltipProvider } from "../ui/tooltip";
 import {
   DataToolbar,
   DebouncedToolbarSearch,
@@ -19,6 +26,7 @@ import { ToolbarButton } from "./ToolbarButton";
 
 describe("DataToolbar", () => {
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
   });
 
@@ -235,6 +243,35 @@ describe("DataToolbar", () => {
     expect(html).not.toContain("<select");
   });
 
+  it("renders an optional footer action that closes the menu when selected", async () => {
+    const onManage = vi.fn();
+
+    render(
+      <ToolbarMultiSelectDropdown
+        allLabel="全部标签"
+        ariaLabel="模型标签筛选"
+        clearLabel="清除筛选"
+        emptyLabel="暂无可用标签"
+        footerAction={{ label: "管理模型标签…", onSelect: onManage }}
+        label="模型标签"
+        onClear={() => undefined}
+        onToggleValue={() => undefined}
+        options={[{ label: "规划", value: "tag-plan" }]}
+        selectedValues={[]}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "模型标签筛选" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    const footer = await screen.findByRole("menuitem", {
+      name: "管理模型标签…",
+    });
+    fireEvent.click(footer);
+
+    expect(onManage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menuitem", { name: "管理模型标签…" })).toBeNull();
+  });
+
   it("keeps filter, sort, and text action controls compact", () => {
     const html = renderToStaticMarkup(
       <DataToolbar
@@ -322,5 +359,45 @@ describe("DataToolbar", () => {
     expect(screen.getByRole("button", { name: "导出" }).className).toContain(
       "gap-1.5",
     );
+  });
+
+  it("shows tooltips on overflowing dropdown button and menu option labels", () => {
+    vi.useFakeTimers();
+    const longOption = "按最近一次完整会话更新时间降序排列（非常长的选项名称）";
+
+    render(
+      <TooltipProvider>
+        <ToolbarSingleSelectDropdown
+          ariaLabel="排序方式"
+          onChange={() => undefined}
+          options={[{ label: longOption, value: "updated" }]}
+          value="updated"
+        />
+      </TooltipProvider>,
+    );
+
+    const triggerLabel = screen.getByText(longOption);
+    Object.defineProperty(triggerLabel, "clientWidth", {
+      configurable: true,
+      get: () => 100,
+    });
+    Object.defineProperty(triggerLabel, "scrollWidth", {
+      configurable: true,
+      get: () => 280,
+    });
+    Object.defineProperty(triggerLabel, "clientHeight", {
+      configurable: true,
+      get: () => 20,
+    });
+    Object.defineProperty(triggerLabel, "scrollHeight", {
+      configurable: true,
+      get: () => 20,
+    });
+
+    fireEvent.mouseEnter(triggerLabel);
+    act(() => {
+      vi.advanceTimersByTime(320);
+    });
+    expect(screen.getByRole("tooltip").textContent).toBe(longOption);
   });
 });

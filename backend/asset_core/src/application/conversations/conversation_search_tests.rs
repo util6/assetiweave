@@ -11,6 +11,39 @@ fn temporary_database_path() -> PathBuf {
     dir.join("test.sqlite")
 }
 
+#[test]
+fn status_projection_exposes_dual_metric_fields() {
+    use crate::backend::store::{ConversationSearchIndexHealth, ConversationSearchIndexState};
+
+    let status = status_from_state(ConversationSearchIndexState {
+        tenant_id: TENANT_ID.to_string(),
+        index_instance_id: "instance".to_string(),
+        schema_version: 5,
+        tokenizer_version: "tantivy-jieba-0.20.0".to_string(),
+        corpus_policy_version: 1,
+        source_revision: 3,
+        indexed_revision: Some(3),
+        active_generation: Some("generation-active".to_string()),
+        health: ConversationSearchIndexHealth::Ready,
+        document_count: 40,
+        size_bytes: 124,
+        active_size_bytes: 124,
+        total_disk_bytes: 674,
+        orphan_generation_count: 2,
+        last_built_at: Some("2026-11-21T00:00:00Z".to_string()),
+        last_error: None,
+        lease_owner: None,
+        lease_expires_at: None,
+        updated_at: "2026-11-21T00:00:00Z".to_string(),
+    });
+
+    assert_eq!(status.active_size_bytes, 124);
+    assert_eq!(status.total_disk_bytes, 674);
+    assert_eq!(status.orphan_generation_count, 2);
+    // `size_bytes` 是活跃代体积的兼容别名，不得与新口径漂移。
+    assert_eq!(status.size_bytes, status.active_size_bytes);
+}
+
 #[tokio::test]
 async fn rebuild_fails_when_lease_is_held_by_another_writer() {
     let db_path = temporary_database_path();
@@ -108,7 +141,7 @@ async fn rebuild_and_search_lifecycle_and_version_upgrade() {
 
     // 模拟版本升级或源版本增加
     let mut tx = database.pool().begin().await.expect("begin tx");
-    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut *tx, TENANT_ID)
+    crate::backend::store::bump_conversation_search_source_revision_sqlx_tx(&mut tx, TENANT_ID)
         .await
         .expect("bump revision");
     tx.commit().await.expect("commit tx");
@@ -239,6 +272,199 @@ async fn rebuild_recovers_lease_and_allows_immediate_retry_when_state_read_fails
         .await
         .expect("load state after retry");
     assert_eq!(state_after_retry.health.as_str(), "ready");
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}
+
+#[tokio::test]
+async fn rebuild_persists_dual_metric_projection() {
+    let db_path = temporary_database_path();
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open search state database");
+
+    let tenant_root = conversation_search_index_root(&db_path, TENANT_ID);
+    let previous = tenant_root.join("generation-previous");
+    std::fs::create_dir_all(&previous).expect("create previous generation");
+    std::fs::write(previous.join("segment-a"), vec![b'x'; 300])
+        .expect("write previous generation payload");
+    let stale = tenant_root.join("generation-abandoned.tmp");
+    std::fs::create_dir_all(&stale).expect("create stale temporary generation");
+    std::fs::write(stale.join("segment-a"), vec![b'x'; 90]).expect("write stale temporary payload");
+    age_directory(&stale, Duration::hours(30));
+
+    let report = rebuild_conversation_search_index(database.pool(), &db_path, TENANT_ID)
+        .await
+        .expect("rebuild index");
+
+    let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+        TENANT_ID,
+    )
+    .await
+    .expect("load state after rebuild");
+
+    let expected_active = crate::backend::infrastructure::search::conversation::directory_size(
+        &tenant_root.join(&report.generation),
+        None,
+    )
+    .expect("measure active generation");
+    let expected_total =
+        crate::backend::infrastructure::search::conversation::directory_size(&tenant_root, None)
+            .expect("measure tenant root");
+
+    assert_eq!(state.active_size_bytes, expected_active);
+    assert_eq!(state.total_disk_bytes, expected_total);
+    assert!(
+        state.total_disk_bytes >= state.active_size_bytes + 300,
+        "total disk usage must include the retained previous generation"
+    );
+    // 过期 `.tmp` 已被回收，上一代与活跃代之外不应再有孤儿子代。
+    assert_eq!(state.orphan_generation_count, 0);
+    assert!(
+        !stale.exists(),
+        "stale temporary generation must be reclaimed"
+    );
+    assert!(previous.is_dir(), "previous generation must be retained");
+    assert_eq!(state.size_bytes, state.active_size_bytes);
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(db_path.parent().expect("db has parent"));
+}
+
+/// 把目录 mtime 拨到 `age` 之前，用于模拟中断重建遗留的临时代。
+fn age_directory(path: &std::path::Path, age: Duration) {
+    let modified = std::time::SystemTime::now()
+        .checked_sub(age.to_std().expect("duration fits"))
+        .expect("subtract age from now");
+    std::fs::File::open(path)
+        .expect("open directory handle")
+        .set_modified(modified)
+        .expect("set directory mtime");
+}
+
+#[tokio::test]
+async fn rebuild_reclaims_stale_temporary_generations_and_records_ownership() {
+    let db_path = temporary_database_path();
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open search state database");
+
+    let tenant_root = conversation_search_index_root(&db_path, TENANT_ID);
+    let stale = tenant_root.join("generation-abandoned.tmp");
+    let fresh = tenant_root.join("generation-inflight.tmp");
+    std::fs::create_dir_all(&stale).expect("create stale temp generation");
+    std::fs::write(stale.join("meta.json"), b"{}").expect("write stale payload");
+    std::fs::create_dir_all(&fresh).expect("create in-flight temp generation");
+    age_directory(&stale, Duration::hours(30));
+
+    let report = rebuild_conversation_search_index(database.pool(), &db_path, TENANT_ID)
+        .await
+        .expect("rebuild index");
+
+    assert!(
+        !stale.exists(),
+        "temporary generation past the grace TTL must be reclaimed"
+    );
+    assert!(
+        fresh.exists(),
+        "temporary generation inside the grace TTL must survive"
+    );
+    assert!(
+        tenant_root.join(&report.generation).is_dir(),
+        "the published generation must exist"
+    );
+
+    let owner_dir =
+        crate::backend::infrastructure::search::conversation::index_root_owner_directory(&db_path);
+    let marker =
+        crate::backend::infrastructure::search::conversation::read_index_owner_marker(&owner_dir)
+            .expect("owner marker must be recorded");
+    assert_eq!(
+        marker.database_path,
+        crate::backend::infrastructure::search::conversation::normalized_database_path(&db_path)
+    );
+    assert!(!marker.is_orphaned());
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+}
+
+/// 上一代 schema 的磁盘代际即使物理存在，也不得被继续服务；下一次推进必须整代重建。
+#[tokio::test]
+async fn legacy_schema_generation_is_not_served_and_is_rebuilt() {
+    let db_path = temporary_database_path();
+    let database = Database::open_async(&db_path)
+        .await
+        .expect("open search state database");
+
+    let report = rebuild_conversation_search_index(database.pool(), &db_path, TENANT_ID)
+        .await
+        .expect("rebuild index");
+    let tenant_root = conversation_search_index_root(&db_path, TENANT_ID);
+    assert!(tenant_root.join(&report.generation).is_dir());
+
+    let current_schema_version: i64 = sqlx::query_scalar(
+        "SELECT schema_version FROM conversation_search_index_state WHERE tenant_id = ?1",
+    )
+    .bind(TENANT_ID)
+    .fetch_one(database.pool())
+    .await
+    .expect("read current schema version");
+    // 模拟存量库：磁盘上是旧字段名的代际，状态记录的是上一代 schema 版本。
+    sqlx::query(
+        "UPDATE conversation_search_index_state SET schema_version = ?1 WHERE tenant_id = ?2",
+    )
+    .bind(current_schema_version - 1)
+    .bind(TENANT_ID)
+    .execute(database.pool())
+    .await
+    .expect("pin previous schema version");
+
+    let served = search_ready_conversation_index(
+        database.pool(),
+        &db_path,
+        TENANT_ID,
+        "test".to_string(),
+        "session".to_string(),
+        vec![],
+        vec![],
+        false,
+        false,
+        None,
+        None,
+        None,
+        10,
+        0,
+    )
+    .await
+    .expect("query legacy generation");
+    assert!(served.is_none(), "旧代际索引不得被服务");
+
+    advance_conversation_search_index(
+        database.pool(),
+        &db_path,
+        TENANT_ID,
+        &["session-missing".to_string()],
+        None,
+    )
+    .await
+    .expect("advance rebuilds the incompatible generation");
+
+    let state = crate::backend::store::load_or_create_conversation_search_index_state_sqlx(
+        database.pool(),
+        TENANT_ID,
+    )
+    .await
+    .expect("load rebuilt state");
+    assert!(state.is_compatible());
+    assert_eq!(state.health.as_str(), "ready");
+    assert_ne!(
+        state.active_generation.as_deref(),
+        Some(report.generation.as_str()),
+        "旧代际必须被整代重建替换，而不是原地继续使用"
+    );
 
     drop(database);
     let _ = std::fs::remove_dir_all(db_path.parent().unwrap());

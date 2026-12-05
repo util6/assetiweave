@@ -23,7 +23,7 @@ Manage normalized AI conversation records, dialogue turn trees, and memory cards
 - `aiwc skill builtin read assetiweave-memory`
 
 ### Risk
-Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync`, `source sync`, and `data repair`.
+Read-only by default across inspection commands (`list`, `search`, `outline`, `card`). Stateful background modifications are restricted to `sync` and `data repair`.
 
 ## search
 
@@ -32,7 +32,7 @@ Search normalized conversation cards for memory retrieval.
 ### Use this when
 - Searching past conversations by keyword, concept, or natural language query.
 - Locating specific discussions, decisions, code snippets, or error traces across all indexed sessions.
-- Filtering dialogue cards by time window (`--since`, `--until`) or record kinds (`--kinds card`).
+- Filtering dialogue cards by relative time window (`--time 24h`, `--time 7d`) or record kinds (`--kinds card`).
 
 ### Avoid when
 - You already have a session ID, turn ID, or card ID and want the structure (use `aiwc conversation outline <ID>` instead).
@@ -42,7 +42,7 @@ Search normalized conversation cards for memory retrieval.
 ### Examples
 - `aiwc conversation search --query "tantivy index"`
 - `aiwc conversation search --query "login issue" --limit 5`
-- `aiwc conversation search --query "refactor" --since "2026-10-01" --timeline`
+- `aiwc conversation search --query "refactor" --time 7d --timeline`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`
@@ -57,8 +57,9 @@ List normalized conversation sessions.
 
 ### Use this when
 - Browsing recent conversation sessions across local IDEs and agents.
-- Filtering dialogue history by time window (`--window 24h`, `--since yesterday`), project path, or adapter.
+- Filtering dialogue history by relative time window (`--time 24h`, `--time 7d`), project path, or free-text query.
 - Discovering session IDs to pass to `outline`.
+- Selecting local IDE / agent sessions by source project with `--current-project`, or enumerating the subagent sessions dispatched under one parent with `--parent <SESSION_ID>`. Both belong to the JSON extension layer: they only unlock under an explicit `--format json`, otherwise the CLI rejects them with `JSON_MODE_REQUIRED`.
 
 ### Avoid when
 - Searching for specific keywords or message contents across conversations (use `aiwc conversation search` instead).
@@ -66,9 +67,14 @@ List normalized conversation sessions.
 
 ### Examples
 - `aiwc conversation list --limit 10`
-- `aiwc conversation list --window 24h`
-- `aiwc conversation list --current-project`
-- `aiwc conversation list --adapter codex`
+- `aiwc conversation list --time 24h`
+- `aiwc conversation list --format json --current-project`
+- `aiwc conversation list --format json --adapter codex`
+- `aiwc conversation list --format json --parent 8f3a1c2b`
+
+### Output notes
+- Human options are only `--time`, `--project`, `--query` and `--limit`; `--format table` prints a compact session table.
+- `--offset`, `--unprocessed`, `--parent`, `--adapter` and `--current-project` are registered JSON extension parameters: `--help` hides them from human mode and running them without `--format json` fails with the `JSON_MODE_REQUIRED` error code plus a copy-pasteable hint. `aiwc conversation list --help-all` lists them under `JSON-mode Options (requires --format json)`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`
@@ -85,6 +91,7 @@ Inspect conversation structure with compact columnar outline.
 - Gaining an overview of conversation turns, participants, and cards with minimal token overhead.
 - Navigating hierarchical conversation structure using any identifier (session ID, turn ID, or card ID / 8-hex prefix).
 - Identifying target card IDs before pulling detailed message contents.
+- Drilling from a parent turn into the subagent session dispatched there: a turn whose `activities` ends with `Subagent(<role> -> <short_id>)` can be inspected via `aiwc conversation outline <short_id>`.
 
 ### Avoid when
 - Broadly discovering unknown sessions or searching by topic keyword (use `aiwc conversation list` or `aiwc conversation search` first).
@@ -94,6 +101,11 @@ Inspect conversation structure with compact columnar outline.
 - `aiwc conversation outline <SESSION_ID>`
 - `aiwc conversation outline <TURN_ID>`
 - `aiwc conversation outline <CARD_ID>`
+
+### Output notes
+- Session rows carry only real turns: `[index, turn_id, prompt, activities, cards, answer?, started_at]`. `--prompts` narrows to `[index, turn_id, prompt, started_at]`, `--full` keeps `answer`, and `--layer outline|process|detail` selects the progressive evidence tiers. Pseudo-turn columns `turn_kind` / `agent_role` / `parent_turn_id` no longer exist.
+- Turn-level card rows end with `child_session_id`, filled only for `kind = "subagent"` dispatch anchors.
+- Inspecting a subagent session itself surfaces `parent_session_id` and `agent_role` at the top level for a breadcrumb back to the parent.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`
@@ -185,6 +197,8 @@ Manage conversation adapters.
 ### Use this when
 - Inspecting installed conversation adapters (e.g. Codex, OpenCode, Claude Code, Antigravity).
 - Checking adapter runtime paths, enabled status, and environment health.
+- Enabling or disabling an adapter without uninstalling it, so the change reaches both the desktop switch and the CLI without a restart.
+- Promoting an edited adapter package after changing its scripts (fingerprint re-hash) or installing a brand-new adapter package for the first time.
 
 ### Avoid when
 - Synchronizing conversation sessions (use `aiwc conversation sync` instead).
@@ -193,35 +207,78 @@ Manage conversation adapters.
 ### Examples
 - `aiwc conversation adapter list`
 - `aiwc conversation adapter inspect codex`
+- `aiwc conversation adapter disable claude-code`
+- `aiwc conversation adapter enable claude-code --format json`
+- `aiwc conversation adapter upgrade --developer`
+- `aiwc conversation adapter upgrade -d codebuddy`
+- `aiwc conversation adapter upgrade ~/my-codex-v2 --dry-run`
+- `aiwc conversation adapter upgrade ~/my-codex-v2 --yes`
+- `aiwc conversation adapter unregister <ADAPTER_ID> --yes`
+
+### Output notes
+- `enable` / `disable` are the symmetric switch: both write `$ASSETIWEAVE_HOME/plugins.json`, the single enablement truth source, and bump the `adapters` state revision so any process sees the change without a restart. They never write the SQLite `enabled` column.
+- `upgrade` is the only promotion entry point; there is no separate `register` subcommand. The same command refreshes an already-installed adapter and imports a brand-new one.
+- Developer mode (`-d` / `--developer`) syncs `builtin-assets/adapters` (all, or only the named target) and never needs `--yes`; user mode needs `--yes` for a first import because the package is being trusted for the first time. `--dry-run` always takes precedence and never needs `--yes`.
+- JSON mode emits `dry_run`, `developer`, `developer_synced`, `summary{total,upgraded,installed,unchanged,skipped,actionable}` and `upgraded[]` with the four bulky `package` / `adapter` / `validation` / `preflight` objects stripped down to canonical fields plus a structured `file_diff`. Human mode prints a one-line summary, then a compact table for changed / warned items only and folds unchanged items into a single line.
+- `adapter enable/disable` JSON mode emits exactly `adapterId`, `enabled`, `pluginsFile`, `source`; human mode prints one confirmation line plus an actionable next step.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Read-only: Safe, inspects adapter manifest and environment paths.
+Low to Medium: `list`, `inspect` and `adapter enable/disable` are reversible; `upgrade` and `unregister` update active adapter registrations. `upgrade` is the single entry point for both refreshing an installed adapter and importing a brand-new one, so a first user-mode import needs `--yes` (or `--dry-run` first).
 
-## source
+## adapter enable
 
-Inspect and sync conversation sources.
+Enable a conversation adapter in `plugins.json`.
 
 ### Use this when
-- Inspecting registered conversation data sources (file system paths, workspace roots, web harvester exports).
-- Triggering synchronization or full reparsing for a specific source ID.
+- Restoring an adapter you previously disabled without reinstalling its package.
+- Making an installed adapter participate in `aiwc conversation sync` again.
 
 ### Avoid when
-- Performing standard incremental synchronization across all active adapters (use `aiwc conversation sync`).
-- Auditing database integrity across all sources (use `aiwc conversation data audit`).
+- The adapter package is missing or untrusted; repair or reinstall it with `aiwc conversation adapter upgrade` instead.
+- You want to remove the adapter entirely (use `aiwc conversation adapter unregister <ADAPTER_ID> --yes`).
 
 ### Examples
-- `aiwc conversation source list`
-- `aiwc conversation source sync <SOURCE_ID>`
-- `aiwc conversation source sync <SOURCE_ID> --full`
+- `aiwc conversation adapter enable claude-code`
+- `aiwc conversation adapter enable claude-code --format json`
+
+### Output notes
+- Writes `$ASSETIWEAVE_HOME/plugins.json` atomically and bumps the `adapters` revision; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation sync --adapter <id>`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
 
 ### Risk
-Low: Synchronizes conversations from a specific source path into the AssetIWeave store.
+Low: Reversible declaration change only; conversation records are untouched.
+
+## adapter disable
+
+Disable a conversation adapter in `plugins.json`.
+
+### Use this when
+- Pausing an adapter's participation in sync while keeping its package and conversation history.
+- Silencing an adapter that keeps failing without uninstalling it.
+
+### Avoid when
+- You need to delete the adapter and its managed files (use `aiwc conversation adapter unregister <ADAPTER_ID> --yes`).
+- The adapter is already disabled; the command is idempotent but changes nothing.
+
+### Examples
+- `aiwc conversation adapter disable claude-code`
+- `aiwc conversation adapter disable claude-code --format json`
+
+### Output notes
+- Removes the id from `$ASSETIWEAVE_HOME/plugins.json` and bumps the `adapters` revision; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation adapter inspect <id>`.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+
+### Risk
+Low: Reversible declaration change only; existing conversation records are preserved.
 
 ## data
 
@@ -231,6 +288,8 @@ Audit and repair normalized conversation data.
 - Auditing conversation database integrity and derived search indexes (`data audit`).
 - Repairing broken references, normalizing legacy formats, or clearing corrupt entries (`data repair`).
 - Rolling back from a previous maintenance backup (`data rollback`).
+- Previewing which sessions are cleanup candidates before any destructive action (`data candidates`).
+- Deleting selected sessions or a whole candidate category with cascade cleanup (`data cleanup`).
 
 ### Avoid when
 - Performing normal queries or daily exploration (use `list`, `search`, `outline`).
@@ -242,9 +301,85 @@ Audit and repair normalized conversation data.
 - `aiwc conversation data repair --dry-run`
 - `aiwc conversation data repair --yes`
 - `aiwc conversation data rollback --backup-path <PATH>`
+- `aiwc conversation data candidates --format json`
+- `aiwc conversation data cleanup --session <SHORT_ID>`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-web-conversation-repair`
 
 ### Risk
-High: `repair` and `rollback` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`.
+High: `repair`, `rollback` and `cleanup --yes` mutate local SQLite tables and conversation indexes. Always execute with `--dry-run` first before applying `--yes`. `data candidates` is strictly read-only.
+
+## data candidates
+
+List read-only cleanup candidates across three categories: migration residue (`missing_migrated`), stale missing sessions (`missing_stale`), and low-value probe conversations (`low_value_noise`).
+
+### Use this when
+- Inspecting which old native UUID sessions were taken over by `t3code:<threadId>` threads before cleaning them up.
+- Finding `missing` zombie sessions that exceeded the retention grace period.
+- Spotting low-value single-turn probe conversations without tool execution, file changes, or subagent derivation, whose estimated size stays below the byte guard (default 4096).
+- Checking whether a candidate is referenced by a project memory topic-tree anchor (`PROTECTED`) before asking a human to confirm cleanup.
+
+### Avoid when
+- Expecting any deletion: this command never writes, never tombstones, never bumps the search revision, and never rewrites or deletes memory `.json` / Markdown files.
+- Needing actual deletion (use `aiwc conversation data cleanup`; this command only previews).
+- Hunting for high-value short conversations: keep `--low-value-max-chars`, `--low-value-max-turns` and `--low-value-max-bytes` conservative and review the first prompt in the preview.
+
+### Examples
+- `aiwc conversation data candidates`
+- `aiwc conversation data candidates --format json --category missing_stale`
+- `aiwc conversation data candidates --claimed-native-id <NATIVE_UUID> --claimed-native-id <NATIVE_UUID>`
+- `aiwc conversation data candidates --stale-grace-days 30 --low-value-max-turns 1 --low-value-max-chars 8 --low-value-max-bytes 4096`
+- `aiwc conversation data candidates --source <SOURCE_ID> --limit 50 --offset 0`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope; `data.items[].category` is one of `missing_migrated`, `missing_stale`, `low_value_noise`.
+- `memory_referenced` and `protected` are true when a project memory topic-tree node anchors the session; protected candidates stay in the list so humans can see why.
+- Default rules are conservative: 14-day missing grace, at most 1 turn, probe keyword whitelist or first prompt shorter than 8 characters, no tool/file-change/subagent activity, and estimated size below 4096 bytes.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+- `aiwc skill builtin read assetiweave-memory`
+
+### Risk
+Read-only: no session rows, tombstones, or search revisions change. Use `--format json` for scripting.
+
+## data cleanup
+
+Controlled cascade cleanup: delete explicit sessions (`--session`) or every session of a candidate category (`--category`). **Dry-run by default** — nothing is written without `--yes`.
+
+### Use this when
+- Removing old native UUID sessions already taken over by `t3code:<threadId>` (`--category missing_migrated --claimed-native-id ...`).
+- Clearing `missing` zombie sessions that exceeded the retention grace period (`--category missing_stale`).
+- Purging low-value probe conversations after reviewing them in `data candidates` (`--category low_value_noise`).
+- Deleting a specific session by full id or 8-char short id (`--session <ID>`).
+
+### Avoid when
+- You have not reviewed `aiwc conversation data candidates` yet: always preview first.
+- You expect memory-anchored sessions to be deleted: they are skipped as `PROTECTED` unless you add `--force-referenced`.
+- You pass both `--session` and `--category`: they are mutually exclusive and the command errors out.
+- You pass an `external_id` (e.g. `t3code:<threadId>`) to `--session`: it only accepts a full session id or the 8-char short id; read `session_id` from `data candidates --format json` first.
+
+### Examples
+- `aiwc conversation data cleanup --format json --session <ID_OR_SHORT_ID>`
+- `aiwc conversation data cleanup --session <ID_OR_SHORT_ID> --yes`
+- `aiwc conversation data cleanup --category missing_stale --stale-grace-days 30 --yes`
+- `aiwc conversation data cleanup --category low_value_noise --low-value-max-bytes 4096 --yes`
+- `aiwc conversation data cleanup --category missing_migrated --claimed-native-id <NATIVE_UUID> --yes`
+- `aiwc conversation data cleanup --session <ID> --force-referenced --yes`
+
+### Output notes
+- JSON uses the standard `{"ok":true,"data":...}` envelope with `dry_run`, `confirm`, `requested`, `resolved_count`, `deleted{sessions,subagent_sessions,turns,parts}`, `targets`, `skipped_protected`, `not_found`, `tombstoned_count`, `search_revision`, `index_status` and `post_check{orphan_turns,orphan_parts}`.
+- Without `--yes` (or with `--dry-run`) the database is untouched: no rows, no tombstones, no search revision bump; `deleted` stays zero and `index_status` is `dry_run`.
+- Cascade deletes every descendant subagent session, turn and part, writes a tombstone per root session so a later full sync will not resurrect it, and bumps the search source revision.
+- Threshold flags (`--stale-grace-days`, `--low-value-max-turns`, `--low-value-max-chars`, `--low-value-max-bytes`, `--low-value-keyword`) are shared with `data candidates` with identical names, meaning and defaults (the byte guard defaults to 4096). `--source` only filters the `--category` path. There is no page limit on `--category`: every matching session is deleted.
+- After `--yes` the index status is reported as `stale_scheduled` (a background rebuild was scheduled, not necessarily finished) or `ready`; `post_check` re-runs the orphan checks used by `data audit`.
+- `not_found` identifiers are reported but never fail the command (exit code 0). An empty selection (neither `--session` nor `--category`, or a category that matches nothing) is an error.
+
+### Related skills
+- `aiwc skill builtin read assetiweave-conversation-organizer`
+- `aiwc skill builtin read assetiweave-memory`
+
+### Risk
+**Destructive.** `--yes` irreversibly deletes conversation rows and writes cleanup tombstones that block future re-imports. Always run once without `--yes` to inspect the `targets`, `skipped_protected` and `not_found` lists. Memory-anchored sessions are protected by default; `--force-referenced` overrides that protection.
+

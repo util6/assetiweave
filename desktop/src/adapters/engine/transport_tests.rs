@@ -6,13 +6,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, MutexGuard, OnceLock},
 };
 use uuid::Uuid;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_method_returns_structured_error() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let error = dispatch(EngineRequest {
         method: "missing.method".to_string(),
         params: json!({}),
@@ -100,7 +99,7 @@ fn error_taxonomy_tauri_engine_parity() {
                 code: "agent_not_found".to_string(),
                 message: "agent agent-42 not found".to_string(),
                 retryable: false,
-                details: Some(json!({ "agentId": "agent-42" })),
+                details: Some(Box::new(json!({ "agentId": "agent-42" }))),
             },
             "agent_not_found",
             false,
@@ -139,9 +138,12 @@ fn error_taxonomy_tauri_engine_parity() {
         assert_eq!(tauri_view.message, engine_error.message);
 
         // 4. Details parity
-        assert_eq!(tauri_view.details, expected_details);
-        assert_eq!(engine_error.details, expected_details);
-        assert_eq!(tauri_view.details, engine_error.details);
+        assert_eq!(tauri_view.details.as_deref(), expected_details.as_ref());
+        assert_eq!(engine_error.details.as_deref(), expected_details.as_ref());
+        assert_eq!(
+            tauri_view.details.as_deref(),
+            engine_error.details.as_deref()
+        );
     }
 }
 
@@ -170,7 +172,10 @@ fn engine_error_preserves_structured_extension_details() {
 
     assert_eq!(engine_error.code, tauri_view.code);
     assert_eq!(engine_error.retryable, tauri_view.retryable);
-    assert_eq!(engine_error.details, tauri_view.details);
+    assert_eq!(
+        engine_error.details.as_deref(),
+        tauri_view.details.as_deref()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -260,7 +265,7 @@ fn response_meta_exposes_postflight_invocation_details() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn import_skill_dry_run_does_not_copy_to_library() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-home");
     let db_path = home.join("app.db");
     let source = unique_temp_dir("assetiweave-engine-skill");
@@ -280,8 +285,6 @@ async fn import_skill_dry_run_does_not_copy_to_library() {
     .await
     .expect("dry run import");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     let target = home
         .join(".assetiweave")
         .join("library")
@@ -296,7 +299,7 @@ async fn import_skill_dry_run_does_not_copy_to_library() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn import_skill_uses_configured_backup_downloaded_directory() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-import-home");
     let db_path = home.join("app.db");
     let backup_root = unique_temp_dir("assetiweave-engine-backup-root");
@@ -328,8 +331,6 @@ async fn import_skill_uses_configured_backup_downloaded_directory() {
     .await
     .expect("import skill");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     let target = backup_root.join("downloaded").join("downloaded-skill");
     assert!(target.join("SKILL.md").exists());
     assert_eq!(
@@ -343,7 +344,7 @@ async fn import_skill_uses_configured_backup_downloaded_directory() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn acquire_skill_dry_run_plans_github_tree_without_cloning() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-acquire-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -360,8 +361,6 @@ async fn acquire_skill_dry_run_plans_github_tree_without_cloning() {
     .await
     .expect("dry run acquire");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(value["dry_run"], json!(true));
     assert_eq!(
         value["repo_url"],
@@ -382,7 +381,7 @@ async fn acquire_skill_dry_run_plans_github_tree_without_cloning() {
 #[tokio::test(flavor = "multi_thread")]
 #[cfg(unix)]
 async fn acquire_skill_imports_from_isolated_git_repo_and_records_remote_source() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-acquire-import-home");
     let db_path = home.join("app.db");
     let backup_root = unique_temp_dir("assetiweave-engine-acquire-import-backup");
@@ -448,8 +447,6 @@ async fn acquire_skill_imports_from_isolated_git_repo_and_records_remote_source(
     .await
     .expect("list remote sources");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     let target = backup_root.join("downloaded/browser");
     assert!(target.join("SKILL.md").exists());
     assert_eq!(value["dry_run"], json!(false));
@@ -493,7 +490,7 @@ async fn acquire_skill_imports_from_isolated_git_repo_and_records_remote_source(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn backup_settings_migrate_custom_root_and_delete_old_custom_root() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-migration-home");
     let db_path = home.join("app.db");
     let old_root = unique_temp_dir("assetiweave-engine-old-backup");
@@ -543,7 +540,7 @@ async fn backup_settings_migrate_custom_root_and_delete_old_custom_root() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn backup_skill_copies_app_target_skill_and_catalog_shows_backup_copy() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-backup-home");
     let db_path = home.join("app.db");
     let backup_root = unique_temp_dir("assetiweave-engine-backup-target");
@@ -613,8 +610,6 @@ async fn backup_skill_copies_app_target_skill_and_catalog_shows_backup_copy() {
     .await
     .expect("list catalog");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     let assets = catalog.as_array().expect("catalog array");
     let backed_up = assets
         .iter()
@@ -634,7 +629,7 @@ async fn backup_skill_copies_app_target_skill_and_catalog_shows_backup_copy() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn source_add_dry_run_does_not_persist() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-source-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -670,8 +665,6 @@ async fn source_add_dry_run_does_not_persist() {
     .await
     .expect("source list");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(value["dry_run"], json!(true));
     assert!(!sources
         .as_array()
@@ -684,7 +677,7 @@ async fn source_add_dry_run_does_not_persist() {
 #[tokio::test(flavor = "multi_thread")]
 #[cfg(unix)]
 async fn source_add_aliases_are_normalized_before_typed_dispatch() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-source-alias-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -713,8 +706,6 @@ async fn source_add_aliases_are_normalized_before_typed_dispatch() {
     .await
     .expect("aliases should reach typed source.add dispatch");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(value["dry_run"], json!(true));
     assert_eq!(value["source"]["root_path"], json!("~"));
     fs::remove_dir_all(home).ok();
@@ -722,7 +713,7 @@ async fn source_add_aliases_are_normalized_before_typed_dispatch() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn invalid_params_return_validation_error() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-invalid-params-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -736,8 +727,6 @@ async fn invalid_params_return_validation_error() {
     .await
     .expect_err("missing required params should fail");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "validation");
     assert_eq!(error.code, "invalid_params");
     assert!(error.hint.as_deref().unwrap_or_default().contains("schema"));
@@ -746,7 +735,7 @@ async fn invalid_params_return_validation_error() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tauri_command_aliases_are_callable_and_listed() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-alias-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -772,9 +761,7 @@ async fn tauri_command_aliases_are_callable_and_listed() {
     .await
     .expect("list asset mounts with Tauri camelCase params");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
-    assert!(profiles.as_array().expect("profiles array").len() >= 1);
+    assert!(!profiles.as_array().expect("profiles array").is_empty());
     assert!(mounts.as_array().expect("mounts array").is_empty());
     assert!(schema["methods"]
         .as_array()
@@ -786,7 +773,7 @@ async fn tauri_command_aliases_are_callable_and_listed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn engine_search_index_rebuild_executes_the_canonical_workflow() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-search-index-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -806,8 +793,6 @@ async fn engine_search_index_rebuild_executes_the_canonical_workflow() {
     .await
     .expect("read rebuilt search index status");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert!(report["generation"]
         .as_str()
         .is_some_and(|value| !value.is_empty()));
@@ -917,6 +902,12 @@ fn schema_exposes_contract_metadata_for_every_method() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn high_risk_raw_method_requires_explicit_confirmation() {
+    let _guard = capture_test_env().await;
+    let home = unique_temp_dir("assetiweave-engine-confirm-home");
+    fs::create_dir_all(&home).expect("create temp home");
+    set_test_home(&home);
+    env::set_var("ASSETIWEAVE_DB_PATH", home.join("app.db"));
+
     let error = dispatch(EngineRequest {
         method: "delete_source".to_string(),
         params: json!({ "id": "source-id" }),
@@ -927,16 +918,23 @@ async fn high_risk_raw_method_requires_explicit_confirmation() {
     assert_eq!(error.kind, "confirmation_required");
     assert_eq!(error.code, "confirmation_required");
     assert_eq!(
-        error.details,
-        Some(json!({
+        error.details.as_deref(),
+        Some(&json!({
             "method": "delete_source",
             "risk": "high-risk-write"
         }))
     );
+    fs::remove_dir_all(home).ok();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unsupported_dry_run_does_not_bypass_high_risk_confirmation() {
+    let _guard = capture_test_env().await;
+    let home = unique_temp_dir("assetiweave-engine-dry-confirm-home");
+    fs::create_dir_all(&home).expect("create temp home");
+    set_test_home(&home);
+    env::set_var("ASSETIWEAVE_DB_PATH", home.join("app.db"));
+
     let error = dispatch(EngineRequest {
         method: "delete_source".to_string(),
         params: json!({ "id": "source-id", "dry_run": true }),
@@ -946,10 +944,17 @@ async fn unsupported_dry_run_does_not_bypass_high_risk_confirmation() {
 
     assert_eq!(error.kind, "confirmation_required");
     assert_eq!(error.code, "confirmation_required");
+    fs::remove_dir_all(home).ok();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_method_params_are_rejected_before_service_dispatch() {
+    let _guard = capture_test_env().await;
+    let home = unique_temp_dir("assetiweave-engine-unknown-param-home");
+    fs::create_dir_all(&home).expect("create temp home");
+    set_test_home(&home);
+    env::set_var("ASSETIWEAVE_DB_PATH", home.join("app.db"));
+
     let error = dispatch(EngineRequest {
         method: "profile.list".to_string(),
         params: json!({ "typo": true }),
@@ -963,11 +968,12 @@ async fn unknown_method_params_are_rejected_before_service_dispatch() {
         .details
         .as_ref()
         .is_some_and(|details| details["violations"].is_array()));
+    fs::remove_dir_all(home).ok();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nested_type_mismatch_is_rejected_before_service_dispatch() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-nested-params-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -986,8 +992,6 @@ async fn nested_type_mismatch_is_rejected_before_service_dispatch() {
     .await
     .expect_err("nested type mismatch should fail");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "validation");
     assert_eq!(error.code, "invalid_params");
     assert!(
@@ -999,7 +1003,7 @@ async fn nested_type_mismatch_is_rejected_before_service_dispatch() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn command_policy_denies_confirmed_high_risk_method_before_service_dispatch() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-policy-home");
     let policy_path = home.join("policy.json");
     fs::create_dir_all(&home).expect("create policy home");
@@ -1015,9 +1019,6 @@ async fn command_policy_denies_confirmed_high_risk_method_before_service_dispatc
     .await
     .expect_err("policy should deny command");
 
-    env::remove_var("ASSETIWEAVE_POLICY_PATH");
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "command_denied");
     assert_eq!(error.code, "command_denied");
     assert!(!home.join("app.db").exists());
@@ -1026,7 +1027,7 @@ async fn command_policy_denies_confirmed_high_risk_method_before_service_dispatc
 
 #[tokio::test(flavor = "multi_thread")]
 async fn invalid_command_policy_fails_closed_for_non_diagnostic_methods() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-invalid-policy-home");
     let policy_path = home.join("policy.json");
     fs::create_dir_all(&home).expect("create policy home");
@@ -1042,9 +1043,6 @@ async fn invalid_command_policy_fails_closed_for_non_diagnostic_methods() {
     .await
     .expect_err("invalid policy should fail closed");
 
-    env::remove_var("ASSETIWEAVE_POLICY_PATH");
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "policy_invalid");
     assert_eq!(error.code, "policy_invalid");
     assert!(!home.join("app.db").exists());
@@ -1053,11 +1051,12 @@ async fn invalid_command_policy_fails_closed_for_non_diagnostic_methods() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn diagnostic_method_remains_available_when_command_policy_is_invalid() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-diagnostic-policy-home");
     let policy_path = home.join("policy.json");
     fs::create_dir_all(&home).expect("create policy home");
     fs::write(&policy_path, "{").expect("write invalid policy");
+    set_test_home(&home);
     env::set_var("ASSETIWEAVE_POLICY_PATH", &policy_path);
 
     let value = dispatch(EngineRequest {
@@ -1067,7 +1066,6 @@ async fn diagnostic_method_remains_available_when_command_policy_is_invalid() {
     .await
     .expect("diagnostic method should bypass invalid policy");
 
-    env::remove_var("ASSETIWEAVE_POLICY_PATH");
     assert_eq!(value["product"], json!("AssetIWeave"));
     fs::remove_dir_all(home).ok();
 }
@@ -1106,7 +1104,7 @@ fn frontend_invoke_methods_are_registered_for_cli_api() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn newly_supported_tauri_write_command_is_not_unknown() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-create-profile-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -1120,8 +1118,6 @@ async fn newly_supported_tauri_write_command_is_not_unknown() {
     .await
     .expect_err("missing profile input should fail validation");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "validation");
     assert_eq!(error.code, "invalid_params");
     fs::remove_dir_all(home).ok();
@@ -1129,7 +1125,7 @@ async fn newly_supported_tauri_write_command_is_not_unknown() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn external_source_skill_delete_is_rejected() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-delete-home");
     let db_path = home.join("app.db");
     let source = unique_temp_dir("assetiweave-engine-external-source");
@@ -1173,8 +1169,6 @@ async fn external_source_skill_delete_is_rejected() {
     .await
     .expect_err("external skill delete should fail");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "validation");
     assert!(error
         .message
@@ -1186,7 +1180,7 @@ async fn external_source_skill_delete_is_rejected() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn default_library_source_remove_is_rejected() {
-    let _guard = env_lock().lock().expect("env lock");
+    let _guard = capture_test_env().await;
     let home = unique_temp_dir("assetiweave-engine-protected-source-home");
     let db_path = home.join("app.db");
     fs::create_dir_all(&home).expect("create temp home");
@@ -1200,8 +1194,6 @@ async fn default_library_source_remove_is_rejected() {
     .await
     .expect_err("default library source remove should fail");
 
-    env::remove_var("ASSETIWEAVE_DB_PATH");
-    env::remove_var("HOME");
     assert_eq!(error.kind, "conflict");
     assert_eq!(error.code, "conflict");
     assert!(error.message.contains("cannot be deleted"));
@@ -1211,67 +1203,109 @@ async fn default_library_source_remove_is_rejected() {
 #[test]
 fn environment_lock_restores_mutated_process_variables() {
     let original_home;
+    let original_userprofile;
+    let original_assetiweave_home;
     let original_db_path;
     let original_policy_path;
+    let original_memory_root;
+    let original_log_dir;
     {
-        let _guard = env_lock().lock().expect("env lock");
+        let _guard = capture_test_env_sync();
         original_home = env::var_os("HOME");
+        original_userprofile = env::var_os("USERPROFILE");
+        original_assetiweave_home = env::var_os("ASSETIWEAVE_HOME");
         original_db_path = env::var_os("ASSETIWEAVE_DB_PATH");
         original_policy_path = env::var_os("ASSETIWEAVE_POLICY_PATH");
+        original_memory_root = env::var_os("ASSETIWEAVE_MEMORY_ROOT");
+        original_log_dir = env::var_os("ASSETIWEAVE_LOG_DIR");
         env::set_var("HOME", "/tmp/assetiweave-env-guard-home");
+        env::set_var("USERPROFILE", "/tmp/assetiweave-env-guard-userprofile");
+        env::set_var("ASSETIWEAVE_HOME", "/tmp/assetiweave-env-guard-app-home");
         env::set_var("ASSETIWEAVE_DB_PATH", "/tmp/assetiweave-env-guard.db");
         env::set_var(
             "ASSETIWEAVE_POLICY_PATH",
             "/tmp/assetiweave-env-guard-policy.json",
         );
+        env::set_var(
+            "ASSETIWEAVE_MEMORY_ROOT",
+            "/tmp/assetiweave-env-guard-memories",
+        );
+        env::set_var("ASSETIWEAVE_LOG_DIR", "/tmp/assetiweave-env-guard-logs");
     }
 
     assert_eq!(env::var_os("HOME"), original_home);
+    assert_eq!(env::var_os("USERPROFILE"), original_userprofile);
+    assert_eq!(env::var_os("ASSETIWEAVE_HOME"), original_assetiweave_home);
     assert_eq!(env::var_os("ASSETIWEAVE_DB_PATH"), original_db_path);
     assert_eq!(env::var_os("ASSETIWEAVE_POLICY_PATH"), original_policy_path);
+    assert_eq!(env::var_os("ASSETIWEAVE_MEMORY_ROOT"), original_memory_root);
+    assert_eq!(env::var_os("ASSETIWEAVE_LOG_DIR"), original_log_dir);
 }
 
-struct TestEnvLock {
-    lock: Mutex<()>,
+fn test_env_lock() -> &'static std::sync::Arc<tokio::sync::Mutex<()>> {
+    static LOCK: std::sync::OnceLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
+        std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
 }
 
-impl TestEnvLock {
-    fn lock(&self) -> Result<TestEnvGuard<'_>, String> {
-        let lock = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        Ok(TestEnvGuard {
-            _lock: lock,
+/// 捕获并在持锁状态下原子还原测试期间被改写过的全部进程环境变量。
+struct TestEnvGuard {
+    home: Option<OsString>,
+    userprofile: Option<OsString>,
+    assetiweave_home: Option<OsString>,
+    db_path: Option<OsString>,
+    policy_path: Option<OsString>,
+    memory_root: Option<OsString>,
+    log_dir: Option<OsString>,
+    // 必须放在最后一个字段，保证 Drop::drop 先恢复全部环境变量再释放互斥锁。
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl TestEnvGuard {
+    async fn capture() -> Self {
+        let guard = std::sync::Arc::clone(test_env_lock()).lock_owned().await;
+        Self::capture_with_guard(guard)
+    }
+
+    fn capture_blocking() -> Self {
+        let guard = std::sync::Arc::clone(test_env_lock()).blocking_lock_owned();
+        Self::capture_with_guard(guard)
+    }
+
+    fn capture_with_guard(guard: tokio::sync::OwnedMutexGuard<()>) -> Self {
+        Self {
             home: env::var_os("HOME"),
             userprofile: env::var_os("USERPROFILE"),
+            assetiweave_home: env::var_os("ASSETIWEAVE_HOME"),
             db_path: env::var_os("ASSETIWEAVE_DB_PATH"),
             policy_path: env::var_os("ASSETIWEAVE_POLICY_PATH"),
-        })
+            memory_root: env::var_os("ASSETIWEAVE_MEMORY_ROOT"),
+            log_dir: env::var_os("ASSETIWEAVE_LOG_DIR"),
+            _guard: guard,
+        }
     }
 }
 
-struct TestEnvGuard<'a> {
-    _lock: MutexGuard<'a, ()>,
-    home: Option<OsString>,
-    userprofile: Option<OsString>,
-    db_path: Option<OsString>,
-    policy_path: Option<OsString>,
-}
-
-impl Drop for TestEnvGuard<'_> {
+impl Drop for TestEnvGuard {
     fn drop(&mut self) {
         restore_env_var("HOME", self.home.take());
         restore_env_var("USERPROFILE", self.userprofile.take());
+        restore_env_var("ASSETIWEAVE_HOME", self.assetiweave_home.take());
         restore_env_var("ASSETIWEAVE_DB_PATH", self.db_path.take());
         restore_env_var("ASSETIWEAVE_POLICY_PATH", self.policy_path.take());
+        restore_env_var("ASSETIWEAVE_MEMORY_ROOT", self.memory_root.take());
+        restore_env_var("ASSETIWEAVE_LOG_DIR", self.log_dir.take());
     }
 }
 
 fn set_test_home(home: &std::path::Path) {
     env::set_var("HOME", home);
-    #[cfg(windows)]
     env::set_var("USERPROFILE", home);
+    env::set_var("ASSETIWEAVE_HOME", home.join(".assetiweave"));
+    env::remove_var("ASSETIWEAVE_DB_PATH");
+    env::remove_var("ASSETIWEAVE_POLICY_PATH");
+    env::remove_var("ASSETIWEAVE_MEMORY_ROOT");
+    env::remove_var("ASSETIWEAVE_LOG_DIR");
 }
 
 fn restore_env_var(key: &str, value: Option<OsString>) {
@@ -1281,11 +1315,12 @@ fn restore_env_var(key: &str, value: Option<OsString>) {
     }
 }
 
-fn env_lock() -> &'static TestEnvLock {
-    static LOCK: OnceLock<TestEnvLock> = OnceLock::new();
-    LOCK.get_or_init(|| TestEnvLock {
-        lock: Mutex::new(()),
-    })
+async fn capture_test_env() -> TestEnvGuard {
+    TestEnvGuard::capture().await
+}
+
+fn capture_test_env_sync() -> TestEnvGuard {
+    TestEnvGuard::capture_blocking()
 }
 
 fn unique_temp_dir(prefix: &str) -> PathBuf {
@@ -1344,17 +1379,24 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "get_cli_tools_status",
         "get_conversation_adapter_package_task",
         "get_conversation_search_index_task",
+        "get_conversation_content_search_task_result",
         "get_conversation_script_install_task",
         "get_conversation_sync_task",
         "get_conversation_usage_dashboard",
-        "get_conversation_usage_scan_status",
-        "scan_conversation_usage",
         "get_model_pricing_status",
         "get_model_pricing_catalog",
         "update_model_pricing_catalog",
         "get_model_pricing_sync_task",
         "set_model_pricing_exchange_rate",
         "save_model_price_entry",
+        "rebind_model_pricing_alias",
+        "set_model_pricing_lock",
+        "set_model_pricing_ignored",
+        "list_model_tags",
+        "upsert_model_tag",
+        "delete_model_tag",
+        "reorder_model_tags",
+        "set_model_tags",
         "get_conversation_data_maintenance_task",
         "get_skill_backup_task",
         "install_cli_tools",
@@ -1366,6 +1408,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "list_source_assets",
         "set_app_window_icon",
         "start_conversation_card_translation",
+        "start_conversation_content_search_task",
         "start_agent_installation",
         "start_agent_reinstallation",
         "start_agent_uninstall",
@@ -1393,6 +1436,14 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "reset_memory_generation_skill_to_default",
         "scan_sources",
         "scan_skill_sources",
+        "list_system_browser_profiles",
+        "import_web_account_from_browser_profile",
+        "start_web_account_browser_import_task",
+        "import_web_account_from_manual_input",
+        "start_web_accounts_sync_task",
+        "start_web_account_login",
+        "set_web_account_keepalive",
+        "start_web_account_verify_task",
     ])
 }
 

@@ -452,7 +452,7 @@ export const manualDocuments = [
       title: "Session 浏览使用手册",
       subtitle: "同步、浏览和导出历史对话",
       overview:
-        "Session 浏览是对话记录下保留的主入口，用于同步外部来源、按 App 浏览 Session、审阅问题内容，并说明来源、适配器和 aICLI/assetiweave-cli 的使用方式。",
+        "Session 浏览是对话记录下保留的主入口，用于同步外部来源、按 App 浏览 Session、审阅问题内容，并说明来源、适配器和 aICLI/aiwc 的使用方式。",
       sections: [
         {
           heading: "同步和浏览",
@@ -520,20 +520,20 @@ export const manualDocuments = [
           ],
         },
         {
-          heading: "aICLI / assetiweave-cli",
-          body: "这里的 aICLI 指外部 AI 工具、Skill 或人工脚本通过 assetiweave-cli 调用 AssetIWeave 的对话能力；UI 只负责浏览和同步，来源与适配器配置主要走 CLI。",
+          heading: "aICLI / aiwc",
+          body: "这里的 aICLI 指外部 AI 工具、Skill 或人工脚本通过 aiwc 调用 AssetIWeave 的对话能力；UI 只负责浏览和同步，来源与适配器配置主要走 CLI。",
           outcomes: [
             "用命令查看当前 adapter 和 source 状态。",
             "按 scaffold、validate、register、source add、try-run 的顺序接入外部解析器。",
             "用 source add/update/disable 和 sync 控制哪些记录进入对话库。",
           ],
           items: [
-            "先列出现有适配器：assetiweave-cli conversation adapter list。",
-            '创建外部适配器骨架：assetiweave-cli conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node。',
-            "校验 manifest：assetiweave-cli conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json。",
-            "试运行读取能力：assetiweave-cli conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes。",
-            '注册适配器并新增来源：assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes；assetiweave-cli conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records。',
-            "预览同步：assetiweave-cli conversation sync --adapter my-app --dry-run；确认后去掉 --dry-run 正式导入。",
+            "先列出现有适配器：aiwc conversation adapter list。",
+            '创建外部适配器骨架：aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node。',
+            "校验 manifest：aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json。",
+            "试运行读取能力：aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes。",
+            '注册适配器并新增来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes；aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records。',
+            "预览同步：aiwc conversation sync --adapter my-app --dry-run；确认后去掉 --dry-run 正式导入。",
           ],
           cautions: [
             "register 和 try-run 会信任或执行外部脚本，确认来源可信后再加 --yes。",
@@ -542,7 +542,7 @@ export const manualDocuments = [
           ],
           keywords: [
             "aICLI",
-            "assetiweave-cli",
+            "aiwc",
             "scaffold",
             "validate",
             "register",
@@ -556,20 +556,20 @@ export const manualDocuments = [
       title: "Session Browser Manual",
       subtitle: "Sync, browse, and export conversation history",
       overview:
-        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing question content, and documenting source, adapter, and aICLI/assetiweave-cli usage.",
+        "The session browser is the remaining Conversations entry point for syncing external sources, browsing sessions by app, reviewing turn content, and documenting source, adapter, and aICLI/aiwc usage.",
       sections: [
         {
           heading: "Sync and browse",
-          body: "Sync sources first, then browse by app, session, and question to locate a conversation context.",
+          body: "Sync sources first, then browse by app, session, and turn to locate a conversation context.",
           outcomes: [
-            "Normalize conversation records from different tools into sessions and questions.",
+            "Normalize conversation records from different tools into sessions and turns.",
             "Move from app list to session list, then open the detail workspace.",
-            "Use global and detail search to narrow sessions and questions separately.",
+            "Use global and detail search to narrow sessions and turns separately.",
           ],
           items: [
-            "Sync reads enabled sources and refreshes app, session, and question statistics.",
-            "Select an app, then a session, then inspect questions and content.",
-            "Search filters either sessions or questions inside the active session.",
+            "Sync reads enabled sources and refreshes app, session, and turn statistics.",
+            "Select an app, then a session, then inspect turns and content.",
+            "Search filters either sessions or turns inside the active session.",
           ],
           cautions: [
             "Sync depends on enabled sources and adapter bindings; disabled sources import nothing new.",
@@ -579,7 +579,7 @@ export const manualDocuments = [
             "Session",
             "sync",
             "app list",
-            "question search",
+            "turn search",
             "detail workspace",
           ],
         },
@@ -588,25 +588,16 @@ export const manualDocuments = [
           body: "Use the detail workspace to review answer blocks, commands, code, results, and export what should be kept.",
           outcomes: [
             "Show only the content block types you need in long conversations.",
-            "Export selected questions in bulk or export the full session.",
-            "Correct normalized question boundaries with merge and split actions.",
+            "Export selected turns in bulk or export the full session.",
           ],
           items: [
             "Toggle answer, command, code, and result content blocks in detail view.",
-            "Export selected questions or the full session.",
-            "Merge and split mutate normalized records, so confirm the active selection first.",
+            "Export selected turns or the full session.",
           ],
           cautions: [
-            "Merge and split change normalized records; verify selected and adjacent questions first.",
             "The export directory defaults under Desktop, so check sensitive commands or paths before sharing.",
           ],
-          keywords: [
-            "export",
-            "content blocks",
-            "bulk selection",
-            "merge",
-            "split",
-          ],
+          keywords: ["export", "content blocks", "bulk selection"],
         },
         {
           heading: "Sources and adapters",
@@ -636,20 +627,20 @@ export const manualDocuments = [
           ],
         },
         {
-          heading: "aICLI / assetiweave-cli",
-          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through assetiweave-cli. The UI handles browsing and sync, while source and adapter setup primarily happens through the CLI.",
+          heading: "aICLI / aiwc",
+          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through aiwc. The UI handles browsing and sync, while source and adapter setup primarily happens through the CLI.",
           outcomes: [
             "Inspect current adapter and source state with commands.",
             "Connect an external parser through scaffold, validate, register, source add, and try-run.",
             "Use source add/update/disable and sync to control what enters the conversation library.",
           ],
           items: [
-            "List adapters: assetiweave-cli conversation adapter list.",
-            'Create a skeleton: assetiweave-cli conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node.',
-            "Validate the manifest: assetiweave-cli conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json.",
-            "Try a read method: assetiweave-cli conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes.",
-            'Register the adapter and add a source: assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes; assetiweave-cli conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records.',
-            "Preview sync: assetiweave-cli conversation sync --adapter my-app --dry-run; remove --dry-run to import.",
+            "List adapters: aiwc conversation adapter list.",
+            'Create a skeleton: aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node.',
+            "Validate the manifest: aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json.",
+            "Try a read method: aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes.",
+            'Register the adapter and add a source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes; aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records.',
+            "Preview sync: aiwc conversation sync --adapter my-app --dry-run; remove --dry-run to import.",
           ],
           cautions: [
             "register and try-run trust or execute external scripts; use --yes only after reviewing the source.",
@@ -658,7 +649,7 @@ export const manualDocuments = [
           ],
           keywords: [
             "aICLI",
-            "assetiweave-cli",
+            "aiwc",
             "scaffold",
             "validate",
             "register",
@@ -700,10 +691,10 @@ export const manualDocuments = [
         {
           heading: "CLI",
           items: [
-            '安装网页插件来源：assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes；assetiweave-cli conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized。',
-            "同步网页来源：assetiweave-cli conversation sync --adapter chatgpt-web --record-kind web。",
-            "列出网页记录：assetiweave-cli conversation web-record list。",
-            "查看或导出：assetiweave-cli conversation web-record get <record-id>；assetiweave-cli conversation web-record export <record-id> --output-root <dir>。",
+            '安装网页插件来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes；aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized。',
+            "同步网页来源：aiwc conversation sync --adapter chatgpt-web --record-kind web。",
+            "列出网页记录：aiwc conversation web-record list。",
+            "查看或导出：aiwc conversation web-record get <record-id>；aiwc conversation web-record export <record-id> --output-root <dir>。",
           ],
         },
       ],
@@ -729,18 +720,18 @@ export const manualDocuments = [
         {
           heading: "Browse and export",
           items: [
-            "Browse by site, web conversation, and question using the same structure as the session browser.",
+            "Browse by site, web conversation, and turn using the same structure as the session browser.",
             "Web records use independent tables and never appear in the Session browser.",
-            "Search content and export a full record or selected questions as Markdown.",
+            "Search content and export a full record or selected turns as Markdown.",
           ],
         },
         {
           heading: "CLI",
           items: [
-            'Install a web plugin source: assetiweave-cli conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes; assetiweave-cli conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized.',
-            "Sync a web adapter: assetiweave-cli conversation sync --adapter chatgpt-web --record-kind web.",
-            "List records: assetiweave-cli conversation web-record list.",
-            "Inspect or export: assetiweave-cli conversation web-record get <record-id>; assetiweave-cli conversation web-record export <record-id> --output-root <dir>.",
+            'Install a web plugin source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes; aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized.',
+            "Sync a web adapter: aiwc conversation sync --adapter chatgpt-web --record-kind web.",
+            "List records: aiwc conversation web-record list.",
+            "Inspect or export: aiwc conversation web-record get <record-id>; aiwc conversation web-record export <record-id> --output-root <dir>.",
           ],
         },
       ],
@@ -752,7 +743,7 @@ export const manualDocuments = [
       title: "Token 用量分析使用手册",
       subtitle: "多源会话 Token 消耗统计与成本分析",
       overview:
-        "用量分析用于聚合本地 AI 客户端（如 Codex、Antigravity、Claude Code、OpenCode、ZCode 等）的 Token 用量事件，提供多维度消耗统计、趋势分析与模型成本估算。",
+        "用量分析用于聚合本地 AI 客户端（如 Codex、Antigravity、Claude Code、OpenCode、ZCode 等）的轮次 Token 用量，提供多维度消耗统计、趋势分析与基于宿主上报费用的成本展示。",
       sections: [
         {
           heading: "核心功能",
@@ -765,7 +756,7 @@ export const manualDocuments = [
         {
           heading: "数据扫描与刷新",
           items: [
-            "增量扫描：点击「重新扫描」可触发适配器增量采集最新会话用量事件并入库。",
+            "随会话同步：轮次用量随会话快照解析写入对话轮次，无需单独扫描；历史日汇总不迁移。",
             "即时刷新：切换相对时间范围（今天、近 7 天、近 30 天、近 90 天、全部）或单来源实例即时刷新统计。",
             "离线安全：所有统计直接从本地 SQLite 数据库查询计算，不上传任何对话内容或统计数据。",
           ],
@@ -776,7 +767,7 @@ export const manualDocuments = [
       title: "Token Usage Analytics Manual",
       subtitle: "Multi-source conversation token usage and cost analysis",
       overview:
-        "Token Usage Analytics aggregates token usage events across local AI clients (Codex, Antigravity, Claude Code, OpenCode, ZCode, etc.), providing multi-dimensional statistics, trend charts, and cost estimates.",
+        "Token Usage Analytics aggregates per-turn token usage across local AI clients (Codex, Antigravity, Claude Code, OpenCode, ZCode, etc.), providing multi-dimensional statistics, trend charts, and host-reported cost display.",
       sections: [
         {
           heading: "Core Features",
@@ -789,7 +780,7 @@ export const manualDocuments = [
         {
           heading: "Scanning & Refresh",
           items: [
-            "Incremental scanning: Trigger background scan to ingest new conversation usage events.",
+            "Sync with sessions: per-turn usage is written while parsing conversation snapshots; no separate scan is needed and historical daily aggregates are not migrated.",
             "Reactive filtering: Switch time range (today, 7d, 30d, 90d, all-time) or filter by source instance.",
             "Local & secure: All metrics are computed from local SQLite without sending data externally.",
           ],

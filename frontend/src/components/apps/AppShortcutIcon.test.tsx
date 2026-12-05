@@ -7,6 +7,7 @@ import {
   AppShortcutIcon,
   APP_SHORTCUT_ICON_FRAME_CLASS,
   appShortcutIconFrameStyle,
+  resolveAppShortcutAccentColor,
 } from "./AppShortcutIcon";
 
 describe("AppShortcutIcon", () => {
@@ -111,5 +112,52 @@ describe("AppShortcutIcon", () => {
       borderRadius: "22%",
       overflow: "hidden",
     });
+  });
+
+  it("resolves historical adapter aliases such as claude-code and open-code", () => {
+    const claudeHtml = renderToStaticMarkup(
+      <AppShortcutIcon appKind="claude-code" displayIcon="app:claude-code" />,
+    );
+    expect(claudeHtml).toContain("M4.709 15.955");
+
+    const openCodeHtml = renderToStaticMarkup(
+      <AppShortcutIcon appKind="open_code" displayIcon="app:open_code" />,
+    );
+    expect(openCodeHtml).toContain("M16 6H8v12h8V6zm4 16H4V2h16v20z");
+  });
+
+  it("renders web-only brands from the shared registry", () => {
+    const chatgptHtml = renderToStaticMarkup(
+      <AppShortcutIcon appKind="chatgpt-web" displayIcon="app:chatgpt-web" />,
+    );
+    expect(chatgptHtml).toContain("M22.2819 9.8211");
+
+    const qwenHtml = renderToStaticMarkup(
+      <AppShortcutIcon appKind="qwen-web" displayIcon="app:qwen-web" />,
+    );
+    expect(qwenHtml).toContain("M19.713 2.825");
+  });
+
+  it("caps unmatched fallback text so full names never render as cutoff fragments", () => {
+    const html = renderToStaticMarkup(
+      <AppShortcutIcon
+        appKind="custom"
+        className="icon"
+        displayIcon="Claude Code"
+        profileId="mystery"
+        profileName="Mystery App"
+      />,
+    );
+
+    expect(html).toContain(">Cl<");
+    expect(html).not.toContain("Claude Code");
+    expect(html).not.toContain("Clau");
+  });
+
+  it("resolves accent colors for legacy aliases and web brands", () => {
+    expect(resolveAppShortcutAccentColor("claude-code")).toBe("#d97757");
+    expect(resolveAppShortcutAccentColor("open_code")).toBe("#6366f1");
+    expect(resolveAppShortcutAccentColor("chatgpt-web")).toBe("#10a37f");
+    expect(resolveAppShortcutAccentColor("mystery-app")).toBeUndefined();
   });
 });

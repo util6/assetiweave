@@ -1,18 +1,4 @@
 use crate::backend::application::prelude::*;
-use crate::backend::{
-    application::memory::memory_agent_session::{
-        ActiveMemoryAgentSession, MemoryAgentSessionParams,
-    },
-    domain::agents::AgentId,
-    domain::agents::AgentSessionRef,
-    domain::{ConversationPartKind, ConversationPartRole, ConversationSourceKind},
-    infrastructure::agent_execution::{
-        execute_agent, AgentSessionMode, AiExecutionCancellation, AiExecutionLimits,
-        AiExecutionPurpose, AiExecutionRequest,
-    },
-    infrastructure::tasks::tasks::{StageStatus, TaskContext, TaskOutcome, TaskStage},
-};
-use sha2::{Digest, Sha256};
 
 pub const RECALL_SOURCE_ID: &str = "assetiweave-memory-recall";
 pub const RECALL_ADAPTER_ID: &str = "assetiweave-memory-recall";
@@ -20,7 +6,6 @@ pub const MAX_RECALL_QUERY_CHARS: usize = 4_000;
 pub const MAX_RECALL_ANSWER_CHARS: usize = 100_000;
 pub const MAX_RECALL_REFERENCES: usize = 64;
 
-pub use super::memory_recall_executor::*;
 pub use super::memory_recall_prompt::*;
 
 impl AppService {
@@ -46,29 +31,12 @@ impl AppService {
                 crate::backend::domain::conversations::ConversationRecordKind::Web
             }
         };
-        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
-            self.db.pool(),
-            tenant_id,
-            record_kind,
-            &reference.question_id,
-        )
-        .await?;
-        let Some(locator) = locators.into_iter().find(|locator| {
-            locator.session_id == reference.session_id
-                && locator.block_id == reference.block_id
-                && reference
-                    .turn_id
-                    .as_deref()
-                    .is_none_or(|id| locator.turn_id == id)
-                && reference
-                    .part_id
-                    .as_deref()
-                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
-        }) else {
-            return Err(AppError::NotFound(
-                "Recall locator is not readable in this tenant".to_string(),
-            ));
-        };
+        let locator = self
+            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .await?
+            .ok_or_else(|| {
+                AppError::NotFound("Recall locator is not readable in this tenant".to_string())
+            })?;
         Ok(crate::backend::store::load_conversation_block_detail_sqlx(
             self.db.pool(),
             tenant_id,
@@ -76,6 +44,34 @@ impl AppService {
             &locator.block_id,
         )
         .await?)
+    }
+
+    async fn find_matching_recall_locator(
+        &self,
+        tenant_id: &str,
+        record_kind: crate::backend::domain::conversations::ConversationRecordKind,
+        reference: &MemoryRecallContentReference,
+    ) -> AppResult<Option<crate::backend::domain::conversations::ConversationBlockLocator>> {
+        let normalized_turn_id =
+            crate::backend::domain::memory::normalize_legacy_recall_turn_id(&reference.turn_id);
+        let normalized_block_id =
+            crate::backend::domain::memory::normalize_legacy_recall_block_id(&reference.block_id);
+        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
+            self.db.pool(),
+            tenant_id,
+            record_kind,
+            &normalized_turn_id,
+        )
+        .await?;
+        Ok(locators.into_iter().find(|locator| {
+            locator.session_id == reference.session_id
+                && locator.block_id == normalized_block_id
+                && locator.turn_id == normalized_turn_id
+                && reference
+                    .part_id
+                    .as_deref()
+                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
+        }))
     }
 
     pub async fn create_memory_recall_session(
@@ -147,7 +143,8 @@ impl AppService {
 
         let turn_id = Uuid::new_v4().to_string();
         let conversation_session_id = recall_conversation_session_id(&session.id);
-        let conversation_turn_id = recall_conversation_turn_id(&conversation_session_id, &turn_id);
+        let conversation_turn_id =
+            recall_conversation_turn_id(&conversation_session_id, session.turn_count);
         let now = Utc::now().to_rfc3339();
         let turn = MemoryRecallTurn {
             id: turn_id.clone(),
@@ -268,7 +265,7 @@ impl AppService {
         let session_exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND source.enabled=1 AND source.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.project_path=?5) AND (?6 IS NULL OR s.id=?6))",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_sessions s WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.project_path=?5) AND (?6 IS NULL OR s.id=?6))",
                 )
                 .bind(tenant_id)
                 .bind(&reference.session_id)
@@ -282,7 +279,7 @@ impl AppService {
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND source.enabled=1 AND source.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.id=?5))",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_sessions s WHERE s.tenant_id=?1 AND s.id=?2 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?3 IS NULL OR s.adapter_id=?3) AND (?4 IS NULL OR s.source_id=?4) AND (?5 IS NULL OR s.id=?5))",
                 )
                 .bind(tenant_id)
                 .bind(&reference.session_id)
@@ -297,23 +294,23 @@ impl AppService {
         if session_exists == 0 {
             return Ok(false);
         }
-        let Some(ref question_id) = reference.question_id else {
+        let Some(ref turn_id) = reference.turn_id else {
             return Ok(true);
         };
         let exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'conversation-question-%' AND id='conversation-turn-' || substr(?2, 23))) AND session_id=?3 AND missing=0)",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'conversation-question-%' AND id='conversation-turn-' || substr(?2, 23))) AND session_id=?3)",
                 )
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'web-record-question-%' AND id='web-record-turn-' || substr(?2, 21))) AND session_id=?3 AND missing=0)",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_turns WHERE tenant_id=?1 AND (id=?2 OR (?2 LIKE 'web-record-question-%' AND id='web-record-turn-' || substr(?2, 21))) AND session_id=?3)",
                 )
             }
         }
         .bind(tenant_id)
-        .bind(question_id)
+        .bind(turn_id)
         .bind(&reference.session_id)
         .fetch_one(self.db.pool())
         .await
@@ -338,17 +335,17 @@ impl AppService {
         let parent_exists = match record_kind {
             crate::backend::domain::conversations::ConversationRecordKind::Session => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM conversation_turns t JOIN conversation_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'conversation-question-%' AND t.id='conversation-turn-' || substr(?2, 23))) AND t.session_id=?3 AND s.missing=0 AND t.missing=0 AND source.enabled=1 AND source.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?6 IS NULL OR s.project_path=?6) AND (?7 IS NULL OR s.id=?7))",
+                    "SELECT EXISTS(SELECT 1 FROM conversation_turns t JOIN conversation_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'conversation-question-%' AND t.id='conversation-turn-' || substr(?2, 23))) AND t.session_id=?3 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?6 IS NULL OR s.project_path=?6) AND (?7 IS NULL OR s.id=?7))",
                 )
             }
             crate::backend::domain::conversations::ConversationRecordKind::Web => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT EXISTS(SELECT 1 FROM web_record_turns t JOIN web_record_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id JOIN conversation_sources source ON source.tenant_id=s.tenant_id AND source.id=s.source_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'web-record-question-%' AND t.id='web-record-turn-' || substr(?2, 21))) AND t.session_id=?3 AND s.missing=0 AND t.missing=0 AND source.enabled=1 AND source.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?7 IS NULL OR s.id=?7))",
+                    "SELECT EXISTS(SELECT 1 FROM web_record_turns t JOIN web_record_sessions s ON s.tenant_id=t.tenant_id AND s.id=t.session_id WHERE t.tenant_id=?1 AND (t.id=?2 OR (?2 LIKE 'web-record-question-%' AND t.id='web-record-turn-' || substr(?2, 21))) AND t.session_id=?3 AND s.missing=0 AND s.adapter_id <> 'assetiweave-memory-recall' AND (?4 IS NULL OR s.adapter_id=?4) AND (?5 IS NULL OR s.source_id=?5) AND (?7 IS NULL OR s.id=?7))",
                 )
             }
         }
         .bind(tenant_id)
-        .bind(&reference.question_id)
+        .bind(&reference.turn_id)
         .bind(&reference.session_id)
         .bind(&scope.app_id)
         .bind(&scope.source_id)
@@ -360,26 +357,10 @@ impl AppService {
         if parent_exists == 0 {
             return Ok(false);
         }
-        let locators = crate::backend::store::list_conversation_block_locators_sqlx(
-            self.db.pool(),
-            tenant_id,
-            record_kind,
-            &reference.question_id,
-        )
-        .await?;
-        Ok(locators.iter().any(|locator| {
-            locator.session_id == reference.session_id
-                && locator.question_id == reference.question_id
-                && locator.block_id == reference.block_id
-                && reference
-                    .turn_id
-                    .as_deref()
-                    .is_none_or(|id| locator.turn_id == id)
-                && reference
-                    .part_id
-                    .as_deref()
-                    .is_none_or(|id| locator.part_id.as_deref() == Some(id))
-        }))
+        Ok(self
+            .find_matching_recall_locator(tenant_id, record_kind, reference)
+            .await?
+            .is_some())
     }
 }
 

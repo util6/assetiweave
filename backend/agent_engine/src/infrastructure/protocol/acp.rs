@@ -1,5 +1,4 @@
 use std::{
-    fmt,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -10,21 +9,13 @@ use std::{
 
 pub use super::acp_runtime::*;
 
-pub use super::acp_runtime::*;
 use agent_client_protocol::{
-    on_receive_notification, on_receive_request,
-    schema::{
-        v1::{
-            CancelNotification, ClientCapabilities, CloseSessionRequest, CloseSessionResponse,
-            ContentBlock, DeleteSessionRequest, DeleteSessionResponse, Implementation,
-            InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
-            McpServer, NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse,
-            RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-            ResumeSessionRequest, ResumeSessionResponse, SessionId, SessionNotification,
-            SessionUpdate, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
-            StopReason, TextContent, ToolCall, ToolCallStatus, ToolCallUpdate,
-        },
-        ProtocolVersion,
+    schema::v1::{
+        CancelNotification, CloseSessionRequest, CloseSessionResponse, ContentBlock,
+        DeleteSessionRequest, DeleteSessionResponse, InitializeResponse, LoadSessionRequest,
+        LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse, PromptRequest,
+        PromptResponse, ResumeSessionRequest, ResumeSessionResponse, SessionId,
+        SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, TextContent,
     },
     Agent, ByteStreams, Client, ConnectTo, ConnectionTo,
 };
@@ -34,9 +25,6 @@ use tokio::{
     task::{AbortHandle, JoinHandle},
 };
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-
-const ACP_CLIENT_NAME: &str = "AssetIWeave";
-const ACP_CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct AcpProtocol {
     connection: ConnectionTo<Agent>,

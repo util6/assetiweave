@@ -119,6 +119,42 @@ describe("ConversationContentCards", () => {
     expect(html).toContain("Declared result");
   });
 
+  it("keeps the cards grid from being inflated by long unbreakable tokens", () => {
+    const blocks = buildConversationContentBlocks([
+      {
+        id: "part-result-long-token",
+        turn_id: "turn-1",
+        part_index: 0,
+        role: "tool",
+        kind: "tool",
+        text: `hash: ${"a".repeat(300)}`,
+        content_card: {
+          schema_version: 1,
+          kind: "result",
+          renderer: "markdown",
+        },
+      },
+    ]);
+
+    const html = renderToStaticMarkup(
+      <ConversationContentCards
+        blocks={blocks}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    // 卡片列容器必须显式声明 minmax(0, 1fr) 单列，否则隐式 auto 轨道会按
+    // 卡片正文里不可断 token 的 min-content 撑宽，整列溢出内容面板。
+    expect(html).toContain("grid grid-cols-[minmax(0,1fr)] gap-3");
+  });
+
   it("renders identical cards regardless of whether metadata_json is provided or stripped", () => {
     const partWithMeta: ConversationPart = {
       id: "part-test",
@@ -527,8 +563,10 @@ describe("ConversationContentCards", () => {
     fireEvent.click(screen.getByRole("button", { name: "展开其余 7 条命令" }));
     expect(screen.getByText("command-6")).toBeTruthy();
     expect(screen.queryByText("command-7")).toBeNull();
-    expect(document.querySelectorAll(`[title="${partId}"]`)).toHaveLength(6);
-    expect(document.body.innerHTML).not.toContain(`title="${partId}::display:`);
+    expect(
+      screen.getAllByRole("button", { name: "复制内容短 ID part-she" }),
+    ).toHaveLength(6);
+    expect(document.body.innerHTML).not.toContain(`title="${partId}`);
     expect(screen.getByRole("button", { name: "继续加载命令" })).toBeTruthy();
   });
 
@@ -1695,7 +1733,12 @@ describe("ConversationContentCards", () => {
     expect(screen.getByText("Codebase Researcher")).toBeDefined();
     expect(screen.getByText("Analyze repository layout")).toBeDefined();
     expect(screen.getAllByText("invoked").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("sub-session-42")).toBeDefined();
+    expect(screen.getByText("sub-sess")).toBeDefined();
+    expect(
+      screen.getByRole("button", {
+        name: "复制会话短 ID sub-sess，可直接在 Agent 中使用",
+      }),
+    ).toBeDefined();
   });
 
   it("groups consecutive ambient cards into an AmbientActionGroup and allows expanding and collapsing", () => {
@@ -1758,6 +1801,197 @@ describe("ConversationContentCards", () => {
 
     expect(screen.queryByText("src/main.rs")).toBeNull();
     expect(screen.queryByText("fn main")).toBeNull();
+  });
+
+  it("renders Tool: read_file cards (like 86080376) as concise Read + path + line range capsules without redundant details toggle", () => {
+    const block: ConversationContentBlock = {
+      id: "conversation-part-860803763b539a0f",
+      partId: "conversation-part-860803763b539a0f",
+      role: "tool",
+      type: "tool",
+      kind: "antigravity.tool",
+      renderer: "plain",
+      text: "Tool: read_file\n\nEndLine: 150\nPath: /Users/util6/code-space/assetiweave/frontend/src/pages/conversations/ConversationsPage.tsx\nStartLine: 1",
+    };
+
+    render(
+      <ConversationContentCards
+        blocks={[block]}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    const compactCard = document.querySelector(
+      '[data-content-type="compact_action"]',
+    );
+    expect(compactCard).not.toBeNull();
+    expect(screen.getByText("Read")).toBeDefined();
+    expect(
+      screen.getByText(
+        "~/code-space/assetiweave/frontend/src/pages/conversations/ConversationsPage.tsx",
+      ),
+    ).toBeDefined();
+    expect(screen.getByText("第 1-150 行")).toBeDefined();
+    expect(screen.queryByText("Tool: read_file")).toBeNull();
+    // Short ID chip + Copy button only; no redundant expand details button when all args are summarized
+    expect(compactCard?.querySelectorAll("button")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "复制内容短 ID 86080376" }),
+    ).toBeDefined();
+  });
+
+  it("renders start-only, JSON Read, and path:range ambient cards concisely", () => {
+    const blocks: ConversationContentBlock[] = [
+      {
+        id: "part-read-start-only",
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.tool",
+        renderer: "plain",
+        text: "Tool: view_file\n\nAbsolutePath: /Users/util6/repo/src/lib.rs\nStartLine: 25",
+      },
+      {
+        id: "part-read-json",
+        role: "tool",
+        type: "tool",
+        kind: "claude-code.tool",
+        renderer: "plain",
+        text: 'Tool: Read\n\n{"file_path":"/Users/util6/repo/src/main.rs","offset":10,"limit":21}',
+      },
+      {
+        id: "part-read-cmd",
+        role: "tool",
+        type: "command",
+        kind: "claude-code.command",
+        renderer: "command",
+        signal: "ambient",
+        commandLabel: "Read",
+        text: "/Users/util6/repo/src/app.ts:5-40",
+      },
+    ];
+
+    render(
+      <ConversationContentCards
+        activeBlockId="part-read-json"
+        blocks={blocks}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    // Auto-expanded because activeBlockId targets a card inside the group
+    expect(screen.getAllByText("Read")).toHaveLength(3);
+    expect(screen.getByText("~/repo/src/lib.rs")).toBeDefined();
+    expect(screen.getByText("第 25 行起")).toBeDefined();
+    expect(screen.getByText("~/repo/src/main.rs")).toBeDefined();
+    expect(screen.getByText("第 10-30 行")).toBeDefined();
+    expect(screen.getByText("~/repo/src/app.ts")).toBeDefined();
+    expect(screen.getByText("第 5-40 行")).toBeDefined();
+    const highlighted = document.querySelector(
+      '[data-conversation-card-id="part-read-json"]',
+    );
+    expect(highlighted?.className).toContain("ring-2");
+  });
+
+  it("keeps non-read Tool blocks like edit_file and delete_file as standard cards", () => {
+    const blocks: ConversationContentBlock[] = [
+      {
+        id: "part-edit",
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.tool",
+        renderer: "plain",
+        text: "Tool: edit_file\n\nPath: /Users/util6/repo/a.ts\nTarget: foo\nReplacement: bar",
+      },
+      {
+        id: "part-delete",
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.tool",
+        renderer: "plain",
+        text: "Tool: delete_file\n\nPath: /Users/util6/repo/b.ts",
+      },
+    ];
+
+    render(
+      <ConversationContentCards
+        blocks={blocks}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    expect(
+      document.querySelector('[data-content-type="compact_action"]'),
+    ).toBeNull();
+    expect(
+      document.querySelectorAll('[data-content-type="tool"]'),
+    ).toHaveLength(2);
+  });
+
+  it("renders a multi-line antigravity.ambient batch inside one dense container and expands overflow rows", async () => {
+    const blocks: ConversationContentBlock[] = [
+      {
+        id: "part-ambient-batch",
+        role: "tool",
+        type: "tool",
+        kind: "antigravity.ambient",
+        renderer: "compact_action",
+        signal: "ambient",
+        text: [
+          "Read /Users/util6/repo/src/A.tsx#L65-275",
+          'Search "Dialog" @ /Users/util6/repo/src',
+          "List /Users/util6/repo/components",
+          "Read /Users/util6/repo/src/B.tsx#L1-50",
+          "Find *.test.tsx @ /Users/util6/repo/src",
+        ].join("\n"),
+      },
+    ];
+
+    render(
+      <ConversationContentCards
+        blocks={blocks}
+        t={t}
+        visibility={{
+          answer: true,
+          code: true,
+          command: true,
+          result: true,
+          tool: true,
+        }}
+      />,
+    );
+
+    const cards = document.querySelectorAll(
+      '[data-content-type="compact_action"]',
+    );
+    expect(cards).toHaveLength(1);
+    expect(screen.getByText("~/repo/src/A.tsx")).toBeDefined();
+    expect(screen.getByText("第 65-275 行")).toBeDefined();
+    expect(screen.getByText('"Dialog" @ ~/repo/src')).toBeDefined();
+    expect(screen.queryByText("*.test.tsx @ ~/repo/src")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /\(\+1\)/ }));
+    expect(screen.getByText("*.test.tsx @ ~/repo/src")).toBeDefined();
   });
 });
 
@@ -1853,12 +2087,10 @@ function projectedNodeFromSeed(
   return {
     node_id: seed.node_id,
     locator: {
-      question_id: "question-1",
       turn_id: "turn-1",
       part_id: seed.part_id,
       node_order: nodeOrder,
     },
-    question_id: "question-1",
     turn_id: "turn-1",
     part_id: seed.part_id,
     turn_order: 0,

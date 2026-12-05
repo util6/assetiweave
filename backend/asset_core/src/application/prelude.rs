@@ -1,3 +1,4 @@
+pub use super::accounts::params::*;
 pub use super::memory::recent::recent::{
     RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
 };
@@ -24,10 +25,10 @@ pub use crate::backend::{
     },
     domain::{
         Asset, AssetGroup, AssetGroupDetail, AssetKind, AssetMount, ConversationAdapter,
-        ConversationAdapterPackage, ConversationSource, DeploymentPlan, DeploymentStrategy,
-        MemoryRecallContentReference, MemoryRecallQuestionRef, MemoryRecallSearchHit,
-        MemoryRecallSearchResult, MemoryRecallSession, MemoryRecallSessionReference,
-        MemoryRecallSessionStatus, MemoryRecallStructuredOutput, MemoryRecallTurn,
+        ConversationAdapterPackage, ConversationStream, DeploymentStrategy,
+        MemoryRecallContentReference, MemoryRecallSearchHit, MemoryRecallSearchResult,
+        MemoryRecallSession, MemoryRecallSessionReference, MemoryRecallSessionStatus,
+        MemoryRecallStructuredOutput, MemoryRecallTurn, MemoryRecallTurnRef,
         MemoryRecallTurnStatus, MemoryRecordKind, MemoryScope, RequestContext, Source,
         SourceOrigin, SourceScannerKind, TargetProfile, Tenant,
     },

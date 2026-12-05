@@ -1,14 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import repositoryConversationCatalog from "../../../builtin-assets/catalog.json";
+import type { TaskView } from "../types/taskCenter";
+import { normalizeTaskView } from "../types/taskCenter";
 import type {
   ConversationAdapter,
   ConversationAdapterPackage,
   ConversationAdapterRuntimeGateStatus,
+  ConversationInstallSourceKind,
   ConversationPackageUpdatePolicy,
+  ConversationUpdateStatus,
   ConversationSourceKind,
-  ConversationMutationResult,
-  ConversationQuestionDetail,
   ConversationRecordKind,
   ConversationSearchCardType,
   ConversationSearchHit,
@@ -16,23 +19,31 @@ import type {
   ConversationSearchScope,
   ConversationSessionDetail,
   ConversationSessionListItem,
-  ConversationSource,
+  ConversationAffectedSource,
+  ConversationTurnDetail,
   AppErrorView,
 } from "../types";
 import {
   conversationContentNodePresentationKind,
-  conversationQuestionTitle,
+  conversationTurnTitle,
 } from "../utils/conversationProjection";
+
+export type {
+  ConversationInstallSourceKind,
+  ConversationUpdateStatus,
+} from "../types";
 
 export interface ConversationSessionListParams {
   adapter_id?: string | null;
   source_id?: string | null;
   query?: string | null;
+  /** 多选模型标签筛选，标签之间为 OR 语义。 */
+  model_tag_ids?: string[] | null;
   limit?: number;
   offset?: number;
 }
 
-export interface ConversationQuestionListParams {
+export interface ConversationTurnListParams {
   session_id: string;
   query?: string | null;
   limit?: number;
@@ -48,7 +59,7 @@ export interface ConversationSearchParams {
   content_types?: ConversationSearchCardType[];
   card_kinds?: string[];
   semantic_roles?: string[];
-  include_questions?: boolean;
+  include_prompts?: boolean;
   include_cards?: boolean;
   since?: string | null;
   until?: string | null;
@@ -104,36 +115,19 @@ export interface ConversationAdapterValidationResult {
   warnings: string[];
 }
 
+export interface ConversationAdapterEnablement {
+  adapterId: string;
+  enabled: boolean;
+  pluginsFile: string;
+  source: string;
+}
+
 export interface ConversationAdapterRegisterResult {
   dry_run: boolean;
   adapter: ConversationAdapter;
   validation: ConversationAdapterValidationResult;
 }
 
-export interface ConversationSourceUpsertResult {
-  dry_run: boolean;
-  source: ConversationSource;
-}
-
-export interface ImportConversationSourceParams {
-  confirmed?: boolean;
-  config_json?: string | null;
-  manifest_path: string;
-  record_kind?: ConversationRecordKind;
-  source_id?: string | null;
-  source_kind: ConversationSourceKind;
-  source_location: string;
-  source_name: string;
-}
-
-export interface ImportConversationSourceResult {
-  adapter: ConversationAdapter;
-  source: ConversationSource;
-  task: ConversationSyncTaskSnapshot;
-  validation: ConversationAdapterValidationResult;
-}
-
-export type ImportConversationSourceProgress = "validating" | "source" | "sync";
 export type StartConversationSync = typeof syncConversations;
 
 export type ConversationSyncTaskStatus =
@@ -215,7 +209,12 @@ export interface ConversationAdapterPackageCatalogEntry {
   update_available: boolean;
   ahead_of_release: boolean;
   runtime_ready: boolean;
+  /** 16 种遗留状态字符串，作为四态之外的第二轴保留。 */
   status: ConversationAdapterPackageCatalogStatus;
+  /** 票 339：安装来源三态，由后端推导。 */
+  install_source: ConversationInstallSourceKind;
+  /** 票 339：四态更新判定，唯一真源是后端 `decide_market_update`。 */
+  update_status: ConversationUpdateStatus;
   installed_package?: ConversationAdapterPackage | null;
   installed_adapter?: ConversationAdapter | null;
   install_path?: string | null;
@@ -231,7 +230,7 @@ export interface ConversationAdapterPackageInspection {
   origin: ConversationAdapterPackage["origin"];
   package?: ConversationAdapterPackage | null;
   adapter?: ConversationAdapter | null;
-  affected_sources: ConversationSource[];
+  affected_sources: ConversationAffectedSource[];
 }
 
 export interface ConversationAdapterPackageChangePreflight {
@@ -240,7 +239,7 @@ export interface ConversationAdapterPackageChangePreflight {
   package_id?: string | null;
   adapter_id?: string | null;
   managed_paths: string[];
-  affected_sources: ConversationSource[];
+  affected_sources: ConversationAffectedSource[];
   task_conflicts: string[];
   preserves_conversation_records: boolean;
   risk: "read_only" | "write" | "high_risk_write";
@@ -270,6 +269,10 @@ export interface ConversationAdapterCatalogRelease {
   source_json?: string | null;
   etag?: string | null;
   fetched_at: string;
+  /** 票 339：该发布记录在此次读取时的四态判定，未参与市场读路径时为缺省。 */
+  update_status?: ConversationUpdateStatus | null;
+  /** 票 339：该包当前安装来源三态；未安装时为缺省。 */
+  install_source?: ConversationInstallSourceKind | null;
 }
 
 export interface ConversationAdapterPackageUpdateStatus {
@@ -277,6 +280,10 @@ export interface ConversationAdapterPackageUpdateStatus {
   current_version: string;
   latest_compatible_release?: ConversationAdapterCatalogRelease | null;
   update_available: boolean;
+  /** 票 339：安装来源三态。 */
+  install_source: ConversationInstallSourceKind;
+  /** 票 339：与列表入口共用的四态判定。 */
+  update_status: ConversationUpdateStatus;
 }
 
 export interface ConversationAdapterPackageVersion {
@@ -376,32 +383,9 @@ export interface ConversationDataRepairParams extends ConversationDataAuditParam
   resync?: boolean;
 }
 
-export interface ConversationSearchIndexStatus {
-  health: "missing" | "ready" | "stale" | "failed" | "disabled";
-  schema_version: number;
-  tokenizer_version: string;
-  source_revision: number;
-  indexed_revision: number | null;
-  active_generation: string | null;
-  document_count: number;
-  size_bytes: number;
-  last_built_at: string | null;
-  last_error: string | null;
-  lease_owner: string | null;
-  lease_expires_at: string | null;
-  is_rebuilding: boolean;
-  updated_at: string;
-  supported_modes: Array<"lexical" | "semantic" | "hybrid">;
-}
+import type { ConversationSearchIndexStatus } from "../types/conversationSearchIndex";
 
-export interface ConversationPartIndexStatus {
-  status: "ready" | "building" | "stale";
-  is_ready: boolean;
-  part_count: number;
-  last_error: string | null;
-  rebuilt_at: string | null;
-  updated_at: string | null;
-}
+export type { ConversationSearchIndexStatus };
 
 export interface ConversationSearchIndexTaskSnapshot {
   id: string;
@@ -504,6 +488,18 @@ export async function listConversationAdapters(): Promise<
   }
 }
 
+export async function setConversationAdapterEnabled(
+  adapterId: string,
+  enabled: boolean,
+): Promise<ConversationAdapterEnablement> {
+  // `plugins.json` is the single truth source; the switch must render the
+  // backend's effective state, so the response is returned verbatim.
+  return await invoke<ConversationAdapterEnablement>(
+    enabled ? "enable_conversation_adapter" : "disable_conversation_adapter",
+    { params: { adapter_id: adapterId } },
+  );
+}
+
 export async function validateConversationAdapter(
   manifestPath: string,
 ): Promise<ConversationAdapterValidationResult> {
@@ -596,121 +592,12 @@ export async function registerConversationAdapter(
   }
 }
 
-export async function upsertConversationSource(
-  source: ConversationSource,
-  dryRun = false,
-): Promise<ConversationSourceUpsertResult> {
-  try {
-    return await invoke<ConversationSourceUpsertResult>(
-      "upsert_conversation_source",
-      {
-        params: { dry_run: dryRun, source },
-      },
-    );
-  } catch (error) {
-    if (isTauriRuntime()) {
-      throw error;
-    }
-
-    return { dry_run: dryRun, source };
-  }
-}
-
-export async function importConversationSource(
-  params: ImportConversationSourceParams,
-  onProgress?: (step: ImportConversationSourceProgress) => void,
-  startSync: StartConversationSync = syncConversations,
-): Promise<ImportConversationSourceResult> {
-  onProgress?.("validating");
-  const validation = await validateConversationAdapter(params.manifest_path);
-  if (!validation.manifest.capabilities.includes("read_session")) {
-    throw new Error("conversation adapter must declare read_session");
-  }
-  if (
-    params.record_kind === "web" &&
-    !validation.manifest.capabilities.includes("web_records")
-  ) {
-    throw new Error(
-      "web record imports require an adapter with web_records capability",
-    );
-  }
-  if (
-    params.record_kind !== "web" &&
-    validation.manifest.capabilities.includes("web_records")
-  ) {
-    throw new Error(
-      "web record adapters must be imported from the web records page",
-    );
-  }
-  if (!validation.manifest.input_kinds.includes(params.source_kind)) {
-    throw new Error(
-      `conversation adapter does not support source kind: ${params.source_kind}`,
-    );
-  }
-
-  onProgress?.("source");
-  const registration = await registerConversationAdapter(
-    validation.manifest_path,
-    false,
-    params.confirmed ?? false,
-  );
-  const nowIso = new Date().toISOString();
-  const source: ConversationSource = {
-    id:
-      params.source_id?.trim() ||
-      conversationSourceId(registration.adapter.id, params.source_location),
-    adapter_id: registration.adapter.id,
-    name: params.source_name.trim() || registration.adapter.name,
-    kind: params.source_kind,
-    location: params.source_location.trim(),
-    config_json: normalizeOptionalJson(params.config_json),
-    enabled: true,
-    created_at: nowIso,
-    updated_at: nowIso,
-  };
-
-  const upsert = await upsertConversationSource(source, false);
-  onProgress?.("sync");
-  const task = await startSync({
-    dry_run: false,
-    record_kind: params.record_kind ?? "session",
-    source_id: upsert.source.id,
-  });
-
-  return {
-    adapter: registration.adapter,
-    source: upsert.source,
-    task,
-    validation,
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function normalizeOptionalJson(value: string | null | undefined) {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return null;
-  }
-  JSON.parse(trimmed);
-  return trimmed;
-}
-
-function conversationSourceId(adapterId: string, location: string) {
-  const locationSlug = location
-    .trim()
-    .toLowerCase()
-    .replace(/^~\//, "home/")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return [adapterId, locationSlug || "source"].join("-");
 }
 
 function fallbackConversationAdapterValidation(
@@ -761,18 +648,6 @@ function conversationAdapterFromValidation(
     created_at: nowIso,
     updated_at: nowIso,
   };
-}
-
-export async function listConversationSources(): Promise<ConversationSource[]> {
-  try {
-    return await invoke<ConversationSource[]>("list_conversation_sources");
-  } catch (error) {
-    if (isTauriRuntime()) {
-      throw error;
-    }
-
-    return fallbackSources;
-  }
 }
 
 export async function listConversationScriptCatalog(
@@ -1385,33 +1260,6 @@ export async function getConversationSearchIndexStatus(): Promise<ConversationSe
   }
 }
 
-export async function getConversationPartIndexStatus(): Promise<ConversationPartIndexStatus> {
-  try {
-    return await invoke<ConversationPartIndexStatus>(
-      "get_conversation_part_index_status",
-    );
-  } catch (error) {
-    if (isTauriRuntime()) throw error;
-    return {
-      status: "ready",
-      is_ready: true,
-      part_count: 0,
-      last_error: null,
-      rebuilt_at: null,
-      updated_at: null,
-    };
-  }
-}
-
-export async function startConversationPartIndexRebuild(): Promise<unknown> {
-  try {
-    return await invoke<unknown>("start_conversation_part_index_rebuild");
-  } catch (error) {
-    if (isTauriRuntime()) throw error;
-    return null;
-  }
-}
-
 export async function startConversationSearchIndexRebuild(): Promise<ConversationSearchIndexTaskSnapshot> {
   try {
     return await invoke<ConversationSearchIndexTaskSnapshot>(
@@ -1468,6 +1316,9 @@ function previewConversationSearchIndexStatus(
     active_generation: null,
     document_count: 0,
     size_bytes: 0,
+    active_size_bytes: 0,
+    total_disk_bytes: 0,
+    orphan_generation_count: 0,
     last_built_at: null,
     last_error: null,
     lease_owner: null,
@@ -1493,6 +1344,15 @@ export async function listConversationSyncTasks(): Promise<
   }
 }
 
+function sessionMatchesModelTags(
+  session: ConversationSessionListItem,
+  modelTagIds: string[] | null | undefined,
+): boolean {
+  if (!modelTagIds || modelTagIds.length === 0) return true;
+  const wantedIds = new Set(modelTagIds);
+  return (session.model_tags ?? []).some((tag) => wantedIds.has(tag.id));
+}
+
 export async function listConversationSessions(
   params: ConversationSessionListParams,
 ): Promise<ConversationSessionListItem[]> {
@@ -1511,6 +1371,7 @@ export async function listConversationSessions(
         return false;
       if (params.source_id && session.source_id !== params.source_id)
         return false;
+      if (!sessionMatchesModelTags(session, params.model_tag_ids)) return false;
       if (
         params.query &&
         !`${session.title} ${session.project_path ?? ""}`
@@ -1574,6 +1435,7 @@ export async function listWebRecordSessions(
         return false;
       if (params.source_id && session.source_id !== params.source_id)
         return false;
+      if (!sessionMatchesModelTags(session, params.model_tag_ids)) return false;
       if (
         params.query &&
         !session.title.toLowerCase().includes(params.query.toLowerCase())
@@ -1600,6 +1462,25 @@ export async function getWebRecordSession(
   }
 }
 
+function buildConversationSearchPayload(params: ConversationSearchParams) {
+  const trimmedQuery = params.query.trim();
+  return {
+    ...params,
+    query: trimmedQuery,
+    record_kind: params.record_kind ?? "session",
+    content_types: params.content_types ?? [],
+    card_kinds: params.card_kinds ?? [],
+    semantic_roles: params.semantic_roles ?? [],
+    include_prompts: params.include_prompts,
+    include_cards: params.include_cards,
+    since: params.since ?? null,
+    until: params.until ?? null,
+    timeline: params.timeline ?? false,
+    limit: params.limit ?? 50,
+    offset: params.offset ?? 0,
+  };
+}
+
 export async function searchConversationRecords(
   params: ConversationSearchParams,
 ): Promise<ConversationSearchResult> {
@@ -1618,7 +1499,7 @@ export async function searchConversationRecords(
         content_types: params.content_types ?? [],
         card_kinds: params.card_kinds ?? [],
         semantic_roles: params.semantic_roles ?? [],
-        include_questions: params.include_questions,
+        include_prompts: params.include_prompts,
         include_cards: params.include_cards,
         limit,
         offset,
@@ -1629,21 +1510,7 @@ export async function searchConversationRecords(
     };
   }
 
-  const payload = {
-    ...params,
-    query: trimmedQuery,
-    record_kind: params.record_kind ?? "session",
-    content_types: params.content_types ?? [],
-    card_kinds: params.card_kinds ?? [],
-    semantic_roles: params.semantic_roles ?? [],
-    include_questions: params.include_questions,
-    include_cards: params.include_cards,
-    since: params.since ?? null,
-    until: params.until ?? null,
-    timeline: params.timeline ?? false,
-    limit: params.limit ?? 50,
-    offset: params.offset ?? 0,
-  };
+  const payload = buildConversationSearchPayload(params);
 
   try {
     return await invoke<ConversationSearchResult>(
@@ -1659,40 +1526,57 @@ export async function searchConversationRecords(
   }
 }
 
-export async function listConversationQuestions(
-  params: ConversationQuestionListParams,
-): Promise<ConversationQuestionDetail[]> {
+export async function startConversationContentSearchTask(
+  params: ConversationSearchParams,
+): Promise<TaskView> {
+  const payload = buildConversationSearchPayload(params);
+  const raw = await invoke<unknown>("start_conversation_content_search_task", {
+    params: payload,
+  });
+  return normalizeTaskView(raw);
+}
+
+export async function getConversationContentSearchTaskResult(
+  taskId: string,
+): Promise<ConversationSearchResult | null> {
+  return invoke<ConversationSearchResult | null>(
+    "get_conversation_content_search_task_result",
+    { params: { task_id: taskId } },
+  );
+}
+
+export async function listConversationTurns(
+  params: ConversationTurnListParams,
+): Promise<ConversationTurnDetail[]> {
   try {
-    return await invoke<ConversationQuestionDetail[]>(
-      "list_conversation_questions",
-      { params },
-    );
+    return await invoke<ConversationTurnDetail[]>("list_conversation_turns", {
+      params,
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
     }
 
-    return fallbackSessionDetail.questions;
+    return fallbackSessionDetail.turns;
   }
 }
 
-export async function getConversationQuestion(
-  questionId: string,
-): Promise<ConversationQuestionDetail> {
+export async function getConversationTurn(
+  turnId: string,
+): Promise<ConversationTurnDetail> {
   try {
-    return await invoke<ConversationQuestionDetail>(
-      "get_conversation_question",
-      { params: { question_id: questionId } },
-    );
+    return await invoke<ConversationTurnDetail>("get_conversation_turn", {
+      params: { turn_id: turnId },
+    });
   } catch (error) {
     if (isTauriRuntime()) {
       throw error;
     }
 
     return (
-      fallbackSessionDetail.questions.find(
-        (question) => question.question.id === questionId,
-      ) ?? fallbackSessionDetail.questions[0]
+      fallbackSessionDetail.turns.find(
+        (turnDetail) => turnDetail.turn.id === turnId,
+      ) ?? fallbackSessionDetail.turns[0]
     );
   }
 }
@@ -1701,7 +1585,7 @@ export async function exportConversationSession(
   sessionId: string,
   outputRoot: string,
   dryRun = false,
-  questionIds: string[] = [],
+  turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
   const resolvedContentFilter = contentFilter ?? {
@@ -1716,7 +1600,7 @@ export async function exportConversationSession(
       params: {
         session_id: sessionId,
         output_root: outputRoot,
-        question_ids: questionIds,
+        turn_ids: turnIds,
         content_filter: resolvedContentFilter,
         dry_run: dryRun,
       },
@@ -1729,7 +1613,7 @@ export async function exportConversationSession(
     return {
       dry_run: dryRun,
       session_id: sessionId,
-      question_ids: questionIds,
+      turn_ids: turnIds,
       output_path: `${outputRoot}/codex/preview-project/preview-conversation-session-preview.md`,
     };
   }
@@ -1739,7 +1623,7 @@ export async function exportWebRecordSession(
   sessionId: string,
   outputRoot: string,
   dryRun = false,
-  questionIds: string[] = [],
+  turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
   const resolvedContentFilter = contentFilter ?? {
@@ -1754,7 +1638,7 @@ export async function exportWebRecordSession(
       params: {
         session_id: sessionId,
         output_root: outputRoot,
-        question_ids: questionIds,
+        turn_ids: turnIds,
         content_filter: resolvedContentFilter,
         dry_run: dryRun,
       },
@@ -1767,7 +1651,7 @@ export async function exportWebRecordSession(
     return {
       dry_run: dryRun,
       session_id: sessionId,
-      question_ids: questionIds,
+      turn_ids: turnIds,
       output_path: `${outputRoot}/qwen-web/web/preview-web-record.md`,
     };
   }
@@ -1825,8 +1709,8 @@ function fallbackConversationSearch(
     allowedTypes.size > 0 ||
     allowedCardKinds.size > 0 ||
     allowedSemanticRoles.size > 0;
-  const includeQuestions =
-    params.include_questions ?? (!filtersCards || allowedTypes.has("question"));
+  const includePrompts =
+    params.include_prompts ?? (!filtersCards || allowedTypes.has("prompt"));
   const includeCards =
     params.include_cards ??
     (allowedTypes.size === 0 ||
@@ -1834,50 +1718,46 @@ function fallbackConversationSearch(
       allowedSemanticRoles.size > 0);
   const hits: ConversationSearchHit[] = [];
 
-  for (const [questionIndex, questionDetail] of detail.questions.entries()) {
-    const questionTitle =
-      conversationQuestionTitle(questionDetail) ?? "Untitled question";
-    for (const turn of questionDetail.turns) {
-      if (includeQuestions)
-        pushFallbackHit(hits, {
-          blockId: `${turn.id}-question`,
-          cardType: "question",
-          needle,
-          partId: null,
-          questionDetail,
-          questionIndex,
-          questionTitle,
-          session,
-          text: turn.prompt,
-          turnId: turn.id,
-        });
+  for (const turnDetail of detail.turns) {
+    const turn = turnDetail.turn;
+    const promptTitle = conversationTurnTitle(turnDetail) ?? "Untitled prompt";
+    if (includePrompts)
+      pushFallbackHit(hits, {
+        blockId: `${turn.id}-prompt`,
+        cardType: "prompt",
+        needle,
+        partId: null,
+        promptTitle,
+        session,
+        text: turn.prompt,
+        turnId: turn.id,
+        turnIndex: turn.turn_index,
+      });
 
-      if (!includeCards) continue;
-      for (const node of questionDetail.projected_content_nodes.filter(
-        (candidate) => candidate.turn_id === turn.id,
-      )) {
-        const presentationKind = conversationContentNodePresentationKind(node);
-        const selected =
-          !filtersCards ||
-          allowedTypes.has(node.node_type) ||
-          allowedTypes.has(presentationKind) ||
-          (node.semantic_role ? allowedTypes.has(node.semantic_role) : false) ||
-          allowedCardKinds.has(node.node_type) ||
-          allowedSemanticRoles.has(node.semantic_role ?? "");
-        if (!selected) continue;
-        pushFallbackHit(hits, {
-          blockId: node.node_id,
-          cardType: node.node_type,
-          needle,
-          partId: node.part_id,
-          questionDetail,
-          questionIndex,
-          questionTitle,
-          session,
-          text: node.content,
-          turnId: turn.id,
-        });
-      }
+    if (!includeCards) continue;
+    for (const node of turnDetail.projected_content_nodes.filter(
+      (candidate) => candidate.turn_id === turn.id,
+    )) {
+      const presentationKind = conversationContentNodePresentationKind(node);
+      const selected =
+        !filtersCards ||
+        allowedTypes.has(node.node_type) ||
+        allowedTypes.has(presentationKind) ||
+        (node.semantic_role ? allowedTypes.has(node.semantic_role) : false) ||
+        allowedCardKinds.has(node.node_type) ||
+        allowedSemanticRoles.has(node.semantic_role ?? "");
+      if (!selected) continue;
+      pushFallbackHit(hits, {
+        blockId: node.node_id,
+        cardType: node.node_type,
+        needle,
+        partId: node.part_id,
+        promptTitle,
+        session,
+        text: node.content,
+        turnId: turn.id,
+        turnIndex: turn.turn_index,
+      });
     }
   }
 
@@ -1919,12 +1799,12 @@ function conversationSearchScope(
     content_types: params.content_types,
     card_kinds: params.card_kinds ?? [],
     semantic_roles: params.semantic_roles ?? [],
-    include_questions:
-      params.include_questions ??
+    include_prompts:
+      params.include_prompts ??
       ((params.content_types.length === 0 &&
         (params.card_kinds?.length ?? 0) === 0 &&
         (params.semantic_roles?.length ?? 0) === 0) ||
-        params.content_types.includes("question")),
+        params.content_types.includes("prompt")),
     include_cards:
       params.include_cards ??
       (params.content_types.length === 0 ||
@@ -1970,12 +1850,11 @@ function pushFallbackHit(
     cardType: ConversationSearchCardType;
     needle: string;
     partId: string | null;
-    questionDetail: ConversationQuestionDetail;
-    questionIndex: number;
-    questionTitle: string;
+    promptTitle: string;
     session: ConversationSessionListItem;
     text?: string | null;
     turnId: string;
+    turnIndex: number;
   },
 ) {
   const text = params.text?.trim();
@@ -1986,14 +1865,13 @@ function pushFallbackHit(
     block_id: params.blockId,
     card_type: params.cardType,
     part_id: params.partId,
-    question_id: params.questionDetail.question.id,
-    question_index: params.questionIndex,
-    question_title: params.questionTitle,
+    prompt_title: params.promptTitle,
     score:
       Math.max(1, text.toLowerCase().split(params.needle).length - 1) * 100,
     session: params.session,
     snippet: fallbackSnippet(text, params.needle),
     turn_id: params.turnId,
+    turn_index: params.turnIndex,
   });
 }
 
@@ -2004,10 +1882,6 @@ function fallbackSnippet(text: string, needle: string) {
   return `${start > 0 ? "..." : ""}${text.slice(start, end)}${end < text.length ? "..." : ""}`
     .split(/\s+/)
     .join(" ");
-}
-
-function isTauriRuntime() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 const now = new Date().toISOString();
@@ -2357,9 +2231,31 @@ function fallbackConversationAdapterPackageCatalogEntries(): ConversationAdapter
       installed_package: null,
       installed_adapter: entry.installed_adapter ?? null,
       install_path: entry.install_path ?? null,
+      // 非 Tauri 回退目录没有后端四态判定，按同一规则就地推导，形状必须与后端一致。
+      install_source:
+        entry.item.source.type === "local_directory" ? "developer" : "registry",
+      update_status: fallbackUpdateStatus(
+        entry.installed_adapter?.version,
+        entry.item.version,
+        versionState,
+      ),
       error_message: null,
     };
   });
+}
+
+function fallbackUpdateStatus(
+  installedVersion: string | undefined,
+  catalogVersion: string,
+  versionState: { update_available: boolean; ahead_of_release: boolean },
+): ConversationUpdateStatus {
+  if (versionState.ahead_of_release) {
+    return { state: "aheadOfRemote", local: installedVersion ?? catalogVersion };
+  }
+  if (versionState.update_available) {
+    return { state: "updateAvailable", latest: catalogVersion };
+  }
+  return { state: "upToDate" };
 }
 
 function conversationAdapterVersionState(
@@ -2496,19 +2392,6 @@ function fallbackPackageTask(
   };
 }
 
-const fallbackSources: ConversationSource[] = [
-  {
-    id: "codex-live",
-    adapter_id: "codex",
-    name: "Codex local sessions",
-    kind: "live",
-    location: "~/.codex",
-    enabled: true,
-    created_at: now,
-    updated_at: now,
-  },
-];
-
 const fallbackSessions: ConversationSessionListItem[] = [
   {
     id: "preview-session",
@@ -2520,62 +2403,38 @@ const fallbackSessions: ConversationSessionListItem[] = [
     missing: false,
     created_at: now,
     imported_at: now,
-    question_count: 2,
-    turn_count: 3,
+    turn_count: 2,
+    model_tags: [
+      {
+        id: "planning",
+        name: "Planning",
+        colorTone: "primary",
+        turnCount: 1,
+        matchedModels: ["preview-model"],
+      },
+      {
+        id: "execution",
+        name: "Execution",
+        colorTone: "neutral",
+        turnCount: 1,
+      },
+    ],
   },
 ];
 
 const fallbackSessionDetail: ConversationSessionDetail = {
   session: fallbackSessions[0],
-  questions: [
+  turns: [
     {
-      question: {
-        id: "preview-question-1",
+      turn: {
+        id: "preview-turn-1",
         session_id: "preview-session",
+        turn_index: 0,
+        prompt: "How does conversation sync work?",
         title: "How does conversation sync work?",
-        created_at: now,
-        updated_at: now,
+        started_at: now,
+        imported_at: now,
       },
-      turns: [
-        {
-          id: "preview-turn-1",
-          session_id: "preview-session",
-          external_id: "turn-1",
-          turn_index: 0,
-          prompt: "How does conversation sync work?",
-          fingerprint: "preview",
-          missing: false,
-          imported_at: now,
-        },
-        {
-          id: "preview-turn-2",
-          session_id: "preview-session",
-          external_id: "turn-2",
-          turn_index: 1,
-          prompt: "继续",
-          fingerprint: "preview",
-          missing: false,
-          imported_at: now,
-        },
-      ],
-      question_turns: [
-        {
-          question_id: "preview-question-1",
-          turn_id: "preview-turn-1",
-          turn_order: 0,
-          assignment_origin: "auto_merged",
-          assigned_at: now,
-          updated_at: now,
-        },
-        {
-          question_id: "preview-question-1",
-          turn_id: "preview-turn-2",
-          turn_order: 1,
-          assignment_origin: "auto_merged",
-          assigned_at: now,
-          updated_at: now,
-        },
-      ],
       parts: [
         {
           id: "preview-part-1",
@@ -2583,7 +2442,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
           part_index: 0,
           role: "assistant",
           kind: "text",
-          text: "AssetIWeave imports source sessions into normalized turns, then groups adjacent turns into question records.",
+          text: "AssetIWeave imports source sessions into normalized turns.",
           content_card: {
             schema_version: 1,
             kind: "answer",
@@ -2592,11 +2451,11 @@ const fallbackSessionDetail: ConversationSessionDetail = {
         },
         {
           id: "preview-part-2",
-          turn_id: "preview-turn-2",
-          part_index: 0,
+          turn_id: "preview-turn-1",
+          part_index: 1,
           role: "tool",
           kind: "command",
-          command: "assetiweave-cli conversation sync --source codex-live",
+          command: "aiwc conversation sync --source codex-live",
           content_card: {
             schema_version: 1,
             kind: "command",
@@ -2607,63 +2466,40 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       projected_content_nodes: [
         fallbackContentNode({
           nodeId: "preview-part-1",
-          questionId: "preview-question-1",
           turnId: "preview-turn-1",
           partId: "preview-part-1",
           nodeType: "answer",
           semanticRole: "answer",
           renderer: "markdown",
           role: "assistant",
-          content:
-            "AssetIWeave imports source sessions into normalized turns, then groups adjacent turns into question records.",
+          content: "AssetIWeave imports source sessions into normalized turns.",
         }),
         fallbackContentNode({
           nodeId: "preview-part-2",
-          questionId: "preview-question-1",
-          turnId: "preview-turn-2",
+          turnId: "preview-turn-1",
           partId: "preview-part-2",
           nodeType: "command",
           semanticRole: "command",
           renderer: "command",
           role: "tool",
-          content: "assetiweave-cli conversation sync --source codex-live",
+          content: "aiwc conversation sync --source codex-live",
         }),
       ],
     },
     {
-      question: {
-        id: "preview-question-2",
+      turn: {
+        id: "preview-turn-2",
         session_id: "preview-session",
+        turn_index: 1,
+        prompt: "Export this session",
         title: "Export this session",
-        created_at: now,
-        updated_at: now,
+        started_at: now,
+        imported_at: now,
       },
-      turns: [
-        {
-          id: "preview-turn-3",
-          session_id: "preview-session",
-          external_id: "turn-3",
-          turn_index: 2,
-          prompt: "Export this session",
-          fingerprint: "preview",
-          missing: false,
-          imported_at: now,
-        },
-      ],
-      question_turns: [
-        {
-          question_id: "preview-question-2",
-          turn_id: "preview-turn-3",
-          turn_order: 0,
-          assignment_origin: "imported",
-          assigned_at: now,
-          updated_at: now,
-        },
-      ],
       parts: [
         {
           id: "preview-part-3",
-          turn_id: "preview-turn-3",
+          turn_id: "preview-turn-2",
           part_index: 0,
           role: "assistant",
           kind: "text",
@@ -2678,8 +2514,7 @@ const fallbackSessionDetail: ConversationSessionDetail = {
       projected_content_nodes: [
         fallbackContentNode({
           nodeId: "preview-part-3",
-          questionId: "preview-question-2",
-          turnId: "preview-turn-3",
+          turnId: "preview-turn-2",
           partId: "preview-part-3",
           nodeType: "answer",
           semanticRole: "answer",
@@ -2706,57 +2541,44 @@ const fallbackWebSessions: ConversationSessionListItem[] = [
 
 const fallbackWebSessionDetail: ConversationSessionDetail = {
   session: fallbackWebSessions[0],
-  questions: fallbackSessionDetail.questions.map((detail, questionIndex) => ({
-    ...detail,
-    question: {
-      ...detail.question,
-      id: `preview-web-question-${questionIndex + 1}`,
-      session_id: fallbackWebSessions[0].id,
-    },
-    turns: detail.turns.map((turn, turnIndex) => ({
-      ...turn,
-      id: `preview-web-turn-${questionIndex + 1}-${turnIndex + 1}`,
-      session_id: fallbackWebSessions[0].id,
-    })),
-    parts: detail.parts.map((part, partIndex) => ({
-      ...part,
-      id: `preview-web-part-${questionIndex + 1}-${partIndex + 1}`,
-      turn_id: `preview-web-turn-${questionIndex + 1}-${Math.min(partIndex + 1, detail.turns.length)}`,
-    })),
-    question_turns: detail.question_turns.map((membership, turnIndex) => ({
-      ...membership,
-      question_id: `preview-web-question-${questionIndex + 1}`,
-      turn_id: `preview-web-turn-${questionIndex + 1}-${turnIndex + 1}`,
-    })),
-    projected_content_nodes: detail.projected_content_nodes.map(
-      (node, nodeIndex) => {
-        const turnId = `preview-web-turn-${questionIndex + 1}-${Math.min(node.turn_order + 1, detail.turns.length)}`;
-        const partId = `preview-web-part-${questionIndex + 1}-${nodeIndex + 1}`;
-        const questionId = `preview-web-question-${questionIndex + 1}`;
-        return {
-          ...node,
-          node_id:
-            node.node_order === 0
-              ? partId
-              : `${partId}-node-${node.node_order}`,
-          question_id: questionId,
-          turn_id: turnId,
-          part_id: partId,
-          locator: {
-            ...node.locator,
-            question_id: questionId,
+  turns: fallbackSessionDetail.turns.map((detail, turnIndex) => {
+    const turnId = `preview-web-turn-${turnIndex + 1}`;
+    return {
+      turn: {
+        ...detail.turn,
+        id: turnId,
+        session_id: fallbackWebSessions[0].id,
+      },
+      parts: detail.parts.map((part, partIndex) => ({
+        ...part,
+        id: `preview-web-part-${turnIndex + 1}-${partIndex + 1}`,
+        turn_id: turnId,
+      })),
+      projected_content_nodes: detail.projected_content_nodes.map(
+        (node, nodeIndex) => {
+          const partId = `preview-web-part-${turnIndex + 1}-${nodeIndex + 1}`;
+          return {
+            ...node,
+            node_id:
+              node.node_order === 0
+                ? partId
+                : `${partId}-node-${node.node_order}`,
             turn_id: turnId,
             part_id: partId,
-          },
-        };
-      },
-    ),
-  })),
+            locator: {
+              ...node.locator,
+              turn_id: turnId,
+              part_id: partId,
+            },
+          };
+        },
+      ),
+    };
+  }),
 };
 
 function fallbackContentNode({
   nodeId,
-  questionId,
   turnId,
   partId,
   nodeType,
@@ -2766,7 +2588,6 @@ function fallbackContentNode({
   content,
 }: {
   nodeId: string;
-  questionId: string;
   turnId: string;
   partId: string;
   nodeType: string;
@@ -2786,12 +2607,10 @@ function fallbackContentNode({
   return {
     node_id: nodeId,
     locator: {
-      question_id: questionId,
       turn_id: turnId,
       part_id: partId,
       node_order: 0,
     },
-    question_id: questionId,
     turn_id: turnId,
     part_id: partId,
     turn_order: 0,

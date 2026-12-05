@@ -42,14 +42,12 @@ impl fmt::Display for AgentId {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AgentProtocol {
     Acp,
-    Native,
 }
 
 impl AgentProtocol {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Acp => "acp",
-            Self::Native => "native",
         }
     }
 }
@@ -145,17 +143,39 @@ impl DeclaredAgentCapabilities {
             resume_args: None,
         }
     }
+}
 
-    pub fn native_text_with_resume(resume_args: Vec<String>) -> Self {
-        Self {
-            text_prompt: true,
-            resume: true,
-            history_replay: false,
-            live_events: false,
-            rich_history_replay: false,
-            resume_args: Some(resume_args),
-        }
-    }
+#[derive(Debug, Clone)]
+pub struct AcpDefinitionSpec {
+    pub id: AgentId,
+    pub display_name: String,
+    pub program: std::path::PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<AgentEnvEntry>,
+    pub declared_capabilities: DeclaredAgentCapabilities,
+    pub session_cleanup: Option<AgentCommandDefinition>,
+    pub session_cleanup_not_found_markers: Vec<String>,
+}
+
+pub fn materialize_acp_definition(
+    spec: AcpDefinitionSpec,
+) -> Result<AgentDefinition, AgentDefinitionError> {
+    let definition = AgentDefinition {
+        id: spec.id,
+        installation_id: None,
+        display_name: spec.display_name,
+        protocol: AgentProtocol::Acp,
+        command: spec.program.to_string_lossy().to_string(),
+        args: spec.args,
+        env: spec.env,
+        declared_capabilities: spec.declared_capabilities,
+        availability_probe: None,
+        model_discovery: None,
+        session_cleanup: spec.session_cleanup,
+        session_cleanup_not_found_markers: spec.session_cleanup_not_found_markers,
+    };
+    definition.validate()?;
+    Ok(definition)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

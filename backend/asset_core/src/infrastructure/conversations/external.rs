@@ -1,4 +1,3 @@
-use super::external_manifest::run_external_adapter_with_settings;
 pub use super::external_manifest::*;
 pub use super::external_parser::*;
 pub use super::external_process::*;
@@ -9,7 +8,7 @@ use super::prelude::*;
 
 pub async fn run_external_adapter_read_session(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     session_id: Option<&str>,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
@@ -42,9 +41,10 @@ pub async fn run_external_adapter_read_session(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn export_external_adapter_markdown_with_settings(
     adapter: &ConversationAdapter,
-    source: &ConversationSource,
+    source: &ConversationStream,
     detail: &crate::backend::domain::conversations::ConversationSessionDetail,
     question_ids: &[String],
     content_filter: &crate::backend::domain::conversations::ConversationExportContentFilter,
@@ -77,7 +77,7 @@ pub async fn export_external_adapter_markdown_with_settings(
             "default_relative_path": default_relative_path
         }
     });
-    Ok(run_external_adapter_with_settings(
+    run_external_adapter_with_settings(
         &validation,
         "export_markdown",
         request,
@@ -91,50 +91,7 @@ pub async fn export_external_adapter_markdown_with_settings(
             "external conversation adapter {} did not return markdown_export",
             adapter.id
         ))
-    })?)
-}
-
-pub fn adapter_supports_usage(adapter: &ConversationAdapter) -> bool {
-    adapter
-        .capabilities
-        .iter()
-        .any(|capability| capability == "read_usage")
-}
-
-pub async fn read_external_adapter_usage_with_settings(
-    adapter: &ConversationAdapter,
-    source: &ConversationSource,
-    cursor: Option<&str>,
-    settings: &Value,
-) -> InfraResult<ExternalAdapterRunResult> {
-    validate_external_adapter_for_method(adapter, source, "read_usage")?;
-    let manifest_path = adapter.manifest_path.as_deref().ok_or_else(|| {
-        InfraError::external(format!(
-            "external conversation adapter has no manifest: {}",
-            adapter.id
-        ))
-    })?;
-    let validation = validate_external_adapter_manifest(manifest_path)?;
-    validate_external_adapter_manifest_for_method(adapter, &validation, "read_usage")?;
-    let source_location = resolve_source_location_for_adapter(source)?;
-    let request = json!({
-        "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
-        "request_id": format!("usage-{}-{}", source.id, Utc::now().timestamp_millis()),
-        "method": "read_usage",
-        "source": { "location": source_location, "config": source_config_value(source)? },
-        "params": {
-            "cursor": cursor,
-            "mode": if cursor.is_some() { "incremental" } else { "full" }
-        }
-    });
-    run_external_adapter_with_settings(
-        &validation,
-        "read_usage",
-        request,
-        Duration::from_millis(DEFAULT_READ_TIMEOUT_MS),
-        settings,
-    )
-    .await
+    })
 }
 
 pub async fn project_external_adapter_command_parts_with_settings(
@@ -253,7 +210,7 @@ pub async fn project_external_adapter_command_parts_with_settings(
         .collect()
 }
 
-pub fn resolve_source_location_for_adapter(source: &ConversationSource) -> InfraResult<String> {
+pub fn resolve_source_location_for_adapter(source: &ConversationStream) -> InfraResult<String> {
     if source.location.contains("://") {
         return Ok(source.location.clone());
     }
@@ -303,6 +260,7 @@ pub async fn register_external_adapter_with_settings(
         card_contract_version: validation.manifest.card_contract_version,
         card_kinds: validation.manifest.card_kinds.clone(),
         projection_version: validation.manifest.projection_version,
+        app_kind: validation.manifest.app_kind.clone(),
         created_at: now.clone(),
         updated_at: now,
     };
@@ -347,7 +305,7 @@ async fn probe_external_adapter_before_trust(
         "source": { "location": manifest_dir, "config": null },
         "params": {}
     });
-    Ok(run_external_adapter_with_settings(
+    run_external_adapter_with_settings(
         validation,
         "probe",
         request,
@@ -360,7 +318,7 @@ async fn probe_external_adapter_before_trust(
             "adapter {} probe failed; refusing to trust: {error}",
             validation.manifest.id
         ))
-    })?)
+    })
 }
 
 pub async fn try_run_external_adapter_with_settings(

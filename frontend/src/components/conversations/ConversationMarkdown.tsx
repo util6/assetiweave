@@ -3,11 +3,26 @@ import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import type { MemoryNavigationTarget } from "../../types/memory";
 import {
   CodeBlockRenderer,
   InlineCodeRenderer,
   rehypeLatexMathDataAttr,
 } from "./ConversationMarkdownRenderers";
+
+const AIWC_SESSION_URI_REGEX =
+  /^aiwc:\/\/session\/([a-zA-Z0-9_-]+)(?:\/turn\/(\d+))?/;
+
+export function parseAiwcSessionUri(
+  href: string,
+): { sessionId: string; turnIndex?: number } | null {
+  const match = href.match(AIWC_SESSION_URI_REGEX);
+  if (!match) return null;
+  return {
+    sessionId: match[1],
+    turnIndex: match[2] ? parseInt(match[2], 10) : undefined,
+  };
+}
 
 export function convertLatexDelimiters(source: string): string {
   const parts = source.split(/(```[\s\S]*?```)/g);
@@ -189,6 +204,10 @@ const markdownComponents = {
       {children}
     </h6>
   ),
+  img: ({ node, alt, ...props }: any) => (
+    // 会话里粘贴的截图/图表往往远宽于内容列；未约束时会把卡片与整列撑开，造成横向裁切。
+    <img {...props} alt={alt} className="max-w-full h-auto rounded-lg" />
+  ),
   ol: ({ children, node, ...props }: any) => (
     <ol className="list-decimal space-y-1 pl-5" {...props}>
       {children}
@@ -272,11 +291,62 @@ const rehypePlugins: any[] = [
   rehypeLatexMathDataAttr,
 ];
 
-export function MarkdownContent({ value }: { value: string }) {
+export function MarkdownContent({
+  value,
+  onNavigateSession,
+}: {
+  value: string;
+  onNavigateSession?: (target: MemoryNavigationTarget) => void;
+}) {
   const normalizedValue = useMemo(
     () => normalizeMarkdownSource(value),
     [value],
   );
+
+  const customComponents = useMemo(() => {
+    return {
+      ...markdownComponents,
+      a: ({ href, children, node, ...props }: any) => {
+        const aiwcMatch = href ? parseAiwcSessionUri(href) : null;
+        if (aiwcMatch && onNavigateSession) {
+          return (
+            <a
+              className="cursor-pointer font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
+              href={href}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateSession({
+                  record_kind: "session",
+                  source_id: null,
+                  session_id: aiwcMatch.sessionId,
+                  turn_id:
+                    aiwcMatch.turnIndex !== undefined
+                      ? String(aiwcMatch.turnIndex)
+                      : null,
+                  part_id: null,
+                  block_id: null,
+                });
+              }}
+              {...props}
+            >
+              {children}
+            </a>
+          );
+        }
+        return (
+          <a
+            className="font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
+            href={href}
+            rel="noreferrer"
+            target="_blank"
+            {...props}
+          >
+            {children}
+          </a>
+        );
+      },
+    };
+  }, [onNavigateSession]);
 
   if (!normalizedValue.trim()) {
     return (
@@ -287,11 +357,14 @@ export function MarkdownContent({ value }: { value: string }) {
   }
 
   return (
-    <div className="space-y-3 text-body-sm leading-6 text-on-surface">
+    // overflow-wrap: anywhere 会让超长不可断 token（哈希、base64、长路径）参与 min-content 计算，
+    // 否则块级链路上的正文只会被 contain:paint 静默裁掉，且不出横向滚动条。
+    <div className="space-y-3 text-body-sm leading-6 text-on-surface [overflow-wrap:anywhere] [&_img]:max-w-full">
       <ReactMarkdown
-        components={markdownComponents}
+        components={customComponents}
         rehypePlugins={rehypePlugins}
         remarkPlugins={remarkPlugins}
+        urlTransform={(url) => url}
       >
         {normalizedValue}
       </ReactMarkdown>

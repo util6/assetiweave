@@ -1,3 +1,7 @@
+import type { ModelTagDefinition, ModelTagTone } from "./usage";
+
+export type { ModelTagDefinition, ModelTagTone };
+
 export type AssetKind =
   | "prompt"
   | "rule"
@@ -28,7 +32,7 @@ export interface Asset {
   kind: AssetKind;
   format: AssetFormat;
   relative_path: string;
-  absolute_path: string;
+  stored_path: string;
   display_path?: string;
   entry_file?: string | null;
   description?: string | null;
@@ -297,6 +301,24 @@ export type ConversationAdapterPackageOrigin =
   | "git_ref"
   | "legacy_external"
   | "dev_override";
+/**
+ * 插件安装来源三态（票 339）。
+ *
+ * 后端市场读路径直接给出结果，前端不再从 `origin` / `source.type` 自行猜测
+ * 「这是不是开发者来源」。
+ */
+export type ConversationInstallSourceKind = "registry" | "developer" | "custom";
+/**
+ * 四态更新判定（票 339），后端 `plugin_manager::UpdateStatus` 的 tagged envelope。
+ *
+ * 信封自带 `state`，内层字段 camelCase；四种状态之外没有第五种，缺字段时
+ * 对应 `null` 由派生层归一，不做静默兜底。
+ */
+export type ConversationUpdateStatus =
+  | { state: "upToDate" }
+  | { state: "updateAvailable"; latest: string }
+  | { state: "aheadOfRemote"; local: string }
+  | { state: "offline"; cachedAt: string };
 export type ConversationAdapterRuntimeGateStatus =
   | "ready"
   | "runtime_missing"
@@ -314,8 +336,6 @@ export type ConversationPartKind =
   | "file_change"
   | "subagent"
   | "metadata";
-export type ConversationGroupingOrigin = "imported" | "auto_merged" | "manual";
-
 export interface ConversationAdapter {
   id: string;
   name: string;
@@ -332,6 +352,8 @@ export interface ConversationAdapter {
   input_kinds: ConversationSourceKind[];
   card_contract_version?: number | null;
   card_kinds?: ConversationCardKindDefinition[];
+  /** 适配器清单自声明的品牌归属，未声明时为 null/缺省。 */
+  app_kind?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -373,18 +395,12 @@ export interface ConversationAdapterPackage {
   updated_at: string;
 }
 
-export interface ConversationSource {
+export interface ConversationAffectedSource {
   id: string;
   adapter_id: string;
   name: string;
   kind: ConversationSourceKind;
   location: string;
-  config_json?: string | null;
-  enabled: boolean;
-  last_synced_at?: string | null;
-  last_sync_status?: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface ConversationSession {
@@ -407,26 +423,42 @@ export interface ConversationSession {
   last_cwd?: string | null;
 }
 
+/** 会话列表中聚合出的模型标签摘要（按词典优先级排序）。 */
+export interface SessionModelTagSummary {
+  id: string;
+  name: string;
+  colorTone: ModelTagTone;
+  turnCount: number;
+  matchedModels?: string[];
+}
+
 export interface ConversationSessionListItem extends ConversationSession {
-  question_count: number;
   turn_count: number;
+  /** 命中该会话的模型标签；未打标模型的租户不返回该字段。 */
+  model_tags?: SessionModelTagSummary[];
 }
 
 export interface ConversationTurn {
   id: string;
   session_id: string;
-  external_id: string;
+  /** 会话内连续序号，轮次身份由 session_id + turn_index 唯一决定。 */
   turn_index: number;
   prompt: string;
   process?: string | null;
   response?: string | null;
   title?: string | null;
-  started_at?: string | null;
+  /** 该轮交互真实发生时刻，落库强制非空。 */
+  started_at: string;
   ended_at?: string | null;
   model?: string | null;
-  fingerprint: string;
-  missing: boolean;
+  turn_kind?: "user" | "subagent" | "continuation" | string | null;
+  agent_role?: string | null;
+  parent_turn_id?: string | null;
   imported_at: string;
+  /** 系统触发轮标记；普通用户轮与子代理委派轮保持缺省。 */
+  prompt_kind?: "system" | null;
+  /** 系统触发的根标签名（如 `task-notification`）。 */
+  prompt_tag?: string | null;
 }
 
 export interface ConversationPart {
@@ -443,7 +475,11 @@ export interface ConversationPart {
   exit_code?: number | null;
   command_label?: string | null;
   content_card?: ConversationContentCardDescriptor | null;
-  /** Raw event archive only. Not used for UI presentation or card rendering. */
+  /**
+   * 原始事件归档。普通零件不参与 UI 呈现；唯一例外是 `kind = "subagent"`
+   * 的委派锚点——子会话主键、角色、标题、状态与汇报摘要只存在于这里
+   * （ADR-0022：锚点语义存 `attrs_json`，后端读取时回填本字段）。
+   */
   metadata_json?: string | null;
   translated_text?: string | null;
   source_execution_id?: string | null;
@@ -470,10 +506,10 @@ export type ConversationCardRenderer =
   | "diff"
   | "compact_action"
   | "subagent_tree"
+  | "subagent_portal"
   | "accordion";
 
 export interface ConversationContentNodeLocator {
-  question_id: string;
   turn_id: string;
   part_id: string;
   node_order: number;
@@ -482,7 +518,6 @@ export interface ConversationContentNodeLocator {
 export interface ConversationContentNode {
   node_id: string;
   locator: ConversationContentNodeLocator;
-  question_id: string;
   turn_id: string;
   part_id: string;
   turn_order: number;
@@ -506,34 +541,17 @@ export interface ConversationContentNode {
   file_path?: string | null;
 }
 
-export interface ConversationQuestion {
-  id: string;
-  session_id: string;
-  title?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ConversationQuestionTurn {
-  question_id: string;
-  turn_id: string;
-  turn_order: number;
-  assignment_origin: ConversationGroupingOrigin;
-  assigned_at: string;
-  updated_at: string;
-}
-
-export interface ConversationQuestionDetail {
-  question: ConversationQuestion;
-  question_turns: ConversationQuestionTurn[];
-  turns: ConversationTurn[];
+export interface ConversationTurnDetail {
+  turn: ConversationTurn;
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
 }
 
 export interface ConversationSessionDetail {
   session: ConversationSession;
-  questions: ConversationQuestionDetail[];
+  turns: ConversationTurnDetail[];
+  /** 按轮次模型名去重后的标签字典，键为去除首尾空白的原始模型名。 */
+  resolved_model_tags?: Record<string, ModelTagDefinition[]>;
 }
 
 export type ConversationRecordKind = "session" | "web";
@@ -583,7 +601,7 @@ export interface ConversationSearchScope {
   content_types: ConversationSearchCardType[];
   card_kinds: string[];
   semantic_roles: string[];
-  include_questions: boolean;
+  include_prompts: boolean;
   include_cards: boolean;
   since?: string | null;
   until?: string | null;
@@ -594,16 +612,17 @@ export interface ConversationSearchScope {
 
 export interface ConversationSearchHit {
   session: ConversationSessionListItem;
-  question_id: string;
-  question_index: number;
-  question_title: string;
-  turn_id?: string | null;
+  turn_id: string;
+  turn_index: number;
+  prompt_title: string;
   part_id?: string | null;
   block_id: string;
   card_type: ConversationSearchCardType;
   snippet: string;
   score: number;
   highlight_segments?: Array<{ text: string; matched: boolean }>;
+  /** 命中的系统触发轮 Prompt 标记。 */
+  prompt_kind?: "system" | null;
 }
 
 export interface ConversationSearchResult {
@@ -615,13 +634,6 @@ export interface ConversationSearchResult {
   backend?: "id_lookup" | "tantivy" | "legacy_scan";
   content_type_counts?: Partial<Record<ConversationSearchCardType, number>>;
   semantic_role_counts?: Partial<Record<string, number>>;
-}
-
-export interface ConversationMutationResult {
-  dry_run: boolean;
-  session_id: string;
-  affected_question_ids: string[];
-  questions: ConversationQuestionDetail[];
 }
 
 export type DeploymentStrategy =
@@ -829,46 +841,5 @@ export interface ApplySkillGroupExclusiveMountResult extends SkillGroupExclusive
   errors: SkillGroupExclusiveMountError[];
 }
 
-export type DeploymentActionType =
-  "create" | "update" | "remove" | "skip" | "conflict";
-export type RiskLevel = "low" | "medium" | "high";
-
-export interface DeploymentAction {
-  id: string;
-  action_type: DeploymentActionType;
-  asset_id?: string | null;
-  profile_id: string;
-  source_path?: string | null;
-  target_path: string;
-  display_source_path?: string | null;
-  display_target_path?: string;
-  strategy: DeploymentStrategy;
-  reason: string;
-  risk: RiskLevel;
-  selectable: boolean;
-}
-
-export interface DeploymentPlanSummary {
-  create_count: number;
-  update_count: number;
-  remove_count: number;
-  skip_count: number;
-  conflict_count: number;
-}
-
-export interface DeploymentPlan {
-  id: string;
-  created_at: string;
-  profile_id?: string | null;
-  actions: DeploymentAction[];
-  summary: DeploymentPlanSummary;
-}
-
-export interface ExecutionResult {
-  executed_count: number;
-  skipped_count: number;
-  conflict_count: number;
-  errors: string[];
-}
-
+export * from "./accounts";
 export * from "./taskCenter";

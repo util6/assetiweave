@@ -15,6 +15,8 @@ import { useAppUiStore } from "../../store/ui/appUiStore";
 const mockDismiss = vi.hoisted(() => vi.fn());
 const mockSetSelectedTaskId = vi.hoisted(() => vi.fn());
 const mockNavigate = vi.hoisted(() => vi.fn());
+const mockOpenResultForTask = vi.hoisted(() => vi.fn());
+const mockGetTaskRecordKind = vi.hoisted(() => vi.fn(() => "session"));
 let mockNotification: TaskNotificationItem | null = null;
 let mockPathname = "/skills/overview";
 
@@ -28,6 +30,13 @@ vi.mock("../../app/backgroundTasks/TaskCenterProvider", () => ({
     currentNotification: mockNotification,
     dismissNotification: mockDismiss,
     setSelectedTaskId: mockSetSelectedTaskId,
+  }),
+}));
+
+vi.mock("../../app/backgroundTasks/ConversationSearchProvider", () => ({
+  useOptionalConversationSearch: () => ({
+    openResultForTask: mockOpenResultForTask,
+    getTaskRecordKind: mockGetTaskRecordKind,
   }),
 }));
 
@@ -45,6 +54,9 @@ describe("TaskNotificationBubble", () => {
     mockDismiss.mockReset();
     mockSetSelectedTaskId.mockReset();
     mockNavigate.mockReset();
+    mockOpenResultForTask.mockReset();
+    mockGetTaskRecordKind.mockReset();
+    mockGetTaskRecordKind.mockReturnValue("session");
     mockPathname = "/skills/overview";
     mockNotification = {
       id: "notif-1",
@@ -123,9 +135,118 @@ describe("TaskNotificationBubble", () => {
     expect(useAppUiStore.getState().taskCenterOpen).toBe(true);
   });
 
+  it("opens the actionable settings panel from the notification action button", () => {
+    useAppUiStore.getState().closeSettings();
+    mockNotification = {
+      ...mockNotification!,
+      title: "当前未启用任何对话插件",
+      message: "已安装对话插件，但均未启用。",
+      action: { label: "前往启用插件", panel: "conversations.adapters" },
+    };
+
+    render(<TaskNotificationBubble />);
+
+    fireEvent.click(screen.getByRole("button", { name: "前往启用插件" }));
+
+    expect(mockDismiss).toHaveBeenCalledWith("notif-1");
+    expect(mockSetSelectedTaskId).not.toHaveBeenCalled();
+    expect(useAppUiStore.getState().settingsPanel).toBe(
+      "conversations.adapters",
+    );
+  });
+
+  it("does not render an action button when the notification has none", () => {
+    render(<TaskNotificationBubble />);
+
+    expect(screen.queryByRole("button", { name: "前往启用插件" })).toBeNull();
+  });
+
   it("does not render when taskCenterOpen is true", () => {
     useAppUiStore.getState().setTaskCenterOpen(true);
     const { container } = render(<TaskNotificationBubble />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it("navigates to record route and opens search dialog when clicking conversationcontentsearch notification", () => {
+    mockGetTaskRecordKind.mockReturnValue("web");
+    mockNotification = {
+      id: "notif-search-1",
+      task: {
+        id: "task-search-1",
+        kind: "conversationcontentsearch",
+        title: "搜索对话内容",
+        state: "succeeded",
+        outcome: "success",
+        stages: [],
+        metrics: [],
+        failures: [],
+        capabilities: { cancellable: false, retryable: false, clearable: true },
+        revision: 2,
+      },
+      title: "搜索对话内容 (已完成)",
+      message: "「docker」共找到 5 个结果",
+      isFailure: false,
+      durationMs: 4000,
+      createdAt: Date.now(),
+    };
+
+    render(<TaskNotificationBubble />);
+    fireEvent.click(screen.getByRole("status"));
+
+    expect(mockDismiss).toHaveBeenCalledWith("notif-search-1");
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/conversations/web-records",
+    });
+    expect(mockOpenResultForTask).toHaveBeenCalledWith("task-search-1");
+    expect(useAppUiStore.getState().taskCenterOpen).toBe(false);
+  });
+
+  it("toggles TruncatedText lines between 2 and false when expanding and collapsing long messages", () => {
+    const longMessage =
+      "Line one error details that exceed fifty characters to trigger expand control and multiline clamping";
+    mockNotification = {
+      ...mockNotification!,
+      message: longMessage,
+      isFailure: true,
+    };
+
+    render(<TaskNotificationBubble />);
+
+    const messageEl = screen.getByText(longMessage);
+    expect(messageEl.className).toContain("line-clamp-2");
+    expect(messageEl.getAttribute("title")).toBeNull();
+
+    Object.defineProperty(messageEl, "clientWidth", {
+      configurable: true,
+      get: () => 200,
+    });
+    Object.defineProperty(messageEl, "scrollWidth", {
+      configurable: true,
+      get: () => 200,
+    });
+    Object.defineProperty(messageEl, "clientHeight", {
+      configurable: true,
+      get: () => 32,
+    });
+    Object.defineProperty(messageEl, "scrollHeight", {
+      configurable: true,
+      get: () => 72,
+    });
+
+    fireEvent.mouseEnter(messageEl);
+    act(() => {
+      vi.advanceTimersByTime(320);
+    });
+    expect(screen.getByRole("tooltip").textContent).toBe(longMessage);
+
+    fireEvent.click(screen.getByRole("button", { name: "展开完整信息" }));
+    expect(messageEl.className).not.toContain("line-clamp-2");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.mouseEnter(messageEl);
+    act(() => {
+      vi.advanceTimersByTime(320);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

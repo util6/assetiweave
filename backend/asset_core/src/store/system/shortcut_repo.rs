@@ -136,7 +136,7 @@ pub async fn save_app_shortcuts_sqlx(
 }
 
 fn decode_icon_svg_sqlx(value: Option<String>) -> StoreResult<Option<AppShortcutIconSvg>> {
-    Ok(value.map(decode_json_app).transpose()?)
+    value.map(decode_json_app).transpose()
 }
 
 fn map_sqlx_app_shortcut(row: &SqliteRow) -> StoreResult<AppShortcut> {

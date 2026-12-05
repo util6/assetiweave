@@ -374,7 +374,7 @@ fn build_tokio_host_command(
     Ok(command)
 }
 
-fn is_executable_file(path: &Path) -> bool {
+pub(crate) fn is_executable_file(path: &Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
     };
@@ -432,10 +432,8 @@ async fn read_stream_capped_and_drain_streaming<R: tokio::io::AsyncRead + Unpin>
                     start = i + 1;
                 }
             }
-            if start < read {
-                if line_buffer.len() + (read - start) <= 64 * 1024 {
-                    line_buffer.extend_from_slice(&buffer[start..read]);
-                }
+            if start < read && line_buffer.len() + (read - start) <= 64 * 1024 {
+                line_buffer.extend_from_slice(&buffer[start..read]);
             }
         }
     }

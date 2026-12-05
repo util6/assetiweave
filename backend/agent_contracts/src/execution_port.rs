@@ -1,0 +1,566 @@
+use std::{
+    fmt,
+    future::Future,
+    pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    task::{Context, Poll, Waker},
+};
+
+use async_trait::async_trait;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::{
+    error::ProviderError,
+    events::{ProviderEvent, TurnUsage},
+    ids::ProviderInstanceId,
+    provider::ModelDescriptor,
+};
+
+/// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
+pub const MAX_EXECUTION_PROMPT_BYTES: usize = 1_000_000;
+
+/// Purpose of a narrow-port AI execution from `asset_core` consumers.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentExecutionPurpose {
+    Translation,
+    PromptOptimization,
+    SessionMemory,
+    MemoryGeneration,
+    ProjectMemory,
+    GlobalMemory,
+    Recall,
+    ConnectionTest,
+    ModelDiscovery,
+}
+
+impl AgentExecutionPurpose {
+    /// Returns true if this execution belongs to the Memory pipeline or Recall.
+    pub const fn is_memory_work(self) -> bool {
+        matches!(
+            self,
+            Self::SessionMemory
+                | Self::MemoryGeneration
+                | Self::ProjectMemory
+                | Self::GlobalMemory
+                | Self::Recall
+        )
+    }
+}
+
+/// Target selection for [`AgentExecutionPort`], supporting both instance-scoped routing and legacy `agent_id` fallback.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentExecutionTarget {
+    /// Preferred multi-account instance identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<ProviderInstanceId>,
+    /// Legacy single-instance agent identifier kept for backwards-compatible fallback routing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_agent_id: Option<String>,
+    /// Optional model override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl AgentExecutionTarget {
+    /// Targets a specific multi-account [`ProviderInstanceId`].
+    pub fn for_instance(instance_id: ProviderInstanceId) -> Self {
+        Self {
+            provider_instance_id: Some(instance_id),
+            legacy_agent_id: None,
+            model: None,
+        }
+    }
+
+    /// Targets a legacy `agent_id`, populating `provider_instance_id` automatically when it is a valid slug.
+    pub fn for_legacy_agent(agent_id: impl Into<String>) -> Self {
+        let raw = agent_id.into();
+        let trimmed = raw.trim().to_string();
+        let provider_instance_id = ProviderInstanceId::parse(&trimmed).ok();
+        Self {
+            provider_instance_id,
+            legacy_agent_id: (!trimmed.is_empty()).then_some(trimmed),
+            model: None,
+        }
+    }
+
+    /// Attaches an optional model override.
+    pub fn with_model(mut self, model: Option<String>) -> Self {
+        self.model = model
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        self
+    }
+
+    /// Returns the preferred string identifier (`provider_instance_id` first, then `legacy_agent_id`).
+    pub fn preferred_target_id(&self) -> Option<&str> {
+        self.provider_instance_id
+            .as_ref()
+            .map(ProviderInstanceId::as_str)
+            .or(self.legacy_agent_id.as_deref())
+    }
+}
+
+/// Session lifecycle mode requested through [`AgentExecutionPort`].
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum AgentExecutionMode {
+    #[default]
+    OneShot,
+    Persistent {
+        context_key: String,
+        #[serde(default)]
+        replay: bool,
+        #[serde(default)]
+        restore_only: bool,
+    },
+}
+
+/// Read-only Recall MCP scope forwarded to Recall executions.
+#[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentRecallToolScope {
+    pub tenant_id: String,
+    pub recall_session_id: String,
+    pub database_path: String,
+}
+
+impl fmt::Debug for AgentRecallToolScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AgentRecallToolScope")
+            .field("tenant_id", &self.tenant_id)
+            .field("recall_session_id", &self.recall_session_id)
+            .field("database_path", &"<redacted>")
+            .finish()
+    }
+}
+
+/// Execution timeout and output byte limits.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentExecutionLimits {
+    pub total_timeout_ms: u64,
+    pub text_bytes: usize,
+}
+
+impl Default for AgentExecutionLimits {
+    fn default() -> Self {
+        Self {
+            total_timeout_ms: 86_400_000,
+            text_bytes: 1024 * 1024,
+        }
+    }
+}
+
+/// Execution phase reported to [`AgentExecutionObserver`].
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentExecutionPhase {
+    Queued,
+    Resolving,
+    Spawning,
+    Initializing,
+    CreatingSession,
+    Configuring,
+    Prompting,
+    Cancelling,
+    Closing,
+    CleaningUp,
+}
+
+/// Summary of child-process and workspace cleanup after an execution completes.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentExecutionCleanup {
+    pub process_reaped: bool,
+    pub workspace_removed: bool,
+    pub failure_count: usize,
+    pub session_closed: Option<bool>,
+    pub session_deleted: Option<bool>,
+}
+
+/// Zero-Tokio cooperative cancellation token shared across [`AgentExecutionPort`].
+#[derive(Clone, Default)]
+pub struct ExecutionCancellation {
+    inner: Arc<CancelInner>,
+}
+
+#[derive(Default)]
+struct CancelInner {
+    cancelled: AtomicBool,
+    wakers: Mutex<Vec<Waker>>,
+}
+
+impl ExecutionCancellation {
+    /// Creates a new uncancelled token.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Marks the token as cancelled and wakes all awaiting futures.
+    pub fn cancel(&self) {
+        if !self.inner.cancelled.swap(true, Ordering::AcqRel) {
+            if let Ok(mut wakers) = self.inner.wakers.lock() {
+                for waker in wakers.drain(..) {
+                    waker.wake();
+                }
+            }
+        }
+    }
+
+    /// Returns true once [`Self::cancel`] has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.cancelled.load(Ordering::Acquire)
+    }
+
+    /// Asynchronously waits until [`Self::cancel`] is triggered.
+    pub fn cancelled(&self) -> CancelledFuture {
+        CancelledFuture {
+            inner: Arc::clone(&self.inner),
+        }
+    }
+}
+
+impl fmt::Debug for ExecutionCancellation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExecutionCancellation")
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
+/// Future resolved when an [`ExecutionCancellation`] transitions to cancelled.
+pub struct CancelledFuture {
+    inner: Arc<CancelInner>,
+}
+
+impl Future for CancelledFuture {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.inner.cancelled.load(Ordering::Acquire) {
+            return Poll::Ready(());
+        }
+        if let Ok(mut wakers) = self.inner.wakers.lock() {
+            // Re-check under the mutex so a concurrent cancel() cannot miss this waker.
+            if self.inner.cancelled.load(Ordering::Acquire) {
+                return Poll::Ready(());
+            }
+            wakers.push(cx.waker().clone());
+        } else if self.inner.cancelled.load(Ordering::Acquire) {
+            return Poll::Ready(());
+        }
+        Poll::Pending
+    }
+}
+
+/// Optional observer notified of phase transitions, streaming [`ProviderEvent`]s, and cleanup.
+pub trait AgentExecutionObserver: Send + Sync {
+    fn on_phase(&self, _phase: AgentExecutionPhase) {}
+    fn on_event(&self, _event: &ProviderEvent) {}
+    fn on_cleanup(&self, _cleanup: AgentExecutionCleanup) {}
+}
+
+/// Request accepted by [`AgentExecutionPort::execute`].
+#[derive(Clone)]
+pub struct AgentExecutionRequest {
+    pub execution_id: String,
+    pub target: AgentExecutionTarget,
+    pub purpose: AgentExecutionPurpose,
+    pub mode: AgentExecutionMode,
+    pub prompt: String,
+    pub tenant_id: Option<String>,
+    pub limits: AgentExecutionLimits,
+    pub recall_tools: Option<AgentRecallToolScope>,
+    pub cancellation: ExecutionCancellation,
+    pub observer: Option<Arc<dyn AgentExecutionObserver>>,
+}
+
+impl AgentExecutionRequest {
+    /// Validates request invariants without performing I/O.
+    pub fn validate(&self) -> Result<(), AgentExecutionPortError> {
+        if self.target.preferred_target_id().is_none() {
+            return Err(AgentExecutionPortError::InvalidRequest {
+                message: "execution target requires provider_instance_id or legacy_agent_id"
+                    .to_string(),
+            });
+        }
+        let restore_only = match &self.mode {
+            AgentExecutionMode::OneShot => false,
+            AgentExecutionMode::Persistent {
+                context_key,
+                replay,
+                restore_only,
+            } => {
+                if context_key.trim().is_empty() {
+                    return Err(AgentExecutionPortError::InvalidRequest {
+                        message: "persistent execution requires a non-empty context key"
+                            .to_string(),
+                    });
+                }
+                if *replay && *restore_only {
+                    return Err(AgentExecutionPortError::InvalidRequest {
+                        message: "replay and restore_only cannot both be enabled".to_string(),
+                    });
+                }
+                *restore_only
+            }
+        };
+        if matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_none() {
+            return Err(AgentExecutionPortError::RecallToolsUnavailable {
+                message: "Recall execution requires read-only Recall tools".to_string(),
+            });
+        }
+        if !matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_some() {
+            return Err(AgentExecutionPortError::InvalidRequest {
+                message: "recall_tools may only be provided for Recall executions".to_string(),
+            });
+        }
+        if !restore_only {
+            let trimmed = self.prompt.trim();
+            if trimmed.is_empty() {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: "AI prompt is empty".to_string(),
+                });
+            }
+            if trimmed.len() > MAX_EXECUTION_PROMPT_BYTES {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: format!("AI prompt exceeds {MAX_EXECUTION_PROMPT_BYTES} bytes"),
+                });
+            }
+        }
+        if let Some(model) = self.target.model.as_deref() {
+            let trimmed = model.trim();
+            if trimmed.len() > 120 || trimmed.contains(['\n', '\r', '\0']) {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: "AI model is invalid".to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for AgentExecutionRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AgentExecutionRequest")
+            .field("execution_id", &self.execution_id)
+            .field("target", &self.target)
+            .field("purpose", &self.purpose)
+            .field("mode", &self.mode)
+            .field("prompt", &"<redacted>")
+            .field("tenant_id", &self.tenant_id)
+            .field("limits", &self.limits)
+            .field("recall_tools", &self.recall_tools)
+            .field("cancellation", &self.cancellation)
+            .finish()
+    }
+}
+
+/// Output returned by [`AgentExecutionPort::execute`].
+#[derive(Clone, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentExecutionResponse {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_instance_id: Option<ProviderInstanceId>,
+    pub resolved_agent_id: String,
+    pub protocol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_model: Option<String>,
+    pub elapsed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TurnUsage>,
+}
+
+impl fmt::Debug for AgentExecutionResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AgentExecutionResponse")
+            .field("text", &"<redacted>")
+            .field("resolved_instance_id", &self.resolved_instance_id)
+            .field("resolved_agent_id", &self.resolved_agent_id)
+            .field("protocol", &self.protocol)
+            .field("elapsed_ms", &self.elapsed_ms)
+            .finish()
+    }
+}
+
+/// Lightweight availability snapshot returned by [`AgentExecutionPort::check_availability_cached`].
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentAvailabilitySnapshot {
+    pub target_id: String,
+    pub available: bool,
+    pub installed: bool,
+    pub connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Lightweight target descriptor used for action fallback resolution.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct AgentTargetSummary {
+    pub target_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<ProviderInstanceId>,
+    pub display_name: String,
+    pub available: bool,
+}
+
+/// Structured error view returned across `asset_core` boundaries.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentExecutionErrorView {
+    pub code: String,
+    pub message: String,
+    pub retryable: bool,
+}
+
+/// Errors emitted by [`AgentExecutionPort`].
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, Error)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentExecutionPortError {
+    #[error("{0}")]
+    Provider(#[from] ProviderError),
+    #[error("{message}")]
+    InvalidRequest { message: String },
+    #[error("target agent '{target}' was not found or is not ready")]
+    AgentNotFound { target: String },
+    #[error("{message}")]
+    ResumeUnavailable { message: String },
+    #[error("{message}")]
+    RecallToolsUnavailable { message: String },
+    #[error("{message}")]
+    Cancelled { message: String },
+    #[error("{message}")]
+    Timeout { message: String },
+    #[error("{message}")]
+    EmptyOutput { message: String },
+    #[error("output exceeded limit of {limit} bytes")]
+    OutputLimit { limit: usize },
+    #[error("{message}")]
+    ExecutionFailed {
+        code: String,
+        message: String,
+        #[serde(default)]
+        retryable: bool,
+    },
+}
+
+impl AgentExecutionPortError {
+    /// Returns a stable machine-readable error code.
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Provider(err) => err.error_code(),
+            Self::InvalidRequest { .. } => "invalid_request",
+            Self::AgentNotFound { .. } => "agent_not_found",
+            Self::ResumeUnavailable { .. } => "resume_unavailable",
+            Self::RecallToolsUnavailable { .. } => "recall_tools_unavailable",
+            Self::Cancelled { .. } => "cancelled",
+            Self::Timeout { .. } => "timeout",
+            Self::EmptyOutput { .. } => "empty_output",
+            Self::OutputLimit { .. } => "output_limit",
+            Self::ExecutionFailed { code, .. } => code.as_str(),
+        }
+    }
+
+    /// Returns true if retrying may succeed.
+    pub fn retryable(&self) -> bool {
+        match self {
+            Self::Provider(err) => err.is_retryable(),
+            Self::Timeout { .. } => true,
+            Self::ExecutionFailed { retryable, .. } => *retryable,
+            Self::InvalidRequest { .. }
+            | Self::AgentNotFound { .. }
+            | Self::ResumeUnavailable { .. }
+            | Self::RecallToolsUnavailable { .. }
+            | Self::Cancelled { .. }
+            | Self::EmptyOutput { .. }
+            | Self::OutputLimit { .. } => false,
+        }
+    }
+
+    /// Projects this error into [`AgentExecutionErrorView`].
+    pub fn to_view(&self) -> AgentExecutionErrorView {
+        AgentExecutionErrorView {
+            code: self.code().to_string(),
+            message: self.to_string(),
+            retryable: self.retryable(),
+        }
+    }
+}
+
+/// Narrow capability port through which `asset_core` consumers invoke external AI execution.
+///
+/// `asset_core` depends solely on this trait and never on `agent_providers` or `agent_orchestrator`.
+#[async_trait]
+pub trait AgentExecutionPort: Send + Sync {
+    /// Executes a card translation, prompt optimization, memory extraction, or recall turn.
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError>;
+
+    /// Returns cached availability without spawning child processes.
+    fn check_availability_cached(
+        &self,
+        target: &AgentExecutionTarget,
+    ) -> AgentAvailabilitySnapshot {
+        let target_id = target.preferred_target_id().unwrap_or_default().to_string();
+        AgentAvailabilitySnapshot {
+            target_id,
+            available: false,
+            installed: false,
+            connected: false,
+            version: None,
+            error_code: Some("agent_not_found".to_string()),
+            error: Some("The selected AI agent is not registered.".to_string()),
+        }
+    }
+
+    /// Returns cached or synchronous model descriptors without starting heavy sessions.
+    fn discover_models_cached(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        Ok(Vec::new())
+    }
+
+    /// Performs an explicit connection check (defaults to cached availability).
+    async fn check_connection(&self, target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
+        self.check_availability_cached(target)
+    }
+
+    /// Discovers models asynchronously (defaults to cached discovery).
+    async fn discover_models(
+        &self,
+        target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        self.discover_models_cached(target)
+    }
+
+    /// Lists known execution targets for fallback resolution.
+    fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
+        Vec::new()
+    }
+
+    /// Signals cancellation for all in-flight executions on shutdown.
+    fn cancel_all(&self) {}
+}
+
+#[cfg(test)]
+#[path = "execution_port_tests.rs"]
+mod tests;

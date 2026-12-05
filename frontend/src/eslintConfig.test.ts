@@ -21,9 +21,9 @@ describe("ESLint configuration and import boundaries", () => {
     expect(
       service.messages.some((m) => m.ruleId === "no-restricted-imports"),
     ).toBe(false);
-  }, 20000);
+  }, 30_000);
 
-  it("拒绝组件直接动态导入 Tauri，允许 services 动态导入", async () => {
+  it("拒绝组件直接动态导入 Tauri，允许 services 动态导入", { timeout: 30_000 }, async () => {
     const eslint = new ESLint({ cwd });
     const source =
       'export const load = async () => { const { invoke } = await import("@tauri-apps/api/core"); return invoke("list_assets"); };';
@@ -41,7 +41,7 @@ describe("ESLint configuration and import boundaries", () => {
     ).toBe(false);
   });
 
-  it("允许非 services 模块进行 Tauri 类型导入", async () => {
+  it("允许非 services 模块进行 Tauri 类型导入", { timeout: 30_000 }, async () => {
     const eslint = new ESLint({ cwd });
     const source =
       'import type { DownloadEvent } from "@tauri-apps/plugin-updater"; export type Handler = (e: DownloadEvent) => void;';

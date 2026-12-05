@@ -60,11 +60,15 @@ export type SettingsPanelId =
   | "workspace.shortcuts"
   | "agents.market"
   | "agents.settings"
+  | "models.bindings"
+  | "models.pricing"
+  | "models.tags"
   /** @deprecated Kept for links from older desktop builds. */
   | "general.agents"
   | "conversations.sessions"
   | "conversations.translation"
   | "conversations.adapters"
+  /** @deprecated Replaced by models.pricing. */
   | "conversations.pricing";
 
 export interface FontFamilyOption {
@@ -114,7 +118,7 @@ export const fontFamilyOptions: FontFamilyOption[] = [
   },
 ];
 
-export const COLUMN_MIN_WIDTH_MIN = 220;
+export const COLUMN_MIN_WIDTH_MIN = 160;
 export const COLUMN_MIN_WIDTH_MAX = 480;
 export const COLUMN_MIN_WIDTH_STEP = 20;
 export const DEFAULT_COLUMN_MIN_WIDTH = 280;

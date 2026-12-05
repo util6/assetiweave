@@ -5,7 +5,15 @@ use super::tasks::{
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
+pub const STAGE_TIMEOUT_ERROR_CODE: &str = "stage_timeout";
+
 pub mod stages {
     pub const DISCOVER: &str = "discover";
     pub const SCAN_FILES: &str = "scan_files";
@@ -23,6 +31,31 @@ pub mod stages {
     pub const AGENT_INSTALL: &str = "install";
     pub const AGENT_VERIFY: &str = "verify";
     pub const AGENT_CLEANUP: &str = "cleanup";
+
+    // 插件（conversation.adapter 市场）安装/升级写路径 (#340)
+    //
+    // 统一复用 `plugin_manager::ArtifactInstaller` 的下载/校验/解压/原子替换，
+    // 因此阶段划分停在业务边界：取制品 → 落库激活 → 复核 → 清理暂存。
+    pub const PLUGIN_DOWNLOAD: &str = "plugin_download";
+    pub const PLUGIN_VERIFY: &str = "plugin_verify";
+    pub const PLUGIN_CLEANUP: &str = "plugin_cleanup";
+
+    // 模型价格同步 (ModelPricingSync)
+    pub const FETCH_PRICING: &str = "fetch_pricing";
+    pub const PERSIST_CATALOG: &str = "persist_catalog";
+
+    // 会话同步收尾的按需查价 (ConversationSync)
+    pub const PRICE_USAGE_MODELS: &str = "price_usage_models";
+
+    // 网页账号登录 / 同步 / 接管 / 保活 (#265)
+    pub const LAUNCH_BROWSER: &str = "launch_browser";
+    pub const AUTH_VERIFY: &str = "auth_verify";
+    pub const HARVEST: &str = "harvest";
+    pub const NORMALIZE: &str = "normalize";
+    pub const IMPORT: &str = "import";
+    pub const WAITING_INTERACTIVE: &str = "waiting_interactive";
+    pub const PERSIST_CREDENTIALS: &str = "persist_credentials";
+    pub const KEEPALIVE: &str = "keepalive";
 }
 
 /// 开放任务分类。
@@ -74,6 +107,8 @@ pub struct StageDescriptor {
     pub name: String,
     #[serde(default = "default_true")]
     pub user_visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 fn default_true() -> bool {
@@ -86,11 +121,17 @@ impl StageDescriptor {
             id: id.into(),
             name: name.into(),
             user_visible: true,
+            timeout_ms: None,
         }
     }
 
     pub fn with_user_visible(mut self, user_visible: bool) -> Self {
         self.user_visible = user_visible;
+        self
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout_ms = Some(timeout.as_millis().max(1) as u64);
         self
     }
 }
@@ -115,6 +156,17 @@ impl PipelineDescriptor {
         PipelineDescriptorBuilder::default()
     }
 
+    pub fn to_stage_timeouts(&self) -> HashMap<String, Duration> {
+        self.stages
+            .iter()
+            .filter_map(|desc| {
+                desc.timeout_ms
+                    .filter(|ms| *ms > 0)
+                    .map(|ms| (desc.id.clone(), Duration::from_millis(ms)))
+            })
+            .collect()
+    }
+
     /// 将描述符转换为初始 TaskStage 列表（全部预置为 Pending）。
     pub fn to_initial_stages(&self) -> Vec<TaskStage> {
         self.stages
@@ -133,6 +185,7 @@ impl PipelineDescriptor {
                 skipped: Vec::new(),
                 agent_session_ref: None,
                 steps: Vec::new(),
+                metadata: None,
             })
             .collect()
     }
@@ -161,6 +214,14 @@ impl PipelineDescriptorBuilder {
         self
     }
 
+    /// 为最近添加的阶段附加软超时配置。
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        if let Some(last) = self.stages.pop() {
+            self.stages.push(last.with_timeout(timeout));
+        }
+        self
+    }
+
     pub fn build(self) -> PipelineDescriptor {
         PipelineDescriptor {
             stages: self.stages,
@@ -182,7 +243,10 @@ pub struct StageGuard {
     task_id: String,
     stage_id: String,
     runtime: TaskRuntime,
-    cancellation: CancellationToken,
+    task_cancellation: CancellationToken,
+    stage_cancellation: CancellationToken,
+    timed_out: Arc<AtomicBool>,
+    watchdog_abort: Option<tokio::task::AbortHandle>,
     status: Option<StageStatus>,
     metrics: Vec<TaskMetric>,
     failures: Vec<TaskFailure>,
@@ -199,18 +263,58 @@ impl StageGuard {
     ) -> Self {
         let task_id = task_id.into();
         let stage_id = stage_id.into();
+        let configured_timeout = runtime.stage_timeout(&task_id, &stage_id);
         let _ = runtime.update_stage_status(&task_id, &stage_id, StageStatus::Running);
-        Self {
+        let stage_cancellation = cancellation.child_token();
+        let mut guard = Self {
             task_id,
             stage_id,
             runtime,
-            cancellation,
+            task_cancellation: cancellation,
+            stage_cancellation,
+            timed_out: Arc::new(AtomicBool::new(false)),
+            watchdog_abort: None,
             status: None,
             metrics: Vec::new(),
             failures: Vec::new(),
             skipped: Vec::new(),
             completed: false,
+        };
+        if let Some(timeout) = configured_timeout {
+            guard.arm_watchdog(timeout);
         }
+        guard
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.arm_watchdog(timeout);
+        self
+    }
+
+    fn arm_watchdog(&mut self, timeout: Duration) {
+        if let Some(abort) = self.watchdog_abort.take() {
+            abort.abort();
+        }
+        let handle_opt = self
+            .runtime
+            .runtime_handle()
+            .or_else(|| tokio::runtime::Handle::try_current().ok());
+        let Some(handle) = handle_opt else {
+            return;
+        };
+        let task_cancel = self.task_cancellation.clone();
+        let stage_cancel = self.stage_cancellation.clone();
+        let timed_out = self.timed_out.clone();
+        let join = handle.spawn(async move {
+            tokio::select! {
+                _ = task_cancel.cancelled() => {}
+                _ = tokio::time::sleep(timeout) => {
+                    timed_out.store(true, Ordering::Release);
+                    stage_cancel.cancel();
+                }
+            }
+        });
+        self.watchdog_abort = Some(join.abort_handle());
     }
 
     pub fn task_id(&self) -> &str {
@@ -222,11 +326,15 @@ impl StageGuard {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancellation.is_cancelled()
+        self.task_cancellation.is_cancelled()
+    }
+
+    pub fn is_timed_out(&self) -> bool {
+        self.timed_out.load(Ordering::Acquire) && !self.task_cancellation.is_cancelled()
     }
 
     pub fn cancellation(&self) -> &CancellationToken {
-        &self.cancellation
+        &self.stage_cancellation
     }
 
     pub fn record_metric(&mut self, code: impl Into<String>, value: u64) {
@@ -376,6 +484,12 @@ impl StageGuard {
                 .set_stage_agent_session_ref(&self.task_id, &self.stage_id, session_ref);
     }
 
+    pub fn set_metadata(&self, metadata: Option<serde_json::Value>) {
+        let _ = self
+            .runtime
+            .set_stage_metadata(&self.task_id, &self.stage_id, metadata);
+    }
+
     /// 显式标记阶段为跳过 (Skipped)
     pub fn skip(&mut self, reason_code: impl Into<String>, reason_message: impl Into<String>) {
         self.status = Some(StageStatus::Skipped);
@@ -403,6 +517,23 @@ impl StageGuard {
             return;
         }
         self.completed = true;
+        if let Some(abort) = self.watchdog_abort.take() {
+            abort.abort();
+        }
+
+        let timed_out = self.is_timed_out();
+        if timed_out
+            && !self
+                .failures
+                .iter()
+                .any(|f| f.code == STAGE_TIMEOUT_ERROR_CODE)
+        {
+            self.record_failure(
+                STAGE_TIMEOUT_ERROR_CODE,
+                format!("阶段 '{}' 执行超时", self.stage_id),
+                true,
+            );
+        }
 
         let final_status = if std::thread::panicking() {
             self.failures.push(TaskFailure {
@@ -417,9 +548,9 @@ impl StageGuard {
             StageStatus::Failed
         } else if let Some(explicit) = self.status {
             explicit
-        } else if self.cancellation.is_cancelled() {
+        } else if self.task_cancellation.is_cancelled() {
             StageStatus::Canceled
-        } else if !self.failures.is_empty() {
+        } else if timed_out || !self.failures.is_empty() {
             StageStatus::Failed
         } else {
             StageStatus::Succeeded

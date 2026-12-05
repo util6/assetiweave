@@ -1,18 +1,21 @@
+use super::import_prune::*;
+use super::import_single::*;
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn import_conversation_sessions_advanced_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
-    source: &ConversationSource,
+    source: &ConversationStream,
     sessions: &[NormalizedConversationSession],
     discovered_external_ids: Option<&BTreeSet<String>>,
-    descriptor_versions: Option<&BTreeMap<String, String>>,
     mut session_failures: Vec<crate::backend::domain::SessionSyncFailure>,
     session_warnings: Vec<crate::backend::domain::SessionSyncWarning>,
     adapter_content_hash: Option<&str>,
     card_contract_version: Option<u32>,
     payload_policy_version: u32,
     projection_version: Option<u32>,
+    sync_mode: crate::backend::domain::ConversationSyncMode,
     dry_run: bool,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
     on_progress: &mut impl FnMut(usize, usize),
@@ -54,49 +57,67 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     }
 
     let now = Utc::now().to_rfc3339();
+
+    // #347：解析契约的比对只认游标表，旧表列仅为兼容读取面而镜像回写。
+    let stored_contract = load_conversation_sync_cursor_sqlx(pool, tenant_id, &source.id).await?;
+    let (stored_card_contract_version, stored_payload_policy_version, stored_projection_version) =
+        match stored_contract {
+            Some(cursor) => (
+                cursor.synced_card_contract_version,
+                cursor.synced_payload_policy_version,
+                cursor.synced_projection_version,
+            ),
+            None => (None, None, None),
+        };
+    let contract_drifted = stored_payload_policy_version != Some(i64::from(payload_policy_version))
+        || stored_card_contract_version != card_contract_version.map(i64::from)
+        || stored_projection_version != projection_version.map(i64::from);
+    // 全量同步或语义版本（payload_policy / card_contract / projection）变更时强制重解析；
+    // 纯脚本字节 Hash 变化不强制重解析未变动会话。
+    let force_reparse = matches!(
+        sync_mode,
+        crate::backend::domain::ConversationSyncMode::Full
+    ) || contract_drifted;
     let sync_run_id = stable_id("conversation-sync", &[&source.id, &now]);
     let mut skipped_session_count = 0usize;
     let mut changed_session_count = 0usize;
 
-    // 先记录读取阶段失败的会话到 observation 表，dirty = 1 是下一轮重试的唯一信号
+    // 读取阶段失败的会话直接清空版本指纹，这是下一轮差集重新纳入它们的唯一信号
     for failure in &session_failures {
-        let observed_version = descriptor_versions.and_then(|map| {
-            map.get(failure.session_external_id.as_str())
-                .map(|s| s.as_str())
-        });
         let _ = record_conversation_session_failure_sqlx(
             pool,
             tenant_id,
             &source.id,
             "session",
             &failure.session_external_id,
-            observed_version,
         )
         .await;
     }
 
-    let incoming_session_ids = discovered_external_ids
+    // 本轮"发现到"的会话集合 = 发现阶段的描述符 + 本批真正读回来的会话。
+    //
+    // 内联子代理会话只会随父会话的定向读取返回，从不单独出现在描述符里；只看描述符
+    // 会把它们全部误判为源端消失。两者取并集才能表达"这一轮确实见过它"。
+    let mut incoming_session_ids = discovered_external_ids
         .map(|external_ids| {
             external_ids
                 .iter()
                 .map(|external_id| stable_id("conversation-session", &[&source.id, external_id]))
                 .collect::<BTreeSet<_>>()
         })
-        .unwrap_or_else(|| {
-            let mut ids = sessions
-                .iter()
-                .map(|session| {
-                    stable_id("conversation-session", &[&source.id, &session.external_id])
-                })
-                .collect::<BTreeSet<_>>();
-            for failure in &session_failures {
-                ids.insert(stable_id(
-                    "conversation-session",
-                    &[&source.id, &failure.session_external_id],
-                ));
-            }
-            ids
-        });
+        .unwrap_or_default();
+    for session in sessions {
+        incoming_session_ids.insert(stable_id(
+            "conversation-session",
+            &[&source.id, &session.external_id],
+        ));
+    }
+    for failure in &session_failures {
+        incoming_session_ids.insert(stable_id(
+            "conversation-session",
+            &[&source.id, &failure.session_external_id],
+        ));
+    }
 
     let mut completed_session_count = 0;
     let mut all_changed_session_ids = Vec::new();
@@ -127,10 +148,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                     &session,
                     &now,
                     &sync_run_id,
-                    adapter_content_hash,
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
+                    force_reparse,
                 )
                 .await
                 {
@@ -190,7 +208,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                             &source.id,
                             "session",
                             &normalized.external_id,
-                            session.source_fingerprint.as_deref(),
                         )
                         .await;
                         completed_session_count += 1;
@@ -207,10 +224,7 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                     &session,
                     &now,
                     &sync_run_id,
-                    adapter_content_hash,
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
+                    force_reparse,
                 )
                 .await;
 
@@ -254,7 +268,6 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                             &source.id,
                             "session",
                             &session.external_id,
-                            session.source_fingerprint.as_deref(),
                         )
                         .await;
                     }
@@ -267,23 +280,25 @@ pub async fn import_conversation_sessions_advanced_sqlx(
 
     let is_cancelled = cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled);
 
-    // Missing 对账（仅在非主动取消时进行，防止取消时误将未处理会话当成 missing）
-    let missing_or_restored_session_ids = if !is_cancelled {
-        let mut tx = crate::backend::store::begin_immediate(pool).await?;
-        let missing_ids = mark_missing_conversation_sessions_sqlx_tx(
-            &mut tx,
-            tenant_id,
-            &source.id,
-            &incoming_session_ids,
-            &sync_run_id,
-            &now,
-        )
-        .await?;
-        tx.commit().await.map_err(StoreError::external)?;
-        missing_ids
-    } else {
-        Vec::new()
-    };
+    // 冷热分离（ADR-0023）：缺失 / 复活对账是显式全量同步与完整性体检才做的低频维护，
+    // 日常增量严禁为"揪出谁被删了"去枚举全盘。取消时同样不执行，避免把未处理会话误判为 missing。
+    let missing_or_restored_session_ids =
+        if !is_cancelled && sync_mode.reconciles_missing_sessions() {
+            let mut tx = begin_immediate_with_retry(pool, 8).await?;
+            let missing_ids = mark_missing_conversation_sessions_sqlx_tx(
+                &mut tx,
+                tenant_id,
+                &source.id,
+                &incoming_session_ids,
+                &sync_run_id,
+                &now,
+            )
+            .await?;
+            tx.commit().await.map_err(StoreError::external)?;
+            missing_ids
+        } else {
+            Vec::new()
+        };
 
     let total_failed = session_failures.len();
     let status = if is_cancelled {
@@ -306,49 +321,41 @@ pub async fn import_conversation_sessions_advanced_sqlx(
         ConversationSyncStatus::Running => "running",
     };
 
-    let error_summary = if total_failed > 0 {
+    let _error_summary = if total_failed > 0 {
         Some(format!("{total_failed} session(s) failed during sync"))
     } else {
         None
     };
 
-    let mut final_tx = crate::backend::store::begin_immediate(pool).await?;
-    sqlx::query(
-        r#"
-        UPDATE conversation_sources
-        SET last_synced_at = ?1, last_sync_status = ?2, updated_at = ?1
-        WHERE tenant_id = ?3 AND id = ?4
-        "#,
-    )
-    .bind(&now)
-    .bind(status_str)
-    .bind(tenant_id)
-    .bind(&source.id)
-    .execute(&mut *final_tx)
-    .await
-    .map_err(StoreError::external)?;
-
-    insert_sync_run_sqlx_tx(
+    // 收尾事务同样要抗锁竞争：派生索引维护是并发的旁路写入，不能让它把一次已经
+    // 成功入库的同步判成失败。
+    let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
+    record_conversation_sync_completion_sqlx_tx(
         &mut final_tx,
         tenant_id,
-        &ConversationSyncRun {
-            id: sync_run_id.clone(),
-            source_id: Some(source.id.clone()),
-            adapter_id: Some(source.adapter_id.clone()),
-            status,
-            started_at: now.clone(),
-            finished_at: Some(now.clone()),
-            session_count: (sessions.len() + initial_failed_count) as i64,
-            turn_count: turn_count as i64,
-            warning_count: session_warnings.len() as i64,
-            error_message: error_summary,
-        },
+        &source.id,
+        &source.adapter_id,
+        &now,
+        status_str,
+        adapter_content_hash,
+        card_contract_version,
+        payload_policy_version,
+        projection_version,
     )
     .await?;
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
+        // #345: one logical import/sync batch → exactly one `conversations`
+        // revision bump, committed with the rows it describes.
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut final_tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await
+        .map_err(StoreError::external)?;
         let revision =
-            super::bump_conversation_search_source_revision_sqlx_tx(&mut *final_tx, tenant_id)
+            super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
                 .await?;
         let mut affected = all_changed_session_ids;
         affected.extend(missing_or_restored_session_ids);

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "frontend/index.html",
+    "frontend/rendering-diagnostics.html"
+  ],
+  "project": ["frontend/src/**/*.{ts,tsx}"],
+  "paths": {
+    "@/*": ["./frontend/src/*"]
+  },
+  "vite": {
+    "config": ["frontend/vite.config.ts"]
+  },
+  "vitest": {
+    "config": ["frontend/vite.config.ts"],
+    "entry": ["frontend/src/**/*.test.{ts,tsx}"]
+  },
+  "postcss": {
+    "config": ["frontend/postcss.config.cjs"]
+  },
+  "tailwind": {
+    "config": ["frontend/tailwind.config.ts"]
+  },
+  "ignoreDependencies": ["katex"],
+  "ignoreBinaries": ["sqlite3", "go"],
+  "ignoreExportsUsedInFile": true,
+  "exclude": ["exports", "types", "duplicates"]
+}

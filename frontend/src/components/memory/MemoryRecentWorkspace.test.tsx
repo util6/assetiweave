@@ -1,463 +1,547 @@
-/* @vitest-environment jsdom */
-
+// @vitest-environment jsdom
 import {
-  act,
   cleanup,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { I18nProvider } from "../../i18n/I18nProvider";
-import { MemoryRecentWorkspace } from "./MemoryRecentWorkspace";
+import type { Translator } from "../../i18n/I18nProvider";
+import { memoryZh } from "../../i18n/resources/zh/memory";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type {
-  RecentMemorySnapshotView,
+  MemoryProjectStateView,
   RecentMemoryStateView,
 } from "../../types/memory";
+import { MemoryRecentWorkspace } from "./MemoryRecentWorkspace";
 
-const memoryService = vi.hoisted(() => ({
-  getRecentMemorySnapshot: vi.fn(),
-  subscribeMemoryTasks: vi.fn(),
+const mockGetRecentMemorySnapshot = vi.fn();
+const mockRefreshMemoryRecentState = vi.fn();
+const mockUpdateMemoryNodeStatus = vi.fn();
+const mockGetMemoryProjectState = vi.fn();
+const mockRebuildMemoryScope = vi.fn();
+const mockSubscribeMemoryTasks = vi.fn();
+
+vi.mock("../../services/memory", () => ({
+  emptyMemoryScope: () => ({
+    app_id: null,
+    source_id: null,
+    project_path: null,
+    session_id: null,
+  }),
+  getRecentMemorySnapshot: (params?: unknown) =>
+    mockGetRecentMemorySnapshot(params),
+  refreshMemoryRecentState: (params?: unknown) =>
+    mockRefreshMemoryRecentState(params),
+  updateMemoryNodeStatus: (params: unknown) =>
+    mockUpdateMemoryNodeStatus(params),
+  getMemoryProjectState: (slug: string) => mockGetMemoryProjectState(slug),
+  rebuildMemoryScope: (scope?: unknown, options?: unknown) =>
+    mockRebuildMemoryScope(scope, options),
+  subscribeMemoryTasks: (cb: () => void) => mockSubscribeMemoryTasks(cb),
 }));
 
-vi.mock("../../services/memory", () => memoryService);
+vi.mock("../../app/backgroundTasks/MemoryTaskProvider", () => ({
+  useMemoryTasks: () => ({
+    task: null,
+    tasks: [],
+    cancelTask: vi.fn(),
+    retryTask: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
 
-function mockSnapshot(): RecentMemorySnapshotView {
+const t: Translator = (key, vars) => {
+  const dict = memoryZh as Record<string, string>;
+  let value = dict[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      value = value.split(`{{${k}}}`).join(String(v));
+    }
+  }
+  return value;
+};
+
+function makeStateFixture(): RecentMemoryStateView {
   return {
-    snapshotId: "snap-1",
-    sequence: 1,
-    targetWatermark: "2026-09-15T14:00:00Z",
-    windowStart: "2026-09-13T14:00:00Z",
-    windowEnd: "2026-09-15T14:00:00Z",
-    windowHours: 48,
-    publicationKind: "generated",
-    reusedFromSnapshotId: null,
-    contentGeneratedAt: "2026-09-15T14:00:00Z",
-    publishedAt: "2026-09-15T14:00:00Z",
-    projects: [
-      {
-        projectKey: "proj-alpha",
-        projectTitle: "Alpha Project",
-        projectPath: "/code/alpha",
-        summary: "Migrated database schema to v2",
-        noMaterialChange: false,
-        latestActivityAt: "2026-09-15T12:00:00Z",
-        sourceSessionCount: 2,
-        items: [
-          {
-            itemId: "item-1",
-            revisionId: "rev-1",
-            category: "decision",
-            status: "active",
-            title: "Adopt Single Layer Symlink",
-            summary: "Direct symlinks from app dir",
-            rationale: "Prevent complexity of middle link pool",
-            occurredAt: "2026-09-15T10:00:00Z",
-            recommendationRank: 1,
-            sourceAvailability: "available",
-            sessionReferences: [
-              {
-                sourceId: "src-1",
-                sessionId: "sess-1",
-                sessionTitle: "Symlink Architecture Discussion",
-                sourceAgent: "antigravity",
-                lastActivityAt: "2026-09-15T10:00:00Z",
-                available: true,
-                unavailableReason: null,
-              },
-              {
-                sourceId: "src-2",
-                sessionId: "sess-2",
-                sessionTitle: "Old Deleted Session",
-                sourceAgent: "claude-code",
-                lastActivityAt: "2026-09-15T09:00:00Z",
-                available: false,
-                unavailableReason: "Session file missing",
-              },
-            ],
-          },
-          {
-            itemId: "item-2",
-            revisionId: "rev-2",
-            category: "verification",
-            status: "active",
-            title: "Pass E2E Test Suite",
-            summary: "All 5 slices verified",
-            rationale: "Ensure zero regression",
-            occurredAt: "2026-09-14T16:00:00Z",
-            recommendationRank: 2,
-            sourceAvailability: "available",
-            sessionReferences: [],
-          },
-        ],
-      },
-      {
-        projectKey: "proj-beta",
-        projectTitle: "Beta Project",
-        projectPath: "/code/beta",
-        summary: "UI design system alignment",
-        noMaterialChange: false,
-        latestActivityAt: "2026-09-14T08:00:00Z",
-        sourceSessionCount: 1,
-        items: [
-          {
-            itemId: "item-3",
-            revisionId: "rev-3",
-            category: "research",
-            status: "resolved",
-            title: "AssetIWeave Design Benchmark",
-            summary: "Examined pill tab interactions",
-            rationale: "High standard aesthetic",
-            occurredAt: "2026-09-14T08:00:00Z",
-            recommendationRank: null,
-            sourceAvailability: "available",
-            sessionReferences: [],
-          },
-        ],
-      },
-    ],
+    status: "ready",
+    latestAttemptTaskId: null,
+    latestAttemptError: null,
+    snapshot: {
+      snapshotId: "snap-1",
+      sequence: 1,
+      targetWatermark: "2026-11-13T10:00:00Z",
+      windowStart: "2026-11-10T10:00:00Z",
+      windowEnd: "2026-11-13T10:00:00Z",
+      windowHours: 72,
+      publicationKind: "generated",
+      reusedFromSnapshotId: null,
+      contentGeneratedAt: "2026-11-13T10:00:00Z",
+      publishedAt: "2026-11-13T10:00:00Z",
+      projects: [
+        {
+          projectKey: "assetiweave",
+          projectTitle: "AssetIWeave",
+          projectPath: "/Users/demo/assetiweave",
+          summary: "",
+          noMaterialChange: false,
+          latestActivityAt: "2026-11-13T09:30:00Z",
+          sourceSessionCount: 1,
+          items: [],
+          topics: [
+            {
+              topicId: "topic-ui",
+              topic: "Memory Recent Rewrite",
+              updatedAt: "2026-11-13T09:30:00Z",
+              nodes: [
+                {
+                  id: "sess1234#T4",
+                  parentId: "sess1234#T1",
+                  parentSummary: "Designed topic tree data contract",
+                  status: "unexplored",
+                  label: "未探索分支",
+                  summary: "Add Date Rail timeline switch",
+                  recordedAt: "2026-11-13T09:30:00Z",
+                  sourceSessionId: "session-uuid-1234",
+                  turnIndex: 4,
+                  sessionTitle: "Rewrite frontend around .state",
+                  sourceAgent: "claude",
+                  sessionAvailable: true,
+                },
+                {
+                  id: "sess1234#T2",
+                  parentId: null,
+                  parentSummary: null,
+                  status: "completed",
+                  label: "已完成",
+                  summary: "Enriched Rust recent_snapshot view",
+                  recordedAt: "2026-11-12T15:00:00Z",
+                  sourceSessionId: "session-uuid-1234",
+                  turnIndex: 2,
+                  sessionTitle: "Rewrite frontend around .state",
+                  sourceAgent: "claude",
+                  sessionAvailable: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
   };
 }
 
-beforeEach(() => {
-  vi.stubGlobal("localStorage", createMockLocalStorage());
-  localStorage.setItem("assetiweave.locale", "zh");
-  vi.clearAllMocks();
-  memoryService.subscribeMemoryTasks.mockResolvedValue(() => undefined);
-});
+describe("MemoryRecentWorkspace", () => {
+  let testQueryClient: QueryClient;
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+  /** 统一包上独立的 QueryClientProvider：组件已全面迁入 TanStack Query。 */
+  function render(ui: ReactElement) {
+    return rtlRender(
+      <QueryClientProvider client={testQueryClient}>{ui}</QueryClientProvider>,
+    );
+  }
 
-describe("MemoryRecentWorkspace (M35-UI-01 through M35-UI-07)", () => {
-  it("renders empty state when there are no snapshots", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
+  afterEach(() => {
+    cleanup();
+    testQueryClient.clear();
+    resetWorkspaceUiStores();
+    vi.unstubAllGlobals();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        disconnect() {}
+        observe() {}
+        unobserve() {}
+      },
+    );
+    resetWorkspaceUiStores();
+    testQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mockSubscribeMemoryTasks.mockResolvedValue(() => {});
+    mockGetRecentMemorySnapshot.mockResolvedValue(makeStateFixture());
+    mockRefreshMemoryRecentState.mockResolvedValue(makeStateFixture());
+    mockRebuildMemoryScope.mockResolvedValue({
+      accepted: true,
+      scheduledTaskIds: ["t1"],
+      targetWatermark: null,
+      reused: false,
+    });
+    mockUpdateMemoryNodeStatus.mockResolvedValue({
+      id: "sess1234#T4",
+      parent_id: "sess1234#T1",
+      topic_id: "topic-ui",
+      summary: "Add Date Rail timeline switch",
+      status: "completed",
+      source_session_id: "session-uuid-1234",
+      turn_index: 4,
+      turn_started_at: "2026-11-13T09:30:00Z",
+      created_at: "2026-11-13T09:30:00Z",
+      updated_at: "2026-11-13T10:00:00Z",
+    });
+  });
+
+  it("defaults to two-pane project tree view without duplicate focus wall and switches to time view", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+
+    expect(await screen.findByText("项目与主题树")).toBeTruthy();
+    expect(screen.queryByTestId("unexplored-focus-panel")).toBeNull();
+    expect(screen.getByTestId("recent-topic-tree")).toBeTruthy();
+    expect(
+      screen.getAllByText("Add Date Rail timeline switch").length,
+    ).toBeGreaterThanOrEqual(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /按时间线/ }));
+
+    expect(await screen.findByTestId("memory-date-rail-view")).toBeTruthy();
+    expect(screen.getByText("时间线切片")).toBeTruthy();
+    expect(screen.queryByTestId("recent-topic-tree")).toBeNull();
+  });
+
+  it("updates node status, refreshes snapshot, and allows undo after dismiss", async () => {
+    const afterDismiss = makeStateFixture();
+    afterDismiss.snapshot!.projects[0].topics![0].nodes[0].status = "completed";
+    mockGetRecentMemorySnapshot
+      .mockResolvedValueOnce(makeStateFixture())
+      .mockResolvedValueOnce(afterDismiss)
+      .mockResolvedValueOnce(makeStateFixture());
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    const dismissButtons = screen.getAllByRole("button", {
+      name: "忽略: sess1234#T4",
+    });
+    fireEvent.click(dismissButtons[0]);
+
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenCalledWith({
+        nodeId: "sess1234#T4",
+        status: "dismissed",
+        projectSlug: "assetiweave",
+      });
+    });
+
+    expect(await screen.findByText(/撤销忽略/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "撤销忽略" }));
+
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenLastCalledWith({
+        nodeId: "sess1234#T4",
+        status: "unexplored",
+        projectSlug: "assetiweave",
+      });
+    });
+  });
+
+  it("loads full project history on demand and handles reslice & extract actions", async () => {
+    const fullProjectState: MemoryProjectStateView = {
+      projectKey: "assetiweave",
+      projectTitle: "AssetIWeave",
+      projectPath: "/Users/demo/assetiweave",
+      updatedAt: "2026-11-13T10:00:00Z",
+      watermarkCount: 14,
+      topics: [
+        {
+          topicId: "topic-ui",
+          topic: "Memory Recent Rewrite",
+          updatedAt: "2026-11-13T10:00:00Z",
+          nodes: [
+            {
+              id: "sess1234#T1",
+              parentId: null,
+              status: "continued",
+              label: "延续中",
+              summary: "Initial architecture brainstorm",
+              recordedAt: "2026-11-10T07:55:00Z",
+              sourceSessionId: "session-uuid-1234",
+              turnIndex: 1,
+              sessionTitle: "Rewrite frontend around .state",
+              sourceAgent: "claude",
+              sessionAvailable: true,
+            },
+          ],
+        },
+      ],
+    };
+    mockGetMemoryProjectState.mockResolvedValue(fullProjectState);
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    fireEvent.click(screen.getByRole("button", { name: "查看完整历史树" }));
+
+    await waitFor(() => {
+      expect(mockGetMemoryProjectState).toHaveBeenCalledWith("assetiweave");
+    });
+    expect(
+      await screen.findByText("Initial architecture brainstorm"),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "按当前时间范围重新切片项目状态",
+      }),
+    );
+    await waitFor(() => {
+      expect(mockRefreshMemoryRecentState).toHaveBeenCalledWith({
+        window: "48h",
+        all: false,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "AI 提炼" }));
+    await waitFor(() => {
+      expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
+        {
+          app_id: null,
+          source_id: null,
+          project_path: null,
+          session_id: null,
+        },
+        { target: "recent", reason: "manual" },
+      );
+    });
+  });
+
+  it("navigates with full sourceSessionId and turn_id when clicking Jump to Turn", async () => {
+    const onNavigateSession = vi.fn();
+    render(
+      <MemoryRecentWorkspace onNavigateSession={onNavigateSession} t={t} />,
+    );
+
+    const jumpButtons = await screen.findAllByRole("button", {
+      name: "跳回 T4: sess1234#T4",
+    });
+    fireEvent.click(jumpButtons[0]);
+
+    expect(onNavigateSession).toHaveBeenCalledWith({
+      record_kind: "session",
+      source_id: null,
+      session_id: "session-uuid-1234",
+      part_id: null,
+      turn_id: "4",
+      block_id: "4",
+    });
+  });
+
+  it("filters by search query and resets via clear filters CTA", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    const searchInput = screen.getByPlaceholderText(
+      "搜索主题、摘要、会话标题或短 ID...",
+    );
+    fireEvent.change(searchInput, { target: { value: "non-existent-token" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    expect(await screen.findByText("没有匹配的主题或节点")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+
+    expect(
+      await screen.findByText("Enriched Rust recent_snapshot view"),
+    ).toBeTruthy();
+  });
+
+  it("renders empty state CTA when no projects exist in selected time range", async () => {
+    mockGetRecentMemorySnapshot.mockResolvedValue({
       status: "empty",
       snapshot: null,
       latestAttemptTaskId: null,
       latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
-
-    renderWorkspace();
-    expect(await screen.findByText("最近 72 小时没有工作记录")).toBeTruthy();
-  });
-
-  it("renders generating skeleton when first round is generating without snapshot", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "generating",
-      snapshot: null,
-      latestAttemptTaskId: "task-1",
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
-
-    renderWorkspace();
-    expect(await screen.findByText("近期记忆生成中...")).toBeTruthy();
-  });
-
-  it("defaults to time view and switches to project view with identical item sets (M35-UI-01, M35-UI-02)", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
-
-    renderWorkspace();
-
-    // 1. 验证默认按时间
-    expect(await screen.findByText("2026-09-15")).toBeTruthy();
-    expect(screen.getByText("2026-09-14")).toBeTruthy();
-    expect(screen.getAllByText("Alpha Project").length).toBeGreaterThanOrEqual(
-      1,
-    );
-    expect(
-      screen.getAllByText("Adopt Single Layer Symlink").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("Pass E2E Test Suite").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("AssetIWeave Design Benchmark").length,
-    ).toBeGreaterThanOrEqual(1);
-
-    // 初始只调用了一次 snapshot 加载
-    expect(memoryService.getRecentMemorySnapshot).toHaveBeenCalledTimes(1);
-
-    // 2. 点击 PillTab 切换至「按项目」视图
-    const projectTab = screen.getByRole("button", { name: "按项目" });
-    fireEvent.click(projectTab);
-
-    // 验证切换视图不重新调用网络/后端接口 (M35-UI-02)
-    expect(memoryService.getRecentMemorySnapshot).toHaveBeenCalledTimes(1);
-
-    // 验证项目视图下依然包含相同的全部 items
-    expect(screen.getByText("Alpha Project")).toBeTruthy();
-    expect(screen.getByText("Beta Project")).toBeTruthy();
-    expect(
-      screen.getAllByText("Adopt Single Layer Symlink").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("Pass E2E Test Suite").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("AssetIWeave Design Benchmark").length,
-    ).toBeGreaterThanOrEqual(1);
-  });
-
-  it("allows item expansion, preserves expanded state across view toggles (M35-UI-03)", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
-
-    renderWorkspace();
-
-    await screen.findAllByText("Adopt Single Layer Symlink");
-
-    // 初始状态下 rationale 未展开
-    expect(
-      screen.queryByText("Prevent complexity of middle link pool"),
-    ).toBeNull();
-
-    // 点击展开 item-1
-    const expandButton = screen.getByRole("button", {
-      name: "展开条目: Adopt Single Layer Symlink",
     });
-    fireEvent.click(expandButton);
 
-    // 展开后显示 rationale、水位以及关联会话
-    expect(
-      screen.getByText("Prevent complexity of middle link pool"),
-    ).toBeTruthy();
-    expect(screen.getByText("关联会话 (2)")).toBeTruthy();
+    render(<MemoryRecentWorkspace t={t} />);
+    expect(await screen.findByText("当前时间段暂无记忆节点")).toBeTruthy();
 
-    // 切换至项目视图
-    fireEvent.click(screen.getByRole("button", { name: "按项目" }));
-
-    // 验证切换视图后，同一个 itemId 的展开状态依然保留！
-    expect(
-      screen.getByText("Prevent complexity of middle link pool"),
-    ).toBeTruthy();
-    expect(screen.getByText("关联会话 (2)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "立即 AI 提炼记忆" }));
+    await waitFor(() => {
+      expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
+        {
+          app_id: null,
+          source_id: null,
+          project_path: null,
+          session_id: null,
+        },
+        { target: "recent", reason: "manual" },
+      );
+    });
   });
 
-  it("navigates on clicking available session, blocks unavailable session (M35-UI-04)", async () => {
-    const onNavigateSession = vi.fn();
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
+  it("supports 24h/48h/7d/30d/all presets and custom date range queries", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
 
-    renderWorkspace({ onNavigateSession });
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+      window: "48h",
+      all: false,
+    });
 
-    await screen.findAllByText("Adopt Single Layer Symlink");
-    // 展开 item-1
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+        window: "7d",
+        all: false,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
+        all: true,
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /自定义日期范围/ }));
+    fireEvent.click(screen.getByRole("button", { name: "近7天" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          until: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          all: false,
+        }),
+      );
+    });
+  });
+
+  it("toggles binary checkbox between unexplored and completed without window", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "展开条目: Adopt Single Layer Symlink",
-      }),
+      screen.getByRole("checkbox", { name: "标为已完成: sess1234#T4" }),
     );
-
-    // 验证两张 Session 卡片均渲染
-    const availableSession = screen.getByText(
-      "Symlink Architecture Discussion",
-    );
-    const unavailableSession = screen.getByText("Old Deleted Session");
-
-    expect(availableSession).toBeTruthy();
-    expect(unavailableSession).toBeTruthy();
-
-    // 1. 点击 available 卡片，触发 onNavigateSession
-    fireEvent.click(availableSession);
-    expect(onNavigateSession).toHaveBeenCalledTimes(1);
-    expect(onNavigateSession).toHaveBeenCalledWith({
-      record_kind: "session",
-      source_id: "src-1",
-      session_id: "sess-1",
-      question_id: null,
-      turn_id: null,
-      part_id: null,
-      block_id: null,
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenCalledWith({
+        nodeId: "sess1234#T4",
+        status: "completed",
+        projectSlug: "assetiweave",
+      });
     });
 
-    // 2. 点击 unavailable 卡片，不触发导航 (M35-UI-04)
-    fireEvent.click(unavailableSession);
-    expect(onNavigateSession).toHaveBeenCalledTimes(1);
-  });
-
-  it("DOM strictly contains NO refresh, generate, rebuild, or recall input controls (M35-UI-05)", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
-
-    renderWorkspace();
-    await screen.findAllByText("Alpha Project");
-
-    // 严格校验 M35-UI-05：无刷新、窗口修改、生成、重建、编辑、删除、反馈、置顶或 Recall 输入框
-    expect(screen.queryByText("刷新")).toBeNull();
-    expect(screen.queryByText("生成")).toBeNull();
-    expect(screen.queryByText("立即生成")).toBeNull();
-    expect(screen.queryByText("重建")).toBeNull();
-    expect(screen.queryByText("编辑")).toBeNull();
-    expect(screen.queryByText("删除")).toBeNull();
-    expect(screen.queryByRole("textbox")).toBeNull();
-  });
-
-  it("displays correct status indicators for generated, reused, and failed states (M35-UI-06)", async () => {
-    // 1. generated 状态 -> 已更新
-    memoryService.getRecentMemorySnapshot.mockResolvedValueOnce({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "标为待探索: sess1234#T2" }),
+    );
+    await waitFor(() => {
+      expect(mockUpdateMemoryNodeStatus).toHaveBeenLastCalledWith({
+        nodeId: "sess1234#T2",
+        status: "unexplored",
+        projectSlug: "assetiweave",
+      });
     });
-    const { unmount } = renderWorkspace();
-    expect(await screen.findByText("已更新")).toBeTruthy();
-    unmount();
+  });
 
-    // 2. reused 状态 -> 内容复用
-    const reusedSnap = {
-      ...mockSnapshot(),
-      publicationKind: "reused" as const,
+  it("highlights lastSync nodes and filters by only-last-sync", async () => {
+    const withLastSync = makeStateFixture();
+    withLastSync.lastSync = {
+      schemaVersion: 1,
+      syncedAt: "2026-11-13T10:00:00Z",
+      scannedSessions: 2,
+      committedCount: 1,
+      nodes: [
+        {
+          projectSlug: "assetiweave",
+          topicId: "topic-ui",
+          nodeId: "sess1234#T4",
+          action: "created",
+        },
+      ],
     };
-    memoryService.getRecentMemorySnapshot.mockResolvedValueOnce({
-      status: "ready",
-      snapshot: reusedSnap,
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    });
-    const { unmount: unmount2 } = renderWorkspace();
-    expect(await screen.findByText("内容复用")).toBeTruthy();
-    unmount2();
+    mockGetRecentMemorySnapshot.mockResolvedValue(withLastSync);
 
-    // 3. update_failed 状态 -> 更新未完成 (静默展示，不弹阻断错误)
-    memoryService.getRecentMemorySnapshot.mockResolvedValueOnce({
-      status: "update_failed",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: "task-fail",
-      latestAttemptError: {
-        code: "AGENT_TIMEOUT",
-        message: "Timeout",
-        retryable: true,
-      },
-    });
-    renderWorkspace();
-    expect(await screen.findByText("更新未完成")).toBeTruthy();
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("memory-last-sync-bar");
+
+    expect(screen.getAllByTestId("last-sync-badge").length).toBeGreaterThan(0);
+    expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "仅看本次新增" }));
+    expect(screen.queryByText("Enriched Rust recent_snapshot view")).toBeNull();
+    expect(screen.getByText("Add Date Rail timeline switch")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看全部节点" }));
+    expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
   });
 
-  it("renders suggested next steps and fallback message correctly (M35-PROJ-02, Section 5.5)", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
+  it("reuses the cached snapshot on remount without a skeleton or a second request", async () => {
+    const view = render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledTimes(1);
 
-    renderWorkspace();
+    view.unmount();
 
-    // Alpha Project 有建议下一步 1 和 2
-    expect(
-      (await screen.findAllByText("建议下一步")).length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("Adopt Single Layer Symlink").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getAllByText("Pass E2E Test Suite").length,
-    ).toBeGreaterThanOrEqual(1);
-
-    // Beta Project 没有建议，显示固定次要文案 (Section 5.5)
-    expect(screen.getByText("本窗口没有形成明确下一步")).toBeTruthy();
+    render(<MemoryRecentWorkspace t={t} />);
+    expect(await screen.findByTestId("recent-topic-tree")).toBeTruthy();
+    // 切走再切回：命中缓存，不闪骨架屏也不再请求一次快照。
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(mockGetRecentMemorySnapshot).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Craft Date Rail layout with serif day numbers and month abbreviations", async () => {
-    memoryService.getRecentMemorySnapshot.mockResolvedValue({
-      status: "ready",
-      snapshot: mockSnapshot(),
-      latestAttemptTaskId: null,
-      latestAttemptError: null,
-    } satisfies RecentMemoryStateView);
+  it("restores the view, filters and expanded history after remount", async () => {
+    const fullProjectState: MemoryProjectStateView = {
+      projectKey: "assetiweave",
+      projectTitle: "AssetIWeave",
+      projectPath: "/Users/demo/assetiweave",
+      updatedAt: "2026-11-13T10:00:00Z",
+      watermarkCount: 14,
+      topics: [
+        {
+          topicId: "topic-ui",
+          topic: "Memory Recent Rewrite",
+          updatedAt: "2026-11-13T10:00:00Z",
+          nodes: [
+            {
+              id: "sess1234#T1",
+              parentId: null,
+              status: "continued",
+              label: "延续中",
+              summary: "Initial architecture brainstorm",
+              recordedAt: "2026-11-10T07:55:00Z",
+              sourceSessionId: "session-uuid-1234",
+              turnIndex: 1,
+              sessionTitle: "Rewrite frontend around .state",
+              sourceAgent: "claude",
+              sessionAvailable: true,
+            },
+          ],
+        },
+      ],
+    };
+    mockGetMemoryProjectState.mockResolvedValue(fullProjectState);
 
-    renderWorkspace();
+    const view = render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
 
-    // 验证左侧 Date Rail 渲染大号衬线日期数字
-    expect(await screen.findByText("15")).toBeTruthy();
-    expect(screen.getByText("14")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await waitFor(() => {
+      expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith({
+        window: "7d",
+        all: false,
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "查看完整历史树" }));
+    await screen.findByText("Initial architecture brainstorm");
+    expect(mockGetMemoryProjectState).toHaveBeenCalledTimes(1);
 
-    // 验证大写月份缩写（如 SEP）
-    expect(screen.getAllByText("SEP").length).toBeGreaterThanOrEqual(2);
+    view.unmount();
 
-    // 验证完整日期标识依然存在
-    expect(screen.getByText("2026-09-15")).toBeTruthy();
-    expect(screen.getByText("2026-09-14")).toBeTruthy();
+    // 重新挂载后，时间范围、展开态与全量历史全部来自保活状态 + 查询缓存。
+    render(<MemoryRecentWorkspace t={t} />);
+    expect(
+      await screen.findByText("Initial architecture brainstorm"),
+    ).toBeTruthy();
+    expect(mockGetMemoryProjectState).toHaveBeenCalledTimes(1);
+    expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith({
+      window: "7d",
+      all: false,
+    });
   });
 });
-
-function renderWorkspace(
-  props: Partial<Parameters<typeof MemoryRecentWorkspace>[0]> = {},
-) {
-  const dummyT = (key: string) => {
-    const dict: Record<string, string> = {
-      "common.loading": "加载中...",
-      "memory.recent.timeView": "按时间",
-      "memory.recent.projectView": "按项目",
-      "memory.recent.emptyTitle": "最近 72 小时没有工作记录",
-      "memory.recent.emptyDescription":
-        "Conversation 同步后，近期工作会在这里按项目或时间展示。",
-      "memory.recent.generating": "近期记忆生成中...",
-      "memory.recent.items": "条目",
-      "memory.recent.whatChanged": "工作进展",
-      "memory.recent.suggestedNext": "建议下一步",
-      "memory.recent.noSuggestions": "本窗口没有形成明确下一步",
-      "memory.recent.why": "理由",
-      "memory.recent.watermark": "水位",
-      "memory.recent.sessions": "关联会话",
-      "memory.recent.sourceAvailable": "来源可用",
-      "memory.recent.sourceUnavailable": "来源不可用",
-      "memory.recent.partiallyUnavailable": "部分来源不可用",
-      "memory.recent.expandItem": "展开条目",
-      "memory.recent.collapseItem": "收起条目",
-      "memory.recent.updated": "已更新",
-      "memory.recent.reused": "内容复用",
-      "memory.recent.updateIncomplete": "更新未完成",
-      "memory.recent.latestUpdate": "最近更新",
-      "memory.recent.today": "今天",
-      "memory.recent.yesterday": "昨天",
-      "memory.recent.beforeYesterday": "前天",
-    };
-    return dict[key] ?? key;
-  };
-
-  return render(
-    <I18nProvider>
-      <MemoryRecentWorkspace
-        onNavigateSession={props.onNavigateSession}
-        t={props.t ?? (dummyT as any)}
-      />
-    </I18nProvider>,
-  );
-}
-
-function createMockLocalStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => Array.from(values.keys())[index] ?? null,
-    removeItem: (key) => values.delete(key),
-    setItem: (key, value) => values.set(key, String(value)),
-  };
-}

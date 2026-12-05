@@ -6,18 +6,14 @@ use std::{
     time::Duration,
 };
 
-use sha2::Sha256;
-
 use crate::backend::{
-    domain::agents::{
-        AgentInstallation, AgentMarketProtocol, InstallationStatus, ProtocolStatus, RuntimeStatus,
-    },
+    domain::agents::{AgentInstallation, AgentMarketProtocol},
     infrastructure::{
         agent_execution::{
             backends::{
                 acp::{
-                    AcpConnectionStage, AcpExecutionBackend, AcpModelDiscoveryOutcome,
-                    AcpProbeReport, AcpProtocolConnectionOutcome,
+                    AcpConnectionStage, AcpModelDiscoveryOutcome, AcpProbeReport,
+                    AcpProtocolConnectionOutcome,
                 },
                 acp_guard::is_transient_probe_failure,
             },
@@ -31,7 +27,6 @@ use super::{
     definition::definition_from_installation,
     model_cache::{AgentProbeIdentity, ProbeFlight, SharedProbeError},
     probes_acp_health::*,
-    probes_native::unavailable_models,
     AgentRuntimeManager,
 };
 
@@ -303,7 +298,7 @@ impl AgentRuntimeManager {
 
             let shared = outcome
                 .as_ref()
-                .map(|report| Arc::clone(report))
+                .map(Arc::clone)
                 .map_err(|error| SharedProbeError::from_error(agent_id, error));
             *flight.result.lock().await = Some(shared);
             flight.notify.notify_waiters();
@@ -420,8 +415,8 @@ impl AgentRuntimeManager {
             )
         })?;
 
-        let backend = AcpExecutionBackend::new(self.workspace_root.clone());
-        let report = backend
+        let report = self
+            .executor
             .probe_connection_and_models(&definition, cancellation)
             .await;
         Ok(report)

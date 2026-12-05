@@ -119,6 +119,13 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
 
     let root =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/codex");
+    let manifest_json: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.join(PACKAGE_MANIFEST_FILE)).expect("read package manifest"),
+    )
+    .expect("parse package manifest");
+    let expected_version = manifest_json["version"]
+        .as_str()
+        .expect("package manifest version string");
     let inspected = ConversationAdapterPackageSystem
         .inspect(&root)
         .expect("inspect fixed conversation adapter package");
@@ -132,11 +139,11 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
     );
     assert_eq!(
         inspected.identity.package_id,
-        "io.github.util6.codex-session"
+        "com.assetiweave.codex-session"
     );
     assert_eq!(
         inspected.identity.version,
-        semver::Version::parse("1.7.0").unwrap()
+        semver::Version::parse(expected_version).unwrap()
     );
     assert_eq!(inspected.compatibility.protocol_version, 1);
     assert_eq!(

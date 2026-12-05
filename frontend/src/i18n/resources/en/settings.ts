@@ -6,12 +6,14 @@ export const settingsEn = {
   "settings.group.general": "General",
   "settings.group.workspace": "Workspace",
   "settings.group.agents": "Agent",
+  "settings.group.models": "Models",
   "settings.group.conversations": "Conversations",
   "settings.group.toggle.expand": "Expand group",
   "settings.group.toggle.collapse": "Collapse group",
   "settings.scope.general": "General settings",
   "settings.scope.workspace": "Workspace settings",
   "settings.scope.agents": "Agent settings",
+  "settings.scope.models": "Model settings",
   "settings.scope.conversations": "Page-level / Conversations",
   "settings.reset": "Reset app settings",
   "settings.resetConfirmTitle": "Reset app settings to defaults?",
@@ -31,7 +33,9 @@ export const settingsEn = {
   "settings.section.conversationSessions": "Session Browser",
   "settings.section.conversationTranslation": "Card Translation",
   "settings.section.conversationAdapters": "Conversation Parsers",
-  "settings.section.conversationPricing": "Model Pricing & Costs",
+  "settings.section.modelBindings": "Model Mapping",
+  "settings.section.modelPricing": "Base Model Pricing",
+  "settings.section.modelTags": "Model Tags",
   "settings.language": "Interface language",
   "settings.theme": "Theme palette",
   "settings.theme.promptStudio": "Prompt Studio Dark",
@@ -312,6 +316,25 @@ export const settingsEn = {
   "settings.conversation.fullSyncProgressCount":
     "Completed {{completed}} of {{total}} sources",
   "settings.conversation.fullSyncProgressPercent": "{{percent}}% complete",
+  "settings.conversation.syncEmptyNoInstalledTitle":
+    "No conversation plugin is installed",
+  "settings.conversation.syncEmptyNoInstalledBody":
+    "Nothing ran and the sync cursor did not advance. Install a conversation plugin, then sync again.",
+  "settings.conversation.syncEmptyNoEnabledTitle":
+    "No conversation plugin is enabled",
+  "settings.conversation.syncEmptyNoEnabledBody":
+    "Plugins are installed but none is enabled. Nothing ran—enable at least one conversation plugin, then sync again.",
+  "settings.conversation.syncEmptyUnavailableTitle":
+    "Every enabled conversation plugin is unavailable",
+  "settings.conversation.syncEmptyUnavailableBody":
+    "{{count}} enabled plugin(s) are missing or corrupt ({{plugins}}). Nothing ran—repair or reinstall them, then sync again.",
+  "settings.conversation.syncSkippedTitle": "{{count}} plugin(s) skipped",
+  "settings.conversation.syncSkippedBody":
+    "The sync ran, but {{count}} plugin(s) were skipped because they are disabled or unavailable.",
+  "settings.conversation.syncGuideInstall": "Install a plugin",
+  "settings.conversation.syncGuideEnable": "Enable plugins",
+  "settings.conversation.syncGuideRepair": "Repair plugins",
+  "settings.conversation.syncGuideOpen": "Open plugin settings",
   "settings.conversation.sessionBrowserSize": "Session browser font size",
   "settings.conversation.contentCardColors": "Content card colors",
   "settings.conversation.addCardKind": "Add historical card kind",

@@ -1,200 +1,221 @@
-import React, { useState, useEffect, useCallback } from "react";
-import type {
-  UsageDashboardDto,
-  UsageDashboardFilter,
-  UsageScanStatus,
-} from "../../types/usage";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { UsageDashboardFilter } from "../../types/usage";
 import {
-  getConversationUsageDashboard,
-  getConversationUsageScanStatus,
-  scanConversationUsage,
-  subscribeUsageScanTask,
-} from "../../services/usage";
+  syncConversations,
+  type ConversationSyncMode,
+} from "../../services/conversations";
+import { useOptionalConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
+import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
+import { usageDashboardQueryOptions } from "../../app/query/usageQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
+import type { QueryScope } from "../../app/query/catalogQueries";
 import { UsageHeader } from "../../components/conversations/usage/UsageHeader";
-import {
-  UsageToolbar,
-  type TimeRangeValue,
-} from "../../components/conversations/usage/UsageToolbar";
+import { UsageToolbar } from "../../components/conversations/usage/UsageToolbar";
 import { UsageHeroCard } from "../../components/conversations/usage/UsageHeroCard";
 import { UsageTrendChart } from "../../components/conversations/usage/UsageTrendChart";
 import { UsageBreakdownTables } from "../../components/conversations/usage/UsageBreakdownTables";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { AlertCircle } from "lucide-react";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import { useUsageUiStore } from "../../store/ui/usageUiStore";
 import type { AppShortcut } from "../../types";
 
 interface UsageDashboardPageProps {
   appShortcuts?: AppShortcut[];
 }
 
+/** 对话同步任务终态后自动刷新看板：category 与 kind 双口径兜底。 */
+const SYNC_INVALIDATION_KEYS = [
+  "conversation/sync",
+  "conversation/session_sync",
+  "conversationsync",
+];
+
+/** 同一批同步终态回调可能在极短时间内连发，合并为一次看板查询。 */
+const AUTO_REFRESH_DEBOUNCE_MS = 150;
+
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 1 };
+
 export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
   appShortcuts = [],
 }) => {
-  const [timeRange, setTimeRange] = useState<TimeRangeValue>("last_30_days");
-  const [startDate, setStartDate] = useState<string | null>(null);
-  const [endDate, setEndDate] = useState<string | null>(null);
-  const [selectedInstance, setSelectedInstance] = useState<string>("all");
-  const [selectedProject, setSelectedProject] = useState<string>("all");
-  const [dashboard, setDashboard] = useState<UsageDashboardDto | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [scanStatus, setScanStatus] = useState<UsageScanStatus>({
-    scannedSourcesCount: 0,
-    totalEventsCount: 0,
-    lastScannedAt: null,
-    activeScanTaskId: null,
-    sourceDiagnostics: [],
-  });
+  const queryScope = useQueryScope();
+  const activeScope = queryScope ?? FALLBACK_SCOPE;
 
-  const loadDashboard = useCallback(
-    async (isBackground = false) => {
-      if (!isBackground) setLoading(true);
-      else setRefreshing(true);
-      setError(null);
-      try {
-        const filter: UsageDashboardFilter = {
-          timeRange,
-          startDate,
-          endDate,
-          sourceId: selectedInstance === "all" ? undefined : selectedInstance,
-          projectPath: selectedProject === "all" ? undefined : selectedProject,
-          timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
-        };
-        const data = await getConversationUsageDashboard(filter);
-        setDashboard(data);
-        if (data.scanStatus) {
-          setScanStatus((prev) => ({
-            ...prev,
-            ...data.scanStatus,
-            activeScanTaskId:
-              prev.activeScanTaskId || data.scanStatus.activeScanTaskId,
-          }));
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [timeRange, startDate, endDate, selectedInstance, selectedProject],
+  // 时间范围/实例/项目筛选保活到 store：切走再回来不会退回默认口径。
+  const timeRange = useUsageUiStore((state) => state.timeRange);
+  const setTimeRange = useUsageUiStore((state) => state.setTimeRange);
+  const startDate = useUsageUiStore((state) => state.startDate);
+  const endDate = useUsageUiStore((state) => state.endDate);
+  const setDateRange = useUsageUiStore((state) => state.setDateRange);
+  const selectedInstance = useUsageUiStore((state) => state.selectedInstance);
+  const setSelectedInstance = useUsageUiStore(
+    (state) => state.setSelectedInstance,
+  );
+  const selectedProject = useUsageUiStore((state) => state.selectedProject);
+  const setSelectedProject = useUsageUiStore(
+    (state) => state.setSelectedProject,
   );
 
-  const checkScanStatus = useCallback(async () => {
-    try {
-      const status = await getConversationUsageScanStatus();
-      setScanStatus((prev) => ({
-        ...prev,
-        ...status,
-      }));
-      return status;
-    } catch {
-      return null;
-    }
+  const [startingSync, setStartingSync] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const conversationSync = useOptionalConversationSync();
+  const syncTask = conversationSync?.taskFor("session") ?? null;
+  const handledSyncTaskIdRef = useRef<string | null>(
+    syncTask &&
+      (syncTask.status === "completed" ||
+        syncTask.status === "partial_success" ||
+        syncTask.status === "failed" ||
+        syncTask.status === "cancelled")
+      ? syncTask.id
+      : null,
+  );
+
+  const filter = useMemo<UsageDashboardFilter>(
+    () => ({
+      timeRange,
+      startDate,
+      endDate,
+      sourceId: selectedInstance === "all" ? undefined : selectedInstance,
+      projectPath: selectedProject === "all" ? undefined : selectedProject,
+      timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+    }),
+    [endDate, selectedInstance, selectedProject, startDate, timeRange],
+  );
+
+  const dashboardQuery = useQuery(
+    usageDashboardQueryOptions(activeScope, filter),
+  );
+  const dashboard = dashboardQuery.data ?? null;
+  const loading = dashboardQuery.isLoading;
+  const refreshing = dashboardQuery.isFetching && !dashboardQuery.isLoading;
+  const lastRefreshedAt = dashboardQuery.dataUpdatedAt
+    ? new Date(dashboardQuery.dataUpdatedAt)
+    : null;
+  const queryError = dashboardQuery.error
+    ? dashboardQuery.error instanceof Error
+      ? dashboardQuery.error.message
+      : String(dashboardQuery.error)
+    : null;
+  const error = syncError ?? queryError;
+
+  // 失效回调读取最新筛选条件下的 refetch，但注册本身不随筛选重建。
+  const refetchRef = useRef(dashboardQuery.refetch);
+  refetchRef.current = dashboardQuery.refetch;
+
+  const refreshTimerRef = useRef<number | null>(null);
+  const scheduleAutoRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return;
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refetchRef.current();
+    }, AUTO_REFRESH_DEBOUNCE_MS);
   }, []);
 
-  // Initial load and auto-scan if no events scanned yet
+  // 常规对话同步完成后自动刷新看板（ADR-0017 领域失效中心）。
   useEffect(() => {
-    let cancelled = false;
-    async function init() {
-      await loadDashboard();
-      const status = await checkScanStatus();
-      if (cancelled) return;
-      if (
-        status &&
-        !status.activeScanTaskId &&
-        (!status.lastScannedAt || status.totalEventsCount === 0)
-      ) {
-        try {
-          const started = await scanConversationUsage({ mode: "incremental" });
-          if (!cancelled && started) {
-            setScanStatus(started);
-          }
-        } catch {
-          // ignore background auto-scan startup error
-        }
-      }
-    }
-    void init();
-    return () => {
-      cancelled = true;
+    const handleSyncTerminal = () => {
+      scheduleAutoRefresh();
     };
-  }, [loadDashboard, checkScanStatus]);
+    const unregisterCallbacks = SYNC_INVALIDATION_KEYS.map((key) =>
+      taskInvalidationRegistry.register(key, handleSyncTerminal),
+    );
+    return () => {
+      for (const unregister of unregisterCallbacks) unregister();
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, [scheduleAutoRefresh]);
 
   // When user returns from settings (e.g. pricing settings), auto-refresh dashboard with updated costs
   const settingsPanel = useAppUiStore((state) => state.settingsPanel);
-  const prevSettingsPanelRef = React.useRef(settingsPanel);
+  const prevSettingsPanelRef = useRef(settingsPanel);
   useEffect(() => {
     if (prevSettingsPanelRef.current && !settingsPanel) {
-      void loadDashboard(true);
+      void refetchRef.current();
     }
     prevSettingsPanelRef.current = settingsPanel;
-  }, [settingsPanel, loadDashboard]);
+  }, [settingsPanel]);
 
-  // Subscribe to real-time background scan task events
+  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新，失败时提示。
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
+    if (!syncTask) return;
+    if (
+      handledSyncTaskIdRef.current &&
+      handledSyncTaskIdRef.current !== syncTask.id
+    ) {
+      handledSyncTaskIdRef.current = null;
+    }
+    if (handledSyncTaskIdRef.current === syncTask.id) return;
 
-    void subscribeUsageScanTask((snapshot) => {
-      if (cancelled) return;
-      const isRunning =
-        snapshot.status === "running" ||
-        snapshot.status === "pending" ||
-        snapshot.status === "preparing";
+    if (
+      syncTask.status === "completed" ||
+      syncTask.status === "partial_success"
+    ) {
+      handledSyncTaskIdRef.current = syncTask.id;
+      scheduleAutoRefresh();
+    } else if (syncTask.status === "failed") {
+      handledSyncTaskIdRef.current = syncTask.id;
+      setSyncError(syncTask.error?.message ?? "对话同步失败");
+    }
+  }, [syncTask, scheduleAutoRefresh]);
 
-      if (isRunning) {
-        setScanStatus((prev) => ({
-          ...prev,
-          activeScanTaskId: snapshot.id,
-        }));
-      } else {
-        // completed, failed, or cancelled
-        setScanStatus((prev) => ({
-          ...prev,
-          activeScanTaskId: null,
-          lastScannedAt: snapshot.finishedAt || new Date().toISOString(),
-        }));
-        void loadDashboard(true);
-      }
-    })
-      .then((cleanup) => {
-        if (cancelled) {
-          cleanup();
-        } else {
-          unlisten = cleanup;
-        }
-      })
-      .catch(() => {});
+  const isSyncRunning =
+    startingSync ||
+    syncTask?.status === "running" ||
+    syncTask?.status === "cancelling";
 
-    return () => {
-      cancelled = true;
-      unlisten?.();
+  const handleSyncConversations = async () => {
+    if (isSyncRunning) return;
+    setStartingSync(true);
+    setSyncError(null);
+    handledSyncTaskIdRef.current = null;
+    const mode: ConversationSyncMode =
+      dashboard && dashboard.hero.totalTokens === 0 ? "full" : "incremental";
+    const params = {
+      dry_run: false,
+      record_kind: "session" as const,
+      mode,
     };
-  }, [loadDashboard]);
-
-  // Poll scan status fallback while scanning in background
-  useEffect(() => {
-    if (!scanStatus.activeScanTaskId) return;
-    const interval = setInterval(async () => {
-      const status = await checkScanStatus();
-      if (status && !status.activeScanTaskId) {
-        void loadDashboard(true);
-      }
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [scanStatus.activeScanTaskId, checkScanStatus, loadDashboard]);
-
-  const handleScan = async () => {
     try {
-      const started = await scanConversationUsage({
-        mode: "incremental",
-        sourceId: selectedInstance === "all" ? undefined : selectedInstance,
-      });
-      setScanStatus(started);
+      if (conversationSync) {
+        const snapshot = await conversationSync.startSync(params);
+        if (
+          snapshot.status === "completed" ||
+          snapshot.status === "partial_success"
+        ) {
+          handledSyncTaskIdRef.current = snapshot.id;
+          await refetchRef.current();
+        } else if (snapshot.status === "failed") {
+          handledSyncTaskIdRef.current = snapshot.id;
+          setSyncError(snapshot.error?.message ?? "对话同步失败");
+        }
+      } else {
+        const snapshot = await syncConversations(params);
+        if (
+          !snapshot?.status ||
+          snapshot.status === "completed" ||
+          snapshot.status === "partial_success"
+        ) {
+          await refetchRef.current();
+        } else if (snapshot.status === "failed") {
+          setSyncError(snapshot.error?.message ?? "对话同步失败");
+        }
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setSyncError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStartingSync(false);
     }
   };
 
@@ -211,27 +232,26 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         </div>
       )}
 
-      {/* Toolbar: Time Range, Instance select, Project select, Refresh, Scan, Metadata line */}
+      {/* Toolbar: 时间 / 实例 / 项目筛选 + 刷新/同步入口 + 数据口径元信息 */}
       <UsageToolbar
         timeRange={timeRange}
-        onTimeRangeChange={(r) => setTimeRange(r)}
+        onTimeRangeChange={setTimeRange}
         startDate={startDate}
         endDate={endDate}
-        onDateRangeChange={(start, end) => {
-          setStartDate(start);
-          setEndDate(end);
-        }}
+        onDateRangeChange={setDateRange}
         selectedInstance={selectedInstance}
-        onInstanceChange={(inst) => setSelectedInstance(inst)}
+        onInstanceChange={setSelectedInstance}
         selectedProject={selectedProject}
-        onProjectChange={(proj) => setSelectedProject(proj)}
+        onProjectChange={setSelectedProject}
         projects={dashboard?.projects || []}
         sources={dashboard?.sources || []}
-        onRefresh={() => void loadDashboard(true)}
-        onScan={handleScan}
-        scanStatus={scanStatus}
-        totalRequests={dashboard?.hero.requestsCount || 0}
-        refreshing={refreshing}
+        onRefresh={() => void dashboardQuery.refetch()}
+        refreshing={loading || refreshing}
+        onSync={() => void handleSyncConversations()}
+        syncing={isSyncRunning}
+        totalRequests={dashboard?.hero.requestsCount ?? 0}
+        modelCount={dashboard?.models.length ?? 0}
+        lastRefreshedAt={lastRefreshedAt}
       />
 
       {loading && !dashboard ? (
@@ -253,7 +273,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
             projects={dashboard.projects}
             dates={dashboard.dates}
             selectedProject={selectedProject}
-            onSelectProject={(proj) => setSelectedProject(proj)}
+            onSelectProject={setSelectedProject}
             appShortcuts={appShortcuts}
           />
         </>
