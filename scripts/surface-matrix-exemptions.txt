@@ -85,3 +85,7 @@ start_web_accounts_sync_task
 start_web_account_login
 set_web_account_keepalive
 start_web_account_verify_task
+
+# Provider control-plane transitional command (#378). Reads AppState.provider_service
+# directly; the canonical Engine method lands with the #379 workspace command set.
+list_provider_instances
