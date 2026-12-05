@@ -16,6 +16,8 @@ pub mod db;
 pub mod domain;
 pub mod error;
 pub mod execution_bridge;
+mod execution_bridge_support;
+mod execution_workspace;
 pub mod manifest;
 pub mod paths;
 pub mod quota;
