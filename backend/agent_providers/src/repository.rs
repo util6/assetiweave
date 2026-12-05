@@ -6,7 +6,10 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use sqlx::{Row, SqlitePool};
 
 use crate::{
-    domain::{ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeSource},
+    domain::{
+        ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeForm,
+        RuntimeSource,
+    },
     error::ProviderServiceError,
 };
 
@@ -33,20 +36,27 @@ impl ProviderRepository {
     ) -> Result<(), ProviderServiceError> {
         sqlx::query(
             "INSERT INTO provider_runtimes \
-             (driver_kind, source, binary_path, managed_dir, version, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             (driver_kind, source, runtime_form, binary_path, managed_dir, version, \
+              launch_args_json, env_json, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
              ON CONFLICT(driver_kind) DO UPDATE SET \
                source = excluded.source, \
+               runtime_form = excluded.runtime_form, \
                binary_path = excluded.binary_path, \
                managed_dir = excluded.managed_dir, \
                version = excluded.version, \
+               launch_args_json = excluded.launch_args_json, \
+               env_json = excluded.env_json, \
                updated_at = excluded.updated_at",
         )
         .bind(record.driver.as_str())
         .bind(record.source.as_str())
+        .bind(record.form.map(|form| form.as_str()))
         .bind(&record.binary_path)
         .bind(&record.managed_dir)
         .bind(&record.version)
+        .bind(serde_json::to_string(&record.launch_args)?)
+        .bind(serde_json::to_string(&record.env)?)
         .bind(format_timestamp(record.updated_at))
         .execute(&self.pool)
         .await?;
@@ -218,6 +228,21 @@ impl ProviderRepository {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Enabled instance references to a driver. Only these block an uninstall;
+    /// a disabled instance no longer holds an active runtime reference.
+    pub async fn count_enabled_instances_for_driver(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<u64, ProviderServiceError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM provider_instances WHERE driver_kind = ?1 AND enabled = 1",
+        )
+        .bind(driver.as_str())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
     // ---- status cache ---------------------------------------------------
 
     pub async fn upsert_status(
@@ -341,12 +366,22 @@ fn runtime_from_row(
     let driver = DriverKind::parse(row.try_get::<String, _>("driver_kind")?)?;
     let source = RuntimeSource::parse(&row.try_get::<String, _>("source")?)
         .ok_or_else(|| ProviderServiceError::invalid("unknown runtime source"))?;
+    let form = match row.try_get::<Option<String>, _>("runtime_form")? {
+        Some(raw) => Some(
+            RuntimeForm::parse(&raw)
+                .ok_or_else(|| ProviderServiceError::invalid("unknown runtime form"))?,
+        ),
+        None => None,
+    };
     Ok(ProviderRuntimeRecord {
         driver,
         source,
+        form,
         binary_path: row.try_get("binary_path")?,
         managed_dir: row.try_get("managed_dir")?,
         version: row.try_get("version")?,
+        launch_args: serde_json::from_str(&row.try_get::<String, _>("launch_args_json")?)?,
+        env: serde_json::from_str(&row.try_get::<String, _>("env_json")?)?,
         updated_at: parse_timestamp(&row.try_get::<String, _>("updated_at")?)?,
     })
 }

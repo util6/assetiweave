@@ -1,50 +1,97 @@
-use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use agent_contracts::DriverKind;
 
 use super::*;
 
-#[tokio::test]
-async fn copy_installer_materializes_a_managed_binary() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let source = dir.path().join("codex");
-    std::fs::write(&source, b"#!/bin/sh\necho hi\n").expect("source");
-    let destination = dir.path().join("runtimes").join("codex");
-    let progress_frames = Arc::new(Mutex::new(Vec::new()));
-    let progress = {
-        let frames = Arc::clone(&progress_frames);
-        Arc::new(move |frame: ProviderProgress| {
-            frames.lock().expect("frames").push(frame);
-        }) as ProgressCallback
-    };
-
-    let installed = CopyRuntimeInstaller
-        .install(
-            &DriverKind::Codex,
-            &destination,
-            &ManagedRuntimeSource {
-                binary_path: source.clone(),
-                version: Some("1.0.0".to_string()),
-            },
-            Some(&progress),
-        )
-        .await
-        .expect("install");
-    assert_eq!(installed, destination.join("codex"));
-    assert_eq!(
-        std::fs::read(&installed).expect("installed"),
-        std::fs::read(&source).expect("source")
-    );
-    let phases: Vec<String> = progress_frames
-        .lock()
-        .expect("frames")
-        .iter()
-        .map(|frame| frame.phase.clone())
-        .collect();
-    assert_eq!(phases, vec!["preparing", "copying", "finalizing"]);
-}
-
 #[test]
 fn generic_acp_has_no_implicit_system_binary() {
     assert!(SystemRuntimeProbe.locate(&DriverKind::GenericAcp).is_none());
+}
+
+#[test]
+fn splits_scoped_and_plain_npm_references_on_the_version_separator() {
+    assert_eq!(
+        split_npm_reference("@google/gemini-cli@0.71.1"),
+        ("@google/gemini-cli".to_string(), Some("0.71.1".to_string()))
+    );
+    assert_eq!(
+        split_npm_reference("typescript@5.6.3"),
+        ("typescript".to_string(), Some("5.6.3".to_string()))
+    );
+    assert_eq!(
+        split_npm_reference("typescript"),
+        ("typescript".to_string(), None)
+    );
+    assert_eq!(
+        split_npm_reference("@scope/name"),
+        ("@scope/name".to_string(), None)
+    );
+}
+
+#[test]
+fn normalizes_registry_commands_into_portable_relative_paths() {
+    assert_eq!(
+        normalize_command("./kirocli/bin/kiro-cli").expect("rel"),
+        "kirocli/bin/kiro-cli"
+    );
+    assert_eq!(normalize_command("opencode").expect("bare"), "opencode");
+    for raw in ["", "/abs/agent", "../escape", "bin//agent", "./"] {
+        assert!(normalize_command(raw).is_err(), "{raw} must be rejected");
+    }
+}
+
+#[test]
+fn infers_archive_format_from_the_url_path_only() {
+    assert_eq!(archive_format("https://x/a.tar.gz"), ArtifactFormat::TarGz);
+    assert_eq!(archive_format("https://x/a.zip?sig=1"), ArtifactFormat::Zip);
+    assert_eq!(
+        archive_format("https://x/download?file=muse-aarch64-macos"),
+        ArtifactFormat::Binary
+    );
+}
+
+#[test]
+fn strict_descendant_rejects_traversal_and_the_root_itself() {
+    let root = Path::new("/opt/app/runtimes");
+    assert!(is_strict_descendant(
+        root,
+        Path::new("/opt/app/runtimes/kiro/versions/1")
+    ));
+    assert!(!is_strict_descendant(root, root));
+    assert!(!is_strict_descendant(root, Path::new("/opt/app/other")));
+    assert!(!is_strict_descendant(
+        root,
+        Path::new("/opt/app/runtimes/../escape")
+    ));
+}
+
+#[tokio::test]
+async fn custom_preparation_keeps_literal_args_and_marks_the_form() {
+    let dir = tempfile::tempdir().expect("dir");
+    let executable = dir.path().join("my-agent");
+    std::fs::write(&executable, b"#!/bin/sh\n").expect("write");
+    let registration = CustomRuntimeRegistration {
+        executable: executable.to_string_lossy().into_owned(),
+        args: vec!["--acp".to_string(), "--literal $HOME".to_string()],
+        env: BTreeMap::from([("MODE".to_string(), "acp".to_string())]),
+        version: Some("0.1.0".to_string()),
+    };
+    let installed = prepare_custom(&registration).await.expect("prepare");
+    assert_eq!(installed.form, RuntimeForm::CustomCommand);
+    assert_eq!(installed.binary_path, executable);
+    assert_eq!(installed.launch_args, vec!["--acp", "--literal $HOME"]);
+    assert_eq!(installed.env.get("MODE").map(String::as_str), Some("acp"));
+}
+
+#[tokio::test]
+async fn custom_preparation_rejects_nul_bytes() {
+    let registration = CustomRuntimeRegistration {
+        executable: "/bin/agent".to_string(),
+        args: vec!["bad\0arg".to_string()],
+        env: BTreeMap::new(),
+        version: None,
+    };
+    assert!(prepare_custom(&registration).await.is_err());
 }

@@ -37,9 +37,12 @@ fn runtime(driver: DriverKind, version: &str) -> ProviderRuntimeRecord {
     ProviderRuntimeRecord {
         driver,
         source: RuntimeSource::Managed,
+        form: None,
         binary_path: None,
         managed_dir: None,
         version: Some(version.to_string()),
+        launch_args: Vec::new(),
+        env: Default::default(),
         updated_at: now(),
     }
 }

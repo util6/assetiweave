@@ -17,13 +17,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use agent_contracts::DriverKind;
 use chrono::{DateTime, Utc};
-use plugin_manager::{RegistryClient, RegistryDocumentOrigin, UpdateStatus};
+use plugin_manager::{PackageRunnerKind, RegistryClient, RegistryDocumentOrigin, UpdateStatus};
 use serde::Deserialize;
 
 use crate::{
     domain::{ProviderRuntimeRecord, RuntimeSource},
     error::ProviderServiceError,
     repository::ProviderRepository,
+    runtime::{BinaryArchiveInstall, PackageRuntimeInstall},
 };
 
 /// Dedicated cache namespace so ACP snapshots never collide with the
@@ -66,6 +67,8 @@ struct AcpDistribution {
 #[serde(default)]
 struct AcpPackage {
     package: String,
+    args: Vec<String>,
+    env: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -73,6 +76,10 @@ struct AcpPackage {
 struct AcpBinary {
     archive: String,
     cmd: String,
+    sha256: Option<String>,
+    size: Option<u64>,
+    args: Vec<String>,
+    env: BTreeMap<String, String>,
 }
 
 // ---- synthesized catalog view ----------------------------------------------
@@ -121,6 +128,14 @@ pub struct AcpDistributionAvailability {
     pub archive: Option<String>,
     /// Executable path for a host-matched binary.
     pub command: Option<String>,
+    /// Upstream SHA-256 declared by the registry, when present.
+    pub sha256: Option<String>,
+    /// Declared archive size (progress hint only).
+    pub size: Option<u64>,
+    /// Literal launch arguments declared for this form.
+    pub args: Vec<String>,
+    /// Launch environment declared for this form.
+    pub env: BTreeMap<String, String>,
 }
 
 /// One synthesized ACP marketplace entry.
@@ -142,6 +157,58 @@ pub struct AcpMarketEntry {
     pub local_version: Option<String>,
     /// Four-state verdict, present only for installed entries.
     pub update: Option<UpdateStatus>,
+}
+
+impl AcpMarketEntry {
+    /// The host-matched binary build declared by this entry, if any.
+    pub fn usable_binary(&self) -> Option<&AcpDistributionAvailability> {
+        self.distributions.iter().find(|form| {
+            form.kind == AcpDistributionKind::Binary
+                && form.platform_matched
+                && form.archive.is_some()
+                && form.command.is_some()
+        })
+    }
+
+    /// The first declared package form of `kind`.
+    pub fn package_form(&self, kind: AcpDistributionKind) -> Option<&AcpDistributionAvailability> {
+        self.distributions
+            .iter()
+            .find(|form| form.kind == kind && form.package.is_some())
+    }
+
+    /// Builds the binary/archive install request for this entry's host build.
+    ///
+    /// A missing upstream digest is preserved as `None`; the installer then
+    /// applies [`plugin_manager::VerificationPolicy::AllowUnsigned`].
+    pub fn binary_install(&self) -> Option<BinaryArchiveInstall> {
+        let form = self.usable_binary()?;
+        Some(BinaryArchiveInstall {
+            archive_url: form.archive.clone()?,
+            sha256: form.sha256.clone(),
+            size: form.size,
+            command: form.command.clone()?,
+            version: self.version.clone(),
+            args: form.args.clone(),
+            env: form.env.clone(),
+        })
+    }
+
+    /// Builds an `npx` / `uvx` install request for this entry.
+    pub fn package_install(&self, kind: PackageRunnerKind) -> Option<PackageRuntimeInstall> {
+        let distribution = match kind {
+            PackageRunnerKind::Npx => AcpDistributionKind::Npx,
+            PackageRunnerKind::Uvx => AcpDistributionKind::Uvx,
+        };
+        let form = self.package_form(distribution)?;
+        Some(PackageRuntimeInstall {
+            kind,
+            package: form.package.clone()?,
+            version: Some(self.version.clone()),
+            args: form.args.clone(),
+            env: form.env.clone(),
+        })
+    }
 }
 
 /// Provenance of a synthesized catalog.
@@ -261,6 +328,10 @@ fn distributions_for(
             package: Some(npx.package.clone()).filter(|value| !value.is_empty()),
             archive: None,
             command: None,
+            sha256: None,
+            size: None,
+            args: npx.args.clone(),
+            env: npx.env.clone(),
         });
     }
     if let Some(uvx) = &distribution.uvx {
@@ -272,6 +343,10 @@ fn distributions_for(
             package: Some(uvx.package.clone()).filter(|value| !value.is_empty()),
             archive: None,
             command: None,
+            sha256: None,
+            size: None,
+            args: uvx.args.clone(),
+            env: uvx.env.clone(),
         });
     }
     if let Some(binaries) = &distribution.binary {
@@ -288,6 +363,14 @@ fn distributions_for(
             command: matched
                 .map(|binary| binary.cmd.clone())
                 .filter(|value| !value.is_empty()),
+            sha256: matched
+                .and_then(|binary| binary.sha256.clone())
+                .filter(|value| !value.trim().is_empty()),
+            size: matched.and_then(|binary| binary.size),
+            args: matched
+                .map(|binary| binary.args.clone())
+                .unwrap_or_default(),
+            env: matched.map(|binary| binary.env.clone()).unwrap_or_default(),
         });
     }
     forms
