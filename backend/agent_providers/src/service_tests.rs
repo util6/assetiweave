@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
+    domain::RuntimeSource,
     runtime::{BinaryArchiveInstall, RuntimeForm, RuntimeProbe, SystemRuntimeProbe},
     test_support::{
         execution_request, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
