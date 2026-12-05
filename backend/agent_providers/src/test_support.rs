@@ -10,8 +10,8 @@ use std::{
 
 use agent_contracts::{
     DriverKind, EnsureThreadRequest, ForkThreadRequest, InterruptTurnRequest, ModelDescriptor,
-    OpenSessionRequest, ProbeMode, ProviderAdapter, ProviderCapabilities, ProviderError,
-    ProviderEvent, ProviderEventStream, ProviderHealthState, ProviderInstanceConfig,
+    OpenSessionRequest, PermissionMode, ProbeMode, ProviderAdapter, ProviderCapabilities,
+    ProviderError, ProviderEvent, ProviderEventStream, ProviderHealthState, ProviderInstanceConfig,
     ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
     ProviderThreadBinding, ProviderThreadId, ProviderThreadSnapshot, ProviderTurnId,
     RollbackThreadRequest, RuntimeRequestResponse, StartTurnRequest, SteerTurnRequest,
@@ -48,6 +48,9 @@ pub struct FakeAdapter {
     snapshot_messages: Mutex<Vec<serde_json::Value>>,
     closed_sessions: Arc<AtomicUsize>,
     interrupts: Arc<AtomicUsize>,
+    last_open_request: Mutex<Option<OpenSessionRequest>>,
+    permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
+    injected_events: Mutex<Vec<ProviderEvent>>,
 }
 
 impl FakeAdapter {
@@ -66,6 +69,9 @@ impl FakeAdapter {
             snapshot_messages: Mutex::new(Vec::new()),
             closed_sessions: Arc::new(AtomicUsize::new(0)),
             interrupts: Arc::new(AtomicUsize::new(0)),
+            last_open_request: Mutex::new(None),
+            permission_requests: Arc::new(Mutex::new(Vec::new())),
+            injected_events: Mutex::new(Vec::new()),
         }
     }
 
@@ -99,6 +105,22 @@ impl FakeAdapter {
 
     pub fn set_snapshot_messages(&self, messages: Vec<serde_json::Value>) {
         *self.snapshot_messages.lock().expect("lock") = messages;
+    }
+
+    /// Injects protocol events the session replays after `TurnStarted`, before the
+    /// terminal event. Used to replay interactive approval/user-input frames.
+    pub fn set_injected_events(&self, events: Vec<ProviderEvent>) {
+        *self.injected_events.lock().expect("lock") = events;
+    }
+
+    /// The last [`OpenSessionRequest`] the adapter received (cwd + permission mode).
+    pub fn last_open_request(&self) -> Option<OpenSessionRequest> {
+        self.last_open_request.lock().expect("lock").clone()
+    }
+
+    /// Permission modes recorded across `ensure_thread` and `start_turn` calls.
+    pub fn permission_modes(&self) -> Vec<PermissionMode> {
+        self.permission_requests.lock().expect("lock").clone()
     }
 
     pub fn open_session_count(&self) -> usize {
@@ -185,6 +207,7 @@ impl ProviderAdapter for FakeAdapter {
     ) -> Result<Box<dyn ProviderSession>, ProviderError> {
         self.open_sessions.fetch_add(1, Ordering::SeqCst);
         *self.last_instance.lock().expect("lock") = Some(input.instance_config.instance_id.clone());
+        *self.last_open_request.lock().expect("lock") = Some(input.clone());
         let (events, _) = tokio::sync::broadcast::channel(128);
         Ok(Box::new(FakeSession {
             driver: self.driver.clone(),
@@ -198,6 +221,8 @@ impl ProviderAdapter for FakeAdapter {
             closed: Arc::clone(&self.closed_sessions),
             interrupts: Arc::clone(&self.interrupts),
             usage_limits: self.usage.lock().expect("lock").clone(),
+            permission_requests: Arc::clone(&self.permission_requests),
+            injected_events: self.injected_events.lock().expect("lock").clone(),
         }))
     }
 }
@@ -214,6 +239,8 @@ pub struct FakeSession {
     closed: Arc<AtomicUsize>,
     interrupts: Arc<AtomicUsize>,
     usage_limits: Option<UsageLimitsSnapshot>,
+    permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
+    injected_events: Vec<ProviderEvent>,
 }
 
 #[async_trait]
@@ -254,6 +281,10 @@ impl ProviderSession for FakeSession {
         &self,
         input: EnsureThreadRequest,
     ) -> Result<ProviderThreadBinding, ProviderError> {
+        self.permission_requests
+            .lock()
+            .expect("lock")
+            .push(input.permission_mode);
         Ok(ProviderThreadBinding {
             provider_thread_id: ProviderThreadId::parse(format!(
                 "provider-thread-{}",
@@ -270,6 +301,10 @@ impl ProviderSession for FakeSession {
     }
 
     async fn start_turn(&self, input: StartTurnRequest) -> Result<(), ProviderError> {
+        self.permission_requests
+            .lock()
+            .expect("lock")
+            .push(input.permission_mode);
         let provider_turn_id =
             ProviderTurnId::parse(format!("provider-turn-{}", input.turn_id)).ok();
         let mut events = vec![ProviderEvent::TurnStarted {
@@ -278,6 +313,9 @@ impl ProviderSession for FakeSession {
             provider_turn_id: provider_turn_id.clone(),
             model: Some(input.model_selection.model.clone()),
         }];
+        for event in &self.injected_events {
+            events.push(event.clone());
+        }
         if !self.text.is_empty() {
             events.push(ProviderEvent::TextDelta {
                 thread_id: input.thread_id.clone(),
