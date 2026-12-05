@@ -214,6 +214,20 @@ impl AcpSessionRuntime {
         self.client.new_session(cwd).await
     }
 
+    /// Returns true when the negotiated agent advertises the `session/close` capability.
+    pub fn supports_session_close(&self) -> bool {
+        self.client
+            .agent_capabilities()
+            .session_capabilities
+            .close
+            .is_some()
+    }
+
+    /// Closes an ACP session (only meaningful when [`Self::supports_session_close`] is true).
+    pub async fn close_session(&self, session_id: SessionId) -> Result<(), ProviderError> {
+        self.client.close_session(session_id).await
+    }
+
     /// Loads an existing ACP session.
     pub async fn load_session(
         &self,
