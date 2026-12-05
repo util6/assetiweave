@@ -512,3 +512,183 @@ pub fn execution_request(
         observer: None,
     }
 }
+
+// ---- ACP registry mock HTTP server ----------------------------------------
+//
+// `plugin_manager`'s mock server lives behind its own `cfg(test)`, so it is not
+// reachable from this crate's tests. This is a minimal loopback HTTP/1.1 server
+// good enough to exercise the registry client's `200`/`304`/offline paths.
+
+use std::net::SocketAddr;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+/// A request observed by [`MockRegistryServer`].
+#[derive(Clone, Debug)]
+pub struct MockRegistryRequest {
+    pub path: String,
+    pub if_none_match: Option<String>,
+}
+
+impl MockRegistryRequest {
+    /// Whether the request carries an `If-None-Match` validator.
+    pub fn is_conditional(&self) -> bool {
+        self.if_none_match.is_some()
+    }
+}
+
+/// Reply chosen by the handler for one request.
+pub enum MockRegistryReply {
+    /// `200` with a body and optional `ETag`.
+    Document { body: Vec<u8>, etag: Option<String> },
+    /// Bodyless `304 Not Modified`.
+    NotModified,
+    /// Arbitrary non-success status.
+    Status(u16),
+}
+
+impl MockRegistryReply {
+    /// `200` with an `ETag`.
+    pub fn document(body: impl Into<Vec<u8>>, etag: impl Into<String>) -> Self {
+        Self::Document {
+            body: body.into(),
+            etag: Some(etag.into()),
+        }
+    }
+}
+
+/// Loopback HTTP server that feeds registry responses and records requests.
+pub struct MockRegistryServer {
+    addr: SocketAddr,
+    requests: Arc<Mutex<Vec<MockRegistryRequest>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl MockRegistryServer {
+    /// Starts the server with `handler` deciding each reply.
+    pub async fn start<F>(handler: F) -> Self
+    where
+        F: Fn(&MockRegistryRequest) -> MockRegistryReply + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind mock");
+        let addr = listener.local_addr().expect("mock addr");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
+        let handler = Arc::new(handler);
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let handler = Arc::clone(&handler);
+                let recorded = Arc::clone(&recorded);
+                tokio::spawn(async move {
+                    let Some(request) = read_mock_request(&mut stream).await else {
+                        return;
+                    };
+                    recorded.lock().expect("lock").push(request.clone());
+                    let reply = handler(&request);
+                    let _ = stream.write_all(&render_reply(&reply)).await;
+                    let _ = stream.flush().await;
+                });
+            }
+        });
+        Self {
+            addr,
+            requests,
+            task,
+        }
+    }
+
+    /// Builds a URL for `path` on this server.
+    pub fn url(&self, path: &str) -> String {
+        format!("http://{}/{path}", self.addr)
+    }
+
+    /// Number of requests handled so far.
+    pub fn request_count(&self) -> usize {
+        self.requests.lock().expect("lock").len()
+    }
+
+    /// Snapshot of the requests handled so far.
+    pub fn requests(&self) -> Vec<MockRegistryRequest> {
+        self.requests.lock().expect("lock").clone()
+    }
+}
+
+impl Drop for MockRegistryServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// A URL whose port was released, guaranteeing a connection refusal.
+pub async fn unreachable_registry_url() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    drop(listener);
+    format!("http://{addr}/registry.json")
+}
+
+async fn read_mock_request(stream: &mut TcpStream) -> Option<MockRegistryRequest> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        let read = stream.read(&mut chunk).await.ok()?;
+        if read == 0 {
+            return None;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+            break;
+        }
+        if buffer.len() > 64 * 1024 {
+            return None;
+        }
+    }
+    let text = String::from_utf8_lossy(&buffer);
+    let mut lines = text.split("\r\n");
+    let path = lines
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("/")
+        .to_string();
+    let mut if_none_match = None;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("if-none-match") {
+                if_none_match = Some(value.trim().to_string());
+            }
+        }
+    }
+    Some(MockRegistryRequest {
+        path,
+        if_none_match,
+    })
+}
+
+fn render_reply(reply: &MockRegistryReply) -> Vec<u8> {
+    match reply {
+        MockRegistryReply::Document { body, etag } => {
+            let mut head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            if let Some(etag) = etag {
+                head.push_str(&format!("ETag: {etag}\r\n"));
+            }
+            head.push_str("\r\n");
+            let mut out = head.into_bytes();
+            out.extend_from_slice(body);
+            out
+        }
+        MockRegistryReply::NotModified => {
+            b"HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+        }
+        MockRegistryReply::Status(code) => {
+            format!("HTTP/1.1 {code} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .into_bytes()
+        }
+    }
+}

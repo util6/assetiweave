@@ -154,6 +154,7 @@ dependencies = [
  "directories",
  "dirs 6.0.0",
  "futures-util",
+ "plugin_manager",
  "reqwest",
  "semver",
  "serde",
