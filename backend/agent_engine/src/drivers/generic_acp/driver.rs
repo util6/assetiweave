@@ -187,18 +187,18 @@ impl ProviderAdapter for GenericAcpDriver {
                 ),
             })?;
         let discovery_dir = discovery_workspace(&plan);
-        std::fs::create_dir_all(&discovery_dir).map_err(|error| {
-            ProviderError::RuntimeUnavailable {
+        tokio::fs::create_dir_all(&discovery_dir)
+            .await
+            .map_err(|error| ProviderError::RuntimeUnavailable {
                 message: format!(
                     "cannot create ACP discovery workspace at {}: {error}",
                     discovery_dir.display()
                 ),
-            }
-        })?;
+            })?;
         let outcome = self
             .run_model_discovery(config, &parsed, &plan, &discovery_dir)
             .await;
-        if let Err(error) = std::fs::remove_dir_all(&discovery_dir) {
+        if let Err(error) = tokio::fs::remove_dir_all(&discovery_dir).await {
             if outcome.is_ok() {
                 return Err(ProviderError::RuntimeUnavailable {
                     message: format!(
