@@ -261,8 +261,9 @@ impl PackageRunnerSpec {
     ///
     /// The returned program is the resolved host executable and every argument
     /// is one exact string: no `sh -c`, no globbing, no variable expansion, no
-    /// re-quoting. `args` are appended verbatim after a `--` terminator so the
-    /// host tool cannot reinterpret them as its own options.
+    /// re-quoting. `--` terminates the host runner's own flags before the
+    /// package target and literal `args`, so runner options and target
+    /// arguments cannot collide without injecting a stray `"--"` into target `argv`.
     ///
     /// The caller starts a process; this function never does. Start it in a
     /// neutral working directory (the managed root is a good choice) so a
@@ -284,14 +285,27 @@ impl PackageRunnerSpec {
             return Err(mismatch(executable.kind()));
         }
 
-        let mut argv = Vec::with_capacity(args.len() + 3);
-        if self.kind == PackageRunnerKind::Npx {
-            // Non-interactive: a missing package must fail, never block on a
-            // `Need to install the following packages` prompt.
-            argv.push("--yes".to_string());
+        let mut argv = Vec::with_capacity(args.len() + 4);
+        match self.kind {
+            PackageRunnerKind::Npx => {
+                // Non-interactive: a missing package must fail, never block on a
+                // `Need to install the following packages` prompt. Terminate `npx`
+                // options before the positional package spec.
+                argv.push("--yes".to_string());
+                argv.push("--".to_string());
+                argv.push(self.requirement());
+            }
+            PackageRunnerKind::Uvx => {
+                // Pin exact versions via `--from <pkg>==<ver>` so the command
+                // name stays clean, and terminate `uvx` options before `[COMMAND]`.
+                if self.version.is_some() {
+                    argv.push("--from".to_string());
+                    argv.push(self.requirement());
+                }
+                argv.push("--".to_string());
+                argv.push(self.package.as_str().to_string());
+            }
         }
-        argv.push(self.requirement());
-        argv.push("--".to_string());
         argv.extend(args.iter().cloned());
 
         Ok(RunnerLaunch {

@@ -427,8 +427,8 @@ async fn npx_launch_passes_the_pinned_requirement_and_args_literally() {
         launch.args(),
         literals(&[
             "--yes",
-            "typescript@5.6.3",
             "--",
+            "typescript@5.6.3",
             "--outDir",
             "dist",
             "$HOME",
@@ -453,7 +453,7 @@ async fn uvx_launch_pins_the_requirement_without_a_shell() {
     let launch = prepared_launch(PackageRunnerKind::Uvx, spec, &["check", "./src"]).await;
     assert_eq!(
         launch.args(),
-        literals(&["ruff==0.5.0", "--", "check", "./src"])
+        literals(&["--from", "ruff==0.5.0", "--", "ruff", "check", "./src"])
     );
     assert!(launch.env().contains_key("UV_TOOL_DIR"));
     assert!(!launch
@@ -482,7 +482,7 @@ async fn launch_spec_carries_the_isolated_environment_forward() {
 
     let launch = spec.launch(&host, &env, &[]).expect("launch");
     assert_eq!(launch.env(), env.env());
-    assert_eq!(launch.args(), literals(&["uvicorn", "--"]));
+    assert_eq!(launch.args(), literals(&["--", "uvicorn"]));
     assert!(launch
         .env()
         .values()

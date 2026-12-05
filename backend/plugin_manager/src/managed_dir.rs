@@ -160,6 +160,22 @@ impl ManagedRoot {
     /// Resolves `version` to a normalized absolute path and refuses anything that
     /// is not a strict, lexically-contained descendant of the root.
     fn resolve(&self, version: &Path) -> Result<PathBuf, RegistryError> {
+        if !version.is_absolute()
+            && version.components().any(|component| {
+                matches!(
+                    component,
+                    Component::Prefix(_)
+                        | Component::RootDir
+                        | Component::ParentDir
+                        | Component::CurDir
+                )
+            })
+        {
+            return Err(unsafe_path(
+                version,
+                "a relative target must stay within the managed root without `.`, `..`, or prefixes",
+            ));
+        }
         let joined = if version.is_absolute() {
             version.to_path_buf()
         } else {
@@ -168,11 +184,11 @@ impl ManagedRoot {
         if !joined.is_absolute()
             || joined
                 .components()
-                .any(|component| !matches!(component, Component::RootDir | Component::Normal(_)))
+                .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
         {
             return Err(unsafe_path(
                 &joined,
-                "the target must not contain `.`, `..` or drive prefixes",
+                "the target must be absolute and must not contain `.` or `..`",
             ));
         }
         let candidate = normalize(&joined);

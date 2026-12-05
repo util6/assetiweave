@@ -298,4 +298,35 @@ fn resolve_strict_screens_candidates_without_touching_disk() {
         root.resolve_strict("/opt/app/other").is_err(),
         "outside the root"
     );
+    let dot_err = root
+        .resolve_strict("./kiro/versions/1")
+        .expect_err("relative target with `.` is refused");
+    assert_eq!(dot_err.code(), "plugin_managed_path_unsafe");
+}
+
+#[cfg(windows)]
+#[test]
+fn resolve_strict_supports_windows_drive_prefixes_and_blocks_drive_relative_escapes() {
+    let root = ManagedRoot::new(r"C:\app\runtimes").expect("windows managed root");
+    assert_eq!(
+        root.resolve_strict(r"C:\app\runtimes\kiro\versions\1")
+            .expect("inside windows root"),
+        PathBuf::from(r"C:\app\runtimes\kiro\versions\1")
+    );
+    assert_eq!(
+        root.resolve_strict(r"kiro\versions\1")
+            .expect("relative inside windows root"),
+        PathBuf::from(r"C:\app\runtimes\kiro\versions\1")
+    );
+    for escaped in [
+        r"D:\app\runtimes\kiro\versions\1",
+        r"C:relative",
+        r"\root-only",
+        r"C:\app\runtimes\..\escape",
+    ] {
+        let err = root
+            .resolve_strict(escaped)
+            .expect_err("must reject cross-drive or drive-relative escape");
+        assert_eq!(err.code(), "plugin_managed_path_unsafe");
+    }
 }
