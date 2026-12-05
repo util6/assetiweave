@@ -19,6 +19,10 @@
 //!    entry caps, screens every entry (zip-slip, symlinks, case collisions) and
 //!    promotes the result with an atomic swap that rolls back to the previous
 //!    version on failure.
+//! 6. **Removing a managed version directory** — [`ManagedRoot`] removes a
+//!    version tree strictly inside a package root, refusing `..`, absolute
+//!    escapes and symlink escapes before touching the disk, then deletes via an
+//!    atomic rename so a failure never leaves a half-deleted live version.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -95,6 +99,7 @@ pub mod client;
 pub mod document;
 pub mod enabled_store;
 pub mod error;
+pub mod managed_dir;
 mod namespace;
 mod redact;
 pub mod update_status;
@@ -121,6 +126,7 @@ pub use enabled_store::{
     EnabledPlugins, EnabledPluginsStore, ENABLED_PLUGINS_SCHEMA_VERSION, PLUGINS_FILE_NAME,
 };
 pub use error::{PluginError, PluginErrorKind, RegistryError};
+pub use managed_dir::ManagedRoot;
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 pub use semver::Version;
 pub use update_status::UpdateStatus;
