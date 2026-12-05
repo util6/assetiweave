@@ -269,3 +269,29 @@ async fn a_relative_managed_root_is_refused_by_construction() {
     let error = ManagedRoot::new("relative/root").expect_err("relative root");
     assert_eq!(error.code(), "plugin_managed_path_unsafe");
 }
+
+#[test]
+fn a_managed_root_with_a_parent_segment_is_refused() {
+    // Consistent with `resolve` rejecting `..` in a target: an absolute root
+    // that still carries `..` would shift the boundary, so it is refused too.
+    let error = ManagedRoot::new("/opt/app/../escape").expect_err("root with parent segment");
+    assert_eq!(error.code(), "plugin_managed_path_unsafe");
+}
+
+#[test]
+fn resolve_strict_screens_candidates_without_touching_disk() {
+    let root = ManagedRoot::new("/opt/app/runtimes").expect("root");
+    assert_eq!(
+        root.resolve_strict("/opt/app/runtimes/kiro/versions/1").expect("inside"),
+        PathBuf::from("/opt/app/runtimes/kiro/versions/1")
+    );
+    assert!(root.resolve_strict("/opt/app/runtimes").is_err(), "root itself");
+    assert!(
+        root.resolve_strict("/opt/app/runtimes/../escape").is_err(),
+        "parent traversal"
+    );
+    assert!(
+        root.resolve_strict("/opt/app/other").is_err(),
+        "outside the root"
+    );
+}
