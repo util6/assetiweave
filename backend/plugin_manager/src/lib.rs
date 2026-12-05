@@ -15,10 +15,12 @@
 //!    `$ASSETIWEAVE_HOME/plugins.json`, and [`normalize_plugin_id`] is the one
 //!    legacy-id rewrite shared by SQL, disk renames and that file.
 //! 5. **Installing an artifact** — [`ArtifactInstaller`] streams a `.zip`,
-//!    `.tar.gz` or single binary, enforces a mandatory SHA-256 plus byte and
-//!    entry caps, screens every entry (zip-slip, symlinks, case collisions) and
-//!    promotes the result with an atomic swap that rolls back to the previous
-//!    version on failure.
+//!    `.tar.gz` or single binary, enforces a SHA-256 that is mandatory by
+//!    default ([`VerificationPolicy::RequireDigest`]) or explicitly waived for
+//!    a trusted remote source ([`VerificationPolicy::AllowUnsigned`]), plus byte
+//!    and entry caps, screens every entry (zip-slip, symlinks, case collisions)
+//!    and promotes the result with an atomic swap that rolls back to the
+//!    previous version on failure.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -98,6 +100,7 @@ pub mod error;
 mod namespace;
 mod redact;
 pub mod update_status;
+pub mod verify_policy;
 
 #[cfg(test)]
 pub mod test_support;
@@ -124,6 +127,7 @@ pub use error::{PluginError, PluginErrorKind, RegistryError};
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 pub use semver::Version;
 pub use update_status::UpdateStatus;
+pub use verify_policy::VerificationPolicy;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

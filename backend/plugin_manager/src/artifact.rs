@@ -52,6 +52,7 @@ use crate::artifact_download;
 use crate::artifact_extract;
 use crate::artifact_swap::{self, StagingDir};
 use crate::error::RegistryError;
+use crate::verify_policy::{expected_digest, VerificationPolicy};
 
 /// Default ceiling for the bytes pulled over the wire (or read from disk).
 pub const DEFAULT_MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
@@ -163,6 +164,9 @@ pub struct ArtifactSpec {
     pub binary_name: Option<String>,
     /// Optional post-extraction validator.
     pub verifier: Option<ArtifactVerifier>,
+    /// How strictly the digest is enforced. Defaults to
+    /// [`VerificationPolicy::RequireDigest`].
+    pub verification: VerificationPolicy,
 }
 
 impl std::fmt::Debug for ArtifactSpec {
@@ -175,6 +179,7 @@ impl std::fmt::Debug for ArtifactSpec {
             .field("size", &self.size)
             .field("binary_name", &self.binary_name)
             .field("verifier", &self.verifier.is_some())
+            .field("verification", &self.verification)
             .finish()
     }
 }
@@ -189,7 +194,19 @@ impl ArtifactSpec {
             size: None,
             binary_name: None,
             verifier: None,
+            verification: VerificationPolicy::RequireDigest,
         }
+    }
+
+    /// Overrides the digest-verification policy.
+    ///
+    /// The default ([`VerificationPolicy::RequireDigest`]) keeps the historical
+    /// mandatory-hash contract. Choose [`VerificationPolicy::AllowUnsigned`] only
+    /// for a trusted remote source that genuinely publishes no digest; every
+    /// other safety rail still applies.
+    pub fn with_verification(mut self, policy: VerificationPolicy) -> Self {
+        self.verification = policy;
+        self
     }
 
     /// Records the expected byte size (progress hint only; SHA-256 is the check).
@@ -415,13 +432,13 @@ impl ArtifactInstaller {
         target_dir: &Path,
         progress: ProgressReporter,
     ) -> Result<InstalledArtifact, RegistryError> {
-        let expected = normalize_sha256(&spec.sha256)?;
+        let expected = expected_digest(spec)?;
         let target = target_dir.to_path_buf();
         artifact_swap::validate_target(&target).await?;
 
         let staging = StagingDir::create(&target).await?;
         let outcome = self
-            .stage(spec, &target, &staging, &expected, &progress)
+            .stage(spec, &target, &staging, expected.as_deref(), &progress)
             .await;
         staging.remove().await;
         outcome
@@ -432,7 +449,7 @@ impl ArtifactInstaller {
         spec: &ArtifactSpec,
         target: &Path,
         staging: &StagingDir,
-        expected: &str,
+        expected: Option<&str>,
         progress: &ProgressReporter,
     ) -> Result<InstalledArtifact, RegistryError> {
         let artifact_path = staging.artifact_path();
@@ -496,7 +513,7 @@ impl std::fmt::Debug for ArtifactInstaller {
 }
 
 /// Validates and canonicalises the mandatory digest.
-fn normalize_sha256(raw: &str) -> Result<String, RegistryError> {
+pub(crate) fn normalize_sha256(raw: &str) -> Result<String, RegistryError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(RegistryError::ArtifactHashMissing);
