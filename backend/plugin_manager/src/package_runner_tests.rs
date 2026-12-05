@@ -57,6 +57,29 @@ fn accepts_plain_package_names_for_both_runners() {
 }
 
 #[test]
+fn accepts_scoped_npm_names_for_npx_only() {
+    for raw in ["@scope/name", "@google/gemini-cli", "@a1/b_c.d", "@s/n"] {
+        assert_eq!(name(PackageRunnerKind::Npx, raw).as_str(), raw);
+    }
+    // uvx never uses a scoped npm name.
+    let err = PackageName::parse(PackageRunnerKind::Uvx, "@scope/name").expect_err("uvx scoped");
+    assert_eq!(error_code(&err), "plugin_runner_invalid_package_name");
+    // Still exactly one slash, no traversal, no shell characters.
+    for raw in [
+        "@scope",
+        "@/name",
+        "@scope/",
+        "@a/b/c",
+        "@../x",
+        "@sc ope/x",
+        "@scope/x@1",
+    ] {
+        let err = PackageName::parse(PackageRunnerKind::Npx, raw).expect_err("bad scoped");
+        assert_eq!(error_code(&err), "plugin_runner_invalid_package_name");
+    }
+}
+
+#[test]
 fn rejects_blank_package_names() {
     for raw in ["", "   ", "\t\n"] {
         let err = PackageName::parse(PackageRunnerKind::Npx, raw).expect_err("blank is invalid");

@@ -105,10 +105,10 @@ impl fmt::Display for PackageRunnerKind {
 /// A package reference that passed the literal-only whitelist.
 ///
 /// The accepted grammar is deliberately narrow: ASCII letters, digits, `-`,
-/// `_` and `.`, starting with a letter or digit, no `..`. Scoped registry names
-/// (`@scope/name`) are rejected because the slash is a path separator, so
-/// callers must install a scoped package by its unscoped equivalent or an
-/// archive.
+/// `_` and `.`, starting with a letter or digit, no `..`. A scoped npm name
+/// (`@scope/name`) is additionally accepted **for `npx` only**, with exactly one
+/// `/` and each segment obeying the same charset — this is a literal argv token,
+/// never a path, so the scope slash is safe. Every other slash remains rejected.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PackageName(String);
 
@@ -135,6 +135,23 @@ impl PackageName {
         if raw.contains("..") {
             return reject("package name must not contain `..`");
         }
+        if let Some(scoped) = raw.strip_prefix('@') {
+            if kind != PackageRunnerKind::Npx {
+                return reject("scoped package names are only valid for npx");
+            }
+            let Some((scope, name)) = scoped.split_once('/') else {
+                return reject("scoped npm package names must be written `@scope/name`");
+            };
+            if scope.is_empty() || name.is_empty() || name.contains('/') {
+                return reject("scoped npm package name must have exactly one `/`");
+            }
+            if validate_segment(scope).is_none() || validate_segment(name).is_none() {
+                return reject(
+                    "scoped npm package segments must start with a letter or digit and use only [A-Za-z0-9._-]",
+                );
+            }
+            return Ok(Self(raw.to_string()));
+        }
         if let Some(bad) = raw
             .chars()
             .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
@@ -155,6 +172,21 @@ impl PackageName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// Validates one unscoped segment of a scoped npm name.
+fn validate_segment(segment: &str) -> Option<()> {
+    let first = segment.chars().next()?;
+    if !first.is_ascii_alphanumeric() {
+        return None;
+    }
+    if segment
+        .chars()
+        .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+    {
+        return None;
+    }
+    Some(())
 }
 
 impl fmt::Display for PackageName {
