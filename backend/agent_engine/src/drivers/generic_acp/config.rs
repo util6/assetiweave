@@ -15,7 +15,7 @@ use crate::sandbox::SandboxPlan;
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GenericAcpConfig {
-    /// ACP registry agent ID (for example `opencode`).
+    /// ACP registry agent ID (for example `example-agent`).
     #[serde(default)]
     pub agent: Option<String>,
     /// Custom local ACP executable; mutually exclusive with `agent`.

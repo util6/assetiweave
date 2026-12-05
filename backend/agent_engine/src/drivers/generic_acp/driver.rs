@@ -15,7 +15,9 @@ use async_trait::async_trait;
 use super::config::{parse_instance_config, resolve_launch};
 use super::registry::AcpRegistry;
 use super::session::GenericAcpSession;
-use crate::acp::{AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec};
+use crate::acp::{
+    AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, SharedAcpFlavorHook,
+};
 use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
 use crate::sandbox::{build_child_environment, plan_layout};
 
@@ -24,6 +26,7 @@ pub struct GenericAcpDriver {
     app_data_root: PathBuf,
     registry: Arc<AcpRegistry>,
     packer: Arc<dyn agent_contracts::PromptPacker>,
+    flavor_hook: Option<SharedAcpFlavorHook>,
 }
 
 impl GenericAcpDriver {
@@ -33,7 +36,14 @@ impl GenericAcpDriver {
             app_data_root: app_data_root.into(),
             registry: Arc::new(AcpRegistry::builtin()),
             packer: Arc::new(agent_contracts::T3CompatPacker),
+            flavor_hook: None,
         }
+    }
+
+    /// Injects an optional dialect hook (default: none, vendor-neutral behavior).
+    pub fn with_flavor_hook(mut self, hook: Option<SharedAcpFlavorHook>) -> Self {
+        self.flavor_hook = hook;
+        self
     }
 
     /// Replaces the curated registry (for example with a freshly downloaded snapshot).
@@ -176,7 +186,10 @@ impl ProviderAdapter for GenericAcpDriver {
             env: child_env,
             cwd: cwd.clone(),
         };
-        let runtime = Arc::new(AcpSessionRuntime::spawn_process(options, spawn).await?);
+        let runtime = Arc::new(
+            AcpSessionRuntime::spawn_process_with_hook(options, spawn, self.flavor_hook.clone())
+                .await?,
+        );
         let session_id = match input.resume_native_thread_id {
             Some(native) => {
                 let native = SessionId::new(native);

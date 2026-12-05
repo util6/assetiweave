@@ -3,6 +3,7 @@
 pub mod bridge;
 pub mod client;
 pub mod events;
+pub mod flavor;
 pub mod mcp_bridge;
 pub mod protocol_log;
 pub mod replay;
@@ -14,6 +15,7 @@ pub use bridge::{
     answers_to_content, elicitation_questions, AcpBridge, InputChoice, PermissionChoice,
 };
 pub use client::{AcpClientOptions, AcpConnection};
+pub use flavor::SharedAcpFlavorHook;
 pub use mcp_bridge::McpBridge;
 pub use protocol_log::{Direction, NdjsonProtocolLogger, NullProtocolLogger, ProtocolLogSink};
 pub use replay::{replay_transport, ReplayHandle, ReplayPhase, ReplayScript};

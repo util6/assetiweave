@@ -4,6 +4,7 @@
 //! `agent_contracts` <- `agent_engine` <- `agent_providers` <- `agent_orchestrator` <- `remote-control`.
 //! `asset_core` depends solely on `agent_contracts` via [`AgentExecutionPort`].
 
+pub mod acp_flavor;
 pub mod adapter;
 pub mod envelope;
 pub mod error;
@@ -13,6 +14,9 @@ pub mod extensions;
 pub mod ids;
 pub mod provider;
 
+pub use acp_flavor::{
+    AcpExtensionNotification, AcpFlavorContext, AcpFlavorHook, AcpMcpTransport, EmptyAcpFlavorHook,
+};
 pub use adapter::{
     ChatAttachment, ChatAttachmentKind, EnsureThreadRequest, ForkThreadRequest,
     InterruptTurnRequest, OpenSessionRequest, ProviderAdapter, ProviderEventStream,
