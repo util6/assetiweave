@@ -472,7 +472,8 @@ impl AcpMarketService {
                         // straight to the curated snapshot: a still-valid disk
                         // cache (e.g. from an earlier good fetch) is preferable.
                         // Carry the parse reason so the degradation is diagnosable.
-                        let reason = format!("remote ACP registry snapshot was unparsable: {error}");
+                        let reason =
+                            format!("remote ACP registry snapshot was unparsable: {error}");
                         let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
                         let notice = match state {
                             AcpMarketSourceState::CachedOffline => {

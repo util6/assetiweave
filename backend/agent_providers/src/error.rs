@@ -33,7 +33,10 @@ pub enum ProviderServiceError {
     #[error(
         "runtime '{driver}' cannot be removed while {active_sessions} active session(s) still use it"
     )]
-    RuntimeHasActiveSessions { driver: String, active_sessions: usize },
+    RuntimeHasActiveSessions {
+        driver: String,
+        active_sessions: usize,
+    },
     #[error("runtime '{driver}' is manually maintained and cannot be upgraded or uninstalled")]
     RuntimeManualOnly { driver: String },
     #[error("`{runner}` is required on this host to install a package runtime: {hint}")]

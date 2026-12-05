@@ -9,10 +9,11 @@
 use std::{sync::atomic::Ordering, time::Duration};
 
 use agent_contracts::{
-    provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPortError,
-    AgentExecutionRequest, MessageId, ModelSelection, PromptPackInput, PromptPacker, ProviderEvent,
-    ProviderSession, ProviderThreadBinding, ProviderTurnId, StartTurnRequest, T3CompatPacker,
-    ThreadId, TurnId, TurnMessageInput, TurnTerminalStatus, TurnUsage,
+    provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase,
+    AgentExecutionPortError, AgentExecutionRequest, MessageId, ModelSelection, PromptPackInput,
+    PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding, ProviderTurnId,
+    StartTurnRequest, T3CompatPacker, ThreadId, TurnId, TurnMessageInput, TurnTerminalStatus,
+    TurnUsage,
 };
 use futures_util::StreamExt;
 

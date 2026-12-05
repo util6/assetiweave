@@ -282,10 +282,14 @@ fn a_managed_root_with_a_parent_segment_is_refused() {
 fn resolve_strict_screens_candidates_without_touching_disk() {
     let root = ManagedRoot::new("/opt/app/runtimes").expect("root");
     assert_eq!(
-        root.resolve_strict("/opt/app/runtimes/kiro/versions/1").expect("inside"),
+        root.resolve_strict("/opt/app/runtimes/kiro/versions/1")
+            .expect("inside"),
         PathBuf::from("/opt/app/runtimes/kiro/versions/1")
     );
-    assert!(root.resolve_strict("/opt/app/runtimes").is_err(), "root itself");
+    assert!(
+        root.resolve_strict("/opt/app/runtimes").is_err(),
+        "root itself"
+    );
     assert!(
         root.resolve_strict("/opt/app/runtimes/../escape").is_err(),
         "parent traversal"

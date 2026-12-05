@@ -13,8 +13,8 @@ use std::{
 };
 
 use agent_contracts::{
-    AgentExecutionMode, AgentExecutionPort, AgentExecutionTarget, DriverKind, ProviderInstanceConfig,
-    ProviderInstanceId,
+    AgentExecutionMode, AgentExecutionPort, AgentExecutionTarget, DriverKind,
+    ProviderInstanceConfig, ProviderInstanceId,
 };
 use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost};
 use sha2::{Digest, Sha256};
@@ -27,7 +27,9 @@ use crate::{
         BinaryArchiveInstall, CustomRuntimeRegistration, ManagedRuntimeRequest,
         PackageRuntimeInstall,
     },
-    test_support::{execution_request, sandbox_anchors, FakeAdapter, MockRegistryReply, MockRegistryServer},
+    test_support::{
+        execution_request, sandbox_anchors, FakeAdapter, MockRegistryReply, MockRegistryServer,
+    },
 };
 
 type BoxedService = (ProviderService, ControlPlanePaths, PathAnchors);

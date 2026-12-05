@@ -303,7 +303,10 @@ impl AssetCoreExecutionBridge {
         record: ProviderInstanceRecord,
         observer: Option<Arc<dyn AgentExecutionObserver>>,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
-        let _lease = self.service.session_leases().acquire(record.driver().as_str());
+        let _lease = self
+            .service
+            .session_leases()
+            .acquire(record.driver().as_str());
         let started = Instant::now();
         let selection = self.model_selection(&record, &request.target);
         let thread_id = thread_id_for(&request.execution_id)?;
@@ -411,7 +414,10 @@ impl AssetCoreExecutionBridge {
                         binding,
                         thread_id,
                         workspace: Some(workspace),
-                        lease: self.service.session_leases().acquire(record.driver().as_str()),
+                        lease: self
+                            .service
+                            .session_leases()
+                            .acquire(record.driver().as_str()),
                     })),
                 );
             }
@@ -447,7 +453,10 @@ impl AssetCoreExecutionBridge {
                 )
                 .await?;
             entry.instance_id = record.config.instance_id.clone();
-            entry.lease = self.service.session_leases().acquire(record.driver().as_str());
+            entry.lease = self
+                .service
+                .session_leases()
+                .acquire(record.driver().as_str());
             entry.workspace = Some(workspace);
             if let Some(previous) = previous_workspace {
                 if let Err(error) = previous.cleanup().await {
