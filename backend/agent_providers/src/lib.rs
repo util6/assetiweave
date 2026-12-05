@@ -31,6 +31,7 @@ pub mod registry;
 pub mod repository;
 pub mod runtime;
 pub mod service;
+pub mod session_leases;
 pub mod status;
 
 pub use acp_market::{
@@ -63,6 +64,7 @@ pub use runtime::{
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
 
 #[cfg(test)]

@@ -25,6 +25,7 @@ use crate::{
         ManagedRuntimeRequest, PackageRuntimeInstall, ProgressCallback, RuntimeForm,
         RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
     },
+    session_leases::SessionLeaseRegistry,
     status::ProviderStatusCache,
 };
 
@@ -92,6 +93,8 @@ pub struct ProviderService {
     status_cache: ProviderStatusCache,
     http_quota: HttpQuotaClient,
     usage_aggregator: UsageAggregator,
+    /// Live-session leases that block a managed-runtime uninstall.
+    session_leases: SessionLeaseRegistry,
 }
 
 impl fmt::Debug for ProviderService {
@@ -139,7 +142,13 @@ impl ProviderService {
             status_cache,
             http_quota: HttpQuotaClient::new(),
             usage_aggregator: UsageAggregator,
+            session_leases: SessionLeaseRegistry::new(),
         })
+    }
+
+    /// Registry of live provider sessions, shared with the execution bridge.
+    pub(crate) fn session_leases(&self) -> &SessionLeaseRegistry {
+        &self.session_leases
     }
 
     // ---- accessors ------------------------------------------------------
@@ -355,11 +364,14 @@ impl ProviderService {
         Ok(record)
     }
 
-    /// Removes an app-owned runtime after proving it is unreferenced.
+    /// Removes an app-owned runtime after proving nothing is using it.
     ///
     /// Runs under the runtime single-flight gate so a concurrent install/upgrade
-    /// cannot race the removal. A still-enabled instance (or an in-flight
-    /// maintenance operation) rejects the request with a structured error.
+    /// cannot race the removal. Inside that gate both an active session (a live
+    /// one-shot turn or persistent session) and a still-enabled instance reject
+    /// the request with distinct structured errors, so a session that outlives a
+    /// disabled instance can never have its version directory deleted underneath
+    /// it.
     pub async fn uninstall_runtime(&self, driver: &DriverKind) -> Result<(), ProviderServiceError> {
         let scope = MaintenanceScope::runtime(driver.as_str());
         let driver_clone = driver.clone();
@@ -379,6 +391,13 @@ impl ProviderService {
                         driver: driver_clone.to_string(),
                     });
                 };
+                let active_sessions = self.session_leases.count(driver_clone.as_str());
+                if active_sessions > 0 {
+                    return Err(ProviderServiceError::RuntimeHasActiveSessions {
+                        driver: driver_clone.to_string(),
+                        active_sessions,
+                    });
+                }
                 let enabled = self
                     .repository
                     .count_enabled_instances_for_driver(&driver_clone)

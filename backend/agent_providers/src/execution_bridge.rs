@@ -33,6 +33,7 @@ use crate::{
     },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
     service::ProviderService,
+    session_leases::SessionLease,
 };
 
 /// Permission mode applied to every single-turn, non-interactive execution request.
@@ -69,6 +70,9 @@ struct PersistentEntry {
     thread_id: ThreadId,
     /// Scratch workspace owned by this session, cleaned up when the entry goes away.
     workspace: Option<ExecutionWorkspace>,
+    /// Keeps the runtime's active-session count up while this session is open, so
+    /// its managed version directory cannot be uninstalled underneath it.
+    lease: SessionLease,
 }
 
 #[derive(Clone)]
@@ -302,6 +306,7 @@ impl AssetCoreExecutionBridge {
         record: ProviderInstanceRecord,
         observer: Option<Arc<dyn AgentExecutionObserver>>,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        let _lease = self.service.session_leases().acquire(record.driver().as_str());
         let started = Instant::now();
         let selection = self.model_selection(&record, &request.target);
         let thread_id = thread_id_for(&request.execution_id)?;
@@ -409,6 +414,7 @@ impl AssetCoreExecutionBridge {
                         binding,
                         thread_id,
                         workspace: Some(workspace),
+                        lease: self.service.session_leases().acquire(record.driver().as_str()),
                     })),
                 );
             }
@@ -444,6 +450,7 @@ impl AssetCoreExecutionBridge {
                 )
                 .await?;
             entry.instance_id = record.config.instance_id.clone();
+            entry.lease = self.service.session_leases().acquire(record.driver().as_str());
             entry.workspace = Some(workspace);
             if let Some(previous) = previous_workspace {
                 if let Err(error) = previous.cleanup().await {

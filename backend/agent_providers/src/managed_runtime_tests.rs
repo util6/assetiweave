@@ -12,7 +12,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use agent_contracts::{DriverKind, ProviderInstanceConfig, ProviderInstanceId};
+use agent_contracts::{
+    AgentExecutionMode, AgentExecutionPort, AgentExecutionTarget, DriverKind, ProviderInstanceConfig,
+    ProviderInstanceId,
+};
 use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost};
 use sha2::{Digest, Sha256};
 
@@ -24,7 +27,7 @@ use crate::{
         BinaryArchiveInstall, CustomRuntimeRegistration, ManagedRuntimeRequest,
         PackageRuntimeInstall,
     },
-    test_support::{sandbox_anchors, MockRegistryReply, MockRegistryServer},
+    test_support::{execution_request, sandbox_anchors, FakeAdapter, MockRegistryReply, MockRegistryServer},
 };
 
 type BoxedService = (ProviderService, ControlPlanePaths, PathAnchors);
@@ -587,4 +590,186 @@ async fn custom_runtime_is_manual_and_never_touched() {
         std::fs::read(&external).expect("external still readable"),
         b"#!/bin/sh\necho vendored\n"
     );
+}
+
+// ---- F1: active session leases block uninstall ----------------------------
+
+/// Seeds a managed binary-archive runtime tree for `driver` on disk and returns
+/// its version directory so tests can assert it survives or is removed.
+fn seed_managed_runtime_tree(paths: &ControlPlanePaths, driver: &DriverKind) -> std::path::PathBuf {
+    let version_dir = paths
+        .managed_runtimes_dir
+        .join(driver.as_str())
+        .join("versions")
+        .join("1.0.0");
+    let bin_dir = version_dir.join("bin");
+    std::fs::create_dir_all(&bin_dir).expect("seed bin dir");
+    let binary = bin_dir.join("agent");
+    std::fs::write(&binary, b"#!/bin/sh\nexit 0\n").expect("seed binary");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    version_dir
+}
+
+async fn record_managed_runtime(
+    service: &ProviderService,
+    driver: &DriverKind,
+    version_dir: &Path,
+) {
+    let binary = version_dir.join("bin").join("agent");
+    service
+        .repository()
+        .upsert_runtime(&ProviderRuntimeRecord {
+            driver: driver.clone(),
+            source: RuntimeSource::Managed,
+            form: Some(RuntimeForm::BinaryArchive),
+            binary_path: Some(binary.to_string_lossy().into_owned()),
+            managed_dir: Some(version_dir.to_string_lossy().into_owned()),
+            version: Some("1.0.0".to_string()),
+            launch_args: Vec::new(),
+            env: BTreeMap::new(),
+            updated_at: chrono::Utc::now(),
+        })
+        .await
+        .expect("seed runtime record");
+}
+
+/// Opens the service, registers a fake adapter for `Codex`, and seeds a managed
+/// `Codex` runtime plus a matching instance. Returns everything a test needs.
+async fn codex_runtime_with_instance(
+    dir: &Path,
+) -> (
+    Arc<ProviderService>,
+    Arc<FakeAdapter>,
+    DriverKind,
+    ProviderInstanceId,
+    std::path::PathBuf,
+) {
+    let (service, paths, _anchors) = open_service(dir, None).await;
+    let driver = DriverKind::Codex;
+    let adapter = Arc::new(FakeAdapter::new(driver.clone()));
+    let adapter_handle: Arc<dyn agent_contracts::ProviderAdapter> = adapter.clone();
+    service.register_adapter(adapter_handle);
+
+    let version_dir = seed_managed_runtime_tree(&paths, &driver);
+    record_managed_runtime(&service, &driver, &version_dir).await;
+
+    let instance = service
+        .create_instance(
+            ProviderInstanceConfig::new(
+                ProviderInstanceId::parse("codex-work").expect("valid id"),
+                driver.clone(),
+            ),
+            None,
+        )
+        .await
+        .expect("create instance");
+
+    (
+        Arc::new(service),
+        adapter,
+        driver,
+        instance.config.instance_id,
+        version_dir,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn uninstall_is_rejected_while_a_session_is_active_even_after_disable() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (service, adapter, driver, instance_id, version_dir) =
+        codex_runtime_with_instance(dir.path()).await;
+    let bridge = service.execution_bridge();
+
+    // Open a persistent session and leave it open; its lease keeps the runtime busy.
+    let mut request = execution_request(
+        AgentExecutionTarget::for_instance(instance_id.clone()),
+        "hello",
+    );
+    request.mode = AgentExecutionMode::Persistent {
+        context_key: "tenant:ctx".to_string(),
+        replay: false,
+        restore_only: false,
+    };
+    bridge.execute(request).await.expect("persistent execute");
+    assert_eq!(
+        service.session_leases().count(driver.as_str()),
+        1,
+        "an open persistent session holds exactly one lease"
+    );
+    assert_eq!(adapter.closed_sessions(), 0, "session stays open");
+
+    // Disabling the instance only drops the enabled-instance reference, not the
+    // live session.
+    service
+        .set_instance_enabled(&instance_id, false)
+        .await
+        .expect("disable instance");
+
+    let error = service
+        .uninstall_runtime(&driver)
+        .await
+        .expect_err("active session must block uninstall");
+    assert_eq!(error.code(), "runtime_in_use");
+    assert!(
+        matches!(
+            &error,
+            ProviderServiceError::RuntimeHasActiveSessions { active_sessions, .. } if *active_sessions == 1
+        ),
+        "distinct active-session error: {error:?}"
+    );
+    assert!(
+        version_dir.exists(),
+        "version directory survives a session-blocked uninstall"
+    );
+
+    // Ending the session releases the lease synchronously; now removal proceeds.
+    drop(bridge);
+    assert_eq!(
+        service.session_leases().count(driver.as_str()),
+        0,
+        "dropping the bridge releases the lease"
+    );
+    service
+        .uninstall_runtime(&driver)
+        .await
+        .expect("uninstall after session ends");
+    assert!(!version_dir.exists(), "version directory safely removed");
+    assert!(service.runtime_for(&driver).await.expect("get").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_one_shot_turn_still_releases_its_lease() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (service, adapter, driver, instance_id, version_dir) =
+        codex_runtime_with_instance(dir.path()).await;
+    adapter.set_terminal(agent_contracts::TurnTerminalStatus::Failed, None);
+    let bridge = service.execution_bridge();
+
+    bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(instance_id.clone()),
+            "translate",
+        ))
+        .await
+        .expect_err("failed turn");
+    assert_eq!(
+        service.session_leases().count(driver.as_str()),
+        0,
+        "a failed one-shot turn must not leak its lease"
+    );
+
+    // With the instance disabled and no live session, the runtime is removable.
+    service
+        .set_instance_enabled(&instance_id, false)
+        .await
+        .expect("disable instance");
+    service
+        .uninstall_runtime(&driver)
+        .await
+        .expect("uninstall after failed turn");
+    assert!(!version_dir.exists());
 }
