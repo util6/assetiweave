@@ -95,7 +95,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "conversation.adapter.enable",
         "conversation.adapter.enable",
-        "Enable a conversation adapter in plugins.json",
+        "Enable a conversation adapter in plugin_enablements",
         Write,
         Friendly,
         false,
@@ -109,7 +109,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "conversation.adapter.disable",
         "conversation.adapter.disable",
-        "Disable a conversation adapter in plugins.json",
+        "Disable a conversation adapter in plugin_enablements",
         Write,
         Friendly,
         false,
@@ -284,7 +284,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "enable_conversation_adapter",
         "conversation.adapter.enable",
-        "Enable a conversation adapter in plugins.json",
+        "Enable a conversation adapter in plugin_enablements",
         Write,
         App,
         false,
@@ -298,7 +298,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "disable_conversation_adapter",
         "conversation.adapter.disable",
-        "Disable a conversation adapter in plugins.json",
+        "Disable a conversation adapter in plugin_enablements",
         Write,
         App,
         false,

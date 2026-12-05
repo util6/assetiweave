@@ -410,3 +410,22 @@ async fn a_hidden_window_does_not_tick() {
     let payload = harness.await_report(Duration::from_secs(4)).await;
     assert_eq!(domains(&payload), vec!["conversations"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cross_process_adapter_toggle_emits_adapters_invalidation() {
+    let mut harness = Harness::new().await;
+    harness.adopt_baseline();
+
+    let writer_service = AppService::from_runtime(&harness.writer);
+    writer_service
+        .set_conversation_adapter_enabled("codex", true)
+        .await
+        .expect("enable adapter in second service");
+
+    let payload = harness
+        .pump_mut()
+        .check(Trigger::Tick)
+        .expect("tick must announce adapters invalidation after enablement write");
+    assert_eq!(payload.tenant_id, harness.resident_tenant());
+    assert_eq!(domains(&payload), vec!["adapters"]);
+}

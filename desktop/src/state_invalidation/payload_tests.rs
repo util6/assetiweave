@@ -1,4 +1,4 @@
-use super::{StateInvalidatedPayload, PLUGIN_CONFIG_DOMAINS, STATE_INVALIDATED_EVENT};
+use super::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
 use crate::backend::domain::StateDomain;
 
 #[test]
@@ -41,16 +41,4 @@ fn duplicate_domains_collapse_to_one_token() {
     .expect("non-empty domains");
 
     assert_eq!(payload.domains, vec!["adapters".to_string()]);
-}
-
-#[test]
-fn plugin_config_changes_report_plugins_and_adapters_together() {
-    let payload = StateInvalidatedPayload::for_plugin_config("tenant-a");
-
-    assert_eq!(payload.tenant_id, "tenant-a");
-    assert_eq!(payload.domains, PLUGIN_CONFIG_DOMAINS);
-    assert_eq!(
-        serde_json::to_string(&payload).expect("serialize"),
-        r#"{"tenantId":"tenant-a","domains":["plugins","adapters"]}"#
-    );
 }

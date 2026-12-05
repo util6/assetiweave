@@ -16,7 +16,6 @@
 
 use crate::backend::infrastructure::runtime::AppRuntime;
 use crate::state_invalidation::bell::RevisionBell;
-use crate::state_invalidation::config_channel::PluginsFileChannel;
 use crate::state_invalidation::payload::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
 use crate::state_invalidation::pump::RevisionPump;
 use std::path::Path;
@@ -44,15 +43,13 @@ pub(crate) fn focus_signal() -> (FocusSignal, UnboundedReceiver<()>) {
     (FocusSignal { sender }, receiver)
 }
 
-/// Start both channels of the resident host.
+/// Start the resident state-invalidation doorbell pump.
 ///
-/// Never blocks startup: a failure to open the doorbell or the file watch is
-/// logged and that channel alone is disabled.
+/// Never blocks startup: a failure to open the doorbell is logged and the
+/// channel alone is disabled.
 pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: UnboundedReceiver<()>) {
-    let home_dir = runtime.config().home_dir.clone();
     let db_path = runtime.db_path().to_path_buf();
 
-    spawn_plugin_config_channel(&app, &home_dir, &runtime);
     spawn_revision_pump(&app, &db_path, runtime, focused);
 }
 
@@ -66,38 +63,6 @@ fn emit_invalidated(app: &AppHandle, payload: StateInvalidatedPayload) {
             error = %error,
             "failed to emit state-invalidated"
         );
-    }
-}
-
-fn spawn_plugin_config_channel(app: &AppHandle, home_dir: &Path, runtime: &Arc<AppRuntime>) {
-    let plugins_json = home_dir.join(plugin_manager::PLUGINS_FILE_NAME);
-    let tenant_runtime = runtime.clone();
-    let emit_app = app.clone();
-    let started = PluginsFileChannel::start(
-        plugins_json.clone(),
-        Box::new(move || tenant_runtime.context().tenant.id.clone()),
-        Box::new(move |payload| emit_invalidated(&emit_app, payload)),
-    );
-    match started {
-        Ok(channel) => {
-            // The OS watch must outlive this function: dropping it is exactly what
-            // stops event delivery. It is a single process-lifetime resource, so it
-            // is parked here rather than threaded through `AppState`.
-            std::mem::forget(channel);
-            tracing::info!(
-                action = "state_invalidation.watch",
-                path = %plugins_json.display(),
-                "watching plugins.json for cross-process enablement changes"
-            );
-        }
-        Err(error) => {
-            tracing::warn!(
-                action = "state_invalidation.watch",
-                path = %plugins_json.display(),
-                error = %error,
-                "plugins.json watch unavailable; plugin toggles from other processes will not be announced"
-            );
-        }
     }
 }
 
