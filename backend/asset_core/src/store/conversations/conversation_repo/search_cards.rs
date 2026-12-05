@@ -15,6 +15,7 @@ pub async fn search_conversation_cards_sqlx(
     semantic_roles: &[String],
     include_prompts: bool,
     include_cards: bool,
+    include_answers: bool,
     since: Option<&str>,
     until: Option<&str>,
     timeline: bool,
@@ -171,6 +172,9 @@ pub async fn search_conversation_cards_sqlx(
                         .map(Vec::as_slice)
                         .unwrap_or_default(),
                 ) {
+                    if !include_answers && is_answer_entry(&entry) {
+                        continue;
+                    }
                     if !allowed_semantic_roles.is_empty()
                         && entry
                             .semantic_role
@@ -405,6 +409,18 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         total_count: matches.total_count,
         hits,
     })
+}
+
+/// 单条检索条目是否属于固定骨架里的轮次最终回答。
+///
+/// 判定只看显式语义角色与卡片名（`answer` / `<adapter>.answer`），不看正文，
+/// 因此 `include_answers=false` 在事实回退扫描上与索引检索保持同一口径。
+fn is_answer_entry(entry: &ConversationSearchEntry) -> bool {
+    entry
+        .semantic_role
+        .as_deref()
+        .is_some_and(crate::backend::domain::is_answer_semantic_role)
+        || crate::backend::domain::is_answer_card_kind(entry.card_type.as_str())
 }
 
 /// 从索引文档标识里还原高信号语料信号。

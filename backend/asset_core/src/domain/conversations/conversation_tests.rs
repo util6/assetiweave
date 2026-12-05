@@ -126,3 +126,67 @@ fn sanitize_sync_error_message_masks_unix_user_paths() {
     let sanitized_empty = sanitize_sync_error_message(raw_empty, &[""]);
     assert_eq!(sanitized_empty, "No change in /custom/dir");
 }
+
+fn card_kind_definition_json(extra: serde_json::Value) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "id": "codex.plan",
+        "semantic_role": "plan",
+        "label": "Plan",
+        "default_renderer": "accordion",
+        "allowed_renderers": ["accordion", "markdown"]
+    });
+    for (key, extra) in extra.as_object().expect("object extras") {
+        value[key] = extra.clone();
+    }
+    value
+}
+
+#[test]
+fn conversation_card_kind_labels_resolve_by_locale_with_label_fallback() {
+    let definition: ConversationCardKindDefinition =
+        serde_json::from_value(card_kind_definition_json(serde_json::json!({
+            "labels": {
+                "zh": "计划",
+                "en": "Plan"
+            }
+        })))
+        .expect("card kind definition with localized labels");
+
+    assert_eq!(definition.label_for("zh"), "计划");
+    assert_eq!(definition.label_for("zh-CN"), "计划");
+    assert_eq!(definition.label_for("en"), "Plan");
+    assert_eq!(definition.label_for("en_US"), "Plan");
+    // 未声明的语言一律回退到清单里的单一 `label`，不做任何猜测。
+    assert_eq!(definition.label_for("ja"), "Plan");
+}
+
+#[test]
+fn conversation_card_kind_labels_are_optional_and_keep_deny_unknown_fields() {
+    let legacy: ConversationCardKindDefinition =
+        serde_json::from_value(card_kind_definition_json(serde_json::json!({})))
+            .expect("card kind definition without labels");
+    assert!(legacy.labels.is_none());
+    assert_eq!(legacy.label_for("zh"), "Plan");
+
+    // 只补一种语言时，另一种语言仍回退到 `label`。
+    let partially_localized: ConversationCardKindDefinition = serde_json::from_value(
+        card_kind_definition_json(serde_json::json!({ "labels": { "zh": "环境探查" } })),
+    )
+    .expect("card kind definition with one locale");
+    assert_eq!(partially_localized.label_for("zh"), "环境探查");
+    assert_eq!(partially_localized.label_for("en"), "Plan");
+
+    // 空白标签不等于已声明：仍回退到 `label`。
+    let blank: ConversationCardKindDefinition = serde_json::from_value(card_kind_definition_json(
+        serde_json::json!({ "labels": { "zh": "   " } }),
+    ))
+    .expect("card kind definition with blank locale");
+    assert_eq!(blank.label_for("zh"), "Plan");
+
+    // 清单根层的未知字段仍被拒绝。
+    let error = serde_json::from_value::<ConversationCardKindDefinition>(
+        card_kind_definition_json(serde_json::json!({ "unexpectedField": true })),
+    )
+    .expect_err("unknown manifest field must be rejected");
+    assert!(error.to_string().contains("unknown field"), "{error}");
+}

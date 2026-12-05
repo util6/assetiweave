@@ -73,6 +73,23 @@ pub(super) fn build_card_query(
     } else if !request.include_prompts {
         clauses.push(exact_clause(fields.document_kind, "card"));
     }
+    if !request.include_answers {
+        // 固定骨架的对称过滤：`include_answers=false` 一律排除轮次最终回答，
+        // 即使调用方在卡片/角色过滤里显式点名 `answer` 也以排除为准，结果确定。
+        clauses.push((
+            Occur::MustNot,
+            Box::new(BooleanQuery::new(vec![
+                exact_should_clause(
+                    fields.semantic_role,
+                    crate::backend::domain::ANSWER_SEMANTIC_ROLE,
+                ),
+                exact_should_clause(
+                    fields.card_kind,
+                    crate::backend::domain::ANSWER_SEMANTIC_ROLE,
+                ),
+            ])),
+        ));
+    }
     if let Some(adapter_id) = request.adapter_id.as_deref() {
         clauses.push(exact_clause(fields.adapter_id, adapter_id));
     }

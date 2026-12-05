@@ -48,31 +48,34 @@ impl ConversationExportContentFilter {
         self.0.get(kind).copied().unwrap_or(true)
     }
 
+    /// 内容节点可见性。
+    ///
+    /// 求值顺序固定为「原始 `node_type` 精确键 → 归一化 `semantic_role` 聚合键
+    /// （小写、`_`→`-`）→ 默认可见」，因此同一个 `false` 既能精确关掉某一张卡片，
+    /// 也能按聚合语义关掉一整族卡片，而缺省值永远是「可见」。
     pub fn is_visible_node(&self, kind: &str, semantic_role: Option<&str>) -> bool {
         if let Some(visible) = self.0.get(kind) {
             return *visible;
         }
-        if let Some(role) = semantic_role {
-            if let Some(visible) = self.0.get(role) {
+        if let Some(role) = semantic_role.and_then(normalized_export_semantic_role) {
+            if let Some(visible) = self.0.get(&role) {
                 return *visible;
             }
         }
-        self.0
-            .get(kind.rsplit('.').next().unwrap_or(kind))
-            .copied()
-            .unwrap_or(true)
+        true
     }
 }
 
+/// 语义角色的聚合键：小写并把 `_` 统一成 `-`；纯空白视同未声明。
+fn normalized_export_semantic_role(role: &str) -> Option<String> {
+    let normalized = role.trim().to_ascii_lowercase().replace('_', "-");
+    (!normalized.is_empty()).then_some(normalized)
+}
+
 impl Default for ConversationExportContentFilter {
+    /// 缺省是空映射：未显式置 `false` 的内容节点一律可见。
     fn default() -> Self {
-        Self(BTreeMap::from([
-            ("answer".to_string(), true),
-            ("tool".to_string(), true),
-            ("command".to_string(), true),
-            ("code".to_string(), true),
-            ("result".to_string(), true),
-        ]))
+        Self(BTreeMap::new())
     }
 }
 
@@ -326,6 +329,7 @@ pub struct ConversationSearchScope {
     pub semantic_roles: Vec<String>,
     pub include_prompts: bool,
     pub include_cards: bool,
+    pub include_answers: bool,
     pub since: Option<String>,
     pub until: Option<String>,
     pub timeline: bool,
@@ -355,3 +359,7 @@ pub struct ConversationSearchIncrementalScope {
     pub included_run_count: usize,
     pub changed_session_count: usize,
 }
+
+#[cfg(test)]
+#[path = "read_models_tests.rs"]
+mod tests;

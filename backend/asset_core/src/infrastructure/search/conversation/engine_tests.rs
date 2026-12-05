@@ -111,6 +111,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
+            include_answers: true,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -134,6 +135,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
+            include_answers: true,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -151,6 +153,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
+            include_answers: true,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -193,6 +196,7 @@ fn in_memory_index_searches_cards_by_related_id_fragments() {
                 semantic_roles: Vec::new(),
                 include_prompts: true,
                 include_cards: true,
+                include_answers: true,
                 limit: 20,
                 offset: 0,
                 adapter_id: None,
@@ -251,6 +255,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
             semantic_roles: Vec::new(),
             include_prompts: false,
             include_cards: true,
+            include_answers: true,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -269,6 +274,7 @@ fn in_memory_index_filters_dynamic_card_kinds_and_semantic_roles() {
             semantic_roles: vec!["reasoning".to_string()],
             include_prompts: false,
             include_cards: true,
+            include_answers: true,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -314,6 +320,7 @@ fn empty_and_non_empty_indexes_consistently_reject_unsearchable_queries() {
         semantic_roles: Vec::new(),
         include_prompts: true,
         include_cards: true,
+        include_answers: true,
         limit: 10,
         offset: 0,
         adapter_id: None,
@@ -396,4 +403,110 @@ fn session_search_aggregates_child_hits_to_the_visible_parent() {
         })
         .expect("search sessions without aggregation");
     assert_eq!(direct, vec!["child-session".to_string()]);
+}
+
+/// 固定骨架的对称过滤：`include_answers` 只影响轮次最终回答，不牵连其它卡片。
+#[test]
+fn in_memory_index_excludes_turn_answers_only_when_requested() {
+    let index = InMemoryConversationIndex::new().expect("create conversation index");
+    index
+        .replace_documents(&[
+            ConversationSearchDocument::scoped_document(
+                "prompt",
+                "session",
+                "session-1",
+                "turn-1-prompt",
+                "prompt",
+                "",
+                "Plan the release",
+                "shared evidence",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ),
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-1",
+                "turn-1:answer",
+                "answer",
+                "answer",
+                "Plan the release",
+                "shared evidence",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ),
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-1",
+                "turn-1:plan",
+                "codex.plan",
+                "plan",
+                "Plan the release",
+                "shared evidence",
+                "",
+                "",
+                "",
+                "",
+                "",
+            ),
+        ])
+        .expect("index documents");
+
+    let search = |include_answers: bool,
+                  include_prompts: bool,
+                  include_cards: bool,
+                  card_kinds: Vec<String>| {
+        index
+            .search_cards(&ConversationCardQuery {
+                query: "shared evidence".to_string(),
+                record_kind: "session".to_string(),
+                card_kinds,
+                semantic_roles: Vec::new(),
+                include_prompts,
+                include_cards,
+                include_answers,
+                limit: 20,
+                offset: 0,
+                adapter_id: None,
+                source_id: None,
+                project_path: None,
+            })
+            .expect("search cards")
+    };
+
+    let defaults = search(true, true, true, Vec::new());
+    assert_eq!(defaults.total_count, 3);
+
+    let without_answers = search(false, true, true, Vec::new());
+    assert_eq!(without_answers.total_count, 2);
+    assert!(without_answers
+        .hits
+        .iter()
+        .all(|hit| hit.card_type != "answer"));
+    assert!(without_answers
+        .hits
+        .iter()
+        .any(|hit| hit.card_type == "codex.plan"));
+    assert_eq!(without_answers.content_type_counts.get("answer"), None);
+    assert_eq!(
+        without_answers.content_type_counts.get("codex.plan"),
+        Some(&1)
+    );
+    assert_eq!(without_answers.semantic_role_counts.get("answer"), None);
+
+    // 与 `include_prompts` 互不影响：排除回答后仍可只取卡片。
+    let cards_only = search(false, false, true, Vec::new());
+    assert_eq!(cards_only.total_count, 1);
+    assert_eq!(cards_only.hits[0].card_type, "codex.plan");
+
+    // 与显式卡片过滤叠加：排除回答时连显式点名也不要。
+    let conflicting = search(false, false, true, vec!["answer".to_string()]);
+    assert_eq!(conflicting.total_count, 0);
 }

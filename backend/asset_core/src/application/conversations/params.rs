@@ -447,6 +447,9 @@ pub struct ConversationSearchParams {
     pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
+    /// 与 `include_prompts` 对称：`false` 只排除轮次最终回答，缺省视为包含。
+    #[serde(default, alias = "includeAnswers")]
+    pub include_answers: Option<bool>,
     pub since: Option<String>,
     pub until: Option<String>,
     #[serde(default)]
@@ -478,6 +481,8 @@ pub struct ConversationIncrementalSearchParams {
     pub include_prompts: Option<bool>,
     #[serde(default, alias = "includeCards")]
     pub include_cards: Option<bool>,
+    #[serde(default, alias = "includeAnswers")]
+    pub include_answers: Option<bool>,
     #[serde(default, alias = "recentRuns")]
     pub recent_runs: Option<usize>,
     pub limit: Option<usize>,
@@ -499,6 +504,7 @@ impl ConversationIncrementalSearchParams {
             semantic_roles: self.semantic_roles,
             include_prompts: self.include_prompts,
             include_cards: self.include_cards,
+            include_answers: self.include_answers,
             since: None,
             until: None,
             timeline: false,

@@ -373,6 +373,7 @@ impl CliService {
             semantic_roles: vec![],
             include_prompts: None,
             include_cards: None,
+            include_answers: None,
             since: request.since,
             until: request.until,
             timeline: request.timeline,

@@ -104,6 +104,8 @@ pub struct ConversationCardQuery {
     pub semantic_roles: Vec<String>,
     pub include_prompts: bool,
     pub include_cards: bool,
+    /// 是否检索轮次最终回答（固定骨架的另一半）；缺省包含，`false` 时无条件排除。
+    pub include_answers: bool,
     pub limit: usize,
     pub offset: usize,
     pub adapter_id: Option<String>,
