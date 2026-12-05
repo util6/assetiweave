@@ -261,8 +261,8 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
     Ok(())
 }
 
-/// Enable/disable share one path: flip `plugins.json`, then render the exact
-/// state the backend persisted (never an optimistic local guess).
+/// Enable/disable share one path: update SQLite `plugin_enablements`, then
+/// render the exact state the backend persisted (never an optimistic local guess).
 async fn render_adapter_toggle(
     service: &CliService,
     adapter_id: String,

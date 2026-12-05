@@ -306,13 +306,13 @@ async fn cursor_writes_compose_without_clobbering() {
 
     stamp_conversation_sync_contract_sqlx(
         pool,
-        TENANT,
-        "codex-live",
-        "codex",
-        Some("hash-a"),
-        Some(2),
-        4,
-        Some(6),
+        ConversationStreamRef::new(TENANT, "codex-live", "codex"),
+        ConversationSyncContract {
+            adapter_content_hash: Some("hash-a"),
+            card_contract_version: Some(2),
+            payload_policy_version: 4,
+            projection_version: Some(6),
+        },
     )
     .await
     .expect("stamp contract");

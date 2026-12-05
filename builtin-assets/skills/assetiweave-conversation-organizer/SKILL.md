@@ -105,7 +105,7 @@ aiwc conversation sync --adapter <adapter-id>
 
 `conversation adapter upgrade` 是唯一的提升入口（已无独立的注册子命令）：它既能刷新已安装适配器，也能首次导入新包。用户模式首次导入需要显式 `--yes`；`-d` / `--developer` 开发模式与 `--dry-run` 预览都不需要。完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
 
-临时停用/恢复某个已安装 adapter 用 `aiwc conversation adapter disable <id>` / `aiwc conversation adapter enable <id>`：两者只写 `$ASSETIWEAVE_HOME/plugins.json`（唯一启停真相源），不碰 SQLite，也不重启进程即可生效；桌面端同名开关读到的是同一份状态。`--format json` 稳定返回 `adapterId` / `enabled` / `pluginsFile` / `source` 四个字段。
+临时停用/恢复某个已安装 adapter 用 `aiwc conversation adapter disable <id>` / `aiwc conversation adapter enable <id>`：两者原子写入 SQLite `plugin_enablements`（唯一启停真相源）并全租户推进 `adapters` 修订，不修改历史记录、也不重启进程即可生效；桌面端同名开关读到的是同一份状态。`--format json` 稳定返回 `adapterId` / `enabled` / `pluginId` / `source` 四个字段。
 
 
 ## 完成检查

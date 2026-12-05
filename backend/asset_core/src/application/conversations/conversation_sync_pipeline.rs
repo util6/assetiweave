@@ -92,7 +92,7 @@ impl AppService {
             })
             .filter_map(|source| {
                 matched_any_source = true;
-                // #346: participation is the user's `plugins.json` declaration,
+                // Participation is the user's `plugin_enablements` declaration,
                 // never the legacy `conversation_streams.enabled` column. A declared
                 // plugin whose disk directory is missing/corrupt is reported as an
                 // "unavailable" skip instead of being silently dropped or flipping
@@ -121,11 +121,18 @@ impl AppService {
             ));
         }
 
-        // #349: classify the run (ran vs an empty run) and collect plugin-level
-        // skips once the participating sources are known. `adapter_map` still owns
-        // every installed adapter and `skipped` is already complete here, so the
-        // diagnostics never introduce a second enablement/unavailable check.
-        let diagnostics = diagnose_sync(adapter_map.values(), &enablement, &skipped);
+        // #349: classify the run against adapters matching the requested
+        // `--adapter` / `record_kind` scope so an empty web or filtered run is
+        // never masked by unrelated enabled adapters.
+        let diagnostics = diagnose_sync(
+            filter_target_adapters(
+                adapter_map.values(),
+                params.adapter_id.as_deref(),
+                record_kind,
+            ),
+            &enablement,
+            &skipped,
+        );
         let empty_run = diagnostics.outcome.is_empty_run();
 
         let mut adapter_groups: std::collections::BTreeMap<String, Vec<ConversationStream>> =
@@ -599,7 +606,7 @@ impl AppService {
             // real, actionable miss — never swallowed by the #349 empty-run
             // outcome. Name the target so the user can fix it.
             return Err(AppError::NotFound(format!(
-                "no matching conversation sources for {}; install the plugin or enable it in plugins.json",
+                "no matching conversation sources for {}; install or enable the plugin first",
                 describe_explicit_target(&params)
             )));
         }

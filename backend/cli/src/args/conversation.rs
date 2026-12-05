@@ -322,13 +322,13 @@ pub enum ConversationAdapterCommands {
     Unregister(ConversationAdapterUnregisterArgs),
 
     #[command(
-        about = "Enable a conversation adapter in plugins.json",
+        about = "Enable a conversation adapter in SQLite plugin_enablements",
         after_long_help = crate::affordance::conversation::help("adapter enable")
     )]
     Enable(ConversationAdapterToggleArgs),
 
     #[command(
-        about = "Disable a conversation adapter in plugins.json",
+        about = "Disable a conversation adapter in SQLite plugin_enablements",
         after_long_help = crate::affordance::conversation::help("adapter disable")
     )]
     Disable(ConversationAdapterToggleArgs),

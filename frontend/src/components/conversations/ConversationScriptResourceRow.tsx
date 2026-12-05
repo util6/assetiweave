@@ -43,7 +43,7 @@ export function ConversationScriptResourceRow({
 }: {
   changeDisabled: boolean;
   disabled: boolean;
-  /** Effective enablement from `plugins.json`; absent for uninstalled items. */
+  /** Effective enablement from SQLite `plugin_enablements`; absent for uninstalled items. */
   enabled?: boolean;
   entry: ConversationAdapterPackageCatalogEntry;
   onInstall: () => void;
@@ -163,7 +163,7 @@ export function ConversationScriptResourceRow({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {entry.installed_adapter && onToggleEnabled ? (
+        {entry.installed && onToggleEnabled ? (
           <div className="flex items-center gap-2">
             <Badge tone={enabled ? "create" : "neutral"}>
               {t(

@@ -312,6 +312,8 @@ export const settingsZh = {
   "settings.conversation.syncGuideEnable": "前往启用插件",
   "settings.conversation.syncGuideRepair": "前往修复插件",
   "settings.conversation.syncGuideOpen": "打开插件设置",
+  "settings.conversation.pluginMarket": "解析器插件市场",
+  "settings.conversation.openPluginMarket": "打开插件市场",
   "settings.conversation.sessionBrowserSize": "Session 浏览字号",
   "settings.conversation.contentCardColors": "内容卡片颜色",
   "settings.conversation.addCardKind": "添加历史卡片类型",

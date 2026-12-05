@@ -230,97 +230,128 @@ pub fn render_conversation_sync(result: &serde_json::Value, format: OutputFormat
     }
 }
 
-fn render_conversation_sync_human(result: &serde_json::Value) {
-    let outcome = result
-        .get("outcome")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("ran");
-    let skipped_plugins = result
-        .get("skippedPlugins")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let dry_run = result
-        .get("dry_run")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    let mode = result
-        .get("mode")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("incremental");
-    let source_count = result
-        .get("results")
-        .and_then(serde_json::Value::as_array)
-        .map_or(0, Vec::len);
-    let error_count = result
-        .get("errors")
-        .and_then(serde_json::Value::as_array)
-        .map_or(0, Vec::len);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+enum SyncOutcomeKind {
+    #[default]
+    Ran,
+    NoInstalledPlugins,
+    NoEnabledPlugins,
+    EnabledPluginsUnavailable,
+    #[serde(other)]
+    Other,
+}
 
-    if outcome != "ran" {
-        println!("Nothing was synced: {}.", empty_run_reason(outcome));
+impl SyncOutcomeKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Ran => "ran",
+            Self::NoInstalledPlugins => "no_installed_plugins",
+            Self::NoEnabledPlugins => "no_enabled_plugins",
+            Self::EnabledPluginsUnavailable => "enabled_plugins_unavailable",
+            Self::Other => "unknown",
+        }
+    }
+
+    fn empty_run_reason(self) -> &'static str {
+        match self {
+            Self::NoInstalledPlugins => "no conversation plugin is installed",
+            Self::NoEnabledPlugins => "no conversation plugin is enabled",
+            Self::EnabledPluginsUnavailable => {
+                "every enabled conversation plugin is unavailable (missing or corrupt)"
+            }
+            Self::Ran | Self::Other => "no conversation plugin could take part",
+        }
+    }
+
+    fn empty_run_hint(self) -> &'static str {
+        match self {
+            Self::NoInstalledPlugins => {
+                "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to install a plugin, then 'aiwc conversation sync'"
+            }
+            Self::NoEnabledPlugins => {
+                "Hint: run 'aiwc conversation adapter enable <PLUGIN_ID>', then 'aiwc conversation sync'"
+            }
+            Self::EnabledPluginsUnavailable => {
+                "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to repair the plugin directory, then 'aiwc conversation sync'"
+            }
+            Self::Ran | Self::Other => {
+                "Hint: run 'aiwc conversation adapter list' and 'aiwc conversation sync'"
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SkippedPluginView {
+    #[serde(default = "default_sync_field")]
+    plugin_id: String,
+    #[serde(default = "default_sync_field")]
+    reason: String,
+}
+
+fn default_sync_field() -> String {
+    "-".to_string()
+}
+
+fn default_sync_mode() -> String {
+    "incremental".to_string()
+}
+
+#[derive(Debug, Clone, serde::Deserialize, Default)]
+struct ConversationSyncRenderView {
+    #[serde(default)]
+    outcome: SyncOutcomeKind,
+    #[serde(default, rename = "skippedPlugins")]
+    skipped_plugins: Vec<SkippedPluginView>,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default = "default_sync_mode")]
+    mode: String,
+    #[serde(default)]
+    results: Vec<serde_json::Value>,
+    #[serde(default)]
+    errors: Vec<serde_json::Value>,
+}
+
+fn render_conversation_sync_human(result: &serde_json::Value) {
+    let view: ConversationSyncRenderView =
+        serde_json::from_value(result.clone()).unwrap_or_default();
+
+    if view.outcome != SyncOutcomeKind::Ran {
+        println!("Nothing was synced: {}.", view.outcome.empty_run_reason());
         // 空跑不是失败（退出码仍是 0），但必须有肉眼可见的原因与判定字段。
-        println!("Reason: {outcome}");
+        println!("Reason: {}", view.outcome.as_str());
         println!("Progress: 0 sources · sync cursors unchanged");
-        print_plugin_skips(&skipped_plugins);
-        println!("{}", empty_run_hint(outcome));
+        print_plugin_skips(&view.skipped_plugins);
+        println!("{}", view.outcome.empty_run_hint());
         return;
     }
 
-    let dry_run_marker = if dry_run { "DRY RUN — " } else { "" };
+    let dry_run_marker = if view.dry_run { "DRY RUN — " } else { "" };
     println!(
-        "{dry_run_marker}Synced {source_count} source(s) in {mode} mode ({error_count} error(s), {} plugin(s) skipped).",
-        skipped_plugins.len()
+        "{dry_run_marker}Synced {} source(s) in {} mode ({} error(s), {} plugin(s) skipped).",
+        view.results.len(),
+        view.mode,
+        view.errors.len(),
+        view.skipped_plugins.len()
     );
-    print_plugin_skips(&skipped_plugins);
-    if !skipped_plugins.is_empty() {
+    print_plugin_skips(&view.skipped_plugins);
+    if !view.skipped_plugins.is_empty() {
         println!(
-            "Hint: run 'aiwc conversation adapter list' to inspect them, or enable a plugin in plugins.json and run 'aiwc conversation sync' again"
+            "Hint: run 'aiwc conversation adapter list' to inspect them, or enable a plugin with 'aiwc conversation adapter enable <PLUGIN_ID>' and run 'aiwc conversation sync' again"
         );
     }
 }
 
-fn empty_run_reason(outcome: &str) -> &'static str {
-    match outcome {
-        "no_installed_plugins" => "no conversation plugin is installed",
-        "no_enabled_plugins" => "no conversation plugin is enabled in plugins.json",
-        "enabled_plugins_unavailable" => {
-            "every enabled conversation plugin is unavailable (missing or corrupt)"
-        }
-        _ => "no conversation plugin could take part",
-    }
-}
-
-fn empty_run_hint(outcome: &str) -> &'static str {
-    match outcome {
-        "no_installed_plugins" => {
-            "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to install a plugin, then 'aiwc conversation sync'"
-        }
-        "no_enabled_plugins" => {
-            "Hint: run 'aiwc conversation adapter enable <PLUGIN_ID>' (or add the id to \"enabledPlugins\" in $ASSETIWEAVE_HOME/plugins.json), then 'aiwc conversation sync'"
-        }
-        "enabled_plugins_unavailable" => {
-            "Hint: run 'aiwc conversation adapter upgrade <PACKAGE_DIR> --yes' to repair the plugin directory, then 'aiwc conversation sync'"
-        }
-        _ => "Hint: run 'aiwc conversation adapter list' and 'aiwc conversation sync'",
-    }
-}
-
-fn print_plugin_skips(skipped_plugins: &[serde_json::Value]) {
+fn print_plugin_skips(skipped_plugins: &[SkippedPluginView]) {
     if skipped_plugins.is_empty() {
         return;
     }
     println!("Skipped plugins:");
     for plugin in skipped_plugins {
-        let plugin_id = plugin
-            .get("pluginId")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("-");
-        let reason = plugin
-            .get("reason")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("-");
-        println!("  - {plugin_id} ({reason})");
+        println!("  - {} ({})", plugin.plugin_id, plugin.reason);
     }
 }
 
@@ -353,7 +384,7 @@ pub fn render_conversation_adapters(
                     Cell::new(&a.name),
                     Cell::new(&a.version),
                     Cell::new(format!("{:?}", a.kind)),
-                    // #348: enablement is the plugins.json declaration, so the
+                    // Enablement is read from SQLite `plugin_enablements`, so the
                     // list must show it — this is where a disabled adapter is
                     // visible without a separate status call.
                     Cell::new(if a.enabled { "yes" } else { "no" }),

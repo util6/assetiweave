@@ -1,6 +1,10 @@
 /* @vitest-environment jsdom */
 
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
   cleanup,
   fireEvent,
   render,
@@ -17,6 +21,11 @@ import {
   it,
   vi,
 } from "vitest";
+import { conversationKeys } from "../../app/query/conversationQueries";
+import {
+  QueryScopeContext,
+  type QueryScopeContextValue,
+} from "../../app/query/QueryScopeProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import type { ConversationAdapterPackageCatalogEntry } from "../../services/conversations";
 import { ConversationScriptResourcePanel } from "./ConversationScriptResourcePanel";
@@ -112,9 +121,9 @@ describe("ConversationScriptResourcePanel", () => {
     serviceMocks.register.mockReset().mockResolvedValue({});
     serviceMocks.setEnabled.mockReset().mockResolvedValue({
       adapterId: "builtin-codex",
+      pluginId: "com.assetiweave.builtin-codex",
       enabled: false,
-      pluginsFile: "/tmp/home/plugins.json",
-      source: "plugins.json",
+      source: "sqlite",
     });
     serviceMocks.update.mockReset().mockResolvedValue({
       id: "update-1",
@@ -277,19 +286,24 @@ describe("ConversationScriptResourcePanel", () => {
   it("does not re-trigger initial loading when parent re-renders with new callback references", async () => {
     serviceMocks.list.mockResolvedValue(entries);
 
+    const queryClient = createTestQueryClient();
     function DynamicParent({ step }: { step: number }) {
       return (
-        <I18nProvider>
-          <ConversationScriptResourcePanel
-            onInstalled={() => {}}
-            onManifestSelect={() => {}}
-            onNotify={() => {}}
-            onNotifyError={() => {
-              void step;
-            }}
-            recordKind="session"
-          />
-        </I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <QueryScopeContext.Provider value={testScopeValue}>
+            <I18nProvider>
+              <ConversationScriptResourcePanel
+                onInstalled={() => {}}
+                onManifestSelect={() => {}}
+                onNotify={() => {}}
+                onNotifyError={() => {
+                  void step;
+                }}
+                recordKind="session"
+              />
+            </I18nProvider>
+          </QueryScopeContext.Provider>
+        </QueryClientProvider>
       );
     }
 
@@ -314,7 +328,6 @@ describe("ConversationScriptResourcePanel", () => {
     expect(
       await screen.findByText("io.github.util6.codex-session"),
     ).toBeTruthy();
-    expect(screen.getByText("Codex Live · codex")).toBeTruthy();
     expect(
       screen.getByText(/Improve Codex session parsing compatibility/),
     ).toBeTruthy();
@@ -401,9 +414,8 @@ describe("ConversationScriptResourcePanel", () => {
     ]);
     renderPanel();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Check for updates" }),
-    );
+    expect(await screen.findByText("Built-in Codex")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
 
     await waitFor(() =>
       expect(serviceMocks.checkUpdates).toHaveBeenCalledWith({ force: true }),
@@ -808,17 +820,7 @@ describe("ConversationScriptResourcePanel", () => {
         update_available: false,
       },
     ]);
-    render(
-      <I18nProvider>
-        <ConversationScriptResourcePanel
-          onInstalled={vi.fn()}
-          onManifestSelect={vi.fn()}
-          onNotify={onNotify}
-          onNotifyError={vi.fn()}
-          recordKind="session"
-        />
-      </I18nProvider>,
-    );
+    renderPanel({ onNotify });
 
     expect(
       await screen.findByRole("tab", { name: /Updates \(2\)/ }),
@@ -866,17 +868,7 @@ describe("ConversationScriptResourcePanel", () => {
       details: null,
     });
     const onNotifyError = vi.fn();
-    render(
-      <I18nProvider>
-        <ConversationScriptResourcePanel
-          onInstalled={vi.fn()}
-          onManifestSelect={vi.fn()}
-          onNotify={vi.fn()}
-          onNotifyError={onNotifyError}
-          recordKind="session"
-        />
-      </I18nProvider>,
-    );
+    renderPanel({ onNotifyError });
 
     expect(
       await screen.findByText(
@@ -951,9 +943,9 @@ describe("ConversationScriptResourcePanel", () => {
   it("never flips optimistically when the backend keeps the adapter enabled", async () => {
     serviceMocks.setEnabled.mockResolvedValueOnce({
       adapterId: "builtin-codex",
+      pluginId: "com.assetiweave.builtin-codex",
       enabled: true,
-      pluginsFile: "/tmp/home/plugins.json",
-      source: "plugins.json",
+      source: "sqlite",
     });
 
     renderPanel();
@@ -970,20 +962,123 @@ describe("ConversationScriptResourcePanel", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
   });
+
+  it("renders enable switch and toggles via package adapter_id even when installed_adapter projection is null", async () => {
+    const missingAdapterEntry: ConversationAdapterPackageCatalogEntry = {
+      ...entries[1],
+      installed: true,
+      enabled: false,
+      installed_adapter: null,
+      status: "manifest_invalid",
+    };
+    serviceMocks.list.mockResolvedValue([missingAdapterEntry]);
+    serviceMocks.setEnabled.mockResolvedValueOnce({
+      adapterId: "codex",
+      pluginId: "com.assetiweave.codex-session",
+      enabled: true,
+      source: "sqlite",
+    });
+
+    renderPanel();
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Codex Session Parser/,
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(serviceMocks.setEnabled).toHaveBeenCalledWith("codex", true),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("switch", { name: /Codex Session Parser/ })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+  });
+
+  it("refetches and renders updated switch state when adaptersPrefix is invalidated", async () => {
+    const updatedEntries = entries.map((entry, index) =>
+      index === 0
+        ? {
+            ...entry,
+            enabled: false,
+            installed_adapter: {
+              ...entry.installed_adapter!,
+              enabled: false,
+            },
+          }
+        : entry,
+    );
+    serviceMocks.list
+      .mockResolvedValueOnce(entries)
+      .mockResolvedValueOnce(updatedEntries);
+
+    const { queryClient } = renderPanel();
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Built-in Codex/,
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+    await queryClient.invalidateQueries({
+      queryKey: conversationKeys.adaptersPrefix(TEST_SCOPE),
+    });
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("switch", { name: /Built-in Codex/ })
+          .getAttribute("aria-checked"),
+      ).toBe("false"),
+    );
+  });
 });
 
-function renderPanel() {
-  return render(
-    <I18nProvider>
-      <ConversationScriptResourcePanel
-        onInstalled={vi.fn()}
-        onManifestSelect={vi.fn()}
-        onNotify={vi.fn()}
-        onNotifyError={vi.fn()}
-        recordKind="session"
-      />
-    </I18nProvider>,
+const TEST_SCOPE = { tenantId: "default", epoch: 1 };
+
+const testScopeValue = {
+  scope: TEST_SCOPE,
+  activeTenant: null,
+  tenants: [],
+  loading: false,
+  tenantBusy: false,
+  error: null,
+  switchActiveTenant: vi.fn(),
+  createLocalTenant: vi.fn(),
+  reloadTenants: vi.fn(async () => {}),
+} as unknown as QueryScopeContextValue;
+
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+}
+
+function renderPanel(options: {
+  onNotify?: () => void;
+  onNotifyError?: () => void;
+} = {}) {
+  const queryClient = createTestQueryClient();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <QueryScopeContext.Provider value={testScopeValue}>
+        <I18nProvider>
+          <ConversationScriptResourcePanel
+            onInstalled={vi.fn()}
+            onManifestSelect={vi.fn()}
+            onNotify={options.onNotify ?? vi.fn()}
+            onNotifyError={options.onNotifyError ?? vi.fn()}
+            recordKind="session"
+          />
+        </I18nProvider>
+      </QueryScopeContext.Provider>
+    </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 function detailFieldValue(label: string): string | null | undefined {

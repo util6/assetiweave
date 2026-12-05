@@ -35,10 +35,17 @@ import {
  * `TaskNotificationBubble` so the same unified channel that announces a task can
  * also send the user to the surface that fixes it (#352).
  */
-export interface TaskNotificationAction {
-  label: string;
-  panel: SettingsPanelId;
-}
+export type TaskNotificationAction =
+  | {
+      label: string;
+      kind: "scriptMarket";
+      recordKind?: "session" | "web";
+    }
+  | {
+      label: string;
+      kind?: "settings";
+      panel: SettingsPanelId;
+    };
 
 export interface TaskNotificationItem {
   id: string;
@@ -46,6 +53,7 @@ export interface TaskNotificationItem {
   title: string;
   message: string;
   isFailure: boolean;
+  tone?: "info" | "warning" | "error";
   durationMs: number;
   createdAt: number;
   action?: TaskNotificationAction;
@@ -66,6 +74,7 @@ function conversationSyncCopy(
   title: string;
   message: string;
   action?: TaskNotificationAction;
+  tone: "info" | "warning" | "error";
   isEmptyRun: boolean;
 } | null {
   if (task.kind !== CONVERSATION_SYNC_KIND) {
@@ -95,18 +104,26 @@ function conversationSyncCopy(
         ].join("\n")
       : body;
 
-  const action =
+  const action: TaskNotificationAction | undefined =
     notice.guideTarget && notice.guideLabelKey
-      ? {
-          label: t(notice.guideLabelKey),
-          panel: notice.guideTarget,
-        }
+      ? notice.guideTarget === "scriptMarket"
+        ? {
+            label: t(notice.guideLabelKey),
+            kind: "scriptMarket",
+            recordKind: "session",
+          }
+        : {
+            label: t(notice.guideLabelKey),
+            kind: "settings",
+            panel: notice.guideTarget,
+          }
       : undefined;
 
   return {
     title: t(notice.titleKey, notice.titleParams),
     message,
     action,
+    tone: notice.tone,
     isEmptyRun: notice.isEmptyRun,
   };
 }
@@ -268,6 +285,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         title: syncCopy?.title ?? title,
         message: syncCopy?.message ?? message,
         isFailure,
+        tone: syncCopy?.tone,
         durationMs:
           syncCopy?.isEmptyRun && !isFailure
             ? Math.max(durationMs, 12000)

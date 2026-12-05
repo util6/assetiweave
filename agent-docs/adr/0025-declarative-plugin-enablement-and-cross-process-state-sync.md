@@ -1,7 +1,7 @@
 # ADR-0025: 声明式插件开关真相源与零膨胀跨进程状态同步
 
-- **状态**: Accepted (Spec 02 / #331)
-- **日期**: 2026-12-04
+- **状态**: Accepted (Spec 02 / #331；2026-12-05 修订：收口至 SQLite `plugin_enablements` 单表)
+- **日期**: 2026-12-04（修订：2026-12-05）
 - **关联 Issue**: [#331](https://github.com/util6/assetiweave/issues/331)
 - **关联 Spec**: [Spec 01 #330](https://github.com/util6/assetiweave/issues/330)（`plugin_manager` 底座与 `com.assetiweave.*` 品牌 ID）为本决策的前置依赖
 - **关系说明**:
@@ -23,27 +23,28 @@
 
 ---
 
-## 2. 决策 1：`plugins.json` 是插件启停的唯一声明式真相源
+## 2. 决策 1：SQLite `plugin_enablements` 表是插件启停的唯一声明式真相源
 
-- 位置：`$ASSETIWEAVE_HOME/plugins.json`，由 `plugin_manager::EnabledPluginsStore` 原子写入（临时文件 + 重命名）。
-- 作用域：**本机全局**（与磁盘插件安装目录一致），不按租户拆分。
-- 内容：仅完整且终身冻结的品牌包 ID 列表（`com.assetiweave.*`），结构为 `{ "schemaVersion": 1, "enabledPlugins": [...] }`。
-- 判定：同步管线、适配器列表与运行时状态、桌面设置页、`aiwc conversation adapter enable/disable` 一律直接读该文件，**不得**在常驻进程中缓存启用集合作为第二真相源。
-- 初始化：仅在文件缺失时按当前已安装且有效的插件播种一次；文件一旦存在，程序永不重新生成覆盖。
-- 对账边界：启动对账、包异常检测**严禁**反向篡改用户声明；磁盘上缺失/损坏的已启用插件在同步时记为「不可用跳过」原因，修复后自动恢复，历史已同步会话永不隐藏。
-- 网页账号边界：网页同步执行条件为「所属网页插件在 `plugins.json` 中启用」**且** `accounts.status == Active`；账号级启停仍由 SQLite 账号表管理。
+> **2026-12-05 演进修订**：初版方案曾以 `$ASSETIWEAVE_HOME/plugins.json` 承载声明列表并辅以桌面端文件监听；实际运行中手工编辑 JSON 尾逗号易触发静默回落全禁用，且文件与 SQLite `state_revisions` 跨进程事务割裂，增加双源脑裂面。现已全面收口到独立的 SQLite 声明表 `plugin_enablements`，并退役运行时 `plugins.json` 读写与桌面端 `PluginsFileChannel` 文件监听器。
 
-**为什么不是数据库**：开关需要被用户与外部工具直接查看/编辑，且 `aiwc` 与桌面端必须看到完全一致的结果。文件是天然的单一写入点，避免了「库内旧列 + 内存快照 + 前端缓存」三方同步。
+- 表结构：独立表 `plugin_enablements (plugin_id TEXT NOT NULL PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), updated_at TEXT NOT NULL)`，专门记录用户声明，**绝不复用** `conversation_adapters.enabled`、`app_extensions.runtime_status` 或 `conversation_sync_cursors`。
+- 作用域：**本机全局**（主键为规范化后的品牌包 ID `com.assetiweave.*`，经 `plugin_manager::normalize_plugin_id` 统一规范，且在同一事务内清理旧别名行），不按租户拆分。
+- 判定：同步管线、插件市场目录与适配器列表、`set_conversation_adapter_enabled`、`aiwc conversation adapter enable/disable` 一律直接查询 `plugin_enablements`，**不得**在常驻进程中缓存启用集合作为第二真相源。
+- 初始化与一次性旧文件导入：由 `app_settings` 中一次性标记 `conversation.plugin_enablements_initialized_v1` 守卫。升级首次启动若存在且合法的遗留 `$ASSETIWEAVE_HOME/plugins.json`，**仅只读导入一次**（保留用户显式清空的 `[]` 意图）；文件缺失或损坏时才按当前已安装且有效的适配器播种一次，此后永不覆盖或反写。
+- 对账边界：启动对账（含 `#338` 旧品牌 manifest 兼容自愈）、包异常检测**严禁**反向篡改 `plugin_enablements`；磁盘上缺失/损坏的已启用插件在同步时按请求过滤范围记为「不可用跳过」原因，修复后自动恢复，历史已同步会话永不隐藏；且插件市场列表对所有 `installed = true` 条目恒常渲染启停 `Switch`（不再受缺失的 `installed_adapter` 投影门控）。
+- 网页账号边界：网页同步执行条件为「所属网页插件在 `plugin_enablements` 中启用」**且** `accounts.status == Active`；账号级启停仍由 SQLite `accounts.status` 管理。
+
+**为什么收口到独立 SQLite 表**：将用户声明与 `bump_state_revision_all_tenants_sqlx(..., StateDomain::Adapters)` 纳入**同一个 `BEGIN IMMEDIATE` SQLite 事务**，彻底消除文件写与 DB 版本推进之间的时序窗口；消除 JSON 语法误伤和额外 OS 文件监听器（`notify` / `PluginsFileChannel`），让桌面端、脚本市场、同步引擎与 `aiwc` 共享 100% 一致的事务级真相与 `PRAGMA data_version` 推送通路。
 
 ---
 
-## 3. 决策 2：SQLite 只承载业务记录、账号资产与同步游标
+## 3. 决策 2：SQLite 只承载业务记录、账号资产、同步游标与内部数据流
 
 - 历史大表（`conversation_sessions`、`web_record_sessions`、`conversation_session_observations`、`conversation_cleanup_tombstones`、`conversation_usage_daily`）的 `source_id` 列**保留为内部流分区键**，兼容存量数据与唯一约束；本地适配器延续 `<adapter_id>-live`，网页账号延续账号绑定分区键。
 - 原 `conversation_sources` 的六个纯内部游标字段（`last_synced_at`、`last_sync_status`、`synced_adapter_hash`、`synced_card_contract_version`、`synced_payload_policy_version`、`synced_projection_version`）下沉至 `conversation_sync_cursors(tenant_id, stream_key, adapter_id, ...)`，**无 `enabled` 列**。
 - 迁移完成后 `DROP TABLE conversation_sources`；`aiwc conversation source` 子树、Tauri 命令、Engine 注册项与前端源 UI 一并退场，业务代码由 `scripts/check-no-conversation-sources.mjs` 守卫零残留。
-- 仍需持久化的只有「数据流身份」（`id` / `adapter_id` / `name` / `kind` / `location` / `config_json`），落在内部表 `conversation_streams`：它是执行器输入，不是用户概念，没有 `enabled` 列，也没有任何 CLI/API/UI 暴露面。之所以不做「完全派生」，是因为外部适配器的 `location` / `config_json` 在适配器表中没有落点，强行推导会引入隐式约定与约 40 处测试夹具改写。
-- 参与同步与否由 `plugins.json` 声明决定；`conversation_streams` 仅回答「从哪儿读」，不回答「要不要读」。
+- 仍需持久化的只有「数据流身份」（`id` / `adapter_id` / `name` / `kind` / `location` / `config_json`），落在内部表 `conversation_streams`：它是执行器输入，不是用户概念，没有 `enabled` 列，也没有任何 CLI/API/UI 暴露面。
+- 参与同步与否由 `plugin_enablements` 声明决定；`conversation_streams` 仅回答「从哪儿读」，不回答「要不要读」。
 
 ---
 
@@ -75,9 +76,8 @@
 ## 5. 决策 4：`state-invalidated` 是独立广播轨道，前端单一映射
 
 - 事件契约：`state-invalidated`，载荷 `{ tenantId: string, domains: string[] }`，单次聚合、域顺序稳定、同一版本只发一次。
-- 配置通道（文件监听）恒发 `["plugins","adapters"]`；`plugins` 是载荷令牌，没有对应版本行，消费端必须容忍未知 token。
-- 磁盘监听覆盖 `plugins.json` **及其父目录**，以兼容「临时文件 + 原子重命名」替换；内容哈希比对后 25ms 合并去抖。
-- 前端 `StateInvalidationBridge` 全局只挂一次：事件 `tenantId` 与当前活跃租户不一致则整条丢弃；域 → QueryKey 前缀映射收敛在 `frontend/src/app/query/stateDomains.ts` 单一事实源，任务失效与事件失效共用一份映射。
+- 插件启停与包变更（包括包目录注册/激活/卸载与 `plugin_enablements` 切换）均通过 `bump_state_revision_all_tenants_sqlx(..., StateDomain::Adapters)` 推进全部租户的 `adapters` 版本；原 `plugins.json` 文件监听通道（`PluginsFileChannel`）及 `"plugins"` 载荷扩展已退役。
+- 前端 `StateInvalidationBridge` 全局只挂一次：事件 `tenantId` 与当前活跃租户不一致则整条丢弃；域 → QueryKey 前缀映射收敛在 `frontend/src/app/query/stateDomains.ts` 单一事实源（`conversations` 同时覆盖会话查询与 `usageKeys.root`，`adapters` 覆盖适配器列表与脚本市场目录 `adapterPackages`），任务失效与事件失效共用一份映射。
 - 只失效事件列出的域，**禁止**无参 `invalidateQueries()` 全量刷新。
 - 严守 ADR-0017：不新增任何 `*-task-updated` 私有任务进度轨道，`state-invalidated` 专职跨域失效。
 
@@ -87,13 +87,13 @@
 
 **收益**
 
-- 开关只有一个可读可编辑的落点，桌面端、`aiwc`、同步管线与外部编辑器看到的结果 100% 一致。
-- 跨进程变更在 ~2 秒内自动呈现（文件变更 < 100ms），无需重启或手动刷新。
+- 开关声明与状态版本号同一事务提交，桌面端、脚本市场、同步引擎与 `aiwc` 看到的结果 100% 一致，零脑裂窗口。
+- 跨进程变更通过唯一的 `PRAGMA data_version` 门铃在 ~2 秒内（获焦即时）自动呈现，无需独立 OS 文件监听器，也不受外部文件格式误改影响。
 - 数据库体积不随日常高频操作膨胀：版本表固定六行，事件日志保持领域语义。
 
 **代价与红线**
 
-- 任何「把开关写回 SQLite」或「在内存缓存启用集合」的实现都视为架构回退，必须在评审中拒绝。
+- 任何「把开关写回 `conversation_adapters.enabled` / `conversation_streams`」、「恢复运行时 `plugins.json` 双写」或「在常驻进程缓存启用集合」的实现都视为架构回退，必须在评审中拒绝。
 - 任何把 UI 刷新信号写入 `domain_event_outbox` 的实现视为违规。
 - `state_revisions` 的递增必须与业务写入同事务；跨事务的「先写业务、后补版本」会产生漏报窗口。
-- `settings` 表是全局单份文档，但版本按租户记录：watcher 只比对活跃租户的 `settings` 行，跨租户设置变更不会唤起其他租户窗口（已文档化的取舍）。
+- 全局资源操作（如 `tenants`、`app_extensions` 与 `plugin_enablements`）必须通过 `bump_state_revision_all_tenants_sqlx` 推进全部租户修订，确保任何活跃租户窗口都能及时失效刷新；`settings` 表仍按当前或全局机制遵循同事务递增约定。

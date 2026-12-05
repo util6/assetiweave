@@ -165,6 +165,19 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                 }
             }
 
+            if chunk_ok
+                && !chunk_changed.is_empty()
+                && crate::backend::store::bump_state_revision_sqlx(
+                    &mut batch_tx,
+                    tenant_id,
+                    crate::backend::domain::StateDomain::Conversations,
+                )
+                .await
+                .is_err()
+            {
+                chunk_ok = false;
+            }
+
             if chunk_ok && batch_tx.commit().await.is_ok() {
                 batch_success = true;
                 changed_session_count += chunk_changed.len();
@@ -230,7 +243,21 @@ pub async fn import_conversation_sessions_advanced_sqlx(
 
                 match session_res {
                     Ok(changed_opt) => {
-                        if let Err(err) = tx.commit().await {
+                        let bump_res = if changed_opt.is_some() {
+                            crate::backend::store::bump_state_revision_sqlx(
+                                &mut tx,
+                                tenant_id,
+                                crate::backend::domain::StateDomain::Conversations,
+                            )
+                            .await
+                        } else {
+                            Ok(0)
+                        };
+                        let commit_res = match bump_res {
+                            Ok(_) => tx.commit().await.map_err(StoreError::external),
+                            Err(err) => Err(err),
+                        };
+                        if let Err(err) = commit_res {
                             let sanitized = sanitize_store_sync_error_message(&err.to_string());
                             session_failures.push(crate::backend::domain::SessionSyncFailure {
                                 session_external_id: normalized.external_id.clone(),
@@ -294,6 +321,14 @@ pub async fn import_conversation_sessions_advanced_sqlx(
                 &now,
             )
             .await?;
+            if !missing_ids.is_empty() {
+                crate::backend::store::bump_state_revision_sqlx(
+                    &mut tx,
+                    tenant_id,
+                    crate::backend::domain::StateDomain::Conversations,
+                )
+                .await?;
+            }
             tx.commit().await.map_err(StoreError::external)?;
             missing_ids
         } else {
@@ -332,28 +367,19 @@ pub async fn import_conversation_sessions_advanced_sqlx(
     let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
     record_conversation_sync_completion_sqlx_tx(
         &mut final_tx,
-        tenant_id,
-        &source.id,
-        &source.adapter_id,
+        ConversationStreamRef::new(tenant_id, &source.id, &source.adapter_id),
         &now,
         status_str,
-        adapter_content_hash,
-        card_contract_version,
-        payload_policy_version,
-        projection_version,
+        ConversationSyncContract {
+            adapter_content_hash,
+            card_contract_version,
+            payload_policy_version,
+            projection_version,
+        },
     )
     .await?;
 
     if !all_changed_session_ids.is_empty() || !missing_or_restored_session_ids.is_empty() {
-        // #345: one logical import/sync batch → exactly one `conversations`
-        // revision bump, committed with the rows it describes.
-        crate::backend::store::bump_state_revision_sqlx(
-            &mut final_tx,
-            tenant_id,
-            crate::backend::domain::StateDomain::Conversations,
-        )
-        .await
-        .map_err(StoreError::external)?;
         let revision =
             super::bump_conversation_search_source_revision_sqlx_tx(&mut final_tx, tenant_id)
                 .await?;

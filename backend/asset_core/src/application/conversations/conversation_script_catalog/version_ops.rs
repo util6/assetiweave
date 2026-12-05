@@ -8,6 +8,13 @@ use crate::backend::domain::{
 use chrono::Utc;
 use std::fs;
 
+/// Compare a package manifest id with a registered package id across the
+/// legacy `io.github.util6.*` -> `com.assetiweave.*` brand rename (#338).
+pub(crate) fn package_manifest_id_matches(manifest_id: &str, registered_id: &str) -> bool {
+    plugin_manager::normalize_plugin_id(manifest_id)
+        == plugin_manager::normalize_plugin_id(registered_id)
+}
+
 impl AppService {
     pub async fn switch_conversation_adapter_package_version(
         &self,
@@ -211,7 +218,7 @@ impl AppService {
             &target_install_dir,
         )
         .map_err(AppError::external)?;
-        if validation.manifest.package_id != package_id
+        if !package_manifest_id_matches(&validation.manifest.package_id, package_id)
             || validation.manifest.version != version
             || validation.content_hash != target.content_hash
         {
@@ -312,7 +319,7 @@ impl AppService {
         )
         .map_err(AppError::from)
         .and_then(|validation| {
-            if validation.manifest.package_id != package.package_id {
+            if !package_manifest_id_matches(&validation.manifest.package_id, &package.package_id) {
                 return Err(AppError::Validation(format!(
                     "conversation adapter package manifest id {} does not match registered package {}",
                     validation.manifest.package_id, package.package_id

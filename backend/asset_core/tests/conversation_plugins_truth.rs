@@ -1,10 +1,11 @@
-//! #346: `plugins.json` is the single enablement authority for conversation
-//! adapters.
+//! #346: SQLite `plugin_enablements` is the single declarative enablement
+//! authority for conversation adapters.
 //!
 //! These cases run at the `AppService` seam against a temporary SQLite database
-//! and a temporary `ASSETIWEAVE_HOME`. The declaration file is edited externally
-//! (plain `std::fs` writes) to prove every read path observes the change without
-//! a restart and without touching the real `~/.assetiweave`.
+//! and a temporary `ASSETIWEAVE_HOME`. Enablement declarations are mutated
+//! through `AppService::set_conversation_adapter_enabled` and observed across
+//! independent service instances without a restart and without touching the
+//! real `~/.assetiweave`.
 
 use asset_core::application::{
     AppService, ConversationAdapterLocalRegisterParams, ConversationSessionListParams,
@@ -23,7 +24,7 @@ use uuid::Uuid;
 const ADAPTER_ID: &str = "truth-fixture";
 const PACKAGE_ID: &str = "com.assetiweave.truth-fixture-session";
 const SOURCE_ID: &str = "truth-fixture-source";
-const PLUGINS_INIT_MARKER: &str = "conversation.plugins_json_initialized_v1";
+const PLUGINS_INIT_MARKER: &str = "conversation.plugin_enablements_initialized_v1";
 
 static HOME_LOCK: Mutex<()> = Mutex::new(());
 
@@ -55,7 +56,7 @@ impl TempHome {
         self.root.join("home")
     }
 
-    fn plugins_path(&self) -> PathBuf {
+    fn legacy_plugins_path(&self) -> PathBuf {
         self.home().join("plugins.json")
     }
 
@@ -63,23 +64,12 @@ impl TempHome {
         self.root.join("app.db")
     }
 
-    fn write_plugins(&self, ids: &[&str]) {
+    fn write_legacy_plugins(&self, ids: &[&str]) {
         let payload = serde_json::json!({
             "schemaVersion": 1,
             "enabledPlugins": ids,
         });
-        fs::write(self.plugins_path(), payload.to_string()).expect("write plugins.json");
-    }
-
-    fn declared_plugins(&self) -> Vec<String> {
-        let raw = fs::read_to_string(self.plugins_path()).expect("read plugins.json");
-        serde_json::from_str::<serde_json::Value>(&raw).expect("parse plugins.json")
-            ["enabledPlugins"]
-            .as_array()
-            .expect("enabledPlugins array")
-            .iter()
-            .filter_map(|value| value.as_str().map(str::to_string))
-            .collect()
+        fs::write(self.legacy_plugins_path(), payload.to_string()).expect("write plugins.json");
     }
 }
 
@@ -91,6 +81,15 @@ impl Drop for TempHome {
         }
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+async fn declared_plugins(service: &AppService) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT plugin_id FROM plugin_enablements WHERE enabled = 1 ORDER BY plugin_id",
+    )
+    .fetch_all(service.pool())
+    .await
+    .expect("read plugin_enablements")
 }
 
 fn write_adapter_package(dir: &Path) {
@@ -242,7 +241,7 @@ async fn adapter_enabled(service: &AppService, adapter_id: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn external_removal_disables_listing_and_sync_without_restart() {
+async fn cross_process_toggle_updates_listing_and_sync_without_restart() {
     let temp = TempHome::new("external-toggle");
     let package_dir = temp.root().join("workspace").join("truth-fixture");
     write_adapter_package(&package_dir);
@@ -250,18 +249,24 @@ async fn external_removal_disables_listing_and_sync_without_restart() {
     register_fixture(&service, &package_dir).await;
     seed_source(&service, &package_dir).await;
 
+    let initial_declared = declared_plugins(&service).await;
     assert!(
-        temp.declared_plugins().iter().any(|id| id == PACKAGE_ID),
-        "registration declares the plugin: {:?}",
-        temp.declared_plugins()
+        initial_declared.iter().any(|id| id == PACKAGE_ID),
+        "registration declares the plugin: {initial_declared:?}"
     );
     assert!(adapter_enabled(&service, ADAPTER_ID).await);
     let first = sync_full(&service).await;
     assert_eq!(first["results"].as_array().map(Vec::len), Some(1));
     assert_eq!(history_len(&service).await, 1);
 
-    // External edit: the declaration loses the plugin. No restart, no refresh call.
-    temp.write_plugins(&[]);
+    // Cross-process write via an independent CLI-like AppService instance:
+    // the resident reader sees it immediately without a restart.
+    let writer = open_service(temp.db_path()).await;
+    writer
+        .set_conversation_adapter_enabled(PACKAGE_ID, false)
+        .await
+        .expect("disable via writer");
+    drop(writer);
     assert!(!adapter_enabled(&service, ADAPTER_ID).await);
     let skipped = sync_full(&service).await;
     assert_eq!(skipped["results"].as_array().map(Vec::len), Some(0));
@@ -271,8 +276,13 @@ async fn external_removal_disables_listing_and_sync_without_restart() {
     // History is never hidden by a disabled declaration.
     assert_eq!(history_len(&service).await, 1);
 
-    // External edit: the plugin comes back. Sync resumes immediately.
-    temp.write_plugins(&[PACKAGE_ID]);
+    // Re-enable via another independent instance: sync resumes immediately.
+    let writer = open_service(temp.db_path()).await;
+    writer
+        .set_conversation_adapter_enabled(PACKAGE_ID, true)
+        .await
+        .expect("enable via writer");
+    drop(writer);
     assert!(adapter_enabled(&service, ADAPTER_ID).await);
     let resumed = sync_full(&service).await;
     assert_eq!(resumed["results"].as_array().map(Vec::len), Some(1));
@@ -281,21 +291,24 @@ async fn external_removal_disables_listing_and_sync_without_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn one_time_initialization_seeds_once_and_never_resurrects_deleted_declarations() {
+async fn one_time_initialization_imports_legacy_or_seeds_once_and_never_resurrects_disabled() {
     let temp = TempHome::new("one-time-init");
     let package_dir = temp.root().join("workspace").join("truth-fixture");
     write_adapter_package(&package_dir);
 
-    // First boot on an empty home creates the file and the marker.
+    // First boot on an empty DB creates the one-time marker without creating runtime plugins.json.
     let service = open_service(temp.db_path()).await;
     assert!(
-        temp.plugins_path().is_file(),
-        "plugins.json is created under the temporary ASSETIWEAVE_HOME"
+        !temp.legacy_plugins_path().exists(),
+        "runtime must not create $ASSETIWEAVE_HOME/plugins.json"
     );
     register_fixture(&service, &package_dir).await;
     let db_path = temp.db_path();
-    // Forget both the file and the marker to simulate the first upgrade boot.
-    fs::remove_file(temp.plugins_path()).expect("remove plugins.json");
+    // Simulate first upgrade boot before `plugin_enablements` was populated: clear table & marker.
+    sqlx::query("DELETE FROM plugin_enablements")
+        .execute(service.pool())
+        .await
+        .expect("clear plugin_enablements");
     sqlx::query("DELETE FROM app_settings WHERE settings_id = ?1")
         .bind(PLUGINS_INIT_MARKER)
         .execute(service.pool())
@@ -304,29 +317,34 @@ async fn one_time_initialization_seeds_once_and_never_resurrects_deleted_declara
     drop(service);
 
     let restarted = open_service(db_path.clone()).await;
-    let seeded = temp.declared_plugins();
+    let seeded = declared_plugins(&restarted).await;
     assert_eq!(
         seeded,
         vec![PACKAGE_ID.to_string()],
         "first boot after the upgrade seeds the installed adapter"
     );
     assert!(adapter_enabled(&restarted, ADAPTER_ID).await);
+
+    // Disabling must survive a restart: the marker forbids re-seeding from SQLite adapters.
+    restarted
+        .set_conversation_adapter_enabled(PACKAGE_ID, false)
+        .await
+        .expect("disable fixture");
     drop(restarted);
 
-    // Deleting the declaration entry must survive a restart: the marker forbids
-    // regenerating the file from SQLite.
-    temp.write_plugins(&[]);
+    // Even if a legacy plugins.json exists now, marker prevents re-importing it.
+    temp.write_legacy_plugins(&[PACKAGE_ID]);
     let again = open_service(db_path).await;
     assert!(
-        temp.declared_plugins().is_empty(),
-        "an intentionally emptied declaration is not resurrected"
+        declared_plugins(&again).await.is_empty(),
+        "an intentionally disabled declaration is not resurrected on restart"
     );
     assert!(!adapter_enabled(&again, ADAPTER_ID).await);
     drop(again);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn unset_home_env_uses_the_isolated_runtime_home_and_never_touches_the_real_user_home() {
+async fn unset_home_env_uses_sqlite_and_never_touches_the_real_user_home() {
     let temp = TempHome::new("env-unset");
     let package_dir = temp.root().join("workspace").join("truth-fixture");
     write_adapter_package(&package_dir);
@@ -344,12 +362,15 @@ async fn unset_home_env_uses_the_isolated_runtime_home_and_never_touches_the_rea
     register_fixture(&service, &package_dir).await;
 
     assert!(
-        temp.plugins_path().is_file(),
-        "the declaration lives under the isolated RuntimeConfig.home_dir"
+        !temp.legacy_plugins_path().exists(),
+        "enablement declarations stay in SQLite instead of creating plugins.json"
     );
     assert!(
-        temp.declared_plugins().iter().any(|id| id == PACKAGE_ID),
-        "registration wrote the declaration into the isolated home"
+        declared_plugins(&service)
+            .await
+            .iter()
+            .any(|id| id == PACKAGE_ID),
+        "registration wrote the declaration into SQLite plugin_enablements"
     );
 
     let real_after = real_plugins
@@ -389,15 +410,15 @@ async fn corrupt_plugin_directory_is_an_unavailable_skip_without_touching_the_de
         .and_then(|adapter| adapter.manifest_path)
         .and_then(|path| Path::new(&path).parent().map(Path::to_path_buf))
         .expect("installed adapter directory");
+    let declared_before = declared_plugins(&service).await;
     drop(service);
 
     // Break the installed plugin on disk, then restart: startup reconcile must not
     // rewrite the declaration.
-    let declared_before = temp.declared_plugins();
     fs::remove_dir_all(&installed_dir).expect("remove installed package");
 
     let service = open_service(db_path).await;
-    assert_eq!(temp.declared_plugins(), declared_before);
+    assert_eq!(declared_plugins(&service).await, declared_before);
     let skipped = sync_full(&service).await;
     assert_eq!(skipped["results"].as_array().map(Vec::len), Some(0));
     let reasons = skipped["skipped"].as_array().expect("skipped array");

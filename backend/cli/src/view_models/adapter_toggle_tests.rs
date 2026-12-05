@@ -6,8 +6,8 @@ fn fixture(enabled: bool) -> AdapterToggleViewModel {
     AdapterToggleViewModel {
         adapter_id: "claude-code".to_string(),
         enabled,
-        plugins_file: "/tmp/home/plugins.json".to_string(),
-        source: "plugins.json".to_string(),
+        plugin_id: "com.assetiweave.claude-code".to_string(),
+        source: "sqlite".to_string(),
     }
 }
 
@@ -29,13 +29,13 @@ fn json_payload_is_exactly_the_four_stable_fields() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["adapterId", "enabled", "pluginsFile", "source"],
+        ["adapterId", "enabled", "pluginId", "source"],
         "no ghost fields in the machine contract"
     );
     assert_eq!(data["adapterId"], "claude-code");
     assert_eq!(data["enabled"], true);
-    assert_eq!(data["source"], "plugins.json");
-    assert_eq!(data["pluginsFile"], "/tmp/home/plugins.json");
+    assert_eq!(data["source"], "sqlite");
+    assert_eq!(data["pluginId"], "com.assetiweave.claude-code");
 }
 
 #[test]
@@ -43,6 +43,10 @@ fn human_confirmation_and_hint_follow_the_effective_state() {
     let enabled = render_human(&fixture(true));
     assert!(
         enabled.contains("Enabled conversation adapter `claude-code`"),
+        "{enabled}"
+    );
+    assert!(
+        enabled.contains("plugin: com.assetiweave.claude-code, source: sqlite"),
         "{enabled}"
     );
     assert!(

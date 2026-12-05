@@ -5,60 +5,117 @@ use crate::backend::{
     },
     store,
 };
-use plugin_manager::{EnabledPlugins, EnabledPluginsStore};
-use sqlx::SqlitePool;
-use std::collections::BTreeMap;
+use plugin_manager::{normalize_plugin_id, EnabledPluginsStore};
+use sqlx::{SqliteConnection, SqlitePool};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// One-time marker for the `plugins.json` bootstrap seed.
+/// One-time marker for the `plugin_enablements` bootstrap seed / migration.
 ///
-/// It lives in its own `app_settings` row so it survives deletion of the
-/// declaration file. Without it, a user who deletes `plugins.json` on purpose
-/// would have their old adapters resurrected on the next start.
-pub const PLUGINS_JSON_INIT_MARKER_SETTINGS_ID: &str = "conversation.plugins_json_initialized_v1";
+/// It lives in its own `app_settings` row so an intentional empty declaration
+/// (e.g. a user who disabled every plugin in `plugins.json` or via UI) is never
+/// resurrected from `conversation_adapters` on the next start.
+pub const PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID: &str =
+    "conversation.plugin_enablements_initialized_v1";
 
-/// Seed `$ASSETIWEAVE_HOME/plugins.json` exactly once.
+/// Seed SQLite `plugin_enablements` exactly once.
 ///
-/// Before #346 the SQLite `conversation_adapters.enabled` column was the switch.
-/// On the first upgrade after the file appears, the current "installed and valid
-/// and enabled" set is copied into the declaration. After that the program never
-/// regenerates or overwrites the file again — not on startup, not on reconcile,
-/// not on anomaly detection.
-pub async fn initialize_plugins_json_once_on_startup(pool: &SqlitePool, home: &Path) {
-    match initialize_plugins_json_once(pool, home).await {
+/// Priority on first boot after the upgrade:
+/// 1. If legacy `$ASSETIWEAVE_HOME/plugins.json` exists and parses cleanly, import
+///    its declarations read-only (even if empty `[]`).
+/// 2. Otherwise (missing or corrupt file), seed once from installed, valid, and
+///    enabled `conversation_adapters`.
+pub async fn initialize_plugin_enablements_once_on_startup(pool: &SqlitePool, home: &Path) {
+    match initialize_plugin_enablements_once(pool, home).await {
         Ok(0) => {}
         Ok(seeded) => tracing::info!(
             target: "assetiweave.operation",
             operation = "app.plugin.enablement_seed",
             seeded,
-            path = %EnabledPluginsStore::new(home).path().display(),
-            "plugins.json was seeded once from installed conversation adapters"
+            "plugin_enablements was initialized once on startup"
         ),
         Err(error) => tracing::warn!(
             target: "assetiweave.operation",
             operation = "app.plugin.enablement_seed",
-            path = %EnabledPluginsStore::new(home).path().display(),
             error = %error,
-            "plugins.json could not be seeded; it will be retried on the next start"
+            "plugin_enablements could not be initialized; it will be retried on the next start"
         ),
     }
 }
 
-/// Returns the number of ids written; `0` means "already initialized".
-pub async fn initialize_plugins_json_once(pool: &SqlitePool, home: &Path) -> AppResult<usize> {
-    if plugins_json_marker_present(pool).await? {
+/// Returns the number of enabled plugin ids written; `0` means "already initialized"
+/// or "empty declaration preserved".
+pub async fn initialize_plugin_enablements_once(
+    pool: &SqlitePool,
+    home: &Path,
+) -> AppResult<usize> {
+    if plugin_enablements_marker_present(pool).await? {
         return Ok(0);
     }
-    let store = EnabledPluginsStore::new(home);
-    if store.path().exists() {
-        // The file is the user's; the marker only records that we must never seed
-        // again. Do not touch its contents.
-        write_plugins_json_marker(pool, 0).await?;
+    if store::has_any_plugin_enablements_sqlx(pool).await? {
+        let mut tx = store::begin_immediate(pool).await?;
+        write_plugin_enablements_marker_tx(&mut tx, 0).await?;
+        tx.commit().await.map_err(AppError::Db)?;
         return Ok(0);
     }
 
     let plugin_by_adapter: BTreeMap<String, String> = store_adapter_package_bridge(pool).await?;
-    let mut declared = EnabledPlugins::new();
+    let legacy_store = EnabledPluginsStore::new(home);
+    let mut imported_from_legacy_file: Option<BTreeSet<String>> = None;
+    if legacy_store.path().exists() {
+        match legacy_store.load().await {
+            Ok(declared) => {
+                let ids = declared
+                    .ids()
+                    .iter()
+                    .map(|raw| {
+                        plugin_by_adapter
+                            .get(raw)
+                            .cloned()
+                            .unwrap_or_else(|| normalize_plugin_id(raw).into_owned())
+                    })
+                    .collect::<BTreeSet<_>>();
+                imported_from_legacy_file = Some(ids);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    target: "assetiweave.operation",
+                    operation = "app.plugin.enablement_legacy_import",
+                    path = %legacy_store.path().display(),
+                    error = %error,
+                    "legacy plugins.json is unreadable or corrupt; falling back to installed adapter seed"
+                );
+            }
+        }
+    }
+
+    let plugin_ids = match imported_from_legacy_file {
+        Some(ids) => ids,
+        None => collect_seed_candidate_plugin_ids(pool, &plugin_by_adapter).await?,
+    };
+
+    let seeded = plugin_ids.len();
+    let mut tx = store::begin_immediate(pool).await?;
+    for plugin_id in &plugin_ids {
+        store::set_plugin_enabled_sqlx_tx(&mut tx, plugin_id, true).await?;
+    }
+    write_plugin_enablements_marker_tx(&mut tx, seeded).await?;
+    if seeded > 0 {
+        store::bump_state_revision_all_tenants_sqlx(
+            &mut tx,
+            crate::backend::domain::StateDomain::Adapters,
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(AppError::Db)?;
+    Ok(seeded)
+}
+
+async fn collect_seed_candidate_plugin_ids(
+    pool: &SqlitePool,
+    plugin_by_adapter: &BTreeMap<String, String>,
+) -> AppResult<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
     let tenant_ids = store::load_all_tenant_ids_sqlx(pool).await?;
     for tenant_id in tenant_ids {
         for adapter in store::list_conversation_adapters_sqlx(pool, &tenant_id).await? {
@@ -68,14 +125,11 @@ pub async fn initialize_plugins_json_once(pool: &SqlitePool, home: &Path) -> App
             let plugin_id = plugin_by_adapter
                 .get(&adapter.id)
                 .cloned()
-                .unwrap_or_else(|| adapter.id.clone());
-            declared.enable(&plugin_id).map_err(AppError::external)?;
+                .unwrap_or_else(|| normalize_plugin_id(&adapter.id).into_owned());
+            ids.insert(plugin_id);
         }
     }
-    let seeded = declared.ids().len();
-    store.save(&declared).await.map_err(AppError::external)?;
-    write_plugins_json_marker(pool, seeded).await?;
-    Ok(seeded)
+    Ok(ids)
 }
 
 fn is_seed_candidate(adapter: &ConversationAdapter) -> bool {
@@ -96,20 +150,28 @@ async fn store_adapter_package_bridge(pool: &SqlitePool) -> AppResult<BTreeMap<S
     Ok(store::list_conversation_adapter_packages_sqlx(pool)
         .await?
         .into_iter()
-        .map(|package| (package.adapter_id, package.package_id))
+        .map(|package| {
+            (
+                package.adapter_id,
+                normalize_plugin_id(&package.package_id).into_owned(),
+            )
+        })
         .collect())
 }
 
-async fn plugins_json_marker_present(pool: &SqlitePool) -> AppResult<bool> {
+async fn plugin_enablements_marker_present(pool: &SqlitePool) -> AppResult<bool> {
     let present: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM app_settings WHERE settings_id = ?1 LIMIT 1")
-            .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+            .bind(PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID)
             .fetch_optional(pool)
             .await?;
     Ok(present.is_some())
 }
 
-async fn write_plugins_json_marker(pool: &SqlitePool, seeded: usize) -> AppResult<()> {
+async fn write_plugin_enablements_marker_tx(
+    connection: &mut SqliteConnection,
+    seeded: usize,
+) -> AppResult<()> {
     let payload = serde_json::json!({
         "status": "done",
         "seeded_plugins": seeded,
@@ -121,10 +183,10 @@ async fn write_plugins_json_marker(pool: &SqlitePool, seeded: usize) -> AppResul
          ON CONFLICT(settings_id) DO UPDATE SET settings_json = excluded.settings_json, \
          updated_at = excluded.updated_at",
     )
-    .bind(PLUGINS_JSON_INIT_MARKER_SETTINGS_ID)
+    .bind(PLUGIN_ENABLEMENTS_INIT_MARKER_SETTINGS_ID)
     .bind(payload.to_string())
     .bind(chrono::Utc::now().to_rfc3339())
-    .execute(pool)
+    .execute(&mut *connection)
     .await?;
     Ok(())
 }
@@ -232,6 +294,61 @@ pub async fn normalize_conversation_paths(pool: &SqlitePool, tenant_id: &str) ->
     Ok(())
 }
 
+pub async fn heal_legacy_brand_manifest_mismatch_packages(pool: &SqlitePool) -> AppResult<usize> {
+    let packages = store::list_conversation_adapter_packages_sqlx(pool).await?;
+    let mut healed = 0usize;
+    for mut package in packages {
+        if package.runtime_ready
+            || package.runtime_gate_status != ConversationAdapterRuntimeGateStatus::ManifestInvalid
+        {
+            continue;
+        }
+        let Ok(install_dir) =
+            crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)
+        else {
+            continue;
+        };
+        let Ok(validation) =
+            crate::backend::infrastructure::conversations::validate_conversation_adapter_package_dir(
+                &install_dir,
+            )
+        else {
+            continue;
+        };
+        if !crate::backend::application::conversations::conversation_script_catalog::version_ops::package_manifest_id_matches(
+            &validation.manifest.package_id,
+            &package.package_id,
+        ) {
+            continue;
+        }
+        if validation.manifest.version != package.version
+            || validation.adapter_validation.manifest.id != package.adapter_id
+        {
+            continue;
+        }
+        let Some(trusted_hash) = package
+            .trusted_package_hash
+            .as_deref()
+            .or(package.installed_content_hash.as_deref())
+        else {
+            continue;
+        };
+        if validation.content_hash != trusted_hash {
+            continue;
+        }
+        let now = chrono::Utc::now().to_rfc3339();
+        package.runtime_ready = true;
+        package.runtime_gate_status = ConversationAdapterRuntimeGateStatus::Ready;
+        package.installed_content_hash = Some(validation.content_hash);
+        package.error_message = None;
+        package.runtime_validated_at = Some(now.clone());
+        package.updated_at = now;
+        store::upsert_conversation_adapter_package_sqlx(pool, &package).await?;
+        healed += 1;
+    }
+    Ok(healed)
+}
+
 pub async fn reconcile_app_conversation_adapters(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -253,6 +370,15 @@ pub async fn reconcile_app_conversation_adapters(
     )
     .execute(pool)
     .await;
+    if let Err(error) = heal_legacy_brand_manifest_mismatch_packages(pool).await {
+        tracing::warn!(
+            target: "assetiweave.operation",
+            operation = "app.environment.conversation_adapter_brand_heal",
+            tenant_id = %tenant_id,
+            error = %error,
+            "failed to heal legacy brand manifest mismatch packages"
+        );
+    }
     let packages = store::list_conversation_adapter_packages_sqlx(pool).await?;
     for package in packages {
         let mut adapter = if package.runtime_ready
@@ -305,3 +431,7 @@ pub async fn reconcile_app_conversation_adapters(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "conversation_adapters_tests.rs"]
+mod tests;

@@ -1,14 +1,18 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
+import type { ConversationRecordKind } from "../../types";
 import type { SettingsPanelId } from "../settings/settingsSchema";
 
 export interface AppUiState {
   settingsPanel: SettingsPanelId | null;
+  scriptMarketRecordKind: ConversationRecordKind | null;
   logViewerOpen: boolean;
   taskCenterOpen: boolean;
   conversationSearchDialogOpen: boolean;
   updateDialogMode: "intro" | "update" | null;
   openSettings(panel?: SettingsPanelId): void;
   closeSettings(): void;
+  openScriptMarket(recordKind?: ConversationRecordKind): void;
+  closeScriptMarket(): void;
   setLogViewerOpen(open: boolean): void;
   setTaskCenterOpen(open: boolean): void;
   setConversationSearchDialogOpen(open: boolean): void;
@@ -19,6 +23,7 @@ export interface AppUiState {
 export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
   create<AppUiState>()((set) => ({
     settingsPanel: null,
+    scriptMarketRecordKind: null,
     logViewerOpen: false,
     taskCenterOpen: false,
     conversationSearchDialogOpen: false,
@@ -26,6 +31,9 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     openSettings: (panel: SettingsPanelId = "general.appearance") =>
       set({ settingsPanel: panel }),
     closeSettings: () => set({ settingsPanel: null }),
+    openScriptMarket: (recordKind: ConversationRecordKind = "session") =>
+      set({ scriptMarketRecordKind: recordKind, settingsPanel: null }),
+    closeScriptMarket: () => set({ scriptMarketRecordKind: null }),
     setLogViewerOpen: (open: boolean) => set({ logViewerOpen: open }),
     setTaskCenterOpen: (open: boolean) => set({ taskCenterOpen: open }),
     setConversationSearchDialogOpen: (open: boolean) =>

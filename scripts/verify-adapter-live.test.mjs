@@ -640,8 +640,8 @@ function makeTogglePayload(adapterId, enabled, overrides = {}) {
     data: {
       adapterId,
       enabled,
-      pluginsFile: "/home/.assetiweave/plugins.json",
-      source: "plugins.json",
+      pluginId: `com.assetiweave.${adapterId}`,
+      source: "sqlite",
       ...overrides,
     },
   };
@@ -686,7 +686,7 @@ test("verifyAdapterToggleContract disable -> list 断言未启用 -> enable 恢�
     "json",
   ]);
   assert.equal(result.disabledSeenInList, true);
-  assert.equal(result.pluginsFile, "/home/.assetiweave/plugins.json");
+  assert.equal(result.pluginId, "com.assetiweave.claude-code");
 });
 
 test("verifyAdapterToggleContract 拒绝幽灵字段", () => {

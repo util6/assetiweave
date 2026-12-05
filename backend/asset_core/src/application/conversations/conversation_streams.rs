@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 ///
 /// A stream is the durable identity of a sync partition (`id`, `adapter_id`,
 /// `location`, `config_json`). It no longer carries an `enabled` flag: whether a
-/// plugin participates in sync is decided by `plugins.json` (#346), and history
+/// plugin participates in sync is decided by SQLite `plugin_enablements` (#346), and history
 /// lookups never filter on stream state, so disabling a plugin can never hide
 /// already-imported sessions.
 pub async fn list_sources(

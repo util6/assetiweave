@@ -335,6 +335,8 @@ export const settingsEn = {
   "settings.conversation.syncGuideEnable": "Enable plugins",
   "settings.conversation.syncGuideRepair": "Repair plugins",
   "settings.conversation.syncGuideOpen": "Open plugin settings",
+  "settings.conversation.pluginMarket": "Parser plugin market",
+  "settings.conversation.openPluginMarket": "Open plugin market",
   "settings.conversation.sessionBrowserSize": "Session browser font size",
   "settings.conversation.contentCardColors": "Content card colors",
   "settings.conversation.addCardKind": "Add historical card kind",

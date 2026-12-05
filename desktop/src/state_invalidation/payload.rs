@@ -22,16 +22,6 @@ use serde::Serialize;
 /// The single cross-process invalidation event.
 pub(crate) const STATE_INVALIDATED_EVENT: &str = "state-invalidated";
 
-/// Domain tokens owned by the configuration channel.
-///
-/// `plugins.json` is a file, not a table, so it has no `state_revisions` row: the
-/// file watcher is the authority for it. A plugin enable/disable changes both
-/// what the plugin layer sees (`plugins`) and the adapter list the UI renders
-/// (`adapters`), so both tokens always travel together. `adapters` deliberately
-/// reuses the `state_revisions` identifier of [`StateDomain::Adapters`] so a
-/// frontend consumer sees one vocabulary across both channels.
-pub(crate) const PLUGIN_CONFIG_DOMAINS: [&str; 2] = ["plugins", "adapters"];
-
 /// Aggregated invalidation notice for one tenant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,17 +53,6 @@ impl StateInvalidatedPayload {
             tenant_id: tenant_id.into(),
             domains: tokens,
         })
-    }
-
-    /// Payload for a detected `plugins.json` content change.
-    pub(crate) fn for_plugin_config(tenant_id: impl Into<String>) -> Self {
-        Self {
-            tenant_id: tenant_id.into(),
-            domains: PLUGIN_CONFIG_DOMAINS
-                .iter()
-                .map(|token| (*token).to_string())
-                .collect(),
-        }
     }
 }
 

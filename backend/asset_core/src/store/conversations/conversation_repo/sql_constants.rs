@@ -48,9 +48,6 @@ pub(super) const UPSERT_CONVERSATION_ADAPTER_SQL: &str = r#"
 pub(super) const DELETE_CONVERSATION_ADAPTER_SQL: &str =
     "DELETE FROM conversation_adapters WHERE tenant_id = ?1 AND id = ?2";
 
-pub(super) const DISABLE_CONVERSATION_ADAPTER_SQL: &str =
-    "UPDATE conversation_adapters SET enabled = 0, updated_at = ?1 WHERE tenant_id = ?2 AND id = ?3";
-
 pub(super) const LIST_CONVERSATION_ADAPTER_PACKAGES_SQL: &str = r#"
     SELECT extension_id, capability_kind, target_id, display_name, active_version,
            distribution_type, install_dir, enabled, installation_status, runtime_status,

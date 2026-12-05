@@ -245,3 +245,41 @@ async fn mount_intent_writes_bump_only_asset_sources() {
         assert_eq!(revisions.revision(domain), baseline.revision(domain));
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bump_state_revision_all_tenants_advances_every_tenant_in_same_tx() {
+    let pool = create_test_pool().await;
+    sqlx::query(
+        "INSERT OR IGNORE INTO tenants (id, slug, name, kind, status, created_at, updated_at)
+         VALUES ('tenant-b', 'tenant-b', 'Tenant B', 'local_workspace', 'active', '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed second tenant");
+
+    let default_before = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let other_before = load_state_revisions_sqlx(&pool, "tenant-b").await.unwrap();
+
+    let mut tx = crate::backend::store::begin_immediate(&pool)
+        .await
+        .expect("begin tx");
+    bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Adapters)
+        .await
+        .expect("bump all tenants");
+    tx.commit().await.expect("commit");
+
+    let default_after = load_state_revisions_sqlx(&pool, TENANT).await.unwrap();
+    let other_after = load_state_revisions_sqlx(&pool, "tenant-b").await.unwrap();
+    assert_eq!(
+        default_after.revision(StateDomain::Adapters),
+        default_before.revision(StateDomain::Adapters) + 1
+    );
+    assert_eq!(
+        other_after.revision(StateDomain::Adapters),
+        other_before.revision(StateDomain::Adapters) + 1
+    );
+    assert_eq!(
+        default_after.revision(StateDomain::Conversations),
+        default_before.revision(StateDomain::Conversations)
+    );
+}

@@ -13,6 +13,15 @@ describe("appUiStore", () => {
     expect(useAppUiStore.getState().settingsPanel).toBeNull();
   });
 
+  it("打开脚本市场时设置目标 recordKind 并关闭设置弹窗", () => {
+    useAppUiStore.getState().openSettings("conversations.adapters");
+    useAppUiStore.getState().openScriptMarket("web");
+    expect(useAppUiStore.getState().scriptMarketRecordKind).toBe("web");
+    expect(useAppUiStore.getState().settingsPanel).toBeNull();
+    useAppUiStore.getState().closeScriptMarket();
+    expect(useAppUiStore.getState().scriptMarketRecordKind).toBeNull();
+  });
+
   it("打开更新弹窗不改其他共享UI状态", () => {
     useAppUiStore.getState().openSettings("general.appearance");
     useAppUiStore.getState().openUpdateDialog("intro");

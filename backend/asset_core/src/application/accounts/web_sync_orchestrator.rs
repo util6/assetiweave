@@ -370,9 +370,8 @@ impl AppService {
         else {
             return Ok(None);
         };
-        // #346: web sync requires the site's plugin to be declared enabled in
-        // `plugins.json`. The source rows still exist (they are removed by #351),
-        // but participation follows the declaration read from disk on every call.
+        // Web sync requires the site's plugin to be declared enabled in
+        // `plugin_enablements`. Participation follows the declaration on every call.
         if !self
             .load_plugin_enablement()
             .await?
@@ -383,7 +382,7 @@ impl AppService {
                 site_id = %web_sync.site_id,
                 account_id = %web_sync.account_id,
                 reason = "plugin_disabled",
-                "web account sync skipped because the plugin is not enabled in plugins.json"
+                "web account sync skipped because the plugin is not enabled"
             );
             return Ok(None);
         }

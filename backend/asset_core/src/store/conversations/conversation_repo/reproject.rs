@@ -382,15 +382,15 @@ pub async fn reproject_conversation_session_sqlx(
     )
     .await?;
 
-    stamp_source_sync_contract_sqlx_tx(
+    stamp_conversation_sync_contract_sqlx_tx(
         &mut tx,
-        tenant_id,
-        &source.id,
-        &source.adapter_id,
-        adapter_content_hash,
-        card_contract_version,
-        payload_policy_version,
-        projection_version,
+        ConversationStreamRef::new(tenant_id, &source.id, &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash,
+            card_contract_version,
+            payload_policy_version,
+            projection_version,
+        },
     )
     .await?;
 

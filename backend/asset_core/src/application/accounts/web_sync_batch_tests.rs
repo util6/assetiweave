@@ -101,13 +101,12 @@ async fn batch_sync_skips_active_account_when_web_plugin_is_not_enabled() {
         .clone();
     assert_eq!(view.account.status, AccountStatus::Active);
 
-    // External edit: the site's plugin is removed from the declaration even though
-    // the account is Active. Sync must skip it and write nothing.
-    fs::write(
-        root.join("home").join("plugins.json"),
-        r#"{"schemaVersion":1,"enabledPlugins":[]}"#,
-    )
-    .expect("disable web plugin declaration");
+    // Declarative toggle: the site's plugin is disabled in `plugin_enablements`
+    // even though the account is Active. Sync must skip it and write nothing.
+    service
+        .set_conversation_adapter_enabled("chatgpt-web", false)
+        .await
+        .expect("disable web plugin declaration");
     let blocked = service
         .sync_web_accounts_with_context(
             WebAccountsSyncParams {
@@ -125,11 +124,10 @@ async fn batch_sync_skips_active_account_when_web_plugin_is_not_enabled() {
     assert_eq!(count_web_records(&service, &source_id).await, 0);
 
     // Put the declaration back: sync resumes without a restart.
-    fs::write(
-        root.join("home").join("plugins.json"),
-        r#"{"schemaVersion":1,"enabledPlugins":["chatgpt-web"]}"#,
-    )
-    .expect("enable web plugin declaration");
+    service
+        .set_conversation_adapter_enabled("chatgpt-web", true)
+        .await
+        .expect("enable web plugin declaration");
     let resumed = service
         .sync_web_accounts_with_context(
             WebAccountsSyncParams {

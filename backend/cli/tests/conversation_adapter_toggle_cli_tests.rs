@@ -1,7 +1,7 @@
 //! #348 / T15: `aiwc conversation adapter enable|disable` 端到端契约。
 //!
-//! 只断言 CLI 公开面：两种输出模式、`plugins.json` 的实际内容、以及两态提示。
-//! 每次调用都指向临时 `HOME` / `ASSETIWEAVE_HOME` / `ASSETIWEAVE_DB_PATH`，
+//! 只断言 CLI 公开面：两种输出模式、SQLite `plugin_enablements` 的实际内容、
+//! 以及两态提示。每次调用都指向临时 `HOME` / `ASSETIWEAVE_HOME` / `ASSETIWEAVE_DB_PATH`，
 //! 绝不触碰真实 `~/.assetiweave`。
 
 use assert_cmd::Command;
@@ -33,12 +33,46 @@ fn aiwc(env: &Isolated) -> Command {
     command
 }
 
-fn plugins_json(env: &Isolated) -> std::path::PathBuf {
-    env.home.join("plugins.json")
+fn query_plugin_enablement(db: &std::path::Path, plugin_id: &str) -> Option<i64> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    rt.block_on(async {
+        let url = format!("sqlite://{}", db.display());
+        let pool = sqlx::SqlitePool::connect(&url)
+            .await
+            .expect("connect sqlite");
+        sqlx::query_scalar::<_, i64>("SELECT enabled FROM plugin_enablements WHERE plugin_id = ?1")
+            .bind(plugin_id)
+            .fetch_optional(&pool)
+            .await
+            .expect("query plugin_enablements")
+    })
+}
+
+fn count_matching_plugin_enablements(db: &std::path::Path, pattern: &str) -> i64 {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    rt.block_on(async {
+        let url = format!("sqlite://{}", db.display());
+        let pool = sqlx::SqlitePool::connect(&url)
+            .await
+            .expect("connect sqlite");
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM plugin_enablements WHERE plugin_id LIKE ?1",
+        )
+        .bind(pattern)
+        .fetch_one(&pool)
+        .await
+        .expect("count plugin_enablements")
+    })
 }
 
 #[test]
-fn json_mode_enable_then_disable_round_trips_plugins_json() {
+fn json_mode_enable_then_disable_round_trips_plugin_enablements() {
     let env = isolated();
 
     let enable = aiwc(&env)
@@ -57,14 +91,11 @@ fn json_mode_enable_then_disable_round_trips_plugins_json() {
     assert_eq!(json["ok"], true);
     assert_eq!(json["data"]["adapterId"], "claude-code");
     assert_eq!(json["data"]["enabled"], true);
-    assert_eq!(json["data"]["source"], "plugins.json");
-    let plugins_file = json["data"]["pluginsFile"]
+    assert_eq!(json["data"]["source"], "sqlite");
+    let plugin_id = json["data"]["pluginId"]
         .as_str()
-        .expect("pluginsFile is a string");
-    assert!(
-        plugins_file.ends_with("plugins.json"),
-        "confirmation must name the truth-source file: {plugins_file}"
-    );
+        .expect("pluginId is a string");
+    assert!(!plugin_id.is_empty(), "pluginId must not be empty");
     // 无幽灵字段：JSON data 只有四个稳定键。
     let mut keys: Vec<&str> = json["data"]
         .as_object()
@@ -73,10 +104,13 @@ fn json_mode_enable_then_disable_round_trips_plugins_json() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["adapterId", "enabled", "pluginsFile", "source"]);
+    assert_eq!(keys, ["adapterId", "enabled", "pluginId", "source"]);
 
-    let raw = std::fs::read_to_string(plugins_json(&env)).expect("plugins.json written");
-    assert!(raw.contains("claude-code"), "enable wrote the id: {raw}");
+    assert_eq!(
+        query_plugin_enablement(&env.db, plugin_id),
+        Some(1),
+        "enable wrote the SQLite plugin_enablements row"
+    );
 
     let disable = aiwc(&env)
         .args([
@@ -92,11 +126,12 @@ fn json_mode_enable_then_disable_round_trips_plugins_json() {
     let stdout = String::from_utf8(disable.get_output().stdout.clone()).unwrap();
     let json: Value = serde_json::from_str(&stdout).expect("json envelope");
     assert_eq!(json["data"]["enabled"], false);
+    assert_eq!(json["data"]["source"], "sqlite");
 
-    let raw = std::fs::read_to_string(plugins_json(&env)).expect("plugins.json readable");
-    assert!(
-        !raw.contains("claude-code"),
-        "disable removed the id: {raw}"
+    assert_eq!(
+        query_plugin_enablement(&env.db, plugin_id),
+        Some(0),
+        "disable flipped enabled = 0 in SQLite plugin_enablements"
     );
 }
 
@@ -152,13 +187,11 @@ fn an_unwritable_id_fails_with_a_stable_json_error() {
     let json: Value = serde_json::from_str(&stdout).expect("json error envelope");
     assert_eq!(json["ok"], false);
     assert_eq!(json["error"]["code"], "INVALID_PARAMETER");
-    // 启动期的一次性 seed 可能已创建 plugins.json；关键是拒绝的 id 从未落盘。
-    if let Ok(raw) = std::fs::read_to_string(plugins_json(&env)) {
-        assert!(
-            !raw.contains("escape"),
-            "rejected id must not be written: {raw}"
-        );
-    }
+    assert_eq!(
+        count_matching_plugin_enablements(&env.db, "%escape%"),
+        0,
+        "rejected id must not be written to plugin_enablements"
+    );
 }
 
 #[test]

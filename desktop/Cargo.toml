@@ -32,10 +32,6 @@ futures = "0.3"
 
 globset = "0.4"
 libc = "0.2"
-# #350：跨进程状态同步宿主的配置变更通道，依赖 OS 原生文件通知（macOS FSEvents）。
-notify = "9"
-# #350：`plugins.json` 文件名的唯一权威常量（不手写裸字符串，避免与写入方漂移）。
-plugin_manager = { path = "../backend/plugin_manager" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 regex = "1"
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }

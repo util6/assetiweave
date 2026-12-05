@@ -42,6 +42,7 @@ pub async fn import_web_record_sessions_sqlx(
     let mut changed_session_count = 0usize;
     for batch in sessions.chunks(CONVERSATION_IMPORT_BATCH_SIZE) {
         let mut tx = crate::backend::store::begin_immediate(pool).await?;
+        let mut batch_changed = 0usize;
         for normalized in batch {
             let session = web_record_session_from_normalized(source, normalized, &now);
             if web_record_session_is_unchanged_sqlx_tx(&mut tx, tenant_id, &session).await? {
@@ -74,6 +75,15 @@ pub async fn import_web_record_sessions_sqlx(
             )
             .await?;
             changed_session_count += 1;
+            batch_changed += 1;
+        }
+        if batch_changed > 0 {
+            crate::backend::store::bump_state_revision_sqlx(
+                &mut tx,
+                tenant_id,
+                crate::backend::domain::StateDomain::Conversations,
+            )
+            .await?;
         }
         tx.commit().await.map_err(StoreError::external)?;
     }

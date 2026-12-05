@@ -418,8 +418,8 @@ pub async fn prepare_workspace_promotion(
 
     if decision == AdapterUpgradeDecision::Unchanged {
         // Trust checks read the persisted adapter row, not the effective
-        // `plugins.json` enablement: an undeclared plugin is still installed and
-        // trusted, it simply does not participate in sync (#346).
+        // `plugin_enablements` enablement: an undeclared plugin is still
+        // installed and trusted, it simply does not participate in sync (#346).
         let active_adapter =
             crate::backend::application::conversations::conversation_storage::load_adapter(
                 service.db.pool(),

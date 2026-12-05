@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { Profiler, useState, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import {
@@ -2349,10 +2350,15 @@ describe("MarkdownContent", () => {
   it("opens directly on the script market without an import form", async () => {
     localStorage.setItem("assetiweave.locale", "zh");
 
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     render(
-      <I18nProvider>
-        <ConversationImportDialog onClose={vi.fn()} recordKind="web" />
-      </I18nProvider>,
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <ConversationImportDialog onClose={vi.fn()} recordKind="web" />
+        </I18nProvider>
+      </QueryClientProvider>,
     );
 
     expect(

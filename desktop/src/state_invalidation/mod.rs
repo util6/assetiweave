@@ -5,19 +5,17 @@
 //! persisted event log (`domain_event_outbox`); it publishes one aggregated
 //! `state-invalidated` event and lets the frontend decide what to refetch.
 //!
-//! Two independent channels:
+//! Single SQLite doorbell channel:
 //!
-//! | channel | signal | payload domains |
-//! |---|---|---|
-//! | [`config_channel`] | OS file notification on `plugins.json` + its parent dir | `["plugins", "adapters"]` |
-//! | [`pump`] | `PRAGMA data_version` on one dedicated read-only connection, plus window focus | the `state_revisions` domains that truly advanced |
+//! - [`pump`] watches `PRAGMA data_version` on one dedicated read-only connection
+//!   while the window is visible, and checks immediately on window focus,
+//!   emitting only the `state_revisions` domains that truly advanced.
 //!
-//! Module layout is deliberate: [`detector`], [`bell`], [`config_channel`] and
-//! [`pump`] contain no Tauri types and are unit tested directly; [`host`] is the
-//! only file that knows about `AppHandle` and the event emitter.
+//! Module layout is deliberate: [`detector`], [`bell`] and [`pump`] contain no
+//! Tauri types and are unit tested directly; [`host`] is the only file that
+//! knows about `AppHandle` and the event emitter.
 
 mod bell;
-mod config_channel;
 mod detector;
 mod host;
 mod payload;

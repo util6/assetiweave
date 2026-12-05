@@ -1,5 +1,9 @@
 import clsx from "clsx";
 import {
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
   CircleAlert,
   Loader2,
   PackageCheck,
@@ -7,6 +11,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { QueryScope } from "../../app/query/catalogQueries";
+import {
+  conversationAdapterPackagesQueryOptions,
+  conversationKeys,
+} from "../../app/query/conversationQueries";
+import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { useI18n } from "../../i18n/I18nProvider";
 import { Skeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
@@ -19,7 +29,6 @@ import {
   deleteConversationAdapterPackageVersion,
   listInstalledConversationAdapterPackageVersions,
   listConversationAdapterPackageReleases,
-  listConversationAdapterPackages,
   prepareConversationAdapterPackageChange,
   refreshConversationAdapterCatalogs,
   registerConversationAdapter,
@@ -65,6 +74,7 @@ import {
 } from "./conversationScriptResourceModel";
 
 const SCRIPT_INSTALL_POLL_INTERVAL_MS = 1000;
+const FALLBACK_SCOPE: QueryScope = { tenantId: "default", epoch: 0 };
 
 type ScriptResourceNotification = Omit<NotificationMessage, "id">;
 
@@ -106,16 +116,22 @@ export function ConversationScriptResourcePanel({
     onManifestSelectRef.current?.(manifestPath);
   }, []);
 
-  const [entries, setEntries] = useState<
-    ConversationAdapterPackageCatalogEntry[]
-  >([]);
+  const activeScope = useQueryScope() ?? FALLBACK_SCOPE;
+  const queryClient = useQueryClient();
+  const packagesQuery = useQuery(
+    conversationAdapterPackagesQueryOptions(activeScope),
+  );
+  const entries = useMemo(() => packagesQuery.data ?? [], [packagesQuery.data]);
   const [activeView, setActiveView] = useState<
     "connected" | "updates" | "discover"
   >("connected");
-  const [loading, setLoading] = useState(true);
+  const loading = packagesQuery.isPending;
   const [refreshing, setRefreshing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const error =
+    refreshError ??
+    (packagesQuery.error ? errorMessage(packagesQuery.error) : null);
   const [installTask, setInstallTask] =
     useState<ConversationScriptInstallTaskSnapshot | null>(null);
   const [pendingChange, setPendingChange] = useState<{
@@ -138,11 +154,6 @@ export function ConversationScriptResourcePanel({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string>("");
   const [versionMutation, setVersionMutation] = useState<string | null>(null);
-  // T15: enablement always reflects the backend's `plugins.json` result, so we
-  // only record the latest returned state — never an optimistic local flip.
-  const [adapterEnabled, setAdapterEnabled] = useState<Record<string, boolean>>(
-    {},
-  );
   const [adapterToggling, setAdapterToggling] = useState<string | null>(null);
   const [pendingVersionDeletion, setPendingVersionDeletion] = useState<
     string | null
@@ -151,46 +162,90 @@ export function ConversationScriptResourcePanel({
   const handledInstallTaskIds = useRef(new Set<string>());
   const installTaskIdRef = useRef<string | null>(null);
   installTaskIdRef.current = installTask?.id ?? null;
+  const packagesRefetchRef = useRef(packagesQuery.refetch);
+  packagesRefetchRef.current = packagesQuery.refetch;
+  const lastQueryErrorRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    if (
+      packagesQuery.error &&
+      packagesQuery.error !== lastQueryErrorRef.current
+    ) {
+      lastQueryErrorRef.current = packagesQuery.error;
+      notifyError(errorMessage(packagesQuery.error));
+    }
+  }, [notifyError, packagesQuery.error]);
+
+  const initialRefreshStartedRef = useRef(false);
+  useEffect(() => {
+    if (initialRefreshStartedRef.current) {
+      return;
+    }
+    initialRefreshStartedRef.current = true;
+    let cancelled = false;
+    void refreshConversationAdapterCatalogs({ force: false })
+      .then(async (refreshed) => {
+        if (cancelled) {
+          return;
+        }
+        setRefreshError(null);
+        if (Array.isArray(refreshed) && refreshed.length > 0) {
+          await queryClient.invalidateQueries({
+            queryKey: conversationKeys.adapterPackages(activeScope),
+          });
+        }
+      })
+      .catch((catalogError) => {
+        if (cancelled) {
+          return;
+        }
+        const message = errorMessage(catalogError);
+        setRefreshError(message);
+        notifyError(message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeScope, notifyError, queryClient]);
 
   const loadCatalog = useCallback(
-    async (mode: "initial" | "refresh" = "refresh") => {
-      if (mode === "initial") {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
+    async (_mode: "initial" | "refresh" = "refresh") => {
+      setRefreshing(true);
       try {
         let refreshErrorMessage: string | null = null;
         try {
-          await refreshConversationAdapterCatalogs({
-            force: mode === "refresh",
-          });
-        } catch (refreshError) {
-          refreshErrorMessage = errorMessage(refreshError);
+          await refreshConversationAdapterCatalogs({ force: true });
+        } catch (catalogRefreshError) {
+          refreshErrorMessage = errorMessage(catalogRefreshError);
         }
-        const nextEntries = await listConversationAdapterPackages();
-        setEntries(nextEntries);
-        setError(refreshErrorMessage);
+        const result = await packagesRefetchRef.current();
+        if (result.error) {
+          throw result.error;
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: conversationKeys.adapters(activeScope, "session"),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: conversationKeys.adapters(activeScope, "web"),
+          }),
+        ]);
+        setRefreshError(refreshErrorMessage);
         if (refreshErrorMessage) {
           notifyError(refreshErrorMessage);
         }
-        return nextEntries;
+        return result.data ?? null;
       } catch (loadError) {
         const message = errorMessage(loadError);
-        setError(message);
+        setRefreshError(message);
         notifyError(message);
         return null;
       } finally {
-        setLoading(false);
         setRefreshing(false);
       }
     },
-    [notifyError],
+    [activeScope, notifyError, queryClient],
   );
-
-  useEffect(() => {
-    void loadCatalog("initial");
-  }, [loadCatalog]);
 
   useEffect(() => {
     let cancelled = false;
@@ -369,12 +424,15 @@ export function ConversationScriptResourcePanel({
   function effectiveAdapterEnabled(
     entry: ConversationAdapterPackageCatalogEntry,
   ) {
-    const adapterId = entry.installed_adapter?.id;
-    if (!adapterId) {
-      return false;
-    }
+    return entry.enabled ?? entry.installed_adapter?.enabled ?? false;
+  }
+
+  function toggleTargetId(entry: ConversationAdapterPackageCatalogEntry) {
     return (
-      adapterEnabled[adapterId] ?? entry.installed_adapter?.enabled ?? false
+      entry.installed_adapter?.id ??
+      entry.installed_package?.adapter_id ??
+      entry.item.adapter_id ??
+      entry.item.id
     );
   }
 
@@ -382,17 +440,39 @@ export function ConversationScriptResourcePanel({
     entry: ConversationAdapterPackageCatalogEntry,
     next: boolean,
   ) {
-    const adapterId = entry.installed_adapter?.id;
-    if (!adapterId || adapterToggling) {
+    const targetId = toggleTargetId(entry);
+    if (!targetId || adapterToggling) {
       return;
     }
-    setAdapterToggling(adapterId);
+    setAdapterToggling(targetId);
     try {
-      const result = await setConversationAdapterEnabled(adapterId, next);
-      setAdapterEnabled((current) => ({
-        ...current,
-        [result.adapterId]: result.enabled,
-      }));
+      const result = await setConversationAdapterEnabled(targetId, next);
+      queryClient.setQueryData<ConversationAdapterPackageCatalogEntry[]>(
+        conversationKeys.adapterPackages(activeScope),
+        (current) =>
+          current?.map((candidate) =>
+            candidate.item.id === entry.item.id
+              ? {
+                  ...candidate,
+                  enabled: result.enabled,
+                  installed_adapter: candidate.installed_adapter
+                    ? {
+                        ...candidate.installed_adapter,
+                        enabled: result.enabled,
+                      }
+                    : candidate.installed_adapter,
+                }
+              : candidate,
+          ),
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: conversationKeys.adapters(activeScope, "session"),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: conversationKeys.adapters(activeScope, "web"),
+        }),
+      ]);
     } catch (error) {
       notifyError(errorMessage(error));
     } finally {
@@ -816,10 +896,7 @@ export function ConversationScriptResourcePanel({
                   onToggleEnabled={(next) =>
                     void toggleAdapterEnabled(entry, next)
                   }
-                  togglingEnabled={
-                    Boolean(entry.installed_adapter?.id) &&
-                    adapterToggling === entry.installed_adapter?.id
-                  }
+                  togglingEnabled={adapterToggling === toggleTargetId(entry)}
                 />
               ))}
             </div>
@@ -875,18 +952,6 @@ export function ConversationScriptResourcePanel({
         {pendingChange ? (
           <div className="grid gap-2 rounded-xl border border-theme-card-border bg-theme-control/45 p-3 text-body-xs text-on-surface-variant">
             <p>{t("conversation.scriptMarket.recordsPreserved")}</p>
-            {pendingChange.preflight.affected_sources.length > 0 ? (
-              <div>
-                <p className="font-medium text-on-surface">
-                  {t("conversation.scriptMarket.affectedSources")}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-4">
-                  {pendingChange.preflight.affected_sources.map((source) => (
-                    <li key={source.id}>{source.name} · {source.adapter_id}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
             {pendingChange.preflight.managed_paths.length > 0 ? (
               <div>
                 <p className="font-medium text-on-surface">

@@ -121,11 +121,10 @@ impl AppService {
             seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
                 .await?;
         }
-        // #346: `plugins.json` is the single enablement authority. Seed it exactly
-        // once from the legacy "installed and valid and enabled" state, then never
-        // regenerate it. The step writes a marker so deleting the file on purpose
-        // does not resurrect old adapters on the next start.
-        crate::backend::application::system::conversation_adapters::initialize_plugins_json_once_on_startup(
+        // SQLite `plugin_enablements` is the single declarative enablement authority.
+        // Import legacy `plugins.json` once if present, otherwise seed once from
+        // valid enabled adapters and mark completion so empty states stay empty.
+        crate::backend::application::system::conversation_adapters::initialize_plugin_enablements_once_on_startup(
             &pool,
             &runtime_config.home_dir,
         )

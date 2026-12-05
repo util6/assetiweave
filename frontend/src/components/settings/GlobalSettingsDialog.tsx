@@ -36,6 +36,7 @@ import {
   ListTree,
   Menu,
   MousePointerClick,
+  PackageCheck,
   Palette,
   PanelLeft,
   PanelTop,
@@ -218,6 +219,7 @@ export function GlobalSettingsDialog({
 }) {
   const storeSettingsPanel = useAppUiStore((state) => state.settingsPanel);
   const storeCloseSettings = useAppUiStore((state) => state.closeSettings);
+  const openScriptMarket = useAppUiStore((state) => state.openScriptMarket);
   const resolvedOpen = open ?? storeSettingsPanel !== null;
   const resolvedInitialPanel =
     initialPanel ?? storeSettingsPanel ?? "general.appearance";
@@ -2218,6 +2220,24 @@ export function GlobalSettingsDialog({
 
             {activePanel === "conversations.adapters" && (
               <SettingsGroup>
+                <SettingRow
+                  icon={<PackageCheck size={18} />}
+                  label={t("settings.conversation.pluginMarket")}
+                >
+                  <Button
+                    onClick={() => {
+                      if (onClose) {
+                        onClose();
+                      }
+                      openScriptMarket("session");
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("settings.conversation.openPluginMarket")}
+                  </Button>
+                </SettingRow>
                 <SettingsPathRow
                   icon={<Puzzle size={18} />}
                   label={t("settings.storage.conversationAdapterDir")}

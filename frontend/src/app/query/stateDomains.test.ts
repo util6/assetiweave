@@ -4,6 +4,7 @@ import { accountKeys } from "./accountQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { tenantKeys } from "./QueryScopeProvider";
+import { usageKeys } from "./usageQueries";
 import {
   queryKeyMatchesPrefix,
   queryKeyMatchesStateDomain,
@@ -34,8 +35,16 @@ describe("stateDomains", () => {
         key: conversationKeys.sessions(scope, "session", "", 1, 100, null),
       },
       {
+        domain: "conversations" as const,
+        key: usageKeys.root(scope),
+      },
+      {
         domain: "adapters" as const,
         key: conversationKeys.adapters(scope, "session"),
+      },
+      {
+        domain: "adapters" as const,
+        key: conversationKeys.adapterPackages(scope),
       },
       {
         domain: "accounts" as const,
@@ -106,18 +115,15 @@ describe("stateDomains", () => {
       null,
     );
     expect(stateDomainOfQueryKey(["tenant", "t", 1, "usage", "dashboard"])).toBe(
-      null,
+      "conversations",
     );
     expect(stateDomainOfQueryKey(["tenant", "t", 1, "tasks", "x"])).toBe(null);
     expect(stateDomainOfQueryKey("not-an-array")).toBe(null);
   });
 
-  it("resolves payload tokens, expanding plugins to adapters plus catalog and dropping unknowns", () => {
+  it("resolves canonical domain tokens cleanly and drops unknown or retired tokens", () => {
     expect(resolveStateDomains(["conversations"])).toEqual(["conversations"]);
-    expect(resolveStateDomains(["plugins", "adapters"])).toEqual([
-      "adapters",
-      "asset_sources",
-    ]);
+    expect(resolveStateDomains(["plugins", "adapters"])).toEqual(["adapters"]);
     expect(resolveStateDomains(["future_domain", 42, null])).toEqual([]);
   });
 

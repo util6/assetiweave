@@ -240,7 +240,7 @@ impl AppService {
                 ..Default::default()
             })
             .await?;
-        // #346: the sync gate is "plugin declared enabled in plugins.json AND
+        // The sync gate is "plugin declared enabled in plugin_enablements AND
         // account status Active". The declaration is read once for the batch.
         let enablement = self.load_plugin_enablement().await?;
         let mut targets = Vec::new();
@@ -262,7 +262,7 @@ impl AppService {
                     site_id = %web_sync.site_id,
                     account_id = %view.account.id,
                     reason = "plugin_disabled",
-                    "web account batch sync skipped because the plugin is not enabled in plugins.json"
+                    "web account batch sync skipped because the plugin is not enabled"
                 );
                 continue;
             }

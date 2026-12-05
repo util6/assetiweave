@@ -333,15 +333,15 @@ async fn stamp_source_contract_after_sync(
         .await;
     }
 
-    crate::backend::store::stamp_source_sync_contract_sqlx(
+    crate::backend::store::stamp_conversation_sync_contract_sqlx(
         pool,
-        tenant_id,
-        source_id,
-        adapter_id,
-        adapter_content_hash,
-        card_contract_version,
-        payload_policy_version,
-        projection_version,
+        crate::backend::store::ConversationStreamRef::new(tenant_id, source_id, adapter_id),
+        crate::backend::store::ConversationSyncContract {
+            adapter_content_hash,
+            card_contract_version,
+            payload_policy_version,
+            projection_version,
+        },
     )
     .await
     .map_err(conversation_storage_error)?;
@@ -429,6 +429,18 @@ pub fn sync_source_matches_record_kind(
         }
         None => true,
     }
+}
+
+pub fn filter_target_adapters<'a>(
+    adapters: impl IntoIterator<Item = &'a ConversationAdapter>,
+    adapter_id: Option<&'a str>,
+    record_kind: Option<crate::backend::domain::conversations::ConversationRecordKind>,
+) -> Vec<&'a ConversationAdapter> {
+    adapters
+        .into_iter()
+        .filter(|adapter| adapter_id.is_none_or(|id| id == adapter.id))
+        .filter(|adapter| sync_source_matches_record_kind(Some(adapter), &adapter.id, record_kind))
+        .collect()
 }
 
 pub fn is_web_record_adapter(adapter: Option<&ConversationAdapter>, adapter_id: &str) -> bool {

@@ -31,7 +31,7 @@ export interface ConversationSyncDiagnostics {
 }
 
 /** Where the notice should send the user to resolve the empty run. */
-export type ConversationSyncGuideTarget = SettingsPanelId;
+export type ConversationSyncGuideTarget = "scriptMarket" | SettingsPanelId;
 
 export interface ConversationSyncNotice {
   outcome: ConversationSyncOutcome;
@@ -116,7 +116,7 @@ export function conversationSyncNotice(
         titleKey: "settings.conversation.syncEmptyNoInstalledTitle",
         bodyKey: "settings.conversation.syncEmptyNoInstalledBody",
         summaryKey: "settings.conversation.syncEmptyNoInstalledTitle",
-        guideTarget: "conversations.adapters",
+        guideTarget: "scriptMarket",
         guideLabelKey: "settings.conversation.syncGuideInstall",
         skippedPlugins,
         isEmptyRun: true,
@@ -128,7 +128,7 @@ export function conversationSyncNotice(
         titleKey: "settings.conversation.syncEmptyNoEnabledTitle",
         bodyKey: "settings.conversation.syncEmptyNoEnabledBody",
         summaryKey: "settings.conversation.syncEmptyNoEnabledTitle",
-        guideTarget: "conversations.adapters",
+        guideTarget: "scriptMarket",
         guideLabelKey: "settings.conversation.syncGuideEnable",
         skippedPlugins,
         isEmptyRun: true,
@@ -144,7 +144,7 @@ export function conversationSyncNotice(
           plugins: pluginListText(skippedPlugins),
         },
         summaryKey: "settings.conversation.syncEmptyUnavailableTitle",
-        guideTarget: "conversations.adapters",
+        guideTarget: "scriptMarket",
         guideLabelKey: "settings.conversation.syncGuideRepair",
         skippedPlugins,
         isEmptyRun: true,
@@ -162,7 +162,7 @@ export function conversationSyncNotice(
         bodyParams: { count: skippedPlugins.length },
         summaryKey: "settings.conversation.syncSkippedTitle",
         summaryParams: { count: skippedPlugins.length },
-        guideTarget: "conversations.adapters",
+        guideTarget: "scriptMarket",
         guideLabelKey: "settings.conversation.syncGuideOpen",
         skippedPlugins,
         isEmptyRun: false,

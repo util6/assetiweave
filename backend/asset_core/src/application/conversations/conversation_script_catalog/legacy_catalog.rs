@@ -116,6 +116,17 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
     adapters: &[ConversationAdapter],
     packages: &[ConversationAdapterPackage],
 ) -> Vec<ConversationAdapterPackageCatalogEntry> {
+    resolve_conversation_adapter_package_catalog_entries_with_enablement(
+        items, adapters, packages, None,
+    )
+}
+
+pub(crate) fn resolve_conversation_adapter_package_catalog_entries_with_enablement(
+    items: Vec<ConversationScriptCatalogItem>,
+    adapters: &[ConversationAdapter],
+    packages: &[ConversationAdapterPackage],
+    enablement: Option<&crate::backend::application::conversations::conversation_plugin_enablement::PluginEnablement>,
+) -> Vec<ConversationAdapterPackageCatalogEntry> {
     let mut entries = items
         .into_iter()
         .map(|item| {
@@ -200,9 +211,27 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
             )
             .as_deref()
             .map(crate::backend::infrastructure::path_utils::display_path_or_original);
+            let enabled = if installed {
+                enablement.map_or_else(
+                    || {
+                        installed_adapter
+                            .as_ref()
+                            .is_some_and(|adapter| adapter.enabled)
+                    },
+                    |decl| {
+                        decl.is_plugin_or_adapter_enabled(
+                            Some(item.package_id()),
+                            Some(item.adapter_key()),
+                        )
+                    },
+                )
+            } else {
+                false
+            };
             ConversationAdapterPackageCatalogEntry {
                 item,
                 installed,
+                enabled,
                 update_available,
                 ahead_of_release,
                 runtime_ready,
@@ -311,6 +340,15 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
                 path: None,
             },
         };
+        let enabled = enablement.map_or_else(
+            || adapter.as_ref().is_some_and(|item| item.enabled),
+            |decl| {
+                decl.is_plugin_or_adapter_enabled(
+                    Some(&package.package_id),
+                    Some(&package.adapter_id),
+                )
+            },
+        );
         entries.push(ConversationAdapterPackageCatalogEntry {
             status: conversation_adapter_package_status(
                 true,
@@ -321,6 +359,7 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
                 adapter.as_ref(),
             ),
             installed: true,
+            enabled,
             update_available,
             ahead_of_release,
             runtime_ready: package.runtime_ready,
@@ -369,6 +408,9 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
             .manifest_path
             .as_deref()
             .map(crate::backend::infrastructure::path_utils::display_path_or_original);
+        let enabled = enablement.map_or(adapter.enabled, |decl| {
+            decl.is_plugin_or_adapter_enabled(None, Some(&adapter.id))
+        });
         entries.push(ConversationAdapterPackageCatalogEntry {
             item: ConversationScriptCatalogItem {
                 id: adapter.id.clone(),
@@ -408,6 +450,7 @@ pub fn resolve_conversation_adapter_package_catalog_entries(
                 },
             },
             installed: true,
+            enabled,
             update_available: false,
             ahead_of_release: false,
             runtime_ready: adapter.enabled && adapter_has_runtime_trust(adapter),

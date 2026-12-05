@@ -12,6 +12,7 @@ import { accountKeys } from "../query/accountQueries";
 import { catalogKeys } from "../query/catalogQueries";
 import { conversationKeys } from "../query/conversationQueries";
 import type { QueryScope } from "../query/catalogQueries";
+import { usageKeys } from "../query/usageQueries";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import type { StateInvalidatedEvent } from "../../types/stateInvalidation";
 import {
@@ -78,7 +79,9 @@ function seedCaches(client: QueryClient): Record<string, readonly unknown[]> {
   const scope = { tenantId: "tenant-a", epoch: 3 };
   const keys = {
     sessions: conversationKeys.sessions(scope, "session", "", 1, 100, null),
+    usage: usageKeys.root(scope),
     adapters: conversationKeys.adapters(scope, "session"),
+    adapterPackages: conversationKeys.adapterPackages(scope),
     accounts: accountKeys.list(scope, { domain: "web" }),
     catalog: catalogKeys.sources(scope),
     settings: appSettingsKey as readonly unknown[],
@@ -106,7 +109,9 @@ describe("StateInvalidationBridge", () => {
     await emit({ tenantId: "tenant-a", domains: ["conversations"] });
 
     await waitFor(() => expect(invalidated(client, keys.sessions)).toBe(true));
+    expect(invalidated(client, keys.usage)).toBe(true);
     expect(invalidated(client, keys.adapters)).toBe(false);
+    expect(invalidated(client, keys.adapterPackages)).toBe(false);
     expect(invalidated(client, keys.accounts)).toBe(false);
     expect(invalidated(client, keys.catalog)).toBe(false);
     expect(invalidated(client, keys.settings)).toBe(false);
@@ -146,17 +151,20 @@ describe("StateInvalidationBridge", () => {
     expect(invalidated(client, keys.tenants)).toBe(false);
   });
 
-  it("expands plugins to adapters plus catalog and never double-invalidates a domain", async () => {
+  it("invalidates adapters and adapterPackages on adapters event without touching catalog or sessions", async () => {
     const { client, emit } = renderBridge({ tenantId: "tenant-a", epoch: 3 })
       .harness;
     const keys = seedCaches(client);
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
 
-    await emit({ tenantId: "tenant-a", domains: ["plugins", "adapters"] });
+    await emit({ tenantId: "tenant-a", domains: ["adapters"] });
 
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(invalidated(client, keys.adapters)).toBe(true));
-    expect(invalidated(client, keys.catalog)).toBe(true);
+    expect(invalidated(client, keys.adapterPackages)).toBe(true);
+    expect(invalidated(client, keys.sessions)).toBe(false);
+    expect(invalidated(client, keys.usage)).toBe(false);
+    expect(invalidated(client, keys.catalog)).toBe(false);
     expect(invalidated(client, keys.accounts)).toBe(false);
     expect(invalidated(client, keys.settings)).toBe(false);
   });

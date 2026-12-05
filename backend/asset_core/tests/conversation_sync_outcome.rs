@@ -46,20 +46,8 @@ impl TempHome {
         &self.root
     }
 
-    fn plugins_path(&self) -> PathBuf {
-        self.root.join("home").join("plugins.json")
-    }
-
     fn db_path(&self) -> PathBuf {
         self.root.join("app.db")
-    }
-
-    fn write_plugins(&self, ids: &[&str]) {
-        let payload = serde_json::json!({
-            "schemaVersion": 1,
-            "enabledPlugins": ids,
-        });
-        fs::write(self.plugins_path(), payload.to_string()).expect("write plugins.json");
     }
 }
 
@@ -86,7 +74,33 @@ impl Fixture {
         let package_id = format!("com.assetiweave.outcome-{label}-session");
         let source_id = format!("{adapter_id}-source");
         let dir = root.join("workspace").join(format!("outcome-{label}"));
-        write_adapter_package(&dir, &adapter_id, &package_id, &format!("{label}-session"));
+        write_adapter_package(
+            &dir,
+            &adapter_id,
+            &package_id,
+            &format!("{label}-session"),
+            "session",
+        );
+        Self {
+            adapter_id,
+            package_id,
+            source_id,
+            dir,
+        }
+    }
+
+    fn new_web(root: &Path, label: &str) -> Self {
+        let adapter_id = format!("outcome-{label}-web");
+        let package_id = format!("com.assetiweave.outcome-{label}-web");
+        let source_id = format!("{adapter_id}-source");
+        let dir = root.join("workspace").join(format!("outcome-{label}-web"));
+        write_adapter_package(
+            &dir,
+            &adapter_id,
+            &package_id,
+            &format!("{label}-web"),
+            "web",
+        );
         Self {
             adapter_id,
             package_id,
@@ -96,8 +110,26 @@ impl Fixture {
     }
 }
 
-fn write_adapter_package(dir: &Path, adapter_id: &str, package_id: &str, external_id: &str) {
+fn write_adapter_package(
+    dir: &Path,
+    adapter_id: &str,
+    package_id: &str,
+    external_id: &str,
+    record_kind: &str,
+) {
     use std::os::unix::fs::PermissionsExt;
+
+    let (pkg_caps, adapter_caps) = if record_kind == "web" {
+        (
+            r#"["probe", "web_records", "list_sessions", "read_session"]"#,
+            r#"["probe", "web_records", "list_sessions", "read_session"]"#,
+        )
+    } else {
+        (
+            r#"["probe", "list_sessions", "read_session"]"#,
+            r#"["probe", "list_sessions", "read_session"]"#,
+        )
+    };
 
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
@@ -109,9 +141,9 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, package_id: &str, externa
   "name": "Outcome Fixture",
   "version": "1.0.0",
   "min_core_version": "0.1.0",
-  "record_kind": "session",
+  "record_kind": "{record_kind}",
   "adapter_manifest": "conversation-adapter.json",
-  "capabilities": ["probe", "list_sessions", "read_session"],
+  "capabilities": {pkg_caps},
   "runtime": {{ "protocol": "stdio-ndjson-v1" }},
   "changelog": []
 }}"#
@@ -128,7 +160,7 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, package_id: &str, externa
   "version": "1.0.0",
   "protocol_version": 1,
   "command": ["adapter.sh"],
-  "capabilities": ["probe", "list_sessions", "read_session"],
+  "capabilities": {adapter_caps},
   "input_kinds": ["directory"]
 }}"#
         ),
@@ -311,8 +343,11 @@ async fn no_enabled_plugins_when_the_declaration_is_empty() {
     let fixture = Fixture::new(temp.root(), "none-enabled");
     let service = open_service(temp.db_path()).await;
     install(&service, &fixture).await;
-    // External edit: the installed plugin is no longer declared enabled.
-    temp.write_plugins(&[]);
+    // Declarative disable: the installed plugin is no longer enabled.
+    service
+        .set_conversation_adapter_enabled(&fixture.adapter_id, false)
+        .await
+        .expect("disable plugin");
     let revision_before = conversations_revision(&service).await;
 
     let result = sync_all(&service).await;
@@ -435,6 +470,75 @@ async fn explicit_missing_target_is_still_not_found() {
     assert!(
         matches!(by_source, Err(AppError::NotFound(_))),
         "explicit missing source must be NotFound"
+    );
+    drop(service);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn web_sync_is_not_masked_by_enabled_session_plugins() {
+    let temp = TempHome::new("web-scope");
+    let session = Fixture::new(temp.root(), "session-only");
+    let web = Fixture::new_web(temp.root(), "web-disabled");
+    let service = open_service(temp.db_path()).await;
+    install(&service, &session).await;
+    install(&service, &web).await;
+    service
+        .set_conversation_adapter_enabled(&web.adapter_id, false)
+        .await
+        .expect("disable web plugin while keeping session plugin enabled");
+
+    let result = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: None,
+            adapter_id: None,
+            record_kind: Some("web".to_string()),
+            mode: ConversationSyncMode::Full,
+            dry_run: false,
+        })
+        .await
+        .expect("web sync returns structured outcome");
+
+    assert_eq!(outcome(&result), "no_enabled_plugins");
+    assert_eq!(result["results"].as_array().map(Vec::len), Some(0));
+    assert_eq!(
+        skipped_plugins(&result),
+        vec![(web.package_id.clone(), "plugin_disabled".to_string())]
+    );
+    drop(service);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn filtered_adapter_sync_reports_no_enabled_plugins_even_if_another_adapter_is_enabled() {
+    let temp = TempHome::new("adapter-scope");
+    let enabled_fixture = Fixture::new(temp.root(), "enabled");
+    let disabled_fixture = Fixture::new(temp.root(), "disabled");
+    let service = open_service(temp.db_path()).await;
+    install(&service, &enabled_fixture).await;
+    install(&service, &disabled_fixture).await;
+    service
+        .set_conversation_adapter_enabled(&disabled_fixture.adapter_id, false)
+        .await
+        .expect("disable target adapter");
+
+    let result = service
+        .sync_conversations(ConversationSyncParams {
+            source_id: None,
+            adapter_id: Some(disabled_fixture.adapter_id.clone()),
+            record_kind: Some("session".to_string()),
+            mode: ConversationSyncMode::Full,
+            dry_run: false,
+        })
+        .await
+        .expect("filtered adapter sync returns structured outcome");
+
+    assert_eq!(outcome(&result), "no_enabled_plugins");
+    assert_eq!(result["results"].as_array().map(Vec::len), Some(0));
+    assert_eq!(
+        skipped_plugins(&result),
+        vec![(
+            disabled_fixture.package_id.clone(),
+            "plugin_disabled".to_string()
+        )]
     );
     drop(service);
 }
