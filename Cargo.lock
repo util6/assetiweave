@@ -353,6 +353,7 @@ version = "0.7.0"
 dependencies = [
  "agent-client-protocol",
  "agent_engine",
+ "agent_providers",
  "anyhow",
  "arc-swap",
  "asset_core",
@@ -1082,6 +1083,7 @@ name = "cli"
 version = "0.7.0"
 dependencies = [
  "agent_engine",
+ "agent_providers",
  "anyhow",
  "assert_cmd",
  "asset_core",

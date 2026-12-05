@@ -1,4 +1,5 @@
 use crate::view_models::{OverviewViewModel, VersionViewModel};
+use agent_providers::ProviderService;
 use anyhow::{Context, Result};
 use asset_core::application::{
     mounting::SourceInput, AppService, AssetRefParams, ImportSkillParams, ListAssetsParams,
@@ -7,6 +8,7 @@ use asset_core::application::{
 use asset_core::domain::{
     AssetGroupDetail, AssetKind, CatalogAsset, Source, SourceKind, TargetProfileDescriptor, Tenant,
 };
+use std::sync::Arc;
 
 pub mod account;
 pub mod agent;
@@ -27,12 +29,31 @@ pub struct ConversationSearchCliRequest {
 
 pub struct CliService {
     app_service: AppService,
+    /// Independent provider control-plane service (`control_plane.sqlite`).
+    /// Held for the `aiwc provider` command tree (#381), which builds on #378.
+    provider_service: Arc<ProviderService>,
 }
 
 impl CliService {
     pub async fn bootstrap() -> Result<Self> {
         match AppService::open_for_engine().await {
-            Ok(app_service) => Ok(Self { app_service }),
+            Ok(app_service) => {
+                // #378: boot the provider control plane and make its execution
+                // bridge this process's single AgentExecutionPort so AI work no
+                // longer reads the legacy agent-market tables.
+                let providers = crate::provider_control_plane::bootstrap().await?;
+                if let Some(runtime) =
+                    asset_core::infrastructure::runtime::current_process_runtime()
+                {
+                    runtime.replace_execution_port(providers.execution_bridge.clone());
+                }
+                let app_service =
+                    app_service.with_execution_port(providers.execution_bridge.clone());
+                Ok(Self {
+                    app_service,
+                    provider_service: providers.service,
+                })
+            }
             Err(err) => {
                 let err_detail = format!("{:#}", err);
                 if err_detail.contains("missing in the resolved migrations") {
@@ -77,6 +98,13 @@ impl CliService {
     #[allow(dead_code)]
     pub fn app_service(&self) -> &AppService {
         &self.app_service
+    }
+
+    /// Provider control-plane service; the `aiwc provider` command tree (#381)
+    /// builds on this accessor.
+    #[allow(dead_code)]
+    pub fn provider_service(&self) -> &Arc<ProviderService> {
+        &self.provider_service
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {
