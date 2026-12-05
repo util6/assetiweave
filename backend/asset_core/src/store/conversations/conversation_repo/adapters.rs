@@ -247,12 +247,9 @@ pub async fn delete_conversation_adapter_registration_sqlx(
 ) -> StoreResult<Option<ConversationAdapter>> {
     let adapter = load_conversation_adapter_sqlx(pool, tenant_id, adapter_id).await?;
     if let Some(adapter) = adapter.as_ref() {
-        if adapter.trust_state == ConversationAdapterTrustState::BuiltIn {
-            return disable_builtin_conversation_adapter_sqlx(pool, tenant_id, adapter_id)
-                .await
-                .map(Some);
-        }
-        if adapter.kind != ConversationAdapterKind::External {
+        if adapter.kind != ConversationAdapterKind::External
+            || adapter.trust_state == ConversationAdapterTrustState::BuiltIn
+        {
             return Err(StoreError::Validation(
                 "only external conversation adapters can be unregistered".to_string(),
             ));
@@ -295,46 +292,6 @@ pub async fn delete_conversation_adapter_registration_sqlx(
     .await
     .map_err(StoreError::external)?;
     tx.commit().await.map_err(StoreError::external)?;
-    Ok(adapter)
-}
-
-pub async fn disable_builtin_conversation_adapter_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    adapter_id: &str,
-) -> StoreResult<ConversationAdapter> {
-    let mut adapter = load_conversation_adapter_sqlx(pool, tenant_id, adapter_id)
-        .await?
-        .ok_or_else(|| {
-            StoreError::external(format!("conversation adapter not found: {adapter_id}"))
-        })?;
-    if adapter.trust_state != ConversationAdapterTrustState::BuiltIn {
-        return Err(StoreError::Validation(
-            "only built-in conversation adapters use the disable workflow".to_string(),
-        ));
-    }
-
-    let now = Utc::now().to_rfc3339();
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    sqlx::query(DISABLE_CONVERSATION_ADAPTER_SQL)
-        .bind(&now)
-        .bind(tenant_id)
-        .bind(adapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
-    // #345: enabling/disabling a built-in adapter is an `adapters` write.
-    crate::backend::store::bump_state_revision_sqlx(
-        &mut tx,
-        tenant_id,
-        crate::backend::domain::StateDomain::Adapters,
-    )
-    .await
-    .map_err(StoreError::external)?;
-    tx.commit().await.map_err(StoreError::external)?;
-
-    adapter.enabled = false;
-    adapter.updated_at = now;
     Ok(adapter)
 }
 

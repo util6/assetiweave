@@ -10,6 +10,7 @@ pub mod memory;
 pub mod mounting;
 pub mod path_codec;
 pub(crate) mod path_convergence;
+pub mod plugin_enablements;
 pub mod query_helpers;
 pub mod sql;
 pub mod sql_system;
@@ -26,11 +27,14 @@ pub use error::*;
 pub use memory::*;
 pub use mounting::*;
 pub use path_codec::*;
+pub use plugin_enablements::*;
 pub use query_helpers::{
     count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
 };
 pub use sql::*;
-pub use state_revisions::{bump_state_revision_sqlx, load_state_revisions_sqlx};
+pub use state_revisions::{
+    bump_state_revision_all_tenants_sqlx, bump_state_revision_sqlx, load_state_revisions_sqlx,
+};
 pub use system::*;
 
 #[cfg(test)]

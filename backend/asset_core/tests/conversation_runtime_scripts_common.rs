@@ -250,7 +250,7 @@ async fn user_edited_common_payload_policy_survives_bootstrap_and_full_sync() {
     .expect("write custom payload policy");
     let policy_before = snapshot(&policy_path);
 
-    // #351：数据流不再有 enabled 概念，插件参与与否由 plugins.json 决定。
+    // #351：数据流不再有 enabled 概念，插件参与与否由 SQLite `plugin_enablements` 决定。
     // 这里只留一个空数据流，下一轮 full sync 会把已有会话按外部策略重新投影。
     fs::write(&marker, "empty").expect("write empty marker");
     service

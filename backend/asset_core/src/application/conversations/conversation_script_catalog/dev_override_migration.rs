@@ -64,7 +64,10 @@ async fn migrate_dev_override_package(
 ) -> AppResult<()> {
     let source_dir = crate::backend::infrastructure::path_utils::expand_path(&package.install_dir)?;
     let source_validation = validate_package_dir(&source_dir)?;
-    if source_validation.manifest.package_id != package.package_id {
+    if !super::version_ops::package_manifest_id_matches(
+        &source_validation.manifest.package_id,
+        &package.package_id,
+    ) {
         return Err(AppError::Validation(format!(
             "conversation adapter package manifest id {} does not match registered package {}",
             source_validation.manifest.package_id, package.package_id

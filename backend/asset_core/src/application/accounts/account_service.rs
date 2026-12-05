@@ -327,6 +327,13 @@ impl AppService {
                 )
                 .await
                 .map_err(AppError::Store)?;
+                crate::backend::store::bump_state_revision_sqlx(
+                    &mut tx,
+                    &tenant_id,
+                    crate::backend::domain::StateDomain::Conversations,
+                )
+                .await
+                .map_err(AppError::Store)?;
             }
         }
         delete_account_sqlx_tx(&mut tx, &tenant_id, &account.id)

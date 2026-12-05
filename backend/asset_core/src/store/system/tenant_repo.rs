@@ -123,9 +123,8 @@ pub async fn set_active_tenant_sqlx(
             "principal not found: {principal_id}"
         )));
     }
-    crate::backend::store::bump_state_revision_sqlx(
+    crate::backend::store::bump_state_revision_all_tenants_sqlx(
         &mut tx,
-        tenant_id,
         crate::backend::domain::StateDomain::Tenants,
     )
     .await?;
@@ -165,11 +164,10 @@ pub async fn create_local_tenant_sqlx(
         .bind(&now)
         .execute(&mut *tx)
         .await?;
-    // #345: creating a tenant is a `tenants` write; the bump is transactional
-    // with the tenant row itself.
-    crate::backend::store::bump_state_revision_sqlx(
+    // #345: creating a tenant is a `tenants` write; bumping every tenant wakes
+    // any active resident window watching only its own tenant's row.
+    crate::backend::store::bump_state_revision_all_tenants_sqlx(
         &mut tx,
-        &slug,
         crate::backend::domain::StateDomain::Tenants,
     )
     .await?;

@@ -5,7 +5,7 @@
 //! were skipped (disabled / unavailable) are surfaced at the plugin level, keyed
 //! by the branded `com.assetiweave.*` package id rather than the adapter id.
 //!
-//! The classification reuses the existing `plugins.json` enablement logic and
+//! The classification reuses the existing `plugin_enablements` logic and
 //! the existing manifest-unavailable check — it never introduces a second
 //! truth source for "is this plugin usable".
 
@@ -23,7 +23,7 @@ pub(crate) enum SyncOutcome {
     Ran,
     /// No conversation adapter is installed on disk at all.
     NoInstalledPlugins,
-    /// Adapters are installed but none is declared enabled in `plugins.json`.
+    /// Adapters are installed but none is declared enabled.
     NoEnabledPlugins,
     /// Enabled adapters exist but every one is missing/corrupt on disk.
     EnabledPluginsUnavailable,
@@ -51,7 +51,7 @@ impl SyncOutcome {
             Self::Ran => None,
             Self::NoInstalledPlugins => Some("未安装任何对话插件，本次同步未执行，同步水位未推进"),
             Self::NoEnabledPlugins => {
-                Some("已安装对话插件但均未在 plugins.json 中启用，本次同步未执行，同步水位未推进")
+                Some("已安装对话插件但均未启用，本次同步未执行，同步水位未推进")
             }
             Self::EnabledPluginsUnavailable => {
                 Some("已启用的对话插件均不可用（目录缺失或损坏），本次同步未执行，同步水位未推进")

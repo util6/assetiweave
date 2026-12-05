@@ -1,16 +1,11 @@
-//! #355: unregistering a built-in conversation adapter must also drop its
-//! `plugins.json` declaration.
-//!
-//! Before #355 `disable_builtin_conversation_adapter_sqlx` only flipped the
-//! legacy SQLite `enabled = 0` column. Since #346 every read surface derives
-//! "enabled" from `plugins.json`, so the SQLite write alone left the adapter
-//! reported as enabled by list/sync until a manual file edit or restart.
+//! #355: unregistering a built-in conversation adapter must also flip its
+//! SQLite `plugin_enablements` declaration to disabled.
 //!
 //! This runs at the `AppService` seam against a temporary SQLite database and a
 //! temporary `ASSETIWEAVE_HOME`, mirroring `conversation_plugins_truth.rs`. It
 //! seeds a built-in adapter (registered, declared, then trusted as `built_in`),
-//! unregisters it, and asserts that listing, `plugins.json` and sync agree that
-//! the adapter is now off.
+//! unregisters it, and asserts that listing, `plugin_enablements` and sync agree
+//! that the adapter is now off without deleting the `conversation_adapters` row.
 
 use asset_core::application::{
     AppService, ConversationAdapterLocalRegisterParams, ConversationAdapterUnregisterParams,
@@ -55,24 +50,18 @@ impl TempHome {
         &self.root
     }
 
-    fn plugins_path(&self) -> PathBuf {
-        self.root.join("home").join("plugins.json")
-    }
-
     fn db_path(&self) -> PathBuf {
         self.root.join("app.db")
     }
+}
 
-    fn declared_plugins(&self) -> Vec<String> {
-        let raw = fs::read_to_string(self.plugins_path()).expect("read plugins.json");
-        serde_json::from_str::<serde_json::Value>(&raw).expect("parse plugins.json")
-            ["enabledPlugins"]
-            .as_array()
-            .expect("enabledPlugins array")
-            .iter()
-            .filter_map(|value| value.as_str().map(str::to_string))
-            .collect()
-    }
+async fn declared_plugins(service: &AppService) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT plugin_id FROM plugin_enablements WHERE enabled = 1 ORDER BY plugin_id",
+    )
+    .fetch_all(service.pool())
+    .await
+    .expect("read plugin_enablements")
 }
 
 impl Drop for TempHome {
@@ -200,7 +189,7 @@ fn skipped_plugins(result: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn unregistering_a_builtin_adapter_removes_its_plugins_json_declaration() {
+async fn unregistering_a_builtin_adapter_disables_its_plugin_enablement() {
     let temp = TempHome::new("unregister-builtin");
     let package_dir = temp.root().join("workspace").join(ADAPTER_ID);
     write_adapter_package(&package_dir);
@@ -208,15 +197,15 @@ async fn unregistering_a_builtin_adapter_removes_its_plugins_json_declaration() 
 
     // Register declares the plugin and seeds the `codex-live` built-in stream.
     register_local_package(&service, &package_dir).await;
+    let before = declared_plugins(&service).await;
     assert!(
-        temp.declared_plugins().iter().any(|id| id == PACKAGE_ID),
-        "registration declares the plugin: {:?}",
-        temp.declared_plugins()
+        before.iter().any(|id| id == PACKAGE_ID),
+        "registration declares the plugin: {before:?}"
     );
     assert_eq!(adapter_enabled(&service, ADAPTER_ID).await, Some(true));
 
     // Promote the registered adapter to the built-in trust state so unregister
-    // takes the `disable_builtin_conversation_adapter_sqlx` branch.
+    // flips `plugin_enablements` to disabled without deleting the built-in row.
     sqlx::query(
         "UPDATE conversation_adapters SET trust_state = 'built_in' WHERE tenant_id = ?1 AND id = ?2",
     )
@@ -245,13 +234,13 @@ async fn unregistering_a_builtin_adapter_removes_its_plugins_json_declaration() 
         "listing must report the unregistered built-in adapter as disabled"
     );
 
-    // (b) The declaration is gone, so no read surface resurrects it.
-    let declared = temp.declared_plugins();
+    // (b) The enablement row is disabled (`enabled = 0`), so no read surface resurrects it.
+    let declared = declared_plugins(&service).await;
     assert!(
         !declared
             .iter()
             .any(|id| id == PACKAGE_ID || id == ADAPTER_ID),
-        "unregister must drop the plugin id from plugins.json: {declared:?}"
+        "unregister must disable the plugin id in plugin_enablements: {declared:?}"
     );
 
     // (c) Sync no longer counts it as enabled and reports it as a disabled plugin.

@@ -176,7 +176,8 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
         loaded_adapter,
         sources,
         loaded_source,
-        disabled_builtin,
+        builtin_err,
+        loaded_builtin,
         deleted_adapter,
         source_after_adapter_delete,
         missing_adapter,
@@ -194,9 +195,14 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
         let loaded_source =
             load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id).await?;
         upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
-        let disabled_builtin =
+        let builtin_err =
             delete_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
-                .await?;
+                .await
+                .expect_err("built-in adapter must not be deleted or flipped in repo");
+        let loaded_builtin =
+            load_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
+                .await?
+                .expect("built-in adapter remains intact");
         let deleted_adapter =
             delete_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &external_adapter.id)
                 .await?;
@@ -213,7 +219,8 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
             loaded_adapter,
             sources,
             loaded_source,
-            disabled_builtin,
+            builtin_err,
+            loaded_builtin,
             deleted_adapter,
             source_after_adapter_delete,
             missing_adapter,
@@ -226,8 +233,9 @@ async fn sqlx_conversation_metadata_round_trips_and_disables_sources() {
     assert_eq!(loaded_adapter.as_ref(), Some(&external_adapter));
     assert!(sources.iter().any(|candidate| candidate == &source));
     assert_eq!(loaded_source.as_ref(), Some(&source));
-    assert_eq!(disabled_builtin.id, builtin_adapter.id);
-    assert!(!disabled_builtin.enabled);
+    assert!(matches!(builtin_err, StoreError::Validation(_)));
+    assert_eq!(loaded_builtin.id, builtin_adapter.id);
+    assert!(loaded_builtin.enabled);
     assert_eq!(deleted_adapter, external_adapter);
     assert_eq!(source_after_adapter_delete.id, source.id);
     assert_eq!(source_after_adapter_delete.id, source.id);
@@ -731,8 +739,8 @@ async fn seeding_discovered_adapters_refreshes_observations_without_granting_tru
     cleanup_database(&db_path);
 }
 
-#[tokio::test]
-async fn disabling_builtin_adapter_disables_runtime_and_sources() {
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_builtin_adapter_registration_is_rejected_without_touching_rows() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-conversation-adapter-disable-sqlx-{}.sqlite",
         Uuid::new_v4()
@@ -745,28 +753,34 @@ async fn disabling_builtin_adapter_disables_runtime_and_sources() {
         ConversationAdapterTrustState::BuiltIn,
     );
     let source = test_conversation_source(&builtin_adapter.id);
-    let (adapter, source) = async {
-        upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter).await?;
-        upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source).await?;
-        disable_builtin_conversation_adapter_sqlx(
-            database.pool(),
-            TEST_TENANT_ID,
-            &builtin_adapter.id,
-        )
-        .await?;
-        let adapter =
-            load_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
-                .await?
-                .expect("built-in adapter retained");
-        let source = load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
-            .await?
-            .expect("source retained");
-        Ok::<_, StoreError>((adapter, source))
-    }
-    .await
-    .expect("disable built-in adapter");
+    upsert_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter)
+        .await
+        .expect("seed adapter");
+    upsert_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source)
+        .await
+        .expect("seed stream");
 
-    assert!(!adapter.enabled);
+    let err = delete_conversation_adapter_registration_sqlx(
+        database.pool(),
+        TEST_TENANT_ID,
+        &builtin_adapter.id,
+        None,
+    )
+    .await
+    .expect_err("built-in adapter must not be deleted or flipped via store column");
+    assert!(matches!(err, StoreError::Validation(_)));
+
+    let adapter =
+        load_conversation_adapter_sqlx(database.pool(), TEST_TENANT_ID, &builtin_adapter.id)
+            .await
+            .expect("load adapter")
+            .expect("built-in adapter retained");
+    let source = load_conversation_stream_sqlx(database.pool(), TEST_TENANT_ID, &source.id)
+        .await
+        .expect("load stream")
+        .expect("source retained");
+
+    assert!(adapter.enabled);
     assert_eq!(source.adapter_id, builtin_adapter.id);
 
     drop(database);
@@ -2254,15 +2268,16 @@ async fn sqlx_adapter_hash_drift_reparses_while_card_and_projection_drift_do_not
         .await
         .expect("import session");
 
-    stamp_source_sync_contract_sqlx(
+    stamp_conversation_sync_contract_sqlx(
         database.pool(),
-        TEST_TENANT_ID,
-        "source-1",
-        &source.adapter_id,
-        Some("adapter-hash-v1"),
-        Some(1),
-        crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
-        Some(1),
+        ConversationStreamRef::new(TEST_TENANT_ID, "source-1", &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash: Some("adapter-hash-v1"),
+            card_contract_version: Some(1),
+            payload_policy_version:
+                crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            projection_version: Some(1),
+        },
     )
     .await
     .expect("stamp source contract");
@@ -2405,15 +2420,16 @@ async fn sqlx_missing_session_is_excluded_from_incremental_versions() {
     .await
     .expect("import session v1");
 
-    stamp_source_sync_contract_sqlx(
+    stamp_conversation_sync_contract_sqlx(
         database.pool(),
-        TEST_TENANT_ID,
-        &source.id,
-        &source.adapter_id,
-        None,
-        None,
-        crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
-        None,
+        ConversationStreamRef::new(TEST_TENANT_ID, &source.id, &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash: None,
+            card_contract_version: None,
+            payload_policy_version:
+                crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            projection_version: None,
+        },
     )
     .await
     .expect("stamp source contract");
@@ -2507,15 +2523,16 @@ async fn sqlx_failed_session_leaves_incremental_baseline_until_reparsed() {
     .await
     .expect("import two sessions");
 
-    stamp_source_sync_contract_sqlx(
+    stamp_conversation_sync_contract_sqlx(
         database.pool(),
-        TEST_TENANT_ID,
-        &source.id,
-        &source.adapter_id,
-        None,
-        None,
-        crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
-        None,
+        ConversationStreamRef::new(TEST_TENANT_ID, &source.id, &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash: None,
+            card_contract_version: None,
+            payload_policy_version:
+                crate::backend::infrastructure::conversations::CONVERSATION_PAYLOAD_POLICY_VERSION,
+            projection_version: None,
+        },
     )
     .await
     .expect("stamp source contract");
@@ -2734,15 +2751,15 @@ async fn sqlx_payload_policy_upgrade_reparses_sessions_synced_by_previous_releas
         .expect("import legacy session");
 
     // 模拟上一个发行版完成的增量同步：源级契约与已应用策略版本都停留在旧值。
-    stamp_source_sync_contract_sqlx(
+    stamp_conversation_sync_contract_sqlx(
         pool,
-        TEST_TENANT_ID,
-        &source.id,
-        &source.adapter_id,
-        Some("adapter-hash-v1"),
-        Some(1),
-        PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION,
-        Some(1),
+        ConversationStreamRef::new(TEST_TENANT_ID, &source.id, &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash: Some("adapter-hash-v1"),
+            card_contract_version: Some(1),
+            payload_policy_version: PRE_SUBAGENT_TURNS_PAYLOAD_POLICY_VERSION,
+            projection_version: Some(1),
+        },
     )
     .await
     .expect("stamp legacy source contract");
@@ -2847,15 +2864,15 @@ async fn sqlx_matching_payload_policy_version_reuses_session_fingerprints() {
     .await
     .expect("import sessions");
 
-    stamp_source_sync_contract_sqlx(
+    stamp_conversation_sync_contract_sqlx(
         pool,
-        TEST_TENANT_ID,
-        &source.id,
-        &source.adapter_id,
-        None,
-        None,
-        policy_version,
-        None,
+        ConversationStreamRef::new(TEST_TENANT_ID, &source.id, &source.adapter_id),
+        ConversationSyncContract {
+            adapter_content_hash: None,
+            card_contract_version: None,
+            payload_policy_version: policy_version,
+            projection_version: None,
+        },
     )
     .await
     .expect("stamp source contract");

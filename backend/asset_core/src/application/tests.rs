@@ -92,7 +92,7 @@ async fn command_projection_falls_back_to_core_projector_for_legacy_adapter() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &legacy_adapter)
         .await
         .expect("save legacy conversation adapter");
-    // Enablement is read from plugins.json per call; no catalog refresh needed.
+    // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -167,7 +167,7 @@ async fn command_projection_falls_back_when_adapter_projector_is_unavailable() {
     crate::backend::store::upsert_conversation_adapter_sqlx(&pool, "default", &unavailable_adapter)
         .await
         .expect("save unavailable conversation adapter");
-    // Enablement is read from plugins.json per call; no catalog refresh needed.
+    // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let projections = service
         .project_conversation_command_parts(
@@ -1379,15 +1379,14 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
             .join("codex"),
     )
     .expect("stage codex adapter fixture");
-    // #346: doctor derives runtime requirements from declared/enabled plugins.
-    fs::write(
-        root.join("home").join("plugins.json"),
-        r#"{"schemaVersion":1,"enabledPlugins":["codex"]}"#,
-    )
-    .expect("declare codex plugin enabled");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
+    // #346: doctor derives runtime requirements from declared/enabled plugins.
+    service
+        .set_conversation_adapter_enabled("codex", true)
+        .await
+        .expect("declare codex plugin enabled");
 
     let report = service.run_doctor().await.expect("run doctor");
     let checks = report["checks"].as_array().expect("doctor checks");

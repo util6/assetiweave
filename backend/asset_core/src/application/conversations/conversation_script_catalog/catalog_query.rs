@@ -61,11 +61,15 @@ impl AppService {
                 );
             }
         }
-        Ok(resolve_conversation_adapter_package_catalog_entries(
-            catalog.items,
-            &adapters,
-            &packages,
-        ))
+        let enablement = self.load_plugin_enablement().await?;
+        Ok(
+            resolve_conversation_adapter_package_catalog_entries_with_enablement(
+                catalog.items,
+                &adapters,
+                &packages,
+                Some(&enablement),
+            ),
+        )
     }
 
     pub async fn list_conversation_script_catalog(

@@ -44,6 +44,25 @@ pub async fn bump_state_revision_sqlx(
     Ok(revision)
 }
 
+/// Advance one domain's revision for every tenant inside the caller's transaction.
+///
+/// Global tables (`plugin_enablements`, shared package tables, `tenants`) can
+/// affect whichever tenant a resident window is currently viewing, so bumping
+/// every tenant row guarantees the active window observes the change.
+pub async fn bump_state_revision_all_tenants_sqlx(
+    connection: &mut SqliteConnection,
+    domain: StateDomain,
+) -> StoreResult<()> {
+    let tenant_ids = sqlx::query_scalar::<_, String>("SELECT id FROM tenants ORDER BY id")
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(StoreError::external)?;
+    for tenant_id in tenant_ids {
+        bump_state_revision_sqlx(&mut *connection, &tenant_id, domain).await?;
+    }
+    Ok(())
+}
+
 /// Read every domain revision of one tenant with a single range read.
 ///
 /// Missing domains are filled in as `0`; never an error. Persisted identifiers

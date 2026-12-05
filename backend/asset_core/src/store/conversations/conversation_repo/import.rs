@@ -178,6 +178,14 @@ pub async fn import_conversation_sessions_with_control_sqlx(
             on_progress(completed_session_count, sessions.len());
         }
         ensure_sync_import_active(cancellation)?;
+        if !batch_changed_session_ids.is_empty() {
+            crate::backend::store::bump_state_revision_sqlx(
+                &mut tx,
+                tenant_id,
+                crate::backend::domain::StateDomain::Conversations,
+            )
+            .await?;
+        }
         let revision =
             super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
         crate::backend::store::append_outbox_event_sqlx_tx(
@@ -215,6 +223,14 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         "completed",
     )
     .await?;
+    if !missing_or_restored_session_ids.is_empty() {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::Conversations,
+        )
+        .await?;
+    }
     let revision =
         super::bump_conversation_search_source_revision_sqlx_tx(&mut tx, tenant_id).await?;
     crate::backend::store::append_outbox_event_sqlx_tx(

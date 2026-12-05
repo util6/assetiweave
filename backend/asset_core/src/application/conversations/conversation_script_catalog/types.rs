@@ -176,6 +176,9 @@ impl ConversationScriptRecordKind {
 pub struct ConversationAdapterPackageCatalogEntry {
     pub item: ConversationScriptCatalogItem,
     pub installed: bool,
+    /// Declarative enablement from `plugin_enablements`, always hydrated for
+    /// installed packages even when `installed_adapter` is missing/broken.
+    pub enabled: bool,
     pub update_available: bool,
     pub ahead_of_release: bool,
     pub runtime_ready: bool,

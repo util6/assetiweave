@@ -146,7 +146,7 @@ async fn saving_settings_bumps_only_the_settings_domain() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn creating_a_tenant_bumps_only_that_tenants_tenants_domain() {
+async fn creating_a_tenant_bumps_tenants_domain_for_new_and_existing_tenants() {
     use crate::backend::application::system::params::TenantCreateParams;
 
     let (service, root) = open_isolated_service("tenant-create").await;
@@ -166,9 +166,10 @@ async fn creating_a_tenant_bumps_only_that_tenants_tenants_domain() {
     assert_eq!(created.revision(StateDomain::Tenants), 1);
     assert_eq!(created.revision(StateDomain::Conversations), 0);
 
-    // The pre-existing tenant keeps a zero revision vector.
+    // Pre-existing tenant also receives the `tenants` revision bump so a
+    // resident window viewing it wakes up on cross-process tenant creation.
     let current = service.state_revisions().await.expect("read revisions");
-    assert_eq!(current.revision(StateDomain::Tenants), 0);
+    assert_eq!(current.revision(StateDomain::Tenants), 1);
 
     drop(service);
     fs::remove_dir_all(root).ok();

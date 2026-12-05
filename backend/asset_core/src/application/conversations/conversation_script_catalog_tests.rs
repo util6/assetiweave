@@ -527,7 +527,7 @@ async fn unregister_preflight_lists_affected_sources_and_running_sync_conflicts(
         .task_runtime()
         .register_external(spec)
         .expect("seed preflight records");
-    // Enablement is now read from plugins.json per call; no catalog refresh needed.
+    // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -600,7 +600,7 @@ async fn package_preflight_detects_running_sync_in_another_tenant() {
         .task_runtime()
         .register_external(spec)
         .expect("seed sync run");
-    // Enablement is now read from plugins.json per call; no catalog refresh needed.
+    // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {
@@ -637,7 +637,7 @@ async fn builtin_unregister_preflight_allows_disable_and_retains_registration() 
     )
     .await
     .expect("seed built-in adapter");
-    // Enablement is now read from plugins.json per call; no catalog refresh needed.
+    // Enablement is read from plugin_enablements per call; no catalog refresh needed.
 
     let preflight = service
         .prepare_conversation_adapter_package_change(ConversationAdapterPackageChangeParams {

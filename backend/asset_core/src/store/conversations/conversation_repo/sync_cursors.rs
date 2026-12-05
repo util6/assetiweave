@@ -29,6 +29,33 @@ pub struct ConversationSyncCursor {
     pub updated_at: String,
 }
 
+/// 游标与契约写入的流定位信息。
+#[derive(Debug, Clone, Copy)]
+pub struct ConversationStreamRef<'a> {
+    pub tenant_id: &'a str,
+    pub stream_key: &'a str,
+    pub adapter_id: &'a str,
+}
+
+impl<'a> ConversationStreamRef<'a> {
+    pub fn new(tenant_id: &'a str, stream_key: &'a str, adapter_id: &'a str) -> Self {
+        Self {
+            tenant_id,
+            stream_key,
+            adapter_id,
+        }
+    }
+}
+
+/// 一次同步回签的解析与投影语义契约。
+#[derive(Debug, Clone, Copy)]
+pub struct ConversationSyncContract<'a> {
+    pub adapter_content_hash: Option<&'a str>,
+    pub card_contract_version: Option<u32>,
+    pub payload_policy_version: u32,
+    pub projection_version: Option<u32>,
+}
+
 const LOAD_CURSOR_SQL: &str = r#"
     SELECT tenant_id, stream_key, adapter_id,
            last_synced_at, last_sync_status,
@@ -88,16 +115,10 @@ pub async fn record_conversation_sync_watermark_sqlx_tx(
 }
 
 /// 只回签解析契约（四个版本列），保留既有水位列。
-#[allow(clippy::too_many_arguments)]
 pub async fn stamp_conversation_sync_contract_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    stream_key: &str,
-    adapter_id: &str,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
+    stream: ConversationStreamRef<'_>,
+    contract: ConversationSyncContract<'_>,
 ) -> StoreResult<()> {
     let now = Utc::now().to_rfc3339();
     sqlx::query(
@@ -118,13 +139,13 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
-    .bind(stream_key)
-    .bind(adapter_id)
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
+    .bind(stream.tenant_id)
+    .bind(stream.stream_key)
+    .bind(stream.adapter_id)
+    .bind(contract.adapter_content_hash)
+    .bind(contract.card_contract_version.map(i64::from))
+    .bind(i64::from(contract.payload_policy_version))
+    .bind(contract.projection_version.map(i64::from))
     .bind(&now)
     .execute(&mut **tx)
     .await
@@ -133,48 +154,26 @@ pub async fn stamp_conversation_sync_contract_sqlx_tx(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn stamp_conversation_sync_contract_sqlx(
     pool: &SqlitePool,
-    tenant_id: &str,
-    stream_key: &str,
-    adapter_id: &str,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
+    stream: ConversationStreamRef<'_>,
+    contract: ConversationSyncContract<'_>,
 ) -> StoreResult<()> {
     let mut tx = crate::backend::store::begin_immediate(pool)
         .await
         .map_err(StoreError::external)?;
-    stamp_conversation_sync_contract_sqlx_tx(
-        &mut tx,
-        tenant_id,
-        stream_key,
-        adapter_id,
-        adapter_content_hash,
-        card_contract_version,
-        payload_policy_version,
-        projection_version,
-    )
-    .await?;
+    stamp_conversation_sync_contract_sqlx_tx(&mut tx, stream, contract).await?;
     tx.commit().await.map_err(StoreError::external)?;
     Ok(())
 }
 
 /// 一次同步收尾：水位与契约同时落库，语义上等价于「本轮以这份契约跑完」。
-#[allow(clippy::too_many_arguments)]
 pub async fn record_conversation_sync_completion_sqlx_tx(
     tx: &mut Transaction<'_, Sqlite>,
-    tenant_id: &str,
-    stream_key: &str,
-    adapter_id: &str,
+    stream: ConversationStreamRef<'_>,
     synced_at: &str,
     status: &str,
-    adapter_content_hash: Option<&str>,
-    card_contract_version: Option<u32>,
-    payload_policy_version: u32,
-    projection_version: Option<u32>,
+    contract: ConversationSyncContract<'_>,
 ) -> StoreResult<()> {
     sqlx::query(
         r#"
@@ -197,15 +196,15 @@ pub async fn record_conversation_sync_completion_sqlx_tx(
             updated_at = excluded.updated_at
         "#,
     )
-    .bind(tenant_id)
-    .bind(stream_key)
-    .bind(adapter_id)
+    .bind(stream.tenant_id)
+    .bind(stream.stream_key)
+    .bind(stream.adapter_id)
     .bind(synced_at)
     .bind(status)
-    .bind(adapter_content_hash)
-    .bind(card_contract_version.map(i64::from))
-    .bind(i64::from(payload_policy_version))
-    .bind(projection_version.map(i64::from))
+    .bind(contract.adapter_content_hash)
+    .bind(contract.card_contract_version.map(i64::from))
+    .bind(i64::from(contract.payload_policy_version))
+    .bind(contract.projection_version.map(i64::from))
     .execute(&mut **tx)
     .await
     .map_err(StoreError::external)?;

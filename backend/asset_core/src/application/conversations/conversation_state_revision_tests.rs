@@ -115,8 +115,8 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
         .await
         .map_err(AppError::external)
         .expect("register fixture source");
-    // #346: plugins.json is the single enablement truth source; a registered
-    // adapter that is not declared enabled is skipped by the sync.
+    // #346: SQLite `plugin_enablements` is the single enablement truth source;
+    // a registered adapter that is not declared enabled is skipped by the sync.
     service
         .declare_adapter_plugin_enabled(&source.adapter_id)
         .await
@@ -151,14 +151,15 @@ async fn a_conversation_sync_bumps_only_the_conversations_domain() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    // Registering the fixture adapter itself is an `adapters` write, so the
-    // baseline is taken after setup: the sync must move only `conversations`.
+    // Both registering the fixture adapter and enabling it in `plugin_enablements`
+    // bump `adapters`, so the baseline is taken after setup: the sync must move
+    // only `conversations`.
     let source_id = seed_sync_source(&service, &root).await;
     let baseline = service.state_revisions().await.expect("read baseline");
     assert_eq!(
         baseline.revision(StateDomain::Adapters),
-        1,
-        "registering the fixture adapter bumps adapters"
+        2,
+        "registering and enabling the fixture adapter bumps adapters"
     );
 
     sync_source(&service, &source_id, ConversationSyncMode::Full).await;

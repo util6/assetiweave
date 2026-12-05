@@ -120,7 +120,7 @@ pub(crate) async fn seed_v2_site_adapter(
     crate::backend::store::upsert_conversation_adapter_sqlx(service.db.pool(), TENANT, &adapter)
         .await
         .expect("seed v2 adapter");
-    // #346: participation is the `plugins.json` declaration. Fixtures install the
+    // #346: participation is the `plugin_enablements` declaration. Fixtures install the
     // adapter directly, so they must also declare it enabled like a real install.
     service
         .declare_adapter_plugin_enabled(site_id)

@@ -20,11 +20,11 @@ impl AppService {
         .map_err(conversation_storage_error)
     }
 
-    /// List adapters with the effective enablement from `plugins.json`.
+    /// List adapters with the effective enablement from SQLite `plugin_enablements`.
     ///
-    /// Adapter metadata still comes from SQLite; `enabled` is always overwritten
-    /// with the user's declaration read from disk on this call, so an external
-    /// edit is visible without a restart and no cached enabled set exists.
+    /// Adapter metadata comes from `conversation_adapters`; `enabled` is always
+    /// overwritten from `plugin_enablements` on this call so cross-process
+    /// changes are visible without a restart and no cached enabled set exists.
     pub async fn list_conversation_adapters(&self) -> AppResult<Vec<ConversationAdapter>> {
         let mut adapters =
             super::conversation_storage::list_adapters(self.db.pool(), self.tenant_id()).await?;
@@ -111,7 +111,7 @@ impl AppService {
                 .await
                 .map_err(conversation_storage_error)?;
             // Registration is an explicit user action: record the declaration in
-            // `plugins.json`, the single enablement authority (#346).
+            // SQLite `plugin_enablements`, the single enablement authority (#346).
             self.declare_adapter_plugin_enabled(&adapter.id).await?;
             // 注册是适配器进入系统的另一条入口：内置数据流可能因为适配器此前
             // 不存在而从未落库，这里补一次（幂等，不覆盖用户改过的行）。
@@ -163,21 +163,12 @@ impl AppService {
             }));
         }
         if adapter.trust_state == crate::backend::domain::ConversationAdapterTrustState::BuiltIn {
-            let adapter = crate::backend::store::disable_builtin_conversation_adapter_sqlx(
-                pool,
-                tenant_id,
-                &params.adapter_id,
-            )
-            .await
-            .map_err(conversation_storage_error)?;
-            // #355: `disable_builtin_conversation_adapter_sqlx` still flips the
-            // legacy SQLite `enabled = 0` column, but the read truth for
-            // enablement moved to `plugins.json` (#346). Removing the declaration
-            // here keeps unregister, listing and sync in agreement without a
-            // restart: otherwise the SQLite row says "off" while every list/sync
-            // surface keeps reporting the adapter as enabled (split-brain).
+            // `plugin_enablements` is the single enablement truth source; never
+            // write back to the legacy SQLite `conversation_adapters.enabled` column.
             self.set_conversation_adapter_enabled(&params.adapter_id, false)
                 .await?;
+            let mut adapter = adapter;
+            adapter.enabled = false;
             return Ok(json!({
                 "dry_run": false,
                 "unregistered": false,
