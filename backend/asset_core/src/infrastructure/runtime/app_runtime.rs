@@ -458,6 +458,21 @@ impl AppRuntime {
         self.context().agent_execution_port.clone()
     }
 
+    /// Replaces the execution port bound in the runtime context snapshot.
+    ///
+    /// This is the production seam the composition roots use to install the
+    /// provider control-plane execution bridge in place of the default
+    /// [`crate::backend::infrastructure::agent_execution::LegacyAgentExecutionPort`]
+    /// once the legacy agent runtime has bootstrapped. Existing `AppService` views
+    /// clone the snapshot on construction, so any service built with
+    /// [`crate::backend::application::AppService::from_runtime`] *after* this call
+    /// picks up the new port; the active tenant context is preserved across the swap.
+    pub fn replace_execution_port(&self, port: Arc<dyn AgentExecutionPort>) {
+        let mut snapshot = (*self.context.load_full()).clone();
+        snapshot.agent_execution_port = port;
+        self.context.store(Arc::new(snapshot));
+    }
+
     #[cfg(test)]
     pub async fn for_test_with_execution_port(
         db_path: PathBuf,
@@ -469,9 +484,7 @@ impl AppRuntime {
     ) -> Arc<Self> {
         let runtime =
             Self::for_test(db_path, db, context, agent_runtime_manager, agent_runtime).await;
-        let mut snapshot = (*runtime.context()).clone();
-        snapshot.agent_execution_port = agent_execution_port;
-        runtime.context.store(Arc::new(snapshot));
+        runtime.replace_execution_port(agent_execution_port);
         runtime
     }
     pub fn task_runtime(&self) -> &TaskRuntime {
