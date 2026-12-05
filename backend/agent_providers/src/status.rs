@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use agent_contracts::{
-    DriverKind, ProbeMode, ProviderAuthStatus, ProviderCapabilities, ProviderHealthState,
-    ProviderStatusSnapshot, UsageLimitsSnapshot,
+    DriverKind, ModelDescriptor, ProbeMode, ProviderAuthStatus, ProviderCapabilities,
+    ProviderError, ProviderHealthState, ProviderStatusSnapshot, UsageLimitsSnapshot,
 };
 use chrono::Utc;
 
@@ -61,12 +61,9 @@ impl ProviderStatusCache {
         }
 
         let static_models = self.manifest.models(&config.driver);
-        let cached_extras: Vec<_> = cached
-            .models
-            .iter()
-            .filter(|model| !model.is_custom)
-            .cloned()
-            .collect();
+        // The cached row carries the last write-back: discovered models plus the
+        // instance's custom supplements, both of which hydrate projects offline.
+        let cached_extras = cached.models.clone();
         let models = merge_model_lists(static_models, cached_extras);
 
         if !config.enabled || cached.enabled != config.enabled {
@@ -126,6 +123,11 @@ impl ProviderStatusCache {
     }
 
     /// Explicit active refresh: probes status, discovers models, and reads usage.
+    ///
+    /// The discovered catalog is merged with the bundled manifest and the instance's
+    /// custom supplements (three-way, deduped by slug) before it is written back to
+    /// the control plane. A failed or empty discovery never overwrites the last valid
+    /// catalog: the previous list is retained and annotated with an error summary.
     pub async fn refresh(
         &self,
         instance: &ProviderInstanceRecord,
@@ -138,11 +140,13 @@ impl ProviderStatusCache {
                 driver: config.driver.as_str().to_string(),
             }
         })?;
+        // Read the previous write-back once so a failure can fall back to it.
+        let cached = self.repository.get_status(&config.instance_id).await?;
 
         let mut snapshot = match adapter.probe_status(config, ProbeMode::ActiveRefresh).await {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                let snapshot = self.error_snapshot(instance, runtime, &error);
+                let snapshot = self.error_snapshot(instance, runtime, cached.as_ref(), &error);
                 self.repository.upsert_status(&snapshot).await?;
                 return Ok(snapshot);
             }
@@ -156,8 +160,21 @@ impl ProviderStatusCache {
                 message: None,
             });
         }
-        if let Ok(models) = adapter.discover_models(config).await {
-            snapshot.models = models;
+        let custom = custom_supplements(&snapshot, cached.as_ref());
+        match self.discover(adapter.as_ref(), config).await {
+            Ok(discovered) => {
+                snapshot.models = merge_model_lists(discovered, custom);
+                snapshot.models_retained = false;
+            }
+            Err(error) => {
+                let retained = cached
+                    .map(|snapshot| snapshot.models.clone())
+                    .unwrap_or_default();
+                snapshot.models = merge_model_lists(retained, custom);
+                snapshot.models_retained = !snapshot.models.is_empty();
+                snapshot.error_code = Some(error.error_code().to_string());
+                snapshot.message = Some(format!("model discovery failed: {error}"));
+            }
         }
         if let Some(progress) = progress {
             progress(crate::runtime::ProviderProgress {
@@ -182,6 +199,24 @@ impl ProviderStatusCache {
             });
         }
         Ok(snapshot)
+    }
+
+    /// Runs active model discovery, treating an empty catalog as a failed discovery so
+    /// the caller can retain the previous write-back instead of wiping it.
+    async fn discover(
+        &self,
+        adapter: &dyn agent_contracts::ProviderAdapter,
+        config: &agent_contracts::ProviderInstanceConfig,
+    ) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        match adapter.discover_models(config).await {
+            Ok(models) if models.is_empty() => Err(ProviderError::Protocol {
+                operation: "session_model_catalog_empty".to_string(),
+                message: "the provider advertised no models; keeping the last known catalog"
+                    .to_string(),
+                retryable: true,
+            }),
+            other => other,
+        }
     }
 
     /// Builds an offline fallback snapshot (no child processes).
@@ -231,9 +266,14 @@ impl ProviderStatusCache {
         &self,
         instance: &ProviderInstanceRecord,
         runtime: Option<&ProviderRuntimeRecord>,
-        error: &agent_contracts::ProviderError,
+        cached: Option<&ProviderStatusSnapshot>,
+        error: &ProviderError,
     ) -> ProviderStatusSnapshot {
         let mut snapshot = self.fallback_snapshot(instance, runtime);
+        let retained: Vec<_> = cached
+            .map(|cached| cached.models.clone())
+            .unwrap_or_default();
+        snapshot.models = merge_model_lists(retained, snapshot.models);
         snapshot.state = ProviderHealthState::Error;
         snapshot.available = false;
         snapshot.error_code = Some(error.error_code().to_string());
@@ -294,3 +334,34 @@ impl ProviderStatusCache {
 pub fn manifest_has_driver(manifest: &ModelManifestStore, driver: &DriverKind) -> bool {
     !manifest.models(driver).is_empty()
 }
+
+/// Collects the instance-scoped custom supplements out of a snapshot's model list.
+///
+/// Custom entries can arrive from either the fresh probe snapshot or the previous
+/// write-back, so both sources are merged (deduped by slug) to keep them stable.
+fn custom_supplements(
+    probed: &ProviderStatusSnapshot,
+    cached: Option<&ProviderStatusSnapshot>,
+) -> Vec<ModelDescriptor> {
+    let probed_custom: Vec<_> = probed
+        .models
+        .iter()
+        .filter(|model| model.is_custom)
+        .cloned()
+        .collect();
+    let cached_custom: Vec<_> = cached
+        .map(|cached| {
+            cached
+                .models
+                .iter()
+                .filter(|model| model.is_custom)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    merge_model_lists(probed_custom, cached_custom)
+}
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;
