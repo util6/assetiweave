@@ -5,8 +5,10 @@ use agent_contracts::{
     ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
+use plugin_manager::{RegistryCache, RegistryClient};
 
 use crate::{
+    acp_market::{AcpMarketCatalog, AcpMarketService, ACP_REGISTRY_SOURCE},
     cockpit::{CockpitImportPaths, CockpitImportPreview, CockpitImportReport, CockpitImporter},
     coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator},
     credentials::ProviderCredentialStore,
@@ -313,6 +315,25 @@ impl ProviderService {
                 Ok(())
             })
             .await
+    }
+
+    // ---- ACP marketplace (read path) -----------------------------------
+
+    /// Fetches (ETag revalidated, with offline fallback) and synthesizes the
+    /// read-only ACP marketplace catalog for `source`.
+    pub async fn acp_market_catalog(
+        &self,
+        source: &str,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
+        AcpMarketService::new(client, self.repository.clone())
+            .catalog(source)
+            .await
+    }
+
+    /// Convenience wrapper using the default [`ACP_REGISTRY_SOURCE`].
+    pub async fn acp_market(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        self.acp_market_catalog(ACP_REGISTRY_SOURCE).await
     }
 
     // ---- instances ------------------------------------------------------
