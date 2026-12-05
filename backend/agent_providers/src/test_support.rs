@@ -32,6 +32,13 @@ enum ProbeBehavior {
     Error(ProviderError),
 }
 
+#[derive(Clone, Debug)]
+enum DiscoverBehavior {
+    Ready,
+    Empty,
+    Error(ProviderError),
+}
+
 /// Configurable adapter double; counts sessions so tests can prove passive hydration
 /// never spawns child processes.
 pub struct FakeAdapter {
@@ -51,6 +58,10 @@ pub struct FakeAdapter {
     last_open_request: Mutex<Option<OpenSessionRequest>>,
     permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
     injected_events: Mutex<Vec<ProviderEvent>>,
+    discovered_models: Mutex<Option<Vec<ModelDescriptor>>>,
+    discover_behavior: Mutex<DiscoverBehavior>,
+    discover_delay: Mutex<Option<Duration>>,
+    discoveries: AtomicUsize,
 }
 
 impl FakeAdapter {
@@ -72,7 +83,45 @@ impl FakeAdapter {
             last_open_request: Mutex::new(None),
             permission_requests: Arc::new(Mutex::new(Vec::new())),
             injected_events: Mutex::new(Vec::new()),
+            discovered_models: Mutex::new(None),
+            discover_behavior: Mutex::new(DiscoverBehavior::Ready),
+            discover_delay: Mutex::new(None),
+            discoveries: AtomicUsize::new(0),
         }
+    }
+
+    /// Overrides the catalog returned by dynamic discovery (defaults to [`Self::set_models`]).
+    pub fn set_discovered_models(&self, models: Vec<ModelDescriptor>) {
+        *self.discovered_models.lock().expect("lock") = Some(models);
+    }
+
+    /// Makes dynamic discovery report an empty catalog (a successful but unusable probe).
+    pub fn set_discover_empty(&self) {
+        *self.discover_behavior_slot() = DiscoverBehavior::Empty;
+    }
+
+    /// Makes dynamic discovery fail with `error` (handshake/protocol failures).
+    pub fn set_discover_error(&self, error: ProviderError) {
+        *self.discover_behavior_slot() = DiscoverBehavior::Error(error);
+    }
+
+    /// Restores dynamic discovery to returning the configured catalog.
+    pub fn set_discover_ready(&self) {
+        *self.discover_behavior_slot() = DiscoverBehavior::Ready;
+    }
+
+    /// Delays dynamic discovery so single-flight coalescing is observable.
+    pub fn set_discover_delay(&self, delay: Duration) {
+        *self.discover_delay.lock().expect("lock") = Some(delay);
+    }
+
+    /// Number of `discover_models` calls, used to prove coalescing and cheap passive reads.
+    pub fn discovery_count(&self) -> usize {
+        self.discoveries.load(Ordering::SeqCst)
+    }
+
+    fn discover_behavior_slot(&self) -> std::sync::MutexGuard<'_, DiscoverBehavior> {
+        self.discover_behavior.lock().expect("lock")
     }
 
     pub fn set_response_text(&self, text: impl Into<String>) {
@@ -191,7 +240,21 @@ impl ProviderAdapter for FakeAdapter {
         &self,
         _config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        Ok(self.models.lock().expect("lock").clone())
+        self.discoveries.fetch_add(1, Ordering::SeqCst);
+        let delay = *self.discover_delay.lock().expect("lock");
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
+        match self.discover_behavior.lock().expect("lock").clone() {
+            DiscoverBehavior::Error(error) => Err(error),
+            DiscoverBehavior::Empty => Ok(Vec::new()),
+            DiscoverBehavior::Ready => Ok(self
+                .discovered_models
+                .lock()
+                .expect("lock")
+                .clone()
+                .unwrap_or_else(|| self.models.lock().expect("lock").clone())),
+        }
     }
 
     async fn read_usage_limits(
