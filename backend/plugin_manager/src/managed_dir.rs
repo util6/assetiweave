@@ -20,8 +20,7 @@
 //!    a half-deleted live version.
 //!
 //! The vocabulary is deliberately generic — "root", "version directory",
-//! "target". Nothing here knows whether the package is an adapter, an ACP engine
-//! or an MCP server.
+//! "target". Nothing here knows what kind of package a version directory holds.
 
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

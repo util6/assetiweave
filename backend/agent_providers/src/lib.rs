@@ -5,8 +5,14 @@
 //! offline model manifests, usage aggregation, Cockpit Tools import, and the
 //! [`AssetCoreExecutionBridge`] that implements `agent_contracts::AgentExecutionPort`.
 //!
-//! The crate depends only on `agent_contracts` for provider-facing seams; it never
-//! depends on `agent_engine` or `asset_core`.
+//! Dependency boundary: `agent_contracts` is the only seam this crate exposes to
+//! the rest of the app, and `plugin_manager` is the single lower-level dependency
+//! it is allowed to call down into. That dependency exists solely so every byte
+//! that touches the disk — registry fetch/revalidation, artifact download and
+//! extraction, package-runner environments, boundary-checked version removal and
+//! the enabled-plugin store — is delegated to `plugin_manager` instead of being
+//! hand-rolled here (ADR-0017/0020/0024). `agent_providers` never depends on
+//! `agent_engine` or `asset_core`.
 
 pub mod acp_market;
 pub mod cockpit;
@@ -29,8 +35,8 @@ pub mod status;
 
 pub use acp_market::{
     first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent,
-    AcpDistributionAvailability, AcpDistributionKind, AcpMarketCatalog, AcpMarketEntry,
-    AcpMarketService, AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
+    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketService,
+    AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
 };
 pub use cockpit::{
     CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,

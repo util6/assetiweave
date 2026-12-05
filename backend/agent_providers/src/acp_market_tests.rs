@@ -141,12 +141,8 @@ fn declares_forms_and_flags_platform_mismatch() {
         .iter()
         .find(|entry| entry.id == "runner")
         .expect("runner");
-    let kinds: Vec<AcpDistributionKind> =
-        runner.distributions.iter().map(|form| form.kind).collect();
-    assert_eq!(
-        kinds,
-        vec![AcpDistributionKind::Npx, AcpDistributionKind::Uvx]
-    );
+    let kinds: Vec<RuntimeForm> = runner.distributions.iter().map(|form| form.kind).collect();
+    assert_eq!(kinds, vec![RuntimeForm::Npx, RuntimeForm::Uvx]);
     assert_eq!(
         runner.distributions[0].package.as_deref(),
         Some("pkg@1.0.0")
@@ -158,7 +154,7 @@ fn declares_forms_and_flags_platform_mismatch() {
         .find(|entry| entry.id == "binmatch")
         .expect("binmatch");
     assert_eq!(matched.distributions.len(), 1);
-    assert_eq!(matched.distributions[0].kind, AcpDistributionKind::Binary);
+    assert_eq!(matched.distributions[0].kind, RuntimeForm::BinaryArchive);
     assert!(matched.distributions[0].platform_matched);
     assert_eq!(matched.distributions[0].command.as_deref(), Some("./a"));
 
@@ -319,4 +315,61 @@ async fn offline_without_cache_falls_back_to_builtin() {
     assert!(!catalog.is_empty(), "catalog is never empty");
     assert!(!catalog.entries.iter().any(|entry| entry.id == "codex-acp"));
     assert!(catalog.entries.iter().any(|entry| entry.id == "gemini"));
+}
+
+/// Writes a registry document that is deliberately unparsable into a local
+/// developer-source directory and returns its path as a source string.
+fn corrupt_local_source(base: &std::path::Path) -> String {
+    let dir = base.join("corrupt-registry");
+    std::fs::create_dir_all(&dir).expect("corrupt dir");
+    std::fs::write(dir.join("index.json"), b"{ not valid json").expect("corrupt doc");
+    dir.to_string_lossy().into_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_snapshot_prefers_valid_disk_cache_over_builtin() {
+    let ts = TestService::new().await;
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body.clone(), "\"v1\"")
+    })
+    .await;
+    let warm = ts
+        .service
+        .acp_market_catalog(&server.url("registry.json"))
+        .await
+        .expect("warm cache");
+    assert_eq!(warm.source, AcpMarketSourceState::Remote);
+
+    // A downloadable but unparsable source must reuse the still-valid disk cache
+    // instead of dropping straight to the curated builtin snapshot.
+    let corrupt = corrupt_local_source(ts.dir.path());
+    let catalog = ts
+        .service
+        .acp_market_catalog(&corrupt)
+        .await
+        .expect("offline cache fallback");
+    assert_eq!(catalog.source, AcpMarketSourceState::CachedOffline);
+    assert!(catalog.cached_at.is_some());
+    assert_eq!(catalog.entries.len(), warm.entries.len());
+    assert!(!catalog.is_empty());
+    let notice = catalog.notice.as_deref().expect("parse-failure notice");
+    assert!(notice.contains("unparsable"), "notice: {notice}");
+    assert!(notice.contains("disk cache"), "notice: {notice}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrupt_snapshot_without_cache_falls_back_to_builtin_with_reason() {
+    let ts = TestService::new().await;
+    let corrupt = corrupt_local_source(ts.dir.path());
+    let catalog = ts
+        .service
+        .acp_market_catalog(&corrupt)
+        .await
+        .expect("builtin fallback");
+    assert_eq!(catalog.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(!catalog.is_empty());
+    let notice = catalog.notice.as_deref().expect("builtin fallback notice");
+    assert!(notice.contains("unparsable"), "notice: {notice}");
+    assert!(notice.contains("builtin"), "notice: {notice}");
 }
