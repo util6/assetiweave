@@ -550,6 +550,67 @@ async fn flavor_hook_turns_extension_notification_into_standard_usage_limit_even
     assert_eq!(limits.windows[0].label, "retry in 7s");
 }
 
+struct CustomMethodHook;
+
+impl AcpFlavorHook for CustomMethodHook {
+    fn convert_extension_notification(
+        &self,
+        notification: &AcpExtensionNotification,
+        context: &AcpFlavorContext,
+    ) -> Option<ProviderEvent> {
+        if notification.method != "vendor/rate_limit" {
+            return None;
+        }
+        let retry = notification
+            .params
+            .get("retryAfterSeconds")
+            .and_then(serde_json::Value::as_u64)?;
+        Some(ProviderEvent::UsageLimitsUpdated {
+            instance_id: context.instance_id.clone(),
+            limits: rate_limit_limits(&format!("custom retry in {retry}s")),
+        })
+    }
+}
+
+#[tokio::test]
+async fn flavor_hook_turns_custom_method_extension_notification_into_standard_event() {
+    let custom_frame = json!({
+        "method": "vendor/rate_limit",
+        "params": {
+            "sessionId": "replay-session",
+            "retryAfterSeconds": 19
+        }
+    });
+    let script = ReplayScript {
+        prompt_phases: vec![
+            ReplayPhase::notify(custom_frame),
+            ReplayPhase::notify(text_frame("done")),
+        ],
+        ..ReplayScript::default()
+    };
+    let mut h = harness_with_hook(script, Some(std::sync::Arc::new(CustomMethodHook))).await;
+    h.runtime
+        .start_turn(h.session_id.clone(), turn_id(), "hi".to_string())
+        .expect("start");
+
+    let (events, status) = collect_until_terminal(&mut h.events).await;
+    assert_eq!(status, TurnTerminalStatus::Completed);
+    let limits = events
+        .iter()
+        .find_map(|event| match event {
+            ProviderEvent::UsageLimitsUpdated {
+                instance_id,
+                limits,
+            } => {
+                assert_eq!(instance_id.as_str(), "generic");
+                Some(limits.clone())
+            }
+            _ => None,
+        })
+        .expect("standard usage limit event from custom notification method");
+    assert_eq!(limits.windows[0].label, "custom retry in 19s");
+}
+
 struct HttpMcpHook;
 
 impl AcpFlavorHook for HttpMcpHook {

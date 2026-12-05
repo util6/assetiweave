@@ -18,7 +18,8 @@ use agent_client_protocol::schema::v1::{
     WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{
-    on_receive_notification, on_receive_request, Agent, Client, ConnectionTo,
+    on_receive_notification, on_receive_request, Agent, Client, ConnectionTo, Handled,
+    UntypedMessage,
 };
 use agent_contracts::{ProviderError, ProviderInstanceId};
 use tokio::sync::{oneshot, watch};
@@ -96,6 +97,9 @@ impl AcpConnection {
         let notification_bridge = bridge.clone();
         let notification_flavor = flavor.clone();
         let notification_instance = instance_id.clone();
+        let ext_notification_bridge = bridge.clone();
+        let ext_notification_flavor = flavor.clone();
+        let ext_notification_instance = instance_id.clone();
         let permission_bridge = bridge.clone();
         let elicitation_bridge = bridge.clone();
         let terminal_create = bridge.clone();
@@ -106,6 +110,7 @@ impl AcpConnection {
 
         let actor = tokio::spawn(async move {
             let thread_id = handler_bridge.thread_id().clone();
+            let ext_thread_id = thread_id.clone();
             let result = Client
                 .builder()
                 .on_receive_notification(
@@ -129,6 +134,30 @@ impl AcpConnection {
                             notification_bridge.emit(event);
                         }
                         Ok(())
+                    },
+                    on_receive_notification!(),
+                )
+                .on_receive_notification(
+                    async move |message: UntypedMessage, cx| {
+                        let turn_id = ext_notification_bridge.current_turn();
+                        let events = flavor::extension_events(
+                            ext_notification_flavor.as_deref(),
+                            &message.method,
+                            message.params.clone(),
+                            &ext_thread_id,
+                            turn_id.as_ref(),
+                            &ext_notification_instance,
+                        );
+                        if events.is_empty() {
+                            return Ok(Handled::No {
+                                message: (message, cx),
+                                retry: false,
+                            });
+                        }
+                        for event in events {
+                            ext_notification_bridge.emit(event);
+                        }
+                        Ok(Handled::Yes)
                     },
                     on_receive_notification!(),
                 )

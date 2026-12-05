@@ -32,7 +32,7 @@ use crate::sandbox::{build_child_environment, plan_layout, SandboxPlan};
 /// same line-transport boundary the real process uses, so discovery can be exercised without a
 /// live agent and without touching private internals.
 #[async_trait]
-pub trait GenericAcpRuntimeConnector: Send + Sync {
+trait GenericAcpRuntimeConnector: Send + Sync {
     /// Connects to an ACP agent by spawning a process or replaying recorded frames.
     ///
     /// `flavor` is the driver's optional dialect hook. It rides along the connector so the active
@@ -48,7 +48,7 @@ pub trait GenericAcpRuntimeConnector: Send + Sync {
 
 /// Production connector that spawns the resolved ACP child process.
 #[derive(Debug, Default)]
-pub struct SpawnProcessConnector;
+struct SpawnProcessConnector;
 
 #[async_trait]
 impl GenericAcpRuntimeConnector for SpawnProcessConnector {
@@ -105,7 +105,8 @@ impl GenericAcpDriver {
     }
 
     /// Replaces the ACP runtime connector (tests inject a recorded frame stream).
-    pub fn with_connector(mut self, connector: Arc<dyn GenericAcpRuntimeConnector>) -> Self {
+    #[cfg(test)]
+    fn with_connector(mut self, connector: Arc<dyn GenericAcpRuntimeConnector>) -> Self {
         self.connector = connector;
         self
     }
@@ -179,12 +180,15 @@ impl ProviderAdapter for GenericAcpDriver {
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
         let parsed = parse_instance_config(config)?;
         let plan = self.plan(config);
-        plan.prepare()
+        let prepared_plan = plan.clone();
+        let root_display = plan.root().display().to_string();
+        tokio::task::spawn_blocking(move || prepared_plan.prepare())
+            .await
             .map_err(|error| ProviderError::RuntimeUnavailable {
-                message: format!(
-                    "cannot prepare ACP sandbox at {}: {error}",
-                    plan.root().display()
-                ),
+                message: format!("ACP sandbox preparation task failed at {root_display}: {error}"),
+            })?
+            .map_err(|error| ProviderError::RuntimeUnavailable {
+                message: format!("cannot prepare ACP sandbox at {root_display}: {error}"),
             })?;
         let discovery_dir = discovery_workspace(&plan);
         tokio::fs::create_dir_all(&discovery_dir)
