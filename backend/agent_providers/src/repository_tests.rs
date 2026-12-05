@@ -7,7 +7,10 @@ use chrono::Utc;
 use super::*;
 use crate::{
     db::open_control_plane_pool,
-    domain::{ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeSource},
+    domain::{
+        ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeForm,
+        RuntimeSource,
+    },
 };
 
 async fn repository() -> (tempfile::TempDir, ProviderRepository) {
@@ -148,9 +151,12 @@ async fn runtime_upsert_delete_and_instance_count() {
     let runtime = ProviderRuntimeRecord {
         driver: DriverKind::Codex,
         source: RuntimeSource::Managed,
+        form: Some(RuntimeForm::BinaryArchive),
         binary_path: Some("~/runtimes/codex/codex".to_string()),
         managed_dir: Some("~/runtimes/codex".to_string()),
         version: Some("1.2.3".to_string()),
+        launch_args: vec!["--acp".to_string()],
+        env: std::collections::BTreeMap::from([("MODE".to_string(), "acp".to_string())]),
         updated_at: Utc::now(),
     };
     repository.upsert_runtime(&runtime).await.expect("upsert");

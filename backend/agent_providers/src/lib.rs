@@ -40,7 +40,7 @@ pub use coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator};
 pub use credentials::ProviderCredentialStore;
 pub use db::open_control_plane_pool;
 pub use domain::{
-    ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeSource,
+    ProviderInstanceRecord, ProviderQuotaSource, ProviderRuntimeRecord, RuntimeForm, RuntimeSource,
 };
 pub use error::ProviderServiceError;
 pub use execution_bridge::AssetCoreExecutionBridge;
@@ -53,7 +53,8 @@ pub use quota::{
 pub use registry::ProviderAdapterRegistry;
 pub use repository::ProviderRepository;
 pub use runtime::{
-    ManagedRuntimeSource, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
+    BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime, ManagedRuntimeRequest,
+    PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
 pub use status::ProviderStatusCache;

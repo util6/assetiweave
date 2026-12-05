@@ -12,6 +12,23 @@ fn runtime_source_roundtrips_wire_values() {
 }
 
 #[test]
+fn runtime_form_roundtrips_and_flags_custom_as_manual() {
+    for form in [
+        RuntimeForm::BinaryArchive,
+        RuntimeForm::Npx,
+        RuntimeForm::Uvx,
+        RuntimeForm::CustomCommand,
+    ] {
+        assert_eq!(RuntimeForm::parse(form.as_str()), Some(form));
+    }
+    assert_eq!(RuntimeForm::parse("nope"), None);
+    assert!(RuntimeForm::BinaryArchive.is_managed());
+    assert!(RuntimeForm::Npx.is_managed());
+    assert!(RuntimeForm::Uvx.is_managed());
+    assert!(!RuntimeForm::CustomCommand.is_managed());
+}
+
+#[test]
 fn instance_record_preserves_timestamps_and_ids() {
     let now = Utc::now();
     let config = ProviderInstanceConfig::new(

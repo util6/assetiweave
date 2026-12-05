@@ -30,6 +30,7 @@ which = "=8.0.6"
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["net", "io-util"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

@@ -5,7 +5,7 @@ use agent_contracts::{
     ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
-use plugin_manager::{RegistryCache, RegistryClient};
+use plugin_manager::{ArtifactInstaller, RegistryCache, RegistryClient, RunnerHost};
 
 use crate::{
     acp_market::{AcpMarketCatalog, AcpMarketService, ACP_REGISTRY_SOURCE},
@@ -21,8 +21,9 @@ use crate::{
     registry::ProviderAdapterRegistry,
     repository::ProviderRepository,
     runtime::{
-        CopyRuntimeInstaller, ManagedRuntimeSource, ProgressCallback, RuntimeInstaller,
-        RuntimeProbe, SystemRuntimeProbe,
+        self, BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime,
+        ManagedRuntimeRequest, PackageRuntimeInstall, ProgressCallback, RuntimeForm,
+        RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
     },
     status::ProviderStatusCache,
 };
@@ -59,7 +60,10 @@ pub struct ProviderServiceOptions {
     pub paths: Option<ControlPlanePaths>,
     pub anchors: Option<PathAnchors>,
     pub runtime_probe: Option<Arc<dyn RuntimeProbe>>,
-    pub runtime_installer: Option<Arc<dyn RuntimeInstaller>>,
+    /// Overrides the artifact installer (defaults to a byte-capped HTTP client).
+    pub artifact_installer: Option<Arc<ArtifactInstaller>>,
+    /// Overrides the host `npx` / `uvx` search path (defaults to process `PATH`).
+    pub runner_host: Option<RunnerHost>,
     pub manifest_cache_path: Option<PathBuf>,
 }
 
@@ -84,7 +88,7 @@ pub struct ProviderService {
     manifest: Arc<ModelManifestStore>,
     coordinator: Arc<ProviderMaintenanceCoordinator>,
     runtime_probe: Arc<dyn RuntimeProbe>,
-    runtime_installer: Arc<dyn RuntimeInstaller>,
+    runtime_installer: RuntimeInstaller,
     status_cache: ProviderStatusCache,
     http_quota: HttpQuotaClient,
     usage_aggregator: UsageAggregator,
@@ -114,6 +118,11 @@ impl ProviderService {
         let registry = ProviderAdapterRegistry::new();
         let status_cache =
             ProviderStatusCache::new(repository.clone(), registry.clone(), Arc::clone(&manifest));
+        let artifact_installer = match options.artifact_installer {
+            Some(installer) => installer,
+            None => Arc::new(ArtifactInstaller::with_defaults()?),
+        };
+        let runner_host = options.runner_host.unwrap_or_else(RunnerHost::from_env);
 
         Ok(Self {
             repository,
@@ -126,9 +135,7 @@ impl ProviderService {
             runtime_probe: options
                 .runtime_probe
                 .unwrap_or_else(|| Arc::new(SystemRuntimeProbe)),
-            runtime_installer: options
-                .runtime_installer
-                .unwrap_or_else(|| Arc::new(CopyRuntimeInstaller)),
+            runtime_installer: RuntimeInstaller::new(artifact_installer, runner_host),
             status_cache,
             http_quota: HttpQuotaClient::new(),
             usage_aggregator: UsageAggregator,
@@ -178,13 +185,16 @@ impl ProviderService {
         self.repository.get_runtime(driver).await
     }
 
-    /// Discovers a system runtime without replacing an existing managed install.
+    /// Discovers a system runtime without replacing an existing managed install
+    /// or a user-registered custom command.
     pub async fn discover_runtime(
         &self,
         driver: &DriverKind,
     ) -> Result<Option<ProviderRuntimeRecord>, ProviderServiceError> {
         if let Some(existing) = self.repository.get_runtime(driver).await? {
-            if existing.source == RuntimeSource::Managed {
+            if existing.source == RuntimeSource::Managed
+                || existing.form == Some(RuntimeForm::CustomCommand)
+            {
                 return Ok(Some(existing));
             }
         }
@@ -195,9 +205,12 @@ impl ProviderService {
         let record = ProviderRuntimeRecord {
             driver: driver.clone(),
             source: RuntimeSource::SystemPath,
+            form: None,
             binary_path: Some(binary_path.as_str().to_string()),
             managed_dir: None,
             version: None,
+            launch_args: Vec::new(),
+            env: Default::default(),
             updated_at: Utc::now(),
         };
         self.repository.upsert_runtime(&record).await?;
@@ -217,20 +230,50 @@ impl ProviderService {
         Ok(records)
     }
 
-    pub async fn install_managed_runtime(
+    /// Installs a prebuilt binary/archive runtime for the current host.
+    pub async fn install_binary_runtime(
         &self,
         driver: &DriverKind,
-        source: ManagedRuntimeSource,
+        request: BinaryArchiveInstall,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
-        self.install_runtime_internal(driver, source, progress)
+        self.run_managed_install(driver, ManagedRuntimeRequest::Binary(request), progress)
             .await
     }
 
+    /// Prepares an isolated `npx` / `uvx` runtime and records its launch vector.
+    pub async fn install_package_runtime(
+        &self,
+        driver: &DriverKind,
+        request: PackageRuntimeInstall,
+        progress: Option<ProgressCallback>,
+    ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
+        self.run_managed_install(driver, ManagedRuntimeRequest::Package(request), progress)
+            .await
+    }
+
+    /// Registers a locally provided command in manually-maintained mode.
+    pub async fn register_custom_runtime(
+        &self,
+        driver: &DriverKind,
+        request: CustomRuntimeRegistration,
+    ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
+        let installed = runtime::prepare_custom(&request).await?;
+        self.persist_record(
+            driver.clone(),
+            RuntimeSource::SystemPath,
+            RuntimeForm::CustomCommand,
+            installed,
+        )
+        .await
+    }
+
+    /// Upgrades an app-owned runtime. A manually maintained runtime is refused
+    /// without touching the external executable.
     pub async fn upgrade_managed_runtime(
         &self,
         driver: &DriverKind,
-        source: ManagedRuntimeSource,
+        request: ManagedRuntimeRequest,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
         let existing = self.repository.get_runtime(driver).await?.ok_or_else(|| {
@@ -239,79 +282,115 @@ impl ProviderService {
                 id: driver.to_string(),
             }
         })?;
-        if existing.source != RuntimeSource::Managed {
-            return Err(ProviderServiceError::invalid(
-                "only managed runtimes can be upgraded",
-            ));
-        }
-        self.install_runtime_internal(driver, source, progress)
+        if runtime::managed_dir_if_owned(&existing, &self.paths.managed_runtimes_dir, &self.anchors)
             .await
+            .is_none()
+        {
+            return Err(ProviderServiceError::RuntimeManualOnly {
+                driver: driver.to_string(),
+            });
+        }
+        self.run_managed_install(driver, request, progress).await
     }
 
-    async fn install_runtime_internal(
+    async fn run_managed_install(
         &self,
         driver: &DriverKind,
-        source: ManagedRuntimeSource,
+        request: ManagedRuntimeRequest,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
-        let destination_dir = self.paths.managed_runtimes_dir.join(driver.as_str());
-        let installer = Arc::clone(&self.runtime_installer);
+        let installer = self.runtime_installer.clone();
+        let managed_root = self.paths.managed_runtimes_dir.clone();
         let driver_clone = driver.clone();
         let scope = MaintenanceScope::runtime(driver.as_str());
         self.coordinator
             .run_serialized(&scope, || async move {
-                let installed = installer
-                    .install(&driver_clone, &destination_dir, &source, progress.as_ref())
-                    .await?;
-                let binary_path = self.anchors.fold_portable(&installed)?;
-                let managed_dir = self.anchors.fold_portable(&destination_dir)?;
-                let record = ProviderRuntimeRecord {
-                    driver: driver_clone,
-                    source: RuntimeSource::Managed,
-                    binary_path: Some(binary_path.as_str().to_string()),
-                    managed_dir: Some(managed_dir.as_str().to_string()),
-                    version: source.version.clone(),
-                    updated_at: Utc::now(),
+                let installed = match &request {
+                    ManagedRuntimeRequest::Binary(spec) => {
+                        installer
+                            .install_binary(&driver_clone, spec, &managed_root, progress.as_ref())
+                            .await?
+                    }
+                    ManagedRuntimeRequest::Package(spec) => {
+                        installer
+                            .install_package(&driver_clone, spec, &managed_root)
+                            .await?
+                    }
                 };
-                self.repository.upsert_runtime(&record).await?;
-                Ok(record)
+                self.persist_record(
+                    driver_clone,
+                    RuntimeSource::Managed,
+                    installed.form,
+                    installed,
+                )
+                .await
             })
             .await
     }
 
+    async fn persist_record(
+        &self,
+        driver: DriverKind,
+        source: RuntimeSource,
+        form: RuntimeForm,
+        installed: InstalledRuntime,
+    ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
+        let binary_path = self.anchors.fold_portable(&installed.binary_path)?;
+        let managed_dir = match installed.managed_dir {
+            Some(dir) => Some(self.anchors.fold_portable(&dir)?.as_str().to_string()),
+            None => None,
+        };
+        let record = ProviderRuntimeRecord {
+            driver,
+            source,
+            form: Some(form),
+            binary_path: Some(binary_path.as_str().to_string()),
+            managed_dir,
+            version: installed.version,
+            launch_args: installed.launch_args,
+            env: installed.env,
+            updated_at: Utc::now(),
+        };
+        self.repository.upsert_runtime(&record).await?;
+        Ok(record)
+    }
+
+    /// Removes an app-owned runtime after proving it is unreferenced.
+    ///
+    /// Runs under the runtime single-flight gate so a concurrent install/upgrade
+    /// cannot race the removal. A still-enabled instance (or an in-flight
+    /// maintenance operation) rejects the request with a structured error.
     pub async fn uninstall_runtime(&self, driver: &DriverKind) -> Result<(), ProviderServiceError> {
-        let instance_count = self.repository.count_instances_for_driver(driver).await?;
-        if instance_count > 0 {
-            return Err(ProviderServiceError::RuntimeInUse {
-                driver: driver.to_string(),
-                instance_count,
-            });
-        }
         let scope = MaintenanceScope::runtime(driver.as_str());
+        let driver_clone = driver.clone();
         self.coordinator
-            .run_serialized(&scope, || async move {
-                let Some(record) = self.repository.get_runtime(driver).await? else {
+            .try_run_exclusive(&scope, || async move {
+                let Some(record) = self.repository.get_runtime(&driver_clone).await? else {
                     return Ok(());
                 };
-                if record.source != RuntimeSource::Managed {
-                    return Err(ProviderServiceError::invalid(
-                        "system runtimes cannot be uninstalled",
-                    ));
+                let Some(managed_dir) = runtime::managed_dir_if_owned(
+                    &record,
+                    &self.paths.managed_runtimes_dir,
+                    &self.anchors,
+                )
+                .await
+                else {
+                    return Err(ProviderServiceError::RuntimeManualOnly {
+                        driver: driver_clone.to_string(),
+                    });
+                };
+                let enabled = self
+                    .repository
+                    .count_enabled_instances_for_driver(&driver_clone)
+                    .await?;
+                if enabled > 0 {
+                    return Err(ProviderServiceError::RuntimeInUse {
+                        driver: driver_clone.to_string(),
+                        instance_count: enabled,
+                    });
                 }
-                if let Some(managed_dir) = record.managed_dir.as_deref() {
-                    let expanded = self.anchors.expand(managed_dir);
-                    if !expanded.starts_with(&self.paths.managed_runtimes_dir) {
-                        return Err(ProviderServiceError::invalid(
-                            "managed runtime path escapes the app-owned directory",
-                        ));
-                    }
-                    match tokio::fs::remove_dir_all(&expanded).await {
-                        Ok(()) => {}
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-                self.repository.delete_runtime(driver).await?;
+                runtime::remove_managed(&managed_dir, &self.paths.managed_runtimes_dir).await?;
+                self.repository.delete_runtime(&driver_clone).await?;
                 Ok(())
             })
             .await
@@ -864,3 +943,7 @@ impl ProviderService {
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "managed_runtime_tests.rs"]
+mod runtime_lifecycle_tests;

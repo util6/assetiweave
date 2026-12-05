@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    runtime::{RuntimeProbe, SystemRuntimeProbe},
+    runtime::{BinaryArchiveInstall, RuntimeForm, RuntimeProbe, SystemRuntimeProbe},
     test_support::{
         execution_request, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
     },
@@ -242,6 +242,8 @@ async fn failed_refresh_is_cached_as_error_snapshot_with_models_retained() {
 
 #[tokio::test]
 async fn runtime_discovery_install_and_uninstall_guard() {
+    use sha2::{Digest, Sha256};
+
     let dir = tempfile::tempdir().expect("temp dir");
     let binary = dir.path().join("codex");
     std::fs::write(&binary, b"fake").expect("binary");
@@ -253,8 +255,8 @@ async fn runtime_discovery_install_and_uninstall_guard() {
         runtime_probe: Some(Arc::new(FixedProbe {
             path: binary.clone(),
         })),
-        runtime_installer: None,
         manifest_cache_path: Some(dir.path().join("manifest.json")),
+        ..ProviderServiceOptions::default()
     })
     .await
     .expect("service");
@@ -265,10 +267,37 @@ async fn runtime_discovery_install_and_uninstall_guard() {
         .expect("discover")
         .expect("present");
     assert_eq!(discovered.source, RuntimeSource::SystemPath);
-    assert_eq!(
-        discovered.binary_path.as_deref(),
-        Some(binary.to_string_lossy().as_ref())
-    );
+
+    let payload = b"#!/bin/sh\necho fake-agent\n".to_vec();
+    let digest = hex(&Sha256::digest(&payload));
+    let server = crate::test_support::MockRegistryServer::start({
+        let payload = payload.clone();
+        move |_| crate::test_support::MockRegistryReply::document(payload.clone(), "\"a\"")
+    })
+    .await;
+    let installed = service
+        .install_binary_runtime(
+            &DriverKind::Codex,
+            BinaryArchiveInstall {
+                archive_url: server.url("codex"),
+                sha256: Some(digest),
+                size: Some(payload.len() as u64),
+                command: "codex".to_string(),
+                version: "9.9.9".to_string(),
+                args: Vec::new(),
+                env: Default::default(),
+            },
+            None,
+        )
+        .await
+        .expect("install");
+    assert_eq!(installed.source, RuntimeSource::Managed);
+    assert_eq!(installed.form, Some(RuntimeForm::BinaryArchive));
+    assert_eq!(installed.version.as_deref(), Some("9.9.9"));
+    let managed_dir = service
+        .anchors()
+        .expand(installed.managed_dir.as_deref().expect("managed dir"));
+    assert!(managed_dir.is_dir());
 
     let record = service
         .create_instance(config("codex-work", DriverKind::Codex), None)
@@ -284,24 +313,6 @@ async fn runtime_discovery_install_and_uninstall_guard() {
         .delete_instance(&record.config.instance_id)
         .await
         .expect("delete");
-    let installed = service
-        .install_managed_runtime(
-            &DriverKind::Codex,
-            ManagedRuntimeSource {
-                binary_path: binary.clone(),
-                version: Some("9.9.9".to_string()),
-            },
-            None,
-        )
-        .await
-        .expect("install");
-    assert_eq!(installed.source, RuntimeSource::Managed);
-    assert_eq!(installed.version.as_deref(), Some("9.9.9"));
-    let managed_dir = service
-        .anchors()
-        .expand(installed.managed_dir.as_deref().expect("managed dir"));
-    assert!(managed_dir.is_dir());
-
     service
         .uninstall_runtime(&DriverKind::Codex)
         .await
@@ -312,6 +323,10 @@ async fn runtime_discovery_install_and_uninstall_guard() {
         .await
         .expect("runtime")
         .is_none());
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[tokio::test]
