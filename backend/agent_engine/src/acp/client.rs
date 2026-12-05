@@ -5,16 +5,17 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ClientCapabilities, CreateElicitationRequest, CreateElicitationResponse,
-    CreateTerminalRequest, CreateTerminalResponse, ElicitationAcceptAction, ElicitationAction,
-    FileSystemCapabilities, Implementation, InitializeRequest, InitializeResponse,
-    KillTerminalRequest, KillTerminalResponse, LoadSessionRequest, LoadSessionResponse, McpServer,
-    NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse, ReadTextFileRequest,
-    ReadTextFileResponse, ReleaseTerminalRequest, ReleaseTerminalResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    ResumeSessionRequest, ResumeSessionResponse, SelectedPermissionOutcome, SessionId,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, TerminalOutputRequest,
-    WaitForTerminalExitRequest, WaitForTerminalExitResponse,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
+    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse,
+    ElicitationAcceptAction, ElicitationAction, FileSystemCapabilities, Implementation,
+    InitializeRequest, InitializeResponse, KillTerminalRequest, KillTerminalResponse,
+    LoadSessionRequest, LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse,
+    PromptRequest, PromptResponse, ReadTextFileRequest, ReadTextFileResponse,
+    ReleaseTerminalRequest, ReleaseTerminalResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
+    ResumeSessionResponse, SelectedPermissionOutcome, SessionId, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, TerminalOutputRequest, WaitForTerminalExitRequest,
+    WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{
     on_receive_notification, on_receive_request, Agent, Client, ConnectionTo,
@@ -348,6 +349,17 @@ impl AcpConnection {
             .block_task()
             .await
             .map_err(|error| request_error("session/new", error))
+    }
+
+    /// Closes an ACP session when the agent advertises the `session/close` capability.
+    pub async fn close_session(&self, session_id: SessionId) -> Result<(), ProviderError> {
+        let request = CloseSessionRequest::new(session_id);
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map(|_| ())
+            .map_err(|error| request_error("session/close", error))
     }
 
     /// Loads an existing ACP session (read-only replay semantics).

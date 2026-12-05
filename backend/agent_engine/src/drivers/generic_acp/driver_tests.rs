@@ -1,8 +1,113 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use agent_contracts::{
-    DriverKind, ProbeMode, ProviderAdapter, ProviderInstanceConfig, ProviderInstanceId,
+    DriverKind, ProbeMode, ProviderAdapter, ProviderError, ProviderInstanceConfig,
+    ProviderInstanceId,
+};
+use async_trait::async_trait;
+use serde_json::Value;
+
+use super::{generic_capabilities, GenericAcpDriver, GenericAcpRuntimeConnector};
+use crate::acp::{
+    replay_transport, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, ReplayHandle,
+    ReplayScript,
 };
 
-use super::{generic_capabilities, GenericAcpDriver};
+/// Connector that replays a recorded ACP frame stream at the subprocess stdio boundary.
+struct ReplayConnector {
+    script: ReplayScript,
+    spawns: Arc<AtomicUsize>,
+    workspaces: Arc<Mutex<Vec<PathBuf>>>,
+    handles: Arc<Mutex<Vec<ReplayHandle>>>,
+}
+
+impl ReplayConnector {
+    fn new(script: ReplayScript) -> Self {
+        Self {
+            script,
+            spawns: Arc::new(AtomicUsize::new(0)),
+            workspaces: Arc::new(Mutex::new(Vec::new())),
+            handles: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn spawns(&self) -> usize {
+        self.spawns.load(Ordering::SeqCst)
+    }
+
+    fn workspaces(&self) -> Vec<PathBuf> {
+        self.workspaces
+            .lock()
+            .map(|workspaces| workspaces.clone())
+            .unwrap_or_default()
+    }
+
+    fn handles(&self) -> Vec<ReplayHandle> {
+        self.handles
+            .lock()
+            .map(|handles| handles.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl GenericAcpRuntimeConnector for ReplayConnector {
+    async fn connect(
+        &self,
+        options: AcpRuntimeOptions,
+        _spawn: AcpSpawnSpec,
+    ) -> Result<AcpSessionRuntime, ProviderError> {
+        self.spawns.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut workspaces) = self.workspaces.lock() {
+            workspaces.push(options.workspace_root.clone());
+        }
+        let (transport, handle) = replay_transport(self.script.clone());
+        if let Ok(mut handles) = self.handles.lock() {
+            handles.push(handle);
+        }
+        AcpSessionRuntime::connect(options, transport, None).await
+    }
+}
+
+/// Connector that fails the handshake after the workspace has been prepared.
+struct FailingConnector {
+    workspaces: Mutex<Vec<PathBuf>>,
+}
+
+impl FailingConnector {
+    fn new() -> Self {
+        Self {
+            workspaces: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn workspaces(&self) -> Vec<PathBuf> {
+        self.workspaces
+            .lock()
+            .map(|workspaces| workspaces.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl GenericAcpRuntimeConnector for FailingConnector {
+    async fn connect(
+        &self,
+        options: AcpRuntimeOptions,
+        _spawn: AcpSpawnSpec,
+    ) -> Result<AcpSessionRuntime, ProviderError> {
+        if let Ok(mut workspaces) = self.workspaces.lock() {
+            workspaces.push(options.workspace_root.clone());
+        }
+        Err(ProviderError::Protocol {
+            operation: "initialize".to_string(),
+            message: "agent handshake failed".to_string(),
+            retryable: false,
+        })
+    }
+}
 
 fn config(source: serde_json::Value) -> ProviderInstanceConfig {
     let mut config = ProviderInstanceConfig::new(
@@ -11,6 +116,64 @@ fn config(source: serde_json::Value) -> ProviderInstanceConfig {
     );
     config.driver_config = Some(source);
     config
+}
+
+/// Recorded `session/new` config options: a `model` select plus reasoning and mode options.
+fn config_options_fixture() -> Vec<Value> {
+    vec![
+        serde_json::json!({
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "model-beta",
+            "options": [
+                {"value": "model-alpha", "name": "Model Alpha"},
+                {"value": "model-beta", "name": "Model Beta"},
+                {"value": "model-alpha", "name": "Model Alpha Duplicate"}
+            ]
+        }),
+        serde_json::json!({
+            "id": "thought_level",
+            "name": "Reasoning",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "medium",
+            "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "medium", "name": "Medium"}
+            ]
+        }),
+        serde_json::json!({
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "code",
+            "options": [
+                {"value": "code", "name": "Code"},
+                {"value": "ask", "name": "Ask"}
+            ]
+        }),
+    ]
+}
+
+fn option_ids(models: &[agent_contracts::ModelDescriptor]) -> Vec<String> {
+    models
+        .iter()
+        .flat_map(|model| model.option_descriptors.iter())
+        .map(|descriptor| match descriptor {
+            agent_contracts::ProviderOptionDescriptor::Select { id, .. } => id.clone(),
+            agent_contracts::ProviderOptionDescriptor::Boolean { id, .. } => id.clone(),
+        })
+        .collect()
+}
+
+fn sent_method(handle: &ReplayHandle, method: &str) -> bool {
+    handle
+        .sent_frames()
+        .iter()
+        .any(|frame| frame.get("method").and_then(Value::as_str) == Some(method))
 }
 
 #[tokio::test]
@@ -69,13 +232,147 @@ async fn passive_probe_resolves_installed_command() {
 }
 
 #[tokio::test]
-async fn model_discovery_is_empty_until_agent_advertises() {
-    let driver = GenericAcpDriver::new(tempfile::tempdir().expect("root").path());
+async fn discover_models_drives_models_and_options_from_replayed_frames() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
     let models = driver
         .discover_models(&config(serde_json::json!({"command": "true"})))
         .await
         .expect("models");
-    assert!(models.is_empty());
+
+    assert_eq!(models.len(), 2, "duplicate slugs must be collapsed");
+    assert_eq!(models[0].slug, "model-alpha");
+    assert_eq!(models[0].name, "Model Alpha");
+    assert_eq!(models[1].slug, "model-beta");
+    assert!(models[1].is_default, "currentValue marks the default model");
+    assert!(!models[0].is_default);
+
+    let option_ids = option_ids(&models);
+    assert!(option_ids.iter().any(|id| id == "thought_level"));
+    assert!(option_ids.iter().any(|id| id == "mode"));
+    assert!(!option_ids.iter().any(|id| id == "model"));
+}
+
+#[tokio::test]
+async fn discover_models_closes_the_session_and_removes_the_workspace() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect("models");
+
+    assert_eq!(connector.spawns(), 1);
+    let handles = connector.handles();
+    assert!(sent_method(&handles[0], "session/new"));
+    assert!(
+        sent_method(&handles[0], "session/close"),
+        "the throwaway discovery session must be closed"
+    );
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "the temporary discovery workspace must be removed"
+    );
+}
+
+#[tokio::test]
+async fn discover_models_reports_a_structured_error_without_a_model_option() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: vec![serde_json::json!({
+            "id": "thought_level",
+            "name": "Reasoning",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "low",
+            "options": [{"value": "low", "name": "Low"}]
+        })],
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let error = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect_err("missing model option must fail");
+
+    assert!(matches!(error, ProviderError::UnsupportedCapability { .. }));
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "failed discovery must not leave its workspace behind"
+    );
+}
+
+#[tokio::test]
+async fn discover_models_cleans_up_when_the_handshake_fails() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(FailingConnector::new());
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let error = driver
+        .discover_models(&config(serde_json::json!({"command": "true"})))
+        .await
+        .expect_err("handshake failure must surface");
+
+    assert!(matches!(error, ProviderError::Protocol { .. }));
+    let workspaces = connector.workspaces();
+    assert_eq!(workspaces.len(), 1);
+    assert!(
+        !workspaces[0].exists(),
+        "a failed handshake must not leak its workspace"
+    );
+}
+
+#[tokio::test]
+async fn passive_probe_never_connects_to_an_agent() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "echo"})),
+            ProbeMode::Passive,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.installed);
+    assert_eq!(
+        connector.spawns(),
+        0,
+        "passive probing must not start any subprocess"
+    );
+}
+
+#[tokio::test]
+async fn active_refresh_probe_stays_passive_until_models_are_discovered() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "echo"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.models.is_empty());
+    assert_eq!(
+        connector.spawns(),
+        0,
+        "status probing stays passive; active discovery runs through discover_models"
+    );
 }
 
 #[tokio::test]

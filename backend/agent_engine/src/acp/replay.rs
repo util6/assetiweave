@@ -65,6 +65,8 @@ pub struct ReplayScript {
     pub crash_on_prompt: bool,
     /// If set, the prompt is answered with a JSON-RPC error carrying this message.
     pub prompt_error: Option<String>,
+    /// `session/new` `configOptions` payload (recorded ACP session config options).
+    pub config_options: Vec<Value>,
 }
 
 impl Default for ReplayScript {
@@ -75,6 +77,7 @@ impl Default for ReplayScript {
             stop_reason: "end_turn".to_string(),
             crash_on_prompt: false,
             prompt_error: None,
+            config_options: Vec::new(),
         }
     }
 }
@@ -183,11 +186,14 @@ async fn run_agent(
                     frame.get("id").cloned(),
                     json!({
                         "sessionId": script.session_id,
-                        "configOptions": []
+                        "configOptions": script.config_options
                     }),
                 );
             }
             "session/load" | "session/resume" => {
+                respond(&agent_tx, frame.get("id").cloned(), json!({}));
+            }
+            "session/close" => {
                 respond(&agent_tx, frame.get("id").cloned(), json!({}));
             }
             "session/prompt" => {
