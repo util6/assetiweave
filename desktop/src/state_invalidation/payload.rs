@@ -54,6 +54,32 @@ impl StateInvalidatedPayload {
             domains: tokens,
         })
     }
+
+    /// Build a payload from arbitrary open domain tokens (for example `providers`).
+    ///
+    /// This deliberately bypasses [`StateDomain`]: control-plane domains are not
+    /// rows in the app.db `state_revisions` table, so they must never be added to
+    /// the [`StateDomain`] enum (which would pollute the six-domain revision
+    /// diffing). Trimmed empty tokens are dropped; order is preserved.
+    pub(crate) fn from_domain_tokens(
+        tenant_id: impl Into<String>,
+        tokens: &[&str],
+    ) -> Option<Self> {
+        let mut domains: Vec<String> = tokens
+            .iter()
+            .map(|token| token.trim())
+            .filter(|token| !token.is_empty())
+            .map(str::to_string)
+            .collect();
+        if domains.is_empty() {
+            return None;
+        }
+        domains.dedup();
+        Some(Self {
+            tenant_id: tenant_id.into(),
+            domains,
+        })
+    }
 }
 
 #[cfg(test)]

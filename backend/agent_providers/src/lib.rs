@@ -15,6 +15,7 @@
 //! `agent_engine` or `asset_core`.
 
 pub mod acp_market;
+pub mod bootstrap;
 pub mod cockpit;
 pub mod coordinator;
 pub mod credentials;

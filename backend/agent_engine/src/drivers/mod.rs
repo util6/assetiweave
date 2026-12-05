@@ -4,6 +4,7 @@
 //! 避免四路并行开发在 `drivers/mod.rs` 产生合并冲突。
 
 pub mod antigravity;
+pub mod builtin;
 pub mod claude;
 pub mod codex;
 pub mod generic_acp;

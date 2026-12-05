@@ -1,4 +1,5 @@
 mod adapters;
+mod providers_bootstrap;
 mod state_invalidation;
 pub use asset_core as backend;
 
@@ -100,6 +101,12 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
         let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::OneShot)
             .await
             .map_err(|error| format!("数据库和运行时初始化失败: {error}"))?;
+        // #378: the startup self-check must exercise the same provider control
+        // plane wiring as the resident host so a broken control plane fails fast.
+        let providers = providers_bootstrap::bootstrap_provider_service()
+            .await
+            .map_err(|error| format!("Provider 控制面初始化失败: {error}"))?;
+        runtime.replace_execution_port(providers.execution_bridge.clone());
         let report = runtime
             .shutdown_with_grace(std::time::Duration::from_secs(5))
             .await;
@@ -206,6 +213,23 @@ pub fn run() {
         );
         panic!("failed to install AssetIWeave process AppRuntime: {error}");
     }
+    // #378: boot the independent provider control plane and make its execution
+    // bridge the single `AgentExecutionPort` the runtime hands to every
+    // AppService, so translation / prompt-optimization / Memory stop reading the
+    // legacy agent market tables.
+    let providers =
+        match tauri::async_runtime::block_on(providers_bootstrap::bootstrap_provider_service()) {
+            Ok(providers) => providers,
+            Err(error) => {
+                tracing::error!(
+                    action = "app.startup.providers",
+                    error = %error,
+                    "failed to initialize the provider control plane"
+                );
+                panic!("failed to initialize the provider control plane: {error}");
+            }
+        };
+    runtime.replace_execution_port(providers.execution_bridge.clone());
     let conversation_full_sync_on_startup_enabled = match runtime.backend_settings() {
         Ok(settings) => settings.auto_full_sync_on_startup(),
         Err(error) => {
@@ -288,6 +312,9 @@ pub fn run() {
     // database read happens in the resident state-sync pump, never on the UI thread.
     let (state_invalidation_focus, state_invalidation_focus_rx) =
         state_invalidation::focus_signal();
+    // #378: the control-plane doorbell needs its own single-consumer focus channel;
+    // a window focus must wake both the app.db pump and the control_plane pump.
+    let (provider_focus, provider_focus_rx) = state_invalidation::focus_signal();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -316,6 +343,7 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(true) = event {
                 if window.label() == "main" {
                     state_invalidation_focus.notify_focus();
+                    provider_focus.notify_focus();
                 }
                 return;
             }
@@ -412,6 +440,7 @@ pub fn run() {
         .manage(AppState {
             db_path,
             runtime: runtime.clone(),
+            provider_service: providers.service.clone(),
             background_tasks: Arc::new(BackgroundTaskRegistry::with_task_runtime(
                 runtime.task_runtime().clone(),
             )),
@@ -436,6 +465,14 @@ pub fn run() {
         app.handle().clone(),
         runtime.clone(),
         state_invalidation_focus_rx,
+    );
+    // #378: a second, independent doorbell watches `control_plane.sqlite` so an
+    // `aiwc`/background write to provider state emits a `providers` `state-invalidated`.
+    state_invalidation::spawn_provider(
+        app.handle().clone(),
+        runtime.clone(),
+        providers.service.paths().database_path.clone(),
+        provider_focus_rx,
     );
     let mut task_events = runtime.task_runtime().subscribe();
     let task_event_app = app.handle().clone();

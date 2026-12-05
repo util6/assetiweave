@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 asset_core = { path = "../asset_core" }
 agent_engine = { path = "../agent_engine" }
+agent_providers = { path = "../agent_providers" }
 
 anyhow = "=1.0.104"
 async-trait = "0.1"

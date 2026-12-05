@@ -3,6 +3,7 @@ import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { providerKeys } from "./providerQueries";
 import { tenantKeys } from "./QueryScopeProvider";
 import { usageKeys } from "./usageQueries";
 import {
@@ -17,12 +18,13 @@ import {
 const scope = { tenantId: "tenant-a", epoch: 3 };
 
 describe("stateDomains", () => {
-  it("declares exactly the six storage-backed state domains", () => {
+  it("declares the six storage-backed domains plus the control-plane providers domain", () => {
     expect([...STATE_DOMAINS].sort()).toEqual([
       "accounts",
       "adapters",
       "asset_sources",
       "conversations",
+      "providers",
       "settings",
       "tenants",
     ]);
@@ -53,6 +55,7 @@ describe("stateDomains", () => {
       { domain: "asset_sources" as const, key: catalogKeys.sources(scope) },
       { domain: "settings" as const, key: appSettingsKey },
       { domain: "tenants" as const, key: tenantKeys.list() },
+      { domain: "providers" as const, key: providerKeys.root() },
     ];
 
     for (const { domain, key } of cases) {
@@ -118,12 +121,15 @@ describe("stateDomains", () => {
       "conversations",
     );
     expect(stateDomainOfQueryKey(["tenant", "t", 1, "tasks", "x"])).toBe(null);
+    expect(stateDomainOfQueryKey(providerKeys.root())).toBe("providers");
+    expect(stateDomainOfQueryKey(["providers", "instances"])).toBe("providers");
     expect(stateDomainOfQueryKey("not-an-array")).toBe(null);
   });
 
   it("resolves canonical domain tokens cleanly and drops unknown or retired tokens", () => {
     expect(resolveStateDomains(["conversations"])).toEqual(["conversations"]);
     expect(resolveStateDomains(["plugins", "adapters"])).toEqual(["adapters"]);
+    expect(resolveStateDomains(["providers"])).toEqual(["providers"]);
     expect(resolveStateDomains(["future_domain", 42, null])).toEqual([]);
   });
 

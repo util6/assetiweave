@@ -12,6 +12,7 @@ import { accountKeys } from "../query/accountQueries";
 import { catalogKeys } from "../query/catalogQueries";
 import { conversationKeys } from "../query/conversationQueries";
 import type { QueryScope } from "../query/catalogQueries";
+import { providerKeys } from "../query/providerQueries";
 import { usageKeys } from "../query/usageQueries";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import type { StateInvalidatedEvent } from "../../types/stateInvalidation";
@@ -86,6 +87,7 @@ function seedCaches(client: QueryClient): Record<string, readonly unknown[]> {
     catalog: catalogKeys.sources(scope),
     settings: appSettingsKey as readonly unknown[],
     tenants: tenantKeys.list() as readonly unknown[],
+    providers: providerKeys.root() as readonly unknown[],
   };
   for (const key of Object.values(keys)) {
     client.setQueryData(key as unknown[], []);
@@ -167,6 +169,23 @@ describe("StateInvalidationBridge", () => {
     expect(invalidated(client, keys.catalog)).toBe(false);
     expect(invalidated(client, keys.accounts)).toBe(false);
     expect(invalidated(client, keys.settings)).toBe(false);
+  });
+
+  it("invalidates only the providers cache for a providers event", async () => {
+    const { client, emit } = renderBridge({ tenantId: "tenant-a", epoch: 3 })
+      .harness;
+    const keys = seedCaches(client);
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    await emit({ tenantId: "tenant-a", domains: ["providers"] });
+
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(invalidated(client, keys.providers)).toBe(true));
+    expect(invalidated(client, keys.sessions)).toBe(false);
+    expect(invalidated(client, keys.accounts)).toBe(false);
+    expect(invalidated(client, keys.catalog)).toBe(false);
+    expect(invalidated(client, keys.settings)).toBe(false);
+    expect(invalidated(client, keys.tenants)).toBe(false);
   });
 
   it("ignores unknown domains without crashing and keeps serving later events", async () => {
