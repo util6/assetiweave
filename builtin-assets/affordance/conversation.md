@@ -216,11 +216,11 @@ Manage conversation adapters.
 - `aiwc conversation adapter unregister <ADAPTER_ID> --yes`
 
 ### Output notes
-- `enable` / `disable` are the symmetric switch: both write `$ASSETIWEAVE_HOME/plugins.json`, the single enablement truth source, and bump the `adapters` state revision so any process sees the change without a restart. They never write the SQLite `enabled` column.
+- `enable` / `disable` are the symmetric switch: both atomically update SQLite `plugin_enablements`, the single declarative enablement truth source, and bump the `adapters` state revision across all tenants so any process sees the change without a restart. They never mutate `conversation_adapters.enabled`.
 - `upgrade` is the only promotion entry point; there is no separate `register` subcommand. The same command refreshes an already-installed adapter and imports a brand-new one.
 - Developer mode (`-d` / `--developer`) syncs `builtin-assets/adapters` (all, or only the named target) and never needs `--yes`; user mode needs `--yes` for a first import because the package is being trusted for the first time. `--dry-run` always takes precedence and never needs `--yes`.
 - JSON mode emits `dry_run`, `developer`, `developer_synced`, `summary{total,upgraded,installed,unchanged,skipped,actionable}` and `upgraded[]` with the four bulky `package` / `adapter` / `validation` / `preflight` objects stripped down to canonical fields plus a structured `file_diff`. Human mode prints a one-line summary, then a compact table for changed / warned items only and folds unchanged items into a single line.
-- `adapter enable/disable` JSON mode emits exactly `adapterId`, `enabled`, `pluginsFile`, `source`; human mode prints one confirmation line plus an actionable next step.
+- `adapter enable/disable` JSON mode emits exactly `adapterId`, `enabled`, `pluginId`, `source`; human mode prints one confirmation line plus an actionable next step.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
@@ -230,7 +230,7 @@ Low to Medium: `list`, `inspect` and `adapter enable/disable` are reversible; `u
 
 ## adapter enable
 
-Enable a conversation adapter in `plugins.json`.
+Enable a conversation adapter in SQLite `plugin_enablements`.
 
 ### Use this when
 - Restoring an adapter you previously disabled without reinstalling its package.
@@ -245,8 +245,8 @@ Enable a conversation adapter in `plugins.json`.
 - `aiwc conversation adapter enable claude-code --format json`
 
 ### Output notes
-- Writes `$ASSETIWEAVE_HOME/plugins.json` atomically and bumps the `adapters` revision; no process restart is needed.
-- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation sync --adapter <id>`.
+- Writes SQLite `plugin_enablements` (`enabled = 1`) and bumps the `adapters` revision across all tenants atomically; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginId`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation sync --adapter <id>`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`
@@ -256,7 +256,7 @@ Low: Reversible declaration change only; conversation records are untouched.
 
 ## adapter disable
 
-Disable a conversation adapter in `plugins.json`.
+Disable a conversation adapter in SQLite `plugin_enablements`.
 
 ### Use this when
 - Pausing an adapter's participation in sync while keeping its package and conversation history.
@@ -271,8 +271,8 @@ Disable a conversation adapter in `plugins.json`.
 - `aiwc conversation adapter disable claude-code --format json`
 
 ### Output notes
-- Removes the id from `$ASSETIWEAVE_HOME/plugins.json` and bumps the `adapters` revision; no process restart is needed.
-- JSON mode emits `adapterId`, `enabled`, `pluginsFile`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation adapter inspect <id>`.
+- Writes SQLite `plugin_enablements` (`enabled = 0`) and bumps the `adapters` revision across all tenants atomically; no process restart is needed.
+- JSON mode emits `adapterId`, `enabled`, `pluginId`, `source`. Human mode prints one confirmation line and suggests `aiwc conversation adapter inspect <id>`.
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-organizer`

@@ -302,7 +302,7 @@ impl<'a> ConversationOperations<'a> {
             .context("failed to unregister conversation adapter")
     }
 
-    /// Flip one adapter's `plugins.json` declaration (#348).
+    /// Flip one adapter's `plugin_enablements` declaration (#348).
     ///
     /// Returns the backend's typed effective state so the command layer can
     /// render it without guessing; errors keep the underlying `AppError`

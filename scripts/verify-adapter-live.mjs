@@ -36,7 +36,7 @@ const USAGE_TEXT = `用法:
   -h, --help         显示帮助信息
 
 非 dry-run 运行时额外核验 #348 的对称开关：disable -> list 断言未启用 -> enable 恢复，
-因此会临时改写 $ASSETIWEAVE_HOME/plugins.json（结束时恢复为启用）。`;
+因此会临时改写 SQLite plugin_enablements（结束时恢复为启用）。`;
 
 /**
  * 解析命令行参数。
@@ -393,7 +393,7 @@ function assertUpgradeEntry(entry, adapterId, dryRun) {
   return hash;
 }
 
-const TOGGLE_PAYLOAD_KEYS = ["adapterId", "enabled", "pluginsFile", "source"];
+const TOGGLE_PAYLOAD_KEYS = ["adapterId", "enabled", "pluginId", "source"];
 
 /**
  * 断言 `conversation adapter enable|disable` 的 JSON 负载稳定且无幽灵字段。
@@ -421,14 +421,14 @@ function assertTogglePayload(data, adapterId, enabled) {
       `[${adapterId}] adapter toggle 期望 enabled=${enabled}，实际 ${JSON.stringify(data.enabled)}`,
     );
   }
-  if (data.source !== "plugins.json") {
+  if (data.source !== "sqlite") {
     throw new Error(
-      `[${adapterId}] adapter toggle 的 source 必须是单一真相源 plugins.json，实际 ${JSON.stringify(data.source)}`,
+      `[${adapterId}] adapter toggle 的 source 必须是单一真相源 sqlite，实际 ${JSON.stringify(data.source)}`,
     );
   }
-  if (typeof data.pluginsFile !== "string" || !data.pluginsFile.endsWith("plugins.json")) {
+  if (typeof data.pluginId !== "string" || data.pluginId.length === 0) {
     throw new Error(
-      `[${adapterId}] adapter toggle 未指出 plugins.json 路径: ${JSON.stringify(data.pluginsFile)}`,
+      `[${adapterId}] adapter toggle 缺少非空 pluginId: ${JSON.stringify(data.pluginId)}`,
     );
   }
 }
@@ -497,11 +497,11 @@ export function verifyAdapterToggleContract({ adapterId, runAiwc, logger = conso
     assertTogglePayload(enableRes.data, adapterId, true);
   }
 
-  const pluginsFile = disableRes.data.pluginsFile;
+  const pluginId = disableRes.data.pluginId;
   logger.log(
-    `[verify-adapter-live] ${adapterId}: toggle disable->list(false)->enable ok (${pluginsFile})`,
+    `[verify-adapter-live] ${adapterId}: toggle disable->list(false)->enable ok (${pluginId})`,
   );
-  return { adapterId, disabledSeenInList, pluginsFile };
+  return { adapterId, disabledSeenInList, pluginId };
 }
 
 /**
@@ -870,7 +870,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     runAiwc,
   });
 
-  // #348：真机核验 plugins.json 对称开关（dry-run 不写文件，故跳过）。
+  // #348：真机核验 SQLite plugin_enablements 对称开关（dry-run 不写库，故跳过）。
   if (!parsed.dryRun) {
     for (const adapterId of targetAdapters) {
       verifyAdapterToggleContract({ adapterId, runAiwc });
