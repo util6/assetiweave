@@ -168,6 +168,10 @@ async fn run_agent(
                         "protocolVersion": 1,
                         "agentCapabilities": {
                             "loadSession": true,
+                            "mcpCapabilities": {
+                                "http": true,
+                                "sse": true
+                            },
                             "sessionCapabilities": {
                                 "resume": {},
                                 "close": {},

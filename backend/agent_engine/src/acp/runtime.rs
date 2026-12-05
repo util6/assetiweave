@@ -23,6 +23,7 @@ use tokio::task::JoinHandle;
 
 use super::bridge::AcpBridge;
 use super::client::{AcpClientOptions, AcpConnection};
+use super::flavor::{self, SharedAcpFlavorHook};
 use super::protocol_log::{NdjsonProtocolLogger, NullProtocolLogger, ProtocolLogSink};
 use super::transport::{
     exit_error, spawn_process_transport, AcpLines, AcpProcessHandle, AcpSpawnSpec,
@@ -94,9 +95,18 @@ impl AcpSessionRuntime {
         options: AcpRuntimeOptions,
         spawn: AcpSpawnSpec,
     ) -> Result<Self, ProviderError> {
+        Self::spawn_process_with_hook(options, spawn, None).await
+    }
+
+    /// Spawns a real child process and connects with an injected dialect hook.
+    pub async fn spawn_process_with_hook(
+        options: AcpRuntimeOptions,
+        spawn: AcpSpawnSpec,
+        flavor: Option<SharedAcpFlavorHook>,
+    ) -> Result<Self, ProviderError> {
         let logger = protocol_logger(&options);
         let (transport, process) = spawn_process_transport(spawn, logger).await?;
-        Self::connect(options, transport, Some(process)).await
+        Self::connect_with_hook(options, transport, Some(process), flavor).await
     }
 
     /// Connects over an injected transport (used by replay fixtures).
@@ -105,6 +115,16 @@ impl AcpSessionRuntime {
         transport: AcpLines,
         process: Option<AcpProcessHandle>,
     ) -> Result<Self, ProviderError> {
+        Self::connect_with_hook(options, transport, process, None).await
+    }
+
+    /// Connects over an injected transport with an optional dialect hook.
+    pub async fn connect_with_hook(
+        options: AcpRuntimeOptions,
+        transport: AcpLines,
+        process: Option<AcpProcessHandle>,
+        flavor: Option<SharedAcpFlavorHook>,
+    ) -> Result<Self, ProviderError> {
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
         let bridge = AcpBridge::new(
             options.thread_id.clone(),
@@ -112,8 +132,21 @@ impl AcpSessionRuntime {
             options.workspace_root.clone(),
             options.child_environment.clone(),
         );
-        let connection =
-            AcpConnection::connect(transport, bridge.clone(), options.client.clone()).await?;
+        let connection = AcpConnection::connect(
+            transport,
+            bridge.clone(),
+            options.client.clone(),
+            flavor.clone(),
+            options.instance_id.clone(),
+        )
+        .await?;
+        let negotiated = serde_json::to_value(connection.agent_capabilities())
+            .unwrap_or(serde_json::Value::Null);
+        let capabilities = flavor::supplement_capabilities(
+            flavor.as_deref(),
+            options.capabilities.clone(),
+            &negotiated,
+        );
         let connection = Arc::new(connection);
         let (events, _) = broadcast::channel(512);
         let background = Arc::new(AtomicUsize::new(0));
@@ -128,7 +161,7 @@ impl AcpSessionRuntime {
         Ok(Self {
             thread_id: options.thread_id,
             provider_session_id: options.provider_session_id,
-            capabilities: options.capabilities,
+            capabilities,
             client: connection,
             bridge,
             process,
