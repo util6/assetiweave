@@ -15,10 +15,16 @@
 //!    `$ASSETIWEAVE_HOME/plugins.json`, and [`normalize_plugin_id`] is the one
 //!    legacy-id rewrite shared by SQL, disk renames and that file.
 //! 5. **Installing an artifact** — [`ArtifactInstaller`] streams a `.zip`,
-//!    `.tar.gz` or single binary, enforces a mandatory SHA-256 plus byte and
-//!    entry caps, screens every entry (zip-slip, symlinks, case collisions) and
-//!    promotes the result with an atomic swap that rolls back to the previous
-//!    version on failure.
+//!    `.tar.gz` or single binary, enforces a SHA-256 that is mandatory by
+//!    default ([`VerificationPolicy::RequireDigest`]) or explicitly waived for
+//!    a trusted remote source ([`VerificationPolicy::AllowUnsigned`]), plus byte
+//!    and entry caps, screens every entry (zip-slip, symlinks, case collisions)
+//!    and promotes the result with an atomic swap that rolls back to the
+//!    previous version on failure.
+//! 6. **Removing a managed version directory** — [`ManagedRoot`] removes a
+//!    version tree strictly inside a package root, refusing `..`, absolute
+//!    escapes and symlink escapes before touching the disk, then deletes via an
+//!    atomic rename so a failure never leaves a half-deleted live version.
 //!
 //! The crate is deliberately narrow: zero `sqlx`, zero knowledge of
 //! conversations, agents or Tauri. It must not depend on any other backend
@@ -95,9 +101,12 @@ pub mod client;
 pub mod document;
 pub mod enabled_store;
 pub mod error;
+pub mod managed_dir;
 mod namespace;
+pub mod package_runner;
 mod redact;
 pub mod update_status;
+pub mod verify_policy;
 
 #[cfg(test)]
 pub mod test_support;
@@ -120,10 +129,16 @@ pub use document::{RegistryDocument, RegistryDocumentOrigin};
 pub use enabled_store::{
     EnabledPlugins, EnabledPluginsStore, ENABLED_PLUGINS_SCHEMA_VERSION, PLUGINS_FILE_NAME,
 };
-pub use error::{PluginError, PluginErrorKind, RegistryError};
+pub use error::{PackageRunnerError, PluginError, PluginErrorKind, RegistryError};
+pub use managed_dir::ManagedRoot;
+pub use package_runner::{
+    ExecutableVariant, HostPlatform, ManagedRunnerDir, ManagedRunnerEnvironment, PackageName,
+    PackageRunnerKind, PackageRunnerSpec, RunnerExecutable, RunnerHost,
+};
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 pub use semver::Version;
 pub use update_status::UpdateStatus;
+pub use verify_policy::VerificationPolicy;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

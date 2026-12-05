@@ -1,0 +1,128 @@
+{
+  "version": "1.0.0",
+  "agents": [
+    {
+      "id": "codex-acp",
+      "name": "Codex",
+      "version": "2.12.1",
+      "description": "ACP wrapper for Codex",
+      "distribution": {
+        "npx": {
+          "package": "@agentclientprotocol/codex-acp@2.12.1"
+        }
+      }
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "version": "0.71.1",
+      "description": "Google's AI coding agent",
+      "distribution": {
+        "npx": {
+          "package": "@google/gemini-cli@0.71.1",
+          "args": ["--acp"]
+        }
+      }
+    },
+    {
+      "id": "github-copilot-cli",
+      "name": "GitHub Copilot",
+      "version": "1.0.116",
+      "description": "GitHub Copilot coding agent",
+      "distribution": {
+        "npx": {
+          "package": "@github/copilot@1.0.116",
+          "args": ["--acp"]
+        }
+      }
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro CLI",
+      "version": "3.6.2",
+      "description": "Kiro's AI coding agent",
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://prod.download.cli.kiro.dev/stable/3.6.2/kirocli-universal-darwin.tar.gz",
+            "cmd": "./kirocli/bin/kiro-cli",
+            "args": ["acp"]
+          },
+          "darwin-x86_64": {
+            "archive": "https://prod.download.cli.kiro.dev/stable/3.6.2/kirocli-universal-darwin.tar.gz",
+            "cmd": "./kirocli/bin/kiro-cli",
+            "args": ["acp"]
+          },
+          "linux-x86_64": {
+            "archive": "https://prod.download.cli.kiro.dev/stable/3.6.2/kirocli-universal-linux.tar.gz",
+            "cmd": "./kirocli/bin/kiro-cli",
+            "args": ["acp"]
+          },
+          "linux-aarch64": {
+            "archive": "https://prod.download.cli.kiro.dev/stable/3.6.2/kirocli-universal-linux.tar.gz",
+            "cmd": "./kirocli/bin/kiro-cli",
+            "args": ["acp"]
+          }
+        }
+      }
+    },
+    {
+      "id": "muse-code",
+      "name": "Muse Code",
+      "version": "1.4.24",
+      "description": "Muse Code AI agent",
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&file=muse-aarch64-macos",
+            "cmd": "./muse",
+            "args": ["acp"],
+            "env": {"MUSE_EXPERIMENTAL_ACP": "on"}
+          },
+          "darwin-x86_64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&file=muse-x86-macos",
+            "cmd": "./muse",
+            "args": ["acp"],
+            "env": {"MUSE_EXPERIMENTAL_ACP": "on"}
+          },
+          "linux-x86_64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&file=muse-x86_64-linux",
+            "cmd": "./muse",
+            "args": ["acp"],
+            "env": {"MUSE_EXPERIMENTAL_ACP": "on"}
+          }
+        }
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "version": "2.4.2",
+      "description": "OpenCode AI coding agent",
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-arm64.zip",
+            "cmd": "./opencode",
+            "args": ["acp"]
+          },
+          "darwin-x86_64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-x64.zip",
+            "cmd": "./opencode",
+            "args": ["acp"]
+          },
+          "linux-x86_64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64.zip",
+            "cmd": "./opencode",
+            "args": ["acp"]
+          },
+          "linux-aarch64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-arm64.zip",
+            "cmd": "./opencode",
+            "args": ["acp"]
+          }
+        }
+      }
+    }
+  ]
+}

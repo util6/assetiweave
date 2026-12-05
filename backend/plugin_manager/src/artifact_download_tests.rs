@@ -53,7 +53,7 @@ async fn a_missing_local_artifact_is_reported_as_a_source_miss() {
         &reqwest::Client::new(),
         &spec,
         &destination,
-        &"a".repeat(64),
+        Some(&"a".repeat(64)),
         &ArtifactInstallOptions::default(),
         &ProgressReporter::none(),
     )
@@ -77,7 +77,7 @@ async fn a_local_artifact_is_streamed_and_hashed_in_one_pass() {
         &reqwest::Client::new(),
         &spec(ArtifactSource::local(&artifact)),
         &destination,
-        &expected,
+        Some(&expected),
         &ArtifactInstallOptions::default(),
         &ProgressReporter::none(),
     )
@@ -106,7 +106,7 @@ async fn a_mismatching_digest_deletes_the_failed_download() {
         &reqwest::Client::new(),
         &spec(ArtifactSource::local(&artifact)),
         &destination,
-        &"b".repeat(64),
+        Some(&"b".repeat(64)),
         &ArtifactInstallOptions::default(),
         &ProgressReporter::none(),
     )

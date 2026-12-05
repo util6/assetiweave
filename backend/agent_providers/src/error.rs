@@ -18,6 +18,10 @@ pub enum ProviderServiceError {
     Provider(#[from] ProviderError),
     #[error("HTTP quota error: {0}")]
     Http(#[from] reqwest::Error),
+    #[error("plugin registry error: {0}")]
+    Registry(#[from] plugin_manager::RegistryError),
+    #[error("package runner error: {0}")]
+    PackageRunner(#[from] plugin_manager::PackageRunnerError),
     #[error("{entity} '{id}' was not found")]
     NotFound { entity: &'static str, id: String },
     #[error("{entity} '{id}' already exists")]
@@ -26,6 +30,17 @@ pub enum ProviderServiceError {
         "runtime '{driver}' cannot be removed while {instance_count} instance(s) still use it"
     )]
     RuntimeInUse { driver: String, instance_count: u64 },
+    #[error(
+        "runtime '{driver}' cannot be removed while {active_sessions} active session(s) still use it"
+    )]
+    RuntimeHasActiveSessions {
+        driver: String,
+        active_sessions: usize,
+    },
+    #[error("runtime '{driver}' is manually maintained and cannot be upgraded or uninstalled")]
+    RuntimeManualOnly { driver: String },
+    #[error("`{runner}` is required on this host to install a package runtime: {hint}")]
+    RuntimeHostMissing { runner: String, hint: String },
     #[error("maintenance operation already running for '{target}'")]
     MaintenanceBusy { target: String },
     #[error("no adapter is registered for driver '{driver}'")]
@@ -49,9 +64,14 @@ impl ProviderServiceError {
             Self::Contract(_) => "contract_error",
             Self::Provider(err) => err.error_code(),
             Self::Http(_) => "http_quota_error",
+            Self::Registry(_) => "plugin_registry_error",
+            Self::PackageRunner(_) => "package_runner_error",
             Self::NotFound { .. } => "not_found",
             Self::AlreadyExists { .. } => "already_exists",
             Self::RuntimeInUse { .. } => "runtime_in_use",
+            Self::RuntimeHasActiveSessions { .. } => "runtime_in_use",
+            Self::RuntimeManualOnly { .. } => "runtime_manual_only",
+            Self::RuntimeHostMissing { .. } => "runtime_host_missing",
             Self::MaintenanceBusy { .. } => "maintenance_busy",
             Self::AdapterUnavailable { .. } => "adapter_unavailable",
             Self::Invalid { .. } => "invalid_request",
