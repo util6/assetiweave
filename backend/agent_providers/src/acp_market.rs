@@ -21,7 +21,7 @@ use plugin_manager::{PackageRunnerKind, RegistryClient, RegistryDocumentOrigin, 
 use serde::Deserialize;
 
 use crate::{
-    domain::{ProviderRuntimeRecord, RuntimeSource},
+    domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     repository::ProviderRepository,
     runtime::{BinaryArchiveInstall, PackageRuntimeInstall},
@@ -84,37 +84,15 @@ struct AcpBinary {
 
 // ---- synthesized catalog view ----------------------------------------------
 
-/// Usable launch/install form declared by a catalog entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AcpDistributionKind {
-    /// Prebuilt binary archive selected per host platform.
-    Binary,
-    /// Node package runner (`npx`).
-    Npx,
-    /// Python package runner (`uvx`).
-    Uvx,
-    /// Locally registered custom command (never produced by a registry snapshot;
-    /// populated when a user pilots their own build in a later ticket).
-    CustomCommand,
-}
-
-impl AcpDistributionKind {
-    /// Stable machine-readable code for the frontend.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Binary => "binary",
-            Self::Npx => "npx",
-            Self::Uvx => "uvx",
-            Self::CustomCommand => "custom_command",
-        }
-    }
-}
-
 /// One declared distribution form with its host-platform verdict.
+///
+/// The `kind` reuses the ledger's [`RuntimeForm`] so the marketplace and the
+/// managed-runtime ledger agree on one set of four install forms instead of two
+/// parallel enums that had to be kept in sync by hand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AcpDistributionAvailability {
     /// Which form this is.
-    pub kind: AcpDistributionKind,
+    pub kind: RuntimeForm,
     /// Host platform key considered for a binary distribution (`None` otherwise).
     pub platform: Option<String>,
     /// Whether a launchable build exists for this host. Non-binary forms are
@@ -163,7 +141,7 @@ impl AcpMarketEntry {
     /// The host-matched binary build declared by this entry, if any.
     pub fn usable_binary(&self) -> Option<&AcpDistributionAvailability> {
         self.distributions.iter().find(|form| {
-            form.kind == AcpDistributionKind::Binary
+            form.kind == RuntimeForm::BinaryArchive
                 && form.platform_matched
                 && form.archive.is_some()
                 && form.command.is_some()
@@ -171,7 +149,7 @@ impl AcpMarketEntry {
     }
 
     /// The first declared package form of `kind`.
-    pub fn package_form(&self, kind: AcpDistributionKind) -> Option<&AcpDistributionAvailability> {
+    pub fn package_form(&self, kind: RuntimeForm) -> Option<&AcpDistributionAvailability> {
         self.distributions
             .iter()
             .find(|form| form.kind == kind && form.package.is_some())
@@ -197,8 +175,8 @@ impl AcpMarketEntry {
     /// Builds an `npx` / `uvx` install request for this entry.
     pub fn package_install(&self, kind: PackageRunnerKind) -> Option<PackageRuntimeInstall> {
         let distribution = match kind {
-            PackageRunnerKind::Npx => AcpDistributionKind::Npx,
-            PackageRunnerKind::Uvx => AcpDistributionKind::Uvx,
+            PackageRunnerKind::Npx => RuntimeForm::Npx,
+            PackageRunnerKind::Uvx => RuntimeForm::Uvx,
         };
         let form = self.package_form(distribution)?;
         Some(PackageRuntimeInstall {
@@ -252,6 +230,10 @@ pub struct AcpMarketCatalog {
     pub cached_at: Option<DateTime<Utc>>,
     /// Synthesized entries, in registry order minus first-class duplicates.
     pub entries: Vec<AcpMarketEntry>,
+    /// Human-readable reason a degraded snapshot was served (for example the
+    /// remote document failed to parse and an offline cache or the builtin was
+    /// used instead). `None` for a clean live/revalidated read.
+    pub notice: Option<String>,
 }
 
 impl AcpMarketCatalog {
@@ -321,7 +303,7 @@ fn distributions_for(
     let mut forms = Vec::new();
     if let Some(npx) = &distribution.npx {
         forms.push(AcpDistributionAvailability {
-            kind: AcpDistributionKind::Npx,
+            kind: RuntimeForm::Npx,
             platform: None,
             platform_matched: true,
             available_platforms: Vec::new(),
@@ -336,7 +318,7 @@ fn distributions_for(
     }
     if let Some(uvx) = &distribution.uvx {
         forms.push(AcpDistributionAvailability {
-            kind: AcpDistributionKind::Uvx,
+            kind: RuntimeForm::Uvx,
             platform: None,
             platform_matched: true,
             available_platforms: Vec::new(),
@@ -352,7 +334,7 @@ fn distributions_for(
     if let Some(binaries) = &distribution.binary {
         let matched = binaries.get(host).or_else(|| binaries.get("universal"));
         forms.push(AcpDistributionAvailability {
-            kind: AcpDistributionKind::Binary,
+            kind: RuntimeForm::BinaryArchive,
             platform: Some(host.to_string()),
             platform_matched: matched.is_some(),
             available_platforms: binaries.keys().cloned().collect(),
@@ -431,6 +413,7 @@ fn synthesize(
         fetched_at,
         cached_at,
         entries,
+        notice: None,
     }
 }
 
@@ -462,11 +445,11 @@ impl AcpMarketService {
     /// catalog for `source`.
     pub async fn catalog(&self, source: &str) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let fetched_at = Utc::now();
-        let (snapshot, state, cached_at) = self.load_snapshot(source).await;
+        let (snapshot, state, cached_at, notice) = self.load_snapshot(source).await;
         let installed = self.installed_runtimes().await?;
-        Ok(synthesize(
-            snapshot, state, fetched_at, cached_at, &installed,
-        ))
+        let mut catalog = synthesize(snapshot, state, fetched_at, cached_at, &installed);
+        catalog.notice = notice;
+        Ok(catalog)
     }
 
     async fn load_snapshot(
@@ -476,20 +459,45 @@ impl AcpMarketService {
         AcpRegistrySnapshot,
         AcpMarketSourceState,
         Option<DateTime<Utc>>,
+        Option<String>,
     ) {
         match self.client.fetch(ACP_MARKET_NAMESPACE, source).await {
             Ok(document) => {
                 let state = source_state_from_origin(document.origin());
                 let cached_at = document.cached_at();
                 match parse_snapshot(document.bytes()) {
-                    Ok(snapshot) => (snapshot, state, cached_at),
-                    Err(_) => builtin_snapshot(),
+                    Ok(snapshot) => (snapshot, state, cached_at, None),
+                    Err(error) => {
+                        // A downloadable but unparsable document must not drop
+                        // straight to the curated snapshot: a still-valid disk
+                        // cache (e.g. from an earlier good fetch) is preferable.
+                        // Carry the parse reason so the degradation is diagnosable.
+                        let reason =
+                            format!("remote ACP registry snapshot was unparsable: {error}");
+                        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                        let notice = match state {
+                            AcpMarketSourceState::CachedOffline => {
+                                format!("{reason}; served offline disk cache")
+                            }
+                            _ => format!("{reason}; served builtin snapshot"),
+                        };
+                        (snapshot, state, cached_at, Some(notice))
+                    }
                 }
             }
             // The substrate absorbs transport failures into a cached document;
             // a hard error means there was no usable cache, so fall back to the
             // disk cache directly and then to the curated snapshot.
-            Err(_) => self.disk_cache_or_builtin().await,
+            Err(error) => {
+                let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                let notice = match state {
+                    AcpMarketSourceState::CachedOffline => None,
+                    _ => Some(format!(
+                        "ACP registry unavailable ({error}); served builtin snapshot"
+                    )),
+                };
+                (snapshot, state, cached_at, notice)
+            }
         }
     }
 

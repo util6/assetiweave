@@ -20,8 +20,7 @@
 //!    a half-deleted live version.
 //!
 //! The vocabulary is deliberately generic — "root", "version directory",
-//! "target". Nothing here knows whether the package is an adapter, an ACP engine
-//! or an MCP server.
+//! "target". Nothing here knows what kind of package a version directory holds.
 
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -52,6 +51,18 @@ impl ManagedRoot {
             return Err(unsafe_path(
                 &root,
                 "the managed root must be an absolute path",
+            ));
+        }
+        // The root is the fixed container every removal is checked against, so a
+        // `..` or `.` segment here would silently move that boundary. Reject it
+        // up front, mirroring the per-target rule enforced in `resolve`.
+        if root
+            .components()
+            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+        {
+            return Err(unsafe_path(
+                &root,
+                "the managed root must not contain `.` or `..`",
             ));
         }
         Ok(Self { root })
@@ -134,6 +145,16 @@ impl ManagedRoot {
         // garbage and never hides a half-deleted, still-runnable version.
         let _ = tokio::fs::remove_dir_all(&quarantine).await;
         Ok(true)
+    }
+
+    /// Lexically verifies `candidate` is a normalized, strict descendant of this
+    /// root and returns the normalized path.
+    ///
+    /// This exposes the exact containment rule [`Self::remove_version_dir`]
+    /// enforces (`..`/`.`, the root itself and anything outside are refused) so a
+    /// caller that only needs to *screen* a path never re-implements it.
+    pub fn resolve_strict(&self, candidate: impl AsRef<Path>) -> Result<PathBuf, RegistryError> {
+        self.resolve(candidate.as_ref())
     }
 
     /// Resolves `version` to a normalized absolute path and refuses anything that

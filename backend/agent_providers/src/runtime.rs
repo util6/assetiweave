@@ -11,7 +11,7 @@
 
 use std::{
     collections::BTreeMap,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -351,19 +351,16 @@ pub async fn managed_dir_if_owned(
     Some(expanded)
 }
 
+/// Whether `candidate` is a strict, normalized descendant of `root`.
+///
+/// This is a thin wrapper over [`plugin_manager::ManagedRoot`]'s containment
+/// primitive so the ownership check and the removal primitive can never drift:
+/// both reject `..`/`.`, the root itself, and anything outside it.
 fn is_strict_descendant(root: &Path, candidate: &Path) -> bool {
-    if candidate
-        .components()
-        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
-    {
-        return false;
+    match plugin_manager::ManagedRoot::new(root) {
+        Ok(root) => root.resolve_strict(candidate).is_ok(),
+        Err(_) => false,
     }
-    let candidate = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        root.join(candidate)
-    };
-    candidate != root && candidate.starts_with(root)
 }
 
 fn parse_runtime_version(raw: &str) -> Result<Version, ProviderServiceError> {

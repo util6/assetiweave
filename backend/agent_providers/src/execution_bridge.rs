@@ -6,7 +6,7 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, RwLock},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use agent_contracts::{
@@ -14,25 +14,23 @@ use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
-    EnsureThreadRequest, MessageId, ModelDescriptor, ModelSelection, OpenSessionRequest,
-    PermissionMode, PromptPackInput, PromptPacker, ProviderAdapter, ProviderAuthStatus,
-    ProviderEvent, ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderThreadBinding,
-    ProviderTurnId, StartTurnRequest, T3CompatPacker, ThreadId, TurnId, TurnMessageInput,
-    TurnTerminalStatus, TurnUsage,
+    EnsureThreadRequest, ModelDescriptor, ModelSelection, OpenSessionRequest, PermissionMode,
+    ProviderAdapter, ProviderAuthStatus, ProviderInstanceId, ProviderSession, ProviderSessionId,
+    ProviderThreadBinding, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
-use futures_util::StreamExt;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::{
     domain::ProviderInstanceRecord,
     error::ProviderServiceError,
     execution_bridge_support::{
-        close_session, elapsed_ms, interrupt_if_possible, notify_phase, port_contract_error,
-        port_error, snapshot_text, thread_id_for,
+        close_session, elapsed_ms, notify_phase, port_contract_error, port_error, snapshot_text,
+        thread_id_for,
     },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
     service::ProviderService,
+    session_leases::SessionLease,
 };
 
 /// Permission mode applied to every single-turn, non-interactive execution request.
@@ -69,6 +67,9 @@ struct PersistentEntry {
     thread_id: ThreadId,
     /// Scratch workspace owned by this session, cleaned up when the entry goes away.
     workspace: Option<ExecutionWorkspace>,
+    /// Keeps the runtime's active-session count up while this session is open, so
+    /// its managed version directory cannot be uninstalled underneath it.
+    lease: SessionLease,
 }
 
 #[derive(Clone)]
@@ -302,6 +303,10 @@ impl AssetCoreExecutionBridge {
         record: ProviderInstanceRecord,
         observer: Option<Arc<dyn AgentExecutionObserver>>,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        let _lease = self
+            .service
+            .session_leases()
+            .acquire(record.driver().as_str());
         let started = Instant::now();
         let selection = self.model_selection(&record, &request.target);
         let thread_id = thread_id_for(&request.execution_id)?;
@@ -409,6 +414,10 @@ impl AssetCoreExecutionBridge {
                         binding,
                         thread_id,
                         workspace: Some(workspace),
+                        lease: self
+                            .service
+                            .session_leases()
+                            .acquire(record.driver().as_str()),
                     })),
                 );
             }
@@ -444,6 +453,10 @@ impl AssetCoreExecutionBridge {
                 )
                 .await?;
             entry.instance_id = record.config.instance_id.clone();
+            entry.lease = self
+                .service
+                .session_leases()
+                .acquire(record.driver().as_str());
             entry.workspace = Some(workspace);
             if let Some(previous) = previous_workspace {
                 if let Err(error) = previous.cleanup().await {
@@ -511,184 +524,6 @@ impl AssetCoreExecutionBridge {
             replay_text,
             usage: outcome.usage,
         })
-    }
-
-    async fn drive_turn(
-        &self,
-        request: &AgentExecutionRequest,
-        session: &dyn ProviderSession,
-        binding: &ProviderThreadBinding,
-        thread_id: ThreadId,
-        selection: &ModelSelection,
-        observer: Option<&dyn AgentExecutionObserver>,
-    ) -> Result<TurnOutcome, AgentExecutionPortError> {
-        if self.cancelled.load(Ordering::Acquire) || request.cancellation.is_cancelled() {
-            return Err(AgentExecutionPortError::Cancelled {
-                message: "execution cancelled before start".to_string(),
-            });
-        }
-
-        let turn_id =
-            TurnId::parse(format!("turn-{}", uuid::Uuid::new_v4())).map_err(port_contract_error)?;
-        let message_id = MessageId::parse(format!("msg-{}", uuid::Uuid::new_v4()))
-            .map_err(port_contract_error)?;
-        let packed = T3CompatPacker.pack(&PromptPackInput {
-            raw_user_input: request.prompt.clone(),
-            interaction_mode: InteractionMode::Default,
-            handoff_context: None,
-            app_context: Vec::new(),
-        });
-        notify_phase(observer, AgentExecutionPhase::Prompting);
-        let mut stream = session.subscribe_events();
-        session
-            .start_turn(StartTurnRequest {
-                thread_id: thread_id.clone(),
-                turn_id: turn_id.clone(),
-                binding: binding.clone(),
-                message: TurnMessageInput {
-                    message_id,
-                    packed_prompt: packed,
-                    attachments: Vec::new(),
-                },
-                model_selection: selection.clone(),
-                permission_mode: EXECUTION_PERMISSION_MODE,
-                interaction_mode: InteractionMode::Default,
-                resume: false,
-                continuation: false,
-            })
-            .await
-            .map_err(AgentExecutionPortError::Provider)?;
-        let mut text = String::new();
-        let mut usage: Option<TurnUsage> = None;
-        let mut provider_turn_id: Option<ProviderTurnId> = None;
-        let mut terminal: Option<(
-            TurnTerminalStatus,
-            Option<agent_contracts::ProviderError>,
-            bool,
-        )> = None;
-        let mut interactive_failure: Option<String> = None;
-        let deadline = tokio::time::sleep(Duration::from_millis(
-            request.limits.total_timeout_ms.max(1),
-        ));
-        tokio::pin!(deadline);
-
-        while terminal.is_none() && interactive_failure.is_none() {
-            if self.cancelled.load(Ordering::Acquire) {
-                interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-                return Err(AgentExecutionPortError::Cancelled {
-                    message: "control plane shutting down".to_string(),
-                });
-            }
-            tokio::select! {
-                _ = request.cancellation.cancelled() => {
-                    interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-                    return Err(AgentExecutionPortError::Cancelled {
-                        message: "execution cancelled".to_string(),
-                    });
-                }
-                _ = &mut deadline => {
-                    interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-                    return Err(AgentExecutionPortError::Timeout {
-                        message: format!("execution exceeded {} ms", request.limits.total_timeout_ms),
-                    });
-                }
-                item = stream.next() => {
-                    match item {
-                        Some(Ok(event)) => {
-                            if let Some(observer) = observer {
-                                observer.on_event(&event);
-                            }
-                            match event {
-                                ProviderEvent::TurnStarted { provider_turn_id: id, .. } => {
-                                    provider_turn_id = id;
-                                }
-                                ProviderEvent::TextDelta { delta, .. } => {
-                                    text.push_str(&delta);
-                                    if text.len() > request.limits.text_bytes {
-                                        interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-                                        return Err(AgentExecutionPortError::OutputLimit { limit: request.limits.text_bytes });
-                                    }
-                                }
-                                ProviderEvent::TextCompleted { full_text, .. } => {
-                                    text = full_text;
-                                    if text.len() > request.limits.text_bytes {
-                                        interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-                                        return Err(AgentExecutionPortError::OutputLimit { limit: request.limits.text_bytes });
-                                    }
-                                }
-                                ProviderEvent::TurnUsageReported { usage: reported, .. } => {
-                                    usage = Some(reported);
-                                }
-                                ProviderEvent::TurnTerminal { status, error, thread_reusable, .. } => {
-                                    terminal = Some((status, error, thread_reusable));
-                                }
-                                ProviderEvent::ApprovalRequested { kind, .. } => {
-                                    interactive_failure = Some(format!("provider requested interactive approval: {kind:?}"));
-                                }
-                                ProviderEvent::UserInputRequested { .. } => {
-                                    interactive_failure = Some("provider requested interactive user input".to_string());
-                                }
-                                _ => {}
-                            }
-                        }
-                        Some(Err(error)) => {
-                            return Err(AgentExecutionPortError::Provider(error));
-                        }
-                        None => break,
-                    }
-                }
-            }
-        }
-
-        if let Some(message) = interactive_failure {
-            interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
-            return Err(AgentExecutionPortError::ExecutionFailed {
-                code: "interactive_request_unsupported".to_string(),
-                message,
-                retryable: false,
-            });
-        }
-
-        let Some((status, error, _reusable)) = terminal else {
-            return Err(AgentExecutionPortError::ExecutionFailed {
-                code: "session_closed_without_terminal".to_string(),
-                message: "provider session ended without a terminal turn event".to_string(),
-                retryable: true,
-            });
-        };
-        match status {
-            TurnTerminalStatus::Completed => {}
-            TurnTerminalStatus::Failed => {
-                return Err(error.map_or_else(
-                    || AgentExecutionPortError::ExecutionFailed {
-                        code: "turn_failed".to_string(),
-                        message: "provider turn failed".to_string(),
-                        retryable: false,
-                    },
-                    AgentExecutionPortError::Provider,
-                ));
-            }
-            TurnTerminalStatus::Interrupted => {
-                return Err(AgentExecutionPortError::ExecutionFailed {
-                    code: "turn_interrupted".to_string(),
-                    message: "provider turn was interrupted".to_string(),
-                    retryable: true,
-                });
-            }
-            TurnTerminalStatus::Cancelled => {
-                return Err(AgentExecutionPortError::Cancelled {
-                    message: "provider turn was cancelled".to_string(),
-                });
-            }
-        }
-
-        let text = text.trim().to_string();
-        if text.is_empty() {
-            return Err(AgentExecutionPortError::EmptyOutput {
-                message: "provider returned empty text".to_string(),
-            });
-        }
-        Ok(TurnOutcome { text, usage })
     }
 
     fn cached_targets_count(&self) -> usize {
@@ -921,6 +756,11 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
 pub fn execution_error_view(error: &AgentExecutionPortError) -> AgentExecutionErrorView {
     error.to_view()
 }
+
+// The single-turn event pump lives in a sibling file but stays a child module of
+// `execution_bridge` so it can read the bridge's private shutdown flag.
+#[path = "execution_bridge_turn.rs"]
+mod turn;
 
 #[cfg(test)]
 #[path = "execution_bridge_tests.rs"]
