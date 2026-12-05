@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 agent_contracts = { path = "../agent_contracts" }
+plugin_manager = { path = "../plugin_manager" }
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 directories = "=6.0.0"
@@ -28,6 +29,7 @@ which = "=8.0.6"
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["net", "io-util"] }
 
 [lints]
 workspace = true

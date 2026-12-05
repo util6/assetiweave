@@ -5,25 +5,27 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
-    CancelNotification, ClientCapabilities, CreateElicitationRequest, CreateElicitationResponse,
-    CreateTerminalRequest, CreateTerminalResponse, ElicitationAcceptAction, ElicitationAction,
-    FileSystemCapabilities, Implementation, InitializeRequest, InitializeResponse,
-    KillTerminalRequest, KillTerminalResponse, LoadSessionRequest, LoadSessionResponse, McpServer,
-    NewSessionRequest, NewSessionResponse, PromptRequest, PromptResponse, ReadTextFileRequest,
-    ReadTextFileResponse, ReleaseTerminalRequest, ReleaseTerminalResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    ResumeSessionRequest, ResumeSessionResponse, SelectedPermissionOutcome, SessionId,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, TerminalOutputRequest,
-    WaitForTerminalExitRequest, WaitForTerminalExitResponse,
+    CancelNotification, ClientCapabilities, CloseSessionRequest, CreateElicitationRequest,
+    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse,
+    ElicitationAcceptAction, ElicitationAction, FileSystemCapabilities, Implementation,
+    InitializeRequest, InitializeResponse, KillTerminalRequest, KillTerminalResponse,
+    LoadSessionRequest, LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse,
+    PromptRequest, PromptResponse, ReadTextFileRequest, ReadTextFileResponse,
+    ReleaseTerminalRequest, ReleaseTerminalResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResumeSessionRequest,
+    ResumeSessionResponse, SelectedPermissionOutcome, SessionId, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, TerminalOutputRequest, WaitForTerminalExitRequest,
+    WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{
     on_receive_notification, on_receive_request, Agent, Client, ConnectionTo,
 };
-use agent_contracts::ProviderError;
+use agent_contracts::{ProviderError, ProviderInstanceId};
 use tokio::sync::{oneshot, watch};
 
 use super::bridge::{answers_to_content, AcpBridge, InputChoice, PermissionChoice};
 use super::events::normalize_notification;
+use super::flavor::{self, SharedAcpFlavorHook};
 use super::transport::AcpLines;
 
 /// Static options for one ACP connection.
@@ -63,6 +65,7 @@ pub struct AcpConnection {
     disconnect: watch::Receiver<Option<ProviderError>>,
     bridge: AcpBridge,
     options: AcpClientOptions,
+    flavor: Option<SharedAcpFlavorHook>,
 }
 
 impl AcpConnection {
@@ -71,6 +74,8 @@ impl AcpConnection {
         transport: AcpLines,
         bridge: AcpBridge,
         options: AcpClientOptions,
+        flavor: Option<SharedAcpFlavorHook>,
+        instance_id: ProviderInstanceId,
     ) -> Result<Self, ProviderError> {
         let (initialize_tx, initialize_rx) = oneshot::channel();
         let (ready_tx, ready_rx) = oneshot::channel();
@@ -89,6 +94,8 @@ impl AcpConnection {
 
         let handler_bridge = bridge.clone();
         let notification_bridge = bridge.clone();
+        let notification_flavor = flavor.clone();
+        let notification_instance = instance_id.clone();
         let permission_bridge = bridge.clone();
         let elicitation_bridge = bridge.clone();
         let terminal_create = bridge.clone();
@@ -104,9 +111,21 @@ impl AcpConnection {
                 .on_receive_notification(
                     async move |notification, _cx| {
                         let turn_id = notification_bridge.current_turn();
-                        for event in
-                            normalize_notification(notification, &thread_id, turn_id.as_ref())
-                        {
+                        let params =
+                            serde_json::to_value(&notification).unwrap_or(serde_json::Value::Null);
+                        let mut events =
+                            normalize_notification(notification, &thread_id, turn_id.as_ref());
+                        if events.is_empty() {
+                            events = flavor::extension_events(
+                                notification_flavor.as_deref(),
+                                "session/update",
+                                params,
+                                &thread_id,
+                                turn_id.as_ref(),
+                                &notification_instance,
+                            );
+                        }
+                        for event in events {
                             notification_bridge.emit(event);
                         }
                         Ok(())
@@ -320,7 +339,18 @@ impl AcpConnection {
             disconnect: disconnect_rx,
             bridge,
             options,
+            flavor,
         })
+    }
+
+    /// Applies seam 3: orders configured servers so the hooked preferred transport leads.
+    fn session_mcp_servers(&self) -> Vec<McpServer> {
+        let offered = flavor::offered_mcp_transports(self.agent_capabilities());
+        let preferred = self
+            .flavor
+            .as_deref()
+            .and_then(|hook| hook.preferred_mcp_transport(&offered));
+        flavor::order_mcp_servers(&self.options.mcp_servers, preferred)
     }
 
     /// Returns negotiated agent capabilities.
@@ -342,12 +372,23 @@ impl AcpConnection {
     pub async fn new_session(&self, cwd: PathBuf) -> Result<NewSessionResponse, ProviderError> {
         let request = NewSessionRequest::new(cwd)
             .additional_directories(self.options.extra_roots.clone())
-            .mcp_servers(self.options.mcp_servers.clone());
+            .mcp_servers(self.session_mcp_servers());
         self.connection
             .send_request(request)
             .block_task()
             .await
             .map_err(|error| request_error("session/new", error))
+    }
+
+    /// Closes an ACP session when the agent advertises the `session/close` capability.
+    pub async fn close_session(&self, session_id: SessionId) -> Result<(), ProviderError> {
+        let request = CloseSessionRequest::new(session_id);
+        self.connection
+            .send_request(request)
+            .block_task()
+            .await
+            .map(|_| ())
+            .map_err(|error| request_error("session/close", error))
     }
 
     /// Loads an existing ACP session (read-only replay semantics).
@@ -358,7 +399,7 @@ impl AcpConnection {
     ) -> Result<LoadSessionResponse, ProviderError> {
         let request = LoadSessionRequest::new(session_id, cwd)
             .additional_directories(self.options.extra_roots.clone())
-            .mcp_servers(self.options.mcp_servers.clone());
+            .mcp_servers(self.session_mcp_servers());
         self.connection
             .send_request(request)
             .block_task()
@@ -374,7 +415,7 @@ impl AcpConnection {
     ) -> Result<ResumeSessionResponse, ProviderError> {
         let request = ResumeSessionRequest::new(session_id, cwd)
             .additional_directories(self.options.extra_roots.clone())
-            .mcp_servers(self.options.mcp_servers.clone());
+            .mcp_servers(self.session_mcp_servers());
         self.connection
             .send_request(request)
             .block_task()

@@ -8,6 +8,7 @@
 //! The crate depends only on `agent_contracts` for provider-facing seams; it never
 //! depends on `agent_engine` or `asset_core`.
 
+pub mod acp_market;
 pub mod cockpit;
 pub mod coordinator;
 pub mod credentials;
@@ -15,6 +16,8 @@ pub mod db;
 pub mod domain;
 pub mod error;
 pub mod execution_bridge;
+mod execution_bridge_support;
+mod execution_workspace;
 pub mod manifest;
 pub mod paths;
 pub mod quota;
@@ -24,6 +27,11 @@ pub mod runtime;
 pub mod service;
 pub mod status;
 
+pub use acp_market::{
+    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent,
+    AcpDistributionAvailability, AcpDistributionKind, AcpMarketCatalog, AcpMarketEntry,
+    AcpMarketService, AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
+};
 pub use cockpit::{
     CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
     CockpitImportPreviewItem, CockpitImportReport, CockpitImporter,

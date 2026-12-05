@@ -18,6 +18,8 @@ pub enum ProviderServiceError {
     Provider(#[from] ProviderError),
     #[error("HTTP quota error: {0}")]
     Http(#[from] reqwest::Error),
+    #[error("plugin registry error: {0}")]
+    Registry(#[from] plugin_manager::RegistryError),
     #[error("{entity} '{id}' was not found")]
     NotFound { entity: &'static str, id: String },
     #[error("{entity} '{id}' already exists")]
@@ -49,6 +51,7 @@ impl ProviderServiceError {
             Self::Contract(_) => "contract_error",
             Self::Provider(err) => err.error_code(),
             Self::Http(_) => "http_quota_error",
+            Self::Registry(_) => "plugin_registry_error",
             Self::NotFound { .. } => "not_found",
             Self::AlreadyExists { .. } => "already_exists",
             Self::RuntimeInUse { .. } => "runtime_in_use",

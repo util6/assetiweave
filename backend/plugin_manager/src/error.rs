@@ -141,6 +141,13 @@ pub enum RegistryError {
     #[error("artifact install target is unsafe: {} ({reason})", path.display())]
     ArtifactTargetUnsafe { path: PathBuf, reason: String },
 
+    /// A managed directory cannot be removed because the target escapes the
+    /// managed root, is a symlink, or is not a directory.
+    ///
+    /// Raised before the disk is touched, so this always means zero change.
+    #[error("refusing to remove managed directory {}: {reason}", path.display())]
+    ManagedPathUnsafe { path: PathBuf, reason: String },
+
     /// The staged payload could not be promoted to the target directory.
     ///
     /// `rolled_back` reports whether the previous version was restored and is
@@ -186,6 +193,7 @@ impl RegistryError {
             Self::ArtifactCorrupt { .. } => "plugin_artifact_corrupt",
             Self::ArtifactVerificationFailed { .. } => "plugin_artifact_verification_failed",
             Self::ArtifactTargetUnsafe { .. } => "plugin_artifact_target_unsafe",
+            Self::ManagedPathUnsafe { .. } => "plugin_managed_path_unsafe",
             Self::ArtifactSwapFailed { .. } => "plugin_artifact_swap_failed",
         }
     }
@@ -591,6 +599,9 @@ impl From<RegistryError> for PluginError {
             RegistryError::ArtifactCorrupt { reason } => Self::corrupt_archive(reason),
             RegistryError::ArtifactVerificationFailed { reason } => Self::protocol(reason),
             RegistryError::ArtifactTargetUnsafe { path, reason } => {
+                Self::path_traversal_denied(format!("{} ({reason})", path.display()))
+            }
+            RegistryError::ManagedPathUnsafe { path, reason } => {
                 Self::path_traversal_denied(format!("{} ({reason})", path.display()))
             }
             RegistryError::ArtifactSwapFailed {
