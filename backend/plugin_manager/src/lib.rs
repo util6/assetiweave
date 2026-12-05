@@ -103,6 +103,7 @@ pub mod enabled_store;
 pub mod error;
 pub mod managed_dir;
 mod namespace;
+pub mod package_runner;
 mod redact;
 pub mod update_status;
 pub mod verify_policy;
@@ -128,8 +129,12 @@ pub use document::{RegistryDocument, RegistryDocumentOrigin};
 pub use enabled_store::{
     EnabledPlugins, EnabledPluginsStore, ENABLED_PLUGINS_SCHEMA_VERSION, PLUGINS_FILE_NAME,
 };
-pub use error::{PluginError, PluginErrorKind, RegistryError};
+pub use error::{PackageRunnerError, PluginError, PluginErrorKind, RegistryError};
 pub use managed_dir::ManagedRoot;
+pub use package_runner::{
+    ExecutableVariant, HostPlatform, ManagedRunnerDir, ManagedRunnerEnvironment, PackageName,
+    PackageRunnerKind, PackageRunnerSpec, RunnerExecutable, RunnerHost,
+};
 pub use redact::{redact, Redacted, REDACTED_PLACEHOLDER};
 pub use semver::Version;
 pub use update_status::UpdateStatus;

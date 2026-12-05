@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::package_runner::PackageRunnerKind;
 use crate::redact::Redacted;
 
 /// Failures raised while reading a plugin registry document.
@@ -206,6 +207,77 @@ impl RegistryError {
             self,
             Self::OfflineWithoutCache { .. } | Self::Transport { .. }
         )
+    }
+}
+
+/// Failures raised while preparing a managed package-runner environment.
+///
+/// These are *prerequisite* failures, not transport failures: the host tool is
+/// either present and usable or the caller must install it. Nothing here ever
+/// silently degrades to a globally installed command.
+#[derive(Debug, Error)]
+pub enum PackageRunnerError {
+    /// The package reference is empty, path-like, option-like or shell-like.
+    #[error("package `{package}` is not a safe {runner} package reference: {reason}")]
+    InvalidPackageName {
+        runner: PackageRunnerKind,
+        package: String,
+        reason: String,
+    },
+
+    /// A declared version is not strict SemVer.
+    #[error("package `{package}` version `{version}` is not strict SemVer: {reason}")]
+    InvalidPackageVersion {
+        package: String,
+        version: String,
+        reason: String,
+    },
+
+    /// The managed root is relative or contains traversal segments.
+    #[error("managed runner root {} is unsafe: {reason}", path.display())]
+    UnsafeRoot { path: PathBuf, reason: String },
+
+    /// A directory or config file inside the managed root could not be created.
+    #[error("managed runner path {} could not be prepared: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    /// The host does not provide the required command on `PATH`.
+    #[error("`{runner}` is not available on this host ({hint}); searched: {searched:?}")]
+    HostCommandMissing {
+        runner: PackageRunnerKind,
+        searched: Vec<PathBuf>,
+        hint: String,
+    },
+
+    /// The launch spec and the prepared environment disagree about the runner.
+    #[error(
+        "runner mismatch: the launch needs `{expected}` but the environment or executable is for `{actual}`"
+    )]
+    EnvironmentMismatch {
+        expected: PackageRunnerKind,
+        actual: PackageRunnerKind,
+    },
+}
+
+impl PackageRunnerError {
+    /// Stable machine-readable code for Tauri/CLI callers.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidPackageName { .. } => "plugin_runner_invalid_package_name",
+            Self::InvalidPackageVersion { .. } => "plugin_runner_invalid_package_version",
+            Self::UnsafeRoot { .. } => "plugin_runner_unsafe_root",
+            Self::Io { .. } => "plugin_runner_io_failed",
+            Self::HostCommandMissing { .. } => "plugin_runner_host_missing",
+            Self::EnvironmentMismatch { .. } => "plugin_runner_environment_mismatch",
+        }
+    }
+
+    /// Whether the failure is a missing host prerequisite the user must install.
+    pub fn is_missing_prerequisite(&self) -> bool {
+        matches!(self, Self::HostCommandMissing { .. })
     }
 }
 
