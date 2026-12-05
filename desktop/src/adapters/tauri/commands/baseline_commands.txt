@@ -88,6 +88,7 @@ scaffold_conversation_adapter
 validate_conversation_adapter
 list_conversation_adapter_runtime_statuses
 list_agent_catalog
+list_provider_instances
 list_agent_market
 inspect_agent_market_item
 refresh_agent_market

@@ -17,8 +17,9 @@
 use crate::backend::infrastructure::runtime::AppRuntime;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
+use crate::state_invalidation::provider_pump::ProviderPump;
 use crate::state_invalidation::pump::RevisionPump;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -51,6 +52,54 @@ pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: Unbounded
     let db_path = runtime.db_path().to_path_buf();
 
     spawn_revision_pump(&app, &db_path, runtime, focused);
+}
+
+/// Start the control-plane doorbell pump (#378).
+///
+/// Watches `control_plane.sqlite` through its own read-only connection and emits
+/// a `providers` token whenever another process (`aiwc`, a background task)
+/// commits provider state. Never blocks startup: an unopenable doorbell degrades
+/// to focus-only and is logged once.
+pub(crate) fn spawn_provider(
+    app: AppHandle,
+    runtime: Arc<AppRuntime>,
+    control_plane_db_path: PathBuf,
+    focused: UnboundedReceiver<()>,
+) {
+    let bell = match RevisionBell::open_read_only(&control_plane_db_path) {
+        Ok(bell) => bell,
+        Err(error) => {
+            tracing::warn!(
+                action = "state_invalidation.provider_doorbell",
+                path = %control_plane_db_path.display(),
+                error = %error,
+                "control-plane read-only doorbell unavailable; provider changes will only be seen on window focus"
+            );
+            return;
+        }
+    };
+
+    let tenant_runtime = runtime.clone();
+    let visible_app = app.clone();
+    let emit_app = app.clone();
+    let pump = match ProviderPump::new(
+        bell,
+        Box::new(move || tenant_runtime.context().tenant.id.clone()),
+        Box::new(move || is_main_window_visible(&visible_app)),
+        Box::new(move |payload| emit_invalidated(&emit_app, payload)),
+    ) {
+        Ok(pump) => pump,
+        Err(error) => {
+            tracing::warn!(
+                action = "state_invalidation.provider_doorbell",
+                error = %error,
+                "failed to read the initial control-plane data_version; provider channel disabled"
+            );
+            return;
+        }
+    };
+
+    tauri::async_runtime::spawn(pump.run(focused));
 }
 
 /// Emit one aggregated `state-invalidated` event.

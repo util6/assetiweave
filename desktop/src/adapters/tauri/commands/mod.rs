@@ -16,6 +16,8 @@ pub(crate) mod memory;
 #[macro_use]
 pub(crate) mod mounting;
 #[macro_use]
+pub(crate) mod providers;
+#[macro_use]
 pub(crate) mod system;
 
 pub(crate) use self::accounts::*;
@@ -24,6 +26,7 @@ pub(crate) use self::catalog::*;
 pub(crate) use self::conversations::*;
 pub(crate) use self::memory::*;
 pub(crate) use self::mounting::*;
+pub(crate) use self::providers::*;
 pub(crate) use self::system::*;
 
 pub(crate) fn command_handler(
@@ -123,6 +126,7 @@ pub(crate) fn command_handler(
         validate_conversation_adapter,
         list_conversation_adapter_runtime_statuses,
         list_agent_catalog,
+        list_provider_instances,
         list_agent_market,
         inspect_agent_market_item,
         refresh_agent_market,

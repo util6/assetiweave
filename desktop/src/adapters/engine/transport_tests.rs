@@ -1403,6 +1403,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "list_ai_execution_tasks",
         "list_agent_lifecycle_tasks",
         "list_agent_market_refresh_tasks",
+        "list_provider_instances",
         "list_conversation_sync_tasks",
         "list_conversation_data_maintenance_tasks",
         "list_source_assets",
