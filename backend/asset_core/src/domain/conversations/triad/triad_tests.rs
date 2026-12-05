@@ -16,6 +16,7 @@ fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
             default_renderer: "command".to_string(),
             allowed_renderers: vec!["command".to_string()],
             icon_hint: None,
+            labels: None,
         },
         ConversationCardKindDefinition {
             id: "codex.result".to_string(),
@@ -24,6 +25,7 @@ fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
             default_renderer: "result".to_string(),
             allowed_renderers: vec!["result".to_string()],
             icon_hint: None,
+            labels: None,
         },
         ConversationCardKindDefinition {
             id: "codex.reasoning".to_string(),
@@ -32,6 +34,7 @@ fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
             default_renderer: "markdown".to_string(),
             allowed_renderers: vec!["markdown".to_string()],
             icon_hint: None,
+            labels: None,
         },
         ConversationCardKindDefinition {
             id: "codex.answer".to_string(),
@@ -40,6 +43,7 @@ fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
             default_renderer: "markdown".to_string(),
             allowed_renderers: vec!["markdown".to_string()],
             icon_hint: None,
+            labels: None,
         },
         ConversationCardKindDefinition {
             id: "codex.file-change".to_string(),
@@ -48,6 +52,7 @@ fn sample_card_kinds() -> Vec<ConversationCardKindDefinition> {
             default_renderer: "diff".to_string(),
             allowed_renderers: vec!["diff".to_string()],
             icon_hint: None,
+            labels: None,
         },
     ]
 }

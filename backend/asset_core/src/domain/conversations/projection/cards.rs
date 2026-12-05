@@ -140,7 +140,8 @@ pub fn project_resolved_content_card(
         card.semantic_role = matching_definition
             .and_then(|definition| definition.semantic_role.clone())
             .or_else(|| {
-                super::cards_validation::infer_semantic_role(&card.kind).map(ToString::to_string)
+                super::cards_validation::legacy_answer_semantic_role(&card.kind)
+                    .map(ToString::to_string)
             });
     }
     if source
@@ -244,14 +245,11 @@ pub fn resolve_content_card(
     validate_schema_version(card)?;
     let kind = resolve_card_kind(card)?;
     validate_card_kind(&kind)?;
+    // 只采信遗留数据里显式给出的值；旧式 `*.answer` 仍收敛为轮次最终回答。
     let semantic_role = optional_string(card, "semantic_role")
         .or_else(|| optional_string(card, "semanticRole"))
         .or_else(|| {
-            matches!(
-                kind.as_str(),
-                "answer" | "tool" | "command" | "code" | "result"
-            )
-            .then(|| kind.clone())
+            super::cards_validation::legacy_answer_semantic_role(&kind).map(ToString::to_string)
         });
     if let Some(semantic_role) = semantic_role.as_deref() {
         validate_card_kind(semantic_role)?;

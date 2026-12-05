@@ -179,8 +179,9 @@ async fn test_reproject_conversation_session_materializes_parts_and_derives_exec
         .filter(|node| node.source_execution_id.as_deref() == Some(expected_exec_id.as_str()))
         .collect::<Vec<_>>();
     assert_eq!(execution_nodes.len(), 2);
-    assert_eq!(execution_nodes[0].semantic_role.as_deref(), Some("command"));
-    assert_eq!(execution_nodes[1].semantic_role.as_deref(), Some("result"));
+    // 过程链恢复的零件只携带种类，语义角色不再由卡片名推断。
+    assert_eq!(execution_nodes[0].semantic_role, None);
+    assert_eq!(execution_nodes[1].semantic_role, None);
     assert!(execution_nodes[0].part_order < execution_nodes[1].part_order);
     assert_eq!(execution_nodes[1].status.as_deref(), None);
     assert_eq!(execution_nodes[1].exit_code, None);

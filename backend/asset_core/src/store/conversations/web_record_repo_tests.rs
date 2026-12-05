@@ -179,15 +179,27 @@ async fn sqlx_web_record_details_derive_execution_pairs_from_parts() {
         .projected_content_nodes
         .iter()
         .filter(|node| {
-            node.semantic_role.as_deref() == Some("command")
-                || node.semantic_role.as_deref() == Some("result")
+            node.node_type == "command"
+                || node.node_type == "result"
+                || node.node_type.ends_with(".command")
+                || node.node_type.ends_with(".result")
         })
         .collect::<Vec<_>>();
-    assert_eq!(execution_nodes.len(), 2);
+    assert_eq!(
+        execution_nodes.len(),
+        2,
+        "projected nodes: {:?}",
+        detail.turns[0]
+            .projected_content_nodes
+            .iter()
+            .map(|node| (node.node_type.as_str(), node.semantic_role.clone()))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(execution_nodes[0].content, "cat README.md");
-    assert_eq!(execution_nodes[0].semantic_role.as_deref(), Some("command"));
     assert_eq!(execution_nodes[1].content, "# AssetIWeave");
-    assert_eq!(execution_nodes[1].semantic_role.as_deref(), Some("result"));
+    // 执行对由零件种类派生；语义角色缺失时不再由卡片名自动补 command/result。
+    assert_eq!(execution_nodes[0].semantic_role, None);
+    assert_eq!(execution_nodes[1].semantic_role, None);
     assert_eq!(
         execution_nodes[0].source_execution_id,
         execution_nodes[1].source_execution_id
@@ -866,6 +878,7 @@ async fn sqlx_web_records_are_isolated_by_tenant() {
             &[],
             false,
             true,
+            true,
             None,
             None,
             false,
@@ -886,6 +899,7 @@ async fn sqlx_web_records_are_isolated_by_tenant() {
             &[ConversationSearchCardType::answer()],
             &[],
             false,
+            true,
             true,
             None,
             None,

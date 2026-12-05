@@ -127,19 +127,22 @@ impl AppService {
         let query = query.to_string();
         let search_query = query.clone();
         let content_types = params.content_types.clone();
-        let legacy_semantic_roles = ["answer", "tool", "command", "code", "result"];
         let mut card_kinds = params.card_kinds.clone();
-        let mut semantic_roles = params.semantic_roles.clone();
+        // 固定骨架只统一两件事：`prompt` 与历史别名 `question` 都只表达「要起始输入」，
+        // 其余 `content_types` 一律原样落到 `card_kinds`，不存在任何按名字分流的白名单。
+        let mut wants_prompt_content = false;
         for content_type in &content_types {
             let value = content_type.as_str();
-            if legacy_semantic_roles.contains(&value) {
-                if !semantic_roles.iter().any(|role| role == value) {
-                    semantic_roles.push(value.to_string());
-                }
-            } else if value != "question" && !card_kinds.iter().any(|kind| kind == value) {
+            if value == "prompt" || value == "question" {
+                wants_prompt_content = true;
+                continue;
+            }
+            if !card_kinds.iter().any(|kind| kind == value) {
                 card_kinds.push(value.to_string());
             }
         }
+        // `semantic_roles` 只来自请求显式传入，绝不被 `content_types` 改写。
+        let semantic_roles = params.semantic_roles.clone();
         let mut scan_content_types = content_types.clone();
         for kind in &card_kinds {
             let kind = crate::backend::domain::conversations::ConversationSearchCardType::new(kind);
@@ -147,13 +150,15 @@ impl AppService {
                 scan_content_types.push(kind);
             }
         }
-        let include_prompts = params.include_prompts.unwrap_or_else(|| {
-            (content_types.is_empty() && card_kinds.is_empty() && semantic_roles.is_empty())
-                || content_types.iter().any(|kind| kind.as_str() == "question")
-        });
+        let include_prompts = params.include_prompts.unwrap_or(
+            wants_prompt_content
+                || (content_types.is_empty() && card_kinds.is_empty() && semantic_roles.is_empty()),
+        );
         let include_cards = params.include_cards.unwrap_or({
             content_types.is_empty() || !card_kinds.is_empty() || !semantic_roles.is_empty()
         });
+        // 缺省包含轮次最终回答；`false` 在索引检索与事实回退扫描两条路径上一致生效。
+        let include_answers = params.include_answers.unwrap_or(true);
         let since = params.since.clone();
         let until = params.until.clone();
         let timeline = params.timeline;
@@ -173,6 +178,7 @@ impl AppService {
                 semantic_roles.clone(),
                 include_prompts,
                 include_cards,
+                include_answers,
                 adapter_id.clone(),
                 source_id.clone(),
                 search_project_path.clone(),
@@ -219,6 +225,7 @@ impl AppService {
                             &semantic_roles,
                             include_prompts,
                             include_cards,
+                            include_answers,
                             since.as_deref(),
                             until.as_deref(),
                             timeline,
@@ -245,6 +252,7 @@ impl AppService {
                     &semantic_roles,
                     include_prompts,
                     include_cards,
+                    include_answers,
                     since.as_deref(),
                     until.as_deref(),
                     timeline,
@@ -278,6 +286,7 @@ impl AppService {
                 semantic_roles: params.semantic_roles,
                 include_prompts,
                 include_cards,
+                include_answers,
                 since: params.since,
                 until: params.until,
                 timeline: params.timeline,

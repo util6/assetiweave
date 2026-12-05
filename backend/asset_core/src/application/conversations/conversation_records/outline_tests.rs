@@ -806,6 +806,7 @@ async fn test_subagent_parent_child_outline_and_search_breadcrumbs() {
             semantic_roles: Vec::new(),
             include_prompts: None,
             include_cards: None,
+            include_answers: None,
             since: None,
             until: None,
             timeline: false,

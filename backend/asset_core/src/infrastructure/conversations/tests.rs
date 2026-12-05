@@ -425,7 +425,7 @@ fn adapter_output_aggregates_legacy_card_upgrades_once_per_run() {
 }
 
 #[test]
-fn adapter_output_accepts_undeclared_structured_content_card_with_fallback() {
+fn adapter_output_accepts_undeclared_structured_content_card_without_inventing_role() {
     let manifest = card_contract_manifest(json!([]));
 
     let result = parse_external_adapter_output_with_manifest(
@@ -434,14 +434,15 @@ fn adapter_output_accepts_undeclared_structured_content_card_with_fallback() {
         Vec::new(),
         &manifest,
     )
-    .expect("undeclared namespaced kind is accepted with fallback semantic role");
+    .expect("undeclared namespaced kind stays accepted without an invented semantic role");
 
     let card = result.sessions[0].turns[0].parts[0]
         .content_card
         .as_ref()
         .expect("content card descriptor");
     assert_eq!(card.kind, "fixture.reasoning");
-    assert_eq!(card.semantic_role.as_deref(), Some("tool"));
+    // 未声明即缺失：由聚合层按声明补齐，而不是由卡片名猜一个 `tool`。
+    assert_eq!(card.semantic_role, None);
     assert_eq!(card.renderer.as_deref(), Some("markdown"));
 }
 

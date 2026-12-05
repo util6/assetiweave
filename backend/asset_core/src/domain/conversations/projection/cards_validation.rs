@@ -87,7 +87,7 @@ pub fn validate_normalized_content_card(
         let semantic_role = descriptor
             .semantic_role
             .clone()
-            .or_else(|| infer_semantic_role(&descriptor.kind).map(ToString::to_string));
+            .or_else(|| legacy_answer_semantic_role(&descriptor.kind).map(ToString::to_string));
         let renderer = if let Some(renderer_name) = descriptor.renderer.as_deref() {
             parse_renderer(renderer_name)?
         } else {
@@ -186,7 +186,7 @@ pub fn canonicalize_normalized_content_card(
             let role = descriptor
                 .semantic_role
                 .as_deref()
-                .or_else(|| infer_semantic_role(&descriptor.kind));
+                .or_else(|| legacy_answer_semantic_role(&descriptor.kind));
             descriptor.renderer = Some(
                 default_renderer_for_semantic_role(role)
                     .as_str()
@@ -202,7 +202,7 @@ pub fn canonicalize_normalized_content_card(
             descriptor.semantic_role = declaration.semantic_role.clone();
         } else {
             descriptor.semantic_role =
-                infer_semantic_role(&descriptor.kind).map(ToString::to_string);
+                legacy_answer_semantic_role(&descriptor.kind).map(ToString::to_string);
         }
     }
     Ok(legacy_upgraded)
@@ -388,18 +388,13 @@ pub fn parse_renderer(value: &str) -> Result<ConversationCardRenderer, Projectio
     }
 }
 
-pub fn infer_semantic_role(kind: &str) -> Option<&'static str> {
-    let leaf = kind.split('.').next_back().unwrap_or(kind);
-    match leaf {
-        "answer" => Some("answer"),
-        "command" => Some("command"),
-        "result" => Some("result"),
-        "file_change" | "file-change" => Some("file_change"),
-        "tool" => Some("tool"),
-        "code" => Some("code"),
-        "subagent" => Some("subagent"),
-        _ => Some("tool"),
-    }
+/// 旧式卡片的名字推断只保留一条：`*.answer` 收敛为轮次最终回答。
+///
+/// 其它角色（`tool` / `command` / `code` / `result` …）一律不再由卡片名推断——语义角色
+/// 只能来自适配器清单声明或数据中显式给出的值，否则就保持缺失，交由聚合层决定。
+pub fn legacy_answer_semantic_role(kind: &str) -> Option<&'static str> {
+    let leaf = kind.rsplit('.').next().unwrap_or(kind).trim();
+    leaf.eq_ignore_ascii_case("answer").then_some("answer")
 }
 
 pub fn default_renderer_for_semantic_role(semantic_role: Option<&str>) -> ConversationCardRenderer {

@@ -75,6 +75,7 @@ fn conversation_card_contract_accepts_explicit_diff_renderer() {
         default_renderer: "terminal_output".to_string(),
         allowed_renderers: vec!["terminal_output".to_string(), "diff".to_string()],
         icon_hint: None,
+        labels: None,
     }];
 
     validate_normalized_content_card(&part, "opencode", Some(1), &declarations)
@@ -123,6 +124,7 @@ fn conversation_card_contract_accepts_a_declared_local_path_renderer() {
         default_renderer: "path".to_string(),
         allowed_renderers: vec!["path".to_string()],
         icon_hint: Some("book-open".to_string()),
+        labels: None,
     }];
 
     validate_normalized_content_card(&part, "codex", Some(1), &declarations)
@@ -155,6 +157,7 @@ fn conversation_card_contract_upgrades_legacy_metadata_to_namespaced_descriptor(
         default_renderer: "markdown".to_string(),
         allowed_renderers: vec!["markdown".to_string()],
         icon_hint: None,
+        labels: None,
     }];
 
     canonicalize_normalized_content_card(&mut part, "claude-code", Some(1), &declarations)
@@ -189,6 +192,7 @@ fn conversation_card_contract_preserves_legacy_type_anchor_after_namespacing() {
         default_renderer: "markdown".to_string(),
         allowed_renderers: vec!["markdown".to_string()],
         icon_hint: None,
+        labels: None,
     }];
 
     let card = project_conversation_content_card(&part, "claude-code", &definitions)
@@ -210,6 +214,7 @@ fn persisted_row_projection_matches_part_projection() {
         default_renderer: "markdown".to_string(),
         allowed_renderers: vec!["markdown".to_string()],
         icon_hint: Some("brain".to_string()),
+        labels: None,
     }];
     let descriptor = ConversationContentCardDescriptor {
         schema_version: 1,
@@ -288,6 +293,7 @@ fn conversation_card_contract_rejects_structured_legacy_semantic_conflict() {
         default_renderer: "markdown".to_string(),
         allowed_renderers: vec!["markdown".to_string()],
         icon_hint: None,
+        labels: None,
     }];
 
     let error = validate_normalized_content_card(&part, "fixture", Some(1), &declarations)
@@ -328,7 +334,7 @@ fn conversation_card_contract_rejects_unknown_new_renderer_but_reads_history_saf
 }
 
 #[test]
-fn conversation_card_contract_accepts_undeclared_namespaced_kind_with_fallback_role() {
+fn conversation_card_contract_accepts_undeclared_namespaced_kind_without_inventing_role() {
     let mut part = normalized_part_with_metadata(r#"{"source_type":"tool"}"#);
     part.content_card = Some(ConversationContentCardDescriptor {
         schema_version: 1,
@@ -354,7 +360,48 @@ fn conversation_card_contract_accepts_undeclared_namespaced_kind_with_fallback_r
 
     assert_eq!(card.kind, "antigravity.ambient");
     assert_eq!(card.renderer, ConversationCardRenderer::CompactAction);
-    assert_eq!(card.semantic_role.as_deref(), Some("tool"));
+    // 未声明的卡片不得由名字推断语义角色：缺失就是缺失，等聚合层按声明补齐。
+    assert_eq!(card.semantic_role, None);
+}
+
+#[test]
+fn historical_cards_do_not_infer_semantic_role_from_card_name() {
+    for kind in ["tool", "command", "code", "result"] {
+        let part = part_with_metadata(&format!(
+            r#"{{"content_card":{{"type":"{kind}","format":"plain"}}}}"#
+        ));
+
+        let card = project_conversation_content_card(&part, "legacy", &[])
+            .expect("project historical card")
+            .expect("historical card");
+
+        assert_eq!(card.kind, kind);
+        assert_eq!(
+            card.semantic_role, None,
+            "card kind {kind} must not invent a semantic role"
+        );
+    }
+}
+
+#[test]
+fn historical_answer_card_still_converges_to_the_turn_answer_role() {
+    let part = part_with_metadata(r#"{"content_card":{"type":"answer","format":"markdown"}}"#);
+
+    let card = project_conversation_content_card(&part, "legacy", &[])
+        .expect("project historical answer card")
+        .expect("historical answer card");
+
+    assert_eq!(card.kind, "answer");
+    assert_eq!(card.semantic_role.as_deref(), Some("answer"));
+    assert_eq!(card.renderer, ConversationCardRenderer::Markdown);
+
+    // 旧包命名空间形式同样收敛：`<adapter>.answer` 仍是轮次最终回答。
+    let namespaced =
+        part_with_metadata(r#"{"content_card":{"type":"chatgpt-web.answer","format":"markdown"}}"#);
+    let card = project_conversation_content_card(&namespaced, "chatgpt-web", &[])
+        .expect("project namespaced legacy answer card")
+        .expect("namespaced historical answer card");
+    assert_eq!(card.semantic_role.as_deref(), Some("answer"));
 }
 
 #[test]
