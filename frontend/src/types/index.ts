@@ -362,6 +362,8 @@ export interface ConversationCardKindDefinition {
   id: string;
   semantic_role?: string | null;
   label: string;
+  /** Adapter-declared per-locale labels, keyed by locale subtag (`zh`, `en`). */
+  labels?: Record<string, string | null | undefined> | null;
   default_renderer: ConversationCardRenderer;
   allowed_renderers: ConversationCardRenderer[];
   icon_hint?: string | null;

@@ -250,7 +250,7 @@ describe("ConversationContentCards", () => {
       id: "conversation-part-stable",
       legacyAnchorIds: ["conversation-part-stable-reasoning"],
       renderer: "markdown",
-      type: "claude-code.reasoning",
+      type: "reasoning",
     });
     expect(conversationCardColor("claude-code.reasoning", {})).toMatch(
       /^#[0-9a-f]{6}$/,
@@ -835,7 +835,7 @@ describe("ConversationContentCards", () => {
         block: {
           kind: "codex.file-change",
           renderer: "diff",
-          type: "codex.file-change",
+          type: "file-change",
         },
       },
     ]);
@@ -849,7 +849,7 @@ describe("ConversationContentCards", () => {
       />,
     );
 
-    expect(html).toContain('data-content-type="codex.file-change"');
+    expect(html).toContain('data-content-type="file-change"');
     expect(html).toContain('data-conversation-diff="unified"');
     expect(html).not.toContain("data-conversation-execution-id=");
     expect(html).not.toContain("data-result-summary=");

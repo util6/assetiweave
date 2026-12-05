@@ -1470,7 +1470,7 @@ describe("MarkdownContent", () => {
       },
     ]);
 
-    expect(types).toEqual(["answer", "codex.skill"]);
+    expect(types).toEqual(["answer", "skill"]);
     expect(types).not.toContain("command");
     expect(types).not.toContain("result");
   });
