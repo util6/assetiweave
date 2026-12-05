@@ -2,9 +2,11 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import {
   getConversationSession,
   getWebRecordSession,
+  listConversationAdapterPackages,
   listConversationAdapters,
   listConversationSessions,
   listWebRecordSessions,
+  type ConversationAdapterPackageCatalogEntry,
   type ConversationSessionListParams,
 } from "../../services/conversations";
 import { listModelTags } from "../../services/usage";
@@ -42,6 +44,8 @@ export const conversationKeys = {
     [...conversationKeys.root(scope), "adapters"] as const,
   adapters: (scope: QueryScope, recordKind: ConversationRecordKind) =>
     [...conversationKeys.adaptersPrefix(scope), recordKind] as const,
+  adapterPackages: (scope: QueryScope) =>
+    [...conversationKeys.adaptersPrefix(scope), "packages"] as const,
   modelTags: (scope: QueryScope) =>
     [...conversationKeys.root(scope), "model-tags"] as const,
   sessions: (
@@ -104,12 +108,43 @@ export async function loadAllConversationSessionPages(
   }
 }
 
+const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
+  "sessions",
+  "detail",
+]);
+
+/** 结构化判定：该 QueryKey 是否属于 web recordKind 的会话或适配器视图。 */
+export function isWebConversationQueryKey(key: readonly unknown[]): boolean {
+  return key[3] === "conversations" && key[5] === "web";
+}
+
+/** 结构化判定：该 QueryKey 是否属于会话同步需刷新的目录/详情子资源（不含 model-tags）。 */
+export function isConversationSessionSyncKey(
+  key: readonly unknown[],
+): boolean {
+  return (
+    key[3] === "conversations" && CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[4])
+  );
+}
+
 export function isWebRecordAdapter(
   adapter: Pick<ConversationAdapter, "id" | "capabilities">,
 ): boolean {
   return (
     adapter.capabilities.includes("web_records") || adapter.id.endsWith("-web")
   );
+}
+
+export function conversationAdapterPackagesQueryOptions(scope: QueryScope) {
+  return queryOptions({
+    queryKey: conversationKeys.adapterPackages(scope),
+    queryFn: (): Promise<ConversationAdapterPackageCatalogEntry[]> =>
+      listConversationAdapterPackages(),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: DEFAULT_CONVERSATION_STALE_TIME,
+  });
 }
 
 export function conversationAdaptersQueryOptions(

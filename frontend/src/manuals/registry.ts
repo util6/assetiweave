@@ -523,21 +523,21 @@ export const manualDocuments = [
           heading: "aICLI / aiwc",
           body: "这里的 aICLI 指外部 AI 工具、Skill 或人工脚本通过 aiwc 调用 AssetIWeave 的对话能力；UI 只负责浏览和同步，来源与适配器配置主要走 CLI。",
           outcomes: [
-            "用命令查看当前 adapter 和 source 状态。",
-            "按 scaffold、validate、register、source add、try-run 的顺序接入外部解析器。",
-            "用 source add/update/disable 和 sync 控制哪些记录进入对话库。",
+            "用命令查看当前 adapter 状态。",
+            "按 scaffold、validate、upgrade、try-run、enable 的顺序接入或调试外部解析器。",
+            "用 enable / disable 和 sync 控制哪些插件参与导入与同步。",
           ],
           items: [
             "先列出现有适配器：aiwc conversation adapter list。",
             '创建外部适配器骨架：aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node。',
             "校验 manifest：aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json。",
             "试运行读取能力：aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes。",
-            '注册适配器并新增来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes；aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records。',
+            "提升/注册适配器包：aiwc conversation adapter upgrade ~/.assetiweave/conversation-adapters/my-adapter --yes（停用或恢复同步请用 aiwc conversation adapter disable/enable <id>）。",
             "预览同步：aiwc conversation sync --adapter my-app --dry-run；确认后去掉 --dry-run 正式导入。",
           ],
           cautions: [
-            "register 和 try-run 会信任或执行外部脚本，确认来源可信后再加 --yes。",
-            "kind 只能使用 live、file、directory、sqlite 或 custom，且要匹配 adapter manifest 支持的 input_kinds。",
+            "upgrade 与 try-run 会信任或执行外部脚本，确认来源可信后再加 --yes。",
+            "插件启停以 SQLite plugin_enablements 为单一声明源，停用不会删除已导入的历史记录。",
             "开发中的 adapter 建议先用测试目录和 --dry-run 验证，避免污染正式对话库。",
           ],
           keywords: [
@@ -545,8 +545,8 @@ export const manualDocuments = [
             "aiwc",
             "scaffold",
             "validate",
-            "register",
-            "source add",
+            "upgrade",
+            "adapter enable",
             "sync",
           ],
         },
@@ -619,7 +619,7 @@ export const manualDocuments = [
             "After changing a manifest or script, validate and try-run before real sync.",
           ],
           keywords: [
-            "conversation source",
+            "plugin stream",
             "adapter",
             "adapter_id",
             "manifest",
@@ -628,23 +628,23 @@ export const manualDocuments = [
         },
         {
           heading: "aICLI / aiwc",
-          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through aiwc. The UI handles browsing and sync, while source and adapter setup primarily happens through the CLI.",
+          body: "Here aICLI means an external AI tool, Skill, or human script calling AssetIWeave through aiwc. The UI handles browsing, Script Market setup, and sync, while automation and plugin development run through the CLI.",
           outcomes: [
-            "Inspect current adapter and source state with commands.",
-            "Connect an external parser through scaffold, validate, register, source add, and try-run.",
-            "Use source add/update/disable and sync to control what enters the conversation library.",
+            "Inspect current adapter state with commands.",
+            "Connect an external parser through scaffold, validate, upgrade, try-run, and enable.",
+            "Use adapter enable/disable and sync to control what enters the conversation library.",
           ],
           items: [
             "List adapters: aiwc conversation adapter list.",
             'Create a skeleton: aiwc conversation adapter scaffold --directory ~/.assetiweave/conversation-adapters/my-adapter --id my-app --name "My App" --runtime node.',
             "Validate the manifest: aiwc conversation adapter validate ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json.",
             "Try a read method: aiwc conversation adapter try-run ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --method read_session --location ~/my-app-records --yes.",
-            'Register the adapter and add a source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/my-adapter/conversation-adapter.json --yes; aiwc conversation source add --id my-app-live --adapter my-app --name "My App Live" --kind directory --location ~/my-app-records.',
+            "Promote/register an adapter package: aiwc conversation adapter upgrade ~/.assetiweave/conversation-adapters/my-adapter --yes (pause or resume with aiwc conversation adapter disable/enable <id>).",
             "Preview sync: aiwc conversation sync --adapter my-app --dry-run; remove --dry-run to import.",
           ],
           cautions: [
-            "register and try-run trust or execute external scripts; use --yes only after reviewing the source.",
-            "kind must be live, file, directory, sqlite, or custom, and must match adapter manifest input_kinds.",
+            "upgrade and try-run trust or execute external scripts; use --yes only after reviewing the source.",
+            "Plugin enablement lives in SQLite plugin_enablements; disabling pauses future syncs without deleting history.",
             "Validate development adapters against test folders and --dry-run before touching the production conversation library.",
           ],
           keywords: [
@@ -652,8 +652,8 @@ export const manualDocuments = [
             "aiwc",
             "scaffold",
             "validate",
-            "register",
-            "source add",
+            "upgrade",
+            "adapter enable",
             "sync",
           ],
         },
@@ -691,8 +691,8 @@ export const manualDocuments = [
         {
           heading: "CLI",
           items: [
-            '安装网页插件来源：aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes；aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized。',
-            "同步网页来源：aiwc conversation sync --adapter chatgpt-web --record-kind web。",
+            "安装或启用网页解析器插件：aiwc conversation adapter upgrade ~/.assetiweave/conversation-adapters/chatgpt-web --yes；aiwc conversation adapter enable chatgpt-web。",
+            "同步网页记录：aiwc conversation sync --adapter chatgpt-web --record-kind web。",
             "列出网页记录：aiwc conversation web-record list。",
             "查看或导出：aiwc conversation web-record get <record-id>；aiwc conversation web-record export <record-id> --output-root <dir>。",
           ],
@@ -728,7 +728,7 @@ export const manualDocuments = [
         {
           heading: "CLI",
           items: [
-            'Install a web plugin source: aiwc conversation adapter register ~/.assetiweave/conversation-adapters/chatgpt-web/conversation-adapter.json --yes; aiwc conversation source add --id chatgpt-web-export --adapter chatgpt-web --name "ChatGPT Web" --kind directory --location ~/.assetiweave/conversation-adapters/chatgpt-web/output/normalized.',
+            "Install or enable a web parser plugin: aiwc conversation adapter upgrade ~/.assetiweave/conversation-adapters/chatgpt-web --yes; aiwc conversation adapter enable chatgpt-web.",
             "Sync a web adapter: aiwc conversation sync --adapter chatgpt-web --record-kind web.",
             "List records: aiwc conversation web-record list.",
             "Inspect or export: aiwc conversation web-record get <record-id>; aiwc conversation web-record export <record-id> --output-root <dir>.",
@@ -1422,14 +1422,14 @@ export const manualDocuments = [
       title: "Recent Memory Manual",
       subtitle: "Review resumable progress by project or time",
       overview:
-        "Recent Memory shows confirmed progress that still matches the current conversation source; opening an event returns to the canonical session record rather than copying a second source of truth.",
+        "Recent Memory shows confirmed progress that still matches the current session history; opening an event returns to the canonical session record rather than copying a second source of truth.",
       sections: [
         {
           heading: "Views",
           items: [
             "Use Project view to group workspaces, or switch to Time view for the latest activity order.",
             "Each event includes its source agent, session counts, and category so you can judge context before opening evidence.",
-            "Events disappear when their conversation source is disabled, missing, or superseded by a newer projection.",
+            "Events disappear when their session record is removed or superseded by a newer projection.",
           ],
         },
       ],

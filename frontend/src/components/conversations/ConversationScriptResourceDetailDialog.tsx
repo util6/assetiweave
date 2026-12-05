@@ -205,24 +205,6 @@ export function ConversationScriptResourceDetailDialog({
             </div>
           ) : null}
 
-          {inspection?.affected_sources.length ? (
-            <section>
-              <h4 className="text-body-sm font-semibold text-on-surface">
-                {t("conversation.scriptMarket.affectedSources")}
-              </h4>
-              <ul className="mt-2 grid gap-1 text-body-sm text-on-surface-variant">
-                {inspection.affected_sources.map((source) => (
-                  <li
-                    className="rounded-xl border border-theme-card-border px-2 py-1.5"
-                    key={source.id}
-                  >
-                    {source.name} · {source.adapter_id}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
           {entry.installed_package?.origin === "managed_release" ? (
             <section>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-theme-card-border bg-theme-control/40 p-3">

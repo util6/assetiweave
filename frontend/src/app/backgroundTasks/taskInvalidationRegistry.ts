@@ -1,5 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
+import {
+  isConversationSessionSyncKey,
+  isWebConversationQueryKey,
+} from "../query/conversationQueries";
 import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
 import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
 
@@ -82,12 +86,6 @@ function ownedStateDomain(
   return stateDomainOfQueryKey(key);
 }
 
-/** 会话同步要刷新的会话子资源（不含 `model-tags`，它属于用量口径）。 */
-const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
-  "sessions",
-  "detail",
-]);
-
 export async function invalidateAccountsAndWebRecords(
   task: TaskView,
   queryClient: QueryClient,
@@ -104,7 +102,7 @@ export async function invalidateAccountsAndWebRecords(
       // 网页账号变更只影响 web recordKind 的会话读数（适配器 / 目录 / 详情）。
       return (
         (domain === "conversations" || domain === "adapters") &&
-        key[5] === "web"
+        isWebConversationQueryKey(key)
       );
     },
   });
@@ -123,12 +121,13 @@ export async function invalidateConversationSessionSync(
   await queryClient.invalidateQueries({
     predicate: (query) => {
       const key = query.queryKey;
+      if (matchesScopedKey(key, targetTenantId, "usage")) return true;
       const domain = ownedStateDomain(key, targetTenantId);
       if (domain === "accounts" || domain === "adapters") return true;
       if (domain === "conversations") {
-        return CONVERSATION_SESSION_SYNC_SUBKEYS.has(key[4]);
+        return isConversationSessionSyncKey(key);
       }
-      return matchesScopedKey(key, targetTenantId, "usage");
+      return false;
     },
   });
 }

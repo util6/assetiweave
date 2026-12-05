@@ -3,6 +3,7 @@ import { accountKeys } from "./accountQueries";
 import { catalogKeys, type QueryScope } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { tenantKeys } from "./QueryScopeProvider";
+import { usageKeys } from "./usageQueries";
 
 /**
  * 存储域闭集：`state_revisions` 的六行与跨进程 `state-invalidated` 事件共用同一套
@@ -48,10 +49,10 @@ export const STATE_DOMAIN_PREFIXES: Record<
   StateDomain,
   (scope: QueryScope) => StateDomainTarget
 > = {
-  // 会话目录/详情/模型标签都挂在 `conversations` 根下，唯独 `adapters` 子树属于
-  // 独立的 `adapters` 域，靠 exclusions 把两者切开。
+  // 会话目录/详情/模型标签与派生 Token 用量统计同属 `conversations` 域；
+  // 唯独 `adapters` 子树属于独立的 `adapters` 域，靠 exclusions 把两者切开。
   conversations: (scope) => ({
-    prefixes: [conversationKeys.root(scope)],
+    prefixes: [conversationKeys.root(scope), usageKeys.root(scope)],
     exclusions: [conversationKeys.adaptersPrefix(scope)],
   }),
   adapters: (scope) => ({
@@ -64,11 +65,10 @@ export const STATE_DOMAIN_PREFIXES: Record<
   tenants: () => ({ prefixes: [tenantKeys.all] }),
 };
 
-/** 配置通道的聚合 token → 真实存储域：插件启停同时改变适配器与目录读数。 */
-const PAYLOAD_DOMAIN_EXPANSIONS: Readonly<Record<string, readonly StateDomain[]>> =
-  {
-    plugins: ["adapters", "asset_sources"],
-  };
+/** 历史事件 payload 兼容扩展表（已无运行时文件扩展令牌）。 */
+const PAYLOAD_DOMAIN_EXPANSIONS: Readonly<
+  Record<string, readonly StateDomain[]>
+> = {};
 
 /** 结构前缀匹配：`prefix` 必须整体落在 `key` 上，且不匹配兄弟域（`accounts2`）。 */
 export function queryKeyMatchesPrefix(
@@ -104,7 +104,7 @@ function scopeOfQueryKey(key: readonly unknown[]): QueryScope {
 }
 
 /**
- * 反向映射：QueryKey 归属于哪个存储域。`memory` / `usage` / `tasks` 等非存储域
+ * 反向映射：QueryKey 归属于哪个存储域。`memory` / `tasks` 等非存储域
  * 键一律返回 null，让调用方自行决定是否处理。
  */
 export function stateDomainOfQueryKey(key: unknown): StateDomain | null {
@@ -120,7 +120,7 @@ export function stateDomainOfQueryKey(key: unknown): StateDomain | null {
 
 /**
  * 把事件 payload 的开放 token 列表解析成真实的存储域集合。
- * 未知 token（未来新增域）被安静丢弃，`plugins` 展开为适配器 + 目录。
+ * 未知 token（未来新增域或已退役的扩展令牌）被安静丢弃。
  */
 export function resolveStateDomains(tokens: readonly unknown[]): StateDomain[] {
   if (!Array.isArray(tokens)) return [];

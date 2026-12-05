@@ -50,6 +50,14 @@ const TaskCenterModal = lazy(() =>
   })),
 );
 
+const ConversationImportDialog = lazy(() =>
+  import("../../components/conversations/ConversationImportDialog").then(
+    (module) => ({
+      default: module.ConversationImportDialog,
+    }),
+  ),
+);
+
 export function AppLayout({
   activeRailId,
   activeSubNavId,
@@ -116,6 +124,10 @@ export function AppLayout({
   const storeSettingsPanel = useAppUiStore((state) => state.settingsPanel);
   const storeOpenSettings = useAppUiStore((state) => state.openSettings);
   const storeCloseSettings = useAppUiStore((state) => state.closeSettings);
+  const scriptMarketRecordKind = useAppUiStore(
+    (state) => state.scriptMarketRecordKind,
+  );
+  const closeScriptMarket = useAppUiStore((state) => state.closeScriptMarket);
 
   const effectiveLogViewerOpen = logViewerOpen ?? storeLogViewerOpen;
   const effectiveSettingsOpen = settingsOpen ?? storeSettingsPanel !== null;
@@ -291,6 +303,15 @@ export function AppLayout({
             />
           </Suspense>
         </ErrorBoundary>
+      ) : null}
+
+      {scriptMarketRecordKind !== null ? (
+        <Suspense fallback={null}>
+          <ConversationImportDialog
+            onClose={closeScriptMarket}
+            recordKind={scriptMarketRecordKind}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

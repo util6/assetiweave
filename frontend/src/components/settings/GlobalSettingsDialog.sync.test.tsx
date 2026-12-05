@@ -888,4 +888,30 @@ describe("GlobalSettingsDialog", () => {
     );
     expect(await screen.findByText("模型标签管理")).toBeTruthy();
   });
+
+  it("opens the script market from conversations.adapters and closes settings", async () => {
+    const { useAppUiStore } = await import("../../store/ui/appUiStore");
+    useAppUiStore.getState().closeScriptMarket();
+    const onClose = vi.fn();
+
+    render(
+      <GlobalSettingsDialog
+        appShortcuts={[]}
+        initialPanel="conversations.adapters"
+        navigationModel={navigationModel}
+        onAppShortcutsChange={vi.fn()}
+        onClose={onClose}
+        onNavigationModelChange={vi.fn()}
+        open
+      />,
+    );
+
+    const openMarketBtn = await screen.findByRole("button", {
+      name: "settings.conversation.openPluginMarket",
+    });
+    fireEvent.click(openMarketBtn);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useAppUiStore.getState().scriptMarketRecordKind).toBe("session");
+  });
 });

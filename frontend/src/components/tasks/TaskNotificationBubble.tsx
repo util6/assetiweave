@@ -47,6 +47,7 @@ function TaskNotificationBubbleContent({
 }) {
   const setTaskCenterOpen = useAppUiStore((state) => state.setTaskCenterOpen);
   const openSettings = useAppUiStore((state) => state.openSettings);
+  const openScriptMarket = useAppUiStore((state) => state.openScriptMarket);
   const setConversationSearchDialogOpen = useAppUiStore(
     (state) => state.setConversationSearchDialogOpen,
   );
@@ -60,8 +61,13 @@ function TaskNotificationBubbleContent({
       onAction={
         currentNotification.action
           ? () => {
+              const action = currentNotification.action!;
               dismissNotification(currentNotification.id);
-              openSettings(currentNotification.action!.panel);
+              if (action.kind === "scriptMarket") {
+                openScriptMarket(action.recordKind ?? "session");
+              } else {
+                openSettings(action.panel);
+              }
             }
           : undefined
       }
@@ -134,8 +140,11 @@ function NotificationItem({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const isFailed = notification.isFailure;
-  const isPartial = notification.task.outcome === "partial_success";
+  const isError = notification.isFailure || notification.tone === "error";
+  const isWarning =
+    !isError &&
+    (notification.task.outcome === "partial_success" ||
+      notification.tone === "warning");
   const hasLongMessage =
     notification.message && notification.message.length > 50;
 
@@ -147,9 +156,9 @@ function NotificationItem({
         "pointer-events-auto fixed bottom-24 left-[calc(var(--app-sidebar-width)+12px)] z-50",
         "flex w-[min(26rem,calc(100vw-6rem))] flex-col gap-1.5 rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl transition-all duration-200",
         "cursor-pointer animate-in fade-in slide-in-from-left-4 select-none",
-        isFailed
+        isError
           ? "border-status-remove/40 bg-surface-container/95 text-on-surface shadow-[0_4px_20px_rgb(var(--theme-panel-shadow)/0.2)]"
-          : isPartial
+          : isWarning
             ? "border-status-conflict/40 bg-surface-container/95 text-on-surface shadow-[0_4px_20px_rgb(var(--theme-panel-shadow)/0.2)]"
             : "border-theme-nav-active-border/70 bg-surface-container/95 text-on-surface shadow-primary/10",
       )}
@@ -168,9 +177,9 @@ function NotificationItem({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-          {isFailed ? (
+          {isError ? (
             <AlertCircle className="size-4 shrink-0 text-status-remove" />
-          ) : isPartial ? (
+          ) : isWarning ? (
             <AlertTriangle className="size-4 shrink-0 text-status-conflict" />
           ) : (
             <CheckCircle2 className="size-4 shrink-0 text-status-create" />
@@ -220,7 +229,7 @@ function NotificationItem({
               <span>{expanded ? "收起详情" : "展开完整信息"}</span>
             </button>
 
-            {isFailed || isPartial ? (
+            {isError || isWarning ? (
               <button
                 className="inline-flex items-center gap-1 rounded-full bg-theme-control/30 px-2 py-0.5 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-colors"
                 onClick={copyError}

@@ -142,6 +142,34 @@ describe("ConversationScriptResourceRow", () => {
     expect(screen.queryByRole("button", { name: "Repair" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Register" })).toBeNull();
   });
+
+  it("renders enable/disable switch for any installed entry even without installed_adapter", () => {
+    const onToggleEnabled = vi.fn();
+    render(
+      <I18nProvider>
+        <ConversationScriptResourceRow
+          changeDisabled={false}
+          disabled={false}
+          enabled={false}
+          entry={makeEntry({
+            installed: true,
+            installed_adapter: null,
+            status: "manifest_invalid",
+          })}
+          onInstall={vi.fn()}
+          onInspect={vi.fn()}
+          onLifecycle={vi.fn()}
+          onToggleEnabled={onToggleEnabled}
+        />
+      </I18nProvider>,
+    );
+
+    const toggle = screen.getByRole("switch", { name: /Example Parser/ });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Disabled")).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(onToggleEnabled).toHaveBeenCalledWith(true);
+  });
 });
 
 const installSources = ["registry", "developer", "custom"] as const;

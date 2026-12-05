@@ -62,7 +62,7 @@ describe("conversationSyncNotice", () => {
     expect(notice?.titleKey).toBe(
       "settings.conversation.syncEmptyNoInstalledTitle",
     );
-    expect(notice?.guideTarget).toBe("conversations.adapters");
+    expect(notice?.guideTarget).toBe("scriptMarket");
     expect(notice?.guideLabelKey).toBe(
       "settings.conversation.syncGuideInstall",
     );
@@ -83,6 +83,7 @@ describe("conversationSyncNotice", () => {
     expect(notice?.titleKey).toBe(
       "settings.conversation.syncEmptyNoEnabledTitle",
     );
+    expect(notice?.guideTarget).toBe("scriptMarket");
     expect(notice?.guideLabelKey).toBe("settings.conversation.syncGuideEnable");
     expect(notice?.skippedPlugins).toHaveLength(1);
   });

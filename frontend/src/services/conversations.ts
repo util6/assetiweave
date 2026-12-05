@@ -117,8 +117,8 @@ export interface ConversationAdapterValidationResult {
 
 export interface ConversationAdapterEnablement {
   adapterId: string;
+  pluginId: string;
   enabled: boolean;
-  pluginsFile: string;
   source: string;
 }
 
@@ -206,6 +206,7 @@ export type ConversationAdapterPackageCatalogStatus =
 export interface ConversationAdapterPackageCatalogEntry {
   item: ConversationScriptCatalogItem;
   installed: boolean;
+  enabled?: boolean;
   update_available: boolean;
   ahead_of_release: boolean;
   runtime_ready: boolean;
@@ -492,8 +493,8 @@ export async function setConversationAdapterEnabled(
   adapterId: string,
   enabled: boolean,
 ): Promise<ConversationAdapterEnablement> {
-  // `plugins.json` is the single truth source; the switch must render the
-  // backend's effective state, so the response is returned verbatim.
+  // SQLite `plugin_enablements` is the single truth source; the switch must
+  // render the backend's effective state, so the response is returned verbatim.
   return await invoke<ConversationAdapterEnablement>(
     enabled ? "enable_conversation_adapter" : "disable_conversation_adapter",
     { params: { adapter_id: adapterId } },

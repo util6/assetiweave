@@ -135,24 +135,62 @@ describe("TaskNotificationBubble", () => {
     expect(useAppUiStore.getState().taskCenterOpen).toBe(true);
   });
 
-  it("opens the actionable settings panel from the notification action button", () => {
-    useAppUiStore.getState().closeSettings();
+  it("opens the actionable script market from a scriptMarket notification action button", () => {
+    useAppUiStore.getState().openSettings("conversations.adapters");
+    useAppUiStore.getState().closeScriptMarket();
     mockNotification = {
       ...mockNotification!,
       title: "当前未启用任何对话插件",
       message: "已安装对话插件，但均未启用。",
-      action: { label: "前往启用插件", panel: "conversations.adapters" },
+      tone: "warning",
+      action: { label: "前往启用插件", kind: "scriptMarket", recordKind: "session" },
     };
 
     render(<TaskNotificationBubble />);
 
+    const bubble = screen.getByRole("status");
+    expect(bubble.className).toContain("border-status-conflict");
+
     fireEvent.click(screen.getByRole("button", { name: "前往启用插件" }));
+
+    expect(mockDismiss).toHaveBeenCalledWith("notif-1");
+    expect(mockSetSelectedTaskId).not.toHaveBeenCalled();
+    expect(useAppUiStore.getState().scriptMarketRecordKind).toBe("session");
+    expect(useAppUiStore.getState().settingsPanel).toBeNull();
+  });
+
+  it("opens the actionable settings panel from a settings notification action button", () => {
+    useAppUiStore.getState().closeSettings();
+    mockNotification = {
+      ...mockNotification!,
+      title: "需要检查连接配置",
+      message: "请在设置中完成检查。",
+      action: { label: "前往设置", kind: "settings", panel: "conversations.adapters" },
+    };
+
+    render(<TaskNotificationBubble />);
+
+    fireEvent.click(screen.getByRole("button", { name: "前往设置" }));
 
     expect(mockDismiss).toHaveBeenCalledWith("notif-1");
     expect(mockSetSelectedTaskId).not.toHaveBeenCalled();
     expect(useAppUiStore.getState().settingsPanel).toBe(
       "conversations.adapters",
     );
+  });
+
+  it("styles error tone notifications with semantic error emphasis", () => {
+    mockNotification = {
+      ...mockNotification!,
+      title: "已启用的对话插件均不可用",
+      message: "插件目录缺失",
+      isFailure: false,
+      tone: "error",
+    };
+
+    render(<TaskNotificationBubble />);
+
+    expect(screen.getByRole("status").className).toContain("border-status-remove");
   });
 
   it("does not render an action button when the notification has none", () => {
