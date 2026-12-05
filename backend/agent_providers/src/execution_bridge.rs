@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::{
+    acp_market::effective_runtime_driver,
     domain::ProviderInstanceRecord,
     error::ProviderServiceError,
     execution_bridge_support::{
@@ -69,7 +70,7 @@ struct PersistentEntry {
     workspace: Option<ExecutionWorkspace>,
     /// Keeps the runtime's active-session count up while this session is open, so
     /// its managed version directory cannot be uninstalled underneath it.
-    lease: SessionLease,
+    leases: Vec<SessionLease>,
 }
 
 #[derive(Clone)]
@@ -297,16 +298,26 @@ impl AssetCoreExecutionBridge {
             .map_err(AgentExecutionPortError::Provider)
     }
 
+    fn acquire_instance_leases(&self, record: &ProviderInstanceRecord) -> Vec<SessionLease> {
+        let effective = effective_runtime_driver(&record.config);
+        let mut leases = vec![self.service.session_leases().acquire(effective.as_str())];
+        if effective.as_str() != record.driver().as_str() {
+            leases.push(
+                self.service
+                    .session_leases()
+                    .acquire(record.driver().as_str()),
+            );
+        }
+        leases
+    }
+
     async fn run_one_shot(
         &self,
         request: &AgentExecutionRequest,
         record: ProviderInstanceRecord,
         observer: Option<Arc<dyn AgentExecutionObserver>>,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
-        let _lease = self
-            .service
-            .session_leases()
-            .acquire(record.driver().as_str());
+        let _leases = self.acquire_instance_leases(&record);
         let started = Instant::now();
         let selection = self.model_selection(&record, &request.target);
         let thread_id = thread_id_for(&request.execution_id)?;
@@ -392,6 +403,7 @@ impl AssetCoreExecutionBridge {
         let entry_handle = {
             let mut map = self.persistent.lock().await;
             if !map.contains_key(&context_key) {
+                let leases = self.acquire_instance_leases(&record);
                 let thread_id = thread_id_for(&context_key)?;
                 let workspace = self.resolve_workspace(&record).await?;
                 let session = self
@@ -414,10 +426,7 @@ impl AssetCoreExecutionBridge {
                         binding,
                         thread_id,
                         workspace: Some(workspace),
-                        lease: self
-                            .service
-                            .session_leases()
-                            .acquire(record.driver().as_str()),
+                        leases,
                     })),
                 );
             }
@@ -432,6 +441,7 @@ impl AssetCoreExecutionBridge {
 
         let mut entry = entry_handle.lock().await;
         if entry.instance_id != record.config.instance_id {
+            let new_leases = self.acquire_instance_leases(&record);
             let _ = entry.session.close().await;
             let previous_workspace = entry.workspace.take();
             let workspace = self.resolve_workspace(&record).await?;
@@ -453,10 +463,7 @@ impl AssetCoreExecutionBridge {
                 )
                 .await?;
             entry.instance_id = record.config.instance_id.clone();
-            entry.lease = self
-                .service
-                .session_leases()
-                .acquire(record.driver().as_str());
+            entry.leases = new_leases;
             entry.workspace = Some(workspace);
             if let Some(previous) = previous_workspace {
                 if let Err(error) = previous.cleanup().await {

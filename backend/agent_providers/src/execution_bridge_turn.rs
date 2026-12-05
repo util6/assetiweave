@@ -10,10 +10,10 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 use agent_contracts::{
     provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase,
-    AgentExecutionPortError, AgentExecutionRequest, MessageId, ModelSelection, PromptPackInput,
-    PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding, ProviderTurnId,
-    StartTurnRequest, T3CompatPacker, ThreadId, TurnId, TurnMessageInput, TurnTerminalStatus,
-    TurnUsage,
+    AgentExecutionPortError, AgentExecutionRequest, ApprovalDecision, MessageId, ModelSelection,
+    PromptPackInput, PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding,
+    ProviderTurnId, RuntimeRequestResponse, StartTurnRequest, T3CompatPacker, ThreadId, TurnId,
+    TurnMessageInput, TurnTerminalStatus, TurnUsage,
 };
 use futures_util::StreamExt;
 
@@ -131,11 +131,38 @@ impl AssetCoreExecutionBridge {
                                 ProviderEvent::TurnTerminal { status, error, thread_reusable, .. } => {
                                     terminal = Some((status, error, thread_reusable));
                                 }
-                                ProviderEvent::ApprovalRequested { kind, .. } => {
-                                    interactive_failure = Some(format!("provider requested interactive approval: {kind:?}"));
+                                ProviderEvent::ApprovalRequested {
+                                    request_id,
+                                    kind,
+                                    ..
+                                } => {
+                                    let message = format!(
+                                        "provider requested interactive approval: {kind:?}"
+                                    );
+                                    let _ = session
+                                        .respond_runtime_request(RuntimeRequestResponse {
+                                            request_id,
+                                            decision: Some(ApprovalDecision::Decline),
+                                            option_id: None,
+                                            feedback: Some(message.clone()),
+                                            answers: None,
+                                        })
+                                        .await;
+                                    interactive_failure = Some(message);
                                 }
-                                ProviderEvent::UserInputRequested { .. } => {
-                                    interactive_failure = Some("provider requested interactive user input".to_string());
+                                ProviderEvent::UserInputRequested { request_id, .. } => {
+                                    let message =
+                                        "provider requested interactive user input".to_string();
+                                    let _ = session
+                                        .respond_runtime_request(RuntimeRequestResponse {
+                                            request_id,
+                                            decision: Some(ApprovalDecision::Cancel),
+                                            option_id: None,
+                                            feedback: Some(message.clone()),
+                                            answers: None,
+                                        })
+                                        .await;
+                                    interactive_failure = Some(message);
                                 }
                                 _ => {}
                             }

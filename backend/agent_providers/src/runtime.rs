@@ -181,13 +181,21 @@ impl RuntimeInstaller {
             spec = spec.with_size(size);
         }
         if format == ArtifactFormat::Binary {
-            // A single-executable artifact is named by its file name only.
-            let file_name = Path::new(&command)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| ProviderServiceError::invalid("archive command has no file name"))?;
-            spec = spec.with_binary_name(file_name);
+            // A single-executable artifact may target a relative file path inside
+            // the staged version directory; stage it under that exact relative path.
+            spec = spec.with_binary_name(command.clone());
         }
+        let expected_command = command.clone();
+        spec = spec.with_verifier(move |staged_dir| {
+            let candidate = staged_dir.join(&expected_command);
+            if candidate.is_file() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "installed archive did not provide an executable at '{expected_command}'"
+                ))
+            }
+        });
 
         self.artifact_installer
             .install(&spec, &version_dir, bridge_progress(progress))
@@ -216,6 +224,16 @@ impl RuntimeInstaller {
     ) -> Result<InstalledRuntime, ProviderServiceError> {
         let (name, reference_version) = parse_package_reference(request.kind, &request.package)?;
         let pinned = reference_version.or_else(|| request.version.clone());
+        let mut spec = PackageRunnerSpec::new(request.kind, name);
+        if let Some(version) = pinned.as_deref() {
+            spec = spec.with_version(version).map_err(map_runner_error)?;
+        }
+        let executable = self
+            .runner_host
+            .probe(request.kind)
+            .await
+            .map_err(map_runner_error)?;
+
         let version_dir = managed_root
             .join(driver.as_str())
             .join("versions")
@@ -225,22 +243,14 @@ impl RuntimeInstaller {
         let environment = ManagedRunnerEnvironment::prepare(&env_root, request.kind)
             .await
             .map_err(map_runner_error)?;
-        let executable = self
-            .runner_host
-            .probe(request.kind)
-            .await
-            .map_err(map_runner_error)?;
-
-        let mut spec = PackageRunnerSpec::new(request.kind, name);
-        if let Some(version) = pinned.as_deref() {
-            spec = spec.with_version(version).map_err(map_runner_error)?;
-        }
         let launch = spec
             .launch(&executable, &environment, &request.args)
             .map_err(map_runner_error)?;
 
-        let mut env: BTreeMap<String, String> = launch.env().clone();
-        env.extend(request.env.clone());
+        // Registry-provided environment variables cannot override the runner's
+        // isolated prefix/cache/tool configuration variables.
+        let mut env: BTreeMap<String, String> = request.env.clone();
+        env.extend(launch.env().clone());
 
         let form = match request.kind {
             PackageRunnerKind::Npx => RuntimeForm::Npx,
@@ -281,7 +291,12 @@ pub async fn prepare_custom(
     let resolved = if Path::new(raw).is_absolute() {
         PathBuf::from(raw)
     } else {
-        which::which(raw).unwrap_or_else(|_| PathBuf::from(raw))
+        let raw_owned = raw.to_string();
+        tokio::task::spawn_blocking(move || which::which(&raw_owned))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_else(|| PathBuf::from(raw))
     };
     Ok(InstalledRuntime {
         form: RuntimeForm::CustomCommand,

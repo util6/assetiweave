@@ -6,7 +6,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use agent_contracts::{DriverKind, ModelDescriptor, ProviderError, ProviderHealthState};
+use agent_contracts::{
+    DriverKind, ModelDescriptor, ProviderError, ProviderHealthState, ProviderOptionChoice,
+    ProviderOptionDescriptor,
+};
 
 use crate::test_support::{model, FakeAdapter, TestService};
 
@@ -194,6 +197,62 @@ async fn concurrent_refreshes_coalesce_into_a_single_discovery() {
         1,
         "three concurrent refreshes must coalesce into one discovery"
     );
+    for result in [first, second, third] {
+        let snapshot = result.expect("coalesced refresh snapshot");
+        assert!(
+            slugs(&snapshot).contains(&"dynamic-model"),
+            "every coalesced caller must receive the freshly refreshed catalog: {:?}",
+            slugs(&snapshot)
+        );
+    }
+}
+
+#[tokio::test]
+async fn passive_hydrate_preserves_discovered_options_for_matching_manifest_slug() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let mut dynamic = model("gpt-6-astra");
+    dynamic.name = "GPT-6 Astra (Discovered)".to_string();
+    dynamic.option_descriptors = vec![ProviderOptionDescriptor::Select {
+        id: "effort".to_string(),
+        label: "Effort".to_string(),
+        description: None,
+        options: vec![ProviderOptionChoice {
+            id: "xhigh".to_string(),
+            label: "Extra High".to_string(),
+            description: None,
+            is_default: true,
+        }],
+        current_value: Some("xhigh".to_string()),
+        role: Some("reasoning".to_string()),
+    }];
+    adapter.set_discovered_models(vec![dynamic]);
+
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+
+    ts.service
+        .refresh_status(&record.config.instance_id, None)
+        .await
+        .expect("refresh");
+
+    let hydrated = ts
+        .service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("passive hydrate");
+    let matching = hydrated
+        .models
+        .iter()
+        .find(|candidate| candidate.slug == "gpt-6-astra")
+        .expect("matching manifest slug present");
+    assert_eq!(matching.name, "GPT-6 Astra (Discovered)");
+    assert_eq!(matching.option_descriptors.len(), 1);
+    match &matching.option_descriptors[0] {
+        ProviderOptionDescriptor::Select { current_value, .. } => {
+            assert_eq!(current_value.as_deref(), Some("xhigh"));
+        }
+        other => panic!("unexpected option descriptor: {other:?}"),
+    }
 }
 
 #[tokio::test]

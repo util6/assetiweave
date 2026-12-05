@@ -1,9 +1,9 @@
 use std::{path::Path, sync::Arc};
 
 use agent_contracts::{
-    AgentExecutionMode, AgentExecutionPortError, AgentExecutionTarget, DriverKind, PermissionMode,
-    PortablePath, ProviderEvent, ProviderInstanceId, RuntimeRequestId, RuntimeRequestKind,
-    ThreadId, TurnTerminalStatus,
+    AgentExecutionMode, AgentExecutionPortError, AgentExecutionTarget, ApprovalDecision,
+    DriverKind, PermissionMode, PortablePath, ProviderEvent, ProviderInstanceId, RuntimeRequestId,
+    RuntimeRequestKind, ThreadId, TurnTerminalStatus,
 };
 
 use super::*;
@@ -326,7 +326,11 @@ async fn interactive_approval_request_is_rejected_without_hanging_or_leaking_ses
         }
         other => panic!("unexpected error: {other:?}"),
     }
-    // The bridge interrupts and closes the session, so no dangling session remains.
+    // The bridge explicitly declines the runtime request, then interrupts and closes the session.
+    let responses = adapter.runtime_request_responses();
+    assert_eq!(responses.len(), 1);
+    assert_eq!(responses[0].request_id.as_str(), "req-approval");
+    assert_eq!(responses[0].decision, Some(ApprovalDecision::Decline));
     assert!(adapter.interrupts() >= 1);
     assert_eq!(adapter.closed_sessions(), 1);
     let cwd = adapter.last_open_request().expect("session").cwd;
@@ -334,6 +338,36 @@ async fn interactive_approval_request_is_rejected_without_hanging_or_leaking_ses
         !std::path::Path::new(&cwd).exists(),
         "scratch dir must be cleaned up after rejection"
     );
+}
+
+#[tokio::test]
+async fn interactive_user_input_request_is_rejected_with_cancel_response() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-input").expect("thread id");
+    adapter.set_injected_events(vec![ProviderEvent::UserInputRequested {
+        thread_id: thread,
+        turn_id: None,
+        request_id: RuntimeRequestId::parse("req-input").expect("request id"),
+        questions: Vec::new(),
+    }]);
+    let bridge = service.execution_bridge();
+
+    let error = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(id),
+            "translate",
+        ))
+        .await
+        .expect_err("interactive user input must be rejected");
+
+    assert!(matches!(
+        error,
+        AgentExecutionPortError::ExecutionFailed { code, .. } if code == "interactive_request_unsupported"
+    ));
+    let responses = adapter.runtime_request_responses();
+    assert_eq!(responses.len(), 1);
+    assert_eq!(responses[0].request_id.as_str(), "req-input");
+    assert_eq!(responses[0].decision, Some(ApprovalDecision::Cancel));
 }
 
 #[tokio::test]

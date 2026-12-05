@@ -62,9 +62,9 @@ impl ProviderStatusCache {
 
         let static_models = self.manifest.models(&config.driver);
         // The cached row carries the last write-back: discovered models plus the
-        // instance's custom supplements, both of which hydrate projects offline.
+        // instance's custom supplements, both of which take precedence over static fallbacks.
         let cached_extras = cached.models.clone();
-        let models = merge_model_lists(static_models, cached_extras);
+        let models = merge_model_lists(cached_extras, static_models);
 
         if !config.enabled || cached.enabled != config.enabled {
             return ProviderStatusSnapshot {

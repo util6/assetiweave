@@ -76,8 +76,13 @@ impl ProviderService {
         request: BinaryArchiveInstall,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
-        self.run_managed_install(driver, ManagedRuntimeRequest::Binary(request), progress)
-            .await
+        self.run_managed_install(
+            driver,
+            ManagedRuntimeRequest::Binary(request),
+            progress,
+            false,
+        )
+        .await
     }
 
     /// Prepares an isolated `npx` / `uvx` runtime and records its launch vector.
@@ -87,8 +92,13 @@ impl ProviderService {
         request: PackageRuntimeInstall,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
-        self.run_managed_install(driver, ManagedRuntimeRequest::Package(request), progress)
-            .await
+        self.run_managed_install(
+            driver,
+            ManagedRuntimeRequest::Package(request),
+            progress,
+            false,
+        )
+        .await
     }
 
     /// Registers a locally provided command in manually-maintained mode.
@@ -115,21 +125,8 @@ impl ProviderService {
         request: ManagedRuntimeRequest,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
-        let existing = self.repository.get_runtime(driver).await?.ok_or_else(|| {
-            ProviderServiceError::NotFound {
-                entity: "provider runtime",
-                id: driver.to_string(),
-            }
-        })?;
-        if runtime::managed_dir_if_owned(&existing, &self.paths.managed_runtimes_dir, &self.anchors)
+        self.run_managed_install(driver, request, progress, true)
             .await
-            .is_none()
-        {
-            return Err(ProviderServiceError::RuntimeManualOnly {
-                driver: driver.to_string(),
-            });
-        }
-        self.run_managed_install(driver, request, progress).await
     }
 
     async fn run_managed_install(
@@ -137,6 +134,7 @@ impl ProviderService {
         driver: &DriverKind,
         request: ManagedRuntimeRequest,
         progress: Option<ProgressCallback>,
+        require_owned_existing: bool,
     ) -> Result<ProviderRuntimeRecord, ProviderServiceError> {
         let installer = self.runtime_installer.clone();
         let managed_root = self.paths.managed_runtimes_dir.clone();
@@ -144,6 +142,24 @@ impl ProviderService {
         let scope = MaintenanceScope::runtime(driver.as_str());
         self.coordinator
             .run_serialized(&scope, || async move {
+                if require_owned_existing {
+                    let existing = self
+                        .repository
+                        .get_runtime(&driver_clone)
+                        .await?
+                        .ok_or_else(|| ProviderServiceError::NotFound {
+                            entity: "provider runtime",
+                            id: driver_clone.to_string(),
+                        })?;
+                    if runtime::managed_dir_if_owned(&existing, &managed_root, &self.anchors)
+                        .await
+                        .is_none()
+                    {
+                        return Err(ProviderServiceError::RuntimeManualOnly {
+                            driver: driver_clone.to_string(),
+                        });
+                    }
+                }
                 let installed = match &request {
                     ManagedRuntimeRequest::Binary(spec) => {
                         installer

@@ -230,17 +230,40 @@ impl ProviderRepository {
 
     /// Enabled instance references to a driver. Only these block an uninstall;
     /// a disabled instance no longer holds an active runtime reference.
+    ///
+    /// Counts both direct `driver_kind == driver` references and
+    /// `GenericAcp` instances whose `driver_config.agent` resolves to `driver`.
     pub async fn count_enabled_instances_for_driver(
         &self,
         driver: &DriverKind,
     ) -> Result<u64, ProviderServiceError> {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM provider_instances WHERE driver_kind = ?1 AND enabled = 1",
+        let rows = sqlx::query(
+            "SELECT driver_kind, driver_config_json FROM provider_instances WHERE enabled = 1",
         )
-        .bind(driver.as_str())
-        .fetch_one(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(u64::try_from(count).unwrap_or(0))
+        let mut count = 0u64;
+        for row in rows {
+            let row_driver = row.try_get::<String, _>("driver_kind")?;
+            if row_driver == driver.as_str() {
+                count += 1;
+                continue;
+            }
+            if row_driver == DriverKind::GenericAcp.as_str() {
+                let raw_config: Option<String> = row.try_get("driver_config_json")?;
+                let parsed = raw_config
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+                if let Some(agent_id) =
+                    crate::acp_market::extract_generic_acp_agent_id(parsed.as_ref())
+                {
+                    if crate::acp_market::runtime_driver_for_agent(agent_id) == *driver {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        Ok(count)
     }
 
     // ---- status cache ---------------------------------------------------

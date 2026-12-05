@@ -57,6 +57,7 @@ pub struct FakeAdapter {
     interrupts: Arc<AtomicUsize>,
     last_open_request: Mutex<Option<OpenSessionRequest>>,
     permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
+    runtime_request_responses: Arc<Mutex<Vec<RuntimeRequestResponse>>>,
     injected_events: Mutex<Vec<ProviderEvent>>,
     discovered_models: Mutex<Option<Vec<ModelDescriptor>>>,
     discover_behavior: Mutex<DiscoverBehavior>,
@@ -82,6 +83,7 @@ impl FakeAdapter {
             interrupts: Arc::new(AtomicUsize::new(0)),
             last_open_request: Mutex::new(None),
             permission_requests: Arc::new(Mutex::new(Vec::new())),
+            runtime_request_responses: Arc::new(Mutex::new(Vec::new())),
             injected_events: Mutex::new(Vec::new()),
             discovered_models: Mutex::new(None),
             discover_behavior: Mutex::new(DiscoverBehavior::Ready),
@@ -191,6 +193,10 @@ impl FakeAdapter {
     pub fn interrupts(&self) -> usize {
         self.interrupts.load(Ordering::SeqCst)
     }
+
+    pub fn runtime_request_responses(&self) -> Vec<RuntimeRequestResponse> {
+        self.runtime_request_responses.lock().expect("lock").clone()
+    }
 }
 
 #[async_trait]
@@ -285,6 +291,7 @@ impl ProviderAdapter for FakeAdapter {
             interrupts: Arc::clone(&self.interrupts),
             usage_limits: self.usage.lock().expect("lock").clone(),
             permission_requests: Arc::clone(&self.permission_requests),
+            runtime_request_responses: Arc::clone(&self.runtime_request_responses),
             injected_events: self.injected_events.lock().expect("lock").clone(),
         }))
     }
@@ -303,6 +310,7 @@ pub struct FakeSession {
     interrupts: Arc<AtomicUsize>,
     usage_limits: Option<UsageLimitsSnapshot>,
     permission_requests: Arc<Mutex<Vec<PermissionMode>>>,
+    runtime_request_responses: Arc<Mutex<Vec<RuntimeRequestResponse>>>,
     injected_events: Vec<ProviderEvent>,
 }
 
@@ -434,8 +442,12 @@ impl ProviderSession for FakeSession {
 
     async fn respond_runtime_request(
         &self,
-        _input: RuntimeRequestResponse,
+        input: RuntimeRequestResponse,
     ) -> Result<(), ProviderError> {
+        self.runtime_request_responses
+            .lock()
+            .expect("lock")
+            .push(input);
         Ok(())
     }
 

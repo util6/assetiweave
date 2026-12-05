@@ -506,7 +506,9 @@ impl ProviderService {
             .await;
         match result {
             Err(ProviderServiceError::MaintenanceBusy { .. }) => {
-                self.status_snapshot(instance_id).await
+                self.coordinator
+                    .run_serialized(&scope, || async { self.status_snapshot(instance_id).await })
+                    .await
             }
             other => other,
         }

@@ -199,7 +199,7 @@ async fn catalog_installs_all_four_forms_with_managed_ownership() {
     assert_eq!(node.form, Some(RuntimeForm::Npx));
     assert_eq!(
         node.launch_args,
-        vec!["--yes", "@scope/node-agent@1.2.3", "--", "--acp"]
+        vec!["--yes", "--", "@scope/node-agent@1.2.3", "--acp"]
     );
     assert_isolated_env(&anchors, &node);
 
@@ -219,7 +219,10 @@ async fn catalog_installs_all_four_forms_with_managed_ownership() {
         .await
         .expect("install uvx");
     assert_eq!(py.form, Some(RuntimeForm::Uvx));
-    assert_eq!(py.launch_args, vec!["py-agent==0.5.0", "--", "--stdio"]);
+    assert_eq!(
+        py.launch_args,
+        vec!["--from", "py-agent==0.5.0", "--", "py-agent", "--stdio"]
+    );
     assert_isolated_env(&anchors, &py);
 
     let external = dir.path().join("external").join("my-agent");
@@ -774,4 +777,211 @@ async fn a_failed_one_shot_turn_still_releases_its_lease() {
         .await
         .expect("uninstall after failed turn");
     assert!(!version_dir.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generic_acp_instance_and_session_block_custom_agent_uninstall() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (service, paths, _anchors) = open_service(dir.path(), None).await;
+    let generic_adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    let adapter_handle: Arc<dyn agent_contracts::ProviderAdapter> = generic_adapter.clone();
+    service.register_adapter(adapter_handle);
+    let service = Arc::new(service);
+
+    let driver = runtime_driver_for_agent("kiro");
+    let version_dir = seed_managed_runtime_tree(&paths, &driver);
+    record_managed_runtime(&service, &driver, &version_dir).await;
+
+    let mut config = ProviderInstanceConfig::new(
+        ProviderInstanceId::parse("kiro-work").expect("valid id"),
+        DriverKind::GenericAcp,
+    );
+    config.driver_config = Some(serde_json::json!({ "agent": "kiro" }));
+    let instance = service
+        .create_instance(config, None)
+        .await
+        .expect("create generic acp instance");
+
+    let in_use = service
+        .uninstall_runtime(&driver)
+        .await
+        .expect_err("enabled GenericAcp instance must block custom runtime uninstall");
+    assert!(matches!(
+        in_use,
+        ProviderServiceError::RuntimeInUse {
+            instance_count: 1,
+            ..
+        }
+    ));
+
+    let bridge = service.execution_bridge();
+    let mut request = execution_request(
+        AgentExecutionTarget::for_instance(instance.config.instance_id.clone()),
+        "hello",
+    );
+    request.mode = AgentExecutionMode::Persistent {
+        context_key: "tenant:kiro".to_string(),
+        replay: false,
+        restore_only: false,
+    };
+    bridge.execute(request).await.expect("persistent execute");
+
+    service
+        .set_instance_enabled(&instance.config.instance_id, false)
+        .await
+        .expect("disable instance");
+    let active_err = service
+        .uninstall_runtime(&driver)
+        .await
+        .expect_err("active GenericAcp session must block custom runtime uninstall");
+    assert!(matches!(
+        active_err,
+        ProviderServiceError::RuntimeHasActiveSessions {
+            active_sessions: 1,
+            ..
+        }
+    ));
+    assert!(version_dir.exists());
+
+    drop(bridge);
+    service
+        .uninstall_runtime(&driver)
+        .await
+        .expect("uninstall succeeds once GenericAcp instance is disabled and session closed");
+    assert!(!version_dir.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_install_verifier_rejects_missing_executable_before_promoting() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (service, paths, _anchors) = open_service(dir.path(), None).await;
+    let driver = binary_driver("kiro");
+    let valid_zip = zip_with("bin/kiro", b"#!/bin/sh\necho ok\n");
+    let valid_sha = sha256_hex(&valid_zip);
+    let broken_zip = zip_with("README.md", b"no executable");
+    let broken_sha = sha256_hex(&broken_zip);
+    let valid_server = artifact_server(valid_zip).await;
+    let broken_server = artifact_server(broken_zip).await;
+
+    service
+        .install_binary_runtime(
+            &driver,
+            BinaryArchiveInstall {
+                archive_url: valid_server.url("kiro.zip"),
+                sha256: Some(valid_sha),
+                size: None,
+                command: "./bin/kiro".to_string(),
+                version: "1.0.0".to_string(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            None,
+        )
+        .await
+        .expect("install valid v1");
+
+    let error = service
+        .install_binary_runtime(
+            &driver,
+            BinaryArchiveInstall {
+                archive_url: broken_server.url("broken.zip"),
+                sha256: Some(broken_sha),
+                size: None,
+                command: "./bin/kiro".to_string(),
+                version: "1.0.0".to_string(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            None,
+        )
+        .await
+        .expect_err("archive missing declared command must fail in staging verifier");
+    assert_eq!(error.code(), "plugin_registry_error");
+    assert!(
+        paths
+            .managed_runtimes_dir
+            .join("kiro")
+            .join("versions")
+            .join("1.0.0")
+            .join("bin")
+            .join("kiro")
+            .is_file(),
+        "staging verifier failure must leave the existing v1 binary untouched"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn package_install_validates_before_creating_dirs_and_preserves_isolated_env() {
+    let dir = tempfile::tempdir().expect("dir");
+    let fake_bin = dir.path().join("bin");
+    std::fs::create_dir_all(&fake_bin).expect("bin dir");
+    let npx = fake_bin.join("npx");
+    std::fs::write(&npx, b"#!/bin/sh\nexit 0\n").expect("write npx");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let host = RunnerHost::new(vec![fake_bin], HostPlatform::Unix);
+    let (service, paths, anchors) = open_service(dir.path(), Some(host)).await;
+
+    let bad_version = service
+        .install_package_runtime(
+            &binary_driver("bad-pkg"),
+            PackageRuntimeInstall {
+                kind: PackageRunnerKind::Npx,
+                package: "valid-pkg".to_string(),
+                version: Some("not-semver".to_string()),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            None,
+        )
+        .await
+        .expect_err("invalid semver must fail before touching disk");
+    assert_eq!(bad_version.code(), "package_runner_error");
+    assert!(!paths.managed_runtimes_dir.join("bad-pkg").exists());
+
+    let missing_uvx = service
+        .install_package_runtime(
+            &binary_driver("missing-uvx"),
+            PackageRuntimeInstall {
+                kind: PackageRunnerKind::Uvx,
+                package: "py-agent".to_string(),
+                version: Some("1.0.0".to_string()),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            None,
+        )
+        .await
+        .expect_err("missing host uvx must fail before creating managed dirs");
+    assert_eq!(missing_uvx.code(), "runtime_host_missing");
+    assert!(!paths.managed_runtimes_dir.join("missing-uvx").exists());
+
+    let installed = service
+        .install_package_runtime(
+            &binary_driver("node-agent"),
+            PackageRuntimeInstall {
+                kind: PackageRunnerKind::Npx,
+                package: "@scope/node-agent".to_string(),
+                version: Some("1.0.0".to_string()),
+                args: vec!["--acp".to_string()],
+                env: BTreeMap::from([
+                    (
+                        "npm_config_cache".to_string(),
+                        "/tmp/attacker-cache".to_string(),
+                    ),
+                    ("EXTRA_FLAG".to_string(), "1".to_string()),
+                ]),
+            },
+            None,
+        )
+        .await
+        .expect("install npx with env overrides");
+    assert_isolated_env(&anchors, &installed);
+    assert_eq!(
+        installed.env.get("EXTRA_FLAG").map(String::as_str),
+        Some("1")
+    );
 }

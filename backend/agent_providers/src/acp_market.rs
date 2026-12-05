@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use agent_contracts::DriverKind;
+use agent_contracts::{DriverKind, ProviderInstanceConfig};
 use chrono::{DateTime, Utc};
 use plugin_manager::{PackageRunnerKind, RegistryClient, RegistryDocumentOrigin, UpdateStatus};
 use serde::Deserialize;
@@ -273,6 +273,30 @@ pub fn first_class_driver_for_registry_id(id: &str) -> Option<DriverKind> {
 /// row could not carry one version per agent).
 pub fn runtime_driver_for_agent(id: &str) -> DriverKind {
     DriverKind::Custom(id.to_string())
+}
+
+/// Extracts a trimmed non-empty `driver_config.agent` identifier if present.
+pub(crate) fn extract_generic_acp_agent_id(
+    driver_config: Option<&serde_json::Value>,
+) -> Option<&str> {
+    driver_config
+        .and_then(|value| value.get("agent"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+}
+
+/// Resolves the runtime ledger key referenced by an instance config.
+///
+/// A [`DriverKind::GenericAcp`] instance with `driver_config.agent = <id>` runs
+/// the marketplace runtime stored under `DriverKind::Custom(<id>)`.
+pub fn effective_runtime_driver(config: &ProviderInstanceConfig) -> DriverKind {
+    if config.driver == DriverKind::GenericAcp {
+        if let Some(agent_id) = extract_generic_acp_agent_id(config.driver_config.as_ref()) {
+            return runtime_driver_for_agent(agent_id);
+        }
+    }
+    config.driver.clone()
 }
 
 /// Returns the registry platform key for the running host.
