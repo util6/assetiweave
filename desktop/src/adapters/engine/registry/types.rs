@@ -102,31 +102,7 @@ pub(crate) struct RevealPathParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AgentMarketInspectParams {
-    pub(crate) agent_id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AgentUninstallPreviewParams {
-    pub(crate) agent_id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct AgentToggleParams {
-    pub(crate) agent_id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AgentInstalledGetParams {
-    pub(crate) agent_id: String,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AgentRuntimeCheckParams {
     pub(crate) agent_id: String,
 }
 

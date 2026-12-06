@@ -75,7 +75,7 @@ impl AppService {
         if let Some(target_home) = db_path.parent() {
             let _ = crate::backend::infrastructure::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
         }
-        let _ = crate::backend::infrastructure::agent_market::purge_legacy_agent_market_cache_disk_files();
+        purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
         let pool = store::open_migrated_pool(&db_path).await?;
         ensure_app_library_dirs_at(&runtime_config.home_dir)?;
         // #338：存量 `io.github.util6.*` 插件 ID 的三面配对迁移。SQL 迁移已在
@@ -155,12 +155,6 @@ impl AppService {
             target_catalog,
             managed_conversation_adapters,
             std::sync::Arc::new(runtime_config),
-        )
-        .await?;
-        crate::backend::application::agents::agent_market::prepare_startup_runtime(
-            &runtime,
-            &db_path,
-            role == RuntimeRole::ResidentHost,
         )
         .await?;
         runtime.refresh_app_settings().await;
@@ -279,6 +273,13 @@ pub async fn migrate_legacy_adapter_hashes(pool: &SqlitePool, tenant_id: &str) -
         }
     }
     Ok(())
+}
+
+fn purge_legacy_agent_market_cache_disk_files(home_dir: &std::path::Path) {
+    let target = home_dir.join("cache").join("agent-market");
+    if target.exists() {
+        let _ = std::fs::remove_dir_all(&target);
+    }
 }
 
 #[cfg(test)]

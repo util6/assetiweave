@@ -58,7 +58,6 @@ impl TaskKind {
 
             Self::RemoteSkillAcquire
             | Self::GitSourcePull
-            | Self::AgentMarketRefresh
             | Self::ModelPricingSync
             | Self::ExtensionLifecycle
             | Self::WebAccountLogin

@@ -6,7 +6,7 @@ import {
   AgentCatalogIcon,
   resolveAgentIconAccentColor,
 } from "./AgentCatalogIcon";
-import { agentCatalog } from "./agentCatalog";
+import { findAgentPresentation } from "./agentPresentation";
 
 afterEach(() => {
   cleanup();
@@ -14,7 +14,7 @@ afterEach(() => {
 
 describe("AgentCatalogIcon", () => {
   it("uses the configured APP accent color instead of an Agent-specific tone", () => {
-    const agent = agentCatalog.find((item) => item.id === "hermes");
+    const agent = findAgentPresentation("hermes");
     expect(agent).toBeTruthy();
 
     const configuredShortcut = {
@@ -39,7 +39,7 @@ describe("AgentCatalogIcon", () => {
   });
 
   it("falls back to the shared built-in APP color when no shortcut override exists", () => {
-    const agent = agentCatalog.find((item) => item.id === "hermes");
+    const agent = findAgentPresentation("hermes");
     expect(agent).toBeTruthy();
 
     expect(resolveAgentIconAccentColor(agent!, [])).toBeTruthy();
@@ -50,7 +50,7 @@ describe("AgentCatalogIcon", () => {
   });
 
   it("uses the shared fallback class for agents without a registered APP icon", () => {
-    const agent = agentCatalog.find((item) => item.id === "pi");
+    const agent = findAgentPresentation("pi");
     expect(agent).toBeTruthy();
 
     const { container } = render(<AgentCatalogIcon agent={agent!} />);

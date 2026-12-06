@@ -19,12 +19,11 @@ use super::path_codec::normalize_path_for_storage;
 use crate::backend::store::{StoreError, StoreResult};
 
 /// 「应用状态」语义的单值路径列。
-const SCALAR_PATH_COLUMNS: [(&str, &str); 5] = [
+const SCALAR_PATH_COLUMNS: [(&str, &str); 4] = [
     ("assets", "stored_path"),
     ("conversation_sessions", "project_path"),
     ("conversation_sessions", "last_cwd"),
     ("conversation_sessions", "source_locator"),
-    ("agent_execution_bindings", "workspace_path"),
 ];
 
 /// 承载结构化路径的 JSON 列：`(表, 列, 键, 是否同时处理 items[].键)`。

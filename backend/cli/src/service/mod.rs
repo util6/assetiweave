@@ -11,7 +11,6 @@ use asset_core::domain::{
 use std::sync::Arc;
 
 pub mod account;
-pub mod agent;
 pub mod conversation;
 pub mod harvester;
 pub mod memory;
@@ -487,10 +486,6 @@ impl CliService {
 
     pub fn account(&self) -> account::AccountOperations<'_> {
         account::AccountOperations::new(&self.app_service)
-    }
-
-    pub fn agent(&self) -> agent::AgentOperations<'_> {
-        agent::AgentOperations::new(&self.app_service)
     }
 
     pub fn conversation(&self) -> conversation::ConversationOperations<'_> {

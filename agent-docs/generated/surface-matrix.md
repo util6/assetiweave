@@ -13,20 +13,8 @@
 | `account.verify` | `verify_account` | `aiwc account verify <account-id>` | `verify_account` | `write` | `false` |
 | `agent.catalog.list` | `list_agent_catalog` | — | `list_agent_catalog` | `read` | `false` |
 | `agent.connection.check` | `check_agent_connection` | — | `check_agent_connection` | `read` | `false` |
-| `agent.disable` | `disable_agent` | `aiwc agent disable <agent-id>` | `disable_agent` | `write` | `false` |
-| `agent.enable` | `enable_agent` | `aiwc agent enable <agent-id>` | `enable_agent` | `write` | `false` |
-| `agent.install.preview` | `preview_agent_installation` | `aiwc agent install preview` | `preview_agent_installation` | `read` | `false` |
-| `agent.install.run` | `install_agent` | `aiwc agent install` | — | `high-risk-write` | `true` |
-| `agent.installed.get` | `get_installed_agent` | `aiwc agent installed get` | `get_installed_agent` | `read` | `false` |
-| `agent.installed.list` | `list_installed_agents` | `aiwc agent installed` | `list_installed_agents` | `read` | `false` |
-| `agent.market.inspect` | `inspect_agent_market_item` | `aiwc agent market inspect` | `inspect_agent_market_item` | `read` | `false` |
-| `agent.market.list` | `list_agent_market` | `aiwc agent market list` | `list_agent_market` | `read` | `false` |
-| `agent.market.refresh.run` | `refresh_agent_market` | `aiwc agent market refresh` | `refresh_agent_market` | `high-risk-write` | `true` |
 | `agent.models.list` | `list_agent_models` | — | `list_agent_models` | `read` | `false` |
 | `agent.models.probe.cancel` | `cancel_agent_model_probe` | — | `cancel_agent_model_probe` | `write` | `false` |
-| `agent.runtime.check` | `check_agent_runtime` | `aiwc agent check` | `check_agent_runtime` | `read` | `false` |
-| `agent.uninstall.preview` | `preview_agent_uninstall` | `aiwc agent uninstall preview` | `preview_agent_uninstall` | `read` | `false` |
-| `agent.uninstall.run` | `uninstall_agent` | `aiwc agent uninstall` | — | `high-risk-write` | `true` |
 | `apply_skill_group_exclusive_mount` | `apply_skill_group_exclusive_mount` | — | — | `high-risk-write` | `true` |
 | `apply_skill_group_mount` | `apply_skill_group_mount` | — | — | `high-risk-write` | `true` |
 | `asset.list` | `asset.list`<br>`list_assets` | `aiwc asset list` | `list_assets` | `read` | `false` |

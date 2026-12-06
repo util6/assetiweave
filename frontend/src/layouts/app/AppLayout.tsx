@@ -288,6 +288,16 @@ export function AppLayout({
             onAppShortcutsChange={onAppShortcutsChange}
             onClose={handleCloseSettings}
             onNavigationModelChange={onNavigationModelChange}
+            onOpenRuntimeWorkspace={(tab = "installed") => {
+              handleCloseSettings();
+              useAppUiStore.getState().requestRuntimeTab(tab);
+              const runtimeTab = navigationModel.headerTabs.find(
+                (item) => item.id === "runtime",
+              );
+              if (runtimeTab) {
+                onHeaderTabSelect(runtimeTab);
+              }
+            }}
             onSkillBackupLibraryChange={onSkillBackupLibraryChange}
             open={effectiveSettingsOpen}
           />

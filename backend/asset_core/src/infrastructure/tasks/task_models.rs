@@ -18,7 +18,6 @@ pub enum TaskKind {
     ScriptInstall,
     ExtensionLifecycle,
     AiExecution,
-    AgentMarketRefresh,
     Memory,
     RemoteSkillAcquire,
     Scan,
@@ -72,7 +71,6 @@ impl TaskKind {
             Self::ScriptInstall => "script/install",
             Self::ExtensionLifecycle => "extension/lifecycle",
             Self::AiExecution => "ai/execution",
-            Self::AgentMarketRefresh => "agent_market/refresh",
             Self::Memory => "memory/general",
             Self::RemoteSkillAcquire => "skill/remote_acquire",
             Self::Scan => "source/scan",
@@ -121,7 +119,6 @@ impl TaskKind {
 
             // 观察期或后台维护操作
             Self::ConversationDataMaintenance
-            | Self::AgentMarketRefresh
             | Self::Memory
             | Self::WebAccountKeepalive
             // 索引空间回收是启动期的静默收尾，不该在任务中心制造噪音。

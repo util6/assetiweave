@@ -1,8 +1,6 @@
 {
   "scope": "desktop/src",
   "events": {
-    "agent-market://lifecycle-task-updated": 1,
-    "agent-market://refresh-task-updated": 1,
     "ai-execution://task-updated": 1,
     "skill-backup-task-updated": 1,
     "skill-remote://acquire-task-updated": 4,

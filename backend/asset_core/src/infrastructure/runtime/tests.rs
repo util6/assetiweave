@@ -490,15 +490,8 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     .expect("bootstrap OneShot");
     assert_eq!(oneshot_runtime.config().db_path, temp_db);
 
-    // OneShot does not register background startup refresh tasks
-    let oneshot_tasks = oneshot_runtime.task_runtime().list(tasks::TaskFilter {
-        kind: None,
-        active_only: false,
-        ..Default::default()
-    });
-    assert!(!oneshot_tasks
-        .iter()
-        .any(|t| t.detail["operation"] == "startup_health_refresh"));
+    // OneShot does not start resident background services (event dispatcher)
+    assert!(oneshot_runtime.dispatcher.lock().unwrap().is_none());
 
     // Observe persistent data through the initialized database
     let settings_oneshot = oneshot_runtime.app_settings_value();
@@ -519,15 +512,8 @@ async fn bootstrap_oneshot_and_resident_host_share_database_and_differ_in_reside
     .expect("bootstrap ResidentHost");
     assert_eq!(resident_runtime.config().db_path, temp_db);
 
-    // ResidentHost registers resident startup services in task runtime
-    let resident_tasks = resident_runtime.task_runtime().list(tasks::TaskFilter {
-        kind: None,
-        active_only: false,
-        ..Default::default()
-    });
-    assert!(resident_tasks
-        .iter()
-        .any(|t| t.detail["operation"] == "startup_health_refresh"));
+    // ResidentHost starts the domain event dispatcher as its resident service
+    assert!(resident_runtime.dispatcher.lock().unwrap().is_some());
 
     // Observe identical persistent settings through the shared database
     let settings_resident = resident_runtime.app_settings_value();

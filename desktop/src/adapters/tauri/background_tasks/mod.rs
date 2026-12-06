@@ -192,24 +192,6 @@ impl BackgroundTaskRegistry {
         }
     }
 
-    fn register_projection<T: Serialize>(
-        &self,
-        kind: TaskKind,
-        task_id: &str,
-        dedup_key: Option<String>,
-        conflict_keys: impl IntoIterator<Item = String>,
-        projection: &T,
-    ) -> AppResult<ExternalRegistrationOutcome> {
-        self.register_projection_for_tenant(
-            None,
-            kind,
-            task_id,
-            dedup_key,
-            conflict_keys,
-            projection,
-        )
-    }
-
     fn register_projection_for_tenant<T: Serialize>(
         &self,
         tenant_id: Option<&str>,

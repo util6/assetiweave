@@ -4,10 +4,10 @@
   "description": "Accepted dirty-worktree baseline for monotonic legacy-module retirement; refresh only by explicit architecture-plan change.",
   "modules": {
     "agent_market": {
-      "files": 16,
-      "lines": 6119,
-      "callerFiles": 9,
-      "references": 63
+      "files": 0,
+      "lines": 0,
+      "callerFiles": 0,
+      "references": 0
     },
     "agents": {
       "files": 0,

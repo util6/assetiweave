@@ -5,6 +5,7 @@ import type { SettingsPanelId } from "../settings/settingsSchema";
 export interface AppUiState {
   settingsPanel: SettingsPanelId | null;
   scriptMarketRecordKind: ConversationRecordKind | null;
+  runtimeRequestedTab: "installed" | "market" | null;
   logViewerOpen: boolean;
   taskCenterOpen: boolean;
   conversationSearchDialogOpen: boolean;
@@ -13,6 +14,8 @@ export interface AppUiState {
   closeSettings(): void;
   openScriptMarket(recordKind?: ConversationRecordKind): void;
   closeScriptMarket(): void;
+  requestRuntimeTab(tab: "installed" | "market"): void;
+  clearRuntimeRequestedTab(): void;
   setLogViewerOpen(open: boolean): void;
   setTaskCenterOpen(open: boolean): void;
   setConversationSearchDialogOpen(open: boolean): void;
@@ -24,6 +27,7 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
   create<AppUiState>()((set) => ({
     settingsPanel: null,
     scriptMarketRecordKind: null,
+    runtimeRequestedTab: null,
     logViewerOpen: false,
     taskCenterOpen: false,
     conversationSearchDialogOpen: false,
@@ -34,6 +38,9 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     openScriptMarket: (recordKind: ConversationRecordKind = "session") =>
       set({ scriptMarketRecordKind: recordKind, settingsPanel: null }),
     closeScriptMarket: () => set({ scriptMarketRecordKind: null }),
+    requestRuntimeTab: (tab: "installed" | "market") =>
+      set({ runtimeRequestedTab: tab }),
+    clearRuntimeRequestedTab: () => set({ runtimeRequestedTab: null }),
     setLogViewerOpen: (open: boolean) => set({ logViewerOpen: open }),
     setTaskCenterOpen: (open: boolean) => set({ taskCenterOpen: open }),
     setConversationSearchDialogOpen: (open: boolean) =>

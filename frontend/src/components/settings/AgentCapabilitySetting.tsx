@@ -4,7 +4,7 @@ import type { AppShortcut } from "../../types";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { AgentCatalogIcon } from "./AgentCatalogIcon";
-import { agentCatalog } from "./agentCatalog";
+import { findAgentPresentation } from "./agentPresentation";
 
 export function AgentCapabilitySetting({
   agentId,
@@ -20,7 +20,7 @@ export function AgentCapabilitySetting({
   onOpen: () => void;
 }) {
   const { t } = useI18n();
-  const selectedAgent = agentCatalog.find((agent) => agent.id === agentId);
+  const selectedAgent = findAgentPresentation(agentId);
   const buttonLabel = `${selectedAgent?.name ?? agentId}${
     model ? ` · ${model}` : ` · ${t("settings.agents.modelDefault")}`
   }`;

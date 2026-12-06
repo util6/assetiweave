@@ -1,27 +1,22 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionCleanup, AgentExecutionLimits, AgentExecutionMode,
     AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError,
     AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget, AgentRecallToolScope,
-    AgentTargetSummary, ModelDescriptor, ProviderEvent, ProviderInstanceId,
+    AgentTargetSummary, ModelDescriptor, ProviderEvent,
 };
 use async_trait::async_trait;
 
 use crate::backend::domain::agents::{AgentId, AgentProtocol};
 
-use super::event_bridge::{
-    map_provider_event_to_session_event, map_session_event_to_provider_event,
-};
+use super::event_bridge::map_provider_event_to_session_event;
 use super::port_mapping::{
-    ai_error_from_port, map_ai_phase_to_port, map_ai_purpose, map_port_phase_to_ai,
-    map_port_purpose, port_error_from_ai, port_error_from_probe, unavailable_snapshot,
+    ai_error_from_port, map_ai_purpose, map_port_phase_to_ai, unavailable_snapshot,
 };
 use super::{
-    AgentAvailability, AgentConnectionResult, AgentExecutionRuntime, AgentSessionMode,
-    AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError, AiExecutionLimits,
-    AiExecutionPhase, AiExecutionProgressSink, AiExecutionRequest, AiExecutionResult,
-    AiRecallTools, SessionCleanupStatus, SessionEvent,
+    AgentSessionMode, AiExecutionCancellation, AiExecutionCleanupReport, AiExecutionError,
+    AiExecutionProgressSink, AiExecutionRequest, AiExecutionResult, SessionCleanupStatus,
 };
 
 struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
@@ -34,251 +29,56 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Transitional adapter bridging `agent_contracts::AgentExecutionPort` onto the legacy
-/// `AgentExecutionRuntime` until Wave 2 switches `AppRuntime` onto `ProviderRegistry`.
-pub struct LegacyAgentExecutionPort {
-    runtime: Arc<dyn AgentExecutionRuntime>,
-}
+/// Default [`AgentExecutionPort`] installed before a composition root wires the
+/// provider control plane (`AssetCoreExecutionBridge`) or injects a test double.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnconfiguredExecutionPort;
 
-impl LegacyAgentExecutionPort {
-    /// Wraps an existing `AgentExecutionRuntime` behind [`AgentExecutionPort`].
-    pub fn new(runtime: Arc<dyn AgentExecutionRuntime>) -> Self {
-        Self { runtime }
-    }
-}
-
-/// Creates a boxed [`AgentExecutionPort`] backed by a legacy `AgentExecutionRuntime`.
-pub fn execution_port_from_runtime(
-    runtime: Arc<dyn AgentExecutionRuntime>,
-) -> Arc<dyn AgentExecutionPort> {
-    Arc::new(LegacyAgentExecutionPort::new(runtime))
+/// Builds the default [`AgentExecutionPort`] used prior to control-plane binding.
+pub fn unconfigured_execution_port() -> Arc<dyn AgentExecutionPort> {
+    Arc::new(UnconfiguredExecutionPort)
 }
 
 #[async_trait]
-impl AgentExecutionPort for LegacyAgentExecutionPort {
+impl AgentExecutionPort for UnconfiguredExecutionPort {
     async fn execute(
         &self,
         request: AgentExecutionRequest,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
-        request.validate()?;
-        let target_raw = request.target.preferred_target_id().ok_or_else(|| {
-            AgentExecutionPortError::InvalidRequest {
-                message: "execution target requires provider_instance_id or legacy_agent_id"
-                    .to_string(),
-            }
-        })?;
-        let agent_id = AgentId::parse(target_raw).map_err(|error| {
-            AgentExecutionPortError::InvalidRequest {
-                message: error.to_string(),
-            }
-        })?;
-
-        let (session_mode, execution_context_key, replay, restore_only) = match request.mode {
-            AgentExecutionMode::OneShot => (AgentSessionMode::OneShot, None, false, false),
-            AgentExecutionMode::Persistent {
-                context_key,
-                replay,
-                restore_only,
-            } => (
-                AgentSessionMode::Persistent,
-                Some(context_key),
-                replay,
-                restore_only,
-            ),
-        };
-
-        let cancellation = AiExecutionCancellation::default();
-        let _cancel_guard = bridge_port_cancellation(&request.cancellation, &cancellation);
-
-        let progress: Option<Arc<dyn AiExecutionProgressSink>> = request.observer.map(|observer| {
-            Arc::new(ObserverAsProgressSink {
-                execution_id: request.execution_id.clone(),
-                observer,
-            }) as Arc<dyn AiExecutionProgressSink>
-        });
-
-        let ai_request = AiExecutionRequest {
-            execution_id: request.execution_id,
-            agent_id,
-            purpose: map_port_purpose(request.purpose),
-            session_mode,
-            prompt: request.prompt,
-            model: request.target.model.clone(),
-            limits: AiExecutionLimits {
-                total_timeout: Duration::from_millis(request.limits.total_timeout_ms),
-                text_bytes: request.limits.text_bytes,
-                ..AiExecutionLimits::default()
-            },
-            cancellation,
-            progress,
-            tenant_id: request.tenant_id,
-            execution_context_key,
-            binding: None,
-            replay,
-            restore_only,
-            recall_tools: request.recall_tools.map(|scope| AiRecallTools {
-                tenant_id: scope.tenant_id,
-                recall_session_id: scope.recall_session_id,
-                database_path: scope.database_path,
-            }),
-            account: None,
-        };
-
-        let result = self
-            .runtime
-            .execute(ai_request)
-            .await
-            .map_err(port_error_from_ai)?;
-        let resolved_agent_id = result.agent_id.to_string();
-        let resolved_instance_id = ProviderInstanceId::parse(&resolved_agent_id)
-            .ok()
-            .or(request.target.provider_instance_id);
-
-        Ok(AgentExecutionResponse {
-            text: result.text,
-            resolved_instance_id,
-            resolved_agent_id,
-            protocol: result.protocol.as_str().to_string(),
-            requested_model: result.requested_model,
-            elapsed_ms: result.elapsed_ms,
-            replay_text: result.replay_text,
-            usage: None,
-        })
+        let target = request
+            .target
+            .preferred_target_id()
+            .unwrap_or_default()
+            .to_string();
+        Err(AgentExecutionPortError::AgentNotFound { target })
     }
 
     fn check_availability_cached(
         &self,
         target: &AgentExecutionTarget,
     ) -> AgentAvailabilitySnapshot {
-        let Some(raw) = target.preferred_target_id() else {
-            return unavailable_snapshot("", "invalid_request", "missing target agent id");
-        };
-        let Ok(agent_id) = AgentId::parse(raw) else {
-            return unavailable_snapshot(raw, "invalid_request", "invalid target agent id");
-        };
-        let availability: AgentAvailability = self.runtime.check_availability(&agent_id);
-        AgentAvailabilitySnapshot {
-            target_id: agent_id.to_string(),
-            available: availability.available,
-            installed: availability.installed,
-            connected: availability.available,
-            version: availability.version,
-            error_code: availability
-                .error
-                .as_ref()
-                .map(|error| error.code().to_string()),
-            error: availability.error.map(|error| error.to_string()),
-        }
-    }
-
-    fn discover_models_cached(
-        &self,
-        target: &AgentExecutionTarget,
-    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
-        let raw = target.preferred_target_id().ok_or_else(|| {
-            AgentExecutionPortError::InvalidRequest {
-                message: "missing target agent id".to_string(),
-            }
-        })?;
-        let agent_id =
-            AgentId::parse(raw).map_err(|error| AgentExecutionPortError::InvalidRequest {
-                message: error.to_string(),
-            })?;
-        match self
-            .runtime
-            .discover_models(&agent_id, Duration::from_secs(20))
-        {
-            Ok(bytes) => Ok(parse_model_descriptors_from_bytes(&bytes)),
-            Err(probe_error) => Err(port_error_from_probe(probe_error)),
-        }
+        let target_id = target.preferred_target_id().unwrap_or_default();
+        unavailable_snapshot(
+            target_id,
+            "execution_port_unconfigured",
+            "provider control plane execution port is not configured",
+        )
     }
 
     async fn check_connection(&self, target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
-        let Some(raw) = target.preferred_target_id() else {
-            return unavailable_snapshot("", "invalid_request", "missing target agent id");
-        };
-        let Ok(agent_id) = AgentId::parse(raw) else {
-            return unavailable_snapshot(raw, "invalid_request", "invalid target agent id");
-        };
-        let conn: AgentConnectionResult = self.runtime.check_agent_connection(&agent_id).await;
-        AgentAvailabilitySnapshot {
-            target_id: conn.agent_id,
-            available: conn.available,
-            installed: conn.installed,
-            connected: conn.connected,
-            version: conn.version,
-            error_code: conn.error_code,
-            error: conn.error,
-        }
+        self.check_availability_cached(target)
     }
 
     async fn discover_models(
         &self,
         target: &AgentExecutionTarget,
     ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
-        let raw = target.preferred_target_id().ok_or_else(|| {
-            AgentExecutionPortError::InvalidRequest {
-                message: "missing target agent id".to_string(),
-            }
-        })?;
-        let agent_id =
-            AgentId::parse(raw).map_err(|error| AgentExecutionPortError::InvalidRequest {
-                message: error.to_string(),
-            })?;
-        let res = self.runtime.discover_agent_models(&agent_id).await;
-        if !res.available {
-            let code = res
-                .error_code
-                .unwrap_or_else(|| "model_discovery_failed".to_string());
-            let message = res
-                .error
-                .unwrap_or_else(|| "agent model discovery failed".to_string());
-            if code == "agent_not_found" {
-                return Err(AgentExecutionPortError::AgentNotFound {
-                    target: agent_id.to_string(),
-                });
-            }
-            return Err(AgentExecutionPortError::ExecutionFailed {
-                code,
-                message,
-                retryable: true,
-            });
-        }
-        Ok(res
-            .models
-            .into_iter()
-            .map(|item| ModelDescriptor {
-                short_name: None,
-                sub_provider: None,
-                aliases: Vec::new(),
-                badge: item.description,
-                is_custom: false,
-                is_default: res.current_model_id.as_deref() == Some(item.id.as_str()),
-                is_legacy: false,
-                supports_text_generation: true,
-                context_window: None,
-                option_descriptors: Vec::new(),
-                slug: item.id,
-                name: item.label,
-            })
-            .collect())
+        let target_id = target.preferred_target_id().unwrap_or_default().to_string();
+        Err(AgentExecutionPortError::AgentNotFound { target: target_id })
     }
 
     fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
-        self.runtime
-            .list_agent_catalog()
-            .into_iter()
-            .map(|entry| AgentTargetSummary {
-                provider_instance_id: ProviderInstanceId::parse(&entry.id).ok(),
-                target_id: entry.id,
-                display_name: entry.display_name,
-                available: true,
-            })
-            .collect()
-    }
-
-    fn cancel_all(&self) {
-        self.runtime.cancel_all();
+        Vec::new()
     }
 }
 
@@ -397,54 +197,6 @@ impl AgentExecutionObserver for ProgressSinkAsObserver {
             session_delete_method: None,
         });
     }
-}
-
-struct ObserverAsProgressSink {
-    execution_id: String,
-    observer: Arc<dyn AgentExecutionObserver>,
-}
-
-impl AiExecutionProgressSink for ObserverAsProgressSink {
-    fn set_phase(&self, phase: AiExecutionPhase) {
-        self.observer.on_phase(map_ai_phase_to_port(phase));
-    }
-
-    fn emit_session_event(&self, event: SessionEvent) {
-        if let Some(provider_event) =
-            map_session_event_to_provider_event(&self.execution_id, &event)
-        {
-            self.observer.on_event(&provider_event);
-        }
-    }
-
-    fn set_cleanup_report(&self, report: AiExecutionCleanupReport) {
-        self.observer.on_cleanup(AgentExecutionCleanup {
-            process_reaped: report.process_reaped,
-            workspace_removed: report.workspace_removed,
-            failure_count: report.failure_count,
-            session_closed: report.session_closed,
-            session_deleted: report.session_deleted,
-        });
-    }
-}
-
-fn bridge_port_cancellation(
-    port_cancel: &agent_contracts::ExecutionCancellation,
-    ai_cancel: &AiExecutionCancellation,
-) -> Option<AbortOnDrop> {
-    if port_cancel.is_cancelled() {
-        ai_cancel.cancel();
-        return None;
-    }
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        return None;
-    };
-    let port_cancel = port_cancel.clone();
-    let ai_cancel = ai_cancel.clone();
-    Some(AbortOnDrop(Some(handle.spawn(async move {
-        port_cancel.cancelled().await;
-        ai_cancel.cancel();
-    }))))
 }
 
 fn bridge_ai_cancellation(
