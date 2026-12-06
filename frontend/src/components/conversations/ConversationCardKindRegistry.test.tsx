@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   ConversationCardKindIcon,
   ConversationCardKindRegistryProvider,
-  conversationCardPresentationKind,
-  isRedundantConversationCardKind,
+  conversationCardGroupKeyFor,
+  isAnswerConversationCardKind,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
 
@@ -82,24 +82,16 @@ it("resolves namespaced cards to their aggregate key and only drops answer", () 
   };
 
   expect(
-    conversationCardPresentationKind(definition.id, definition.semantic_role),
+    conversationCardGroupKeyFor(definition.id, definition.semantic_role),
   ).toBe("command");
-  expect(isRedundantConversationCardKind(definition.id, definition)).toBe(
-    false,
+  expect(
+    isAnswerConversationCardKind(definition.id, definition.semantic_role),
+  ).toBe(false);
+  expect(isAnswerConversationCardKind("claude-code.answer", "answer")).toBe(
+    true,
   );
   expect(
-    isRedundantConversationCardKind("claude-code.answer", {
-      ...definition,
-      id: "claude-code.answer",
-      semantic_role: "answer",
-    }),
-  ).toBe(true);
-  expect(
-    isRedundantConversationCardKind("claude-code.reasoning", {
-      ...definition,
-      id: "claude-code.reasoning",
-      semantic_role: "reasoning",
-    }),
+    isAnswerConversationCardKind("claude-code.reasoning", "reasoning"),
   ).toBe(false);
 });
 
@@ -193,7 +185,9 @@ it("publishes aggregated groups with the fixed Answer skeleton", async () => {
     return (
       <span>
         {groups
-          .map((group) => `${group.kind}:${group.groupKey}:${group.adapterCount}`)
+          .map(
+            (group) => `${group.kind}:${group.groupKey}:${group.adapterCount}`,
+          )
           .join("|")}
         {` / ${answerCard.groupKey}`}
       </span>

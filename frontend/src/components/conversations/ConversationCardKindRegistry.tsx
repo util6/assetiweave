@@ -379,40 +379,7 @@ export function useConversationCardKindRegistry() {
   return useContext(ConversationCardKindRegistryContext);
 }
 
-/**
- * Compatibility shell for the T05–T07 call sites; T08 deletes it.
- * Aggregate key resolution replaces the old five-kind privilege list. Two
- * structural carve-outs survive until T08: `answer` is the skeleton, and the
- * legacy `prompt_envelope` accordion keeps its own identity (its `ambient`
- * semantic role is a backend fallback, not a declared process kind).
- */
-export function conversationCardPresentationKind(
-  kind: string,
-  semanticRole?: string | null,
-) {
-  if (isAnswerConversationCardKind(kind, semanticRole)) return ANSWER_CARD_KEY;
-  if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
-    return "prompt_envelope";
-  }
-  return conversationCardGroupKeyFor(kind, semanticRole);
-}
-
-/**
- * Compatibility shell for the T05–T07 call sites; T08 deletes it.
- * Only `answer` is a redundant skeleton now. The bare `answer` id stays listed
- * for the not-yet-migrated visibility controls (T06 replaces it with the fixed
- * Answer row); every declared `*.answer` card is already dropped.
- */
-export function isRedundantConversationCardKind(
-  kind: string,
-  definition?: ConversationCardKindDefinition,
-) {
-  return (
-    definition?.semantic_role === ANSWER_CARD_KEY ||
-    (kind.includes(".") && isAnswerConversationCardKind(kind))
-  );
-}
-
+/** 主题调色盘中的受控语义色槽（ADR-0009），派生默认色的取值域。 */
 type AccentSlot =
   | "command"
   | "result"
@@ -423,10 +390,6 @@ type AccentSlot =
   | "answer"
   | "ambient";
 
-/**
- * Existing AssetIWeave semantic accents, in a fixed order. Derived colors are
- * picked from this palette so no new hex value enters the design system.
- */
 const cardAccentSlots: AccentSlot[] = [
   "command",
   "result",
@@ -480,7 +443,9 @@ export function derivedConversationCardColor(
   const neutralIndex = cardAccentSlots.indexOf("ambient");
   if (slot === "ambient") return cardAccentPalette[neutralIndex];
 
-  const hueSlots = cardAccentSlots.filter((candidate) => candidate !== "ambient");
+  const hueSlots = cardAccentSlots.filter(
+    (candidate) => candidate !== "ambient",
+  );
   const slotIndex = Math.max(
     0,
     hueSlots.indexOf(slot as (typeof hueSlots)[number]),
