@@ -151,3 +151,14 @@ fn env_overrides_list_is_untouched_by_launch_resolution() {
     let launch = resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).expect("launch");
     assert!(!launch.env.contains_key("TOKEN"));
 }
+
+#[test]
+fn binary_override_allows_non_builtin_registry_agent() {
+    let mut config = instance(serde_json::json!({ "agent": "unknown-market-agent" }));
+    config.binary_override_path =
+        Some(agent_contracts::PortablePath::parse("/opt/custom/market-agent").expect("path"));
+    let parsed = parse_instance_config(&config).expect("parse");
+    let (_root, plan) = plan();
+    let launch = resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).expect("launch");
+    assert_eq!(launch.program, "/opt/custom/market-agent");
+}

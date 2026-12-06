@@ -183,6 +183,68 @@ async fn check_agent_connection_surfaces_a_failed_connection() {
 }
 
 #[tokio::test]
+async fn check_agent_connection_installation_mode_uses_cached_availability_only() {
+    let mut port = FakePort::new();
+    port.availability = AgentAvailabilitySnapshot {
+        target_id: "claude".to_string(),
+        available: true,
+        installed: true,
+        connected: false,
+        version: Some("1.0.0-cached".to_string()),
+        error_code: None,
+        error: None,
+    };
+    port.connection = AgentAvailabilitySnapshot {
+        target_id: "claude".to_string(),
+        available: false,
+        installed: false,
+        connected: false,
+        version: Some("should-not-be-used".to_string()),
+        error_code: Some("active_probe_unexpected".to_string()),
+        error: Some("unexpected active check".to_string()),
+    };
+    let (service, root) = service_with_port(Arc::new(port)).await;
+
+    let result = service
+        .check_agent_connection(AgentConnectionCheckRequest {
+            agent_id: "claude".to_string(),
+            mode: AgentConnectionCheckMode::Installation,
+        })
+        .await
+        .expect("cached availability from port");
+    assert!(result.available);
+    assert!(result.installed);
+    assert!(!result.connected);
+    assert_eq!(result.version.as_deref(), Some("1.0.0-cached"));
+    assert!(result.error_code.is_none());
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn with_execution_port_updates_runtime_so_from_runtime_views_share_it() {
+    let root = temp_root("runtime-rebind");
+    std::fs::create_dir_all(&root).expect("create temp root");
+    let db_path = root.join("app.db");
+    let initial = AppService::open_with_db_path(db_path)
+        .await
+        .expect("open service");
+
+    let mut replacement = FakePort::new();
+    replacement.targets = vec![target("custom-rebound", "Custom Rebound", true)];
+    let rebound = initial.with_execution_port(Arc::new(replacement));
+
+    let view_from_runtime = AppService::from_runtime(&rebound.runtime);
+    let catalog = view_from_runtime
+        .list_agent_catalog()
+        .expect("catalog from runtime view");
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].id, "custom-rebound");
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
 async fn list_agent_models_projects_port_model_descriptors() {
     let mut default_model = ModelDescriptor::simple("claude-opus", "Opus");
     default_model.badge = Some("flagship".to_string());

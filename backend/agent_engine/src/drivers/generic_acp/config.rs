@@ -86,7 +86,15 @@ pub fn resolve_launch(
             args: Vec::new(),
             env: BTreeMap::new(),
         },
-        (None, Some(agent)) => registry.resolve(agent, &install_root)?,
+        (None, Some(agent)) => match registry.resolve(agent, &install_root) {
+            Ok(resolved) => resolved,
+            Err(_) if config.binary_override_path.is_some() => LaunchSpec {
+                program: String::new(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            Err(error) => return Err(error),
+        },
         (None, None) => LaunchSpec {
             program: String::new(),
             args: Vec::new(),

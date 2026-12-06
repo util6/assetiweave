@@ -48,7 +48,14 @@ impl AppService {
     ) -> AppResult<AgentConnectionResult> {
         let agent_id = AgentId::parse(params.agent_id)?;
         let target = AgentExecutionTarget::for_legacy_agent(agent_id.as_str());
-        let snapshot = self.agent_execution_port.check_connection(&target).await;
+        let snapshot = match params.mode {
+            AgentConnectionCheckMode::Installation => {
+                self.agent_execution_port.check_availability_cached(&target)
+            }
+            AgentConnectionCheckMode::Connection => {
+                self.agent_execution_port.check_connection(&target).await
+            }
+        };
         Ok(connection_result_from_snapshot(
             agent_id.as_str(),
             &snapshot,

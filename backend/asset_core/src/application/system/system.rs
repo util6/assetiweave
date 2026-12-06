@@ -77,6 +77,7 @@ impl AppService {
         mut self,
         port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
     ) -> Self {
+        self.runtime.replace_execution_port(port.clone());
         self.agent_execution_port = port;
         self
     }

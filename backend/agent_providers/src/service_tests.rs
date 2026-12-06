@@ -479,3 +479,57 @@ async fn bridge_is_constructible_from_service() {
         "prompt",
     );
 }
+
+#[tokio::test]
+async fn effective_instance_config_attaches_managed_runtime_binary_without_persisting() {
+    let ts = TestService::new().await;
+    let fake_bin = ts
+        .dir
+        .path()
+        .join("data/managed-runtimes/kiro/versions/1.0.0/bin/kiro");
+    std::fs::create_dir_all(fake_bin.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&fake_bin, b"#!/bin/sh\nexit 0\n").expect("write");
+
+    let portable_bin = ts.anchors.fold(&fake_bin);
+    ts.service
+        .repository()
+        .upsert_runtime(&crate::domain::ProviderRuntimeRecord {
+            driver: DriverKind::Custom("kiro".to_string()),
+            source: RuntimeSource::Managed,
+            form: Some(RuntimeForm::BinaryArchive),
+            binary_path: Some(portable_bin),
+            managed_dir: Some(ts.anchors.fold(fake_bin.parent().expect("parent"))),
+            version: Some("1.0.0".to_string()),
+            launch_args: vec!["acp".to_string()],
+            env: Default::default(),
+            updated_at: Utc::now(),
+        })
+        .await
+        .expect("upsert runtime");
+
+    let mut cfg = config("kiro-work", DriverKind::GenericAcp);
+    cfg.driver_config = Some(json!({ "agent": "kiro" }));
+    let record = ts.service.create_instance(cfg, None).await.expect("create");
+
+    let effective = ts
+        .service
+        .effective_instance_config(&record)
+        .await
+        .expect("effective config");
+    assert_eq!(
+        effective
+            .binary_override_path
+            .as_ref()
+            .map(|path| path.as_str()),
+        Some(fake_bin.to_string_lossy().as_ref())
+    );
+    assert_eq!(effective.launch_args, vec!["acp".to_string()]);
+
+    let persisted = ts
+        .service
+        .get_instance(record.instance_id())
+        .await
+        .expect("persisted");
+    assert!(persisted.config.binary_override_path.is_none());
+    assert!(persisted.config.launch_args.is_empty());
+}

@@ -11,8 +11,16 @@
 
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::StateInvalidatedPayload;
-use crate::state_invalidation::pump::{Trigger, BELL_TICK};
+use crate::state_invalidation::pump::BELL_TICK;
+use std::future::Future;
+use std::pin::Pin;
 use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Domain token emitted on `state-invalidated` when `control_plane.sqlite` advances.
+pub(crate) const PROVIDERS_DOMAIN_TOKEN: &str = "providers";
+
+pub(crate) type ProviderChangeHook =
+    Box<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
 
 /// Resident watcher over the provider control-plane database.
 pub(crate) struct ProviderPump {
@@ -20,6 +28,7 @@ pub(crate) struct ProviderPump {
     last_data_version: i64,
     resolve_tenant: Box<dyn Fn() -> String + Send>,
     is_window_visible: Box<dyn Fn() -> bool + Send>,
+    on_change: Option<ProviderChangeHook>,
     emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
 }
 
@@ -30,6 +39,7 @@ impl ProviderPump {
         bell: RevisionBell,
         resolve_tenant: Box<dyn Fn() -> String + Send>,
         is_window_visible: Box<dyn Fn() -> bool + Send>,
+        on_change: Option<ProviderChangeHook>,
         emit: Box<dyn Fn(StateInvalidatedPayload) + Send>,
     ) -> rusqlite::Result<Self> {
         let last_data_version = bell.data_version()?;
@@ -38,17 +48,19 @@ impl ProviderPump {
             last_data_version,
             resolve_tenant,
             is_window_visible,
+            on_change,
             emit,
         })
     }
 
-    /// Run one check and report at most one aggregated `providers` payload.
+    /// Run one check, refresh any host execution cache via `on_change`, and
+    /// report at most one aggregated `providers` payload.
     ///
     /// Focus and tick behave the same at the doorbell level — both compare
     /// `data_version`; focus is simply not gated on window visibility (handled by
     /// the caller). The integer only moves when another connection commits, so an
     /// idle control plane costs a single cheap pragma.
-    pub(crate) fn check(&mut self, _trigger: Trigger) -> Option<StateInvalidatedPayload> {
+    pub(crate) async fn check(&mut self) -> Option<StateInvalidatedPayload> {
         let version = match self.bell.data_version() {
             Ok(version) => version,
             Err(error) => {
@@ -64,8 +76,12 @@ impl ProviderPump {
             return None;
         }
         self.last_data_version = version;
+        if let Some(on_change) = &self.on_change {
+            on_change().await;
+        }
         let tenant_id = (self.resolve_tenant)();
-        let payload = StateInvalidatedPayload::from_domain_tokens(tenant_id, &["providers"])?;
+        let payload =
+            StateInvalidatedPayload::from_domain_tokens(tenant_id, &[PROVIDERS_DOMAIN_TOKEN])?;
         (self.emit)(payload.clone());
         Some(payload)
     }
@@ -84,11 +100,11 @@ impl ProviderPump {
                     if signal.is_none() {
                         return;
                     }
-                    let _ = self.check(Trigger::Focus);
+                    let _ = self.check().await;
                 }
                 _ = ticker.tick() => {
                     if (self.is_window_visible)() {
-                        let _ = self.check(Trigger::Tick);
+                        let _ = self.check().await;
                     }
                 }
             }

@@ -1,14 +1,16 @@
 use std::{collections::HashMap, fmt, path::PathBuf, sync::Arc};
 
 use agent_contracts::{
-    DriverKind, ProviderAdapter, ProviderAuthStatus, ProviderHealthState, ProviderInstanceConfig,
-    ProviderInstanceId, ProviderStatusSnapshot,
+    DriverKind, PortablePath, ProviderAdapter, ProviderAuthStatus, ProviderHealthState,
+    ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
 use plugin_manager::{ArtifactInstaller, RegistryCache, RegistryClient, RunnerHost};
 
 use crate::{
-    acp_market::{AcpMarketCatalog, AcpMarketService, ACP_REGISTRY_SOURCE},
+    acp_market::{
+        effective_runtime_driver, AcpMarketCatalog, AcpMarketService, ACP_REGISTRY_SOURCE,
+    },
     cockpit::{CockpitImportPaths, CockpitImportPreview, CockpitImportReport, CockpitImporter},
     coordinator::{MaintenanceScope, ProviderMaintenanceCoordinator},
     credentials::ProviderCredentialStore,
@@ -190,6 +192,15 @@ impl ProviderService {
         self.repository.get_runtime(driver).await
     }
 
+    pub async fn count_enabled_instances_for_driver(
+        &self,
+        driver: &DriverKind,
+    ) -> Result<u64, ProviderServiceError> {
+        self.repository
+            .count_enabled_instances_for_driver(driver)
+            .await
+    }
+
     // ---- ACP marketplace (read path) -----------------------------------
 
     /// Fetches (ETag revalidated, with offline fallback) and synthesizes the
@@ -201,6 +212,16 @@ impl ProviderService {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
             .catalog(source)
+            .await
+    }
+
+    /// Reads the cached ACP marketplace snapshot directly without any network call.
+    pub async fn acp_market_catalog_offline(
+        &self,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
+        AcpMarketService::new(client, self.repository.clone())
+            .catalog_offline()
             .await
     }
 
@@ -410,7 +431,10 @@ impl ProviderService {
             }
         };
 
-        let runtime = self.repository.get_runtime(record.driver()).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
         let mut snapshot = self
             .status_cache
             .fallback_snapshot(&record, runtime.as_ref());
@@ -440,7 +464,10 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let record = self.get_instance(instance_id).await?;
-        let runtime = self.repository.get_runtime(record.driver()).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
         let cached = self.repository.get_status(instance_id).await?;
         Ok(self
             .status_cache
@@ -460,7 +487,10 @@ impl ProviderService {
             .collect();
         let mut snapshots = Vec::with_capacity(instances.len());
         for record in &instances {
-            let runtime = self.repository.get_runtime(record.driver()).await?;
+            let runtime = self
+                .repository
+                .get_runtime(&effective_runtime_driver(&record.config))
+                .await?;
             snapshots.push(self.status_cache.hydrate(
                 record,
                 runtime.as_ref(),
@@ -476,12 +506,37 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let record = self.get_instance(instance_id).await?;
-        let runtime = self.repository.get_runtime(record.driver()).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
+        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
         self.status_cache
             .probe(
-                &record,
+                &effective,
                 runtime.as_ref(),
                 agent_contracts::ProbeMode::Passive,
+            )
+            .await
+    }
+
+    /// Runs an active handshake probe (`ProbeMode::ActiveRefresh`) without
+    /// replacing custom model supplements, and caches the result.
+    pub async fn probe_active(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let record = self.get_instance(instance_id).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
+        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
+        self.status_cache
+            .probe(
+                &effective,
+                runtime.as_ref(),
+                agent_contracts::ProbeMode::ActiveRefresh,
             )
             .await
     }
@@ -494,13 +549,17 @@ impl ProviderService {
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
         let record = self.get_instance(instance_id).await?;
-        let runtime = self.repository.get_runtime(record.driver()).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
+        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
         let scope = MaintenanceScope::instance(instance_id.as_str());
         let result = self
             .coordinator
             .try_run_exclusive(&scope, || async {
                 self.status_cache
-                    .refresh(&record, runtime.as_ref(), progress.as_ref())
+                    .refresh(&effective, runtime.as_ref(), progress.as_ref())
                     .await
             })
             .await;
@@ -512,6 +571,50 @@ impl ProviderService {
             }
             other => other,
         }
+    }
+
+    /// Resolves the runtime-bound ephemeral instance config without mutating the
+    /// persisted `provider_instances` row.
+    pub(crate) async fn effective_instance_config(
+        &self,
+        record: &ProviderInstanceRecord,
+    ) -> Result<ProviderInstanceConfig, ProviderServiceError> {
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
+        Ok(self.attach_runtime_binary(record, runtime.as_ref()).config)
+    }
+
+    fn attach_runtime_binary(
+        &self,
+        instance: &ProviderInstanceRecord,
+        runtime: Option<&ProviderRuntimeRecord>,
+    ) -> ProviderInstanceRecord {
+        let mut effective = instance.clone();
+        if effective.config.driver != DriverKind::GenericAcp
+            || effective.config.binary_override_path.is_some()
+        {
+            return effective;
+        }
+        let Some(runtime) = runtime else {
+            return effective;
+        };
+        if let Some(raw_binary) = runtime
+            .binary_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            let expanded = self.anchors.expand(raw_binary);
+            if let Ok(path) = PortablePath::parse(expanded.to_string_lossy().as_ref()) {
+                effective.config.binary_override_path = Some(path);
+            }
+        }
+        if effective.config.launch_args.is_empty() && !runtime.launch_args.is_empty() {
+            effective.config.launch_args = runtime.launch_args.clone();
+        }
+        effective
     }
 
     pub async fn refresh_all_statuses(
@@ -550,7 +653,10 @@ impl ProviderService {
         &self,
         record: &ProviderInstanceRecord,
     ) -> Result<(), ProviderServiceError> {
-        let runtime = self.repository.get_runtime(record.driver()).await?;
+        let runtime = self
+            .repository
+            .get_runtime(&effective_runtime_driver(&record.config))
+            .await?;
         let cached = self.repository.get_status(record.instance_id()).await?;
         let snapshot = self
             .status_cache

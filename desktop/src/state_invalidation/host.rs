@@ -17,8 +17,9 @@
 use crate::backend::infrastructure::runtime::AppRuntime;
 use crate::state_invalidation::bell::RevisionBell;
 use crate::state_invalidation::payload::{StateInvalidatedPayload, STATE_INVALIDATED_EVENT};
-use crate::state_invalidation::provider_pump::ProviderPump;
+use crate::state_invalidation::provider_pump::{ProviderChangeHook, ProviderPump};
 use crate::state_invalidation::pump::RevisionPump;
+use agent_providers::AssetCoreExecutionBridge;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -56,14 +57,15 @@ pub(crate) fn spawn(app: AppHandle, runtime: Arc<AppRuntime>, focused: Unbounded
 
 /// Start the control-plane doorbell pump (#378).
 ///
-/// Watches `control_plane.sqlite` through its own read-only connection and emits
-/// a `providers` token whenever another process (`aiwc`, a background task)
-/// commits provider state. Never blocks startup: an unopenable doorbell degrades
-/// to focus-only and is logged once.
+/// Watches `control_plane.sqlite` through its own read-only connection,
+/// refreshes the host execution bridge's synchronous cache when an external
+/// process commits, and emits a `providers` token on `state-invalidated`.
+/// Never blocks startup: an unopenable doorbell disables the channel and logs once.
 pub(crate) fn spawn_provider(
     app: AppHandle,
     runtime: Arc<AppRuntime>,
     control_plane_db_path: PathBuf,
+    execution_bridge: Arc<AssetCoreExecutionBridge>,
     focused: UnboundedReceiver<()>,
 ) {
     let bell = match RevisionBell::open_read_only(&control_plane_db_path) {
@@ -73,7 +75,7 @@ pub(crate) fn spawn_provider(
                 action = "state_invalidation.provider_doorbell",
                 path = %control_plane_db_path.display(),
                 error = %error,
-                "control-plane read-only doorbell unavailable; provider changes will only be seen on window focus"
+                "control-plane read-only doorbell unavailable; provider channel disabled"
             );
             return;
         }
@@ -82,10 +84,23 @@ pub(crate) fn spawn_provider(
     let tenant_runtime = runtime.clone();
     let visible_app = app.clone();
     let emit_app = app.clone();
+    let on_change: ProviderChangeHook = Box::new(move || {
+        let bridge = Arc::clone(&execution_bridge);
+        Box::pin(async move {
+            if let Err(error) = bridge.refresh_cache().await {
+                tracing::warn!(
+                    action = "state_invalidation.provider_bridge_refresh",
+                    error = %error,
+                    "failed to refresh execution bridge cache after external control-plane write"
+                );
+            }
+        })
+    });
     let pump = match ProviderPump::new(
         bell,
         Box::new(move || tenant_runtime.context().tenant.id.clone()),
         Box::new(move || is_main_window_visible(&visible_app)),
+        Some(on_change),
         Box::new(move |payload| emit_invalidated(&emit_app, payload)),
     ) {
         Ok(pump) => pump,

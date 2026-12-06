@@ -251,6 +251,11 @@ impl AssetCoreExecutionBridge {
             .ok_or_else(|| AgentExecutionPortError::AgentNotFound {
                 target: record.config.instance_id.to_string(),
             })?;
+        let effective_config = self
+            .service
+            .effective_instance_config(record)
+            .await
+            .map_err(port_error)?;
         notify_phase(observer, AgentExecutionPhase::Spawning);
         let request = OpenSessionRequest {
             thread_id,
@@ -259,8 +264,8 @@ impl AssetCoreExecutionBridge {
                 uuid::Uuid::new_v4()
             ))
             .map_err(port_contract_error)?,
-            instance_config: record.config.clone(),
-            storage_layout: record.config.storage_layout,
+            storage_layout: effective_config.storage_layout,
+            instance_config: effective_config,
             cwd: cwd.to_string_lossy().to_string(),
             extra_roots: Vec::new(),
             permission_mode: EXECUTION_PERMISSION_MODE,

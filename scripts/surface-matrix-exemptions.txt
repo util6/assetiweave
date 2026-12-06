@@ -86,6 +86,8 @@ start_web_account_login
 set_web_account_keepalive
 start_web_account_verify_task
 
-# Provider control-plane transitional command (#378). Reads AppState.provider_service
-# directly; the canonical Engine method lands with the #379 workspace command set.
+# Provider control-plane commands (#378 / #379): read/write the independent
+# `control_plane.sqlite` directly via `AppState.provider_service` and are
+# permanently Tauri-only (Engine `command!` closures only receive `AppService`,
+# and the authoritative CLI surface is `aiwc provider` in-process).
 list_provider_instances
