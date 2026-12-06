@@ -51,6 +51,7 @@ export interface ConversationContentSearchResultsProps {
   onShowAllCardTypes: () => void;
   pendingChangeCount?: number;
   result: ConversationSearchResultState | null;
+  scrollRole?: "primary" | "local";
   selectedCardKinds: string[];
   selectedSemanticRoles: string[];
   t: Translator;
@@ -78,6 +79,7 @@ export const ConversationContentSearchResults = memo(
     onShowAllCardTypes,
     pendingChangeCount = 0,
     result,
+    scrollRole = "local",
     selectedCardKinds,
     selectedSemanticRoles,
     t,
@@ -245,6 +247,7 @@ export const ConversationContentSearchResults = memo(
         <RenderSafeScrollSurface
           aria-label={t("conversation.search.resultsTitle")}
           className="min-h-0 flex-1 px-5 py-4"
+          scrollRole={scrollRole}
           tabIndex={0}
         >
           {/* Welcome state when no search executed yet */}

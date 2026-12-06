@@ -1,23 +1,12 @@
 import { Brain } from "lucide-react";
-import {
-  useCallback,
-  useContext,
-  useState,
-  type ReactNode,
-  type UIEvent,
-} from "react";
-import {
-  CollapsibleHeader,
-  useCollapsibleHeaderState,
-} from "../../components/common/CollapsibleHeader";
+import { useContext, useState } from "react";
 import { PageMetrics } from "../../components/common/PageMetrics";
-import { isPrimaryScrollTarget } from "../../components/common/scrollTargets";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { MemoryRecallWorkspace } from "../../components/memory/MemoryRecallWorkspace";
 import { MemoryRecentWorkspace } from "../../components/memory/MemoryRecentWorkspace";
 import {
   formatWindowMetricValue,
   type RecentMetricsSummary,
-  type RecentStatusFilter,
 } from "../../components/memory/recent/recentModel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -80,12 +69,20 @@ export function MemoryPage({
     ) : undefined;
 
   return (
-    <MemoryWorkspacePage
-      actions={headerMetrics}
-      description={t(
-        isRecall ? "memory.recall.description" : "memory.recent.description",
-      )}
-      title={t(isRecall ? "memory.recall.title" : "memory.recent.title")}
+    <WorkspacePageShell
+      header={
+        <PageHeader
+          actions={headerMetrics}
+          description={t(
+            isRecall
+              ? "memory.recall.description"
+              : "memory.recent.description",
+          )}
+          eyebrow={t("memory.page.eyebrow")}
+          icon={<Brain size={16} />}
+          title={t(isRecall ? "memory.recall.title" : "memory.recent.title")}
+        />
+      }
     >
       {isRecall ? (
         <MemoryRecallWorkspace onNavigate={onNavigate} t={t} />
@@ -99,50 +96,6 @@ export function MemoryPage({
           t={t}
         />
       )}
-    </MemoryWorkspacePage>
-  );
-}
-
-function MemoryWorkspacePage({
-  actions,
-  children,
-  description,
-  title,
-}: {
-  actions?: ReactNode;
-  children: ReactNode;
-  description: string;
-  title: string;
-}) {
-  const { t } = useI18n();
-  const { visible: headerVisible, onScroll: onHeaderScroll } =
-    useCollapsibleHeaderState();
-  // 捕获阶段会收到侧边栏等所有后代滚动容器的事件，只让主滚动面板驱动页头。
-  const handleScrollCapture = useCallback(
-    (event: UIEvent<HTMLElement>) => {
-      const target = event.target;
-      if (target === event.currentTarget || !isPrimaryScrollTarget(target)) {
-        return;
-      }
-      onHeaderScroll({ currentTarget: target });
-    },
-    [onHeaderScroll],
-  );
-  return (
-    <section
-      className="flex min-h-0 flex-1 flex-col gap-[var(--app-section-gap)] overflow-hidden px-[var(--app-page-x)] py-[var(--app-page-y)]"
-      onScrollCapture={handleScrollCapture}
-    >
-      <CollapsibleHeader visible={headerVisible}>
-        <PageHeader
-          actions={actions}
-          description={description}
-          eyebrow={t("memory.page.eyebrow")}
-          icon={<Brain size={16} />}
-          title={title}
-        />
-      </CollapsibleHeader>
-      {children}
-    </section>
+    </WorkspacePageShell>
   );
 }

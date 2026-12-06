@@ -9,15 +9,14 @@ import {
 import { cn } from "../../lib/utils";
 
 /**
- * 折叠头只关心“滚动主体当前的偏移”。上层容器在 capture 阶段可能还没有更新
- * `currentTarget`，因此这里只依赖结构而非完整的 SyntheticEvent。
+ * 折叠头只关心滚动容器的偏移与可读几何，不依赖完整的 SyntheticEvent。
  */
 export interface ScrollTopSource {
   currentTarget: {
     scrollTop: number;
     /**
      * 可选的可滚动几何。只有 `scrollHeight > clientHeight > 0` 时才会推导底部边界，
-     * 因此只上报 `scrollTop` 的调用方（旧测试替身、jsdom 默认几何）行为保持不变。
+     * 因此只上报 `scrollTop` 的调用方（测试替身、jsdom 默认几何）行为保持不变。
      */
     scrollHeight?: number;
     clientHeight?: number;
@@ -27,12 +26,24 @@ export interface ScrollTopSource {
 export interface CollapsibleHeaderContextValue {
   visible: boolean;
   setVisible: (visible: boolean) => void;
+  /** 主滚动面滚动事件入口 */
   onScroll: (event: ScrollTopSource) => void;
   /**
-   * 展开头部并把滚动基线设回指定位置。视图切换后重新可见时必须传入
-   * 当前滚动容器的 `scrollTop`，否则下一次小幅向上滚动会被误判为向下折叠。
+   * 主滚动面挂载、保活视图重新激活或恢复历史 scrollTop 时调用：
+   * 按目标容器当前几何同步页头状态（top <= topThreshold 或余量不足则展开，否则收起），
+   * 并重置向下滚动比较锚点。
    */
-  reset: (baselineScrollTop?: number) => void;
+  syncScrollSource: (source: ScrollTopSource["currentTarget"]) => void;
+  /**
+   * 主滚动面内容几何变化（如筛选缩短列表但未触发 scroll 事件）时调用：
+   * 当余量跌入守卫区间或被钳制回顶部时立即自愈展开，不提前收起尚未达阈值的展开态。
+   */
+  reconcileScrollBounds?: (source: ScrollTopSource["currentTarget"]) => void;
+  /**
+   * 注册当前激活的主滚动面实例。返回卸载/失活清理函数：
+   * 当最后一个激活主滚动面卸载（如进入空态、报错态或加载态）时，页头自动自愈恢复展开。
+   */
+  registerPrimarySource?: (source: HTMLElement) => () => void;
 }
 
 const CollapsibleHeaderContext =
@@ -43,17 +54,13 @@ export function useCollapsibleHeader() {
 }
 
 export interface UseCollapsibleHeaderOptions {
-  /** 滚动距离达到多少像素时触发折叠或展开 (默认 8px) */
-  threshold?: number;
-  /** 距离顶部多少像素以内强制保持展开状态 (默认 10px) */
+  /** 离开顶部后向下滚动累计达到多少像素才触发收起（默认 8px） */
+  collapseThreshold?: number;
+  /** 距离顶部多少像素以内视为触顶并强制展开（默认 10px） */
   topThreshold?: number;
-  /** 距离底部多少像素以内视为贴底，只同步基线、绝不展开 (默认 16px) */
-  bottomThreshold?: number;
-  /** 可滚动余量低于该值时禁止折叠，≈页头释放高度 + 外边距上限 (默认 128px) */
+  /** 可滚动总余量（scrollHeight - clientHeight）低于或等于该值时禁止收起并自愈展开（默认 128px） */
   minScrollableRange?: number;
-  /** 可见性翻转后的布局过渡冷却期，期间忽略负向差值 (默认 300ms) */
-  layoutTransitionMs?: number;
-  /** 初始是否展开 (默认 true) */
+  /** 初始是否展开（默认 true） */
   initialVisible?: boolean;
 }
 
@@ -62,8 +69,6 @@ interface ScrollGeometry {
   top: number;
   /** 推导出的最大偏移；几何不可读时为 null */
   maxTop: number | null;
-  /** 可读的视口高度；不可读时为 null */
-  clientHeight: number | null;
 }
 
 function readScrollGeometry(source: {
@@ -80,84 +85,117 @@ function readScrollGeometry(source: {
       : null;
   const scrollHeight =
     typeof source.scrollHeight === "number" &&
-    Number.isFinite(source.scrollHeight)
+    Number.isFinite(source.scrollHeight) &&
+    source.scrollHeight > 0
       ? source.scrollHeight
       : null;
 
-  if (
-    clientHeight === null ||
-    scrollHeight === null ||
-    scrollHeight <= clientHeight
-  ) {
+  if (clientHeight === null || scrollHeight === null) {
     // 几何不可读：不推导底部，只规避 Mac 触控板顶部弹性负值
-    return { top: Math.max(0, rawTop), maxTop: null, clientHeight };
+    return { top: Math.max(0, rawTop), maxTop: null };
   }
 
   const maxTop = Math.max(0, scrollHeight - clientHeight);
-  return { top: Math.min(Math.max(0, rawTop), maxTop), maxTop, clientHeight };
+  return { top: Math.min(Math.max(0, rawTop), maxTop), maxTop };
 }
 
 export function useCollapsibleHeaderState({
-  threshold = 8,
+  collapseThreshold = 8,
   topThreshold = 10,
-  bottomThreshold = 16,
   minScrollableRange = 128,
-  layoutTransitionMs = 300,
   initialVisible = true,
 }: UseCollapsibleHeaderOptions = {}) {
   const [visible, setVisibleState] = useState(initialVisible);
   /** 与 state 同步的可见性快照：唯一的切换入口据此判重 */
   const visibleRef = useRef(initialVisible);
-  /** 同向滚动的比较锚点：方向反转即清零重计 */
+  /** 展开态下向下滚动的比较锚点 */
   const anchorRef = useRef(0);
-  /** 当前累计方向：1 向下、-1 向上、0 未确定 */
-  const directionRef = useRef(0);
-  /** 最近一次可见性翻转的时刻，用于布局过渡冷却 */
-  const lastTransitionAtRef = useRef(0);
-  /** 翻转前的视口高度，供布局过渡判断参考 */
-  const transitionClientHeightRef = useRef<number | null>(null);
-  /** 最近一次处理的滚动目标，用于多栏布局下的容器隔离 */
+  /** 最近一次处理的主滚动目标，防止未显式隔离的多容器事件互相污染 */
   const lastTargetRef = useRef<ScrollTopSource["currentTarget"] | null>(null);
+  /** 当前挂载且处于激活态的主滚动面集合：归零时自愈展开页头 */
+  const activePrimarySourcesRef = useRef<Set<HTMLElement>>(new Set());
 
-  const applyVisible = useCallback(
-    (next: boolean, clientHeight: number | null) => {
-      if (next === visibleRef.current) {
-        return;
-      }
-
-      visibleRef.current = next;
-      lastTransitionAtRef.current = Date.now();
-      transitionClientHeightRef.current = clientHeight;
-      setVisibleState(next);
-    },
-    [],
-  );
+  const applyVisible = useCallback((next: boolean) => {
+    if (next === visibleRef.current) {
+      return;
+    }
+    visibleRef.current = next;
+    setVisibleState(next);
+  }, []);
 
   const setVisible = useCallback(
     (next: boolean) => {
-      applyVisible(next, null);
+      applyVisible(next);
     },
     [applyVisible],
   );
 
-  const reset = useCallback(
-    (baselineScrollTop = 0) => {
-      applyVisible(true, null);
-      anchorRef.current = baselineScrollTop;
-      directionRef.current = 0;
-      // 清掉冷却，保活视图返回后的小幅回滚要立刻生效
-      lastTransitionAtRef.current = 0;
+  const syncScrollSource = useCallback(
+    (source: ScrollTopSource["currentTarget"]) => {
+      if (!source) {
+        return;
+      }
+      const { top, maxTop } = readScrollGeometry(source);
+      if (typeof Element !== "undefined" && source instanceof Element) {
+        lastTargetRef.current = source;
+      }
+      anchorRef.current = top;
+
+      if (maxTop !== null && maxTop <= minScrollableRange) {
+        applyVisible(true);
+        return;
+      }
+
+      applyVisible(top <= topThreshold);
     },
-    [applyVisible],
+    [applyVisible, minScrollableRange, topThreshold],
+  );
+
+  const reconcileScrollBounds = useCallback(
+    (source: ScrollTopSource["currentTarget"]) => {
+      if (!source) {
+        return;
+      }
+      const { top, maxTop } = readScrollGeometry(source);
+      if (
+        (maxTop !== null && maxTop <= minScrollableRange) ||
+        top <= topThreshold
+      ) {
+        applyVisible(true);
+        anchorRef.current = top;
+        return;
+      }
+      if (top < anchorRef.current) {
+        anchorRef.current = top;
+      }
+    },
+    [applyVisible, minScrollableRange, topThreshold],
+  );
+
+  const registerPrimarySource = useCallback(
+    (source: HTMLElement) => {
+      activePrimarySourcesRef.current.add(source);
+      syncScrollSource(source);
+      return () => {
+        activePrimarySourcesRef.current.delete(source);
+        if (lastTargetRef.current === source) {
+          lastTargetRef.current = null;
+        }
+        if (activePrimarySourcesRef.current.size === 0) {
+          anchorRef.current = 0;
+          applyVisible(true);
+        }
+      };
+    },
+    [applyVisible, syncScrollSource],
   );
 
   const onScroll = useCallback(
     (e: ScrollTopSource) => {
       const target = e.currentTarget;
-      const { top, maxTop, clientHeight } = readScrollGeometry(target);
+      const { top, maxTop } = readScrollGeometry(target);
 
-      // 0. 滚动容器隔离：多栏布局里不同容器共享同一基线会互相污染。
-      //    只有真实 DOM 元素才做实例隔离；只给 scrollTop 的纯对象替身视为同一逻辑源
+      // 容器实例隔离：只有真实 DOM 元素才做目标比对，纯对象替身视为同一逻辑源
       const isElementTarget =
         typeof Element !== "undefined" && target instanceof Element;
       if (isElementTarget) {
@@ -167,100 +205,52 @@ export function useCollapsibleHeaderState({
         ) {
           lastTargetRef.current = target;
           anchorRef.current = top;
-          directionRef.current = 0;
-          transitionClientHeightRef.current = clientHeight;
           return;
         }
         lastTargetRef.current = target;
       }
 
-      // 1. 最小可滚动余量守卫：余量太小时收起页头会把自己逼到无处可滚，
-      //    随后又被迫弹回，形成震荡；这里强制展开，也是“已收起但余量归零”的自愈路径。
-      //    必须排在冷却之前：收起页头让视口变高后，浏览器会把 scrollTop 钳制到 0，
-      //    这一帧若是被冷却吞掉，可滚动余量已归零就再也不会产生 scroll 事件，页头将永久卡死。
+      // 1. 最小可滚动余量守卫：余量过小时禁止收起，并使已收起态自愈展开
       if (maxTop !== null && maxTop <= minScrollableRange) {
-        applyVisible(true, clientHeight);
+        applyVisible(true);
         anchorRef.current = top;
-        directionRef.current = 0;
         return;
       }
 
-      // 2. 顶部安全区：强制保持展开
+      // 2. 触顶显露规则（唯一自动展开路径）
       if (top <= topThreshold) {
-        applyVisible(true, clientHeight);
+        applyVisible(true);
         anchorRef.current = top;
-        directionRef.current = 0;
         return;
       }
 
-      // 3. 触底保护带：过冲被钳制到 maxTop，天然落在带内；只同步基线
-      if (maxTop !== null && top >= maxTop - bottomThreshold) {
+      // 3. 已收起态保持规则：未回到顶部阈值内一律保持折叠
+      if (!visibleRef.current) {
         anchorRef.current = top;
-        directionRef.current = 0;
         return;
       }
 
-      // 4. 布局过渡防反馈：页头收起 → 有界视口变高 → 浏览器把 scrollTop 钳制下降，
-      //    这段负向差值不是“用户向上滚动”的意图，只同步基线。
-      //    两个来源都算反馈：翻转后的动画窗口内，或本次观测到视口比翻转时更高。
-      //    仅在几何可读时生效：内容已经装得下视口（maxTop 不可推导）时无冷却可言，
-      //    否则会把「钳制到顶」这一帧也吞掉，页头卡在收起态再也滚不动。
-      if (maxTop !== null && clientHeight !== null && top < anchorRef.current) {
-        const viewportGrew =
-          transitionClientHeightRef.current !== null &&
-          clientHeight > transitionClientHeightRef.current;
-        const withinTransition =
-          Date.now() - lastTransitionAtRef.current < layoutTransitionMs;
-        if (viewportGrew || withinTransition) {
-          if (viewportGrew) {
-            // 视口增高只消费一次：之后交给动画窗口兜底，避免长期抑制向上展开
-            transitionClientHeightRef.current = clientHeight;
-          }
-          anchorRef.current = top;
-          directionRef.current = 0;
-          return;
-        }
-      }
-
-      // 5. 同向累计滞回：方向反转清零重计，累计达到阈值才翻转可见性
-      const delta = top - anchorRef.current;
-      if (delta === 0) {
-        return;
-      }
-
-      const nextDirection = delta > 0 ? 1 : -1;
-      const reversed =
-        directionRef.current !== 0 && nextDirection !== directionRef.current;
-      if (reversed) {
+      // 4. 展开态离顶下滑收起规则
+      if (top < anchorRef.current) {
         anchorRef.current = top;
-        directionRef.current = nextDirection;
         return;
       }
 
-      directionRef.current = nextDirection;
-      if (Math.abs(delta) < threshold) {
-        return;
+      if (top - anchorRef.current >= collapseThreshold) {
+        applyVisible(false);
+        anchorRef.current = top;
       }
-
-      applyVisible(nextDirection < 0, clientHeight);
-      anchorRef.current = top;
-      directionRef.current = 0;
     },
-    [
-      applyVisible,
-      threshold,
-      topThreshold,
-      bottomThreshold,
-      minScrollableRange,
-      layoutTransitionMs,
-    ],
+    [applyVisible, collapseThreshold, minScrollableRange, topThreshold],
   );
 
   return {
     visible,
     setVisible,
     onScroll,
-    reset,
+    syncScrollSource,
+    reconcileScrollBounds,
+    registerPrimarySource,
   };
 }
 

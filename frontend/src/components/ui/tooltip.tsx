@@ -286,8 +286,273 @@ const AnchoredTooltipPortal: React.FC<AnchoredTooltipPortalProps> = ({
   return node;
 };
 
+export interface LazyTooltipProps {
+  align?: TooltipContentProps["align"];
+  children: React.ReactElement<Record<string, unknown>>;
+  className?: string;
+  content: React.ReactNode;
+  delayDuration?: number;
+  disabled?: boolean;
+  side?: TooltipContentProps["side"];
+}
+
+/**
+ * 按需挂载 Tooltip：未悬停/聚焦时不渲染 Radix Trigger / Portal / FocusScope，
+ * 用于虚拟列表与高频卡片场景降低每行挂载开销。
+ */
+const LazyTooltip: React.FC<LazyTooltipProps> = ({
+  align = "start",
+  children,
+  className,
+  content,
+  delayDuration,
+  disabled = false,
+  side = "top",
+}) => {
+  const { getOpenDelay, notifyClosed } = useTooltipTiming();
+  const [open, setOpen] = React.useState(false);
+  const [anchorRect, setAnchorRect] = React.useState<TooltipAnchorRect | null>(
+    null,
+  );
+  const tooltipId = React.useId();
+  const hostRef = React.useRef<HTMLElement | null>(null);
+  const openRef = React.useRef(false);
+  const timerRef = React.useRef<number | null>(null);
+
+  const childProps = children.props;
+  const effectiveDisabled = Boolean(disabled || childProps.disabled);
+
+  const clearTimer = React.useCallback(() => {
+    if (timerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const syncAnchorRect = React.useCallback(() => {
+    const next = measureTooltipAnchorRect(hostRef.current);
+    if (!next) {
+      return;
+    }
+    setAnchorRect((prev) =>
+      isSameTooltipAnchorRect(prev, next) ? prev : next,
+    );
+  }, []);
+
+  const closeImmediately = React.useCallback(() => {
+    clearTimer();
+    if (openRef.current) {
+      openRef.current = false;
+      notifyClosed();
+    }
+    setOpen(false);
+  }, [clearTimer, notifyClosed]);
+
+  React.useEffect(() => () => clearTimer(), [clearTimer]);
+
+  React.useEffect(() => {
+    if (
+      (effectiveDisabled || !content) &&
+      (openRef.current || timerRef.current !== null)
+    ) {
+      closeImmediately();
+    }
+  }, [closeImmediately, content, effectiveDisabled]);
+
+  React.useEffect(() => {
+    if (!open || typeof window === "undefined") {
+      return undefined;
+    }
+    syncAnchorRect();
+
+    const handleScroll = (event: Event) => {
+      if (
+        !hostRef.current ||
+        !hostRef.current.isConnected ||
+        event.target === document ||
+        event.target === window ||
+        event.target === event.currentTarget ||
+        (event.target instanceof Node && event.target.contains(hostRef.current))
+      ) {
+        closeImmediately();
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeImmediately();
+      }
+    };
+    const handleResize = () => syncAnchorRect();
+
+    window.addEventListener("scroll", handleScroll, { capture: true });
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("scroll", handleScroll, { capture: true });
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [closeImmediately, open, syncAnchorRect]);
+
+  const openNow = React.useCallback(() => {
+    clearTimer();
+    if (!hostRef.current || !hostRef.current.isConnected) {
+      return;
+    }
+    syncAnchorRect();
+    openRef.current = true;
+    setOpen(true);
+  }, [clearTimer, syncAnchorRect]);
+
+  const handlePointerEnter = React.useCallback(
+    (target: HTMLElement | null) => {
+      if (effectiveDisabled || !content || !target) return;
+      hostRef.current = target;
+      syncAnchorRect();
+      if (openRef.current || timerRef.current !== null) {
+        return;
+      }
+      const waitMs =
+        typeof delayDuration === "number" ? delayDuration : getOpenDelay();
+      if (waitMs <= 0 || typeof window === "undefined") {
+        openNow();
+        return;
+      }
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        openNow();
+      }, waitMs);
+    },
+    [
+      content,
+      delayDuration,
+      effectiveDisabled,
+      getOpenDelay,
+      openNow,
+      syncAnchorRect,
+    ],
+  );
+
+  const handleFocus = React.useCallback(
+    (target: HTMLElement | null) => {
+      if (effectiveDisabled || !content || !target) return;
+      hostRef.current = target;
+      openNow();
+    },
+    [content, effectiveDisabled, openNow],
+  );
+
+  const existingDescribedBy =
+    typeof childProps["aria-describedby"] === "string"
+      ? childProps["aria-describedby"]
+      : undefined;
+  const mergedDescribedBy =
+    open && !effectiveDisabled && Boolean(content)
+      ? existingDescribedBy
+        ? `${existingDescribedBy} ${tooltipId}`
+        : tooltipId
+      : existingDescribedBy;
+
+  const triggerElement = React.cloneElement(children, {
+    ...(mergedDescribedBy ? { "aria-describedby": mergedDescribedBy } : {}),
+    onPointerEnter: (event: React.PointerEvent<HTMLElement>) => {
+      (
+        childProps.onPointerEnter as
+          | ((event: React.PointerEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      handlePointerEnter(event.currentTarget);
+    },
+    onMouseEnter: (event: React.MouseEvent<HTMLElement>) => {
+      (
+        childProps.onMouseEnter as
+          | ((event: React.MouseEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      handlePointerEnter(event.currentTarget);
+    },
+    onPointerLeave: (event: React.PointerEvent<HTMLElement>) => {
+      (
+        childProps.onPointerLeave as
+          | ((event: React.PointerEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      closeImmediately();
+    },
+    onMouseLeave: (event: React.MouseEvent<HTMLElement>) => {
+      (
+        childProps.onMouseLeave as
+          | ((event: React.MouseEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      closeImmediately();
+    },
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      (
+        childProps.onPointerDown as
+          | ((event: React.PointerEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      closeImmediately();
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+      (
+        childProps.onKeyDown as
+          | ((event: React.KeyboardEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      if (event.key === "Escape") {
+        closeImmediately();
+      }
+    },
+    onFocus: (event: React.FocusEvent<HTMLElement>) => {
+      (
+        childProps.onFocus as
+          | ((event: React.FocusEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      handleFocus(event.currentTarget);
+    },
+    onBlur: (event: React.FocusEvent<HTMLElement>) => {
+      (
+        childProps.onBlur as
+          | ((event: React.FocusEvent<HTMLElement>) => void)
+          | undefined
+      )?.(event);
+      closeImmediately();
+    },
+  });
+
+  if (effectiveDisabled || !content || !open) {
+    return triggerElement;
+  }
+
+  return (
+    <>
+      {triggerElement}
+      <AnchoredTooltipPortal
+        align={align}
+        anchorRect={anchorRect}
+        ariaDescribedbyId={tooltipId}
+        className={className}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            closeImmediately();
+          }
+        }}
+        open={open}
+        side={side}
+      >
+        {content}
+      </AnchoredTooltipPortal>
+    </>
+  );
+};
+LazyTooltip.displayName = "LazyTooltip";
+
 export {
   AnchoredTooltipPortal,
+  LazyTooltip,
   Tooltip,
   TooltipArrow,
   TooltipContent,

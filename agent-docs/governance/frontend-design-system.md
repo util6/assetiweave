@@ -167,3 +167,31 @@ frontend/src/
 7. **反模式 7：裸写截断类、CSS 省略号或用原生 `title=` 替代溢出提示**  
    ❌ 错误：`<span className="truncate" title={rawPath}>{abbreviateHomePath(rawPath)}</span>`、`<button title="在访达中显示"><span className="line-clamp-2">{path}</span></button>`，或在 `.css` 中手写 `text-overflow: ellipsis` / `-webkit-line-clamp`。  
    ✅ 正确：`<button aria-label="在访达中显示" type="button"><TruncatedText>{abbreviateHomePath(rawPath)}</TruncatedText></button>`，摘要多行截断使用 `<TruncatedText lines={2}>...</TruncatedText>`。
+
+
+## 页面视口原型、可折叠页头与长列表渲染契约
+
+前端页面按视口与滚动模型划分为三类原型：
+
+1. **Prototype A — 有界工作区（Bounded Workspace，6 个核心工作台）**：Catalog、Sources、Skill Groups、Skill Mounts、Conversations、Memory。
+   - **唯一壳层入口**：必须通过 `WorkspacePageShell`（`frontend/src/components/common/WorkspacePageShell.tsx`）组织 `.app-bounded-route`、固定高度页头（`CollapsibleHeader`）与非折叠工具栏槽位（`toolbar` 属性或子视图投射组件 `WorkspaceToolbarSlot`；`data-workspace-toolbar` 严禁泄漏到壳层组件之外）。页面文件（`pages/**`）严禁直接导入或调用 `CollapsibleHeader`、`CollapsibleHeaderProvider` 或 `useCollapsibleHeaderState`。
+   - **主/副滚动面契约**：页面内所有可滚动列统一使用 `RenderSafeScrollSurface`，通过 `scrollRole="primary" | "local"`（默认 `"local"`）与 `active?: boolean`（默认 `true`）声明滚动归属。主阅读流使用 `scrollRole="primary"` 自动对接页头折叠与保活切换同步（`syncScrollSource`）；侧边栏、索引栏、配置面板等次级滚动区使用默认 `scrollRole="local"`，滚动互不污染。严禁在 `pages/**` 与 `components/**` 中手写 `onScrollCapture`、`data-collapsible-scroll` 或已退役的 DOM 属性选择器。
+   - **双栏可调布局高度约束**：`ResizableColumns` 必须挂入 `h-full min-h-0 flex-1`，确保外层不退化为全页纵向膨胀，只在列内独立滚动。
+
+2. **Prototype B — 可扩展内容页（Expandable Content Workspace）**：PromptOverviewPage、AgentWorkspacePage。保持原生内容流或局部容器交互，不强行套用 `WorkspacePageShell`。
+
+3. **Prototype C — 独立阅读/统计页（Document & Analytics Page）**：UsageDashboardPage、ManualPage。保持独立文档与仪表盘流布局，不使用 `WorkspacePageShell`。
+
+### 可折叠页头交互模型（Top-Pinned Reveal）
+
+- **触顶显露语义**：`CollapsibleHeader` 仅在滚动容器处于顶部区域（`scrollTop <= 10px`）或离开顶部后重新回到顶部时展开；从顶部向下滚动达到 `8px` 后顺滑收起；在列表中途向上小幅滚动不再半途突兀弹出页头。
+- **短内容保护**：当主滚动面可滚动总余量 `scrollHeight - clientHeight <= 128px` 时禁止收起，并保持展开态自愈。
+- **状态同步**：主滚动面挂载、保活标签页重新激活（`active: false -> true`）或恢复历史 `scrollTop` 时，统一通过 `syncScrollSource(element)` 按当前真实滚动位置同步页头态，替代命令式 `reset()`。
+
+### 长列表虚拟化与高频卡片性能护栏
+
+- **五层虚拟渲染栈**：大数据量工作区（如 Sessions、Memory 流）遵循「`RenderSafeScrollSurface(scrollRole="primary")` → `RenderActivityProvider` → `.render-safe-scroll-content` → `VirtualizedCollection(minItems=VIRTUALIZATION_MIN_ITEMS)` → 轻量骨架与纯投影行」分层。
+- **无状态行组件与纯投影**：扁平投影函数（如 `projectRecentTopicStreamRows`、`projectDateRailStreamRows`）必须保持无副作用；行内折叠等跨视口状态外置至 UI Store，避免行卸载丢失状态。
+- **高频卡片避坑**：
+  - 高密度列表中禁止每行默认挂载带 Portal 的 Radix `Tooltip`，改用按需挂载的 `LazyTooltip`。
+  - 禁止在大规模重复卡片上叠加高半径模糊/辉光阴影，避免滚动合成掉帧。

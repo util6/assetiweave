@@ -75,100 +75,104 @@ describe("frontend architecture boundaries", () => {
     expect(source).not.toContain("setActiveSearchTarget(");
   });
 
-  it("blocks raw truncation classes in business code via ESLint while preserving whitelists and Tauri import guard", { timeout: 30_000 }, async () => {
-    const eslint = new ESLint({
-      cwd: repoRoot,
-      overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
-    });
-
-    const lintSnippet = async (code: string, relativePath: string) => {
-      const [result] = await eslint.lintText(code, {
-        filePath: path.join(repoRoot, relativePath),
+  it(
+    "blocks raw truncation classes in business code via ESLint while preserving whitelists and Tauri import guard",
+    { timeout: 30_000 },
+    async () => {
+      const eslint = new ESLint({
+        cwd: repoRoot,
+        overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
       });
-      return result.messages;
-    };
 
-    const blockedSamples = [
-      `export const A = () => <span className="truncate">hi</span>;`,
-      `export const B = () => <span titleClassName="line-clamp-2">hi</span>;`,
-      "export const C = ({ extra }: { extra: string }) => <span className={`block text-ellipsis ${extra}`}>hi</span>;",
-      `import { cn } from "@/lib/utils"; export const D = () => cn("line-clamp-1");`,
-      "import { clsx } from 'clsx'; export const E = () => clsx(`line-clamp-3`);",
-      `import { cva } from "class-variance-authority"; export const F = cva("truncate");`,
-    ];
+      const lintSnippet = async (code: string, relativePath: string) => {
+        const [result] = await eslint.lintText(code, {
+          filePath: path.join(repoRoot, relativePath),
+        });
+        return result.messages;
+      };
 
-    for (const sample of blockedSamples) {
-      const messages = await lintSnippet(
-        sample,
-        "frontend/src/components/example/SampleCard.tsx",
-      );
-      const truncationErrors = messages.filter(
-        (m) =>
-          m.ruleId === "no-restricted-syntax" &&
-          m.message.includes("TruncatedText"),
-      );
-      expect(truncationErrors.length, sample).toBeGreaterThan(0);
-    }
+      const blockedSamples = [
+        `export const A = () => <span className="truncate">hi</span>;`,
+        `export const B = () => <span titleClassName="line-clamp-2">hi</span>;`,
+        "export const C = ({ extra }: { extra: string }) => <span className={`block text-ellipsis ${extra}`}>hi</span>;",
+        `import { cn } from "@/lib/utils"; export const D = () => cn("line-clamp-1");`,
+        "import { clsx } from 'clsx'; export const E = () => clsx(`line-clamp-3`);",
+        `import { cva } from "class-variance-authority"; export const F = cva("truncate");`,
+      ];
 
-    // Long body previews (line-clamp-6 / line-clamp-8) remain allowed
-    const allowedLongPreview = await lintSnippet(
-      `export const Long = () => <p className="line-clamp-6">body</p>;`,
-      "frontend/src/components/prompts/PromptPreview.tsx",
-    );
-    expect(
-      allowedLongPreview.filter((m) => m.ruleId === "no-restricted-syntax"),
-    ).toEqual([]);
+      for (const sample of blockedSamples) {
+        const messages = await lintSnippet(
+          sample,
+          "frontend/src/components/example/SampleCard.tsx",
+        );
+        const truncationErrors = messages.filter(
+          (m) =>
+            m.ruleId === "no-restricted-syntax" &&
+            m.message.includes("TruncatedText"),
+        );
+        expect(truncationErrors.length, sample).toBeGreaterThan(0);
+      }
 
-    // Whitelisted paths remain allowed to use raw truncation classes
-    for (const whitelistedPath of [
-      "frontend/src/components/foundation/TruncatedText.tsx",
-      "frontend/src/components/ui/select.tsx",
-      "frontend/src/components/example/SampleCard.test.tsx",
-    ]) {
-      const messages = await lintSnippet(
-        `export const Allowed = () => <span className="truncate line-clamp-2">ok</span>;`,
-        whitelistedPath,
+      // Long body previews (line-clamp-6 / line-clamp-8) remain allowed
+      const allowedLongPreview = await lintSnippet(
+        `export const Long = () => <p className="line-clamp-6">body</p>;`,
+        "frontend/src/components/prompts/PromptPreview.tsx",
       );
       expect(
-        messages.filter((m) => m.ruleId === "no-restricted-syntax"),
-        whitelistedPath,
+        allowedLongPreview.filter((m) => m.ruleId === "no-restricted-syntax"),
       ).toEqual([]);
-    }
 
-    // Existing Tauri dynamic import guard must not be overwritten in business files,
-    // while services/** remains allowed to dynamically import Tauri and still checked for truncation.
-    const tauriViolation = await lintSnippet(
-      `export const load = () => import("@tauri-apps/api/core");`,
-      "frontend/src/components/example/SampleCard.tsx",
-    );
-    expect(
-      tauriViolation.some(
-        (m) =>
-          m.ruleId === "no-restricted-syntax" &&
-          m.message.includes("frontend/src/services/**"),
-      ),
-    ).toBe(true);
+      // Whitelisted paths remain allowed to use raw truncation classes
+      for (const whitelistedPath of [
+        "frontend/src/components/foundation/TruncatedText.tsx",
+        "frontend/src/components/ui/select.tsx",
+        "frontend/src/components/example/SampleCard.test.tsx",
+      ]) {
+        const messages = await lintSnippet(
+          `export const Allowed = () => <span className="truncate line-clamp-2">ok</span>;`,
+          whitelistedPath,
+        );
+        expect(
+          messages.filter((m) => m.ruleId === "no-restricted-syntax"),
+          whitelistedPath,
+        ).toEqual([]);
+      }
 
-    const serviceTauriAllowed = await lintSnippet(
-      `export const load = () => import("@tauri-apps/api/core");`,
-      "frontend/src/services/exampleService.ts",
-    );
-    expect(
-      serviceTauriAllowed.filter((m) => m.ruleId === "no-restricted-syntax"),
-    ).toEqual([]);
+      // Existing Tauri dynamic import guard must not be overwritten in business files,
+      // while services/** remains allowed to dynamically import Tauri and still checked for truncation.
+      const tauriViolation = await lintSnippet(
+        `export const load = () => import("@tauri-apps/api/core");`,
+        "frontend/src/components/example/SampleCard.tsx",
+      );
+      expect(
+        tauriViolation.some(
+          (m) =>
+            m.ruleId === "no-restricted-syntax" &&
+            m.message.includes("frontend/src/services/**"),
+        ),
+      ).toBe(true);
 
-    const serviceTruncationBlocked = await lintSnippet(
-      `import { cn } from "@/lib/utils"; export const x = () => cn("truncate");`,
-      "frontend/src/services/exampleService.ts",
-    );
-    expect(
-      serviceTruncationBlocked.some(
-        (m) =>
-          m.ruleId === "no-restricted-syntax" &&
-          m.message.includes("TruncatedText"),
-      ),
-    ).toBe(true);
-  });
+      const serviceTauriAllowed = await lintSnippet(
+        `export const load = () => import("@tauri-apps/api/core");`,
+        "frontend/src/services/exampleService.ts",
+      );
+      expect(
+        serviceTauriAllowed.filter((m) => m.ruleId === "no-restricted-syntax"),
+      ).toEqual([]);
+
+      const serviceTruncationBlocked = await lintSnippet(
+        `import { cn } from "@/lib/utils"; export const x = () => cn("truncate");`,
+        "frontend/src/services/exampleService.ts",
+      );
+      expect(
+        serviceTruncationBlocked.some(
+          (m) =>
+            m.ruleId === "no-restricted-syntax" &&
+            m.message.includes("TruncatedText"),
+        ),
+      ).toBe(true);
+    },
+  );
 
   it("forbids CSS stylesheet truncation bypasses under frontend/src", () => {
     const cssFiles = collectCssFiles(sourceRoot);
@@ -182,100 +186,189 @@ describe("frontend architecture boundaries", () => {
     }
   });
 
-  it("blocks new raw native/control title= attributes via ESLint and ratchets legacy occurrences", { timeout: 30_000 }, async () => {
-    const eslint = new ESLint({
-      cwd: repoRoot,
-      overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
-    });
-
-    const lintSnippet = async (code: string, relativePath: string) => {
-      const [result] = await eslint.lintText(code, {
-        filePath: path.join(repoRoot, relativePath),
+  it(
+    "blocks new raw native/control title= attributes via ESLint and ratchets legacy occurrences",
+    { timeout: 30_000 },
+    async () => {
+      const eslint = new ESLint({
+        cwd: repoRoot,
+        overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
       });
-      return result.messages;
-    };
 
-    for (const blocked of [
-      `export const A = () => <span title="原生提示">text</span>;`,
-      `export const B = () => <button type="button" title="关闭">x</button>;`,
-      `export const C = ({ Button }: any) => <Button title="按钮">ok</Button>;`,
-      `export const D = ({ Badge }: any) => <Badge title="徽标">tag</Badge>;`,
-      `export const E = ({ TruncatedText }: any) => <TruncatedText title="文本">hi</TruncatedText>;`,
-    ]) {
-      const messages = await lintSnippet(
-        blocked,
-        "frontend/src/components/example/SampleCard.tsx",
-      );
-      expect(
-        messages.some(
-          (m) =>
-            m.ruleId === "no-restricted-syntax" &&
-            m.message.includes("GlobalNativeTitleBridge"),
+      const lintSnippet = async (code: string, relativePath: string) => {
+        const [result] = await eslint.lintText(code, {
+          filePath: path.join(repoRoot, relativePath),
+        });
+        return result.messages;
+      };
+
+      for (const blocked of [
+        `export const A = () => <span title="原生提示">text</span>;`,
+        `export const B = () => <button type="button" title="关闭">x</button>;`,
+        `export const C = ({ Button }: any) => <Button title="按钮">ok</Button>;`,
+        `export const D = ({ Badge }: any) => <Badge title="徽标">tag</Badge>;`,
+        `export const E = ({ TruncatedText }: any) => <TruncatedText title="文本">hi</TruncatedText>;`,
+      ]) {
+        const messages = await lintSnippet(
+          blocked,
+          "frontend/src/components/example/SampleCard.tsx",
+        );
+        expect(
+          messages.some(
+            (m) =>
+              m.ruleId === "no-restricted-syntax" &&
+              m.message.includes("GlobalNativeTitleBridge"),
+          ),
+          blocked,
+        ).toBe(true);
+      }
+
+      // Custom component heading props and SVG <title> elements remain allowed
+      for (const allowed of [
+        `export const F = ({ DialogFrame }: any) => <DialogFrame title="标题" />;`,
+        `export const G = ({ PageHeader }: any) => <PageHeader title="页面标题" />;`,
+        `export const H = () => <svg><title>图标语义</title></svg>;`,
+      ]) {
+        const messages = await lintSnippet(
+          allowed,
+          "frontend/src/components/example/SampleCard.tsx",
+        );
+        expect(
+          messages.filter((m) => m.ruleId === "no-restricted-syntax"),
+          allowed,
+        ).toEqual([]);
+      }
+
+      // Legacy files cannot grow above their documented native title= ratchet baseline
+      const baseline = JSON.parse(
+        readFileSync(
+          path.join(repoRoot, "scripts/native-title-baseline.json"),
+          "utf8",
         ),
-        blocked,
-      ).toBe(true);
-    }
+      ) as { selector: string; counts: Record<string, number> };
 
-    // Custom component heading props and SVG <title> elements remain allowed
-    for (const allowed of [
-      `export const F = ({ DialogFrame }: any) => <DialogFrame title="标题" />;`,
-      `export const G = ({ PageHeader }: any) => <PageHeader title="页面标题" />;`,
-      `export const H = () => <svg><title>图标语义</title></svg>;`,
-    ]) {
-      const messages = await lintSnippet(
-        allowed,
-        "frontend/src/components/example/SampleCard.tsx",
-      );
-      expect(
-        messages.filter((m) => m.ruleId === "no-restricted-syntax"),
-        allowed,
-      ).toEqual([]);
-    }
-
-    // Legacy files cannot grow above their documented native title= ratchet baseline
-    const baseline = JSON.parse(
-      readFileSync(
-        path.join(repoRoot, "scripts/native-title-baseline.json"),
-        "utf8",
-      ),
-    ) as { selector: string; counts: Record<string, number> };
-
-    const tseslint = await import("typescript-eslint");
-    const ratchetEslint = new ESLint({
-      cwd: repoRoot,
-      overrideConfigFile: true,
-      overrideConfig: [
-        tseslint.default.configs.base,
-        {
-          files: ["frontend/src/**/*.{ts,tsx}"],
-          ignores: [
-            "frontend/src/**/*.test.{ts,tsx}",
-            "frontend/src/**/__fixtures__/**",
-          ],
-          rules: {
-            "no-restricted-syntax": [
-              "warn",
-              { selector: baseline.selector, message: "NATIVE_TITLE_HIT" },
+      const tseslint = await import("typescript-eslint");
+      const ratchetEslint = new ESLint({
+        cwd: repoRoot,
+        overrideConfigFile: true,
+        overrideConfig: [
+          tseslint.default.configs.base,
+          {
+            files: ["frontend/src/**/*.{ts,tsx}"],
+            ignores: [
+              "frontend/src/**/*.test.{ts,tsx}",
+              "frontend/src/**/__fixtures__/**",
             ],
+            rules: {
+              "no-restricted-syntax": [
+                "warn",
+                { selector: baseline.selector, message: "NATIVE_TITLE_HIT" },
+              ],
+            },
           },
-        },
-      ],
-    });
+        ],
+      });
 
-    const results = await ratchetEslint.lintFiles(Object.keys(baseline.counts));
-    for (const result of results) {
-      const rel = path
-        .relative(repoRoot, result.filePath)
-        .split(path.sep)
-        .join("/");
-      const actual = result.messages.filter(
-        (m) => m.message === "NATIVE_TITLE_HIT",
-      ).length;
-      const limit = baseline.counts[rel] ?? 0;
-      expect(
-        actual,
-        `${rel} exceeded native title= baseline`,
-      ).toBeLessThanOrEqual(limit);
+      const results = await ratchetEslint.lintFiles(
+        Object.keys(baseline.counts),
+      );
+      for (const result of results) {
+        const rel = path
+          .relative(repoRoot, result.filePath)
+          .split(path.sep)
+          .join("/");
+        const actual = result.messages.filter(
+          (m) => m.message === "NATIVE_TITLE_HIT",
+        ).length;
+        const limit = baseline.counts[rel] ?? 0;
+        expect(
+          actual,
+          `${rel} exceeded native title= baseline`,
+        ).toBeLessThanOrEqual(limit);
+      }
+    },
+  );
+});
+
+describe("WorkspacePageShell 与主副滚动面静态边界", () => {
+  const collectProductionFiles = (dir: string): string[] => {
+    const results: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        results.push(...collectProductionFiles(full));
+        continue;
+      }
+      if (
+        !/\.(ts|tsx)$/.test(entry.name) ||
+        /\.(test|spec)\.(ts|tsx)$/.test(entry.name)
+      ) {
+        continue;
+      }
+      results.push(full);
     }
+    return results;
+  };
+
+  it("forbids pages from importing CollapsibleHeader directly and enforces WorkspacePageShell on Prototype A workspaces", () => {
+    const pagesDir = path.resolve(sourceRoot, "pages");
+    const pageFiles = collectProductionFiles(pagesDir);
+
+    const violations: string[] = [];
+    for (const filePath of pageFiles) {
+      const content = readFileSync(filePath, "utf8");
+      if (
+        /\b(CollapsibleHeader|CollapsibleHeaderProvider|useCollapsibleHeaderState)\b/.test(
+          content,
+        )
+      ) {
+        violations.push(filePath);
+      }
+    }
+    expect(violations).toEqual([]);
+
+    const prototypeAPages = [
+      path.resolve(pagesDir, "catalog/CatalogPage.tsx"),
+      path.resolve(pagesDir, "sources/SourcesPage.tsx"),
+      path.resolve(pagesDir, "groups/SkillGroupsPage.tsx"),
+      path.resolve(pagesDir, "mounts/SkillMountsPage.tsx"),
+      path.resolve(pagesDir, "conversations/ConversationsPage.tsx"),
+      path.resolve(pagesDir, "memory/MemoryPage.tsx"),
+    ];
+    for (const pagePath of prototypeAPages) {
+      const content = readFileSync(pagePath, "utf8");
+      expect(content).toContain("WorkspacePageShell");
+    }
+  });
+
+  it("forbids legacy onScrollCapture, data-collapsible-scroll, and leaked data-workspace-toolbar across pages and components", () => {
+    const pagesDir = path.resolve(sourceRoot, "pages");
+    const componentsDir = path.resolve(sourceRoot, "components");
+    const shellFile = path.resolve(
+      componentsDir,
+      "common/WorkspacePageShell.tsx",
+    );
+    const targetFiles = [
+      ...collectProductionFiles(pagesDir),
+      ...collectProductionFiles(componentsDir),
+    ];
+
+    const violations: string[] = [];
+    const forbiddenPattern =
+      /\b(onScrollCapture|PRIMARY_SCROLL_TARGET_ATTRIBUTE|isPrimaryScrollTarget|scrollTargets)\b|data-collapsible-scroll/;
+
+    for (const filePath of targetFiles) {
+      const content = readFileSync(filePath, "utf8");
+      if (forbiddenPattern.test(content)) {
+        violations.push(filePath);
+      }
+      if (
+        filePath !== shellFile &&
+        content.includes("data-workspace-toolbar")
+      ) {
+        violations.push(filePath);
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

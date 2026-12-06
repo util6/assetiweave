@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   CollapsibleHeader,
   CollapsibleHeaderProvider,
-  useCollapsibleHeader,
 } from "./CollapsibleHeader";
 import { RenderSafeScrollSurface } from "./rendering/RenderSafeScrollSurface";
 
@@ -59,22 +58,19 @@ function expectHeaderVisibility(collapsed: boolean) {
   }
 }
 
-function BounceHarness({
-  layoutTransitionMs,
-  surfaces = 1,
-}: {
-  layoutTransitionMs?: number;
-  surfaces?: number;
-}) {
+function BounceHarness({ hasSecondary = false }: { hasSecondary?: boolean }) {
   return (
-    <CollapsibleHeaderProvider layoutTransitionMs={layoutTransitionMs}>
+    <CollapsibleHeaderProvider>
       <CollapsibleHeader>
         <h1 data-testid="header">{HEADER_TITLE}</h1>
       </CollapsibleHeader>
-      <RenderSafeScrollSurface data-testid="scroll-surface">
+      <RenderSafeScrollSurface
+        data-testid="scroll-surface"
+        scrollRole="primary"
+      >
         <div style={{ height: 2000 }}>Long Content</div>
       </RenderSafeScrollSurface>
-      {surfaces > 1 ? (
+      {hasSecondary ? (
         <RenderSafeScrollSurface data-testid="secondary-surface">
           <div style={{ height: 1200 }}>Secondary Content</div>
         </RenderSafeScrollSurface>
@@ -83,7 +79,7 @@ function BounceHarness({
   );
 }
 
-describe("CollapsibleHeader bounded-viewport bounce regression (#255)", () => {
+describe("CollapsibleHeader Top-Pinned Reveal & bounce regression", () => {
   it("stays collapsed when a bottom overshoot springs back to the max offset", () => {
     render(<BounceHarness />);
     const surface = screen.getByTestId("scroll-surface");
@@ -98,41 +94,53 @@ describe("CollapsibleHeader bounded-viewport bounce regression (#255)", () => {
     scrollTo(surface, 1040);
     expectHeaderVisibility(true);
 
-    // 系统橡皮筋回弹落底，负向差值不是“向上浏览”的意图。
+    // 系统橡皮筋回弹落底，依然保持折叠。
     scrollTo(surface, 1000);
     expectHeaderVisibility(true);
   });
 
   it("stays collapsed while the collapsed header grows the viewport and the browser clamps the offset down", () => {
-    // 冷却期是真实时间窗口：把时钟钉住，避免机器卡顿把 300ms 窗口跑过去导致偶发失败。
-    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => 5_000_000);
-    try {
-      render(<BounceHarness />);
-      const surface = screen.getByTestId("scroll-surface");
-      stubGeometry(surface, { clientHeight: 600, scrollHeight: 1600 });
-      expectHeaderVisibility(false);
+    render(<BounceHarness />);
+    const surface = screen.getByTestId("scroll-surface");
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 1600 });
+    expectHeaderVisibility(false);
 
-      scrollTo(surface, 950);
-      expectHeaderVisibility(true);
+    scrollTo(surface, 950);
+    expectHeaderVisibility(true);
 
-      // 页头收起释放高度：有界视口 600 -> 700，maxTop 从 1000 缩到 900。
-      stubGeometry(surface, { clientHeight: 700, scrollHeight: 1600 });
+    // 页头收起释放高度：有界视口 600 -> 700，maxTop 从 1000 缩到 900。
+    stubGeometry(surface, { clientHeight: 700, scrollHeight: 1600 });
 
-      // 浏览器把越界的偏移钳制到新的底部，落在保护带内。
-      scrollTo(surface, 900);
-      expectHeaderVisibility(true);
+    scrollTo(surface, 900);
+    expectHeaderVisibility(true);
 
-      // 高度动画期间的后续帧继续被逐帧钳制下降，这些负向差值同样不能展开页头。
-      scrollTo(surface, 880);
-      expectHeaderVisibility(true);
-      scrollTo(surface, 860);
-      expectHeaderVisibility(true);
-    } finally {
-      nowSpy.mockRestore();
-    }
+    scrollTo(surface, 880);
+    expectHeaderVisibility(true);
+    scrollTo(surface, 860);
+    expectHeaderVisibility(true);
   });
 
-  it("never collapses when the scrollable range is too small to give back", () => {
+  it("stays collapsed when scrolling up mid-list and only expands within topThreshold", () => {
+    render(<BounceHarness />);
+    const surface = screen.getByTestId("scroll-surface");
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 2000 });
+    expectHeaderVisibility(false);
+
+    scrollTo(surface, 900);
+    expectHeaderVisibility(true);
+
+    // 中段或较大幅度上滚一律保持折叠，不打断阅读视口
+    scrollTo(surface, 600);
+    expectHeaderVisibility(true);
+    scrollTo(surface, 50);
+    expectHeaderVisibility(true);
+
+    // 仅回到 topThreshold (10px) 以内才重新展开
+    scrollTo(surface, 10);
+    expectHeaderVisibility(false);
+  });
+
+  it("never collapses when the scrollable range is too small and self-heals when range shrinks", () => {
     render(<BounceHarness />);
     const surface = screen.getByTestId("scroll-surface");
     // maxTop = 740 - 640 = 100，小于默认 minScrollableRange(128)
@@ -145,42 +153,19 @@ describe("CollapsibleHeader bounded-viewport bounce regression (#255)", () => {
     scrollTo(surface, 40);
     expectHeaderVisibility(false);
 
-    scrollTo(surface, 95);
-    expectHeaderVisibility(false);
-  });
-
-  it("expands only after leaving the bottom guard band and accumulating past the hysteresis threshold", () => {
-    render(<BounceHarness layoutTransitionMs={0} />);
-    const surface = screen.getByTestId("scroll-surface");
-    // maxTop = 1000，保护带自 984 起
+    // 扩充列表后允许折叠
     stubGeometry(surface, { clientHeight: 600, scrollHeight: 1600 });
-    expectHeaderVisibility(false);
-
-    scrollTo(surface, 700);
+    scrollTo(surface, 500);
     expectHeaderVisibility(true);
 
-    // 保护带内上下微动：只同步基线，绝不展开。
-    scrollTo(surface, 990);
-    expectHeaderVisibility(true);
-    scrollTo(surface, 986);
-    expectHeaderVisibility(true);
-    scrollTo(surface, 990);
-    expectHeaderVisibility(true);
-    scrollTo(surface, 985);
-    expectHeaderVisibility(true);
-
-    // 离开保护带但同向累计只有 5px，低于 8px 阈值。
-    scrollTo(surface, 980);
-    expectHeaderVisibility(true);
-
-    // 累计到 8px 才恢复展开。
-    scrollTo(surface, 977);
+    // 筛选缩短列表到余量 <= 128：自愈恢复展开
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 700 });
+    scrollTo(surface, 100);
     expectHeaderVisibility(false);
   });
 
-  it("keeps the primary scroll state when a second surface sitting at the top receives scroll", () => {
-    // 关掉冷却期：这条只验证容器切换的基线隔离，不能依赖真实时间的巧合。
-    render(<BounceHarness surfaces={2} layoutTransitionMs={0} />);
+  it("ignores local secondary scroll surfaces even when sitting at scrollTop 0", () => {
+    render(<BounceHarness hasSecondary />);
     const primary = screen.getByTestId("scroll-surface");
     const secondary = screen.getByTestId("secondary-surface");
     stubGeometry(primary, { clientHeight: 600, scrollHeight: 1600 });
@@ -190,119 +175,129 @@ describe("CollapsibleHeader bounded-viewport bounce regression (#255)", () => {
     scrollTo(primary, 700);
     expectHeaderVisibility(true);
 
-    // 次级容器停在顶部：锚点换成它自己的 0，但可见性不得被误触。
+    // 次级容器（默认 scrollRole="local"）在顶部或中部滚动，绝不改变页头状态
     scrollTo(secondary, 0);
     expectHeaderVisibility(true);
-
-    // 容器切回主容器后仍然可正常响应：首帧换锚点，随后累计向上滚动才展开。
-    scrollTo(primary, 660);
+    scrollTo(secondary, 300);
     expectHeaderVisibility(true);
-    scrollTo(primary, 620);
+
+    // 主容器仍在中部上滚时依然保持折叠，回到顶部才恢复展开
+    scrollTo(primary, 400);
+    expectHeaderVisibility(true);
+    scrollTo(primary, 5);
     expectHeaderVisibility(false);
   });
-});
 
-describe("CollapsibleHeader with RenderSafeScrollSurface integration", () => {
-  it("automatically collapses header when nested RenderSafeScrollSurface scrolls down", () => {
-    function Page() {
+  it("syncs header visibility when switching active primary scroll surfaces", () => {
+    function DualPrimaryHarness() {
+      const [activeView, setActiveView] = useState<"a" | "b">("a");
       return (
         <CollapsibleHeaderProvider topThreshold={10}>
-          <div data-testid="bounded-route">
-            <CollapsibleHeader>
-              <header data-testid="header">My Page Title</header>
-            </CollapsibleHeader>
-            <main>
-              {/* Nested deep inside components */}
-              <div>
-                <RenderSafeScrollSurface data-testid="scroll-surface">
-                  <div style={{ height: 2000 }}>Long Content</div>
-                </RenderSafeScrollSurface>
-              </div>
-            </main>
-          </div>
+          <CollapsibleHeader>
+            <h1 data-testid="header">{HEADER_TITLE}</h1>
+          </CollapsibleHeader>
+          <button type="button" onClick={() => setActiveView("a")}>
+            view-a
+          </button>
+          <button type="button" onClick={() => setActiveView("b")}>
+            view-b
+          </button>
+          <RenderSafeScrollSurface
+            active={activeView === "a"}
+            data-testid="surface-a"
+            scrollRole="primary"
+          >
+            <div style={{ height: 2000 }}>View A</div>
+          </RenderSafeScrollSurface>
+          <RenderSafeScrollSurface
+            active={activeView === "b"}
+            data-testid="surface-b"
+            scrollRole="primary"
+          >
+            <div style={{ height: 2000 }}>View B</div>
+          </RenderSafeScrollSurface>
         </CollapsibleHeaderProvider>
       );
     }
 
-    render(<Page />);
+    render(<DualPrimaryHarness />);
+    const surfaceA = screen.getByTestId("surface-a");
+    const surfaceB = screen.getByTestId("surface-b");
+    stubGeometry(surfaceA, { clientHeight: 600, scrollHeight: 2000 });
+    stubGeometry(surfaceB, { clientHeight: 600, scrollHeight: 2000 });
 
-    const headerShell =
-      screen.getByTestId("header").parentElement?.parentElement;
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
+    // 在视图 A 向下滚动收起页头
+    scrollTo(surfaceA, 500);
+    expectHeaderVisibility(true);
 
-    const scrollSurface = screen.getByTestId("scroll-surface");
+    // 切换到位于顶部的视图 B：自动展开页头
+    fireEvent.click(screen.getByRole("button", { name: "view-b" }));
+    expectHeaderVisibility(false);
 
-    // 1. Within topThreshold (<=10) -> stays expanded
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 8 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
+    // 隐藏状态下视图 A 的滚动事件不应干扰视图 B
+    scrollTo(surfaceA, 600);
+    expectHeaderVisibility(false);
 
-    // 2. Scroll down past topThreshold -> immediately collapses
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 25 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("true");
-
-    // 3. Keep scrolling down -> stays collapsed
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 60 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("true");
-
-    // 4. Scroll up (backward) -> immediately re-expands
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 45 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
-
-    // 5. Jump back to top (<=10) -> always expanded
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 0 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
+    // 切回已滚动到 600 的保活视图 A：自动恢复折叠态
+    fireEvent.click(screen.getByRole("button", { name: "view-a" }));
+    expectHeaderVisibility(true);
   });
 
-  it("resets with a real scroll baseline so an upward nudge stays expanded", () => {
-    function Page() {
-      const collapsible = useCollapsibleHeader();
+  it("self-heals collapsed header without scroll events when content shrinks or primary surface unmounts", () => {
+    function DynamicPrimaryHarness() {
+      const [mode, setMode] = useState<"long" | "short" | "empty">("long");
       return (
-        <div data-testid="bounded-route">
+        <CollapsibleHeaderProvider topThreshold={10}>
           <CollapsibleHeader>
-            <header data-testid="header">My Page Title</header>
+            <h1 data-testid="header">{HEADER_TITLE}</h1>
           </CollapsibleHeader>
-          <button onClick={() => collapsible?.reset(400)} type="button">
-            reset
+          <button onClick={() => setMode("short")} type="button">
+            shrink
           </button>
-          <RenderSafeScrollSurface data-testid="scroll-surface">
-            <div style={{ height: 2000 }}>Long Content</div>
-          </RenderSafeScrollSurface>
-        </div>
+          <button onClick={() => setMode("empty")} type="button">
+            unmount-primary
+          </button>
+          <button onClick={() => setMode("long")} type="button">
+            restore-long
+          </button>
+          {mode !== "empty" ? (
+            <RenderSafeScrollSurface
+              data-testid="dynamic-surface"
+              scrollRole="primary"
+            >
+              <div style={{ height: mode === "long" ? 2000 : 700 }}>
+                {mode}
+              </div>
+            </RenderSafeScrollSurface>
+          ) : (
+            <div data-testid="empty-state">No results</div>
+          )}
+        </CollapsibleHeaderProvider>
       );
     }
 
-    render(
-      <CollapsibleHeaderProvider topThreshold={10}>
-        <Page />
-      </CollapsibleHeaderProvider>,
-    );
+    render(<DynamicPrimaryHarness />);
+    const surface = screen.getByTestId("dynamic-surface");
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 2000 });
 
-    const headerShell =
-      screen.getByTestId("header").parentElement?.parentElement;
-    const scrollSurface = screen.getByTestId("scroll-surface");
+    // 滚到 scrollTop=50 收起页头
+    scrollTo(surface, 50);
+    expectHeaderVisibility(true);
 
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 400 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("true");
+    // 筛选后列表高度缩短至 700（maxTop = 100 <= 128），即使浏览器未派发 scroll 事件也必须在提交后自愈展开
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 700 });
+    fireEvent.click(screen.getByRole("button", { name: "shrink" }));
+    expectHeaderVisibility(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "reset" }));
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
+    // 恢复长列表并再次折叠页头
+    stubGeometry(surface, { clientHeight: 600, scrollHeight: 2000 });
+    fireEvent.click(screen.getByRole("button", { name: "restore-long" }));
+    scrollTo(surface, 500);
+    expectHeaderVisibility(true);
 
-    // 395 是从 400 向上回滚 5px，不能被当成向下滚动再次收起。
-    act(() => {
-      fireEvent.scroll(scrollSurface, { target: { scrollTop: 395 } });
-    });
-    expect(headerShell?.getAttribute("data-collapsed")).toBe("false");
+    // 当活跃主滚动面因空状态/错误态/加载态卸载时，自动自愈展开页头，绝不永久锁死隐藏
+    fireEvent.click(screen.getByRole("button", { name: "unmount-primary" }));
+    expect(screen.getByTestId("empty-state")).toBeTruthy();
+    expectHeaderVisibility(false);
   });
 });

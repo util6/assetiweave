@@ -4,6 +4,7 @@ import type { ConversationSessionDetail } from "../../types";
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -83,6 +84,9 @@ vi.mock("../../services/conversations", async () => {
     searchConversationRecords: searchConversationRecordsMock,
   };
 });
+
+// 整页 + 虚拟化 + 渲染调度器在并行跑多个测试文件时可能超出默认 1s。
+configure({ asyncUtilTimeout: 5_000 });
 
 let testQueryClient: QueryClient;
 let onNotifyError: ReturnType<typeof vi.fn<(message: string) => void>>;
@@ -164,7 +168,7 @@ describe("ConversationsPage detail query cache", () => {
     expect(screen.queryByText("Loading session...")).toBeNull();
     expect(getConversationSessionMock).toHaveBeenCalledTimes(1);
     view.unmount();
-  });
+  }, 20_000);
 
   it("keeps showing the newly selected session when an older detail response lands late", async () => {
     const firstLoad = createDeferred<ConversationSessionDetail>();
@@ -197,7 +201,7 @@ describe("ConversationsPage detail query cache", () => {
       0,
     );
     expect(screen.queryByText("Turn first")).toBeNull();
-  });
+  }, 20_000);
 
   it("refetches the open session detail after a background sync completes", async () => {
     const view = renderPage("session");

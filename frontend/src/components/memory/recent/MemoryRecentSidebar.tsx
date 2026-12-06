@@ -6,6 +6,7 @@ import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
+import { RenderSafeScrollSurface } from "../../common/rendering";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
 import type { DateRailDayGroup, RecentViewMode } from "./recentModel";
 
@@ -58,7 +59,7 @@ export function MemoryRecentSidebar({
         </span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+      <RenderSafeScrollSurface className="min-h-0 flex-1 p-2.5" tabIndex={0}>
         {view === "project" ? (
           <div className="flex flex-col gap-2">
             <Button
@@ -266,7 +267,7 @@ export function MemoryRecentSidebar({
             })}
           </div>
         )}
-      </div>
+      </RenderSafeScrollSurface>
     </Panel>
   );
 }

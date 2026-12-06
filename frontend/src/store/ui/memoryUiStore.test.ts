@@ -32,6 +32,25 @@ describe("memoryUiStore", () => {
     ]);
   });
 
+  it("toggles collapsed topic keys and clears them on reset", () => {
+    const store = useMemoryUiStore.getState();
+    store.toggleCollapsedTopicKey("assetiweave::topic-1");
+    store.toggleCollapsedTopicKey("assetiweave::topic-2");
+
+    expect(useMemoryUiStore.getState().collapsedTopicKeys).toEqual([
+      "assetiweave::topic-1",
+      "assetiweave::topic-2",
+    ]);
+
+    useMemoryUiStore.getState().toggleCollapsedTopicKey("assetiweave::topic-1");
+    expect(useMemoryUiStore.getState().collapsedTopicKeys).toEqual([
+      "assetiweave::topic-2",
+    ]);
+
+    useMemoryUiStore.getState().reset();
+    expect(useMemoryUiStore.getState().collapsedTopicKeys).toEqual([]);
+  });
+
   it("keeps recent filters and scroll position and resets them on demand", () => {
     const store = useMemoryUiStore.getState();
     store.setView("time");

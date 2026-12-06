@@ -24,7 +24,7 @@ import { SessionShortIdChip } from "../../conversations/SessionShortIdChip";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
+import { LazyTooltip } from "../../ui/tooltip";
 import {
   buildNodeNavigationTarget,
   buildParentNavigationTarget,
@@ -133,7 +133,7 @@ export function MemoryNodeCard({
       className={clsx(
         "group relative flex items-start gap-3.5 rounded-2xl border p-3.5 sm:p-4 transition-[transform,border-color,background-color,box-shadow] duration-200",
         highlightUnexplored && isUnexplored
-          ? "border-status-conflict/40 bg-[linear-gradient(145deg,rgb(var(--theme-card-bg)/0.92),rgb(var(--theme-card-header)/0.8))] shadow-[0_8px_24px_rgb(var(--theme-glow)/0.08)]"
+          ? "border-status-conflict/40 bg-[linear-gradient(145deg,rgb(var(--theme-card-bg)/0.92),rgb(var(--theme-card-header)/0.8))]"
           : "border-theme-card-border/75 bg-theme-card/82 hover:border-theme-nav-active-border/55 hover:bg-theme-card/95",
         "hover:-translate-y-px active:translate-y-0",
         isDismissed && "opacity-70",
@@ -142,45 +142,42 @@ export function MemoryNodeCard({
       data-node-status={node.status}
     >
       {/* Left Anchor Column: Real AssetIWeave Agent Squircle Icon + Status Indicator Dot */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            aria-label={
-              agentDisplayName || t(`memory.recent.status.${node.status}`)
-            }
-            className="relative mt-0.5 shrink-0"
-          >
-            {hasAgent ? (
-              <AppBrandBadge
-                appKind={node.sourceAgent}
-                className="size-10 text-body-sm font-bold shadow-[var(--theme-shadow-control-inset)]"
-                displayName={agentDisplayName}
-                iconClassName="size-5"
-                shortcuts={appShortcuts}
-              />
-            ) : (
-              <span
-                className={clsx(
-                  APP_SHORTCUT_ICON_FRAME_CLASS,
-                  "size-10 border-theme-control-border/75 bg-theme-control/75 text-on-surface-variant",
-                )}
-              >
-                <GitBranch size={17} />
-              </span>
-            )}
-            <span
-              aria-hidden="true"
-              className={clsx(
-                "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-theme-card",
-                statusDotClass(node.status),
-              )}
+      <LazyTooltip
+        content={agentDisplayName || t(`memory.recent.status.${node.status}`)}
+      >
+        <div
+          aria-label={
+            agentDisplayName || t(`memory.recent.status.${node.status}`)
+          }
+          className="relative mt-0.5 shrink-0"
+        >
+          {hasAgent ? (
+            <AppBrandBadge
+              appKind={node.sourceAgent}
+              className="size-10 text-body-sm font-bold shadow-[var(--theme-shadow-control-inset)]"
+              displayName={agentDisplayName}
+              iconClassName="size-5"
+              shortcuts={appShortcuts}
             />
-          </div>
-        </TooltipTrigger>
-        <TooltipContent>
-          {agentDisplayName || t(`memory.recent.status.${node.status}`)}
-        </TooltipContent>
-      </Tooltip>
+          ) : (
+            <span
+              className={clsx(
+                APP_SHORTCUT_ICON_FRAME_CLASS,
+                "size-10 border-theme-control-border/75 bg-theme-control/75 text-on-surface-variant",
+              )}
+            >
+              <GitBranch size={17} />
+            </span>
+          )}
+          <span
+            aria-hidden="true"
+            className={clsx(
+              "absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-theme-card",
+              statusDotClass(node.status),
+            )}
+          />
+        </div>
+      </LazyTooltip>
 
       {/* Right Content Stage (A+B): Top Metadata & Actions -> Dominant Content Stage -> Slim Parent Row */}
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -252,70 +249,64 @@ export function MemoryNodeCard({
 
             {onStatusChange && !isDismissed && (
               <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      aria-checked={isCompleted}
-                      aria-label={
-                        isCompleted
-                          ? `${t("memory.recent.action.markUnexplored")}: ${node.id}`
-                          : `${t("memory.recent.action.markCompleted")}: ${node.id}`
-                      }
-                      className={clsx(
-                        "group/checkbox size-7 rounded-xl border transition-[transform,border-color,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0",
-                        isCompleted
-                          ? "border-status-create/60 bg-status-create text-theme-button-primary-fg hover:bg-status-create/90 hover:text-theme-button-primary-fg"
-                          : "border-theme-control-border/85 bg-theme-control/75 text-transparent hover:border-status-create/60 hover:bg-status-create/10",
-                      )}
-                      disabled={updating}
-                      onClick={() =>
-                        onStatusChange(
-                          node,
-                          isCompleted ? "unexplored" : "completed",
-                        )
-                      }
-                      role="checkbox"
-                      size="icon-sm"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <Check
-                        className={clsx(
-                          "transition-opacity duration-150",
-                          isCompleted
-                            ? "opacity-100"
-                            : "text-status-create opacity-0 group-hover/checkbox:opacity-50",
-                        )}
-                        size={13}
-                        strokeWidth={2.75}
-                      />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {isCompleted
+                <LazyTooltip
+                  content={
+                    isCompleted
                       ? t("memory.recent.action.markUnexplored")
-                      : t("memory.recent.action.markCompleted")}
-                  </TooltipContent>
-                </Tooltip>
+                      : t("memory.recent.action.markCompleted")
+                  }
+                >
+                  <Button
+                    aria-checked={isCompleted}
+                    aria-label={
+                      isCompleted
+                        ? `${t("memory.recent.action.markUnexplored")}: ${node.id}`
+                        : `${t("memory.recent.action.markCompleted")}: ${node.id}`
+                    }
+                    className={clsx(
+                      "group/checkbox size-7 rounded-xl border transition-[transform,border-color,background-color,color] duration-200 hover:-translate-y-px active:translate-y-0",
+                      isCompleted
+                        ? "border-status-create/60 bg-status-create text-theme-button-primary-fg hover:bg-status-create/90 hover:text-theme-button-primary-fg"
+                        : "border-theme-control-border/85 bg-theme-control/75 text-transparent hover:border-status-create/60 hover:bg-status-create/10",
+                    )}
+                    disabled={updating}
+                    onClick={() =>
+                      onStatusChange(
+                        node,
+                        isCompleted ? "unexplored" : "completed",
+                      )
+                    }
+                    role="checkbox"
+                    size="icon-sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Check
+                      className={clsx(
+                        "transition-opacity duration-150",
+                        isCompleted
+                          ? "opacity-100"
+                          : "text-status-create opacity-0 group-hover/checkbox:opacity-50",
+                      )}
+                      size={13}
+                      strokeWidth={2.75}
+                    />
+                  </Button>
+                </LazyTooltip>
 
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      aria-label={`${t("memory.recent.action.dismiss")}: ${node.id}`}
-                      className="size-7 rounded-full"
-                      disabled={updating}
-                      onClick={() => onStatusChange(node, "dismissed")}
-                      size="icon-sm"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <EyeOff size={14} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {t("memory.recent.action.dismiss")}
-                  </TooltipContent>
-                </Tooltip>
+                <LazyTooltip content={t("memory.recent.action.dismiss")}>
+                  <Button
+                    aria-label={`${t("memory.recent.action.dismiss")}: ${node.id}`}
+                    className="size-7 rounded-full"
+                    disabled={updating}
+                    onClick={() => onStatusChange(node, "dismissed")}
+                    size="icon-sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <EyeOff size={14} />
+                  </Button>
+                </LazyTooltip>
               </>
             )}
 
@@ -335,23 +326,20 @@ export function MemoryNodeCard({
             )}
 
             {onNavigateSession && navTarget && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    aria-label={`${jumpButtonLabel}: ${node.id}`}
-                    className="h-7 rounded-full px-2.5 font-mono text-caption"
-                    disabled={isUnavailable}
-                    onClick={() => onNavigateSession(navTarget)}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    <span>{jumpButtonLabel}</span>
-                    <ExternalLink size={11} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{jumpButtonTooltip}</TooltipContent>
-              </Tooltip>
+              <LazyTooltip content={jumpButtonTooltip}>
+                <Button
+                  aria-label={`${jumpButtonLabel}: ${node.id}`}
+                  className="h-7 rounded-full px-2.5 font-mono text-caption"
+                  disabled={isUnavailable}
+                  onClick={() => onNavigateSession(navTarget)}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <span>{jumpButtonLabel}</span>
+                  <ExternalLink size={11} />
+                </Button>
+              </LazyTooltip>
             )}
           </div>
         </div>
@@ -388,28 +376,25 @@ export function MemoryNodeCard({
 
             {parentTurnLabel &&
               (onNavigateSession && parentNavTarget ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      aria-label={t("memory.recent.parentJumpAria", {
-                        anchor: parentAnchorLabel ?? node.parentId ?? "",
-                      })}
-                      className="h-6 shrink-0 rounded-full px-2 font-mono text-caption"
-                      onClick={() => onNavigateSession(parentNavTarget)}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      <span>{parentTurnLabel}</span>
-                      <ArrowUpRight className="text-primary/80" size={11} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {t("memory.recent.parentJumpAria", {
+                <LazyTooltip
+                  content={t("memory.recent.parentJumpAria", {
+                    anchor: parentAnchorLabel ?? node.parentId ?? "",
+                  })}
+                >
+                  <Button
+                    aria-label={t("memory.recent.parentJumpAria", {
                       anchor: parentAnchorLabel ?? node.parentId ?? "",
                     })}
-                  </TooltipContent>
-                </Tooltip>
+                    className="h-6 shrink-0 rounded-full px-2 font-mono text-caption"
+                    onClick={() => onNavigateSession(parentNavTarget)}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    <span>{parentTurnLabel}</span>
+                    <ArrowUpRight className="text-primary/80" size={11} />
+                  </Button>
+                </LazyTooltip>
               ) : (
                 <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-theme-control-border/75 bg-theme-control/65 px-2 font-mono text-caption text-on-surface-variant">
                   {parentTurnLabel}

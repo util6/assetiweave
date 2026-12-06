@@ -101,10 +101,7 @@ import {
   type ConversationProjectSessionGroup,
 } from "../../components/conversations/AppSessionBrowser";
 import { PageHeader } from "../../components/foundation/PageHeader";
-import {
-  CollapsibleHeader,
-  CollapsibleHeaderProvider,
-} from "../../components/common/CollapsibleHeader";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import {
@@ -1343,6 +1340,178 @@ export function ConversationsPage({
     );
   }, [syncTask?.progress?.completed_adapter_ids]);
 
+  const toolbarNode =
+    sessionView === "browser" ? (
+      <DataToolbar
+        actions={
+          <>
+            <ToolbarTextButton
+              icon={<Settings size={16} />}
+              label={t("toolbar.settings")}
+              onClick={() => onOpenSettings("conversations.sessions")}
+            />
+            <ToolbarActionButton
+              disabled={searchIndexRunning}
+              icon={<Layers3 size={17} />}
+              label={
+                searchIndexRunning
+                  ? t("conversation.searchIndex.building")
+                  : t("conversation.searchIndex.rebuild")
+              }
+              onClick={() => void handleSearchIndexRebuild()}
+              text={
+                searchIndexRunning
+                  ? t("conversation.searchIndex.building")
+                  : t("conversation.searchIndex.rebuild")
+              }
+            />
+            <ToolbarActionButton
+              disabled={syncRunning}
+              icon={<PackageCheck size={17} />}
+              label={t("conversation.scriptMarket.inlineTitle")}
+              onClick={() => setImportDialogOpen(true)}
+              text={t("conversation.scriptMarket.inlineTitle")}
+            />
+            <ToolbarActionButton
+              disabled={webAccountWorkspace.syncRunning}
+              icon={<RefreshCw size={17} />}
+              label={
+                webAccountWorkspace.syncRunning
+                  ? t("conversation.toolbar.syncing")
+                  : t("conversation.toolbar.sync")
+              }
+              onClick={() => void handleSync()}
+              primary
+              text={
+                webAccountWorkspace.syncRunning
+                  ? t("conversation.toolbar.syncing")
+                  : t("conversation.toolbar.sync")
+              }
+            />
+          </>
+        }
+        ariaLabel={t("conversation.toolbar.aria")}
+        compact={appSettings.conversations.sessionToolbarCompact}
+        leading={
+          <>
+            <DebouncedToolbarSearch
+              className="w-[min(22rem,100%)] max-[980px]:w-64"
+              commitDelayMs={SESSION_SEARCH_COMMIT_DELAY_MS}
+              commitImmediatelyWhen={isConversationShortIdQuery}
+              onChange={setQuery}
+              placeholder={t("conversation.toolbar.searchPlaceholder")}
+              resetSignal={currentRecordKind}
+              searching={sessionSearchLoading}
+              submitLabel={t("conversation.toolbar.searchSubmit")}
+              value={query}
+            />
+            <ConversationSearchTrigger
+              activeQuery={effectiveContentQuery}
+              onClick={() => setEffectiveContentSearchDialogOpen(true)}
+              placeholder={t("conversation.search.contentPlaceholder")}
+              resultCount={
+                effectiveContentSearchResult
+                  ? effectiveContentSearchResult.totalCount
+                  : null
+              }
+              resultCountLabel={
+                effectiveContentSearchResult
+                  ? t("conversation.search.triggerResults", {
+                      count: effectiveContentSearchResult.totalCount,
+                    })
+                  : undefined
+              }
+              searching={Boolean(globalSearch?.activeTask)}
+              searchingLabel={t("conversation.search.triggerSearching")}
+              searchingQuery={globalSearch?.activeTask?.query}
+              shortcut="⌘K"
+            />
+            <ToolbarSingleSelectDropdown
+              ariaLabel={t("conversation.toolbar.sessionSort")}
+              icon={<ArrowDownWideNarrow size={15} />}
+              onChange={setSessionSortBy}
+              options={[
+                {
+                  label: t("conversation.toolbar.sort.updated"),
+                  value: "updated",
+                },
+                {
+                  label: t("conversation.toolbar.sort.started"),
+                  value: "started",
+                },
+                { label: t("toolbar.sort.name"), value: "title" },
+                {
+                  label: t("conversation.toolbar.sort.turnCount"),
+                  value: "turn-count",
+                },
+              ]}
+              value={sessionSortBy}
+            />
+            <ToolbarSortDirectionButton
+              direction={sessionSortDirection}
+              label={t("toolbar.sort.direction.label")}
+              onClick={() =>
+                setSessionSortDirection(
+                  sessionSortDirection === "desc" ? "asc" : "desc",
+                )
+              }
+              title={t(
+                sessionSortDirection === "desc"
+                  ? "toolbar.sort.direction.descTitle"
+                  : "toolbar.sort.direction.ascTitle",
+              )}
+            />
+            {availableModelTags.length > 0 ? (
+              <ModelTagFilterDropdown
+                onClear={clearModelTagFilters}
+                onManageModelTags={() => onOpenSettings("models.tags")}
+                onToggleTag={toggleModelTagFilter}
+                selectedTagIds={selectedModelTagIds}
+                t={t}
+                tags={availableModelTags}
+              />
+            ) : null}
+          </>
+        }
+        sticky
+        stickyBleed
+      />
+    ) : (
+      <div className="sticky top-[calc(var(--app-toolbar-top)+var(--app-notification-offset,0px))] z-10 -mx-[var(--app-page-x)] bg-theme-toolbar/78 shadow-[0_12px_28px_rgb(var(--theme-panel-shadow)/0.18)] backdrop-blur-xl">
+        <section
+          aria-label={t("conversation.content.filterAria")}
+          className="conversation-section-header flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto px-[var(--app-page-x)] py-3"
+        >
+          <ToolbarActionButton
+            icon={<ArrowLeft size={16} />}
+            label={t("conversation.session.backToBrowser")}
+            onClick={handleCloseSession}
+            text={t("conversation.session.back")}
+          />
+          <ConversationContentFilter
+            availableTypes={availableContentTypes}
+            colors={appSettings.conversations.contentCardColors}
+            onChange={(type, checked) => updateContentVisibility(type, checked)}
+            t={t}
+            visibility={contentVisibility}
+          />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <ToolbarActionButton
+              icon={<Download size={16} />}
+              label={t("conversation.session.exportMarkdown")}
+              onClick={() =>
+                openExportDialog(
+                  selectedTurnIds.size > 0 ? "turns" : "session",
+                  selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
+                )
+              }
+              text={t("toolbar.export")}
+            />
+          </div>
+        </section>
+      </div>
+    );
+
   return (
     <ConversationShell
       headerActions={
@@ -1389,187 +1558,10 @@ export function ConversationsPage({
           ? "conversation.webRecords.title"
           : "conversation.sessions.title",
       )}
-      subtitle={t(
-        webRecordMode
-          ? "conversation.webRecords.subtitle"
-          : "conversation.sessions.subtitle",
-      )}
+      toolbar={toolbarNode}
       onManualOpen={onManualOpen}
       t={t}
     >
-      {sessionView === "browser" ? (
-        <DataToolbar
-          actions={
-            <>
-              <ToolbarTextButton
-                icon={<Settings size={16} />}
-                label={t("toolbar.settings")}
-                onClick={() => onOpenSettings("conversations.sessions")}
-              />
-              <ToolbarActionButton
-                disabled={searchIndexRunning}
-                icon={<Layers3 size={17} />}
-                label={
-                  searchIndexRunning
-                    ? t("conversation.searchIndex.building")
-                    : t("conversation.searchIndex.rebuild")
-                }
-                onClick={() => void handleSearchIndexRebuild()}
-                text={
-                  searchIndexRunning
-                    ? t("conversation.searchIndex.building")
-                    : t("conversation.searchIndex.rebuild")
-                }
-              />
-              <ToolbarActionButton
-                disabled={syncRunning}
-                icon={<PackageCheck size={17} />}
-                label={t("conversation.scriptMarket.inlineTitle")}
-                onClick={() => setImportDialogOpen(true)}
-                text={t("conversation.scriptMarket.inlineTitle")}
-              />
-              <ToolbarActionButton
-                disabled={webAccountWorkspace.syncRunning}
-                icon={<RefreshCw size={17} />}
-                label={
-                  webAccountWorkspace.syncRunning
-                    ? t("conversation.toolbar.syncing")
-                    : t("conversation.toolbar.sync")
-                }
-                onClick={() => void handleSync()}
-                primary
-                text={
-                  webAccountWorkspace.syncRunning
-                    ? t("conversation.toolbar.syncing")
-                    : t("conversation.toolbar.sync")
-                }
-              />
-            </>
-          }
-          ariaLabel={t("conversation.toolbar.aria")}
-          compact={appSettings.conversations.sessionToolbarCompact}
-          leading={
-            <>
-              <DebouncedToolbarSearch
-                className="w-[min(22rem,100%)] max-[980px]:w-64"
-                commitDelayMs={SESSION_SEARCH_COMMIT_DELAY_MS}
-                commitImmediatelyWhen={isConversationShortIdQuery}
-                onChange={setQuery}
-                placeholder={t("conversation.toolbar.searchPlaceholder")}
-                resetSignal={currentRecordKind}
-                searching={sessionSearchLoading}
-                submitLabel={t("conversation.toolbar.searchSubmit")}
-                value={query}
-              />
-              <ConversationSearchTrigger
-                activeQuery={effectiveContentQuery}
-                onClick={() => setEffectiveContentSearchDialogOpen(true)}
-                placeholder={t("conversation.search.contentPlaceholder")}
-                resultCount={
-                  effectiveContentSearchResult
-                    ? effectiveContentSearchResult.totalCount
-                    : null
-                }
-                resultCountLabel={
-                  effectiveContentSearchResult
-                    ? t("conversation.search.triggerResults", {
-                        count: effectiveContentSearchResult.totalCount,
-                      })
-                    : undefined
-                }
-                searching={Boolean(globalSearch?.activeTask)}
-                searchingLabel={t("conversation.search.triggerSearching")}
-                searchingQuery={globalSearch?.activeTask?.query}
-                shortcut="⌘K"
-              />
-              <ToolbarSingleSelectDropdown
-                ariaLabel={t("conversation.toolbar.sessionSort")}
-                icon={<ArrowDownWideNarrow size={15} />}
-                onChange={setSessionSortBy}
-                options={[
-                  {
-                    label: t("conversation.toolbar.sort.updated"),
-                    value: "updated",
-                  },
-                  {
-                    label: t("conversation.toolbar.sort.started"),
-                    value: "started",
-                  },
-                  { label: t("toolbar.sort.name"), value: "title" },
-                  {
-                    label: t("conversation.toolbar.sort.turnCount"),
-                    value: "turn-count",
-                  },
-                ]}
-                value={sessionSortBy}
-              />
-              <ToolbarSortDirectionButton
-                direction={sessionSortDirection}
-                label={t("toolbar.sort.direction.label")}
-                onClick={() =>
-                  setSessionSortDirection(
-                    sessionSortDirection === "desc" ? "asc" : "desc",
-                  )
-                }
-                title={t(
-                  sessionSortDirection === "desc"
-                    ? "toolbar.sort.direction.descTitle"
-                    : "toolbar.sort.direction.ascTitle",
-                )}
-              />
-              {availableModelTags.length > 0 ? (
-                <ModelTagFilterDropdown
-                  onClear={clearModelTagFilters}
-                  onManageModelTags={() => onOpenSettings("models.tags")}
-                  onToggleTag={toggleModelTagFilter}
-                  selectedTagIds={selectedModelTagIds}
-                  t={t}
-                  tags={availableModelTags}
-                />
-              ) : null}
-            </>
-          }
-          sticky
-          stickyBleed
-        />
-      ) : (
-        <div className="sticky top-[calc(var(--app-toolbar-top)+var(--app-notification-offset,0px))] z-10 -mx-[var(--app-page-x)] bg-theme-toolbar/78 shadow-[0_12px_28px_rgb(var(--theme-panel-shadow)/0.18)] backdrop-blur-xl">
-          <section
-            aria-label={t("conversation.content.filterAria")}
-            className="conversation-section-header flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto px-[var(--app-page-x)] py-3"
-          >
-            <ToolbarActionButton
-              icon={<ArrowLeft size={16} />}
-              label={t("conversation.session.backToBrowser")}
-              onClick={handleCloseSession}
-              text={t("conversation.session.back")}
-            />
-            <ConversationContentFilter
-              availableTypes={availableContentTypes}
-              colors={appSettings.conversations.contentCardColors}
-              onChange={(type, checked) =>
-                updateContentVisibility(type, checked)
-              }
-              t={t}
-              visibility={contentVisibility}
-            />
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              <ToolbarActionButton
-                icon={<Download size={16} />}
-                label={t("conversation.session.exportMarkdown")}
-                onClick={() =>
-                  openExportDialog(
-                    selectedTurnIds.size > 0 ? "turns" : "session",
-                    selectedTurnIds.size > 0 ? [...selectedTurnIds] : [],
-                  )
-                }
-                text={t("toolbar.export")}
-              />
-            </div>
-          </section>
-        </div>
-      )}
-
       <ConversationSearchDialog
         activeTask={globalSearch?.activeTask ?? null}
         adapterId={effectiveContentSearchAdapterId}
@@ -1702,6 +1694,7 @@ export function ConversationsPage({
         {sessionView === "detail" ? (
           <div className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
             <SessionTurnWorkspace
+              active={sessionView === "detail"}
               adapterVersion={
                 adapters.find(
                   (adapter) =>
@@ -1850,29 +1843,27 @@ function matchesTurnAnchor(turn: ConversationTurnRecord, blockId: string) {
   return false;
 }
 
-function ConversationShellContent({
+export function ConversationShell({
   children,
   headerActions,
   onManualOpen,
   style,
-  subtitle,
   t,
   title,
+  toolbar,
 }: {
   children: ReactNode;
   headerActions?: ReactNode;
   onManualOpen: () => void;
   style?: CSSProperties;
-  subtitle: string;
   t: Translator;
   title: string;
+  toolbar?: ReactNode;
 }) {
   return (
-    <div
-      className="app-bounded-route flex w-full flex-col px-[var(--app-page-x)] py-6"
-      style={style}
-    >
-      <CollapsibleHeader className="mb-5">
+    <WorkspacePageShell
+      className="gap-0 py-6"
+      header={
         <PageHeader
           actions={headerActions}
           eyebrow={t("conversation.eyebrow")}
@@ -1880,25 +1871,13 @@ function ConversationShellContent({
           title={title}
           titleAction={<ManualHelpButton onOpen={onManualOpen} />}
         />
-      </CollapsibleHeader>
+      }
+      headerClassName="mb-5"
+      style={style}
+      toolbar={toolbar}
+    >
       {children}
-    </div>
-  );
-}
-
-export function ConversationShell(props: {
-  children: ReactNode;
-  headerActions?: ReactNode;
-  onManualOpen: () => void;
-  style?: CSSProperties;
-  subtitle: string;
-  t: Translator;
-  title: string;
-}) {
-  return (
-    <CollapsibleHeaderProvider>
-      <ConversationShellContent {...props} />
-    </CollapsibleHeaderProvider>
+    </WorkspacePageShell>
   );
 }
 
@@ -2137,6 +2116,7 @@ export function SessionTurnWorkspace({
   onOpenSubagentSession,
   onPickOutputRoot,
   onReturnToParentSession,
+  active = true,
   onTurnSelect,
   onTurnSelectionChange,
   focusTurn,
@@ -2155,6 +2135,7 @@ export function SessionTurnWorkspace({
   turns,
   visibility,
 }: {
+  active?: boolean;
   activeSearchTarget?: ConversationSearchTarget | null;
   adapterVersion?: string;
   columnMinWidth?: number;
@@ -2381,6 +2362,7 @@ export function SessionTurnWorkspace({
       {session && selectedTurnDetail ? (
         <TurnPreview
           key={`${session.session.id}:${selectedTurnDetail.turn.id}`}
+          active={active}
           activeSearchTarget={activeSearchTarget}
           adapterVersion={adapterVersion}
           contentCardColors={contentCardColors}
@@ -2424,7 +2406,7 @@ export function SessionTurnWorkspace({
   return (
     <ResizableColumns
       ariaLabel={t("layout.resizeColumns")}
-      className="conversation-readable conversation-surface mt-5 min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
+      className="conversation-readable conversation-surface mt-5 h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
       columns={[
         { defaultWeight: 0.42 },
         { defaultWeight: 1.58, minWidthScale: 1.35 },
@@ -2747,6 +2729,7 @@ function TurnListItem({
 }
 
 export function TurnPreview({
+  active = true,
   activeSearchTarget,
   adapterVersion = "unknown",
   contentCardColors,
@@ -2767,6 +2750,7 @@ export function TurnPreview({
   turnListToggle,
   visibility = DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
 }: {
+  active?: boolean;
   activeSearchTarget?: ConversationSearchTarget | null;
   adapterVersion?: string;
   contentCardColors?: ConversationContentCardColorSettings;
@@ -2965,9 +2949,11 @@ export function TurnPreview({
         </div>
       </header>
       <RenderSafeScrollSurface
+        active={active}
         aria-label={title}
         className="min-h-0 flex-1"
         ref={previewScrollRef}
+        scrollRole="primary"
         tabIndex={0}
       >
         <RenderActivityProvider scrollElementRef={previewScrollRef}>

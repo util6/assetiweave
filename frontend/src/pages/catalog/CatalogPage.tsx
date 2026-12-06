@@ -23,11 +23,8 @@ import {
   ToolbarSortDirectionButton,
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
-import {
-  CollapsibleHeader,
-  useCollapsibleHeaderState,
-} from "../../components/common/CollapsibleHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
 import type { CatalogController } from "../../hooks/catalog/useCatalogController";
@@ -258,12 +255,9 @@ export function CatalogPage({
     }
   }
 
-  const { visible: headerVisible, onScroll: onHeaderScroll } =
-    useCollapsibleHeaderState();
-
   return (
-    <section className="app-bounded-route flex flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]">
-      <CollapsibleHeader visible={headerVisible}>
+    <WorkspacePageShell
+      header={
         <PageHeader
           actions={
             <PageMetrics
@@ -290,115 +284,118 @@ export function CatalogPage({
           title={t("catalog.page.title")}
           titleAction={<ManualHelpButton onOpen={onManualOpen} />}
         />
-      </CollapsibleHeader>
-
-      <AssetToolbar
-        actionGroups={[
-          [
+      }
+      toolbar={
+        <AssetToolbar
+          actionGroups={[
+            [
+              {
+                disabled: catalog.busy || catalog.refreshingMountStatus,
+                icon: <RefreshCw size={17} />,
+                label: t("toolbar.refreshMountStatus"),
+                onClick: () => void catalog.refreshMountStatus(),
+              },
+              {
+                icon: <Settings size={17} />,
+                label: t("toolbar.settings"),
+                onClick: onOpenSettings,
+              },
+            ],
+          ]}
+          ariaLabel={t("toolbar.aria.assetActions")}
+          filterControls={
+            <>
+              <ToolbarMultiSelectDropdown
+                allLabel={t("toolbar.filter.all", {
+                  count: catalog.assets.length,
+                })}
+                ariaLabel={t("toolbar.filter.kind")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<Filter size={15} />}
+                label={t("toolbar.filter.kind")}
+                onClear={() => setKindFilters([])}
+                onToggleValue={(value) =>
+                  setKindFilters((current) => toggleFilterValue(current, value))
+                }
+                options={kindFilterOptions}
+                selectedValues={kindFilters}
+              />
+              <ToolbarMultiSelectDropdown
+                allLabel={t("toolbar.filter.sourceAll", {
+                  count: catalog.sources.length,
+                })}
+                ariaLabel={t("toolbar.filter.source")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<FolderOpen size={15} />}
+                label={t("toolbar.filter.source")}
+                onClear={() => setSourceFilters([])}
+                onToggleValue={(value) =>
+                  setSourceFilters((current) =>
+                    toggleFilterValue(current, value),
+                  )
+                }
+                options={sourceFilterOptions}
+                selectedValues={sourceFilters}
+              />
+              <ToolbarSingleSelectDropdown
+                ariaLabel={t("toolbar.sort.label")}
+                icon={<ArrowDownWideNarrow size={15} />}
+                onChange={setSortBy}
+                options={[
+                  { label: t("toolbar.sort.createdAt"), value: "created" },
+                  { label: t("toolbar.sort.updatedAt"), value: "updated" },
+                  { label: t("toolbar.sort.name"), value: "name" },
+                  { label: t("toolbar.sort.kind"), value: "kind" },
+                ]}
+                value={sortBy}
+              />
+              <ToolbarSortDirectionButton
+                direction={sortDirection}
+                label={t("toolbar.sort.direction.label")}
+                onClick={() =>
+                  setSortDirection((current) =>
+                    current === "desc" ? "asc" : "desc",
+                  )
+                }
+                title={t(
+                  sortDirection === "desc"
+                    ? "toolbar.sort.direction.descTitle"
+                    : "toolbar.sort.direction.ascTitle",
+                )}
+              />
+            </>
+          }
+          onQueryChange={catalog.setQuery}
+          onViewModeChange={setAssetViewMode}
+          query={catalog.query}
+          searchPlaceholder={t("toolbar.searchPlaceholder")}
+          searchSubmitLabel={t("toolbar.searchSubmit")}
+          sticky
+          stickyBleed
+          viewAriaLabel={t("toolbar.view.aria")}
+          viewMode={assetViewMode}
+          viewOptions={[
             {
-              disabled: catalog.busy || catalog.refreshingMountStatus,
-              icon: <RefreshCw size={17} />,
-              label: t("toolbar.refreshMountStatus"),
-              onClick: () => void catalog.refreshMountStatus(),
+              icon: <LayoutList size={17} />,
+              label: t("toolbar.view.list"),
+              value: "list",
             },
             {
-              icon: <Settings size={17} />,
-              label: t("toolbar.settings"),
-              onClick: onOpenSettings,
+              icon: <Grid3X3 size={17} />,
+              label: t("toolbar.view.grid"),
+              value: "grid",
             },
-          ],
-        ]}
-        ariaLabel={t("toolbar.aria.assetActions")}
-        filterControls={
-          <>
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.all", {
-                count: catalog.assets.length,
-              })}
-              ariaLabel={t("toolbar.filter.kind")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<Filter size={15} />}
-              label={t("toolbar.filter.kind")}
-              onClear={() => setKindFilters([])}
-              onToggleValue={(value) =>
-                setKindFilters((current) => toggleFilterValue(current, value))
-              }
-              options={kindFilterOptions}
-              selectedValues={kindFilters}
-            />
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.sourceAll", {
-                count: catalog.sources.length,
-              })}
-              ariaLabel={t("toolbar.filter.source")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<FolderOpen size={15} />}
-              label={t("toolbar.filter.source")}
-              onClear={() => setSourceFilters([])}
-              onToggleValue={(value) =>
-                setSourceFilters((current) => toggleFilterValue(current, value))
-              }
-              options={sourceFilterOptions}
-              selectedValues={sourceFilters}
-            />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("toolbar.sort.label")}
-              icon={<ArrowDownWideNarrow size={15} />}
-              onChange={setSortBy}
-              options={[
-                { label: t("toolbar.sort.createdAt"), value: "created" },
-                { label: t("toolbar.sort.updatedAt"), value: "updated" },
-                { label: t("toolbar.sort.name"), value: "name" },
-                { label: t("toolbar.sort.kind"), value: "kind" },
-              ]}
-              value={sortBy}
-            />
-            <ToolbarSortDirectionButton
-              direction={sortDirection}
-              label={t("toolbar.sort.direction.label")}
-              onClick={() =>
-                setSortDirection((current) =>
-                  current === "desc" ? "asc" : "desc",
-                )
-              }
-              title={t(
-                sortDirection === "desc"
-                  ? "toolbar.sort.direction.descTitle"
-                  : "toolbar.sort.direction.ascTitle",
-              )}
-            />
-          </>
-        }
-        onQueryChange={catalog.setQuery}
-        onViewModeChange={setAssetViewMode}
-        query={catalog.query}
-        searchPlaceholder={t("toolbar.searchPlaceholder")}
-        searchSubmitLabel={t("toolbar.searchSubmit")}
-        sticky
-        stickyBleed
-        viewAriaLabel={t("toolbar.view.aria")}
-        viewMode={assetViewMode}
-        viewOptions={[
-          {
-            icon: <LayoutList size={17} />,
-            label: t("toolbar.view.list"),
-            value: "list",
-          },
-          {
-            icon: <Grid3X3 size={17} />,
-            label: t("toolbar.view.grid"),
-            value: "grid",
-          },
-        ]}
-      />
-
+          ]}
+        />
+      }
+    >
       <RenderSafeScrollSurface
         className="min-h-0 flex-1"
+        scrollRole="primary"
         tabIndex={0}
         aria-label={t("asset.list.aria")}
-        onScroll={onHeaderScroll}
       >
         {catalog.loading ? (
           <AppSkeleton
@@ -447,7 +444,7 @@ export function CatalogPage({
         onClose={() => setDeletingAsset(null)}
         onConfirm={handleDeleteAsset}
       />
-    </section>
+    </WorkspacePageShell>
   );
 }
 

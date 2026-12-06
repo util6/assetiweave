@@ -21,7 +21,6 @@ import {
   catalogKeys,
   groupsQueryOptions,
 } from "../../app/query/catalogQueries";
-import { assetKindLabel } from "../../i18n/domain";
 import { AssetRow } from "../../components/assets/AssetRow";
 import { AssetToolbar } from "../../components/assets/AssetToolbar";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
@@ -31,9 +30,14 @@ import {
   ToolbarSortDirectionButton,
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
-import { MountStatePill } from "../../components/assets/MountStatePill";
-import { QuickMountButtons } from "../../components/assets/QuickMountButtons";
+import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { GroupBulkMountControls } from "../../components/groups/GroupBulkMountControls";
+import {
+  GroupAvatar,
+  GroupColumnView,
+  summarizeRules,
+} from "../../components/groups/GroupColumnView";
 import {
   GroupExclusiveMountControls,
   type GroupMountMode,
@@ -41,14 +45,12 @@ import {
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
-import { ResizableColumns } from "../../components/layout/ResizableColumns";
 import { SkillGroupCreateDialog } from "../../components/groups/SkillGroupCreateDialog";
 import { SkillGroupExclusiveMountDialog } from "../../components/groups/SkillGroupExclusiveMountDialog";
 import { SkillGroupEditDialog } from "../../components/groups/SkillGroupEditDialog";
-import { useI18n, type Translator } from "../../i18n/I18nProvider";
+import { useI18n } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
-import { useAppSettings } from "../../store/settings/useAppSettings";
 import {
   createSkillGroup,
   deleteSkillGroup,
@@ -66,19 +68,14 @@ import type {
   Source,
   TargetProfile,
 } from "../../types";
-import {
-  getAssetMountSummaryState,
-  groupMountStatusesByAssetId,
-} from "../../utils/mountState";
+import { groupMountStatusesByAssetId } from "../../utils/mountState";
 import { isDirectMountBlockedSource } from "../../utils/mountPolicy";
-import { displayAssetPath } from "../../utils/path";
 import {
   enabledGroupIds,
   groupMemberAssetIds,
   shouldShowGroupExclusiveMountControls,
   toggleEnabledGroupSelection,
 } from "../../utils/skillGroups";
-import { kindBadgeClass } from "../../utils/styles";
 
 interface SkillGroupsPageProps {
   appShortcuts: AppShortcut[];
@@ -586,152 +583,158 @@ export function SkillGroupsPage({
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]">
-      <PageHeader
-        actions={
-          <PageMetrics
-            metrics={[
-              { label: t("group.metric.groups"), value: groups.length },
-              { label: t("group.metric.members"), value: memberTotal },
+    <WorkspacePageShell
+      header={
+        <PageHeader
+          actions={
+            <PageMetrics
+              metrics={[
+                { label: t("group.metric.groups"), value: groups.length },
+                { label: t("group.metric.members"), value: memberTotal },
+              ]}
+            />
+          }
+          eyebrow={t("group.page.subtitle")}
+          icon={<Layers3 size={21} />}
+          title={t("group.page.title")}
+          titleAction={<ManualHelpButton onOpen={onManualOpen} />}
+        />
+      }
+      toolbar={
+        <>
+          <AssetToolbar
+            actionGroups={[
+              [
+                {
+                  disabled: busy,
+                  icon: <Plus size={17} />,
+                  label: t("group.action.create"),
+                  onClick: () => setCreateDialogOpen(true),
+                  primary: true,
+                  text: t("group.action.create"),
+                },
+              ],
+              [
+                {
+                  disabled: busy || refreshingMountStatus,
+                  icon: <RefreshCw size={17} />,
+                  label: t("toolbar.refreshMountStatus"),
+                  onClick: () => void onRefreshMountStatus(),
+                },
+                {
+                  icon: <Settings size={17} />,
+                  label: t("toolbar.settings"),
+                  onClick: onOpenSettings,
+                },
+              ],
+            ]}
+            ariaLabel={t("group.page.title")}
+            filterControls={
+              <>
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.statusAll", {
+                    count: groups.length,
+                  })}
+                  ariaLabel={t("group.toolbar.statusFilter")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<Power size={15} />}
+                  label={t("group.toolbar.statusFilter")}
+                  onClear={() => setStatusFilters([])}
+                  onToggleValue={(value) =>
+                    setStatusFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={groupStatusOptions}
+                  selectedValues={statusFilters}
+                />
+                <ToolbarSingleSelectDropdown
+                  ariaLabel={t("toolbar.sort.label")}
+                  icon={<ArrowDownWideNarrow size={15} />}
+                  onChange={setSortBy}
+                  options={[
+                    {
+                      label: t("group.toolbar.sort.sortOrder"),
+                      value: "sort-order",
+                    },
+                    { label: t("toolbar.sort.name"), value: "name" },
+                    {
+                      label: t("group.toolbar.sort.memberCount"),
+                      value: "member-count",
+                    },
+                    {
+                      label: t("group.toolbar.sort.updated"),
+                      value: "updated",
+                    },
+                  ]}
+                  value={sortBy}
+                />
+                <ToolbarSortDirectionButton
+                  direction={sortDirection}
+                  label={t("toolbar.sort.direction.label")}
+                  onClick={() =>
+                    setSortDirection((current) =>
+                      current === "desc" ? "asc" : "desc",
+                    )
+                  }
+                  title={t(
+                    sortDirection === "desc"
+                      ? "toolbar.sort.direction.descTitle"
+                      : "toolbar.sort.direction.ascTitle",
+                  )}
+                />
+              </>
+            }
+            onQueryChange={setGroupQuery}
+            onViewModeChange={setViewMode}
+            query={groupQuery}
+            searchClassName="w-72 max-[1160px]:w-full"
+            searchPlaceholder={t("group.search.groups")}
+            searchSubmitLabel={t("group.search.submitGroups")}
+            sticky
+            stickyBleed
+            viewAriaLabel={t("toolbar.view.aria")}
+            viewMode={viewMode}
+            viewOptions={[
+              {
+                icon: <LayoutList size={17} />,
+                label: t("toolbar.view.list"),
+                value: "list",
+              },
+              {
+                icon: <Columns3 size={17} />,
+                label: t("toolbar.view.columns"),
+                value: "columns",
+              },
             ]}
           />
-        }
-        eyebrow={t("group.page.subtitle")}
-        icon={<Layers3 size={21} />}
-        title={t("group.page.title")}
-        titleAction={<ManualHelpButton onOpen={onManualOpen} />}
-      />
 
-      <AssetToolbar
-        actionGroups={[
-          [
-            {
-              disabled: busy,
-              icon: <Plus size={17} />,
-              label: t("group.action.create"),
-              onClick: () => setCreateDialogOpen(true),
-              primary: true,
-              text: t("group.action.create"),
-            },
-          ],
-          [
-            {
-              disabled: busy || refreshingMountStatus,
-              icon: <RefreshCw size={17} />,
-              label: t("toolbar.refreshMountStatus"),
-              onClick: () => void onRefreshMountStatus(),
-            },
-            {
-              icon: <Settings size={17} />,
-              label: t("toolbar.settings"),
-              onClick: onOpenSettings,
-            },
-          ],
-        ]}
-        ariaLabel={t("group.page.title")}
-        filterControls={
-          <>
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.statusAll", { count: groups.length })}
-              ariaLabel={t("group.toolbar.statusFilter")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<Power size={15} />}
-              label={t("group.toolbar.statusFilter")}
-              onClear={() => setStatusFilters([])}
-              onToggleValue={(value) =>
-                setStatusFilters((current) => toggleFilterValue(current, value))
-              }
-              options={groupStatusOptions}
-              selectedValues={statusFilters}
+          {shouldShowGroupExclusiveMountControls(
+            selectedGroupDetails.length,
+          ) && (
+            <GroupExclusiveMountControls
+              allSelected={allFilteredGroupsSelected}
+              appShortcuts={appShortcuts}
+              busy={busy || exclusiveBusy || mountingGroupId !== null}
+              mode={groupMountMode}
+              onModeChange={setGroupMountMode}
+              onPreviewProfile={handlePreviewExclusiveMount}
+              onToggleAll={toggleAllFilteredGroups}
+              partiallySelected={partiallySelectedFilteredGroups}
+              profiles={profiles}
+              selectableGroupCount={selectableFilteredGroupIds.length}
+              selectedGroupCount={selectedGroupDetails.length}
+              selectedSkillCount={selectedExclusiveSkillIds.length}
             />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("toolbar.sort.label")}
-              icon={<ArrowDownWideNarrow size={15} />}
-              onChange={setSortBy}
-              options={[
-                {
-                  label: t("group.toolbar.sort.sortOrder"),
-                  value: "sort-order",
-                },
-                { label: t("toolbar.sort.name"), value: "name" },
-                {
-                  label: t("group.toolbar.sort.memberCount"),
-                  value: "member-count",
-                },
-                { label: t("group.toolbar.sort.updated"), value: "updated" },
-              ]}
-              value={sortBy}
-            />
-            <ToolbarSortDirectionButton
-              direction={sortDirection}
-              label={t("toolbar.sort.direction.label")}
-              onClick={() =>
-                setSortDirection((current) =>
-                  current === "desc" ? "asc" : "desc",
-                )
-              }
-              title={t(
-                sortDirection === "desc"
-                  ? "toolbar.sort.direction.descTitle"
-                  : "toolbar.sort.direction.ascTitle",
-              )}
-            />
-          </>
-        }
-        onQueryChange={setGroupQuery}
-        onViewModeChange={setViewMode}
-        query={groupQuery}
-        searchClassName="w-72 max-[1160px]:w-full"
-        searchPlaceholder={t("group.search.groups")}
-        searchSubmitLabel={t("group.search.submitGroups")}
-        sticky
-        stickyBleed
-        viewAriaLabel={t("toolbar.view.aria")}
-        viewMode={viewMode}
-        viewOptions={[
-          {
-            icon: <LayoutList size={17} />,
-            label: t("toolbar.view.list"),
-            value: "list",
-          },
-          {
-            icon: <Columns3 size={17} />,
-            label: t("toolbar.view.columns"),
-            value: "columns",
-          },
-        ]}
-      />
-
-      {shouldShowGroupExclusiveMountControls(selectedGroupDetails.length) && (
-        <GroupExclusiveMountControls
-          allSelected={allFilteredGroupsSelected}
-          appShortcuts={appShortcuts}
-          busy={busy || exclusiveBusy || mountingGroupId !== null}
-          mode={groupMountMode}
-          onModeChange={setGroupMountMode}
-          onPreviewProfile={handlePreviewExclusiveMount}
-          onToggleAll={toggleAllFilteredGroups}
-          partiallySelected={partiallySelectedFilteredGroups}
-          profiles={profiles}
-          selectableGroupCount={selectableFilteredGroupIds.length}
-          selectedGroupCount={selectedGroupDetails.length}
-          selectedSkillCount={selectedExclusiveSkillIds.length}
-        />
-      )}
-
-      {loading ? (
-        <AppSkeleton
-          label={t("common.loading")}
-          layout="columns"
-          layoutProps={{ columns: 3 }}
-          scope="content"
-        />
-      ) : filteredGroups.length === 0 ? (
-        <div className="ui-empty-surface px-4 py-10 text-center text-body-md text-on-surface-variant">
-          {t("group.empty")}
-        </div>
-      ) : viewMode === "columns" && selectedColumnGroup ? (
+          )}
+        </>
+      }
+    >
+      {!loading &&
+      filteredGroups.length > 0 &&
+      viewMode === "columns" &&
+      selectedColumnGroup ? (
         <GroupColumnView
           appShortcuts={appShortcuts}
           busy={busy || mountingGroupId !== null}
@@ -761,41 +764,63 @@ export function SkillGroupsPage({
           sourceById={sourceById}
         />
       ) : (
-        <div aria-label={t("group.page.title")} className="ui-list-surface">
-          {filteredGroups.map((detail) => {
-            const groupAssets = resolveGroupAssets(detail, skillAssetsById);
-            return (
-              <GroupRow
-                appShortcuts={appShortcuts}
-                assets={groupAssets}
-                busy={busy || mountingGroupId !== null}
-                expanded={expandedGroupIds.has(detail.group.id)}
-                expandedAssetIds={expandedAssetIds}
-                key={detail.group.id}
-                mountStatusesByAssetId={mountStatusesByAssetId}
-                onAssetReveal={onRevealPath}
-                onDelete={() => setDeletingGroup(detail)}
-                onEdit={() => setEditingGroup(detail)}
-                onToggleSelected={() => toggleGroupSelected(detail)}
-                onSetGroupMountProfile={(profileId, enabled) =>
-                  void handleSetGroupMountProfile(
-                    detail,
-                    groupAssets,
-                    profileId,
-                    enabled,
-                  )
-                }
-                onToggleAsset={onToggleAsset}
-                onToggleExpanded={() => toggleGroupExpanded(detail.group.id)}
-                onToggleMount={onToggleMount}
-                profiles={profiles}
-                selected={selectedGroupIds.has(detail.group.id)}
-                sourceById={sourceById}
-                detail={detail}
-              />
-            );
-          })}
-        </div>
+        <RenderSafeScrollSurface
+          aria-label={t("group.page.title")}
+          className="min-h-0 flex-1"
+          scrollRole="primary"
+          tabIndex={0}
+        >
+          {loading ? (
+            <AppSkeleton
+              label={t("common.loading")}
+              layout="columns"
+              layoutProps={{ columns: 3 }}
+              scope="content"
+            />
+          ) : filteredGroups.length === 0 ? (
+            <div className="ui-empty-surface px-4 py-10 text-center text-body-md text-on-surface-variant">
+              {t("group.empty")}
+            </div>
+          ) : (
+            <div aria-label={t("group.page.title")} className="ui-list-surface">
+              {filteredGroups.map((detail) => {
+                const groupAssets = resolveGroupAssets(detail, skillAssetsById);
+                return (
+                  <GroupRow
+                    appShortcuts={appShortcuts}
+                    assets={groupAssets}
+                    busy={busy || mountingGroupId !== null}
+                    expanded={expandedGroupIds.has(detail.group.id)}
+                    expandedAssetIds={expandedAssetIds}
+                    key={detail.group.id}
+                    mountStatusesByAssetId={mountStatusesByAssetId}
+                    onAssetReveal={onRevealPath}
+                    onDelete={() => setDeletingGroup(detail)}
+                    onEdit={() => setEditingGroup(detail)}
+                    onToggleSelected={() => toggleGroupSelected(detail)}
+                    onSetGroupMountProfile={(profileId, enabled) =>
+                      void handleSetGroupMountProfile(
+                        detail,
+                        groupAssets,
+                        profileId,
+                        enabled,
+                      )
+                    }
+                    onToggleAsset={onToggleAsset}
+                    onToggleExpanded={() =>
+                      toggleGroupExpanded(detail.group.id)
+                    }
+                    onToggleMount={onToggleMount}
+                    profiles={profiles}
+                    selected={selectedGroupIds.has(detail.group.id)}
+                    sourceById={sourceById}
+                    detail={detail}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </RenderSafeScrollSurface>
       )}
 
       <SkillGroupCreateDialog
@@ -848,443 +873,7 @@ export function SkillGroupsPage({
           {t("group.deleteDialog.detail")}
         </div>
       </ConfirmDialog>
-    </section>
-  );
-}
-
-function GroupColumnView({
-  appShortcuts,
-  busy,
-  groups,
-  mountStatusesByAssetId,
-  onAssetReveal,
-  onDelete,
-  onEdit,
-  onSelectGroup,
-  onSetGroupMountProfile,
-  onToggleGroupSelected,
-  onToggleMount,
-  profiles,
-  selectedGroup,
-  selectedGroupAssets,
-  selectedGroupIds,
-  sourceById,
-}: {
-  appShortcuts: AppShortcut[];
-  busy: boolean;
-  groups: AssetGroupDetail[];
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onAssetReveal: (path: string) => void;
-  onDelete: (detail: AssetGroupDetail) => void;
-  onEdit: (detail: AssetGroupDetail) => void;
-  onSelectGroup: (groupId: string) => void;
-  onSetGroupMountProfile: (
-    detail: AssetGroupDetail,
-    groupAssets: Asset[],
-    profileId: string,
-    enabled: boolean,
-  ) => void;
-  onToggleGroupSelected: (detail: AssetGroupDetail) => void;
-  onToggleMount: (assetId: string, profileId: string) => void;
-  profiles: TargetProfile[];
-  selectedGroup: AssetGroupDetail;
-  selectedGroupAssets: Asset[];
-  selectedGroupIds: Set<string>;
-  sourceById: Map<string, Source>;
-}) {
-  const { t } = useI18n();
-  const { settings } = useAppSettings();
-  const selectedMemberIds = groupMemberAssetIds(selectedGroup);
-  const manualMemberCount = selectedGroup.manual_asset_ids.length;
-  const ruleMemberCount = selectedGroup.members.filter(
-    (member) => member.origin === "rule" || member.origin === "manual_and_rule",
-  ).length;
-
-  return (
-    <ResizableColumns
-      ariaLabel={t("layout.resizeColumns")}
-      className="ui-workbench-surface min-h-[560px]"
-      columns={[
-        { defaultWeight: 0.72 },
-        { defaultWeight: 0.9, minWidthScale: 1.1 },
-        { defaultWeight: 1.45, minWidthScale: 1.45 },
-      ]}
-      handleClassName="max-[1120px]:hidden"
-      minimumWidth={settings.columnMinWidth}
-      responsiveClassName="max-[1120px]:w-full max-[1120px]:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.2fr)]"
-      scrollBarLabel={t("layout.scrollColumns")}
-      scrollLeftLabel={t("layout.scrollColumnsLeft")}
-      scrollRightLabel={t("layout.scrollColumnsRight")}
-      storageKey="assetiweave.groupColumns.v2"
-    >
-      <section className="ui-workbench-column flex min-h-0 flex-col">
-        <GroupColumnHeader
-          title={t("group.column.groups")}
-          meta={t("group.metric.groupsWithCount", { count: groups.length })}
-        />
-        <div
-          className="min-h-0 overflow-y-auto py-1"
-          role="listbox"
-          aria-label={t("group.column.groups")}
-        >
-          {groups.map((detail) => {
-            const memberCount = groupMemberAssetIds(detail).length;
-            const active = detail.group.id === selectedGroup.group.id;
-            const selected = selectedGroupIds.has(detail.group.id);
-            return (
-              <div
-                aria-selected={active}
-                className={clsx(
-                  "ui-workbench-item grid min-h-[72px] w-[calc(100%-0.7rem)] grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-3 py-3 text-left",
-                  active ? "text-on-surface" : "text-on-surface-variant",
-                )}
-                data-selected={active}
-                key={detail.group.id}
-                role="option"
-              >
-                <input
-                  aria-label={t("group.exclusive.selectGroup", {
-                    name: detail.group.name,
-                  })}
-                  checked={selected}
-                  className="mt-1.5 size-4 rounded border-theme-control-border accent-primary disabled:cursor-not-allowed disabled:opacity-40"
-                  disabled={!detail.group.enabled}
-                  onChange={() => onToggleGroupSelected(detail)}
-                  type="checkbox"
-                />
-                <button
-                  aria-label={detail.group.name}
-                  className="flex min-w-0 items-start gap-3 text-left"
-                  onClick={() => onSelectGroup(detail.group.id)}
-                  type="button"
-                >
-                  <GroupAvatar
-                    color={detail.group.color}
-                    displayIcon={detail.group.display_icon}
-                    enabled={detail.group.enabled}
-                    iconSvg={detail.group.icon_svg}
-                    compact
-                  />
-                  <span className="min-w-0 flex-1">
-                    <TruncatedText className="font-mono text-code-md font-semibold">
-                      {detail.group.name}
-                    </TruncatedText>
-                    <TruncatedText
-                      className="mt-1 text-body-sm text-on-surface-variant"
-                      lines={1}
-                    >
-                      {detail.group.description ||
-                        summarizeRules(detail, sourceById, t)}
-                    </TruncatedText>
-                    <span className="mt-1 text-body-sm text-outline">
-                      {t("group.memberCount", { count: memberCount })}
-                    </span>
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="ui-workbench-column flex min-h-0 flex-col">
-        <GroupColumnHeader
-          title={selectedGroup.group.name}
-          meta={t("group.memberCount", { count: selectedGroupAssets.length })}
-        />
-        <div className="min-h-0 overflow-y-auto">
-          {selectedGroupAssets.length === 0 ? (
-            <div className="px-4 py-5 text-body-sm text-on-surface-variant">
-              {t("group.emptyMembers")}
-            </div>
-          ) : (
-            selectedGroupAssets.map((asset) => {
-              const source = sourceById.get(asset.source_id);
-              const mountStatuses = mountStatusesByAssetId.get(asset.id) ?? [];
-              const mountBlockedReason = isDirectMountBlockedSource(source)
-                ? t("mount.blocked")
-                : undefined;
-              return (
-                <article
-                  className="ui-workbench-item grid min-h-[88px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 max-[760px]:grid-cols-1"
-                  key={asset.id}
-                >
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <TruncatedText className="font-mono text-code-md font-semibold text-on-surface">
-                        {asset.name}
-                      </TruncatedText>
-                      <span className={kindBadgeClass(asset.kind)}>
-                        {assetKindLabel(asset.kind, t)}
-                      </span>
-                      <MountStatePill
-                        compact
-                        state={getAssetMountSummaryState(mountStatuses)}
-                      />
-                    </div>
-                    <button
-                      aria-label={t("asset.revealPath")}
-                      className="mt-1 block max-w-full text-left font-mono text-body-sm text-on-surface-variant transition-colors hover:text-primary"
-                      onClick={() => onAssetReveal(asset.stored_path)}
-                      type="button"
-                    >
-                      <TruncatedText>{displayAssetPath(asset)}</TruncatedText>
-                    </button>
-                  </div>
-                  <QuickMountButtons
-                    asset={asset}
-                    mountBlockedReason={mountBlockedReason}
-                    mountStatuses={mountStatuses}
-                    profiles={profiles}
-                    shortcuts={appShortcuts}
-                    onToggle={(profileId) => onToggleMount(asset.id, profileId)}
-                  />
-                </article>
-              );
-            })
-          )}
-        </div>
-      </section>
-
-      <section className="ui-workbench-column flex min-h-0 flex-col max-[1120px]:col-span-2">
-        <GroupColumnHeader
-          title={t("group.column.details")}
-          meta={
-            selectedGroup.group.enabled
-              ? t("group.status.enabled")
-              : t("group.status.disabled")
-          }
-        />
-        <div className="min-h-0 overflow-y-auto p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-3 text-body-sm font-semibold text-on-surface-variant transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-theme-control-hover hover:text-primary"
-              onClick={() => onEdit(selectedGroup)}
-              type="button"
-            >
-              <Pencil size={15} />
-              {t("group.action.edit")}
-            </button>
-            <button
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-status-remove/45 bg-status-remove/10 px-3 text-body-sm font-semibold text-status-remove transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-status-remove/15"
-              onClick={() => onDelete(selectedGroup)}
-              type="button"
-            >
-              <Trash2 size={15} />
-              {t("group.action.delete")}
-            </button>
-          </div>
-
-          <div className="mt-4">
-            <GroupBulkMountControls
-              appShortcuts={appShortcuts}
-              assets={selectedGroupAssets}
-              busy={busy}
-              detail={selectedGroup}
-              mountStatusesByAssetId={mountStatusesByAssetId}
-              onSetGroupMountProfile={(profileId, enabled) =>
-                onSetGroupMountProfile(
-                  selectedGroup,
-                  selectedGroupAssets,
-                  profileId,
-                  enabled,
-                )
-              }
-              profiles={profiles}
-              variant="panel"
-            />
-          </div>
-
-          <div className="ui-detail-surface mt-4 space-y-3 p-3">
-            <GroupDetailRow
-              label={t("group.field.description")}
-              value={
-                selectedGroup.group.description ?? t("group.noDescription")
-              }
-            />
-            <GroupDetailRow
-              label={t("group.metric.members")}
-              value={String(selectedMemberIds.length)}
-              mono
-            />
-            <GroupDetailRow
-              label={t("group.detail.manualMembers")}
-              value={String(manualMemberCount)}
-              mono
-            />
-            <GroupDetailRow
-              label={t("group.detail.ruleMembers")}
-              value={String(ruleMemberCount)}
-              mono
-            />
-            <GroupDetailRow
-              label={t("group.rules.nameContains")}
-              value={
-                selectedGroup.group.rules.name_contains ||
-                t("group.rules.empty")
-              }
-              mono={Boolean(selectedGroup.group.rules.name_contains)}
-            />
-            <GroupRuleList
-              label={t("group.rules.sources")}
-              rules={selectedGroup.group.rules.source_ids.map(
-                (sourceId) => sourceById.get(sourceId)?.name ?? sourceId,
-              )}
-            />
-            <GroupRuleList
-              label={t("group.rules.pathGlobs")}
-              rules={selectedGroup.group.rules.relative_path_globs}
-            />
-          </div>
-        </div>
-      </section>
-    </ResizableColumns>
-  );
-}
-
-function GroupColumnHeader({ meta, title }: { meta: string; title: string }) {
-  return (
-    <header className="ui-workbench-header flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <TruncatedText
-          as="h3"
-          className="text-body-md font-semibold text-on-surface"
-        >
-          {title}
-        </TruncatedText>
-        <TruncatedText as="p" className="mt-0.5 text-body-sm text-outline">
-          {meta}
-        </TruncatedText>
-      </div>
-    </header>
-  );
-}
-
-function GroupDetailRow({
-  label,
-  mono = false,
-  value,
-}: {
-  label: string;
-  mono?: boolean;
-  value: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="text-label-caps uppercase text-outline">{label}</div>
-      <TruncatedText
-        as="div"
-        className={clsx(
-          "mt-1 text-body-sm text-on-surface",
-          mono && "font-mono",
-        )}
-      >
-        {value}
-      </TruncatedText>
-    </div>
-  );
-}
-
-function GroupRuleList({ label, rules }: { label: string; rules: string[] }) {
-  const { t } = useI18n();
-
-  return (
-    <div className="min-w-0">
-      <div className="text-label-caps uppercase text-outline">{label}</div>
-      {rules.length === 0 ? (
-        <div className="mt-1 text-body-sm text-on-surface-variant">
-          {t("group.rules.empty")}
-        </div>
-      ) : (
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          {rules.map((rule) => (
-            <TruncatedText
-              className="max-w-full rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 font-mono text-body-sm text-on-surface-variant"
-              key={rule}
-            >
-              {rule}
-            </TruncatedText>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function GroupAvatar({
-  color,
-  compact = false,
-  displayIcon,
-  enabled,
-  iconSvg,
-}: {
-  color: string;
-  compact?: boolean;
-  displayIcon?: string | null;
-  enabled: boolean;
-  iconSvg?: {
-    paths: Array<{
-      d: string;
-      clip_rule?: "evenodd" | "nonzero";
-      fill_rule?: "evenodd" | "nonzero";
-    }>;
-    view_box?: string;
-  } | null;
-}) {
-  const hasCustomIcon = iconSvg && iconSvg.paths.length > 0;
-
-  return (
-    <span
-      className={clsx(
-        "relative grid shrink-0 place-items-center rounded-xl border shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.28)]",
-        compact ? "mt-0.5 size-8" : "size-10",
-        !enabled && "grayscale",
-      )}
-      style={{
-        backgroundColor: `${color}18`,
-        borderColor: `${color}66`,
-        color,
-      }}
-      aria-hidden="true"
-    >
-      {hasCustomIcon ? (
-        <svg
-          aria-hidden="true"
-          className={compact ? "size-4" : "size-[18px]"}
-          fill="currentColor"
-          viewBox={iconSvg.view_box ?? "0 0 24 24"}
-        >
-          {iconSvg.paths.map((path, index) => (
-            <path
-              clipRule={path.clip_rule}
-              d={path.d}
-              fillRule={path.fill_rule}
-              key={`${path.d}-${index}`}
-            />
-          ))}
-        </svg>
-      ) : displayIcon ? (
-        <span
-          className={clsx(
-            "font-mono font-bold",
-            compact ? "text-[11px]" : "text-[13px]",
-          )}
-        >
-          {displayIcon.slice(0, 4)}
-        </span>
-      ) : (
-        <Layers3 size={compact ? 16 : 18} />
-      )}
-      <span
-        className={clsx(
-          "absolute rounded-full border border-surface-card",
-          compact
-            ? "-right-0.5 -top-0.5 size-2.5"
-            : "-right-0.5 -top-0.5 size-3",
-          enabled ? "bg-status-create" : "bg-outline",
-        )}
-      />
-    </span>
+    </WorkspacePageShell>
   );
 }
 
@@ -1358,11 +947,11 @@ function GroupRow({
               >
                 {detail.group.name}
               </TruncatedText>
-              <span className="rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
+              <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
                 {t("group.memberCount", { count: assets.length })}
               </span>
               {!detail.group.enabled && (
-                <span className="rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-outline">
+                <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-outline">
                   {t("group.disabled")}
                 </span>
               )}
@@ -1599,25 +1188,6 @@ function toggleFilterValue<Value extends string>(
     return current.filter((item) => item !== value);
   }
   return [...current, value];
-}
-
-function summarizeRules(
-  detail: AssetGroupDetail,
-  sourceById: Map<string, Source>,
-  t: Translator,
-) {
-  const sourceNames = detail.group.rules.source_ids
-    .map((sourceId) => sourceById.get(sourceId)?.name ?? sourceId)
-    .slice(0, 2);
-  const rules = [
-    ...sourceNames,
-    ...detail.group.rules.relative_path_globs.slice(0, 2),
-    detail.group.rules.name_contains
-      ? `${t("group.rules.nameContains")}: ${detail.group.rules.name_contains}`
-      : null,
-  ].filter(Boolean);
-
-  return rules.length > 0 ? rules.join(" · ") : t("group.emptyMembers");
 }
 
 function upsertGroupDetail(
