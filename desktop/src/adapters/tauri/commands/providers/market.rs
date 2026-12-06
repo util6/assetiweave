@@ -14,10 +14,11 @@ use crate::backend::infrastructure::tasks::{
 use agent_providers::{
     acp_market::effective_runtime_driver, runtime_driver_for_agent, AcpDistributionAvailability,
     AcpMarketCatalog, AcpMarketEntry, DriverKind, ProviderRuntimeRecord, ProviderService,
-    ProviderServiceError, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
+    RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
 };
 
 use super::check::task_view_from_handle;
+use super::lifecycle_support::fail_stage_with_provider_error;
 
 /// Overrides the official ACP registry endpoint (mirrors, air-gapped builds,
 /// and local mock integration tests).
@@ -203,18 +204,13 @@ pub(super) async fn run_market_refresh_pipeline(
             "agentId": agent_id,
         })));
         guard.progress(0, Some(1), Some("正在拉取官方 ACP 注册表".to_string()));
-        match provider.acp_market_catalog(&source).await {
-            Ok(catalog) => {
-                guard.record_metric("market_entries", catalog.entries.len() as u64);
-                guard.progress(1, Some(1), Some("注册表快照就绪".to_string()));
-                catalog
-            }
-            Err(error) => {
-                let (code, message, retryable) = format_market_error(&error);
-                guard.record_failure(&code, message.clone(), retryable);
-                return Err(InfraError::external(message));
-            }
-        }
+        let catalog = provider
+            .acp_market_catalog(&source)
+            .await
+            .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
+        guard.record_metric("market_entries", catalog.entries.len() as u64);
+        guard.progress(1, Some(1), Some("注册表快照就绪".to_string()));
+        catalog
     };
 
     if cx.is_cancelled() {
@@ -268,17 +264,6 @@ pub(super) async fn run_market_refresh_pipeline(
         "offline": catalog.is_offline(),
         "cachedAt": catalog.cached_at.map(|ts| ts.to_rfc3339()),
     }))
-}
-
-pub(super) fn format_market_error(error: &ProviderServiceError) -> (String, String, bool) {
-    match error {
-        ProviderServiceError::Registry(err) => (
-            "plugin_registry_error".to_string(),
-            format!("ACP 注册表访问失败，请检查网络连接或使用离线缓存：{err}"),
-            true,
-        ),
-        _ => (error.code().to_string(), error.user_message(), false),
-    }
 }
 
 pub(super) fn spawn_market_refresh_task(

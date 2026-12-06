@@ -1,10 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle, Loader2, RefreshCw, Store } from "lucide-react";
-import {
-  acpMarketCatalogQueryOptions,
-  providerKeys,
-} from "../../../app/query/providerQueries";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpCircle, Filter, Loader2, RefreshCw, Store } from "lucide-react";
+import { acpMarketCatalogQueryOptions } from "../../../app/query/providerQueries";
 import {
   checkAcpMarketUpdates,
   installAcpMarketRuntime,
@@ -16,9 +13,11 @@ import type {
   AcpDistributionKind,
   AcpMarketEntryView,
 } from "../../../types/agentProviders";
+import type { TaskView } from "../../../types/taskCenter";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import {
   DataToolbar,
+  ToolbarActionButton,
   ToolbarCluster,
   ToolbarSearch,
 } from "../../common/DataToolbar";
@@ -29,7 +28,6 @@ import { EmptyState } from "../../foundation/EmptyState";
 import { Panel } from "../../foundation/Panel";
 import { AppSkeleton } from "../../foundation/skeleton";
 import { ResizableColumns } from "../../layout/ResizableColumns";
-import { Button } from "../../ui/button";
 import {
   formatTaskStageSummary,
   useProviderTaskProgress,
@@ -60,7 +58,6 @@ const DISTRIBUTION_TABS: PillTabItem<MarketDistributionFilter>[] = [
  * 网页同步市场保持各自独立自治，绝不混入同一面板。
  */
 export function RuntimeMarketView() {
-  const queryClient = useQueryClient();
   const marketQuery = useQuery(acpMarketCatalogQueryOptions());
   const {
     activeMarketTask,
@@ -75,8 +72,10 @@ export function RuntimeMarketView() {
   const [updatesOnly, setUpdatesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
-  const [submittingAction, setSubmittingAction] = useState<string | null>(null);
+  const [marketError, setMarketError] = useState<string | null>(null);
+  const [targetErrors, setTargetErrors] = useState<Record<string, string>>({});
+  const [submittingMarket, setSubmittingMarket] = useState(false);
+  const [submittingTarget, setSubmittingTarget] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] =
     useState<AcpMarketEntryView | null>(null);
 
@@ -101,121 +100,125 @@ export function RuntimeMarketView() {
     filteredEntries[0] ??
     null;
 
-  const setErrorFor = useCallback((key: string, message: string | null) => {
-    setActionErrors((prev) => {
-      if (!message) {
-        if (!(key in prev)) return prev;
-        const next = { ...prev };
-        delete next[key];
-        return next;
+  const setErrorForTarget = useCallback(
+    (targetId: string, message: string | null) => {
+      setTargetErrors((prev) => {
+        if (!message) {
+          if (!(targetId in prev)) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        }
+        return { ...prev, [targetId]: message };
+      });
+    },
+    [],
+  );
+
+  const runTargetTask = useCallback(
+    async (
+      targetId: string,
+      trackKey: string,
+      successNotice: string,
+      submit: () => Promise<TaskView>,
+    ) => {
+      setErrorForTarget(targetId, null);
+      setSubmittingTarget(targetId);
+      try {
+        const task = await submit();
+        trackSubmittedTask(trackKey, task);
+        setNotice(successNotice);
+      } catch (cause) {
+        setErrorForTarget(targetId, formatRuntimeDiagnostic(cause));
+      } finally {
+        setSubmittingTarget(null);
       }
-      return { ...prev, [key]: message };
-    });
-  }, []);
+    },
+    [setErrorForTarget, trackSubmittedTask],
+  );
 
   const handleRefreshCatalog = useCallback(async () => {
-    setErrorFor("__market__", null);
-    setSubmittingAction("refresh");
+    setMarketError(null);
+    setSubmittingMarket(true);
     try {
       const task = await refreshAcpMarketCatalog();
       trackSubmittedTask("market:refresh", task);
-      setNotice("已提交 ACP 市场目录刷新任务，进度见任务中心。");
-      await queryClient.invalidateQueries({ queryKey: providerKeys.acpMarket() });
+      setNotice("已提交 ACP 市场目录刷新任务，完成后将自动同步最新状态。");
     } catch (cause) {
-      setErrorFor("__market__", formatRuntimeDiagnostic(cause));
+      setMarketError(formatRuntimeDiagnostic(cause));
     } finally {
-      setSubmittingAction(null);
+      setSubmittingMarket(false);
     }
-  }, [queryClient, setErrorFor, trackSubmittedTask]);
+  }, [trackSubmittedTask]);
 
-  const handleCheckUpdates = useCallback(
-    async (agentId?: string) => {
-      const errorKey = agentId ?? "__market__";
-      setErrorFor(errorKey, null);
-      setSubmittingAction(agentId ? `check:${agentId}` : "check_all");
-      try {
-        const task = await checkAcpMarketUpdates(agentId);
-        trackSubmittedTask(`check:${agentId ?? "all"}`, task);
-        setNotice(
-          agentId
-            ? `已提交「${agentId}」的更新检查任务。`
-            : "已提交全量 ACP 更新检查任务，进度见任务中心。",
-        );
-      } catch (cause) {
-        setErrorFor(errorKey, formatRuntimeDiagnostic(cause));
-      } finally {
-        setSubmittingAction(null);
-      }
-    },
-    [setErrorFor, trackSubmittedTask],
+  const handleCheckAllUpdates = useCallback(async () => {
+    setMarketError(null);
+    setSubmittingMarket(true);
+    try {
+      const task = await checkAcpMarketUpdates();
+      trackSubmittedTask("check:all", task);
+      setNotice("已提交全量 ACP 更新检查任务，进度见任务中心。");
+    } catch (cause) {
+      setMarketError(formatRuntimeDiagnostic(cause));
+    } finally {
+      setSubmittingMarket(false);
+    }
+  }, [trackSubmittedTask]);
+
+  const handleCheckEntryUpdate = useCallback(
+    (entry: AcpMarketEntryView) =>
+      runTargetTask(
+        entry.id,
+        `check:${entry.id}`,
+        `已提交「${entry.name}」的更新检查任务。`,
+        () => checkAcpMarketUpdates(entry.id),
+      ),
+    [runTargetTask],
   );
 
   const handleInstall = useCallback(
-    async (entry: AcpMarketEntryView, form: AcpDistributionKind) => {
-      setErrorFor(entry.id, null);
-      setSubmittingAction(`install:${entry.id}`);
-      try {
-        const task = await installAcpMarketRuntime(entry.id, form);
-        trackSubmittedTask(`maint:${entry.id}`, task);
-        setNotice(`已提交「${entry.name}」安装任务，进度见任务中心。`);
-      } catch (cause) {
-        setErrorFor(entry.id, formatRuntimeDiagnostic(cause));
-      } finally {
-        setSubmittingAction(null);
-      }
-    },
-    [setErrorFor, trackSubmittedTask],
+    (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
+      runTargetTask(
+        entry.id,
+        `maint:${entry.id}`,
+        `已提交「${entry.name}」安装任务，进度见任务中心。`,
+        () => installAcpMarketRuntime(entry.id, form),
+      ),
+    [runTargetTask],
   );
 
   const handleUpgrade = useCallback(
-    async (entry: AcpMarketEntryView, form: AcpDistributionKind) => {
-      setErrorFor(entry.id, null);
-      setSubmittingAction(`upgrade:${entry.id}`);
-      try {
-        const task = await upgradeAcpMarketRuntime(entry.id, form);
-        trackSubmittedTask(`maint:${entry.id}`, task);
-        setNotice(`已提交「${entry.name}」升级任务，进度见任务中心。`);
-      } catch (cause) {
-        setErrorFor(entry.id, formatRuntimeDiagnostic(cause));
-      } finally {
-        setSubmittingAction(null);
-      }
-    },
-    [setErrorFor, trackSubmittedTask],
+    (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
+      runTargetTask(
+        entry.id,
+        `maint:${entry.id}`,
+        `已提交「${entry.name}」升级任务，进度见任务中心。`,
+        () => upgradeAcpMarketRuntime(entry.id, form),
+      ),
+    [runTargetTask],
   );
 
   const handleConfirmUninstall = useCallback(async () => {
     if (!uninstallTarget) return;
     const target = uninstallTarget;
-    setErrorFor(target.id, null);
-    setSubmittingAction(`uninstall:${target.id}`);
-    try {
-      const task = await uninstallProviderRuntime(
-        target.id,
-        target.enabledInstances > 0,
-      );
-      trackSubmittedTask(`maint:${target.id}`, task);
-      setUninstallTarget(null);
-      setNotice(`已提交「${target.name}」安全卸载任务，进度见任务中心。`);
-    } catch (cause) {
-      setUninstallTarget(null);
-      setErrorFor(target.id, formatRuntimeDiagnostic(cause));
-    } finally {
-      setSubmittingAction(null);
-    }
-  }, [setErrorFor, trackSubmittedTask, uninstallTarget]);
+    setUninstallTarget(null);
+    await runTargetTask(
+      target.id,
+      `maint:${target.id}`,
+      `已提交「${target.name}」安全卸载任务，进度见任务中心。`,
+      () =>
+        uninstallProviderRuntime(target.id, target.enabledInstances > 0),
+    );
+  }, [runTargetTask, uninstallTarget]);
 
   const offlineBanner = catalog ? formatOfflineNotice(catalog) : null;
-  const marketBusy =
-    activeMarketTask !== null ||
-    submittingAction === "refresh" ||
-    submittingAction === "check_all";
+  const marketBusy = activeMarketTask !== null || submittingMarket;
 
   const activeEntryTask = activeEntry
     ? activeTaskForTarget(activeEntry.id)
     : null;
   const activeEntryFailure = activeEntry
-    ? (actionErrors[activeEntry.id] ?? latestFailureForTarget(activeEntry.id))
+    ? (targetErrors[activeEntry.id] ?? latestFailureForTarget(activeEntry.id))
     : null;
 
   return (
@@ -254,34 +257,35 @@ export function RuntimeMarketView() {
 
       <DataToolbar
         actions={
-          <div className="flex items-center gap-2">
-            <Button
+          <>
+            <ToolbarActionButton
               disabled={marketBusy}
-              onClick={() => void handleCheckUpdates()}
-              size="sm"
-              variant="outline"
-            >
-              {marketBusy ? (
-                <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
-              ) : (
-                <ArrowUpCircle aria-hidden className="mr-1.5 size-4" />
-              )}
-              检查更新
-            </Button>
-            <Button
+              icon={
+                marketBusy ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                ) : (
+                  <ArrowUpCircle aria-hidden className="size-4" />
+                )
+              }
+              label="检查更新"
+              onClick={() => void handleCheckAllUpdates()}
+              text="检查更新"
+            />
+            <ToolbarActionButton
               disabled={marketBusy}
+              icon={
+                marketBusy ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                ) : (
+                  <RefreshCw aria-hidden className="size-4" />
+                )
+              }
+              label="刷新目录"
               onClick={() => void handleRefreshCatalog()}
-              size="sm"
-              variant="default"
-            >
-              {marketBusy ? (
-                <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
-              ) : (
-                <RefreshCw aria-hidden className="mr-1.5 size-4" />
-              )}
-              刷新目录
-            </Button>
-          </div>
+              primary
+              text="刷新目录"
+            />
+          </>
         }
         ariaLabel="ACP 市场筛选与刷新工具栏"
         compact
@@ -302,14 +306,13 @@ export function RuntimeMarketView() {
                 size="sm"
               />
             </ToolbarCluster>
-            <Button
-              aria-pressed={updatesOnly}
+            <ToolbarActionButton
+              icon={<Filter aria-hidden className="size-4" />}
+              label={`仅看可更新 (${updatableCount})`}
               onClick={() => setUpdatesOnly((prev) => !prev)}
-              size="sm"
-              variant={updatesOnly ? "default" : "outline"}
-            >
-              仅看可更新 ({updatableCount})
-            </Button>
+              primary={updatesOnly}
+              text={`仅看可更新 (${updatableCount})`}
+            />
           </>
         }
       />
@@ -324,11 +327,9 @@ export function RuntimeMarketView() {
           <p className="text-body-sm text-on-surface-variant">{notice}</p>
         </Panel>
       ) : null}
-      {actionErrors.__market__ ? (
+      {marketError ? (
         <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-status-remove">
-            {actionErrors.__market__}
-          </p>
+          <p className="text-body-sm text-status-remove">{marketError}</p>
         </Panel>
       ) : null}
 
@@ -372,11 +373,31 @@ export function RuntimeMarketView() {
 
           {activeEntry ? (
             <RuntimeMarketDetailPanel
-              activeTask={activeEntryTask}
+              activeTask={
+                activeEntryTask ??
+                (submittingTarget === activeEntry.id
+                  ? ({
+                      id: `submitting:${activeEntry.id}`,
+                      kind: "providerops",
+                      title: "正在提交任务",
+                      state: "pending",
+                      stages: [],
+                      metrics: [],
+                      failures: [],
+                      capabilities: {
+                        cancellable: false,
+                        retryable: false,
+                        clearable: false,
+                      },
+                      revision: 0,
+                    } satisfies TaskView)
+                  : null)
+              }
               checkingMarket={marketBusy}
               entry={activeEntry}
               failureDiagnostic={activeEntryFailure}
-              onCheckUpdate={() => void handleCheckUpdates(activeEntry.id)}
+              key={activeEntry.id}
+              onCheckUpdate={() => void handleCheckEntryUpdate(activeEntry)}
               onInstall={(form) => void handleInstall(activeEntry, form)}
               onRequestUninstall={() => setUninstallTarget(activeEntry)}
               onUpgrade={(form) => void handleUpgrade(activeEntry, form)}
@@ -389,8 +410,7 @@ export function RuntimeMarketView() {
 
       <ConfirmDialog
         busy={
-          uninstallTarget !== null &&
-          submittingAction === `uninstall:${uninstallTarget.id}`
+          uninstallTarget !== null && submittingTarget === uninstallTarget.id
         }
         confirmLabel="确认安全卸载"
         message={

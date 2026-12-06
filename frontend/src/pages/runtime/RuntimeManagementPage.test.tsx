@@ -452,6 +452,84 @@ describe("runtime management workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
 
     expect(await screen.findByText(/活跃会话租约占用，已安全拦截卸载/)).toBeTruthy();
+
+    // 若之后该目标有更晚的成功任务，旧失败横幅应自动消退
+    mockTaskCenterState.terminalTasks = [
+      ...mockTaskCenterState.terminalTasks,
+      {
+        id: "task-kiro-ok",
+        kind: "providerops",
+        category: "provider/ops",
+        title: "安全卸载运行时 · kiro",
+        state: "succeeded",
+        outcome: "success",
+        finishedAt: "2026-12-06T12:05:00Z",
+        stages: [
+          {
+            id: "provider_runtime_remove",
+            name: "移除受管版本目录",
+            status: "succeeded",
+            metrics: [],
+            failures: [],
+            metadata: { action: "uninstall", driver: "kiro" },
+          },
+        ],
+        metrics: [],
+        failures: [],
+        capabilities: { cancellable: false, retryable: false, clearable: true },
+        revision: 4,
+      },
+    ];
+    cleanup();
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    expect(screen.queryByText(/活跃会话租约占用，已安全拦截卸载/)).toBeNull();
+  });
+
+  it("keeps toolbar and other entries interactive during a single-agent update check", async () => {
+    mockTaskCenterState.activeTasks = [
+      {
+        id: "task-kiro-single-check",
+        kind: "providerops",
+        category: "provider/ops",
+        title: "检查 ACP 运行时更新",
+        state: "running",
+        stages: [
+          {
+            id: "provider_market_fetch",
+            name: "拉取 ACP 注册表",
+            status: "running",
+            metrics: [],
+            failures: [],
+            metadata: { action: "check_updates", agentId: "kiro" },
+          },
+        ],
+        metrics: [],
+        failures: [],
+        capabilities: { cancellable: true, retryable: false, clearable: false },
+        revision: 1,
+      },
+    ];
+
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+
+    expect(
+      (
+        (await screen.findByRole("button", {
+          name: "刷新目录",
+        })) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
+    expect(
+      (
+        screen.getByRole("button", { name: /安装（npx）/ }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
   });
 
   it("syncs managed ACP update/upgrade/uninstall actions into the installed detail panel", async () => {

@@ -155,6 +155,12 @@ impl ProviderService {
         self.session_leases.count(driver.as_str())
     }
 
+    /// Acquires an RAII live-session lease for `driver`. Primarily exposed for
+    /// host integration tests verifying active-lease uninstall rejection.
+    pub fn acquire_session_lease(&self, driver: &DriverKind) -> crate::SessionLease {
+        self.session_leases.acquire(driver.as_str())
+    }
+
     // ---- accessors ------------------------------------------------------
 
     pub fn repository(&self) -> &ProviderRepository {

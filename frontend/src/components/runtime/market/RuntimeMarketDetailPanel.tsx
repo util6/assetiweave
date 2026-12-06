@@ -25,6 +25,7 @@ import {
   isMarketEntryUpdatable,
   marketEntryBadge,
   pickPreferredDistribution,
+  toAcpDistributionKind,
   usableDistributions,
 } from "./runtimeMarketModel";
 
@@ -55,24 +56,14 @@ export function RuntimeMarketDetailPanel({
 }) {
   const usable = usableDistributions(entry);
   const defaultDist = pickPreferredDistribution(entry);
-  const [distSelection, setDistSelection] = useState<{
-    entryId: string;
-    dist: AcpDistributionKind | null;
-  }>({
-    entryId: entry.id,
-    dist: defaultDist,
-  });
-  if (distSelection.entryId !== entry.id) {
-    setDistSelection({ entryId: entry.id, dist: defaultDist });
-  }
-  const selectedDist = distSelection.dist;
-  const setSelectedDist = (dist: AcpDistributionKind) =>
-    setDistSelection({ entryId: entry.id, dist });
-
+  const [selectedDist, setSelectedDist] = useState<AcpDistributionKind | null>(
+    defaultDist,
+  );
   const effectiveDist =
     selectedDist && usable.some((dist) => dist.kind === selectedDist)
       ? selectedDist
       : defaultDist;
+  const installedDistKind = toAcpDistributionKind(entry.installedForm);
   const statusBadge = marketEntryBadge(entry);
   const updatable = isMarketEntryUpdatable(entry);
   const targetLocked = activeTask !== null;
@@ -109,10 +100,9 @@ export function RuntimeMarketDetailPanel({
           <Badge tone="neutral">
             本地版本 {entry.localVersion ? `v${entry.localVersion}` : "未安装"}
           </Badge>
-          {entry.installedForm ? (
+          {installedDistKind ? (
             <Badge tone="neutral">
-              当前形态 ·{" "}
-              {distributionLabel(entry.installedForm as AcpDistributionKind)}
+              当前形态 · {distributionLabel(installedDistKind)}
             </Badge>
           ) : null}
         </div>

@@ -17,6 +17,7 @@ pub(crate) mod custom;
 pub(crate) mod instances;
 #[macro_use]
 pub(crate) mod lifecycle;
+mod lifecycle_support;
 #[macro_use]
 pub(crate) mod market;
 #[macro_use]

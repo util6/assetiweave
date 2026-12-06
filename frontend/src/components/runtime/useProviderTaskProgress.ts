@@ -120,7 +120,8 @@ export function useProviderTaskProgress() {
       activeProviderTasks.find((task) => {
         const meta = readTaskMetadata(task);
         return (
-          meta.action === "market_refresh" || meta.action === "check_updates"
+          meta.action === "market_refresh" ||
+          (meta.action === "check_updates" && !meta.agentId)
         );
       }) ?? null
     );
@@ -144,18 +145,34 @@ export function useProviderTaskProgress() {
 
   const latestFailureForTarget = useCallback(
     (target: string | null | undefined, secondary?: string | null): string | null => {
-      const terminals = (taskCenter?.terminalTasks ?? []).filter(
-        (task) => isProviderOpsTask(task) && task.state === "failed",
-      );
+      const terminals = (taskCenter?.terminalTasks ?? [])
+        .filter(isProviderOpsTask)
+        .sort((left, right) => {
+          const leftTime =
+            left.finishedAt ??
+            left.finished_at ??
+            left.updatedAt ??
+            left.updated_at ??
+            left.startedAt ??
+            left.started_at ??
+            "";
+          const rightTime =
+            right.finishedAt ??
+            right.finished_at ??
+            right.updatedAt ??
+            right.updated_at ??
+            right.startedAt ??
+            right.started_at ??
+            "";
+          return rightTime.localeCompare(leftTime);
+        });
       for (const task of terminals) {
         const meta = readTaskMetadata(task);
         const hit =
           (target ? matchesTarget(meta, target) : false) ||
           (secondary ? matchesTarget(meta, secondary) : false);
-        if (hit) {
-          const msg = extractTaskFailureMessage(task);
-          if (msg) return msg;
-        }
+        if (!hit) continue;
+        return task.state === "failed" ? extractTaskFailureMessage(task) : null;
       }
       return null;
     },

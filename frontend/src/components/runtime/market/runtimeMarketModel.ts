@@ -8,6 +8,7 @@ import type {
   AcpMarketEntryView,
   AcpMarketSourceState,
   AcpMarketUpdateStatus,
+  ProviderRuntimeForm,
 } from "../../../types/agentProviders";
 import {
   updateBadgeLabel,
@@ -59,6 +60,15 @@ export function usableDistributions(
   return entry.distributions.filter(isDistributionUsable);
 }
 
+export function toAcpDistributionKind(
+  form: ProviderRuntimeForm | null | undefined,
+): AcpDistributionKind | null {
+  if (form === "binary_archive" || form === "npx" || form === "uvx") {
+    return form;
+  }
+  return null;
+}
+
 export function pickPreferredDistribution(
   entry: AcpMarketEntryView,
   explicit?: AcpDistributionKind | null,
@@ -67,11 +77,9 @@ export function pickPreferredDistribution(
   if (explicit && usable.some((item) => item.kind === explicit)) {
     return explicit;
   }
-  if (
-    entry.installedForm &&
-    usable.some((item) => item.kind === entry.installedForm)
-  ) {
-    return entry.installedForm as AcpDistributionKind;
+  const installedKind = toAcpDistributionKind(entry.installedForm);
+  if (installedKind && usable.some((item) => item.kind === installedKind)) {
+    return installedKind;
   }
   const order: AcpDistributionKind[] = ["binary_archive", "npx", "uvx"];
   for (const kind of order) {

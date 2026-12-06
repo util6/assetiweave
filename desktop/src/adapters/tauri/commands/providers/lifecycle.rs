@@ -13,12 +13,15 @@ use crate::backend::infrastructure::tasks::{
 use agent_providers::{
     acp_market::effective_runtime_driver,
     runtime::{ProgressCallback, ProviderProgress},
-    runtime_driver_for_agent, AcpMarketEntry, DriverKind, ManagedRuntimeRequest, PackageRunnerKind,
-    ProviderInstanceConfig, ProviderInstanceId, ProviderRuntimeRecord, ProviderService,
-    ProviderServiceError, RuntimeForm,
+    runtime_driver_for_agent, DriverKind, ManagedRuntimeRequest, ProviderInstanceId,
+    ProviderRuntimeRecord, ProviderService, ProviderServiceError,
 };
 
 use super::check::task_view_from_handle;
+use super::lifecycle_support::{
+    ensure_default_acp_instance, fail_stage_with_provider_error, request_for_form,
+    DistributionPreference,
+};
 use super::market::market_source;
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -35,195 +38,6 @@ pub(crate) struct UninstallProviderRuntimeParams {
     pub(crate) driver: String,
     #[serde(default)]
     pub(crate) disable_instances: Option<bool>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DistributionPreference {
-    Auto,
-    BinaryArchive,
-    Npx,
-    Uvx,
-}
-
-impl DistributionPreference {
-    fn parse(raw: Option<&str>) -> RuntimeAppResult<Self> {
-        let Some(value) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-            return Ok(Self::Auto);
-        };
-        match value {
-            "auto" => Ok(Self::Auto),
-            "binary" | "binary_archive" => Ok(Self::BinaryArchive),
-            "npx" => Ok(Self::Npx),
-            "uvx" => Ok(Self::Uvx),
-            other => Err(AppError::Validation(format!(
-                "不支持的分发形态「{other}」（支持 auto / binary_archive / npx / uvx）"
-            ))),
-        }
-    }
-
-    fn resolve(
-        self,
-        entry: &AcpMarketEntry,
-        installed: Option<RuntimeForm>,
-    ) -> Result<RuntimeForm, String> {
-        let explicit = match self {
-            Self::Auto => None,
-            Self::BinaryArchive => Some(RuntimeForm::BinaryArchive),
-            Self::Npx => Some(RuntimeForm::Npx),
-            Self::Uvx => Some(RuntimeForm::Uvx),
-        };
-        if let Some(form) = explicit {
-            if is_form_available(entry, form) {
-                return Ok(form);
-            }
-            return Err(format!(
-                "「{}」在当前平台没有可用的 {} 分发包。",
-                entry.name,
-                form.as_str()
-            ));
-        }
-        if let Some(form) =
-            installed.filter(|form| form.is_managed() && is_form_available(entry, *form))
-        {
-            return Ok(form);
-        }
-        if is_form_available(entry, RuntimeForm::BinaryArchive) {
-            return Ok(RuntimeForm::BinaryArchive);
-        }
-        if is_form_available(entry, RuntimeForm::Npx) {
-            return Ok(RuntimeForm::Npx);
-        }
-        if is_form_available(entry, RuntimeForm::Uvx) {
-            return Ok(RuntimeForm::Uvx);
-        }
-        Err(format!(
-            "「{}」当前没有适配本机平台的可安装分发包。",
-            entry.name
-        ))
-    }
-}
-
-fn is_form_available(entry: &AcpMarketEntry, form: RuntimeForm) -> bool {
-    match form {
-        RuntimeForm::BinaryArchive => entry.usable_binary().is_some(),
-        RuntimeForm::Npx => entry.package_form(RuntimeForm::Npx).is_some(),
-        RuntimeForm::Uvx => entry.package_form(RuntimeForm::Uvx).is_some(),
-        RuntimeForm::CustomCommand => false,
-    }
-}
-
-fn request_for_form(
-    entry: &AcpMarketEntry,
-    form: RuntimeForm,
-) -> Result<ManagedRuntimeRequest, String> {
-    match form {
-        RuntimeForm::BinaryArchive => entry
-            .binary_install()
-            .map(ManagedRuntimeRequest::Binary)
-            .ok_or_else(|| format!("「{}」缺少当前平台的二进制构建信息。", entry.name)),
-        RuntimeForm::Npx => entry
-            .package_install(PackageRunnerKind::Npx)
-            .map(ManagedRuntimeRequest::Package)
-            .ok_or_else(|| format!("「{}」未提供 npx 分发包。", entry.name)),
-        RuntimeForm::Uvx => entry
-            .package_install(PackageRunnerKind::Uvx)
-            .map(ManagedRuntimeRequest::Package)
-            .ok_or_else(|| format!("「{}」未提供 uvx 分发包。", entry.name)),
-        RuntimeForm::CustomCommand => Err("自定义命令不能通过 ACP 市场安装或升级。".to_string()),
-    }
-}
-
-/// Maps `ProviderServiceError` into a stable diagnostic `(code, bilingual_message, retryable)`
-/// so both Task Center failures and inline UI banners present actionable guidance.
-pub(super) fn format_provider_error(error: &ProviderServiceError) -> (String, String, bool) {
-    match error {
-        ProviderServiceError::RuntimeHasActiveSessions {
-            driver,
-            active_sessions,
-        } => (
-            "runtime_active_sessions".to_string(),
-            format!(
-                "活跃会话租约占用，已安全拦截卸载（{driver} 当前仍有 {active_sessions} 个活跃会话正在运行）。请等待或关闭相关会话后再重试。[active_sessions={active_sessions}]"
-            ),
-            true,
-        ),
-        ProviderServiceError::RuntimeInUse {
-            driver,
-            instance_count,
-        } => (
-            "runtime_in_use".to_string(),
-            format!(
-                "运行时仍被 {instance_count} 个已启用实例使用（{driver}），请先停用相关实例后再卸载。[enabled_instances={instance_count}]"
-            ),
-            true,
-        ),
-        ProviderServiceError::RuntimeHostMissing { runner, hint } => (
-            "runtime_host_missing".to_string(),
-            format!(
-                "宿主缺少 `{runner}` 运行器，无法准备受管包环境：{hint}。请在系统安装 `{runner}` 后重试，或切换为「二进制包」分发形态。[missing_runner={runner}]"
-            ),
-            false,
-        ),
-        ProviderServiceError::RuntimeManualOnly { driver } => (
-            "runtime_manual_only".to_string(),
-            format!(
-                "运行时「{driver}」为手动或系统环境维护，应用不会修改或卸载外部可执行文件。[manual_only]"
-            ),
-            false,
-        ),
-        ProviderServiceError::MaintenanceBusy { target } => (
-            "maintenance_busy".to_string(),
-            format!(
-                "目标「{target}」正在执行其他维护操作（单飞锁冲突），请等待当前任务完成后再试。[maintenance_busy]"
-            ),
-            true,
-        ),
-        ProviderServiceError::Registry(err) => (
-            "plugin_registry_error".to_string(),
-            format!("ACP 注册表访问失败，请检查网络连接或使用离线缓存：{err}"),
-            true,
-        ),
-        ProviderServiceError::PackageRunner(err) => (
-            "package_runner_error".to_string(),
-            format!("受管包运行器准备失败：{err}"),
-            false,
-        ),
-        _ => (error.code().to_string(), error.user_message(), false),
-    }
-}
-
-async fn ensure_default_acp_instance(
-    provider: &ProviderService,
-    entry: &AcpMarketEntry,
-    driver: &DriverKind,
-) -> Result<Option<ProviderInstanceId>, ProviderServiceError> {
-    let existing = provider.list_instances().await?;
-    if let Some(found) = existing
-        .iter()
-        .find(|record| effective_runtime_driver(&record.config) == *driver)
-    {
-        if !found.config.enabled {
-            provider
-                .set_instance_enabled(found.instance_id(), true)
-                .await?;
-        }
-        return Ok(Some(found.config.instance_id.clone()));
-    }
-    let Ok(instance_id) = ProviderInstanceId::parse(entry.id.as_str()) else {
-        return Ok(None);
-    };
-    if let Ok(found) = provider.get_instance(&instance_id).await {
-        return Ok(Some(found.config.instance_id));
-    }
-    let mut config = ProviderInstanceConfig::new(instance_id.clone(), DriverKind::GenericAcp);
-    config.display_name = Some(if entry.name.trim().is_empty() {
-        entry.id.clone()
-    } else {
-        entry.name.clone()
-    });
-    config.driver_config = Some(serde_json::json!({ "agent": entry.id }));
-    provider.create_instance(config, None).await?;
-    Ok(Some(instance_id))
 }
 
 fn progress_bridge(cx: &TaskContext) -> ProgressCallback {
@@ -254,14 +68,10 @@ async fn run_install_or_upgrade_pipeline(
         })));
         guard.progress(0, Some(1), Some("正在拉取目录与校验分发形态".to_string()));
 
-        let existing = match provider.runtime_for(&driver).await {
-            Ok(existing) => existing,
-            Err(error) => {
-                let (code, message, retryable) = format_provider_error(&error);
-                guard.record_failure(&code, message.clone(), retryable);
-                return Err(InfraError::external(message));
-            }
-        };
+        let existing = provider
+            .runtime_for(&driver)
+            .await
+            .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
         if is_upgrade {
             match existing.as_ref() {
                 None => {
@@ -276,42 +86,30 @@ async fn run_install_or_upgrade_pipeline(
                     let err = ProviderServiceError::RuntimeManualOnly {
                         driver: driver.to_string(),
                     };
-                    let (code, message, retryable) = format_provider_error(&err);
-                    guard.record_failure(&code, message.clone(), retryable);
-                    return Err(InfraError::external(message));
+                    return Err(fail_stage_with_provider_error(&mut guard, &err));
                 }
                 _ => {}
             }
         }
 
-        let catalog = match provider.acp_market_catalog(&source).await {
-            Ok(catalog) => catalog,
-            Err(error) => {
-                let (code, message, retryable) = format_provider_error(&error);
-                guard.record_failure(&code, message.clone(), retryable);
-                return Err(InfraError::external(message));
-            }
-        };
+        let catalog = provider
+            .acp_market_catalog(&source)
+            .await
+            .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
         let Some(entry) = catalog.entries.into_iter().find(|e| e.id == agent_id) else {
             let message = format!("ACP 市场中未找到代理「{agent_id}」");
             guard.record_failure("not_found", message.clone(), false);
             return Err(InfraError::NotFound(message));
         };
         let installed_form = existing.and_then(|record| record.form);
-        let form = match preference.resolve(&entry, installed_form) {
-            Ok(form) => form,
-            Err(message) => {
-                guard.record_failure("distribution_unavailable", message.clone(), false);
-                return Err(InfraError::Validation(message));
-            }
-        };
-        let request = match request_for_form(&entry, form) {
-            Ok(request) => request,
-            Err(message) => {
-                guard.record_failure("distribution_unavailable", message.clone(), false);
-                return Err(InfraError::Validation(message));
-            }
-        };
+        let form = preference.resolve(&entry, installed_form).map_err(|msg| {
+            guard.record_failure("distribution_unavailable", msg.clone(), false);
+            InfraError::Validation(msg)
+        })?;
+        let request = request_for_form(&entry, form).map_err(|msg| {
+            guard.record_failure("distribution_unavailable", msg.clone(), false);
+            InfraError::Validation(msg)
+        })?;
         guard.progress(
             1,
             Some(1),
@@ -355,25 +153,16 @@ async fn run_install_or_upgrade_pipeline(
                 }
             }
         };
-        let record = match installed {
-            Ok(record) => record,
-            Err(error) => {
-                let (code, message, retryable) = format_provider_error(&error);
-                guard.record_failure(&code, message.clone(), retryable);
-                return Err(InfraError::external(message));
-            }
-        };
+        let record =
+            installed.map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
 
         let mut instance_ids = Vec::new();
         if !is_upgrade {
-            match ensure_default_acp_instance(&provider, &entry, &driver).await {
-                Ok(Some(id)) => instance_ids.push(id),
-                Ok(None) => {}
-                Err(error) => {
-                    let (code, message, retryable) = format_provider_error(&error);
-                    guard.record_failure(&code, message.clone(), retryable);
-                    return Err(InfraError::external(message));
-                }
+            if let Some(id) = ensure_default_acp_instance(&provider, &entry, &driver)
+                .await
+                .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?
+            {
+                instance_ids.push(id);
             }
         } else if let Ok(instances) = provider.list_instances().await {
             for inst in instances {
@@ -394,11 +183,10 @@ async fn run_install_or_upgrade_pipeline(
     let mut guard = cx.enter_stage(stages::PROVIDER_RUNTIME_VERIFY);
     guard.progress(0, Some(1), Some("正在进行被动健康复核".to_string()));
     for instance_id in &instance_ids {
-        if let Err(error) = provider.probe_passive(instance_id).await {
-            let (code, message, retryable) = format_provider_error(&error);
-            guard.record_failure(&code, message.clone(), retryable);
-            return Err(InfraError::external(message));
-        }
+        provider
+            .probe_passive(instance_id)
+            .await
+            .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
     }
     guard.progress(1, Some(1), Some("健康复核完成".to_string()));
 
@@ -433,19 +221,13 @@ async fn run_uninstall_pipeline(
                 driver: driver.to_string(),
                 active_sessions,
             };
-            let (code, message, retryable) = format_provider_error(&err);
-            guard.record_failure(&code, message.clone(), retryable);
-            return Err(InfraError::external(message));
+            return Err(fail_stage_with_provider_error(&mut guard, &err));
         }
 
-        let instances = match provider.list_instances().await {
-            Ok(list) => list,
-            Err(error) => {
-                let (code, message, retryable) = format_provider_error(&error);
-                guard.record_failure(&code, message.clone(), retryable);
-                return Err(InfraError::external(message));
-            }
-        };
+        let instances = provider
+            .list_instances()
+            .await
+            .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
         let matching: Vec<_> = instances
             .into_iter()
             .filter(|inst| effective_runtime_driver(&inst.config) == driver)
@@ -455,14 +237,10 @@ async fn run_uninstall_pipeline(
         for inst in &matching {
             affected.push(inst.config.instance_id.clone());
             if disable_instances && inst.config.enabled {
-                if let Err(error) = provider
+                provider
                     .set_instance_enabled(inst.instance_id(), false)
                     .await
-                {
-                    let (code, message, retryable) = format_provider_error(&error);
-                    guard.record_failure(&code, message.clone(), retryable);
-                    return Err(InfraError::external(message));
-                }
+                    .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
             }
         }
         guard.progress(1, Some(1), Some("前置检查完成".to_string()));
@@ -475,11 +253,10 @@ async fn run_uninstall_pipeline(
 
     let mut guard = cx.enter_stage(stages::PROVIDER_RUNTIME_REMOVE);
     guard.progress(0, Some(1), Some("正在安全移除受管版本目录".to_string()));
-    if let Err(error) = provider.uninstall_runtime(&driver).await {
-        let (code, message, retryable) = format_provider_error(&error);
-        guard.record_failure(&code, message.clone(), retryable);
-        return Err(InfraError::external(message));
-    }
+    provider
+        .uninstall_runtime(&driver)
+        .await
+        .map_err(|error| fail_stage_with_provider_error(&mut guard, &error))?;
     for instance_id in &affected_instances {
         let _ = provider.probe_passive(instance_id).await;
     }

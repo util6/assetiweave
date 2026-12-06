@@ -26,10 +26,8 @@ use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::infrastructure::tasks::{stages, TaskState};
 use crate::backend::store;
 
-use super::lifecycle::{
-    format_provider_error, spawn_install_or_upgrade_task, spawn_uninstall_task,
-    DistributionPreference,
-};
+use super::lifecycle::{spawn_install_or_upgrade_task, spawn_uninstall_task};
+use super::lifecycle_support::{format_provider_error, DistributionPreference};
 use super::market::spawn_market_refresh_task;
 
 struct MockServer {
@@ -427,8 +425,33 @@ async fn market_refresh_install_upgrade_and_safe_uninstall_pipelines_work_end_to
         .expect("upgraded record");
     assert_eq!(upgraded.version.as_deref(), Some("1.1.0"));
 
-    // 6. Uninstall without disable_instances fails with runtime_in_use; with disable_instances=true succeeds
+    // 6. Active session lease blocks uninstall BEFORE disabling instances; once released, disable_instances=true succeeds
     let bin_driver = runtime_driver_for_agent("mock-bin-acp");
+    let bin_instance_id = agent_providers::ProviderInstanceId::parse("mock-bin-acp").unwrap();
+    let lease = provider.acquire_session_lease(&bin_driver);
+    let leased_handle = spawn_uninstall_task(&runtime, provider.clone(), bin_driver.clone(), true)
+        .expect("spawn leased uninstall");
+    let leased_snap = wait_for_task(&runtime, &leased_handle.task_id).await;
+    assert_eq!(leased_snap.state, TaskState::Failed);
+    assert!(
+        leased_snap
+            .failures
+            .iter()
+            .any(|f| f.code == "runtime_active_sessions"),
+        "expected runtime_active_sessions failure: {:?}",
+        leased_snap.failures
+    );
+    assert!(
+        provider
+            .get_instance(&bin_instance_id)
+            .await
+            .unwrap()
+            .config
+            .enabled,
+        "active session block must not disable the instance"
+    );
+    drop(lease);
+
     let blocked_handle =
         spawn_uninstall_task(&runtime, provider.clone(), bin_driver.clone(), false)
             .expect("spawn blocked uninstall");
