@@ -39,9 +39,8 @@ import {
 } from "../../components/common/rendering";
 import type { NotificationMessage } from "../../components/notifications/NotificationBanner";
 import {
-  conversationCardColor,
-  conversationCardLabel,
   conversationCardDomId,
+  conversationContentVisibilityKey,
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
   type ConversationContentType,
   type ConversationContentVisibility,
@@ -69,8 +68,6 @@ import {
 import { MarkdownContent } from "../../components/conversations/ConversationMarkdown";
 import {
   ConversationCardKindIcon,
-  conversationCardPresentationKind,
-  isRedundantConversationCardKind,
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
@@ -595,7 +592,7 @@ export function ConversationsPage({
     const kinds =
       sessionDetail?.turns.flatMap((turnDetail) =>
         turnDetail.projected_content_nodes.map((node) =>
-          conversationCardPresentationKind(node.node_type, node.semantic_role),
+          conversationContentVisibilityKey(node.node_type, node.semantic_role),
         ),
       ) ?? [];
     if (kinds.length === 0) return;
@@ -951,7 +948,7 @@ export function ConversationsPage({
         focusSearchTarget(
           searchTarget,
           resolved.cardType && resolved.cardType !== "prompt"
-            ? conversationCardPresentationKind(resolved.cardType)
+            ? conversationContentVisibilityKey(resolved.cardType)
             : undefined,
         );
       }
@@ -1909,7 +1906,7 @@ export function conversationContentTypesForTurns(
     new Set(
       turns.flatMap((turnDetail) =>
         turnDetail.projected_content_nodes.map((node) =>
-          conversationCardPresentationKind(node.node_type, node.semantic_role),
+          conversationContentVisibilityKey(node.node_type, node.semantic_role),
         ),
       ),
     ),

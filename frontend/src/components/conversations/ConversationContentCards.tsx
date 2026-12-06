@@ -42,7 +42,6 @@ import {
   DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
   DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
-  DEFAULT_FALLBACK_CARD_COLOR,
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
   SEMANTIC_FALLBACK_CARD_COLORS,
   normalizeConversationTranslationTargetLanguage,
@@ -55,9 +54,13 @@ import { abbreviateHomePath } from "../../utils/path";
 import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
 import {
+  ANSWER_CONVERSATION_CARD,
   ConversationCardKindIcon,
-  conversationCardPresentationKind,
+  conversationCardGroupKeyFor,
+  isAnswerConversationCardKind,
+  resolveConversationCardColor,
   useConversationCardKindRegistry,
+  type ConversationCardGroup,
 } from "./ConversationCardKindRegistry";
 import type { SubagentDispatchPortalViewModel } from "./conversationSubagents";
 import { SubagentPortalCard } from "./SubagentPortalCard";
@@ -67,6 +70,28 @@ import {
 } from "./ConversationDiff";
 
 export type ConversationContentFormat = "plain" | "markdown";
+
+/**
+ * Canonical aggregate key used to read and write content visibility.
+ *
+ * `answer` collapses onto the fixed skeleton key; the legacy `prompt_envelope`
+ * accordion keeps its own structural identity (its `ambient` semantic role is a
+ * backend fallback, not a declared process kind); every other card resolves onto
+ * the T04 aggregate group key, so one switch covers every host declaring the
+ * same semantic role.
+ */
+export function conversationContentVisibilityKey(
+  kind: string,
+  semanticRole?: string | null,
+): string {
+  if (isAnswerConversationCardKind(kind, semanticRole)) {
+    return ANSWER_CONVERSATION_CARD.groupKey;
+  }
+  if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
+    return "prompt_envelope";
+  }
+  return conversationCardGroupKeyFor(kind, semanticRole);
+}
 
 export { DEFAULT_CONVERSATION_CONTENT_VISIBILITY } from "../../types";
 export type {
@@ -226,7 +251,7 @@ function conversationContentBlockSeedToBlock(
     id: card.node_id,
     kind: card.kind,
     partId: card.part_id,
-    type: conversationCardPresentationKind(card.kind, card.semantic_role),
+    type: conversationContentVisibilityKey(card.kind, card.semantic_role),
     renderer: card.renderer,
     legacyAnchorIds: card.legacy_anchor_ids,
     role: card.role,
@@ -253,7 +278,7 @@ function conversationContentNodeToBlock(
     id: node.node_id,
     kind: node.node_type,
     partId: node.part_id,
-    type: conversationCardPresentationKind(node.node_type, node.semantic_role),
+    type: conversationContentVisibilityKey(node.node_type, node.semantic_role),
     renderer: node.renderer,
     legacyAnchorIds: node.legacy_anchor_ids,
     role: node.role,
@@ -582,20 +607,20 @@ export function ConversationContentCards({
   visibility: ConversationContentVisibility;
 }) {
   const displayNodes = nodes;
+  // Resolve every card to its aggregate key first, so a shared switch turns off
+  // the same semantic content in every host.
+  const isBlockVisible = (block: ConversationContentBlock) =>
+    visibility[conversationContentVisibilityKey(block.type)] ?? true;
   const visibleNodes = displayNodes.flatMap(
     (node): ConversationDisplayNode[] => {
       if (node.type === "card") {
-        return (visibility[node.block.type] ?? true) &&
-          shouldDisplayContentBlock(node.block)
+        return isBlockVisible(node.block) && shouldDisplayContentBlock(node.block)
           ? [node]
           : [];
       }
-      const commands = node.commands.filter(
-        (block) => visibility[block.type] ?? true,
-      );
+      const commands = node.commands.filter(isBlockVisible);
       const results = node.results.filter(
-        (block) =>
-          (visibility[block.type] ?? true) && shouldDisplayContentBlock(block),
+        (block) => isBlockVisible(block) && shouldDisplayContentBlock(block),
       );
       if (commands.length === 1 && results.length === 0) {
         return commands.map((command) => ({
@@ -997,16 +1022,23 @@ function ConversationContentCard({
   translationTargetLanguage: ConversationTranslationTargetLanguage;
 }) {
   const renderer = block.renderer ?? legacyRenderer(block.type, block.format);
-  const { definitions } = useConversationCardKindRegistry();
+  const { definitions, groups } = useConversationCardKindRegistry();
+  const visibilityKey = conversationContentVisibilityKey(block.type);
+  const group: ConversationCardGroup | null =
+    groups.find((entry) => entry.groupKey === visibilityKey) ?? null;
   const definition =
     (block.kind ? definitions.get(block.kind) : undefined) ??
+    definitions.get(visibilityKey) ??
     (block.type ? definitions.get(block.type) : undefined);
-  const label = definition?.label ?? conversationCardLabel(block.type, t);
+  const label =
+    group?.displayLabel ??
+    definition?.label ??
+    conversationCardLabel(block.type, t);
   const role = t(`conversation.part.role.${block.role}` as TranslationKey);
-  const accentColor = conversationCardColor(
-    block.type,
+  const accentColor = resolveConversationCardColor(
+    visibilityKey,
     colors,
-    definition?.semantic_role,
+    group,
   );
   const copyLabel = copied
     ? t("conversation.content.copied")
@@ -1693,25 +1725,26 @@ function LocalPathCardBody({
   );
 }
 
-const builtInCardKinds = new Set([
-  "answer",
-  "tool",
-  "command",
-  "code",
-  "result",
-  "ambient",
-  "subagent",
-]);
+/** Fixed skeleton and structural kinds own an i18n label; declared ones do not. */
+const skeletonCardLabelKeys: Record<string, TranslationKey> = {
+  answer: "conversation.content.answer",
+};
 
+/**
+ * Label of a card kind for which no Adapter declaration is known. Declared
+ * kinds must read their Manifest label (`ConversationCardGroup.displayLabel` or
+ * `definition.label`); this helper only humanizes the aggregate key, so no
+ * privileged kind whitelist is needed.
+ */
 export function conversationCardLabel(kind: string, t: Translator) {
   if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
     return t("conversation.content.promptEnvelope");
   }
-  if (builtInCardKinds.has(kind)) {
-    return t(`conversation.content.${kind}` as TranslationKey);
-  }
-  const segments = kind.split(".");
-  const leaf = segments[segments.length - 1] ?? kind;
+  const key = conversationContentVisibilityKey(kind);
+  const skeletonKey = skeletonCardLabelKeys[key];
+  if (skeletonKey) return t(skeletonKey);
+  const segments = key.split(".");
+  const leaf = segments[segments.length - 1] ?? key;
   return (
     leaf
       .split(/[-_]+/)
@@ -1721,30 +1754,20 @@ export function conversationCardLabel(kind: string, t: Translator) {
   );
 }
 
+/**
+ * Aggregate accent color for a card kind: user-configured colors are keyed by
+ * the aggregate group key, and everything else resolves through the T04
+ * palette-bound derivation instead of a fixed per-kind color dictionary.
+ */
 export function conversationCardColor(
   kind: string,
   colors: ConversationContentCardColorSettings,
   semanticRole?: string | null,
 ) {
-  if (colors[kind]) return colors[kind];
-  if (semanticRole && colors[semanticRole]) return colors[semanticRole];
-
-  const leaf = kind.includes(".")
-    ? kind.slice(kind.lastIndexOf(".") + 1)
-    : kind;
-  if (colors[leaf]) return colors[leaf];
-
-  if (semanticRole && SEMANTIC_FALLBACK_CARD_COLORS[semanticRole]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[semanticRole];
-  }
-  if (SEMANTIC_FALLBACK_CARD_COLORS[leaf]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[leaf];
-  }
-  if (SEMANTIC_FALLBACK_CARD_COLORS[kind]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[kind];
-  }
-
-  return DEFAULT_FALLBACK_CARD_COLOR;
+  return resolveConversationCardColor(
+    conversationContentVisibilityKey(kind, semanticRole),
+    colors,
+  );
 }
 
 function translationButtonLabel({
@@ -2002,7 +2025,7 @@ function createDeclaredContentBlock(
       : "plain");
   const declaredType = contentTypeValue(part.content_card.kind);
   if (!declaredType) return [];
-  const type = conversationCardPresentationKind(declaredType);
+  const type = conversationContentVisibilityKey(declaredType);
   return createBlock(
     part,
     type,
