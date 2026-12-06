@@ -1743,6 +1743,11 @@ export function conversationCardLabel(kind: string, t: Translator) {
   const key = conversationContentVisibilityKey(kind);
   const skeletonKey = skeletonCardLabelKeys[key];
   if (skeletonKey) return t(skeletonKey);
+  // 未声明的历史/第三方卡片：若核心词条恰好存在就用它（i18next 缺失时原样返回 key），
+  // 因此这里不会把任何卡片名称写死成特权表，只是复用已翻译的兜底文案。
+  const fallbackKey = `conversation.content.${key}` as TranslationKey;
+  const translated = t(fallbackKey);
+  if (translated && translated !== fallbackKey) return translated;
   const segments = key.split(".");
   const leaf = segments[segments.length - 1] ?? key;
   return (

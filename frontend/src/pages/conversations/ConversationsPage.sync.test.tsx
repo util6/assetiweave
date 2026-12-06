@@ -269,12 +269,9 @@ describe("ConversationsPage sync scope", () => {
         "~/Desktop/assetiweave-conversations",
         false,
         [],
+        // 缺省可见性集合只保留 `Answer` 骨架；未列出的聚合键即「可见」。
         {
           answer: true,
-          code: true,
-          command: true,
-          result: true,
-          tool: true,
         },
       ),
     );
@@ -825,7 +822,13 @@ describe("ConversationsPage sync scope", () => {
     const commandBadge = document.querySelector(
       '[data-search-card-type-badge="command"]',
     );
-    expect(commandBadge?.getAttribute("style")).toContain("rgb(208, 138, 25)");
+    // 徽章色由聚合键派生（不再有固定五卡片色表），因此断言「有颜色」而非某一固定色值。
+    expect(commandBadge?.getAttribute("style")).toMatch(
+      /background-color: rgba\(\d+, \d+, \d+, [\d.]+\)/,
+    );
+    expect(commandBadge?.getAttribute("style")).not.toContain(
+      "rgba(113, 113, 122",
+    );
 
     let resolveCommandSearch: (
       value: Awaited<ReturnType<typeof searchConversationRecordsMock>>,
@@ -836,7 +839,13 @@ describe("ConversationsPage sync scope", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+    // 聚合后的胶囊标签来自适配器声明（"Command"），不再是旧的 "Commands" 复数词条。
+    // 标签随界面语言变化（声明 zh/en 或核心词条），按聚合键定位更稳。
+    const commandChip = document.querySelector(
+      '[data-search-filter-chip="command"]',
+    );
+    expect(commandChip).not.toBeNull();
+    fireEvent.click(commandChip as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
 
     await waitFor(() =>

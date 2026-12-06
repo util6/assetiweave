@@ -466,17 +466,29 @@ function hashGroupKey(groupKey: string): number {
   return hash;
 }
 
-/** Stable, palette-bound default color: same key, same color, every session. */
+/**
+ * Stable, palette-bound default color: same key, same color, every session.
+ *
+ * 中性灰只留给 `ambient` 语义自身：其它卡片在哈希时排除该槽位，避免新装卡片
+ * 落到生硬灰暗的兜底色（ADR-0009 的“温润且有区分度”要求）。
+ */
 export function derivedConversationCardColor(
   renderer: ConversationCardRenderer,
   groupKey: string,
 ): string {
+  const slot = rendererAccentSlots[renderer] ?? "reasoning";
+  const neutralIndex = cardAccentSlots.indexOf("ambient");
+  if (slot === "ambient") return cardAccentPalette[neutralIndex];
+
+  const hueSlots = cardAccentSlots.filter((candidate) => candidate !== "ambient");
   const slotIndex = Math.max(
     0,
-    cardAccentSlots.indexOf(rendererAccentSlots[renderer] ?? "reasoning"),
+    hueSlots.indexOf(slot as (typeof hueSlots)[number]),
   );
-  const offset = hashGroupKey(groupKey) % cardAccentPalette.length;
-  return cardAccentPalette[(slotIndex + offset) % cardAccentPalette.length];
+  const offset = hashGroupKey(groupKey) % hueSlots.length;
+  return cardAccentPalette[
+    hueSlots.indexOf(hueSlots[(slotIndex + offset) % hueSlots.length])
+  ];
 }
 
 /**
