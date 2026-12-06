@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   AlertCircle,
@@ -17,6 +17,7 @@ import {
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { useAppUiStore } from "../../store/ui/appUiStore";
 import { Button } from "../ui/button";
+import { WorkspaceContext } from "../../router/WorkspaceContext";
 import { TruncatedText } from "../foundation/TruncatedText";
 
 export function TaskNotificationBubble() {
@@ -53,6 +54,8 @@ function TaskNotificationBubbleContent({
   );
   const navigate = useNavigate();
   const conversationSearch = useOptionalConversationSearch();
+  // 可选读取：单测/独立渲染时无 WorkspaceContext，降级到原始 useNavigate。
+  const workspace = useContext(WorkspaceContext);
 
   return (
     <NotificationItem
@@ -79,11 +82,18 @@ function TaskNotificationBubbleContent({
             conversationSearch?.getTaskRecordKind(
               currentNotification.task.id,
             ) ?? "session";
-          const targetPath =
-            recordKind === "web"
-              ? "/conversations/web-records"
-              : "/conversations/sessions";
-          void navigate({ to: targetPath });
+          if (workspace) {
+            workspace.navigateToWorkspaceRoute({
+              headerTabId: "conversations",
+              subNavId: recordKind === "web" ? "web-records" : "sessions",
+            });
+          } else {
+            const targetPath =
+              recordKind === "web"
+                ? "/conversations/web-records"
+                : "/conversations/sessions";
+            void navigate({ to: targetPath });
+          }
           if (conversationSearch) {
             void conversationSearch.openResultForTask(
               currentNotification.task.id,

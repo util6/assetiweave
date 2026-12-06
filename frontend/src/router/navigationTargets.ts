@@ -1,9 +1,12 @@
+import type { MemoryOriginSubNavId } from "../store/ui/conversationUiStore";
+
 export interface ConversationNavigationTarget {
   blockId?: string;
   nonce: string;
   turnId?: string;
   recordKind: "session" | "web";
   sessionId: string;
+  returnOrigin?: { kind: "memory"; subNavId: MemoryOriginSubNavId };
 }
 
 let conversationNavigationSequence = 0;

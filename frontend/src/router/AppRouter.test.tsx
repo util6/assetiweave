@@ -9,10 +9,12 @@ import {
 } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { ConversationNavigationTarget } from "./navigationTargets";
 import { AppRouter } from "./AppRouter";
+import { resetWorkspaceUiStores } from "../store/ui/resetWorkspaceUiStores";
+import { useConversationUiStore } from "../store/ui/conversationUiStore";
 
 const saveNavigationModelMock = vi.hoisted(() => vi.fn());
 const createAppRouterSpy = vi.hoisted(() => vi.fn());
@@ -88,7 +90,36 @@ vi.mock("../hooks/catalog/useCatalogController", async () => {
 });
 
 vi.mock("../layouts/app/AppLayout", () => ({
-  AppLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+  AppLayout: ({
+    children,
+    navigationModel,
+    onHeaderTabSelect,
+  }: {
+    children: ReactNode;
+    navigationModel: {
+      headerTabs: { id: string; label: string; enabled: boolean }[];
+    };
+    onHeaderTabSelect?: (tab: {
+      id: string;
+      label: string;
+      enabled: boolean;
+    }) => void;
+  }) => (
+    <main>
+      <nav>
+        {navigationModel.headerTabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => onHeaderTabSelect?.(tab)}
+            type="button"
+          >
+            Tab {tab.id}
+          </button>
+        ))}
+      </nav>
+      {children}
+    </main>
+  ),
 }));
 
 vi.mock("../app/backgroundTasks/ConversationSyncProvider", () => ({
@@ -119,8 +150,10 @@ vi.mock("../pages/memory/MemoryPage", async () => {
     );
   return {
     MemoryPage: ({
+      activeSubNavId,
       onNavigate,
     }: {
+      activeSubNavId?: string;
       onNavigate?: (target: Record<string, unknown>) => void;
     }) => {
       const workspace = React.useContext(WorkspaceContext);
@@ -129,6 +162,9 @@ vi.mock("../pages/memory/MemoryPage", async () => {
       }, []);
       return (
         <div>
+          <output data-testid="memory-subnav">
+            {activeSubNavId ?? "none"}
+          </output>
           <button
             onClick={() =>
               onNavigate?.({
@@ -144,6 +180,28 @@ vi.mock("../pages/memory/MemoryPage", async () => {
           </button>
           <button onClick={() => workspace?.onManualOpen()} type="button">
             Open manual
+          </button>
+          <button
+            onClick={() =>
+              workspace?.navigateToWorkspaceRoute({
+                headerTabId: "conversations",
+                subNavId: "web-records",
+              })
+            }
+            type="button"
+          >
+            Go web records
+          </button>
+          <button
+            onClick={() =>
+              workspace?.navigateToWorkspaceRoute({
+                headerTabId: "memory",
+                subNavId: "recall",
+              })
+            }
+            type="button"
+          >
+            Go memory recall
           </button>
         </div>
       );
@@ -161,33 +219,64 @@ vi.mock("../manuals/ManualPage", () => ({
   ),
 }));
 
-vi.mock("../pages/conversations/ConversationsPage", () => ({
-  ConversationsPage: ({
-    navigationTarget,
-    onNavigationTargetConsumed,
-    recordKind,
-  }: {
-    navigationTarget?: ConversationNavigationTarget | null;
-    onNavigationTargetConsumed?: (nonce: string) => void;
-    recordKind: "session" | "web";
-  }) => (
-    <div>
-      <output data-testid="conversation-target">
-        {navigationTarget
-          ? `${recordKind}:${navigationTarget.sessionId}:${navigationTarget.turnId}:${navigationTarget.blockId}`
-          : "none"}
-      </output>
-      {navigationTarget ? (
-        <button
-          onClick={() => onNavigationTargetConsumed?.(navigationTarget.nonce)}
-          type="button"
-        >
-          Consume target
-        </button>
-      ) : null}
-    </div>
-  ),
-}));
+vi.mock("../pages/conversations/ConversationsPage", async () => {
+  const { useRouterState } = await vi.importActual<
+    typeof import("@tanstack/react-router")
+  >("@tanstack/react-router");
+  return {
+    ConversationsPage: ({
+      activeSubNavId,
+      navigationTarget,
+      onNavigationTargetConsumed,
+      onReturnToMemory,
+      recordKind,
+    }: {
+      activeSubNavId?: string;
+      navigationTarget?: ConversationNavigationTarget | null;
+      onNavigationTargetConsumed?: (nonce: string) => void;
+      onReturnToMemory?: (subNavId: "recent" | "recall") => void;
+      recordKind: "session" | "web";
+    }) => {
+      const pathname = useRouterState({
+        select: (state) => state.location.pathname,
+      });
+      return (
+        <div>
+          <output data-testid="conversation-target">
+            {navigationTarget
+              ? `${recordKind}:${navigationTarget.sessionId}:${navigationTarget.turnId}:${navigationTarget.blockId}`
+              : "none"}
+          </output>
+          <output data-testid="conversation-subnav">
+            {activeSubNavId ?? "none"}
+          </output>
+          <output data-testid="conversation-path">{pathname}</output>
+          <output data-testid="conversation-origin">
+            {navigationTarget?.returnOrigin
+              ? `${navigationTarget.returnOrigin.kind}:${navigationTarget.returnOrigin.subNavId}`
+              : "none"}
+          </output>
+          {navigationTarget ? (
+            <button
+              onClick={() =>
+                onNavigationTargetConsumed?.(navigationTarget.nonce)
+              }
+              type="button"
+            >
+              Consume target
+            </button>
+          ) : null}
+          <button onClick={() => onReturnToMemory?.("recent")} type="button">
+            Return to memory recent
+          </button>
+          <button onClick={() => onReturnToMemory?.("recall")} type="button">
+            Return to memory recall
+          </button>
+        </div>
+      );
+    },
+  };
+});
 
 let testQueryClient: QueryClient;
 
@@ -201,9 +290,14 @@ function render(ui: ReactElement) {
   );
 }
 
+beforeEach(() => {
+  resetWorkspaceUiStores();
+});
+
 afterEach(() => {
   cleanup();
   testQueryClient?.clear();
+  resetWorkspaceUiStores();
   vi.clearAllMocks();
 });
 
@@ -325,5 +419,178 @@ describe("AppRouter manual overlay", () => {
     await waitFor(() => {
       expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 420 });
     });
+  });
+});
+
+describe("AppRouter unified workspace navigation", () => {
+  it("navigateToWorkspaceRoute syncs route, sub-nav highlight, and persisted model", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Go web records" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("conversation-path").textContent).toBe(
+        "/conversations/web-records",
+      );
+    });
+    expect(screen.getByTestId("conversation-subnav").textContent).toBe(
+      "web-records",
+    );
+    expect(saveNavigationModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeHeaderTabId: "conversations",
+        activeSubNavId: "web-records",
+      }),
+    );
+  });
+});
+
+describe("AppRouter memory return origin", () => {
+  it("records memory.recent as the return origin", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("conversation-origin").textContent).toBe(
+        "memory:recent",
+      );
+    });
+  });
+
+  it("records memory.recall as the return origin", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Go memory recall" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recall");
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("conversation-origin").textContent).toBe(
+        "memory:recall",
+      );
+    });
+  });
+});
+
+describe("AppRouter memory return navigation", () => {
+  it("returns to /memory/recent and syncs the navigation model", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+    const returnButton = await screen.findByRole("button", {
+      name: "Return to memory recent",
+    });
+    saveNavigationModelMock.mockClear();
+    fireEvent.click(returnButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recent");
+    });
+    expect(saveNavigationModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeHeaderTabId: "memory",
+        activeSubNavId: "recent",
+      }),
+    );
+  });
+
+  it("returns to /memory/recall when the origin was memory recall", async () => {
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Go memory recall" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recall");
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open web evidence" }),
+    );
+    const returnButton = await screen.findByRole("button", {
+      name: "Return to memory recall",
+    });
+    saveNavigationModelMock.mockClear();
+    fireEvent.click(returnButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-subnav").textContent).toBe("recall");
+    });
+    expect(saveNavigationModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeHeaderTabId: "memory",
+        activeSubNavId: "recall",
+      }),
+    );
+  });
+});
+
+describe("AppRouter clears cross-page memory return origins", () => {
+  it("drops memory origins but keeps other entries when manually selecting a header tab", async () => {
+    useConversationUiStore
+      .getState()
+      .setReturnStack("session", [
+        { kind: "memory", subNavId: "recent" },
+        { kind: "browser" },
+      ]);
+    useConversationUiStore
+      .getState()
+      .setReturnStack("web", [
+        { kind: "memory", subNavId: "recall" },
+        { kind: "search-dialog", recordKind: "web", activeHitKey: "hit-1" },
+        { kind: "browser" },
+      ]);
+
+    render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Tab conversations" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        useConversationUiStore.getState().slices.session.returnStack,
+      ).toEqual([{ kind: "browser" }]);
+    });
+    expect(useConversationUiStore.getState().slices.web.returnStack).toEqual([
+      { kind: "search-dialog", recordKind: "web", activeHitKey: "hit-1" },
+      { kind: "browser" },
+    ]);
   });
 });

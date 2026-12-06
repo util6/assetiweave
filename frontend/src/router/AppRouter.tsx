@@ -23,6 +23,10 @@ import {
   type ConversationNavigationTarget,
 } from "./navigationTargets";
 import { useAppUiStore } from "../store/ui/appUiStore";
+import {
+  useConversationUiStore,
+  type MemoryOriginSubNavId,
+} from "../store/ui/conversationUiStore";
 
 const LogViewerModal = lazy(() =>
   import("../components/logs/LogViewerModal").then((module) => ({
@@ -154,19 +158,19 @@ export function AppRouter() {
     `${catalog.navigationModel.activeHeaderTabId}.${activeSubNavId}`;
   const tenantRouteKey = catalog.activeTenant?.id ?? "tenant-loading";
 
-  function handleHeaderTabSelect(tab: HeaderTabItem) {
+  function navigateToWorkspaceRoute(target: {
+    headerTabId: string;
+    subNavId?: string;
+  }) {
     const nextSubNavId =
-      catalog.navigationModel.subNavItems[tab.id]?.find((item) => item.enabled)
-        ?.id ?? "overview";
-    if (
-      tab.id === catalog.navigationModel.activeHeaderTabId &&
-      nextSubNavId === activeSubNavId
-    ) {
-      return;
-    }
+      target.subNavId ??
+      catalog.navigationModel.subNavItems[target.headerTabId]?.find(
+        (item) => item.enabled,
+      )?.id ??
+      "overview";
     const nextModel: NavigationModel = {
       ...catalog.navigationModel,
-      activeHeaderTabId: tab.id,
+      activeHeaderTabId: target.headerTabId,
       activeSubNavId: nextSubNavId,
     };
     const targetPath = navigationPath(nextModel, nextSubNavId);
@@ -178,23 +182,34 @@ export function AppRouter() {
     persistNavigationModel(nextModel);
   }
 
+  function handleHeaderTabSelect(tab: HeaderTabItem) {
+    const nextSubNavId =
+      catalog.navigationModel.subNavItems[tab.id]?.find((item) => item.enabled)
+        ?.id ?? "overview";
+    if (
+      tab.id === catalog.navigationModel.activeHeaderTabId &&
+      nextSubNavId === activeSubNavId
+    ) {
+      return;
+    }
+    useConversationUiStore.getState().clearCrossPageReturnOrigins();
+    navigateToWorkspaceRoute({ headerTabId: tab.id, subNavId: nextSubNavId });
+  }
+
   function handleSubNavSelect(id: string) {
     if (id === activeSubNavId) {
       return;
     }
-    const targetPath = navigationPath(catalog.navigationModel, id);
-    void router.navigate({ to: targetPath });
-    manualReturnScrollYRef.current = null;
-    setManualRouteKey(null);
-    setConversationNavigationTarget(null);
-    setActiveSubNavId(id);
-    persistNavigationModel({
-      ...catalog.navigationModel,
-      activeSubNavId: id,
+    useConversationUiStore.getState().clearCrossPageReturnOrigins();
+    navigateToWorkspaceRoute({
+      headerTabId: catalog.navigationModel.activeHeaderTabId,
+      subNavId: id,
     });
   }
 
   function handleMemoryNavigation(memoryTarget: MemoryNavigationTarget) {
+    const originSubNavId: MemoryOriginSubNavId =
+      activeSubNavId === "recall" ? "recall" : "recent";
     const target = createConversationNavigationTarget({
       blockId:
         memoryTarget.block_id ??
@@ -203,6 +218,7 @@ export function AppRouter() {
       turnId: memoryTarget.turn_id ?? undefined,
       recordKind: memoryTarget.record_kind,
       sessionId: memoryTarget.session_id,
+      returnOrigin: { kind: "memory", subNavId: originSubNavId },
     });
     const nextSubNavId = conversationSubNavId(target.recordKind);
     const targetPath =
@@ -273,6 +289,7 @@ export function AppRouter() {
     catalog,
     conversationNavigationTarget,
     handleMemoryNavigation,
+    navigateToWorkspaceRoute,
     onManualOpen: openCurrentManual,
     onOpenSettings: (panel?: SettingsPanelId) =>
       openSettings(panel ?? "general.appearance"),

@@ -18,6 +18,7 @@ import type { ConversationSearchResultState } from "../../hooks/conversations/us
 import {
   ConversationSearchDialog,
   ConversationSearchTrigger,
+  getHitKey,
 } from "./ConversationSearchDialog";
 
 const dummyTranslator = (key: string, params?: Record<string, unknown>) => {
@@ -648,6 +649,86 @@ describe("ConversationSearchDialog", () => {
 
     expect(handleOpenHit).toHaveBeenCalledWith(dummyHit2);
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the preferred active hit first when reopening from a return origin", () => {
+    const handleOpenHit = vi.fn();
+    const searchResult: ConversationSearchResultState = {
+      cardKinds: ["answer", "code"],
+      hits: [dummyHit, dummyHit2],
+      includePrompts: true,
+      query: "config",
+      recordKind: "session",
+      semanticRoles: [],
+      totalCount: 2,
+    };
+
+    render(
+      <ConversationSearchDialog
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        includePrompts={true}
+        loading={false}
+        onCardKindToggle={vi.fn()}
+        onClose={vi.fn()}
+        onOpenHit={handleOpenHit}
+        onQueryChange={vi.fn()}
+        onPromptToggle={vi.fn()}
+        onSemanticRoleToggle={vi.fn()}
+        onShowAllCardTypes={vi.fn()}
+        open={true}
+        preferredActiveHitKey={getHitKey(dummyHit2)}
+        query="config"
+        result={searchResult}
+        selectedCardKinds={[]}
+        selectedSemanticRoles={[]}
+        t={dummyTranslator}
+      />,
+    );
+
+    // 首选命中被高亮后，无需任何方向键，直接 Enter 即打开它。
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+
+    expect(handleOpenHit).toHaveBeenCalledWith(dummyHit2);
+  });
+
+  it("falls back to the first visible hit when the preferred hit is filtered out", () => {
+    const handleOpenHit = vi.fn();
+    const searchResult: ConversationSearchResultState = {
+      cardKinds: ["answer", "code"],
+      hits: [dummyHit, dummyHit2],
+      includePrompts: true,
+      query: "config",
+      recordKind: "session",
+      semanticRoles: [],
+      totalCount: 2,
+    };
+
+    render(
+      <ConversationSearchDialog
+        contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+        includePrompts={true}
+        loading={false}
+        onCardKindToggle={vi.fn()}
+        onClose={vi.fn()}
+        onOpenHit={handleOpenHit}
+        onQueryChange={vi.fn()}
+        onPromptToggle={vi.fn()}
+        onSemanticRoleToggle={vi.fn()}
+        onShowAllCardTypes={vi.fn()}
+        open={true}
+        preferredActiveHitKey={getHitKey(dummyHit2)}
+        query="config"
+        result={searchResult}
+        // 只保留 answer 卡：首选命中的 code 卡被草稿筛选挡掉，退回第一个可见命中。
+        selectedCardKinds={["answer"]}
+        selectedSemanticRoles={[]}
+        t={dummyTranslator}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+
+    expect(handleOpenHit).toHaveBeenCalledWith(dummyHit);
   });
 
   it("opens hit directly when clicking hit card in single-column layout", () => {

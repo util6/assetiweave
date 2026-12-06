@@ -6,6 +6,7 @@ import { useAppSettings } from "../../store/settings/useAppSettings";
 import {
   useConversationUiStore,
   type ConversationRecordUiSlice,
+  type ConversationReturnOrigin,
   type ConversationSessionSortBy,
   type ConversationSessionView,
 } from "../../store/ui/conversationUiStore";
@@ -55,6 +56,18 @@ export interface ConversationOpenTarget {
   turnId: string | null;
 }
 
+export interface ConversationReturnOriginOptions {
+  /** 本次打开动作要写入返回栈的来源；缺省时不改动栈。 */
+  returnOrigin?: ConversationReturnOrigin;
+  /**
+   * 写入方式：
+   * - `"replace"`（默认）：把整个栈替换为 `[origin]`，对应「记忆页 / 搜索命中」等一次性入口；
+   * - `"push"`：在当前栈末尾追加（空栈先补底 `{kind:"browser"}`），对应「父会话下钻子代理」，
+   *   保留底层 memory / search-dialog / browser 来源供逐级回退。
+   */
+  returnOriginMode?: "replace" | "push";
+}
+
 export function useConversationsController({
   recordKind,
 }: {
@@ -90,6 +103,9 @@ export function useConversationsController({
   const query = useConversationUiStore(
     (state) => state.slices[recordKind].query,
   );
+  const returnStack = useConversationUiStore(
+    (state) => state.slices[recordKind].returnStack,
+  );
   const selectedAppId = useConversationUiStore(
     (state) => state.slices[recordKind].selectedAppId,
   );
@@ -121,6 +137,34 @@ export function useConversationsController({
   const setBrowserScrollTop = useCallback(
     (top: number) =>
       useConversationUiStore.getState().setBrowserScrollTop(recordKind, top),
+    [recordKind],
+  );
+
+  const setReturnStack = useCallback(
+    (stack: ConversationReturnOrigin[]) =>
+      useConversationUiStore.getState().setReturnStack(recordKind, stack),
+    [recordKind],
+  );
+
+  const popReturnOrigin = useCallback(
+    () => useConversationUiStore.getState().popReturnOrigin(recordKind),
+    [recordKind],
+  );
+
+  /**
+   * 按入口语义更新返回来源栈：默认替换，push 模式委托给 Store 的
+   * `pushReturnOrigin`（唯一压栈实现，空栈自动补底 browser）。
+   */
+  const applyReturnOrigin = useCallback(
+    (options?: ConversationReturnOriginOptions) => {
+      const origin = options?.returnOrigin;
+      if (!origin) return;
+      if (options?.returnOriginMode === "push") {
+        useConversationUiStore.getState().pushReturnOrigin(recordKind, origin);
+        return;
+      }
+      useConversationUiStore.getState().setReturnStack(recordKind, [origin]);
+    },
     [recordKind],
   );
 
@@ -225,31 +269,59 @@ export function useConversationsController({
     markDetached(null);
     setSelectedSessionId(null);
     setSessionView("browser");
-  }, [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView]);
+    setReturnStack([]);
+  }, [
+    clearSessionDetail,
+    markDetached,
+    setSelectedSessionId,
+    setSessionView,
+    setReturnStack,
+  ]);
 
+  /**
+   * 打开会话详情。正常情况下把返回栈重置为 `[{kind:"browser"}]`（从列表进入）；
+   * `preserveReturnStack` 是为「子会话返回父会话」准备的例外：父会话切换属于同一条
+   * 回退链内部的一步，必须保留底层 memory / search-dialog 来源，等下一次返回继续消费。
+   */
   const openSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, options?: { preserveReturnStack?: boolean }) => {
       clearSessionDetail();
       markDetached(null);
       setSelectedSessionId(sessionId);
       setActiveSearchTarget(null);
       setSessionView("detail");
+      if (!options?.preserveReturnStack) {
+        setReturnStack([{ kind: "browser" }]);
+      }
     },
-    [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView],
+    [
+      clearSessionDetail,
+      markDetached,
+      setSelectedSessionId,
+      setSessionView,
+      setReturnStack,
+    ],
   );
 
   /**
    * 打开不在会话目录里的子代理会话：保留选择，不参与目录对账清理。
    */
   const openDetachedSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, options?: ConversationReturnOriginOptions) => {
       clearSessionDetail();
       markDetached(sessionId);
       setSelectedSessionId(sessionId);
       setActiveSearchTarget(null);
       setSessionView("detail");
+      applyReturnOrigin(options);
     },
-    [clearSessionDetail, markDetached, setSelectedSessionId, setSessionView],
+    [
+      applyReturnOrigin,
+      clearSessionDetail,
+      markDetached,
+      setSelectedSessionId,
+      setSessionView,
+    ],
   );
 
   const selectApp = useCallback(
@@ -341,7 +413,10 @@ export function useConversationsController({
   );
 
   const openConversationTarget = useCallback(
-    (target: ConversationOpenTarget) => {
+    (
+      target: ConversationOpenTarget,
+      options?: ConversationReturnOriginOptions,
+    ) => {
       clearSessionDetail();
       setActiveSearchTarget(target.searchTarget ?? null);
       patchSlice((current) => ({
@@ -353,8 +428,9 @@ export function useConversationsController({
         selectedSessionId: target.sessionId,
         sessionView: "detail",
       }));
+      applyReturnOrigin(options);
     },
-    [clearSessionDetail, patchSlice],
+    [applyReturnOrigin, clearSessionDetail, patchSlice],
   );
 
   const focusSearchTarget = useCallback(
@@ -510,7 +586,9 @@ export function useConversationsController({
     openSession,
     outputRoot,
     pruneModelTagFilters,
+    popReturnOrigin,
     query,
+    returnStack,
     searchIndex,
     selectApp,
     selectProject,
@@ -539,6 +617,7 @@ export function useConversationsController({
     setImportDialogOpen,
     setOutputRoot,
     setQuery: setQueryValue,
+    setReturnStack,
     setSessionSortBy,
     setSessionSortDirection,
     showAllContentSearchCardTypes,

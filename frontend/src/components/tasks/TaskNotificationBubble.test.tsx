@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskNotificationBubble } from "./TaskNotificationBubble";
 import type { TaskNotificationItem } from "../../app/backgroundTasks/TaskCenterProvider";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import {
+  WorkspaceContext,
+  type WorkspaceContextValue,
+} from "../../router/WorkspaceContext";
 
 const mockDismiss = vi.hoisted(() => vi.fn());
 const mockSetSelectedTaskId = vi.hoisted(() => vi.fn());
@@ -46,6 +50,29 @@ vi.mock("@tanstack/react-router", () => ({
     location: { pathname: mockPathname },
   }),
 }));
+
+function buildConversationSearchNotification(): TaskNotificationItem {
+  return {
+    id: "notif-search-1",
+    task: {
+      id: "task-search-1",
+      kind: "conversationcontentsearch",
+      title: "搜索对话内容",
+      state: "succeeded",
+      outcome: "success",
+      stages: [],
+      metrics: [],
+      failures: [],
+      capabilities: { cancellable: false, retryable: false, clearable: true },
+      revision: 2,
+    },
+    title: "搜索对话内容 (已完成)",
+    message: "「docker」共找到 5 个结果",
+    isFailure: false,
+    durationMs: 4000,
+    createdAt: Date.now(),
+  };
+}
 
 describe("TaskNotificationBubble", () => {
   beforeEach(() => {
@@ -286,5 +313,50 @@ describe("TaskNotificationBubble", () => {
       vi.advanceTimersByTime(320);
     });
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("routes a session search notification through WorkspaceContext.navigateToWorkspaceRoute", () => {
+    mockNotification = buildConversationSearchNotification();
+    mockGetTaskRecordKind.mockReturnValue("session");
+    const navigateToWorkspaceRoute = vi.fn();
+    const value = {
+      navigateToWorkspaceRoute,
+    } as unknown as WorkspaceContextValue;
+
+    render(
+      <WorkspaceContext.Provider value={value}>
+        <TaskNotificationBubble />
+      </WorkspaceContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("status"));
+
+    expect(navigateToWorkspaceRoute).toHaveBeenCalledWith({
+      headerTabId: "conversations",
+      subNavId: "sessions",
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockOpenResultForTask).toHaveBeenCalledWith("task-search-1");
+  });
+
+  it("routes a web search notification to web-records via WorkspaceContext", () => {
+    mockNotification = buildConversationSearchNotification();
+    mockGetTaskRecordKind.mockReturnValue("web");
+    const navigateToWorkspaceRoute = vi.fn();
+    const value = {
+      navigateToWorkspaceRoute,
+    } as unknown as WorkspaceContextValue;
+
+    render(
+      <WorkspaceContext.Provider value={value}>
+        <TaskNotificationBubble />
+      </WorkspaceContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("status"));
+
+    expect(navigateToWorkspaceRoute).toHaveBeenCalledWith({
+      headerTabId: "conversations",
+      subNavId: "web-records",
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

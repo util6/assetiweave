@@ -14,11 +14,7 @@ export const UsageHeader: React.FC<UsageHeaderProps> = ({
   className,
 }) => {
   const handleBack = () => {
-    if (onBack) {
-      onBack();
-    } else if (typeof window !== "undefined") {
-      window.location.hash = "#/conversations/sessions";
-    }
+    onBack?.();
   };
 
   const handleOpenPricingSettings = () => {

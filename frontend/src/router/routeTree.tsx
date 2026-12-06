@@ -183,6 +183,7 @@ function ConversationsSessionsView() {
     activeSubNavId,
     catalog,
     conversationNavigationTarget,
+    navigateToWorkspaceRoute,
     onManualOpen,
     onOpenSettings,
     setConversationNavigationTarget,
@@ -217,6 +218,9 @@ function ConversationsSessionsView() {
       onNotify={handleNotify}
       onNotifyError={handleNotifyError}
       onOpenSettings={onOpenSettings}
+      onReturnToMemory={(subNavId) =>
+        navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
+      }
       recordKind="session"
     />
   );
@@ -227,6 +231,7 @@ function ConversationsWebRecordsView() {
     activeSubNavId,
     catalog,
     conversationNavigationTarget,
+    navigateToWorkspaceRoute,
     onManualOpen,
     onOpenSettings,
     setConversationNavigationTarget,
@@ -261,14 +266,27 @@ function ConversationsWebRecordsView() {
       onNotify={handleNotify}
       onNotifyError={handleNotifyError}
       onOpenSettings={onOpenSettings}
+      onReturnToMemory={(subNavId) =>
+        navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
+      }
       recordKind="web"
     />
   );
 }
 
 function ConversationsUsageView() {
-  const { catalog } = useWorkspaceContext();
-  return <UsageDashboardPage appShortcuts={catalog.appShortcuts} />;
+  const { catalog, navigateToWorkspaceRoute } = useWorkspaceContext();
+  return (
+    <UsageDashboardPage
+      appShortcuts={catalog.appShortcuts}
+      onBack={() =>
+        navigateToWorkspaceRoute({
+          headerTabId: "conversations",
+          subNavId: "sessions",
+        })
+      }
+    />
+  );
 }
 
 function PromptsOverviewView() {

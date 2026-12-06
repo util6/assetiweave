@@ -69,6 +69,8 @@ export interface ConversationSearchDialogProps {
   ) => void;
   open: boolean;
   pendingConflict?: PendingConversationSearchConflict | null;
+  /** 返回搜索结果时优先高亮并滚动到的命中（一次性消费，用于恢复上次点击项）。 */
+  preferredActiveHitKey?: string | null;
   query: string;
   result: ConversationSearchResultState | null;
   selectedCardKinds: string[];
@@ -104,6 +106,7 @@ export function ConversationSearchDialog({
   onSubmitSearch,
   open,
   pendingConflict = null,
+  preferredActiveHitKey = null,
   query,
   result,
   selectedCardKinds,
@@ -156,6 +159,18 @@ export function ConversationSearchDialog({
 
   const [activeHitKey, setActiveHitKey] = useState<string | null>(null);
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
+  /**
+   * 弹窗打开瞬间记录的首选命中，只消费一次：若把它直接写进 activeHitKey，
+   * 会被下方 visibleHits 对账 effect 用「第一个可见命中」覆盖，且会妨碍方向键导航。
+   */
+  const preferredKeyRef = useRef<string | null>(null);
+
+  const scrollToHit = (key: string) => {
+    const el = itemRefs.current.get(key);
+    if (typeof el?.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  };
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -167,6 +182,9 @@ export function ConversationSearchDialog({
       return;
     }
     const justOpened = !wasOpen;
+    if (justOpened) {
+      preferredKeyRef.current = preferredActiveHitKey ?? null;
+    }
     if (!justOpened && query === committedQueryRef.current) {
       return;
     }
@@ -196,7 +214,7 @@ export function ConversationSearchDialog({
       }, 50);
       return () => window.clearTimeout(timer);
     }
-  }, [open, query]);
+  }, [open, preferredActiveHitKey, query]);
 
   const hits = result?.hits ?? [];
   const trimmedQuery = draftQuery.trim();
@@ -227,6 +245,16 @@ export function ConversationSearchDialog({
   );
 
   useEffect(() => {
+    // 一次性消费首选命中：确认它仍在当前可见命中里才高亮并滚动，否则退回默认逻辑。
+    const preferred = preferredKeyRef.current;
+    if (preferred !== null) {
+      preferredKeyRef.current = null;
+      if (visibleHits.some((h) => getHitKey(h) === preferred)) {
+        setActiveHitKey(preferred);
+        window.setTimeout(() => scrollToHit(preferred), 0);
+        return;
+      }
+    }
     if (visibleHits.length > 0) {
       const exists = visibleHits.some((h) => getHitKey(h) === activeHitKey);
       if (!exists) {
@@ -235,7 +263,7 @@ export function ConversationSearchDialog({
     } else {
       setActiveHitKey(null);
     }
-  }, [visibleHits, activeHitKey]);
+  }, [visibleHits, activeHitKey, preferredActiveHitKey]);
 
   const currentHitIndex = visibleHits.findIndex(
     (h) => getHitKey(h) === activeHitKey,
@@ -351,13 +379,6 @@ export function ConversationSearchDialog({
   const handleSelectHit = useCallback((hit: ConversationSearchHit) => {
     setActiveHitKey(getHitKey(hit));
   }, []);
-
-  const scrollToHit = (key: string) => {
-    const el = itemRefs.current.get(key);
-    if (typeof el?.scrollIntoView === "function") {
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-  };
 
   const handleNavigateHit = (direction: "prev" | "next") => {
     if (visibleHits.length === 0) return;

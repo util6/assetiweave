@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useConversationsController } from "./useConversationsController";
+import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 
 vi.mock("../../app/backgroundTasks/ConversationSyncProvider", () => ({
   useConversationSync: () => ({
@@ -41,7 +42,8 @@ vi.mock("../../store/settings/useAppSettings", async (importOriginal) => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => cleanup());
+afterEach(() => useConversationUiStore.getState().reset());
 
 function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
   const controller = useConversationsController({ recordKind });
@@ -64,6 +66,14 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
           controller.selectedTurnId,
         ].join("/")}
       </output>
+      <output data-testid="return-stack">
+        {JSON.stringify(controller.returnStack)}
+      </output>
+      <output data-testid="has-direct-push">
+        {String(
+          Object.prototype.hasOwnProperty.call(controller, "pushReturnOrigin"),
+        )}
+      </output>
       <button onClick={() => controller.openSession("session-1")} type="button">
         Open session
       </button>
@@ -80,6 +90,46 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
         type="button"
       >
         Open target
+      </button>
+      <button
+        onClick={() =>
+          controller.openConversationTarget(
+            {
+              appId: "app-1",
+              projectKey: "project-1",
+              turnId: "turn-1",
+              searchTarget: null,
+              sessionId: "session-1",
+            },
+            { returnOrigin: { kind: "memory", subNavId: "recent" } },
+          )
+        }
+        type="button"
+      >
+        Open target from memory
+      </button>
+      <button
+        onClick={() =>
+          controller.openConversationTarget(
+            {
+              appId: "app-1",
+              projectKey: "project-1",
+              turnId: "turn-1",
+              searchTarget: null,
+              sessionId: "session-1",
+            },
+            {
+              returnOrigin: { kind: "parent-session", parentSessionId: "p1" },
+              returnOriginMode: "push",
+            },
+          )
+        }
+        type="button"
+      >
+        Open target push parent
+      </button>
+      <button onClick={() => controller.closeSession()} type="button">
+        Close session
       </button>
       <button
         onClick={() => controller.toggleTurnSelection("turn-1", true)}
@@ -99,10 +149,7 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
       >
         Toggle tag b
       </button>
-      <button
-        onClick={() => controller.clearModelTagFilters()}
-        type="button"
-      >
+      <button onClick={() => controller.clearModelTagFilters()} type="button">
         Clear tags
       </button>
       <button
@@ -185,5 +232,93 @@ describe("useConversationsController", () => {
     rerender(<Fixture recordKind="web" />);
 
     expect(screen.getByTestId("selected-model-tags").textContent).toBe("");
+  });
+
+  it("seeds a browser origin when opening a session from the list", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open session" }));
+
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([{ kind: "browser" }]),
+    );
+  });
+
+  it("replaces the stack with the supplied origin by default", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open target from memory" }),
+    );
+
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([{ kind: "memory", subNavId: "recent" }]),
+    );
+  });
+
+  it("floors an empty stack with a browser origin before pushing", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open target push parent" }),
+    );
+
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([
+        { kind: "browser" },
+        { kind: "parent-session", parentSessionId: "p1" },
+      ]),
+    );
+  });
+
+  it("appends to an existing stack in push mode", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open target from memory" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open target push parent" }),
+    );
+
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([
+        { kind: "memory", subNavId: "recent" },
+        { kind: "parent-session", parentSessionId: "p1" },
+      ]),
+    );
+  });
+
+  it("leaves the return stack untouched when opening without an origin", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open target from memory" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open target" }));
+
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([{ kind: "memory", subNavId: "recent" }]),
+    );
+  });
+
+  it("empties the return stack when closing a session", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close session" }));
+
+    expect(screen.getByTestId("view").textContent).toBe("browser");
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([]),
+    );
+  });
+
+  it("keeps exactly one push path: the controller exposes no direct push", () => {
+    render(<Fixture recordKind="session" />);
+
+    // 只有 openConversationTarget / openDetachedSession + returnOriginMode:"push"
+    // 能压栈，避免再出现一条生产代码从未调用的重复实现。
+    expect(screen.getByTestId("has-direct-push").textContent).toBe("false");
   });
 });
