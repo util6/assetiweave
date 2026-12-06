@@ -13,8 +13,10 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import {
   alignCleanUserMessages,
+  buildT3CodeDelegatePurpose,
   matchSegmentTurnMeta,
   sortProviderTurns,
+  t3CodeLineageVersionParts,
 } from "../builtin-assets/adapters/common/t3code-alignment.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -693,4 +695,27 @@ test("T3 共享对齐契约：全局 runOrdinal 排序、禁回落 turnMeta[0]�
   assert.equal(turns[2].user_text, "Steer inline");
   assert.equal(turns[3].user_text, "raw-extra-unmatched", "consumed DB message must never duplicate onto extra turn");
   assert.deepEqual([...matched].sort((a, b) => a - b), [1, 2]);
+
+  assert.equal(
+    buildT3CodeDelegatePurpose(
+      {
+        parentThreadId: "parent-1",
+        delegatedFrom: null,
+        relationshipToParent: "fork",
+        creationSource: "mobile",
+      },
+      (id) => `t3code:${id}`,
+    ),
+    null,
+    "user-forked T3 threads must never emit parent_external_id or delegate_task metadata",
+  );
+  assert.deepEqual(
+    t3CodeLineageVersionParts({
+      parentThreadId: "parent-1",
+      delegatedFrom: null,
+      relationshipToParent: "fork",
+    }),
+    ["lineage:fork:parent-1:"],
+  );
+  assert.deepEqual(t3CodeLineageVersionParts(null), []);
 });

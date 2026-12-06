@@ -290,3 +290,53 @@ export function alignCleanUserMessages(turns, segmentTurnMeta, userMessages) {
 
   return matched;
 }
+
+/**
+ * 根据 T3 Code 线程血缘构建 `execution_purpose`。
+ *
+ * 用户手动 `fork` 出来的独立分支会话不属于 `delegate_task`，不得输出 `parent_external_id`，
+ * 否则会被核心层存量平铺子代理收敛规则误判为隐藏子代理。
+ */
+export function buildT3CodeDelegatePurpose(lineage, makeExternalId) {
+  if (!lineage || typeof lineage !== "object") return null;
+  const parentThreadId = typeof lineage.parentThreadId === "string" && lineage.parentThreadId.trim()
+    ? lineage.parentThreadId.trim()
+    : null;
+  const delegatedFrom = typeof lineage.delegatedFrom === "string" && lineage.delegatedFrom.trim()
+    ? lineage.delegatedFrom.trim()
+    : null;
+  const relationship = typeof lineage.relationshipToParent === "string" && lineage.relationshipToParent.trim()
+    ? lineage.relationshipToParent.trim()
+    : null;
+  const creationSource = typeof lineage.creationSource === "string" && lineage.creationSource.trim()
+    ? lineage.creationSource.trim()
+    : null;
+  if (relationship === "fork" && !delegatedFrom) {
+    return null;
+  }
+  const isDelegated = Boolean(parentThreadId || delegatedFrom)
+    || (relationship === "subagent" && creationSource !== "provider");
+  if (!isDelegated) return null;
+  return JSON.stringify({
+    kind: "delegate_task",
+    parent_external_id: parentThreadId ? makeExternalId(parentThreadId) : null,
+    parent_turn_index: null,
+    agent_role: null,
+    spawn_anchor: null,
+    delegated_from: delegatedFrom,
+    parent_thread_id: parentThreadId,
+    relationship_to_parent: relationship,
+  });
+}
+
+/**
+ * 仅当线程存在血缘字段时返回版本指纹片段，避免改变普通无血缘会话的 `version_token`。
+ */
+export function t3CodeLineageVersionParts(lineage) {
+  if (!lineage || typeof lineage !== "object") return [];
+  const parentThreadId = typeof lineage.parentThreadId === "string" ? lineage.parentThreadId.trim() : "";
+  const delegatedFrom = typeof lineage.delegatedFrom === "string" ? lineage.delegatedFrom.trim() : "";
+  const relationship = typeof lineage.relationshipToParent === "string" ? lineage.relationshipToParent.trim() : "";
+  if (!parentThreadId && !delegatedFrom && !relationship) return [];
+  return [`lineage:${relationship}:${parentThreadId}:${delegatedFrom}`];
+}

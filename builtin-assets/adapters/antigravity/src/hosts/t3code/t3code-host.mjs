@@ -8,7 +8,14 @@ import { inferProjectPath } from "../../domain/project-path.mjs";
 import { isSyntheticWorkOrderText } from "../../domain/work-orders.mjs";
 import { buildSessionTree, materializeSessionTree } from "../native/session-tree.mjs";
 import { createAcpLocator } from "./acp-locator.mjs";
-import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import {
+  alignCleanUserMessages,
+  buildT3CodeDelegatePurpose,
+  matchSegmentTurnMeta,
+  sortProviderTurns,
+  t3CodeLineageVersionParts,
+  unwrapT3CodePromptText,
+} from "./prompt-unwrap.mjs";
 import {
   detectT3CodeSchemaDialect,
   resolveDefaultT3CodeSource,
@@ -106,6 +113,7 @@ function computeT3CodeVersionToken(thread, resolvedSegments, subagents, resolved
     String(subagents.length),
     ...fileParts,
     ...subParts,
+    ...t3CodeLineageVersionParts(thread.delegation),
   ].join("\0"));
 }
 
@@ -125,19 +133,7 @@ function createT3CodeSummaryStore(thread) {
 }
 
 function buildDelegatePurpose(thread) {
-  const delegation = thread.delegation;
-  if (!delegation) return null;
-  const parentThreadId = delegation.parentThreadId ?? null;
-  return JSON.stringify({
-    kind: "delegate_task",
-    parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
-    parent_turn_index: null,
-    agent_role: null,
-    spawn_anchor: null,
-    delegated_from: delegation.delegatedFrom ?? null,
-    parent_thread_id: parentThreadId,
-    relationship_to_parent: delegation.relationshipToParent ?? null,
-  });
+  return buildT3CodeDelegatePurpose(thread.delegation, makeT3CodeExternalId);
 }
 
 export function createT3CodeHost() {

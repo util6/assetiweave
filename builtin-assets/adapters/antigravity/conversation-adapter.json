@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "antigravity",
   "name": "Antigravity",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "protocol_version": 1,
   "runtime": {
     "type": "node",

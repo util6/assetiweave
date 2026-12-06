@@ -1000,3 +1000,88 @@ test("T3 Code host: orders multi-account turns by global runOrdinal and aligns m
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("T3 Code host: user-forked threads stay standalone visible sessions without parent_external_id and carry lineage in version_token", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-fork-"));
+  try {
+    const stateDir = path.join(sandbox, "t3-state");
+    mkdirSync(stateDir, { recursive: true });
+    const dbPath = path.join(stateDir, "statev2.sqlite");
+    const db = createT3CodeDb(dbPath);
+
+    const parentTid = "a1111111-1111-4111-8111-111111111111";
+    const forkTid = "b2222222-2222-4222-8222-222222222222";
+    const plainTid = "c3333333-3333-4333-8333-333333333333";
+    const parentNative = "d4444444-4444-4444-8444-444444444441";
+    const sharedNative = "d4444444-4444-4444-8444-444444444444";
+
+    db.prepare("INSERT INTO projection_projects (project_id, title, workspace_root, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .run("proj-1", "repo", path.join(sandbox, "repos", "repo"), "2026-12-04T01:00:00Z", "2026-12-05T02:00:00Z");
+
+    insertThread(db, { tid: parentTid, title: "Parent Thread" });
+    insertThread(db, {
+      tid: forkTid,
+      title: "Identical Title",
+      payload: {
+        createdBy: "user",
+        creationSource: "mobile",
+        lineage: { relationshipToParent: "fork", parentThreadId: parentTid },
+      },
+    });
+    insertThread(db, {
+      tid: plainTid,
+      title: "Identical Title",
+      payload: { createdBy: "user", creationSource: "mobile" },
+    });
+
+    insertProviderThread(db, { tid: parentTid, ptId: `pt-${parentTid}`, nativeId: parentNative });
+    insertTurn(db, { tid: parentTid, ptId: `pt-${parentTid}`, nativeId: parentNative, ordinal: 1 });
+    insertProviderThread(db, { tid: forkTid, ptId: `pt-${forkTid}`, nativeId: sharedNative });
+    insertTurn(db, { tid: forkTid, ptId: `pt-${forkTid}`, nativeId: sharedNative, ordinal: 1 });
+    insertProviderThread(db, { tid: plainTid, ptId: `pt-${plainTid}`, nativeId: sharedNative });
+    insertTurn(db, { tid: plainTid, ptId: `pt-${plainTid}`, nativeId: sharedNative, ordinal: 2 });
+    db.close();
+
+    writeTranscript(acpRootFor(stateDir), parentNative, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-04T01:00:00Z", content: "<USER_REQUEST>Parent question</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-04T01:00:05Z", content: "Parent answer." },
+    ]);
+    writeTranscript(acpRootFor(stateDir), sharedNative, [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-04T01:00:00Z", content: "<USER_REQUEST>Forked question</USER_REQUEST>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-04T01:00:05Z", content: "Forked answer." },
+    ]);
+
+    const listEvents = runAdapter({
+      method: "list_sessions",
+      source: { kind: "sqlite", location: dbPath },
+    }, { homeDir: sandbox });
+    const descriptors = listEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session_descriptor")
+      .map((ev) => ev.item);
+    const forkDesc = descriptors.find((d) => d.external_id === `t3code:${forkTid}`);
+    const plainDesc = descriptors.find((d) => d.external_id === `t3code:${plainTid}`);
+    assert.ok(forkDesc && plainDesc);
+    assert.notEqual(
+      forkDesc.version_token,
+      plainDesc.version_token,
+      "fork lineage must alter version_token so incremental sync refreshes previously misclassified rows",
+    );
+
+    const readEvents = runAdapter({
+      method: "read_session",
+      source: { kind: "sqlite", location: dbPath },
+      params: { session_id: forkDesc.external_id, source_locator: forkDesc.source_locator },
+    }, { homeDir: sandbox });
+    const forkSession = readEvents
+      .filter((ev) => ev.type === "item" && ev.item?.kind === "session")
+      .map((ev) => ev.item.session)
+      .find((s) => s.external_id === `t3code:${forkTid}`);
+    assert.ok(forkSession);
+    assert.equal(forkSession.user_visible, true);
+    assert.equal(forkSession.execution_origin, "antigravity-t3code");
+    assert.equal(forkSession.execution_purpose, null);
+    assert.equal(forkSession.source_fingerprint, forkDesc.version_token);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

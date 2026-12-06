@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.3",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.3-universal.zip",
+      "artifact_size": 334612,
+      "artifact_sha256": "65844d63dc30023ad46712a5284a9c9dbbef83d67111c94b5c6452f69097c82c",
+      "changelog_markdown": "## 1.9.3\n\n- Treat user-forked T3 Code threads as standalone visible sessions instead of delegate_task lineage, and include lineage parts in version tokens so affected records refresh cleanly on incremental sync.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.9.2",
       "channel": "stable",
       "released_at": "2026-12-06T00:00:00Z",

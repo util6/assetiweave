@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codebuddy-session",
   "name": "CodeBuddy Session Parser",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.8.3",
+      "date": "2026-12-06",
+      "notes": [
+        "Sync shared T3 Code alignment helpers for fork lineage handling."
+      ]
+    },
     {
       "version": "1.8.2",
       "date": "2026-12-06",

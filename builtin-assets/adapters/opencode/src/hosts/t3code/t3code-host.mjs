@@ -10,7 +10,13 @@ import {
   sessionRowsById,
 } from "../opencode/sqlite-sessions.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
-import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import {
+  alignCleanUserMessages,
+  buildT3CodeDelegatePurpose,
+  matchSegmentTurnMeta,
+  sortProviderTurns,
+  unwrapT3CodePromptText,
+} from "./prompt-unwrap.mjs";
 import { isImportThread, readOpencodeThreads, readOpencodeUserMessages } from "./schema-db.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
 
@@ -122,19 +128,7 @@ function sliceSegmentTurns(segTurns, group, usageCount, consumed) {
 }
 
 function buildDelegatePurpose(thread) {
-  const delegation = thread.delegation;
-  if (!delegation) return null;
-  const parentThreadId = delegation.parentThreadId ?? null;
-  return JSON.stringify({
-    kind: "delegate_task",
-    parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
-    parent_turn_index: null,
-    agent_role: null,
-    spawn_anchor: null,
-    delegated_from: delegation.delegatedFrom ?? null,
-    parent_thread_id: parentThreadId,
-    relationship_to_parent: delegation.relationshipToParent ?? null,
-  });
+  return buildT3CodeDelegatePurpose(thread.delegation, makeT3CodeExternalId);
 }
 
 function createNativeLocator(dataDbs) {

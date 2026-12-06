@@ -6,7 +6,14 @@ import { sanitizeSessionShortTitle } from "../../lib/text-budget.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import { resolveRolloutPath, rolloutFilesForSession } from "../../raw/rollout-files.mjs";
 import { buildSessionForest } from "../codex/session-forest.mjs";
-import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import {
+  alignCleanUserMessages,
+  buildT3CodeDelegatePurpose,
+  matchSegmentTurnMeta,
+  sortProviderTurns,
+  t3CodeLineageVersionParts,
+  unwrapT3CodePromptText,
+} from "./prompt-unwrap.mjs";
 import { collectDescendantRows } from "./native-index.mjs";
 import { loadCodexThreads } from "./thread-query.mjs";
 
@@ -94,19 +101,7 @@ function selectSegments(thread) {
 }
 
 function buildDelegatePurpose(thread) {
-  const delegation = thread.delegation;
-  if (!delegation) return null;
-  const parentThreadId = delegation.parentThreadId ?? null;
-  return JSON.stringify({
-    kind: "delegate_task",
-    parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
-    parent_turn_index: null,
-    agent_role: null,
-    spawn_anchor: null,
-    delegated_from: delegation.delegatedFrom ?? null,
-    parent_thread_id: parentThreadId,
-    relationship_to_parent: delegation.relationshipToParent ?? null,
-  });
+  return buildT3CodeDelegatePurpose(thread.delegation, makeT3CodeExternalId);
 }
 
 function computeVersionToken(thread, segments, index) {
@@ -117,6 +112,7 @@ function computeVersionToken(thread, segments, index) {
     thread.archivedAt ?? "",
     thread.worktreePath ?? "",
     thread.providerInstanceId ?? "",
+    ...t3CodeLineageVersionParts(thread.delegation),
   ];
   const seenChildren = new Set();
   for (const segment of segments) {

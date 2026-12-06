@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.7.5",
+      "date": "2026-12-06",
+      "notes": [
+        "Treat user-forked T3 Code threads as standalone visible sessions instead of delegate_task lineage."
+      ]
+    },
     {
       "version": "1.7.4",
       "date": "2026-12-06",

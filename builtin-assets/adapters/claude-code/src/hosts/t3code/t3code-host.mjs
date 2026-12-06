@@ -10,7 +10,14 @@ import { linkChildrenToAnchors } from "../claude-code/session-builder.mjs";
 import { aggregateNativeRoots, discoverClaudeInstances } from "./instances.mjs";
 import { normalizeNativeSessionId } from "./ids.mjs";
 import { collectSubagentFiles, createNativeLocator, statOrNull } from "./native-locator.mjs";
-import { alignCleanUserMessages, matchSegmentTurnMeta, sortProviderTurns, unwrapT3CodePromptText } from "./prompt-unwrap.mjs";
+import {
+  alignCleanUserMessages,
+  buildT3CodeDelegatePurpose,
+  matchSegmentTurnMeta,
+  sortProviderTurns,
+  t3CodeLineageVersionParts,
+  unwrapT3CodePromptText,
+} from "./prompt-unwrap.mjs";
 import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./source-resolve.mjs";
 import { readClaudeThreads, readClaudeUserMessages } from "./thread-query.mjs";
 
@@ -137,26 +144,12 @@ function computeVersionToken(thread, resolvedSegments, subagents, projectPath) {
     String(subagents.length),
     ...fileParts,
     ...subParts,
+    ...t3CodeLineageVersionParts(thread),
   ].join("\0"));
 }
 
 function buildDelegatePurpose(thread) {
-  const parentThreadId = thread.parentThreadId ?? null;
-  const relationship = thread.relationshipToParent ?? null;
-  const delegatedFrom = thread.delegatedFrom ?? null;
-  const isDelegated = Boolean(parentThreadId || delegatedFrom)
-    || (relationship === "subagent" && thread.creationSource !== "provider");
-  if (!isDelegated) return null;
-  return JSON.stringify({
-    kind: "delegate_task",
-    parent_external_id: parentThreadId ? makeT3CodeExternalId(parentThreadId) : null,
-    parent_turn_index: null,
-    agent_role: null,
-    spawn_anchor: null,
-    delegated_from: delegatedFrom,
-    parent_thread_id: parentThreadId,
-    relationship_to_parent: relationship,
-  });
+  return buildT3CodeDelegatePurpose(thread, makeT3CodeExternalId);
 }
 
 export function createT3CodeHost() {

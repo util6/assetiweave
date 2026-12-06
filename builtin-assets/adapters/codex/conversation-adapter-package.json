@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.7",
+      "date": "2026-12-06",
+      "notes": [
+        "Treat user-forked T3 Code threads as standalone visible sessions instead of delegate_task lineage, and include lineage parts in version tokens."
+      ]
+    },
     {
       "version": "1.9.6",
       "date": "2026-12-06",
