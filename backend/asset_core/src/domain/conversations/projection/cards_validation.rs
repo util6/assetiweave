@@ -104,7 +104,8 @@ pub fn validate_normalized_content_card(
                     effective_semantic_role.as_deref(),
                     Some("command" | "result" | "file_change" | "file-change" | "ambient")
                 ));
-        if !kind_matches || legacy.renderer != renderer {
+        // 渲染器只比数据里显式声明过的值；缺失时的回退由声明驱动，不构成冲突。
+        if !kind_matches || (legacy.renderer_is_explicit && legacy.renderer != renderer) {
             return Err(ProjectionError::LegacyConflict {
                 descriptor_kind: descriptor.kind.clone(),
                 legacy_kind: legacy.kind,
@@ -333,8 +334,9 @@ pub fn is_valid_card_kind(kind: &str) -> bool {
 pub fn resolve_renderer(
     card: &Map<String, Value>,
     kind: &str,
+    command: Option<&str>,
     mode: CardParseMode,
-) -> Result<ConversationCardRenderer, ProjectionError> {
+) -> Result<(ConversationCardRenderer, bool), ProjectionError> {
     let renderer = optional_string(card, "renderer");
     let presentation_renderer = card
         .get("presentation")
@@ -356,17 +358,23 @@ pub fn resolve_renderer(
             CardParseMode::HistoricalRead => Ok(ConversationCardRenderer::Plain),
         })?;
         if let Some(format) = legacy_format {
-            let legacy = renderer_from_legacy_format(kind, Some(&format), mode)?;
+            let legacy = renderer_from_legacy_format(kind, Some(&format), command, mode)?;
             if parsed != legacy {
                 return Err(ProjectionError::Other(format!(
                     "conversation content card renderer {renderer:?} conflicts with legacy format {format:?}"
                 )));
             }
         }
-        return Ok(parsed);
+        return Ok((parsed, true));
     }
 
-    renderer_from_legacy_format(kind, legacy_format.as_deref(), mode)
+    if legacy_format.is_some() {
+        return Ok((
+            renderer_from_legacy_format(kind, legacy_format.as_deref(), command, mode)?,
+            true,
+        ));
+    }
+    Ok((super::cards::legacy_renderer_fallback(command, kind), false))
 }
 
 pub fn parse_renderer(value: &str) -> Result<ConversationCardRenderer, ProjectionError> {
@@ -411,24 +419,20 @@ pub fn default_renderer_for_semantic_role(semantic_role: Option<&str>) -> Conver
     }
 }
 
+/// 旧包 `format` 字段到渲染器的映射。
+///
+/// 只翻译显式声明，绝不再按卡片名猜角色：`command` / `code` / `result` 这类名字不再
+/// 决定渲染器。无 `format` 时交给 [`super::cards::legacy_renderer_fallback`]
+/// 的最小安全回退（仅 `*.answer` 收敛与 shell 执行痕迹两条物理证据）。
 pub fn renderer_from_legacy_format(
     kind: &str,
     format: Option<&str>,
+    command: Option<&str>,
     mode: CardParseMode,
 ) -> Result<ConversationCardRenderer, ProjectionError> {
-    if kind == "command" {
-        return Ok(ConversationCardRenderer::Command);
-    }
-    if kind == "code" {
-        return Ok(ConversationCardRenderer::Code);
-    }
-    if kind == "ambient" || kind.ends_with(".ambient") {
-        return Ok(ConversationCardRenderer::CompactAction);
-    }
     match format {
         Some("markdown") => Ok(ConversationCardRenderer::Markdown),
         Some("json") => Ok(ConversationCardRenderer::Json),
-        Some("plain") if kind == "result" => Ok(ConversationCardRenderer::TerminalOutput),
         Some("plain") => Ok(ConversationCardRenderer::Plain),
         Some(other) => match mode {
             CardParseMode::AdapterBoundary => Err(ProjectionError::UnsupportedRenderer {
@@ -436,9 +440,7 @@ pub fn renderer_from_legacy_format(
             }),
             CardParseMode::HistoricalRead => Ok(ConversationCardRenderer::Plain),
         },
-        None if kind == "result" => Ok(ConversationCardRenderer::TerminalOutput),
-        None if matches!(kind, "answer" | "tool") => Ok(ConversationCardRenderer::Markdown),
-        None => Ok(ConversationCardRenderer::Plain),
+        None => Ok(super::cards::legacy_renderer_fallback(command, kind)),
     }
 }
 

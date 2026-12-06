@@ -275,20 +275,35 @@ pub(crate) fn is_user_part(part: &TriadRawPart<'_>) -> bool {
     false
 }
 
+/// 归一化语义键：忽略大小写，`_` 与 `-` 视同。
+///
+/// 语义角色只来自适配器声明或数据显式值，归一化只用于抹平 `file_change` / `file-change`
+/// 这类拼写漂移，绝不用来从卡片名反推角色。
+pub(crate) fn normalized_semantic_role(value: &str) -> String {
+    value.trim().to_ascii_lowercase().replace('_', "-")
+}
+
+fn semantic_role_is(part: &TriadRawPart<'_>, role: &str) -> bool {
+    part.semantic_role
+        .as_deref()
+        .map(normalized_semantic_role)
+        .as_deref()
+        == Some(role)
+}
+
 pub(crate) fn is_command_part(part: &TriadRawPart<'_>) -> bool {
     if part.kind == ConversationPartKind::Command {
         return true;
     }
-    if let Some(kind) = part.custom_kind.as_deref() {
-        if kind == "command" || kind.ends_with(".command") {
-            return true;
-        }
+    if semantic_role_is(part, "command") {
+        return true;
     }
+    // 卡片名不再决定角色；旧包兼容只认 shell 执行痕迹这一条物理证据。
     part.role == ConversationPartRole::Tool && part.command.is_some()
 }
 
 pub(crate) fn is_result_part(part: &TriadRawPart<'_>) -> bool {
-    if part.semantic_role.as_deref() == Some("result") {
+    if semantic_role_is(part, "result") {
         return true;
     }
     if let Some(kind) = part
@@ -297,6 +312,7 @@ pub(crate) fn is_result_part(part: &TriadRawPart<'_>) -> bool {
         .map(str::trim)
         .filter(|k| !k.is_empty())
     {
+        // 旧包兼容：三元组拆分的「结果」仍是历史数据里唯一被名字承认的角色。
         if kind == "result" || kind.ends_with(".result") {
             return true;
         }

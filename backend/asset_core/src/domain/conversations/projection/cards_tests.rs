@@ -24,7 +24,7 @@ fn conversation_card_contract_accepts_app_specific_kind_with_supported_renderer(
 }
 
 #[test]
-fn conversation_card_contract_maps_legacy_result_plain_to_terminal_output() {
+fn legacy_result_card_without_declaration_falls_back_to_plain() {
     let part = part_with_metadata(
         r#"{"content_card":{"type":"result","format":"plain","suffix":"result"}}"#,
     );
@@ -34,7 +34,9 @@ fn conversation_card_contract_maps_legacy_result_plain_to_terminal_output() {
         .expect("declared card");
 
     assert_eq!(card.kind, "result");
-    assert_eq!(card.renderer, ConversationCardRenderer::TerminalOutput);
+    // 名字里的 `result` 不再升级成终端输出；声明或 shell 痕迹才是唯一依据。
+    assert_eq!(card.renderer, ConversationCardRenderer::Plain);
+    assert_eq!(card.semantic_role, None);
     assert_eq!(card.node_id, "part-1");
     assert_eq!(card.legacy_anchor_ids, vec!["part-1-result"]);
 }
@@ -467,18 +469,197 @@ fn part_with_metadata(metadata: &str) -> ConversationPart {
 }
 
 fn normalized_part_with_metadata(metadata: &str) -> NormalizedConversationPart {
+    let part = part_with_metadata(metadata);
     NormalizedConversationPart {
-        role: ConversationPartRole::Assistant,
-        kind: ConversationPartKind::Text,
-        text: Some("Visible body".to_string()),
-        language: None,
-        command: None,
-        cwd: None,
-        status: None,
-        exit_code: None,
-        command_label: None,
-        source_execution_id: None,
-        content_card: None,
-        metadata_json: Some(metadata.to_string()),
+        role: part.role,
+        kind: part.kind,
+        text: part.text,
+        language: part.language,
+        command: part.command,
+        cwd: part.cwd,
+        status: part.status,
+        exit_code: part.exit_code,
+        command_label: part.command_label,
+        source_execution_id: part.source_execution_id,
+        content_card: part.content_card,
+        metadata_json: part.metadata_json,
     }
+}
+
+fn declared_kind(
+    id: &str,
+    semantic_role: Option<&str>,
+    renderer: &str,
+) -> ConversationCardKindDefinition {
+    ConversationCardKindDefinition {
+        id: id.to_string(),
+        semantic_role: semantic_role.map(str::to_string),
+        label: id.to_string(),
+        default_renderer: renderer.to_string(),
+        allowed_renderers: vec![renderer.to_string()],
+        icon_hint: None,
+        labels: None,
+    }
+}
+
+#[test]
+fn card_declared_only_in_the_adapter_manifest_drives_role_and_renderer() {
+    // 只在清单里声明、任何硬编码名单都不认识的卡片也必须完整还原。
+    let declarations = vec![declared_kind("antigravity.mcp", Some("mcp"), "markdown")];
+    let mut part = part_with_metadata(r#"{"server":"filesystem"}"#);
+    part.role = ConversationPartRole::Tool;
+    part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "antigravity.mcp".to_string(),
+        semantic_role: None,
+        renderer: None,
+    });
+
+    let card = project_conversation_content_card(&part, "antigravity", &declarations)
+        .expect("project mcp card")
+        .expect("declared card");
+
+    assert_eq!(card.kind, "antigravity.mcp");
+    assert_eq!(card.semantic_role.as_deref(), Some("mcp"));
+    assert_eq!(card.renderer, ConversationCardRenderer::Markdown);
+}
+
+#[test]
+fn declaration_lookup_normalizes_underscores_and_case() {
+    let declarations = vec![declared_kind(
+        "codex.file-change",
+        Some("file-change"),
+        "diff",
+    )];
+    let mut part = part_with_metadata(r#"{}"#);
+    part.role = ConversationPartRole::Tool;
+    part.text = Some("+ added".to_string());
+    part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "codex.file_change".to_string(),
+        semantic_role: None,
+        renderer: None,
+    });
+
+    let card = project_conversation_content_card(&part, "codex", &declarations)
+        .expect("project normalized kind")
+        .expect("declared card");
+
+    assert_eq!(card.semantic_role.as_deref(), Some("file-change"));
+    assert_eq!(card.renderer, ConversationCardRenderer::Diff);
+}
+
+#[test]
+fn declaration_lookup_matches_a_normalized_semantic_role() {
+    let declarations = vec![declared_kind(
+        "codex.file-change",
+        Some("file_change"),
+        "diff",
+    )];
+    let mut part = part_with_metadata(r#"{}"#);
+    part.role = ConversationPartRole::Tool;
+    part.text = Some("+ added".to_string());
+    part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "legacy.patch".to_string(),
+        semantic_role: Some("file-change".to_string()),
+        renderer: None,
+    });
+
+    let card = project_conversation_content_card(&part, "codex", &declarations)
+        .expect("project semantic-role match")
+        .expect("declared card");
+
+    // 数据显式声明的语义角色原样保留，声明只补渲染器。
+    assert_eq!(card.semantic_role.as_deref(), Some("file-change"));
+    assert_eq!(card.renderer, ConversationCardRenderer::Diff);
+}
+
+#[test]
+fn sibling_cards_sharing_a_semantic_role_keep_their_own_declared_renderer() {
+    let declarations = vec![
+        declared_kind("codex.skill", Some("skill"), "path"),
+        declared_kind("codex.skill-content", Some("skill"), "markdown"),
+    ];
+
+    let mut path_part = part_with_metadata(r#"{}"#);
+    path_part.role = ConversationPartRole::System;
+    path_part.kind = ConversationPartKind::Metadata;
+    path_part.text = Some("/Users/test/.codex/skills/exporter/SKILL.md".to_string());
+    path_part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "codex.skill".to_string(),
+        semantic_role: None,
+        renderer: None,
+    });
+
+    let mut markdown_part = part_with_metadata(r#"{}"#);
+    markdown_part.role = ConversationPartRole::System;
+    markdown_part.kind = ConversationPartKind::Metadata;
+    markdown_part.text = Some("# Skill".to_string());
+    markdown_part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "codex.skill-content".to_string(),
+        semantic_role: None,
+        renderer: None,
+    });
+
+    let path_card = project_conversation_content_card(&path_part, "codex", &declarations)
+        .expect("project skill path card")
+        .expect("path card");
+    let markdown_card = project_conversation_content_card(&markdown_part, "codex", &declarations)
+        .expect("project skill content card")
+        .expect("markdown card");
+
+    assert_eq!(path_card.semantic_role.as_deref(), Some("skill"));
+    assert_eq!(markdown_card.semantic_role.as_deref(), Some("skill"));
+    assert_eq!(path_card.renderer, ConversationCardRenderer::Path);
+    assert_eq!(markdown_card.renderer, ConversationCardRenderer::Markdown);
+}
+
+#[test]
+fn undeclared_legacy_cards_only_fall_back_on_shell_evidence() {
+    // 名字像命令但没有 shell 执行痕迹：保持 Plain，不得被误判成 Command。
+    let mut named_command = part_with_metadata(r#"{"content_card":{"type":"x.command"}}"#);
+    named_command.role = ConversationPartRole::Tool;
+    let card = project_conversation_content_card(&named_command, "legacy", &[])
+        .expect("project named command")
+        .expect("named command card");
+    assert_eq!(card.renderer, ConversationCardRenderer::Plain);
+
+    // 有 shell 执行痕迹（command 字段存在）：回退 Command。
+    let mut shell_trace = part_with_metadata(r#"{"content_card":{"type":"x.command"}}"#);
+    shell_trace.role = ConversationPartRole::Tool;
+    shell_trace.kind = ConversationPartKind::Tool;
+    shell_trace.text = None;
+    shell_trace.command = Some("rg TODO".to_string());
+    let card = project_conversation_content_card(&shell_trace, "legacy", &[])
+        .expect("project shell trace")
+        .expect("shell trace card");
+    assert_eq!(card.renderer, ConversationCardRenderer::Command);
+    assert_eq!(card.body, "rg TODO");
+}
+
+#[test]
+fn declared_default_renderer_never_overrides_an_explicit_renderer() {
+    let declarations = vec![
+        declared_kind("codex.result", Some("result"), "terminal_output"),
+        declared_kind("codex.result-diff", Some("result"), "diff"),
+    ];
+    let mut part = part_with_metadata(r#"{}"#);
+    part.role = ConversationPartRole::Tool;
+    part.text = Some("@@ -1 +1 @@".to_string());
+    part.content_card = Some(ConversationContentCardDescriptor {
+        schema_version: 1,
+        kind: "codex.result-diff".to_string(),
+        semantic_role: None,
+        renderer: Some("diff".to_string()),
+    });
+
+    let card = project_conversation_content_card(&part, "codex", &declarations)
+        .expect("project explicit diff")
+        .expect("declared card");
+
+    assert_eq!(card.renderer, ConversationCardRenderer::Diff);
+    assert_eq!(card.semantic_role.as_deref(), Some("result"));
 }
