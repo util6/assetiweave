@@ -5,7 +5,7 @@ import {
   type PillTabItem,
 } from "../../components/common/PillTabs";
 import { RuntimeInstalledView } from "../../components/runtime/installed/RuntimeInstalledView";
-import { RuntimeMarketPlaceholder } from "../../components/runtime/market/RuntimeMarketPlaceholder";
+import { RuntimeMarketView } from "../../components/runtime/market/RuntimeMarketView";
 
 export type RuntimeTabId = "installed" | "market";
 
@@ -56,7 +56,7 @@ export function RuntimeManagementPage() {
         {activeTab === "installed" ? (
           <RuntimeInstalledView />
         ) : (
-          <RuntimeMarketPlaceholder />
+          <RuntimeMarketView />
         )}
       </div>
     </div>

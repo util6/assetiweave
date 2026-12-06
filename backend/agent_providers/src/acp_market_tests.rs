@@ -408,6 +408,44 @@ async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
     assert_eq!(offline.entries.len(), warm.entries.len());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_cache() {
+    let ts = TestService::new().await;
+    let cold = ts
+        .service
+        .acp_market_catalog_passive()
+        .await
+        .expect("passive cold start uses builtin");
+    assert_eq!(cold.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(cold.cached_at.is_none());
+    assert!(!cold.is_empty());
+
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body.clone(), "\"v1\"")
+    })
+    .await;
+    ts.service
+        .acp_market_catalog(&server.url("registry.json"))
+        .await
+        .expect("warm cache");
+
+    let warm = ts
+        .service
+        .acp_market_catalog_passive()
+        .await
+        .expect("passive warm cache");
+    assert_eq!(warm.source, AcpMarketSourceState::CachedOffline);
+    assert!(warm.cached_at.is_some());
+    assert_eq!(
+        warm.entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["gemini", "github-copilot-cli", "kiro", "opencode"]
+    );
+}
+
 #[test]
 fn effective_runtime_driver_maps_generic_acp_agent_and_custom_command() {
     let instance_id = agent_contracts::ProviderInstanceId::parse("custom-my-acp").expect("id");

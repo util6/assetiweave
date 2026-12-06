@@ -9,6 +9,7 @@
  * 本模块只做合并与派生，不发起任何 I/O，因此可以直接单测。
  */
 import type {
+  AcpMarketUpdateStatus,
   ProviderHealthState,
   ProviderInstanceView,
   ProviderRuntimeForm,
@@ -144,12 +145,30 @@ function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-export function resolveUpdateBadge(row: {
-  enabled: boolean;
-  installed: boolean;
-  version: string | null;
-  runtimeVersion: string | null;
-}): UpdateBadge {
+export function resolveUpdateBadge(
+  row: {
+    enabled: boolean;
+    installed: boolean;
+    version: string | null;
+    runtimeVersion: string | null;
+  },
+  marketUpdate?: AcpMarketUpdateStatus | null,
+): UpdateBadge {
+  if (marketUpdate) {
+    switch (marketUpdate.state) {
+      case "upToDate":
+        return { kind: "up_to_date", version: row.runtimeVersion ?? row.version };
+      case "updateAvailable":
+        return { kind: "update_available", version: marketUpdate.latest };
+      case "aheadOfRemote":
+        return { kind: "local_ahead", version: marketUpdate.local };
+      case "offline":
+        return {
+          kind: "offline_cache",
+          version: row.runtimeVersion ?? row.version,
+        };
+    }
+  }
   if (!row.installed) {
     return { kind: "offline_cache", version: null };
   }
@@ -290,6 +309,7 @@ function toRow(input: {
   return {
     instanceId,
     driver,
+    runtimeDriver: instance?.runtimeDriver ?? runtime?.driver ?? driver,
     displayName:
       status?.display_name ?? instance?.displayName ?? driverLabel(driver),
     enabled: status?.enabled ?? instance?.enabled ?? true,

@@ -8,11 +8,13 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import {
+  getAcpMarketCatalog,
   listProviderInstances,
   listProviderRuntimes,
   listProviderStatuses,
 } from "../../services/agentProviders";
 import type {
+  AcpMarketCatalogView,
   ProviderInstanceView,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
@@ -24,6 +26,7 @@ export const providerKeys = {
   statuses: () => [...providerKeys.root(), "statuses"] as const,
   instances: () => [...providerKeys.root(), "instances"] as const,
   runtimes: () => [...providerKeys.root(), "runtimes"] as const,
+  acpMarket: () => [...providerKeys.root(), "acpMarket"] as const,
   models: (instanceId: string) =>
     [...providerKeys.root(), "models", instanceId] as const,
 };
@@ -54,6 +57,17 @@ export function providerRuntimesQueryOptions() {
   return queryOptions({
     queryKey: providerKeys.runtimes(),
     queryFn: (): Promise<ProviderRuntimeView[]> => listProviderRuntimes(),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
+  });
+}
+
+export function acpMarketCatalogQueryOptions() {
+  return queryOptions({
+    queryKey: providerKeys.acpMarket(),
+    queryFn: (): Promise<AcpMarketCatalogView> => getAcpMarketCatalog(),
     networkMode: "always",
     retry: false,
     gcTime: LOCAL_GC_TIME_MS,

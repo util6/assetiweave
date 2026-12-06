@@ -96,6 +96,7 @@ export interface RegisterCustomProviderRuntimeInput {
 export interface ProviderRuntimeRow {
   instanceId: string;
   driver: string;
+  runtimeDriver: string;
   displayName: string;
   enabled: boolean;
   installed: boolean;
@@ -115,4 +116,53 @@ export interface ProviderRuntimeRow {
   managedDir: string | null;
   binaryPath: string | null;
   launchArgs: string[];
+}
+
+export type AcpMarketSourceState =
+  | "remote"
+  | "revalidated"
+  | "cached_offline"
+  | "builtin_fallback";
+
+export type AcpDistributionKind = "binary_archive" | "npx" | "uvx";
+
+export type AcpMarketUpdateStatus =
+  | { state: "upToDate" }
+  | { state: "updateAvailable"; latest: string }
+  | { state: "aheadOfRemote"; local: string }
+  | { state: "offline"; cachedAt: string };
+
+export interface AcpDistributionView {
+  kind: AcpDistributionKind;
+  platform: string | null;
+  platformMatched: boolean;
+  availablePlatforms: string[];
+  package: string | null;
+  command: string | null;
+  hasSha256: boolean;
+  size: number | null;
+  args: string[];
+}
+
+export interface AcpMarketEntryView {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  distributions: AcpDistributionView[];
+  installed: boolean;
+  managed: boolean;
+  localVersion: string | null;
+  installedForm: ProviderRuntimeForm | null;
+  enabledInstances: number;
+  update: AcpMarketUpdateStatus | null;
+}
+
+export interface AcpMarketCatalogView {
+  source: AcpMarketSourceState;
+  offline: boolean;
+  fetchedAt: string;
+  cachedAt: string | null;
+  notice: string | null;
+  entries: AcpMarketEntryView[];
 }
