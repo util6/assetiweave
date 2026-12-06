@@ -65,6 +65,23 @@ impl AppService {
         self.agent_execution_port.clone()
     }
 
+    /// Rebinds this service view onto a different execution port.
+    ///
+    /// This is the composition-root seam for hosts that hold an already-built
+    /// `AppService` (the `aiwc` CLI) and want to install the provider control-plane
+    /// execution bridge. `AppService` methods read the field directly, so both the
+    /// field and any subsequent `from_runtime` views must observe the new port;
+    /// callers that hold the runtime can also call
+    /// [`crate::backend::infrastructure::runtime::AppRuntime::replace_execution_port`].
+    pub fn with_execution_port(
+        mut self,
+        port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
+    ) -> Self {
+        self.runtime.replace_execution_port(port.clone());
+        self.agent_execution_port = port;
+        self
+    }
+
     #[cfg(test)]
     pub async fn open_with_db_path(db_path: PathBuf) -> AppResult<Self> {
         let runtime = AppService::bootstrap_runtime_isolated(

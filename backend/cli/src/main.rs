@@ -3,6 +3,7 @@ mod args;
 mod commands;
 pub mod error;
 mod introspect;
+mod provider_control_plane;
 pub mod render;
 mod service;
 mod trampoline;

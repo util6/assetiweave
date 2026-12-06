@@ -235,6 +235,9 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::WebAccountKeepalive => {
                     "网页账号保活".to_string()
                 }
+                crate::backend::infrastructure::tasks::TaskKind::ProviderOps => {
+                    "运行时探活".to_string()
+                }
                 crate::backend::infrastructure::tasks::TaskKind::Other => "后台任务".to_string(),
             });
 

@@ -353,6 +353,7 @@ version = "0.7.0"
 dependencies = [
  "agent-client-protocol",
  "agent_engine",
+ "agent_providers",
  "anyhow",
  "arc-swap",
  "asset_core",
@@ -1081,7 +1082,9 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 name = "cli"
 version = "0.7.0"
 dependencies = [
+ "agent_contracts",
  "agent_engine",
+ "agent_providers",
  "anyhow",
  "assert_cmd",
  "asset_core",
@@ -1090,15 +1093,19 @@ dependencies = [
  "clap",
  "clap_complete",
  "comfy-table",
+ "plugin_manager",
  "predicates",
+ "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]

@@ -207,6 +207,7 @@ pub fn default_navigation_model() -> NavigationModel {
             header_tab("profiles", "Profiles", Some("profile")),
             header_tab("conversations", "Conversations", None),
             header_tab("memory", "Memory", None),
+            header_tab("runtime", "运行时管理", None),
         ],
         sub_nav_items: BTreeMap::from([
             (
@@ -264,6 +265,15 @@ pub fn default_navigation_model() -> NavigationModel {
                     sub_nav("recent", "近期", "memory.recent"),
                     sub_nav("recall", "深度回忆", "memory.recall"),
                 ],
+            ),
+            (
+                // ACP 运行时是一级业务域，与对话 Adapter 市场各自独立（#379）。
+                "runtime".to_string(),
+                vec![sub_nav(
+                    "installed",
+                    "已装运行时与模型",
+                    "runtime.installed",
+                )],
             ),
         ]),
     }

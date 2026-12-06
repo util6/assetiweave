@@ -15,6 +15,7 @@
 //! `agent_engine` or `asset_core`.
 
 pub mod acp_market;
+pub mod bootstrap;
 pub mod cockpit;
 pub mod coordinator;
 pub mod credentials;
@@ -66,6 +67,13 @@ pub use runtime::{
 pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
 pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
+
+// Contract types re-exported through the crate's single documented seam so the
+// desktop command surface can project status/model/instance data without taking
+// a direct `agent_contracts` dependency of its own.
+pub use agent_contracts::{
+    DriverKind, ModelDescriptor, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+};
 
 #[cfg(test)]
 pub mod test_support;

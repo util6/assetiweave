@@ -69,6 +69,10 @@ const AgentWorkspacePage = lazyRouteComponent(
   () => import("../pages/agent-workspace/AgentWorkspacePage"),
   "AgentWorkspacePage",
 );
+const RuntimeManagementPage = lazyRouteComponent(
+  () => import("../pages/runtime/RuntimeManagementPage"),
+  "RuntimeManagementPage",
+);
 
 function ListPending() {
   return <AppSkeleton label="Loading" layout="list" />;
@@ -297,6 +301,10 @@ function AgentWorkspaceView() {
   return <AgentWorkspacePage />;
 }
 
+function RuntimeManagementView() {
+  return <RuntimeManagementPage />;
+}
+
 function UnderConstructionView() {
   const { onManualOpen } = useWorkspaceContext();
   return <UnderConstructionPage onManualOpen={onManualOpen} />;
@@ -454,6 +462,13 @@ export const agentWorkspaceRoute = createRoute({
   pendingComponent: ColumnsPending,
 });
 
+export const runtimeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/runtime/installed",
+  component: RuntimeManagementView,
+  pendingComponent: ColumnsPending,
+});
+
 export const underConstructionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/under-construction",
@@ -480,6 +495,7 @@ export const routeTree = rootRoute.addChildren([
   memoryRecentRoute,
   memoryRecallRoute,
   agentWorkspaceRoute,
+  runtimeRoute,
   underConstructionRoute,
   wildcardRoute,
 ]);

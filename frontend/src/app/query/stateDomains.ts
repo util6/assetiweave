@@ -2,14 +2,17 @@ import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
 import { catalogKeys, type QueryScope } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { providerKeys } from "./providerQueries";
 import { tenantKeys } from "./QueryScopeProvider";
 import { usageKeys } from "./usageQueries";
 
 /**
- * 存储域闭集：`state_revisions` 的六行与跨进程 `state-invalidated` 事件共用同一套
- * 域标识（#345 / #350 / #353）。这里是「域 → QueryKey」映射的唯一事实源：
- * 任务轨道（`taskInvalidationRegistry`）与事件桥（`StateInvalidationBridge`）
- * 都从本模块派生，改一处即同时影响两条轨道。
+ * 状态域闭集：`state_revisions` 的六行存储域，外加控制面 `providers` 域
+ * （#345 / #350 / #353 / #378）。`providers` 不是 app.db `state_revisions` 的行，
+ * 由独立 `control_plane.sqlite` 的 `PRAGMA data_version` 门铃以开放令牌发射；
+ * 因此它是本映射表的域，但**不得**进入后端 `StateDomain` 枚举。
+ * 这里是「域 → QueryKey」映射的唯一事实源：任务轨道
+ * （`taskInvalidationRegistry`）与事件桥（`StateInvalidationBridge`）都从本模块派生。
  */
 export type StateDomain =
   | "conversations"
@@ -17,9 +20,10 @@ export type StateDomain =
   | "accounts"
   | "asset_sources"
   | "settings"
-  | "tenants";
+  | "tenants"
+  | "providers";
 
-/** 稳定顺序 = `state_revisions` 的行顺序，多域输出据此排序。 */
+/** 稳定顺序 = `state_revisions` 的行顺序，多域输出据此排序；`providers` 居末。 */
 export const STATE_DOMAINS = [
   "conversations",
   "adapters",
@@ -27,6 +31,7 @@ export const STATE_DOMAINS = [
   "asset_sources",
   "settings",
   "tenants",
+  "providers",
 ] as const satisfies readonly StateDomain[];
 
 const STATE_DOMAIN_SET: ReadonlySet<string> = new Set(STATE_DOMAINS);
@@ -63,6 +68,8 @@ export const STATE_DOMAIN_PREFIXES: Record<
   asset_sources: (scope) => ({ prefixes: [catalogKeys.root(scope)] }),
   settings: () => ({ prefixes: [appSettingsKey] }),
   tenants: () => ({ prefixes: [tenantKeys.all] }),
+  // 控制面域不在租户分片内，也不消费 scope；前缀来自 provider 键工厂。
+  providers: () => ({ prefixes: [providerKeys.root()] }),
 };
 
 /** 历史事件 payload 兼容扩展表（已无运行时文件扩展令牌）。 */

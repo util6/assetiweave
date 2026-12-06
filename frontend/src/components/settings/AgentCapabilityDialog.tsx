@@ -25,7 +25,6 @@ import {
 } from "./AgentCatalogIcon";
 import {
   agentCatalog,
-  marketItemToCatalogItem,
   registryAgentIds,
   type AgentCatalogItem,
   type AgentConnectionState,
@@ -50,12 +49,12 @@ export function AgentCapabilityDialog({
   const [connectionStates, setConnectionStates] = useState<
     Record<string, AgentConnectionState>
   >({});
-  const [marketAgents, setMarketAgents] = useState<AgentCatalogItem[] | null>(
+  const [catalogAgents, setCatalogAgents] = useState<AgentCatalogItem[] | null>(
     null,
   );
   const capabilityAgents = useMemo(() => {
     const readyAgents =
-      marketAgents ??
+      catalogAgents ??
       agentCatalog.filter((agent) => agent.connectionMode === "registry");
     const currentUnavailable =
       agentId && !readyAgents.some((agent) => agent.id === agentId)
@@ -64,7 +63,7 @@ export function AgentCapabilityDialog({
     return currentUnavailable
       ? [currentUnavailable, ...readyAgents]
       : readyAgents;
-  }, [agentId, marketAgents]);
+  }, [agentId, catalogAgents]);
   const selectedAgent =
     capabilityAgents.find((agent) => agent.id === agentId) ??
     agentCatalog.find((agent) => agent.id === agentId);
@@ -77,9 +76,32 @@ export function AgentCapabilityDialog({
 
   useEffect(() => {
     let cancelled = false;
-    const ids = registryAgentIds;
 
-    async function checkAvailability() {
+    async function loadTargetsAndAvailability() {
+      let ids = registryAgentIds;
+      try {
+        const runtimeCatalog = await agentRuntime.listAgentCatalog();
+        if (!cancelled && runtimeCatalog.length > 0) {
+          const merged = runtimeCatalog.map((entry) => {
+            const known = agentCatalog.find((item) => item.id === entry.id);
+            return {
+              id: entry.id,
+              name: entry.display_name || known?.name || entry.id,
+              command: entry.command || known?.command || "managed runtime",
+              protocol: entry.protocol.toUpperCase(),
+              description: known?.description ?? entry.display_name,
+              icon: known?.icon ?? Bot,
+              connectionMode: "registry" as const,
+            };
+          });
+          setCatalogAgents(merged);
+          ids = runtimeCatalog.map((entry) => entry.id);
+        }
+      } catch {
+        // Fallback to static presentation catalog when runtime catalog is unavailable.
+      }
+
+      if (cancelled) return;
       setConnectionStates(
         Object.fromEntries(ids.map((id) => [id, "checking"])),
       );
@@ -105,49 +127,7 @@ export function AgentCapabilityDialog({
       );
     }
 
-    if (typeof agentRuntime.listAgentMarket === "function") {
-      void agentRuntime
-        .listAgentMarket()
-        .then((items) => {
-          if (cancelled) return;
-          if (items.length === 0) {
-            void checkAvailability();
-            return;
-          }
-          const allAgents = items.map(marketItemToCatalogItem);
-          const agents = allAgents.filter((agent) => {
-            const item = items.find((candidate) => candidate.id === agent.id);
-            const installed = item?.installed;
-            return (
-              installed?.enabled === true && installed.executionReady === true
-            );
-          });
-          setMarketAgents(agents);
-          setConnectionStates(
-            Object.fromEntries(
-              allAgents
-                .map((agent) => {
-                  const item = items.find(
-                    (candidate) => candidate.id === agent.id,
-                  );
-                  return [
-                    agent.id,
-                    item?.installed ? "failed" : "not-installed",
-                  ];
-                })
-                .concat(
-                  agents.map((agent) => [agent.id, "available"] as const),
-                ),
-            ),
-          );
-        })
-        .catch(() => undefined);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    void checkAvailability();
+    void loadTargetsAndAvailability();
     return () => {
       cancelled = true;
     };

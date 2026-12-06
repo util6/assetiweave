@@ -1,6 +1,11 @@
 mod adapters;
+mod memory_recall_mcp;
+mod providers_bootstrap;
 mod state_invalidation;
 pub use asset_core as backend;
+#[cfg(test)]
+use memory_recall_mcp::memory_recall_mcp_tools_result;
+pub use memory_recall_mcp::run_memory_recall_mcp_stdio;
 
 use crate::{
     adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState},
@@ -100,6 +105,12 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
         let runtime = AppService::bootstrap_runtime(db_path, RuntimeRole::OneShot)
             .await
             .map_err(|error| format!("数据库和运行时初始化失败: {error}"))?;
+        // #378: the startup self-check must exercise the same provider control
+        // plane wiring as the resident host so a broken control plane fails fast.
+        let providers = providers_bootstrap::bootstrap_provider_service()
+            .await
+            .map_err(|error| format!("Provider 控制面初始化失败: {error}"))?;
+        runtime.replace_execution_port(providers.execution_bridge.clone());
         let report = runtime
             .shutdown_with_grace(std::time::Duration::from_secs(5))
             .await;
@@ -117,7 +128,7 @@ fn run_startup_self_check(_context: tauri::Context<tauri::Wry>) -> Result<(), St
     })
 }
 
-fn init_app_logging() -> Option<backend::infrastructure::logging::LoggingGuard> {
+pub(crate) fn init_app_logging() -> Option<backend::infrastructure::logging::LoggingGuard> {
     match backend::infrastructure::runtime::config::runtime_config() {
         Ok(config) => match backend::infrastructure::logging::init_logging(&config) {
             Ok(guard) => Some(guard),
@@ -206,6 +217,23 @@ pub fn run() {
         );
         panic!("failed to install AssetIWeave process AppRuntime: {error}");
     }
+    // #378: boot the independent provider control plane and make its execution
+    // bridge the single `AgentExecutionPort` the runtime hands to every
+    // AppService, so translation / prompt-optimization / Memory stop reading the
+    // legacy agent market tables.
+    let providers =
+        match tauri::async_runtime::block_on(providers_bootstrap::bootstrap_provider_service()) {
+            Ok(providers) => providers,
+            Err(error) => {
+                tracing::error!(
+                    action = "app.startup.providers",
+                    error = %error,
+                    "failed to initialize the provider control plane"
+                );
+                panic!("failed to initialize the provider control plane: {error}");
+            }
+        };
+    runtime.replace_execution_port(providers.execution_bridge.clone());
     let conversation_full_sync_on_startup_enabled = match runtime.backend_settings() {
         Ok(settings) => settings.auto_full_sync_on_startup(),
         Err(error) => {
@@ -288,6 +316,9 @@ pub fn run() {
     // database read happens in the resident state-sync pump, never on the UI thread.
     let (state_invalidation_focus, state_invalidation_focus_rx) =
         state_invalidation::focus_signal();
+    // #378: the control-plane doorbell needs its own single-consumer focus channel;
+    // a window focus must wake both the app.db pump and the control_plane pump.
+    let (provider_focus, provider_focus_rx) = state_invalidation::focus_signal();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -316,6 +347,7 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(true) = event {
                 if window.label() == "main" {
                     state_invalidation_focus.notify_focus();
+                    provider_focus.notify_focus();
                 }
                 return;
             }
@@ -412,6 +444,7 @@ pub fn run() {
         .manage(AppState {
             db_path,
             runtime: runtime.clone(),
+            provider_service: providers.service.clone(),
             background_tasks: Arc::new(BackgroundTaskRegistry::with_task_runtime(
                 runtime.task_runtime().clone(),
             )),
@@ -436,6 +469,16 @@ pub fn run() {
         app.handle().clone(),
         runtime.clone(),
         state_invalidation_focus_rx,
+    );
+    // #378: a second, independent doorbell watches `control_plane.sqlite` so an
+    // `aiwc`/background write to provider state refreshes the host execution
+    // bridge cache and emits a `providers` `state-invalidated`.
+    state_invalidation::spawn_provider(
+        app.handle().clone(),
+        runtime.clone(),
+        providers.service.paths().database_path.clone(),
+        providers.execution_bridge.clone(),
+        provider_focus_rx,
     );
     let mut task_events = runtime.task_runtime().subscribe();
     let task_event_app = app.handle().clone();
@@ -687,236 +730,6 @@ pub fn run_engine_stdio() {
         drop(_logging_guard);
         std::process::exit(1);
     }
-}
-
-/// Runs the tenant/session-scoped read-only MCP bridge for Recall Agents.
-/// The bridge intentionally exposes search and locator reads only; mutation
-/// commands are not part of this protocol surface.
-pub fn run_memory_recall_mcp_stdio() {
-    let _logging_guard = init_app_logging();
-    let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(error) => {
-            eprintln!("failed to initialize Memory Recall MCP async runtime: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let db_path = backend::infrastructure::path_utils::app_db_path();
-    let runtime = match db_path {
-        Ok(path) => {
-            match tokio_runtime.block_on(backend::application::AppService::bootstrap_runtime(
-                path,
-                backend::infrastructure::runtime::RuntimeRole::OneShot,
-            )) {
-                Ok(runtime) => runtime,
-                Err(error) => {
-                    eprintln!("failed to initialize Memory Recall MCP runtime: {error}");
-                    drop(_logging_guard);
-                    std::process::exit(1);
-                }
-            }
-        }
-        Err(error) => {
-            eprintln!("failed to resolve Memory Recall MCP db path: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    let service = backend::application::AppService::from_runtime(&runtime);
-    if let Ok(tenant_id) = std::env::var("ASSETIWEAVE_MEMORY_RECALL_TENANT_ID") {
-        if let Err(error) = tokio_runtime.block_on(service.activate_tenant(&tenant_id)) {
-            eprintln!("failed to activate Memory Recall MCP tenant: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    }
-    let session_id = std::env::var("ASSETIWEAVE_MEMORY_RECALL_SESSION_ID").unwrap_or_default();
-    if session_id.trim().is_empty() {
-        eprintln!("Memory Recall MCP session is missing");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
-    if let Err(error) = run_memory_recall_mcp_loop(&tokio_runtime, &service, &session_id) {
-        eprintln!("Memory Recall MCP bridge stopped: {error}");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
-}
-
-fn run_memory_recall_mcp_loop(
-    tokio_runtime: &tokio::runtime::Runtime,
-    service: &backend::application::AppService,
-    session_id: &str,
-) -> Result<(), String> {
-    use std::io::{BufRead, Write};
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::BufWriter::new(std::io::stdout());
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|error| error.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let request: serde_json::Value =
-            serde_json::from_str(&line).map_err(|error| error.to_string())?;
-        let id = request.get("id").cloned();
-        let method = request
-            .get("method")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        if method.starts_with("notifications/") {
-            continue;
-        }
-        let result = match method {
-            "initialize" => Ok(memory_recall_mcp_initialize_result()),
-            "tools/list" => Ok(memory_recall_mcp_tools_result()),
-            "tools/call" => tokio_runtime.block_on(memory_recall_mcp_call(
-                service,
-                session_id,
-                request.get("params").unwrap_or(&serde_json::Value::Null),
-            )),
-            _ => Err("unsupported Memory Recall MCP method".to_string()),
-        };
-        let response = match (id, result) {
-            (Some(id), Ok(result)) => {
-                serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result })
-            }
-            (Some(id), Err(error)) => serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32001, "message": error }
-            }),
-            (None, _) => continue,
-        };
-        serde_json::to_writer(&mut stdout, &response).map_err(|error| error.to_string())?;
-        stdout.write_all(b"\n").map_err(|error| error.to_string())?;
-        stdout.flush().map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-fn memory_recall_mcp_initialize_result() -> serde_json::Value {
-    serde_json::json!({
-        "protocolVersion": "2025-06-18",
-        "capabilities": { "tools": { "listChanged": false } },
-        "serverInfo": { "name": "assetiweave-memory-recall", "version": env!("CARGO_PKG_VERSION") }
-    })
-}
-
-fn memory_recall_mcp_tools_result() -> serde_json::Value {
-    let object = |properties: serde_json::Value, required: &[&str]| {
-        serde_json::json!({
-            "type": "object",
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false
-        })
-    };
-    serde_json::json!({
-        "tools": [
-            {
-                "name": "memory_recall_search",
-                "description": "Search current tenant Conversation facts with the Recall scope. This tool is read-only.",
-                "inputSchema": object(serde_json::json!({
-                    "query": { "type": "string" },
-                    "since": { "type": ["string", "null"] },
-                    "until": { "type": ["string", "null"] },
-                    "file": { "type": ["string", "null"] },
-                    "command": { "type": ["string", "null"] },
-                    "error": { "type": ["string", "null"] },
-                    "limit": { "type": ["integer", "null"] }
-                }), &["query"])
-            },
-            {
-                "name": "memory_recall_block",
-                "description": "Read one exact Conversation content locator returned by search. This tool is read-only.",
-                "inputSchema": object(serde_json::json!({
-                    "record_kind": { "type": "string", "enum": ["session", "web"] },
-                    "session_id": { "type": "string" },
-                    "turn_id": { "type": "string" },
-                    "part_id": { "type": ["string", "null"] },
-                    "block_id": { "type": "string" }
-                }), &["record_kind", "session_id", "turn_id", "block_id"])
-            }
-        ]
-    })
-}
-
-async fn memory_recall_mcp_call(
-    service: &backend::application::AppService,
-    recall_session_id: &str,
-    params: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let name = params
-        .get("name")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    let arguments = params
-        .get("arguments")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
-    let session = service
-        .get_memory_recall_session(backend::application::MemoryRecallSessionGetParams {
-            session_id: recall_session_id.to_string(),
-        })
-        .await
-        .map_err(|error| error.view().message)?;
-    let string = |key: &str| {
-        arguments
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
-    };
-    let value = match name {
-        "memory_recall_search" => serde_json::to_value(
-            service
-                .search_memory_recall(backend::application::MemoryRecallSearchParams {
-                    query: string("query").ok_or_else(|| "missing Recall query".to_string())?,
-                    scope: session.scope.clone(),
-                    since: string("since"),
-                    until: string("until"),
-                    file: string("file"),
-                    command: string("command"),
-                    error: string("error"),
-                    limit: arguments
-                        .get("limit")
-                        .and_then(serde_json::Value::as_u64)
-                        .map(|value| value as usize),
-                    offset: Some(0),
-                })
-                .await
-                .map_err(|error| error.view().message)?,
-        )
-        .map_err(|error| error.to_string())?,
-        "memory_recall_block" => {
-            let record_kind: backend::domain::MemoryRecordKind =
-                serde_json::from_value(serde_json::json!(
-                    string("record_kind").ok_or_else(|| "missing record_kind".to_string())?
-                ))
-                .map_err(|error| error.to_string())?;
-            let turn_id = string("turn_id").ok_or_else(|| "missing turn_id".to_string())?;
-            let block_id = string("block_id").ok_or_else(|| "missing block_id".to_string())?;
-            let reference = backend::domain::MemoryRecallContentReference {
-                record_kind,
-                session_id: string("session_id").unwrap_or_default(),
-                turn_id,
-                part_id: string("part_id"),
-                block_id,
-            };
-            let block = service
-                .load_memory_recall_block(&session.scope, &reference)
-                .await
-                .map_err(|error| error.view().message)?;
-            serde_json::to_value(block).map_err(|error| error.to_string())?
-        }
-        _ => return Err(format!("unsupported Memory Recall MCP tool: {name}")),
-    };
-    Ok(serde_json::json!({
-        "content": [{ "type": "text", "text": serde_json::to_string(&value).map_err(|error| error.to_string())? }]
-    }))
 }
 
 fn install_engine_termination_handlers(

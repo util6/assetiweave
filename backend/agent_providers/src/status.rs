@@ -116,7 +116,20 @@ impl ProviderStatusCache {
                 driver: config.driver.as_str().to_string(),
             }
         })?;
+        let cached = self.repository.get_status(&config.instance_id).await?;
         let mut snapshot = adapter.probe_status(config, mode).await?;
+        let custom = custom_supplements(&snapshot, cached.as_ref());
+        if snapshot.models.is_empty() {
+            if let Some(previous) = cached.as_ref() {
+                snapshot.models = previous
+                    .models
+                    .iter()
+                    .filter(|model| !model.is_custom)
+                    .cloned()
+                    .collect();
+            }
+        }
+        snapshot.models = merge_model_lists(snapshot.models, custom);
         self.normalize(instance, runtime, &mut snapshot);
         self.repository.upsert_status(&snapshot).await?;
         Ok(snapshot)

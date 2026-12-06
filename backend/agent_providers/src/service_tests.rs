@@ -15,7 +15,7 @@ use crate::{
     domain::RuntimeSource,
     runtime::{BinaryArchiveInstall, RuntimeForm, RuntimeProbe, SystemRuntimeProbe},
     test_support::{
-        execution_request, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
+        execution_request, model, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
     },
 };
 
@@ -466,6 +466,49 @@ async fn quota_source_config_requires_http_endpoint_and_existing_instance() {
 }
 
 #[tokio::test]
+async fn update_instance_custom_models_replaces_supplements_and_keeps_discovered() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(vec![model("native-a"), model("native-b")]);
+    let ts = TestService::with_adapter(Some(adapter)).await;
+    ts.create_instance("codex-work", DriverKind::Codex).await;
+    let id = ProviderInstanceId::parse("codex-work").expect("id");
+    // Prime the cache so discovered models exist before any supplement is added.
+    ts.service.refresh_status(&id, None).await.expect("refresh");
+
+    let snapshot = ts
+        .service
+        .update_instance_custom_models(&id, vec![model("custom-x")])
+        .await
+        .expect("update custom models");
+    assert!(
+        snapshot
+            .models
+            .iter()
+            .any(|entry| entry.slug == "native-a" && !entry.is_custom),
+        "discovered models must be preserved"
+    );
+    let custom = snapshot
+        .models
+        .iter()
+        .find(|entry| entry.slug == "custom-x")
+        .expect("custom supplement persisted");
+    assert!(custom.is_custom);
+
+    // A second save replaces (not accumulates) the previous supplement set.
+    let snapshot = ts
+        .service
+        .update_instance_custom_models(&id, vec![model("custom-y")])
+        .await
+        .expect("replace custom models");
+    assert!(snapshot.models.iter().any(|entry| entry.slug == "custom-y"));
+    assert!(!snapshot.models.iter().any(|entry| entry.slug == "custom-x"));
+
+    // The write is visible to the passive reader without a new probe.
+    let hydrated = ts.service.status_snapshot(&id).await.expect("hydrate");
+    assert!(hydrated.models.iter().any(|entry| entry.slug == "custom-y"));
+}
+
+#[tokio::test]
 async fn bridge_is_constructible_from_service() {
     let ts = TestService::new().await;
     let service = Arc::new(ts.service.clone());
@@ -478,4 +521,58 @@ async fn bridge_is_constructible_from_service() {
         ),
         "prompt",
     );
+}
+
+#[tokio::test]
+async fn effective_instance_config_attaches_managed_runtime_binary_without_persisting() {
+    let ts = TestService::new().await;
+    let fake_bin = ts
+        .dir
+        .path()
+        .join("data/managed-runtimes/kiro/versions/1.0.0/bin/kiro");
+    std::fs::create_dir_all(fake_bin.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&fake_bin, b"#!/bin/sh\nexit 0\n").expect("write");
+
+    let portable_bin = ts.anchors.fold(&fake_bin);
+    ts.service
+        .repository()
+        .upsert_runtime(&crate::domain::ProviderRuntimeRecord {
+            driver: DriverKind::Custom("kiro".to_string()),
+            source: RuntimeSource::Managed,
+            form: Some(RuntimeForm::BinaryArchive),
+            binary_path: Some(portable_bin),
+            managed_dir: Some(ts.anchors.fold(fake_bin.parent().expect("parent"))),
+            version: Some("1.0.0".to_string()),
+            launch_args: vec!["acp".to_string()],
+            env: Default::default(),
+            updated_at: Utc::now(),
+        })
+        .await
+        .expect("upsert runtime");
+
+    let mut cfg = config("kiro-work", DriverKind::GenericAcp);
+    cfg.driver_config = Some(json!({ "agent": "kiro" }));
+    let record = ts.service.create_instance(cfg, None).await.expect("create");
+
+    let effective = ts
+        .service
+        .effective_instance_config(&record)
+        .await
+        .expect("effective config");
+    assert_eq!(
+        effective
+            .binary_override_path
+            .as_ref()
+            .map(|path| path.as_str()),
+        Some(fake_bin.to_string_lossy().as_ref())
+    );
+    assert_eq!(effective.launch_args, vec!["acp".to_string()]);
+
+    let persisted = ts
+        .service
+        .get_instance(record.instance_id())
+        .await
+        .expect("persisted");
+    assert!(persisted.config.binary_override_path.is_none());
+    assert!(persisted.config.launch_args.is_empty());
 }

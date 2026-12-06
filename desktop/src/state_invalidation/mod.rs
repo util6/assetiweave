@@ -5,7 +5,8 @@
 //! persisted event log (`domain_event_outbox`); it publishes one aggregated
 //! `state-invalidated` event and lets the frontend decide what to refetch.
 //!
-//! Single SQLite doorbell channel:
+//! Two independent SQLite doorbell channels (app.db `state_revisions` + #378
+//! `control_plane.sqlite` `providers`):
 //!
 //! - [`pump`] watches `PRAGMA data_version` on one dedicated read-only connection
 //!   while the window is visible, and checks immediately on window focus,
@@ -19,6 +20,7 @@ mod bell;
 mod detector;
 mod host;
 mod payload;
+mod provider_pump;
 mod pump;
 
-pub(crate) use host::{focus_signal, spawn};
+pub(crate) use host::{focus_signal, spawn, spawn_provider};

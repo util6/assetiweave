@@ -279,21 +279,37 @@ pub fn runtime_driver_for_agent(id: &str) -> DriverKind {
 pub(crate) fn extract_generic_acp_agent_id(
     driver_config: Option<&serde_json::Value>,
 ) -> Option<&str> {
+    extract_non_empty_field(driver_config, "agent")
+}
+
+fn has_generic_acp_custom_command(driver_config: Option<&serde_json::Value>) -> bool {
+    extract_non_empty_field(driver_config, "command").is_some()
+}
+
+fn extract_non_empty_field<'a>(
+    driver_config: Option<&'a serde_json::Value>,
+    field: &str,
+) -> Option<&'a str> {
     driver_config
-        .and_then(|value| value.get("agent"))
+        .and_then(|value| value.get(field))
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
-        .filter(|id| !id.is_empty())
+        .filter(|value| !value.is_empty())
 }
 
 /// Resolves the runtime ledger key referenced by an instance config.
 ///
-/// A [`DriverKind::GenericAcp`] instance with `driver_config.agent = <id>` runs
-/// the marketplace runtime stored under `DriverKind::Custom(<id>)`.
+/// - A [`DriverKind::GenericAcp`] instance with `driver_config.agent = <id>` runs
+///   the marketplace runtime stored under `DriverKind::Custom(<id>)`.
+/// - A [`DriverKind::GenericAcp`] instance with `driver_config.command = <cmd>`
+///   runs the custom command runtime stored under `DriverKind::Custom(<instance_id>)`.
 pub fn effective_runtime_driver(config: &ProviderInstanceConfig) -> DriverKind {
     if config.driver == DriverKind::GenericAcp {
         if let Some(agent_id) = extract_generic_acp_agent_id(config.driver_config.as_ref()) {
             return runtime_driver_for_agent(agent_id);
+        }
+        if has_generic_acp_custom_command(config.driver_config.as_ref()) {
+            return runtime_driver_for_agent(config.instance_id.as_str());
         }
     }
     config.driver.clone()
@@ -474,6 +490,32 @@ impl AcpMarketService {
         let mut catalog = synthesize(snapshot, state, fetched_at, cached_at, &installed);
         catalog.notice = notice;
         Ok(catalog)
+    }
+
+    /// Reads the cached ACP marketplace snapshot directly without making any
+    /// network request or falling back to the builtin snapshot.
+    pub async fn catalog_offline(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let entry = self
+            .client
+            .cache()
+            .load(ACP_MARKET_NAMESPACE)
+            .await
+            .map_err(|error| {
+                ProviderServiceError::invalid(format!("failed to read ACP market cache: {error}"))
+            })?
+            .ok_or_else(|| ProviderServiceError::NotFound {
+                entity: "acp market cache",
+                id: ACP_MARKET_NAMESPACE.to_string(),
+            })?;
+        let snapshot = parse_snapshot(&entry.bytes)?;
+        let installed = self.installed_runtimes().await?;
+        Ok(synthesize(
+            snapshot,
+            AcpMarketSourceState::CachedOffline,
+            Utc::now(),
+            Some(entry.meta.fetched_at),
+            &installed,
+        ))
     }
 
     async fn load_snapshot(

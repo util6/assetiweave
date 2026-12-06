@@ -51,6 +51,7 @@ const headerLabelKeys: Partial<Record<string, TranslationKey>> = {
   profiles: "nav.header.profiles",
   conversations: "nav.header.conversations",
   memory: "nav.header.memory",
+  runtime: "nav.header.runtime",
 };
 
 const headerDefaultLabels: Partial<Record<string, string[]>> = {
@@ -61,6 +62,7 @@ const headerDefaultLabels: Partial<Record<string, string[]>> = {
   profiles: ["Profiles", "目标配置"],
   conversations: ["Conversations", "对话记录"],
   memory: ["Memory", "记忆"],
+  runtime: ["Runtime", "运行时管理"],
 };
 
 const subNavLabelKeys: Partial<Record<string, TranslationKey>> = {
@@ -85,6 +87,7 @@ const subNavLabelKeys: Partial<Record<string, TranslationKey>> = {
   "conversations.usage": "nav.sub.conversations.usage",
   "memory.recent": "nav.sub.memory.recent",
   "memory.recall": "nav.sub.memory.recall",
+  "runtime.installed": "nav.sub.runtime.installed",
 };
 
 const subNavDefaultLabels: Partial<Record<string, string[]>> = {
@@ -109,6 +112,7 @@ const subNavDefaultLabels: Partial<Record<string, string[]>> = {
   "conversations.usage": ["Token Usage", "用量统计", "Token 用量"],
   "memory.recent": ["Recent", "近期"],
   "memory.recall": ["Recall", "深度回忆"],
+  "runtime.installed": ["Installed Runtimes & Models", "已装运行时与模型"],
 };
 
 export function railLabel(item: RailMenuItem, t: Translator, locale: Locale) {

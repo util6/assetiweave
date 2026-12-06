@@ -41,6 +41,8 @@ pub enum TaskKind {
     WebAccountSync,
     /// 网页账号 24h 后台静默保活（Shadow 准入，绝不弹窗）。
     WebAccountKeepalive,
+    /// ACP Provider 运行时主动探活与动态模型刷新（握手/模型两阶段）。
+    ProviderOps,
     #[serde(other)]
     Other,
 }
@@ -85,6 +87,7 @@ impl TaskKind {
             Self::WebAccountVerify => "account/web_verify",
             Self::WebAccountSync => "account/web_sync",
             Self::WebAccountKeepalive => "account/web_keepalive",
+            Self::ProviderOps => "provider/ops",
             Self::Other => "other",
         }
     }
@@ -108,7 +111,9 @@ impl TaskKind {
             | Self::WebAccountVerify
             | Self::WebAccountSync
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
-            | Self::DatabaseSpaceReclaim => TaskAdmission::Managed,
+            | Self::DatabaseSpaceReclaim
+            // ACP 探活会拉起 Provider 子进程并做网络/握手 IO，必须托管。
+            | Self::ProviderOps => TaskAdmission::Managed,
 
             // 长耗时后台同步 / 网络任务：已升级为任务中心全量托管 (Issue #194)，
             // 显式 `.with_admission(TaskAdmission::Shadow)` 仍可退回影子观测语义。

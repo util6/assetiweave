@@ -1,0 +1,34 @@
+//! `providers` Tauri command surface — the desktop control plane for the
+//! independent provider runtime workspace (#379).
+//!
+//! Every command in this module talks to [`AppState::provider_service`] (the
+//! `control_plane.sqlite` service). Read-side commands are pure cached
+//! projections (zero child processes); only an explicit user-triggered probe
+//! (`check_provider_runtime`) spawns provider subprocesses, and it does so
+//! through the ADR-0017 task pipeline so the UI never blocks on the handshake.
+//!
+//! [`AppState::provider_service`]: crate::adapters::app_state::AppState
+
+#[macro_use]
+pub(crate) mod check;
+#[macro_use]
+pub(crate) mod custom;
+#[macro_use]
+pub(crate) mod instances;
+#[macro_use]
+pub(crate) mod models;
+#[macro_use]
+pub(crate) mod runtimes;
+#[macro_use]
+pub(crate) mod status;
+
+pub(crate) use check::check_provider_runtime;
+pub(crate) use custom::register_custom_provider_runtime;
+pub(crate) use instances::{list_provider_instances, set_provider_instance_enabled};
+pub(crate) use models::{list_provider_models, update_provider_instance_models};
+pub(crate) use runtimes::list_provider_runtimes;
+pub(crate) use status::list_provider_statuses;
+
+#[cfg(test)]
+#[path = "providers_tests.rs"]
+mod tests;

@@ -1522,6 +1522,63 @@ export const manualDocuments = [
       ],
     },
   ),
+  manual(
+    "runtime.installed",
+    {
+      title: "已装运行时与模型使用手册",
+      subtitle: "查看 ACP 运行时状态、主动探活并补充自定义模型",
+      overview:
+        "运行时管理展示独立控制面中已发现、已安装或手工登记的 ACP 运行时、握手探活结果与模型清单。",
+      sections: [
+        {
+          heading: "主动探活与模型补充",
+          body: "打开页面时只读取控制面缓存，不会在后台隐式拉起子进程；仅点击主动探活或切换启停状态时更新控制面状态。",
+          outcomes: [
+            "清晰区分系统环境、应用受管与本地自定义 ACP 命令三种来源形态。",
+            "通过主动探活流水线验证连通性、认证状态并刷新动态发现模型清单。",
+            "在内置与发现清单之外为实例补充私有自定义模型 ID。",
+          ],
+          items: [
+            "点击「主动探活」在任务中心发起两阶段连接握手与模型刷新。",
+            "点击「添加本地自定义 ACP 命令」登记本机可执行路径与字面量参数。",
+            "在「自定义补充模型」文本框中按行填写模型 ID 并保存。",
+          ],
+          cautions: [
+            "停用实例不会删除本机或受管目录中的可执行文件。",
+            "手动填写的模型 ID 仅用于补充调用，不会覆盖动态发现或内置清单。",
+          ],
+          keywords: ["运行时", "ACP", "探活", "自定义命令", "模型"],
+        },
+      ],
+    },
+    {
+      title: "Installed Runtimes & Models Manual",
+      subtitle: "Inspect ACP runtime health, run probes, and add custom models",
+      overview:
+        "Installed Runtimes & Models shows ACP runtimes from the independent control plane together with probe status and model catalogs.",
+      sections: [
+        {
+          heading: "Probing and Custom Models",
+          body: "Opening the workspace only reads cached control-plane projections without spawning child processes; probes and enable toggles run explicitly.",
+          outcomes: [
+            "Distinguish system PATH discoveries, app-managed installs, and custom ACP commands.",
+            "Trigger the two-stage probe pipeline to verify connectivity, auth, and dynamic models.",
+            "Append instance-scoped custom model IDs alongside discovered and manifest entries.",
+          ],
+          items: [
+            "Click Active Probe to launch the two-stage handshake and model discovery task.",
+            "Click Add Custom ACP Command to register a local executable and literal arguments.",
+            "Edit Custom Model Supplements line by line and save to persist.",
+          ],
+          cautions: [
+            "Disabling an instance leaves installed binaries intact on disk.",
+            "Custom model supplements extend rather than overwrite discovered models.",
+          ],
+          keywords: ["Runtime", "ACP", "Probe", "Custom Command", "Models"],
+        },
+      ],
+    },
+  ),
 ];
 
 const manualByRouteKey = new Map(

@@ -65,7 +65,8 @@ impl TaskKind {
             | Self::WebAccountImport
             | Self::WebAccountVerify
             | Self::WebAccountSync
-            | Self::WebAccountKeepalive => ResourcePool::Network,
+            | Self::WebAccountKeepalive
+            | Self::ProviderOps => ResourcePool::Network,
 
             Self::AiExecution | Self::Memory => ResourcePool::AgentLlm,
 

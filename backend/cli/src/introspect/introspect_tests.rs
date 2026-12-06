@@ -140,7 +140,7 @@ fn test_unknown_path_reports_clear_error() {
 fn test_root_report_is_l0_navigation() {
     let report = report_for(&["--help-all"]);
     assert!(report.target.is_none());
-    assert_eq!(report.root.subcommands.len(), 19);
+    assert_eq!(report.root.subcommands.len(), 20);
     let names = report
         .root
         .subcommands
@@ -149,6 +149,8 @@ fn test_root_report_is_l0_navigation() {
         .collect::<HashSet<_>>();
     assert!(names.contains("conversation"));
     assert!(names.contains("memory"));
+    // #381：ACP 运行时/市场是独立业务域，与对话 Adapter 树平级。
+    assert!(names.contains("provider"));
 
     let markdown = render_human(&report);
     assert!(markdown.contains("command map"));
@@ -167,7 +169,7 @@ fn test_root_report_is_l0_navigation() {
             .as_array()
             .expect("domains array")
             .len(),
-        19
+        20
     );
 }
 
@@ -271,7 +273,7 @@ fn test_json_only_bucket_renders_in_dedicated_section() {
 fn test_affordance_documents_match_command_tree() {
     let root = root_command();
 
-    for domain in ["conversation", "memory"] {
+    for domain in ["conversation", "memory", "provider"] {
         let registry = affordance::domain_registry(domain).expect("domain registry");
         let domain_command = find(&root, &[domain]);
         let spec = collect(domain_command, &[domain.to_string()], Some(registry), None);

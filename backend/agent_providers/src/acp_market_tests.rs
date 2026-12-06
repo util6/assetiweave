@@ -373,3 +373,58 @@ async fn corrupt_snapshot_without_cache_falls_back_to_builtin_with_reason() {
     assert!(notice.contains("unparsable"), "notice: {notice}");
     assert!(notice.contains("builtin"), "notice: {notice}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
+    let ts = TestService::new().await;
+    let missing = ts.service.acp_market_catalog_offline().await;
+    assert!(matches!(
+        missing,
+        Err(crate::ProviderServiceError::NotFound {
+            entity: "acp market cache",
+            ..
+        })
+    ));
+
+    let body = registry_fixture();
+    let server = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body.clone(), "\"v1\"")
+    })
+    .await;
+    let warm = ts
+        .service
+        .acp_market_catalog(&server.url("registry.json"))
+        .await
+        .expect("warm cache");
+    assert_eq!(warm.source, AcpMarketSourceState::Remote);
+
+    let offline = ts
+        .service
+        .acp_market_catalog_offline()
+        .await
+        .expect("offline cache hit");
+    assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
+    assert!(offline.cached_at.is_some());
+    assert_eq!(offline.entries.len(), warm.entries.len());
+}
+
+#[test]
+fn effective_runtime_driver_maps_generic_acp_agent_and_custom_command() {
+    let instance_id = agent_contracts::ProviderInstanceId::parse("custom-my-acp").expect("id");
+    let mut custom_cmd =
+        agent_contracts::ProviderInstanceConfig::new(instance_id, DriverKind::GenericAcp);
+    custom_cmd.driver_config = Some(serde_json::json!({ "command": "/bin/my-acp" }));
+    assert_eq!(
+        effective_runtime_driver(&custom_cmd),
+        DriverKind::Custom("custom-my-acp".to_string())
+    );
+
+    let market_id = agent_contracts::ProviderInstanceId::parse("kiro-work").expect("id");
+    let mut market_agent =
+        agent_contracts::ProviderInstanceConfig::new(market_id, DriverKind::GenericAcp);
+    market_agent.driver_config = Some(serde_json::json!({ "agent": "kiro" }));
+    assert_eq!(
+        effective_runtime_driver(&market_agent),
+        DriverKind::Custom("kiro".to_string())
+    );
+}

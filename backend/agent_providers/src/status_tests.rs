@@ -301,3 +301,55 @@ async fn passive_read_reuses_cached_models_without_discovering() {
         );
     }
 }
+
+#[tokio::test]
+async fn probe_passive_and_active_preserve_custom_supplements() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(vec![custom_model("team-custom")]);
+    adapter.set_discovered_models(vec![model("dynamic-model")]);
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+    let instance_id = record.config.instance_id.clone();
+
+    ts.service
+        .refresh_status(&instance_id, None)
+        .await
+        .expect("initial refresh writes dynamic + custom");
+
+    // Simulate a subsequent passive/active probe whose adapter response has no models.
+    adapter.set_models(Vec::new());
+    let passive = ts
+        .service
+        .probe_passive(&instance_id)
+        .await
+        .expect("passive probe");
+    assert!(
+        slugs(&passive).contains(&"team-custom"),
+        "passive probe must retain custom supplements: {:?}",
+        slugs(&passive)
+    );
+    assert!(
+        slugs(&passive).contains(&"dynamic-model"),
+        "passive probe must retain previously discovered models when probe returns empty: {:?}",
+        slugs(&passive)
+    );
+
+    let active = ts
+        .service
+        .probe_active(&instance_id)
+        .await
+        .expect("active probe");
+    assert!(
+        slugs(&active).contains(&"team-custom"),
+        "active probe must retain custom supplements: {:?}",
+        slugs(&active)
+    );
+    assert_eq!(
+        adapter.probe_modes(),
+        vec![
+            agent_contracts::ProbeMode::ActiveRefresh,
+            agent_contracts::ProbeMode::Passive,
+            agent_contracts::ProbeMode::ActiveRefresh,
+        ]
+    );
+}
