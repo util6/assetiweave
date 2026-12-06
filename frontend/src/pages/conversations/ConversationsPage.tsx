@@ -45,6 +45,7 @@ import {
   type ConversationContentType,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
+import { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
 import {
   buildConversationTurnPresentation,
   collectConversationTurnBlocks,
@@ -949,13 +950,17 @@ export function ConversationsPage({
         focusSearchTarget(
           searchTarget,
           resolved.cardType && resolved.cardType !== "prompt"
-            ? conversationContentVisibilityKey(resolved.cardType)
+            ? conversationContentVisibilityKey(
+                resolved.cardType,
+                cardDefinitions.get(resolved.cardType)?.semantic_role ?? null,
+              )
             : undefined,
         );
       }
     }
     consumeNavigationTarget(navigationTarget.nonce);
   }, [
+    cardDefinitions,
     consumeNavigationTarget,
     currentRecordKind,
     focusSearchTarget,
@@ -1313,6 +1318,7 @@ export function ConversationsPage({
       refetchOpenSessionDetail(hit.session.id);
     },
     [
+      cardDefinitions,
       currentRecordKind,
       openConversationTarget,
       openDetachedSession,
@@ -1908,19 +1914,7 @@ export function ConversationShell(props: {
   );
 }
 
-export function conversationContentTypesForTurns(
-  turns: readonly ConversationTurnDetail[],
-): ConversationContentType[] {
-  return Array.from(
-    new Set(
-      turns.flatMap((turnDetail) =>
-        turnDetail.projected_content_nodes.map((node) =>
-          conversationContentVisibilityKey(node.node_type, node.semantic_role),
-        ),
-      ),
-    ),
-  );
-}
+export { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
 
 export function canonicalConversationAppName(
   appId: string,

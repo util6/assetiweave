@@ -316,6 +316,9 @@ export const settingsZh = {
   "settings.conversation.openPluginMarket": "打开插件市场",
   "settings.conversation.sessionBrowserSize": "Session 浏览字号",
   "settings.conversation.contentCardColors": "内容卡片颜色",
+  "settings.conversation.contentCardColorsSkeleton": "固定对话骨架",
+  "settings.conversation.contentCardColorsSkeletonHint":
+    "轮次最终回答属于固定结构，独立于解析器过程卡片。",
   "settings.conversation.contentCardColorsShared": "共有过程卡片",
   "settings.conversation.contentCardColorsSharedHint":
     "多个宿主声明同一类卡片时自动聚合，改色一次对所有宿主生效。",

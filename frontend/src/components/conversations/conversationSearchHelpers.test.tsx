@@ -128,7 +128,7 @@ describe("buildConversationSearchFilterChips", () => {
     const answerChips = chips.filter((chip) => chip.key === "answer");
     expect(answerChips).toHaveLength(1);
     expect(answerChips[0]?.kind).toBe("answer");
-    expect(answerChips[0]?.label).toBe("Answer");
+    expect(answerChips[0]?.label).toBe("conversation.content.answer");
     expect(answerChips[0]?.count).toBe(3);
   });
 

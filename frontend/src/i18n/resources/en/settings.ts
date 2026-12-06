@@ -339,6 +339,9 @@ export const settingsEn = {
   "settings.conversation.openPluginMarket": "Open plugin market",
   "settings.conversation.sessionBrowserSize": "Session browser font size",
   "settings.conversation.contentCardColors": "Content card colors",
+  "settings.conversation.contentCardColorsSkeleton": "Fixed turn skeleton",
+  "settings.conversation.contentCardColorsSkeletonHint":
+    "Final turn answers are a fixed skeleton separate from parser process cards.",
   "settings.conversation.contentCardColorsShared": "Shared process cards",
   "settings.conversation.contentCardColorsSharedHint":
     "Kinds declared by two or more hosts are aggregated: one color covers every host.",

@@ -198,9 +198,9 @@ export const ConversationContentSearchResults = memo(
     ].filter((group) => group.hits.length > 0);
 
     /**
-     * Chips write to the channel their aggregate belongs to: shared keys and the
-     * `Answer` skeleton go to `semantic_roles`, host-scoped keys to `card_kinds`,
-     * and `Prompt` flips the fixed skeleton flag.
+     * Chips write to the channel their aggregate belongs to: shared keys go to
+     * `semantic_roles`, host-scoped keys and the `Answer` skeleton go to
+     * `card_kinds`, and `Prompt` flips the fixed skeleton flag.
      */
     function handleChipToggle(chip: ConversationSearchFilterChip) {
       switch (chip.kind) {
@@ -218,6 +218,15 @@ export const ConversationContentSearchResults = memo(
         default:
           for (const memberId of chip.memberIds) onCardKindToggle(memberId);
       }
+    }
+
+    function toggleQuickHintProcessKey(key: string) {
+      const group = groups.find((candidate) => candidate.groupKey === key);
+      if (group?.kind === "scoped") {
+        for (const memberId of group.memberIds) onCardKindToggle(memberId);
+        return;
+      }
+      onSemanticRoleToggle(key);
     }
 
     return (
@@ -294,14 +303,14 @@ export const ConversationContentSearchResults = memo(
                     icon: Code2,
                     key: "code",
                     label: t("conversation.search.quickHints.code.label"),
-                    onClick: () => onCardKindToggle("code"),
+                    onClick: () => toggleQuickHintProcessKey("code"),
                   },
                   {
                     desc: t("conversation.search.quickHints.command.desc"),
                     icon: Terminal,
                     key: "command",
                     label: t("conversation.search.quickHints.command.label"),
-                    onClick: () => onCardKindToggle("command"),
+                    onClick: () => toggleQuickHintProcessKey("command"),
                   },
                   {
                     desc: t("conversation.search.quickHints.answer.desc"),

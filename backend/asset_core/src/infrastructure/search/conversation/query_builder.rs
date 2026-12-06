@@ -30,65 +30,61 @@ pub(super) fn build_card_query(
         )),
     ));
     let has_card_filters = !request.card_kinds.is_empty() || !request.semantic_roles.is_empty();
-    if !request.include_cards {
-        clauses.push(exact_clause(fields.document_kind, "prompt"));
-    } else if has_card_filters {
-        let mut card_clauses = vec![exact_clause(fields.document_kind, "card")];
-        if !request.card_kinds.is_empty() {
-            card_clauses.push((
-                Occur::Must,
-                Box::new(BooleanQuery::new(
-                    request
-                        .card_kinds
-                        .iter()
-                        .map(|kind| exact_should_clause(fields.card_kind, kind))
-                        .collect(),
-                )),
-            ));
-        }
-        if !request.semantic_roles.is_empty() {
-            card_clauses.push((
-                Occur::Must,
-                Box::new(BooleanQuery::new(
-                    request
-                        .semantic_roles
-                        .iter()
-                        .map(|role| exact_should_clause(fields.semantic_role, role))
-                        .collect(),
-                )),
-            ));
-        }
-        let card_query = Box::new(BooleanQuery::new(card_clauses)) as Box<dyn Query>;
-        if request.include_prompts {
-            clauses.push((
-                Occur::Must,
-                Box::new(BooleanQuery::new(vec![
-                    exact_should_clause(fields.document_kind, "prompt"),
-                    (Occur::Should, card_query),
-                ])),
-            ));
-        } else {
-            clauses.push((Occur::Must, card_query));
-        }
-    } else if !request.include_prompts {
-        clauses.push(exact_clause(fields.document_kind, "card"));
+    let mut doc_branches: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+    if request.include_prompts {
+        doc_branches.push(exact_should_clause(fields.document_kind, "prompt"));
     }
+    if request.include_cards {
+        if has_card_filters {
+            // `card_kinds`（独占/Answer）与 `semantic_roles`（共有）属于并集多选过滤。
+            let mut filter_should_clauses = Vec::new();
+            for kind in &request.card_kinds {
+                filter_should_clauses.push(exact_should_clause(fields.card_kind, kind));
+                if crate::backend::domain::is_answer_card_kind(kind) {
+                    filter_should_clauses.push(exact_should_clause(
+                        fields.semantic_role,
+                        crate::backend::domain::ANSWER_SEMANTIC_ROLE,
+                    ));
+                }
+            }
+            for role in &request.semantic_roles {
+                for term in semantic_role_query_terms(role) {
+                    filter_should_clauses.push(exact_should_clause(fields.semantic_role, &term));
+                }
+            }
+            let card_query = Box::new(BooleanQuery::new(vec![
+                exact_clause(fields.document_kind, "card"),
+                (
+                    Occur::Must,
+                    Box::new(BooleanQuery::new(filter_should_clauses)),
+                ),
+            ])) as Box<dyn Query>;
+            doc_branches.push((Occur::Should, card_query));
+        } else {
+            doc_branches.push(exact_should_clause(fields.document_kind, "card"));
+        }
+    } else if request.include_answers {
+        // 关闭过程卡片但显式包含轮次回答时，只允许命中的 card 文档落入 Answer 骨架。
+        let answer_only_card_query = Box::new(BooleanQuery::new(vec![
+            exact_clause(fields.document_kind, "card"),
+            (Occur::Must, answer_match_query(fields)),
+        ])) as Box<dyn Query>;
+        doc_branches.push((Occur::Should, answer_only_card_query));
+    }
+
+    match doc_branches.len() {
+        0 => clauses.push(exact_clause(fields.document_kind, "__none__")),
+        1 => {
+            let (_, query) = doc_branches.pop().expect("single branch");
+            clauses.push((Occur::Must, query));
+        }
+        _ => clauses.push((Occur::Must, Box::new(BooleanQuery::new(doc_branches)))),
+    }
+
     if !request.include_answers {
         // 固定骨架的对称过滤：`include_answers=false` 一律排除轮次最终回答，
         // 即使调用方在卡片/角色过滤里显式点名 `answer` 也以排除为准，结果确定。
-        clauses.push((
-            Occur::MustNot,
-            Box::new(BooleanQuery::new(vec![
-                exact_should_clause(
-                    fields.semantic_role,
-                    crate::backend::domain::ANSWER_SEMANTIC_ROLE,
-                ),
-                exact_should_clause(
-                    fields.card_kind,
-                    crate::backend::domain::ANSWER_SEMANTIC_ROLE,
-                ),
-            ])),
-        ));
+        clauses.push((Occur::MustNot, answer_match_query(fields)));
     }
     if let Some(adapter_id) = request.adapter_id.as_deref() {
         clauses.push(exact_clause(fields.adapter_id, adapter_id));
@@ -181,6 +177,34 @@ fn exact_clause(field: tantivy::schema::Field, value: &str) -> (Occur, Box<dyn Q
 fn exact_should_clause(field: tantivy::schema::Field, value: &str) -> (Occur, Box<dyn Query>) {
     let (_, query) = exact_clause(field, value);
     (Occur::Should, query)
+}
+
+fn answer_match_query(fields: &ConversationSearchSchema) -> Box<dyn Query> {
+    Box::new(BooleanQuery::new(vec![
+        exact_should_clause(
+            fields.semantic_role,
+            crate::backend::domain::ANSWER_SEMANTIC_ROLE,
+        ),
+        exact_should_clause(
+            fields.card_kind,
+            crate::backend::domain::ANSWER_SEMANTIC_ROLE,
+        ),
+    ]))
+}
+
+fn semantic_role_query_terms(role: &str) -> BTreeSet<String> {
+    let mut terms = BTreeSet::new();
+    let trimmed = role.trim();
+    if trimmed.is_empty() {
+        return terms;
+    }
+    terms.insert(trimmed.to_string());
+    let normalized = crate::backend::domain::normalize_conversation_semantic_key(trimmed);
+    if !normalized.is_empty() {
+        terms.insert(normalized.replace('-', "_"));
+        terms.insert(normalized);
+    }
+    terms
 }
 
 fn text_should_clause(

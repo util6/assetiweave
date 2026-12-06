@@ -607,6 +607,7 @@ export interface ConversationSearchScope {
   semantic_roles: string[];
   include_prompts: boolean;
   include_cards: boolean;
+  include_answers?: boolean;
   since?: string | null;
   until?: string | null;
   timeline: boolean;

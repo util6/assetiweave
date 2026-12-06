@@ -401,8 +401,8 @@ pub fn parse_renderer(value: &str) -> Result<ConversationCardRenderer, Projectio
 /// 其它角色（`tool` / `command` / `code` / `result` …）一律不再由卡片名推断——语义角色
 /// 只能来自适配器清单声明或数据中显式给出的值，否则就保持缺失，交由聚合层决定。
 pub fn legacy_answer_semantic_role(kind: &str) -> Option<&'static str> {
-    let leaf = kind.rsplit('.').next().unwrap_or(kind).trim();
-    leaf.eq_ignore_ascii_case("answer").then_some("answer")
+    crate::backend::domain::is_answer_card_kind(kind)
+        .then_some(crate::backend::domain::ANSWER_SEMANTIC_ROLE)
 }
 
 pub fn default_renderer_for_semantic_role(semantic_role: Option<&str>) -> ConversationCardRenderer {

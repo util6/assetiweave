@@ -157,8 +157,9 @@ impl AppService {
         let include_cards = params.include_cards.unwrap_or({
             content_types.is_empty() || !card_kinds.is_empty() || !semantic_roles.is_empty()
         });
-        // 缺省包含轮次最终回答；`false` 在索引检索与事实回退扫描两条路径上一致生效。
-        let include_answers = params.include_answers.unwrap_or(true);
+        // 缺省跟随 `include_cards`（默认无筛选时为 true；仅查 prompt 或显式关闭卡片时默认排除，
+        // 显式传入 `include_answers=Some(true)` 时可在关闭过程卡片后仍单独检索轮次回答）。
+        let include_answers = params.include_answers.unwrap_or(include_cards);
         let since = params.since.clone();
         let until = params.until.clone();
         let timeline = params.timeline;

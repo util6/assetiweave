@@ -280,7 +280,7 @@ pub(crate) fn is_user_part(part: &TriadRawPart<'_>) -> bool {
 /// 语义角色只来自适配器声明或数据显式值，归一化只用于抹平 `file_change` / `file-change`
 /// 这类拼写漂移，绝不用来从卡片名反推角色。
 pub(crate) fn normalized_semantic_role(value: &str) -> String {
-    value.trim().to_ascii_lowercase().replace('_', "-")
+    crate::backend::domain::normalize_conversation_semantic_key(value)
 }
 
 fn semantic_role_is(part: &TriadRawPart<'_>, role: &str) -> bool {

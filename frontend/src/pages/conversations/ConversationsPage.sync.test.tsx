@@ -872,7 +872,7 @@ describe("ConversationsPage sync scope", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer text" }));
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
 
     await waitFor(() =>

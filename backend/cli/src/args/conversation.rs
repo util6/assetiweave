@@ -130,8 +130,23 @@ pub struct ConversationSearchArgs {
     #[arg(long, help = "Search keyword or natural language query")]
     pub query: Option<String>,
 
-    #[arg(long, help = "Filter by record kinds (e.g. card, turn, session)")]
+    #[arg(
+        long,
+        help = "Filter by raw card kinds (e.g. codex.file-change, antigravity.mcp)"
+    )]
     pub kinds: Vec<String>,
+
+    #[arg(
+        long = "semantic-roles",
+        help = "Filter by process card semantic roles (e.g. file-change, command, reasoning)"
+    )]
+    pub semantic_roles: Vec<String>,
+
+    #[arg(
+        long = "include-answers",
+        help = "Include or exclude turn Answer skeleton hits (true or false)"
+    )]
+    pub include_answers: Option<bool>,
 
     #[arg(long, default_value_t = 20, help = "Maximum search results count")]
     pub limit: usize,
@@ -532,3 +547,7 @@ pub struct ConversationDataRollbackArgs {
     #[arg(long, help = "confirm rollback")]
     pub yes: bool,
 }
+
+#[cfg(test)]
+#[path = "conversation_tests.rs"]
+mod tests;

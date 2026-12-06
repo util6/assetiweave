@@ -10706,13 +10706,7 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "default": {
-              "answer": true,
-              "code": true,
-              "command": true,
-              "result": true,
-              "tool": true
-            },
+            "default": {},
             "description": "Optional content categories to include in Markdown export",
             "aliases": [
               "contentFilter"
@@ -11001,13 +10995,7 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "default": {
-              "answer": true,
-              "code": true,
-              "command": true,
-              "result": true,
-              "tool": true
-            },
+            "default": {},
             "description": "Optional content categories to include in Markdown export",
             "aliases": [
               "contentFilter"
@@ -11774,13 +11762,7 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "default": {
-              "answer": true,
-              "code": true,
-              "command": true,
-              "result": true,
-              "tool": true
-            },
+            "default": {},
             "description": "Optional content categories to include in Markdown export",
             "aliases": [
               "contentFilter"
@@ -12029,13 +12011,7 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "default": {
-              "answer": true,
-              "code": true,
-              "command": true,
-              "result": true,
-              "tool": true
-            },
+            "default": {},
             "description": "Optional content categories to include in Markdown export",
             "aliases": [
               "contentFilter"
@@ -12314,6 +12290,14 @@
             "default": null,
             "description": "include cards"
           },
+          "include_answers": {
+            "description": "与 `include_prompts` 对称：`false` 只排除轮次最终回答，缺省视为包含。",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
           "since": {
             "type": [
               "string",
@@ -12485,6 +12469,14 @@
             ],
             "default": null,
             "description": "include cards"
+          },
+          "include_answers": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "include answers"
           },
           "recent_runs": {
             "type": [
@@ -12937,6 +12929,14 @@
             "default": null,
             "description": "include cards"
           },
+          "include_answers": {
+            "description": "与 `include_prompts` 对称：`false` 只排除轮次最终回答，缺省视为包含。",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
           "since": {
             "type": [
               "string",
@@ -13108,6 +13108,14 @@
             ],
             "default": null,
             "description": "include cards"
+          },
+          "include_answers": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "include answers"
           },
           "recent_runs": {
             "type": [

@@ -49,13 +49,29 @@ fn export_content_filter_prefers_node_type_over_normalized_semantic_role() {
 }
 
 #[test]
-fn export_content_filter_falls_back_to_visible_without_any_matching_key() {
-    let filter = filter(serde_json::json!({ "plan": false }));
+fn export_content_filter_falls_back_to_leaf_key_and_visible_default() {
+    let plan_filter = filter(serde_json::json!({ "plan": false, "mcp": false }));
 
-    // 既无 node_type 精确键、也无归一化角色命中时默认可见。
-    assert!(filter.is_visible_node("codex.plan", None));
-    assert!(filter.is_visible_node("codex.mcp", Some("mcp")));
-    assert!(filter.is_visible_node("codex.plan", Some("   ")));
+    // 未声明 semantic_role 或空白时，回退取去前缀尾段，与前端聚合键保持一致。
+    assert!(!plan_filter.is_visible_node("foo.mcp", None));
+    assert!(!plan_filter.is_visible_node("codex.plan", None));
+    assert!(!plan_filter.is_visible_node("codex.plan", Some("   ")));
+
+    // 显式 semantic_role 优先于卡片名尾段，不会被尾段误关。
+    let skill_filter = filter(serde_json::json!({ "skill-content": false }));
+    assert!(skill_filter.is_visible_node("codex.skill-content", Some("skill")));
+    assert!(!filter(serde_json::json!({ "skill": false }))
+        .is_visible_node("codex.skill-content", Some("skill")));
+    assert!(!filter(serde_json::json!({ "codex.skill-content": false }))
+        .is_visible_node("codex.skill-content", Some("skill")));
+
+    // 兼容历史下划线过滤键。
+    let legacy_underscore = filter(serde_json::json!({ "file_change": false }));
+    assert!(!legacy_underscore.is_visible_node("antigravity.edit", Some("file-change")));
+
+    // 既无 node_type 精确键、也无聚合键命中时默认可见。
+    assert!(plan_filter.is_visible_node("codex.reasoning", Some("reasoning")));
+    assert!(plan_filter.is_visible_node("legacy-unknown-card", None));
 }
 
 #[test]

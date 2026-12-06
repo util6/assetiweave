@@ -147,7 +147,9 @@ describe("ConversationContentSearchResults filter chips", () => {
     const promptChip = screen.getByRole("button", {
       name: "conversation.search.card.prompt",
     });
-    const answerChip = screen.getByRole("button", { name: "Answer" });
+    const answerChip = screen.getByRole("button", {
+      name: "conversation.content.answer",
+    });
     expect(promptChip.dataset.searchFilterChannel).toBe("card_kinds");
     expect(answerChip.dataset.searchFilterChannel).toBe("card_kinds");
     expect(promptChip.dataset.searchFilterChip).toBe("prompt");
@@ -204,5 +206,76 @@ describe("ConversationContentSearchResults filter chips", () => {
       '[data-search-hit-group="skill"]',
     );
     expect(skillGroup?.querySelectorAll("[data-search-hit]")).toHaveLength(2);
+  });
+
+  it("renders localized aggregate group labels on hit badges without repeating host prefix", async () => {
+    listAdapters.mockResolvedValue([
+      {
+        id: "antigravity",
+        name: "Antigravity",
+        card_kinds: [
+          {
+            allowed_renderers: ["json"],
+            default_renderer: "json",
+            id: "antigravity.mcp",
+            label: "MCP",
+            labels: { zh: "MCP 工具", en: "MCP Tools" },
+            semantic_role: "mcp",
+          },
+        ],
+      },
+    ]);
+
+    const { container } = render(
+      <ConversationCardKindRegistryProvider locale="zh">
+        <ConversationContentSearchResults
+          contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+          includePrompts={false}
+          loading={false}
+          onCardKindToggle={vi.fn()}
+          onOpenHit={vi.fn()}
+          onPromptToggle={vi.fn()}
+          onSemanticRoleToggle={vi.fn()}
+          onShowAllCardTypes={vi.fn()}
+          result={{
+            cardKinds: ["antigravity.mcp"],
+            hits: [hit("antigravity.mcp", "antigravity", "m1")],
+            includePrompts: false,
+            query: "mcp",
+            recordKind: "session",
+            semanticRoles: [],
+            totalCount: 1,
+          }}
+          selectedCardKinds={[]}
+          selectedSemanticRoles={[]}
+          t={t}
+        />
+      </ConversationCardKindRegistryProvider>,
+    );
+    await act(async () => undefined);
+
+    const badge = container.querySelector(
+      '[data-search-card-type-badge="antigravity.mcp"]',
+    );
+    expect(badge?.textContent).toBe("MCP 工具");
+  });
+
+  it("routes welcome quick-hint process cards to semantic_roles when shared or undeclared", async () => {
+    const props = await renderResults({ result: null });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /conversation\.search\.quickHints\.command\.label/,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /conversation\.search\.quickHints\.code\.label/,
+      }),
+    );
+
+    expect(props.onSemanticRoleToggle).toHaveBeenNthCalledWith(1, "command");
+    expect(props.onSemanticRoleToggle).toHaveBeenNthCalledWith(2, "code");
+    expect(props.onCardKindToggle).not.toHaveBeenCalled();
   });
 });

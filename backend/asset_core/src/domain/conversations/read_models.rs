@@ -48,28 +48,47 @@ impl ConversationExportContentFilter {
         self.0.get(kind).copied().unwrap_or(true)
     }
 
+    fn lookup_visibility(&self, target: &str) -> Option<bool> {
+        if let Some(visible) = self.0.get(target) {
+            return Some(*visible);
+        }
+        let normalized_target = crate::backend::domain::normalize_conversation_semantic_key(target);
+        if normalized_target.is_empty() {
+            return None;
+        }
+        self.0.iter().find_map(|(key, visible)| {
+            (crate::backend::domain::normalize_conversation_semantic_key(key) == normalized_target)
+                .then_some(*visible)
+        })
+    }
+
     /// 内容节点可见性。
     ///
-    /// 求值顺序固定为「原始 `node_type` 精确键 → 归一化 `semantic_role` 聚合键
-    /// （小写、`_`→`-`）→ 默认可见」，因此同一个 `false` 既能精确关掉某一张卡片，
-    /// 也能按聚合语义关掉一整族卡片，而缺省值永远是「可见」。
+    /// 求值顺序固定为「原始 `node_type` 精确键 → 归一化 `node_type` 键 →
+    /// 归一化聚合键（`semantic_role` 优先，缺省回退去前缀尾段；小写、`_`→`-`）→ 默认可见」，
+    /// 与前端 `conversationCardGroupKeyFor` 保持同一口径，并兼容带下划线的历史过滤键。
     pub fn is_visible_node(&self, kind: &str, semantic_role: Option<&str>) -> bool {
         if let Some(visible) = self.0.get(kind) {
             return *visible;
         }
-        if let Some(role) = semantic_role.and_then(normalized_export_semantic_role) {
-            if let Some(visible) = self.0.get(&role) {
-                return *visible;
+        if let Some(visible) = self.lookup_visibility(kind) {
+            return visible;
+        }
+        let aggregate_key = semantic_role
+            .map(crate::backend::domain::normalize_conversation_semantic_key)
+            .filter(|role| !role.is_empty())
+            .unwrap_or_else(|| {
+                crate::backend::domain::normalize_conversation_semantic_key(
+                    crate::backend::domain::conversation_card_kind_leaf(kind),
+                )
+            });
+        if !aggregate_key.is_empty() {
+            if let Some(visible) = self.lookup_visibility(&aggregate_key) {
+                return visible;
             }
         }
         true
     }
-}
-
-/// 语义角色的聚合键：小写并把 `_` 统一成 `-`；纯空白视同未声明。
-fn normalized_export_semantic_role(role: &str) -> Option<String> {
-    let normalized = role.trim().to_ascii_lowercase().replace('_', "-");
-    (!normalized.is_empty()).then_some(normalized)
 }
 
 impl Default for ConversationExportContentFilter {

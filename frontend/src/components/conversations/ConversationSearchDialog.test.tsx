@@ -840,6 +840,7 @@ describe("ConversationSearchDialog", () => {
   it("renders quick category cards in initial welcome state and triggers filter toggles on confirmation", () => {
     const handleCardKindToggle = vi.fn();
     const handlePromptToggle = vi.fn();
+    const handleSemanticRoleToggle = vi.fn();
 
     render(
       <ConversationSearchDialog
@@ -851,7 +852,7 @@ describe("ConversationSearchDialog", () => {
         onOpenHit={vi.fn()}
         onQueryChange={vi.fn()}
         onPromptToggle={handlePromptToggle}
-        onSemanticRoleToggle={vi.fn()}
+        onSemanticRoleToggle={handleSemanticRoleToggle}
         onShowAllCardTypes={vi.fn()}
         open={true}
         query=""
@@ -870,11 +871,12 @@ describe("ConversationSearchDialog", () => {
     expect(dialogWithin.getAllByText("终端命令").length).toBeGreaterThan(0);
 
     fireEvent.click(dialogWithin.getByRole("button", { name: /代码片段/ }));
-    expect(handleCardKindToggle).not.toHaveBeenCalled();
+    expect(handleSemanticRoleToggle).not.toHaveBeenCalled();
 
     const applyBtn = screen.getByRole("button", { name: "应用筛选" });
     fireEvent.click(applyBtn);
-    expect(handleCardKindToggle).toHaveBeenCalledWith("code");
+    expect(handleSemanticRoleToggle).toHaveBeenCalledWith("code");
+    expect(handleCardKindToggle).not.toHaveBeenCalled();
   });
 
   it("supports staged filter confirmation via Enter key and onApplyFilters batching", () => {

@@ -22,11 +22,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { I18nContext } from "react-i18next";
 import { listConversationAdapters } from "../../services/conversations";
+import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import {
-  SEMANTIC_FALLBACK_CARD_COLORS,
-  type ConversationContentCardColorSettings,
-} from "../../store/settings/settingsSchema";
+  CARD_ACCENT_TONE_HEX,
+  HUE_ACCENT_TONES,
+  type CardAccentTone,
+} from "../../theme/themes";
 import type {
   ConversationCardKindDefinition,
   ConversationCardRenderer,
@@ -47,12 +50,6 @@ import type {
  * `answer` is never a process control: it is removed unconditionally from the
  * process card set and exposed through the fixed {@link ANSWER_CONVERSATION_CARD}
  * skeleton instead.
- *
- * Compatibility shell (to be removed by T08): `conversationCardPresentationKind`
- * and `isRedundantConversationCardKind` survive only for the T05–T07 call sites
- * that have not migrated yet. Their semantics are now "only `answer` is a
- * redundant skeleton" plus aggregate key resolution — no other card kind keeps
- * a privileged place in the registry.
  */
 
 export interface ConversationCardKindAdapterSource {
@@ -72,6 +69,8 @@ export interface ConversationCardGroup {
   /** Normalized semantic key shared by every member. */
   groupKey: string;
   kind: ConversationCardGroupKind;
+  /** Elected localized label without host prefix. */
+  label: string;
   /** Elected label; `scoped` groups are prefixed with the Adapter name. */
   displayLabel: string;
   /** Raw card ids covered by this control item. */
@@ -115,7 +114,10 @@ export function normalizeConversationCardGroupKey(value: string): string {
   return value.trim().toLowerCase().replace(/_/g, "-");
 }
 
-function stripAdapterPrefix(id: string, adapterId?: string | null): string {
+export function stripConversationCardAdapterPrefix(
+  id: string,
+  adapterId?: string | null,
+): string {
   if (adapterId && id.startsWith(`${adapterId}.`)) {
     return id.slice(adapterId.length + 1);
   }
@@ -142,7 +144,7 @@ export function conversationCardGroupKeyFor(
 ): string {
   const role = semanticRole?.trim();
   return normalizeConversationCardGroupKey(
-    role ? role : stripAdapterPrefix(kind, adapterId),
+    role ? role : stripConversationCardAdapterPrefix(kind, adapterId),
   );
 }
 
@@ -213,7 +215,7 @@ function pickPrimaryMember(
     members.find(
       (member) =>
         normalizeConversationCardGroupKey(
-          stripAdapterPrefix(member.id, member.adapterId),
+          stripConversationCardAdapterPrefix(member.id, member.adapterId),
         ) === groupKey,
     ) ??
     members.find((member) => member.id === groupKey) ??
@@ -241,6 +243,7 @@ function buildGroup(
   return {
     groupKey,
     kind,
+    label,
     displayLabel: kind === "scoped" ? `${adapterName} · ${label}` : label,
     memberIds: members.map((member) => member.id),
     adapterIds,
@@ -340,12 +343,31 @@ export function ConversationCardKindRegistryProvider({
   children: ReactNode;
   locale?: string | null;
 }) {
+  const i18nContext = useContext(I18nContext);
+  const i18nInstance = i18nContext?.i18n;
+  const [i18nLocale, setI18nLocale] = useState<string | null>(
+    () => i18nInstance?.resolvedLanguage || i18nInstance?.language || null,
+  );
   const [adapters, setAdapters] = useState<
     readonly ConversationCardKindAdapterSource[]
   >([]);
   const refresh = useCallback(async () => {
     setAdapters(await listConversationAdapters());
   }, []);
+
+  useEffect(() => {
+    if (!i18nInstance) return;
+    const syncLocale = () => {
+      setI18nLocale(
+        i18nInstance.resolvedLanguage || i18nInstance.language || null,
+      );
+    };
+    syncLocale();
+    i18nInstance.on("languageChanged", syncLocale);
+    return () => {
+      i18nInstance.off("languageChanged", syncLocale);
+    };
+  }, [i18nInstance]);
 
   useEffect(() => {
     void refresh();
@@ -361,12 +383,14 @@ export function ConversationCardKindRegistryProvider({
       );
   }, [refresh]);
 
+  const effectiveLocale = locale ?? i18nLocale ?? readDocumentLocale();
+
   const value = useMemo(() => {
     const snapshot = buildConversationCardRegistry(adapters, {
-      locale: locale ?? readDocumentLocale(),
+      locale: effectiveLocale,
     });
     return { ...snapshot, answerCard: ANSWER_CONVERSATION_CARD, refresh };
-  }, [adapters, locale, refresh]);
+  }, [adapters, effectiveLocale, refresh]);
 
   return (
     <ConversationCardKindRegistryContext.Provider value={value}>
@@ -379,45 +403,19 @@ export function useConversationCardKindRegistry() {
   return useContext(ConversationCardKindRegistryContext);
 }
 
-/** 主题调色盘中的受控语义色槽（ADR-0009），派生默认色的取值域。 */
-type AccentSlot =
-  | "command"
-  | "result"
-  | "tool"
-  | "code"
-  | "subagent"
-  | "reasoning"
-  | "answer"
-  | "ambient";
-
-const cardAccentSlots: AccentSlot[] = [
-  "command",
-  "result",
-  "tool",
-  "code",
-  "subagent",
-  "reasoning",
-  "answer",
-  "ambient",
-];
-
-const cardAccentPalette = cardAccentSlots.map(
-  (slot) => SEMANTIC_FALLBACK_CARD_COLORS[slot],
-);
-
-const rendererAccentSlots: Record<ConversationCardRenderer, AccentSlot> = {
-  markdown: "reasoning",
-  plain: "tool",
-  path: "tool",
-  json: "code",
-  code: "code",
-  command: "command",
-  terminal_output: "result",
-  diff: "result",
-  compact_action: "ambient",
-  subagent_tree: "subagent",
-  subagent_portal: "subagent",
-  accordion: "code",
+const rendererAccentTones: Record<ConversationCardRenderer, CardAccentTone> = {
+  markdown: "ochre",
+  plain: "sky",
+  path: "sky",
+  json: "indigo",
+  code: "indigo",
+  command: "amber",
+  terminal_output: "emerald",
+  diff: "emerald",
+  compact_action: "neutral",
+  subagent_tree: "violet",
+  subagent_portal: "violet",
+  accordion: "indigo",
 };
 
 function hashGroupKey(groupKey: string): number {
@@ -432,34 +430,48 @@ function hashGroupKey(groupKey: string): number {
 /**
  * Stable, palette-bound default color: same key, same color, every session.
  *
- * 中性灰只留给 `ambient` 语义自身：其它卡片在哈希时排除该槽位，避免新装卡片
- * 落到生硬灰暗的兜底色（ADR-0009 的“温润且有区分度”要求）。
+ * 中性灰只留给 `compact_action` 等低噪渲染器自身：其它卡片在哈希时排除该槽位，
+ * 避免新装卡片落到生硬灰暗的兜底色（ADR-0009 的“温润且有区分度”要求）。
  */
 export function derivedConversationCardColor(
   renderer: ConversationCardRenderer,
   groupKey: string,
 ): string {
-  const slot = rendererAccentSlots[renderer] ?? "reasoning";
-  const neutralIndex = cardAccentSlots.indexOf("ambient");
-  if (slot === "ambient") return cardAccentPalette[neutralIndex];
+  const tone = rendererAccentTones[renderer] ?? "ochre";
+  if (tone === "neutral") return CARD_ACCENT_TONE_HEX.neutral;
 
-  const hueSlots = cardAccentSlots.filter(
-    (candidate) => candidate !== "ambient",
-  );
-  const slotIndex = Math.max(
-    0,
-    hueSlots.indexOf(slot as (typeof hueSlots)[number]),
-  );
-  const offset = hashGroupKey(groupKey) % hueSlots.length;
-  return cardAccentPalette[
-    hueSlots.indexOf(hueSlots[(slotIndex + offset) % hueSlots.length])
+  const slotIndex = Math.max(0, HUE_ACCENT_TONES.indexOf(tone));
+  const offset = hashGroupKey(groupKey) % HUE_ACCENT_TONES.length;
+  return CARD_ACCENT_TONE_HEX[
+    HUE_ACCENT_TONES[(slotIndex + offset) % HUE_ACCENT_TONES.length]
   ];
+}
+
+function lookupConfiguredColor(
+  colors: ConversationContentCardColorSettings,
+  targetKey: string,
+): string | undefined {
+  if (!targetKey) return undefined;
+  const exact = colors[targetKey];
+  if (exact) return exact;
+
+  const normalizedTarget = normalizeConversationCardGroupKey(targetKey);
+  if (!normalizedTarget) return undefined;
+  for (const [entryKey, entryColor] of Object.entries(colors)) {
+    if (
+      entryColor &&
+      normalizeConversationCardGroupKey(entryKey) === normalizedTarget
+    ) {
+      return entryColor;
+    }
+  }
+  return undefined;
 }
 
 /**
  * `colors[groupKey] ?? firstDefined(colors[memberIds...]) ?? derivedDefaultColor`.
- * Member-id inheritance keeps user colors alive when a scoped group is promoted
- * to shared by a second Adapter.
+ * Member-id inheritance (including legacy underscore keys) keeps user colors
+ * alive when a scoped group is promoted to shared by a second Adapter.
  */
 export function resolveConversationCardColor(
   key: string,
@@ -470,24 +482,31 @@ export function resolveConversationCardColor(
   if (direct) return direct;
 
   const normalizedKey = normalizeConversationCardGroupKey(key);
-  if (colors[normalizedKey]) return colors[normalizedKey];
-  if (group && colors[group.groupKey]) return colors[group.groupKey];
+  const byKey = lookupConfiguredColor(colors, normalizedKey);
+  if (byKey) return byKey;
 
   if (group) {
+    const byGroupKey = lookupConfiguredColor(colors, group.groupKey);
+    if (byGroupKey) return byGroupKey;
+
     for (const memberId of group.memberIds) {
-      const memberColor = colors[memberId];
+      const memberColor = lookupConfiguredColor(colors, memberId);
       if (memberColor) return memberColor;
     }
     for (const memberId of group.memberIds) {
-      const leaf = normalizeConversationCardGroupKey(
-        memberId.slice(memberId.indexOf(".") + 1),
-      );
-      if (leaf && colors[leaf]) return colors[leaf];
+      const leaf = stripConversationCardAdapterPrefix(memberId);
+      const leafColor = lookupConfiguredColor(colors, leaf);
+      if (leafColor) return leafColor;
     }
     return derivedConversationCardColor(group.primaryRenderer, group.groupKey);
   }
 
-  return derivedConversationCardColor("markdown", normalizedKey);
+  return derivedConversationCardColor(
+    normalizedKey === ANSWER_CARD_KEY
+      ? ANSWER_CONVERSATION_CARD.renderer
+      : "markdown",
+    normalizedKey,
+  );
 }
 
 const iconHints: Record<string, LucideIcon> = {
@@ -523,21 +542,19 @@ const rendererIcons: Record<ConversationCardRenderer, LucideIcon> = {
   accordion: ListCollapse,
 };
 
-const builtInKindIconHints: Record<string, keyof typeof iconHints> = {
-  answer: "result",
-  tool: "tool",
-  command: "command",
-  code: "code",
-  result: "result",
-  subagent: "subagent",
-  "file-change": "file-change",
-  file_change: "file-change",
-  reasoning: "brain",
-  skill: "skill",
-  "skill-content": "skill",
-  prompt_envelope: "accordion",
-  "prompt-envelope": "accordion",
-};
+function fallbackIconForKind(kind: string): LucideIcon | undefined {
+  const normalized = normalizeConversationCardGroupKey(kind);
+  if (Object.prototype.hasOwnProperty.call(iconHints, normalized)) {
+    return iconHints[normalized];
+  }
+  if (normalized === ANSWER_CARD_KEY) {
+    return iconHints.result;
+  }
+  if (normalized === "prompt-envelope") {
+    return iconHints.accordion;
+  }
+  return undefined;
+}
 
 export function ConversationCardKindIcon({
   iconHint,
@@ -551,8 +568,10 @@ export function ConversationCardKindIcon({
   size?: number;
 }) {
   const Icon =
-    (iconHint ? iconHints[iconHint] : undefined) ??
-    (kind ? iconHints[builtInKindIconHints[kind]] : undefined) ??
+    (iconHint && Object.prototype.hasOwnProperty.call(iconHints, iconHint)
+      ? iconHints[iconHint]
+      : undefined) ??
+    (kind ? fallbackIconForKind(kind) : undefined) ??
     rendererIcons[renderer] ??
     FileText;
   return <Icon aria-hidden="true" size={size} />;

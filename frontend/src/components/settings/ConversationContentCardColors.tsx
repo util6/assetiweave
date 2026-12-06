@@ -11,6 +11,7 @@ import {
 import {
   normalizeConversationCardGroupKey,
   resolveConversationCardColor,
+  stripConversationCardAdapterPrefix,
   useConversationCardKindRegistry,
   type ConversationCardGroup,
 } from "../conversations/ConversationCardKindRegistry";
@@ -18,9 +19,10 @@ import {
 /**
  * Content card color picker.
  *
- * The field set is driven by the aggregated registry groups (T04) instead of a
- * built-in kind list:
+ * The field set is driven by the fixed Answer skeleton plus the aggregated
+ * registry groups instead of a built-in kind list:
  *
+ * - `answer` skeleton: always rendered independently from process cards;
  * - `shared` groups: one row per semantic key declared by two or more hosts;
  *   writing the color stores the aggregate `groupKey`, so one edit covers every
  *   host.
@@ -35,8 +37,7 @@ import {
 function groupKeySet(group: ConversationCardGroup): string[] {
   const keys = [group.groupKey, ...group.memberIds];
   for (const memberId of group.memberIds) {
-    const separator = memberId.indexOf(".");
-    keys.push(separator >= 0 ? memberId.slice(separator + 1) : memberId);
+    keys.push(stripConversationCardAdapterPrefix(memberId));
   }
   return keys.map(normalizeConversationCardGroupKey);
 }
@@ -80,13 +81,15 @@ export function ConversationContentCardColorControl({
   t: Translator;
   value: ConversationContentCardColorSettings;
 }) {
-  const { groups } = useConversationCardKindRegistry();
+  const { answerCard, groups } = useConversationCardKindRegistry();
   const [draftKind, setDraftKind] = useState("");
 
   const sharedGroups = groups.filter((group) => group.kind === "shared");
   const scopedGroups = groups.filter((group) => group.kind === "scoped");
 
-  const groupedKeys = new Set<string>();
+  const groupedKeys = new Set<string>([
+    normalizeConversationCardGroupKey(answerCard.groupKey),
+  ]);
   for (const group of groups) {
     for (const key of groupKeySet(group)) groupedKeys.add(key);
   }
@@ -107,7 +110,7 @@ export function ConversationContentCardColorControl({
     onChange({ ...value, [group.groupKey]: nextColor });
   }
 
-  function commitHistoricalColor(key: string, color: string) {
+  function commitKeyColor(key: string, color: string) {
     const nextColor = color.trim().toLowerCase();
     const currentColor = resolveConversationCardColor(key, value);
     if (!isHexColor(nextColor) || nextColor === currentColor) return;
@@ -124,6 +127,18 @@ export function ConversationContentCardColorControl({
 
   return (
     <div className="w-[min(42rem,100%)] space-y-4">
+      <ColorSection
+        hint={t("settings.conversation.contentCardColorsSkeletonHint")}
+        title={t("settings.conversation.contentCardColorsSkeleton")}
+      >
+        <ColorGrid>
+          <ConversationContentCardColorField
+            label={conversationCardLabel(answerCard.groupKey, t)}
+            onCommit={(color) => commitKeyColor(answerCard.groupKey, color)}
+            value={resolveConversationCardColor(answerCard.groupKey, value)}
+          />
+        </ColorGrid>
+      </ColorSection>
       {sharedGroups.length > 0 ? (
         <ColorSection
           hint={t("settings.conversation.contentCardColorsSharedHint")}
@@ -174,7 +189,7 @@ export function ConversationContentCardColorControl({
               <ConversationContentCardColorField
                 key={kind}
                 label={conversationCardLabel(kind, t)}
-                onCommit={(color) => commitHistoricalColor(kind, color)}
+                onCommit={(color) => commitKeyColor(kind, color)}
                 value={resolveConversationCardColor(kind, value)}
               />
             ))}
@@ -231,7 +246,7 @@ function ConversationContentCardColorField({
       <div className="flex h-10 items-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-2 transition-colors focus-within:border-primary-strong/60">
         <input
           aria-label={label}
-          className="size-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+          className="size-5 shrink-0 cursor-pointer rounded-full border border-theme-control-border/70 bg-transparent p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
           onChange={(event) => commitDraft(event.target.value)}
           type="color"
           value={value}

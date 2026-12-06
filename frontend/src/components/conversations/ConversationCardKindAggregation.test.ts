@@ -159,18 +159,33 @@ describe("label and icon election", () => {
   ];
 
   it("elects the mode label for the active locale", () => {
-    expect(
-      groupOf(
-        buildConversationCardRegistry(localized, { locale: "zh" }),
-        "plan",
-      ).displayLabel,
-    ).toBe("任务列表");
-    expect(
-      groupOf(
-        buildConversationCardRegistry(localized, { locale: "en" }),
-        "plan",
-      ).displayLabel,
-    ).toBe("Plan");
+    const zhPlan = groupOf(
+      buildConversationCardRegistry(localized, { locale: "zh" }),
+      "plan",
+    );
+    expect(zhPlan.label).toBe("任务列表");
+    expect(zhPlan.displayLabel).toBe("任务列表");
+
+    const enPlan = groupOf(
+      buildConversationCardRegistry(localized, { locale: "en" }),
+      "plan",
+    );
+    expect(enPlan.label).toBe("Plan");
+    expect(enPlan.displayLabel).toBe("Plan");
+
+    const scopedOnly = buildConversationCardRegistry(
+      [
+        adapter("antigravity", "Antigravity", [
+          definition("antigravity.mcp", "mcp", "MCP", "json", {
+            labels: { zh: "MCP 工具", en: "MCP Tools" },
+          }),
+        ]),
+      ],
+      { locale: "zh" },
+    );
+    const scopedGroup = groupOf(scopedOnly, "mcp");
+    expect(scopedGroup.label).toBe("MCP 工具");
+    expect(scopedGroup.displayLabel).toBe("Antigravity · MCP 工具");
   });
 
   it("falls back to the plain label mode and then to the lexicographic first", () => {
@@ -273,5 +288,25 @@ describe("default color derivation", () => {
         promoted,
       ),
     ).toBe("#654321");
+  });
+
+  it("inherits legacy underscore keys and member ids regardless of hyphenation", () => {
+    const registry = buildConversationCardRegistry([antigravity, codex]);
+    const group = groupOf(registry, "file-change");
+
+    expect(
+      resolveConversationCardColor(
+        "file-change",
+        { file_change: "#224466" },
+        group,
+      ),
+    ).toBe("#224466");
+    expect(
+      resolveConversationCardColor(
+        "file-change",
+        { "codex.file_change": "#335577" },
+        group,
+      ),
+    ).toBe("#335577");
   });
 });

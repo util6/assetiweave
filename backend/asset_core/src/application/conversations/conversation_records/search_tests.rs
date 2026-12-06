@@ -430,5 +430,99 @@ async fn conversation_search_include_answers_filters_only_the_turn_answer() {
         .any(|hit| hit.card_type.as_str() == "answer"));
     assert_eq!(indexed_without_answers.total_count, 1);
 
+    let mut indexed_answers_only = contract_search_params("shared evidence");
+    indexed_answers_only.include_prompts = Some(false);
+    indexed_answers_only.include_cards = Some(false);
+    indexed_answers_only.include_answers = Some(true);
+    let indexed_answers_only = service
+        .search_conversation_records(indexed_answers_only)
+        .await
+        .expect("search indexed corpus answers only");
+    assert_eq!(indexed_answers_only.backend, "tantivy");
+    assert_eq!(indexed_answers_only.total_count, 1);
+    assert_eq!(indexed_answers_only.hits[0].card_type.as_str(), "answer");
+
+    let mut indexed_skeleton = contract_search_params("shared evidence");
+    indexed_skeleton.include_prompts = Some(true);
+    indexed_skeleton.include_cards = Some(false);
+    indexed_skeleton.include_answers = Some(true);
+    let indexed_skeleton = service
+        .search_conversation_records(indexed_skeleton)
+        .await
+        .expect("search indexed corpus prompt + answer");
+    assert_eq!(indexed_skeleton.backend, "tantivy");
+    assert_eq!(indexed_skeleton.total_count, 2);
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_search_unions_card_kinds_and_semantic_roles_and_supports_answer_only() {
+    let root = std::env::temp_dir().join(format!(
+        "assetiweave-search-contract-union-{}",
+        Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).expect("create union root");
+    let service = AppService::open_with_db_path(root.join("app.db"))
+        .await
+        .expect("open union service");
+    seed_search_contract_fixture(&service, &root).await;
+
+    // 共有 semantic_roles + 专属 card_kinds 取并集（SQLite 回退路径）。
+    let mut union_cards = contract_search_params("shared evidence");
+    union_cards.include_prompts = Some(false);
+    union_cards.semantic_roles = vec!["tool".to_string()];
+    union_cards.card_kinds = vec!["antigravity.ambient".to_string()];
+    let union_cards = service
+        .search_conversation_records(union_cards)
+        .await
+        .expect("search union of semantic_roles and card_kinds");
+    assert_eq!(union_cards.backend, "legacy_scan");
+    assert_eq!(union_cards.total_count, 2);
+
+    // 共有 semantic_roles + Answer 骨架取并集（SQLite 回退路径）。
+    let mut union_with_answer = contract_search_params("shared evidence");
+    union_with_answer.include_prompts = Some(false);
+    union_with_answer.semantic_roles = vec!["tool".to_string()];
+    union_with_answer.card_kinds = vec!["answer".to_string()];
+    let union_with_answer = service
+        .search_conversation_records(union_with_answer)
+        .await
+        .expect("search union with answer");
+    assert_eq!(union_with_answer.total_count, 2);
+    assert!(union_with_answer
+        .hits
+        .iter()
+        .any(|hit| hit.card_type.as_str() == "fixture.answer"));
+    assert!(union_with_answer
+        .hits
+        .iter()
+        .any(|hit| hit.card_type.as_str() == "fixture.toolbox"));
+
+    // 关闭过程卡片但显式启用 include_answers（SQLite 回退路径）。
+    let mut fallback_answers_only = contract_search_params("shared evidence");
+    fallback_answers_only.include_prompts = Some(false);
+    fallback_answers_only.include_cards = Some(false);
+    fallback_answers_only.include_answers = Some(true);
+    let fallback_answers_only = service
+        .search_conversation_records(fallback_answers_only)
+        .await
+        .expect("search fallback answers only");
+    assert_eq!(fallback_answers_only.total_count, 1);
+    assert_eq!(
+        fallback_answers_only.hits[0].card_type.as_str(),
+        "fixture.answer"
+    );
+
+    let mut fallback_skeleton = contract_search_params("shared evidence");
+    fallback_skeleton.include_prompts = Some(true);
+    fallback_skeleton.include_cards = Some(false);
+    fallback_skeleton.include_answers = Some(true);
+    let fallback_skeleton = service
+        .search_conversation_records(fallback_skeleton)
+        .await
+        .expect("search fallback prompt + answer");
+    assert_eq!(fallback_skeleton.total_count, 2);
+
     let _ = std::fs::remove_dir_all(root);
 }

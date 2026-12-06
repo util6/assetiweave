@@ -44,11 +44,11 @@ sha2 = "0.10"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tantivy = "0.26.1"
 tantivy-jieba = "0.20.0"
-tauri = { version = "~2.12.7", features = ["image-png"] }
-tauri-plugin-dialog = "~2.7.1"
-tauri-plugin-opener = "~2.5.4"
-tauri-plugin-process = "~2.3.1"
-tauri-plugin-updater = "~2.14.1"
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2.10.0"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat", "rt"] }
 tracing = "=0.1.44"

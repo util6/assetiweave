@@ -23,10 +23,7 @@ import type {
   ConversationTurnDetail,
   AppErrorView,
 } from "../types";
-import {
-  conversationContentNodePresentationKind,
-  conversationTurnTitle,
-} from "../utils/conversationProjection";
+import { conversationTurnTitle } from "../utils/conversationProjection";
 
 export type {
   ConversationInstallSourceKind,
@@ -61,6 +58,7 @@ export interface ConversationSearchParams {
   semantic_roles?: string[];
   include_prompts?: boolean;
   include_cards?: boolean;
+  include_answers?: boolean;
   since?: string | null;
   until?: string | null;
   timeline?: boolean;
@@ -1474,6 +1472,7 @@ function buildConversationSearchPayload(params: ConversationSearchParams) {
     semantic_roles: params.semantic_roles ?? [],
     include_prompts: params.include_prompts,
     include_cards: params.include_cards,
+    include_answers: params.include_answers,
     since: params.since ?? null,
     until: params.until ?? null,
     timeline: params.timeline ?? false,
@@ -1695,9 +1694,21 @@ function fallbackConversationSearch(
       hits: [],
     };
   }
+  const normalizeSemanticKey = (value: string) =>
+    value.trim().toLowerCase().replace(/_/g, "-");
+  const isAnswerNode = (node: {
+    node_type: string;
+    semantic_role?: string | null;
+  }) =>
+    node.semantic_role?.trim().toLowerCase() === "answer" ||
+    node.node_type === "answer" ||
+    node.node_type.endsWith(".answer");
+
   const allowedTypes = new Set(params.content_types);
   const allowedCardKinds = new Set(params.card_kinds ?? []);
-  const allowedSemanticRoles = new Set(params.semantic_roles ?? []);
+  const allowedSemanticRoles = new Set(
+    (params.semantic_roles ?? []).map(normalizeSemanticKey).filter(Boolean),
+  );
   const filtersCards =
     allowedTypes.size > 0 ||
     allowedCardKinds.size > 0 ||
@@ -1709,6 +1720,7 @@ function fallbackConversationSearch(
     (allowedTypes.size === 0 ||
       allowedCardKinds.size > 0 ||
       allowedSemanticRoles.size > 0);
+  const includeAnswers = params.include_answers ?? includeCards;
   const hits: ConversationSearchHit[] = [];
 
   for (const turnDetail of detail.turns) {
@@ -1727,19 +1739,26 @@ function fallbackConversationSearch(
         turnIndex: turn.turn_index,
       });
 
-    if (!includeCards) continue;
+    if (!includeCards && !includeAnswers) continue;
     for (const node of turnDetail.projected_content_nodes.filter(
       (candidate) => candidate.turn_id === turn.id,
     )) {
-      const presentationKind = conversationContentNodePresentationKind(node);
-      const selected =
-        !filtersCards ||
-        allowedTypes.has(node.node_type) ||
-        allowedTypes.has(presentationKind) ||
-        (node.semantic_role ? allowedTypes.has(node.semantic_role) : false) ||
-        allowedCardKinds.has(node.node_type) ||
-        allowedSemanticRoles.has(node.semantic_role ?? "");
-      if (!selected) continue;
+      const nodeIsAnswer = isAnswerNode(node);
+      if (!includeAnswers && nodeIsAnswer) continue;
+      if (!includeCards) {
+        if (!nodeIsAnswer) continue;
+      } else if (filtersCards) {
+        const normalizedRole = node.semantic_role
+          ? normalizeSemanticKey(node.semantic_role)
+          : "";
+        const selected =
+          allowedTypes.has(node.node_type) ||
+          (normalizedRole ? allowedTypes.has(normalizedRole) : false) ||
+          allowedCardKinds.has(node.node_type) ||
+          (nodeIsAnswer && allowedCardKinds.has("answer")) ||
+          (normalizedRole ? allowedSemanticRoles.has(normalizedRole) : false);
+        if (!selected) continue;
+      }
       pushFallbackHit(hits, {
         blockId: node.node_id,
         cardType: node.node_type,
@@ -1803,6 +1822,12 @@ function conversationSearchScope(
       (params.content_types.length === 0 ||
         (params.card_kinds?.length ?? 0) > 0 ||
         (params.semantic_roles?.length ?? 0) > 0),
+    include_answers:
+      params.include_answers ??
+      (params.include_cards ??
+        (params.content_types.length === 0 ||
+          (params.card_kinds?.length ?? 0) > 0 ||
+          (params.semantic_roles?.length ?? 0) > 0)),
     since: params.since ?? null,
     until: params.until ?? null,
     timeline: params.timeline,

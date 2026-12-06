@@ -111,7 +111,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
-            include_answers: true,
+            include_answers: false,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -135,7 +135,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
-            include_answers: true,
+            include_answers: false,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -153,7 +153,7 @@ fn in_memory_index_searches_cards_and_applies_scope_filters() {
             semantic_roles: Vec::new(),
             include_prompts: true,
             include_cards: false,
-            include_answers: true,
+            include_answers: false,
             limit: 20,
             offset: 0,
             adapter_id: None,
@@ -509,4 +509,124 @@ fn in_memory_index_excludes_turn_answers_only_when_requested() {
     // 与显式卡片过滤叠加：排除回答时连显式点名也不要。
     let conflicting = search(false, false, true, vec!["answer".to_string()]);
     assert_eq!(conflicting.total_count, 0);
+
+    // 对称骨架：关闭过程卡片后仍可单独检索 Answer 或 Prompt + Answer。
+    let answers_only = search(true, false, false, Vec::new());
+    assert_eq!(answers_only.total_count, 1);
+    assert_eq!(answers_only.hits[0].card_type, "answer");
+
+    let prompt_and_answer = search(true, true, false, Vec::new());
+    assert_eq!(prompt_and_answer.total_count, 2);
+    assert!(prompt_and_answer
+        .hits
+        .iter()
+        .all(|hit| hit.card_type != "codex.plan"));
+}
+
+#[test]
+fn in_memory_index_unions_card_kinds_and_semantic_roles_and_normalizes_keys() {
+    let index = InMemoryConversationIndex::new().expect("create conversation index");
+    index
+        .replace_documents(&[
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-1",
+                "turn-1:answer",
+                "answer",
+                "answer",
+                "Answer",
+                "union evidence",
+                "codex",
+                "s1",
+                "/tmp",
+                "turn-1",
+                "p1",
+            ),
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-1",
+                "turn-1:plan",
+                "codex.plan",
+                "plan",
+                "Plan",
+                "union evidence",
+                "codex",
+                "s1",
+                "/tmp",
+                "turn-1",
+                "p2",
+            ),
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-2",
+                "turn-2:mcp",
+                "antigravity.mcp",
+                "mcp",
+                "MCP",
+                "union evidence",
+                "antigravity",
+                "s2",
+                "/tmp",
+                "turn-2",
+                "p3",
+            ),
+            ConversationSearchDocument::scoped_document(
+                "card",
+                "session",
+                "session-3",
+                "turn-3:diff",
+                "drifted.file_change",
+                "file_change",
+                "Diff",
+                "union evidence",
+                "drifted",
+                "s3",
+                "/tmp",
+                "turn-3",
+                "p4",
+            ),
+        ])
+        .expect("index union documents");
+
+    // 共有语义角色 + 专属/Answer 卡片种类多选应取并集。
+    let union = index
+        .search_cards(&ConversationCardQuery {
+            query: "union evidence".to_string(),
+            record_kind: "session".to_string(),
+            card_kinds: vec!["answer".to_string(), "antigravity.mcp".to_string()],
+            semantic_roles: vec!["plan".to_string()],
+            include_prompts: false,
+            include_cards: true,
+            include_answers: true,
+            limit: 20,
+            offset: 0,
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+        })
+        .expect("search union filters");
+    assert_eq!(union.total_count, 3);
+
+    // 归一化语义角色查询同时命中 `file_change` 与 `file-change`。
+    let normalized = index
+        .search_cards(&ConversationCardQuery {
+            query: "union evidence".to_string(),
+            record_kind: "session".to_string(),
+            card_kinds: Vec::new(),
+            semantic_roles: vec!["file-change".to_string()],
+            include_prompts: false,
+            include_cards: true,
+            include_answers: true,
+            limit: 20,
+            offset: 0,
+            adapter_id: None,
+            source_id: None,
+            project_path: None,
+        })
+        .expect("search normalized semantic role");
+    assert_eq!(normalized.total_count, 1);
+    assert_eq!(normalized.hits[0].card_type, "drifted.file_change");
 }

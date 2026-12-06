@@ -148,8 +148,9 @@ pub fn merge_turn_triad(
         };
 
         let kind_lower = p.kind.to_ascii_lowercase();
-        // 角色归位由语义角色（适配器声明 / 数据显式值）决定，不再按卡片名后缀猜；
-        // 旧包兼容红线只保留 `answer` 终态回答收敛。
+        // 优先依据 `attrs_json` 中的显式 `semantic_role` 还原内部 `ConversationPartKind` 结构枚举；
+        // 仅当历史入库零件缺少该字段时才以原始 `p.kind` 尾段兜底还原内部结构，
+        // 绝不自行构造 `content_card.semantic_role`（由投影层按适配器清单声明补齐）。
         let semantic_key = semantic_role.as_deref().map(normalized_semantic_role);
         let semantic_is = |role: &str| semantic_key.as_deref() == Some(role);
         let (role, kind) = if prefix == "web-record-part" {
@@ -184,7 +185,8 @@ pub fn merge_turn_triad(
             || kind_lower == "subagent"
         {
             (ConversationPartRole::Tool, ConversationPartKind::Subagent)
-        } else if kind_lower.ends_with(".skill")
+        } else if semantic_is("skill")
+            || kind_lower.ends_with(".skill")
             || kind_lower == "skill"
             || kind_lower.ends_with(".prompt_envelope")
             || kind_lower == "prompt_envelope"

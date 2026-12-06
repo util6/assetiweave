@@ -1097,3 +1097,48 @@ fn test_split_uses_declared_semantic_role_instead_of_the_card_name() {
     assert_eq!(process.items.len(), 1);
     assert_eq!(process.items[0].kind, "codex.shell");
 }
+
+#[test]
+fn test_split_and_merge_preserve_custom_card_kind_for_file_change_part() {
+    let raw_parts = vec![NormalizedConversationPart {
+        role: ConversationPartRole::Assistant,
+        kind: ConversationPartKind::FileChange,
+        text: Some("--- a/src/lib.rs\n+++ b/src/lib.rs".to_string()),
+        language: Some("diff".to_string()),
+        command: None,
+        cwd: None,
+        status: None,
+        exit_code: None,
+        command_label: None,
+        source_execution_id: None,
+        content_card: Some(ConversationContentCardDescriptor {
+            schema_version: 1,
+            kind: "custom.patch".to_string(),
+            renderer: Some("diff".to_string()),
+            semantic_role: Some("file-change".to_string()),
+        }),
+        metadata_json: None,
+    }];
+
+    let triad = split_normalized_turn("custom", "patch", &raw_parts);
+    assert_eq!(triad.parts.len(), 1);
+    assert_eq!(triad.parts[0].kind, "custom.patch");
+
+    let restored = merge_turn_triad(
+        "custom",
+        "conversation-part",
+        "turn-custom-1",
+        &triad.prompt,
+        triad.process.as_ref(),
+        triad.response.as_deref(),
+        &triad.parts,
+    );
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].kind, ConversationPartKind::FileChange);
+    let card = restored[0]
+        .content_card
+        .as_ref()
+        .expect("restored content_card");
+    assert_eq!(card.kind, "custom.patch");
+    assert_eq!(card.semantic_role.as_deref(), Some("file-change"));
+}

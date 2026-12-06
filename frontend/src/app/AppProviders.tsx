@@ -3,7 +3,7 @@ import type { i18n as I18nInstance } from "i18next";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "./query/queryClient";
 import { QueryScopeProvider } from "./query/QueryScopeProvider";
-import { I18nProvider } from "../i18n/I18nProvider";
+import { I18nProvider, useI18n } from "../i18n/I18nProvider";
 import { I18nEffects } from "../i18n/I18nEffects";
 import { SettingsEffects } from "../store/settings/SettingsEffects";
 import { ConversationSyncProvider } from "./backgroundTasks/ConversationSyncProvider";
@@ -29,6 +29,19 @@ export interface AppProvidersProps {
   i18n?: I18nInstance;
 }
 
+function LocalizedConversationCardKindRegistryProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const { locale } = useI18n();
+  return (
+    <ConversationCardKindRegistryProvider locale={locale}>
+      {children}
+    </ConversationCardKindRegistryProvider>
+  );
+}
+
 export function AppProviders({ children, i18n }: AppProvidersProps) {
   return (
     <QueryClientProvider client={appQueryClient}>
@@ -39,7 +52,7 @@ export function AppProviders({ children, i18n }: AppProvidersProps) {
             <StateInvalidationBridge />
             <I18nEffects />
             <SettingsEffects />
-            <ConversationCardKindRegistryProvider>
+            <LocalizedConversationCardKindRegistryProvider>
               <ConversationSyncProvider>
                 <ConversationDataMaintenanceProvider>
                   <AiExecutionTaskProvider>
@@ -62,7 +75,7 @@ export function AppProviders({ children, i18n }: AppProvidersProps) {
                   </AiExecutionTaskProvider>
                 </ConversationDataMaintenanceProvider>
               </ConversationSyncProvider>
-            </ConversationCardKindRegistryProvider>
+            </LocalizedConversationCardKindRegistryProvider>
           </TooltipProvider>
         </I18nProvider>
       </QueryScopeProvider>

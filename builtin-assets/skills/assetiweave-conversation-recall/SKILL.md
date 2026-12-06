@@ -27,7 +27,9 @@ description: 从 AssetIWeave 的标准化对话 Card 中渐进检索历史证据
    按需要添加（全部参数以 `aiwc conversation search --help-all` 为准）：
 
    - `--time 24h` / `--time 7d`：只按相对时间切片过滤，单位只认小时 `h` 与天 `d`，绝对日期与区间写法已移除
-   - `--kinds card|turn|session`：按记录种类过滤
+   - `--kinds <card_kind>`：按原始卡片类型过滤（如 `antigravity.mcp`、`codex.file-change`、`answer`，可多次传入）
+   - `--semantic-roles <role>`：按聚合语义角色过滤任意合法过程卡片（如 `file-change`、`command`、`reasoning`、`mcp`，可多次传入；与 `--kinds` 并集生效）
+   - `--include-answers true|false`：显式包含或排除轮次最终回答（`Answer`）固定骨架
    - `--timeline`：按时间线排序
 
 4. 如果首次搜索命中不足，改写关键词或分别搜索方法名、命令名、错误文本。不要仅因一次零命中就断言历史中不存在。

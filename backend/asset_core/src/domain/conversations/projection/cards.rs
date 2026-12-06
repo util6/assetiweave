@@ -171,26 +171,30 @@ fn resolve_card_declaration<'a>(
     {
         return Some(declaration);
     }
-    let normalized_kind = normalized_semantic_key(&card.kind);
-    if let Some(declaration) = card_kinds
-        .iter()
-        .find(|definition| normalized_semantic_key(&definition.id) == normalized_kind)
-    {
+    let normalized_kind = crate::backend::domain::normalize_conversation_semantic_key(&card.kind);
+    if let Some(declaration) = card_kinds.iter().find(|definition| {
+        crate::backend::domain::normalize_conversation_semantic_key(&definition.id)
+            == normalized_kind
+    }) {
         return Some(declaration);
     }
     // 语义键命中：优先数据里显式声明的 `semantic_role`，否则用卡片名末段。
     let key = card
         .semantic_role
         .as_deref()
-        .map(normalized_semantic_key)
-        .unwrap_or_else(|| normalized_semantic_key(semantic_key_leaf(&card.kind)));
+        .map(crate::backend::domain::normalize_conversation_semantic_key)
+        .unwrap_or_else(|| {
+            crate::backend::domain::normalize_conversation_semantic_key(
+                crate::backend::domain::conversation_card_kind_leaf(&card.kind),
+            )
+        });
     let candidates: Vec<&ConversationCardKindDefinition> = card_kinds
         .iter()
         .filter(|definition| {
             definition
                 .semantic_role
                 .as_deref()
-                .map(normalized_semantic_key)
+                .map(crate::backend::domain::normalize_conversation_semantic_key)
                 .as_deref()
                 == Some(key.as_str())
         })
@@ -208,15 +212,6 @@ fn resolve_card_declaration<'a>(
                 _ => None,
             }
         })
-}
-
-/// 归一化语义键：忽略大小写，`_` 与 `-` 视同。
-fn normalized_semantic_key(value: &str) -> String {
-    value.trim().to_ascii_lowercase().replace('_', "-")
-}
-
-fn semantic_key_leaf(kind: &str) -> &str {
-    kind.rsplit('.').next().unwrap_or(kind).trim()
 }
 
 /// 受控 `default_renderer`：必须可解析，且落在清单自声明的 `allowed_renderers` 内。

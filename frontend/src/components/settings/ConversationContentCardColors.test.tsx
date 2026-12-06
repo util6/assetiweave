@@ -162,4 +162,48 @@ describe("ConversationContentCardColorControl", () => {
       "custom-app.trace": expect.stringMatching(/^#[0-9a-f]{6}$/),
     });
   });
+
+  it("renders the fixed Answer skeleton separately and keeps stored answer colors out of historical keys", async () => {
+    listAdapters.mockResolvedValue([claudeCode, codex]);
+    const onChange = await renderControl({ answer: "#b99545" });
+
+    expect(
+      screen.getByText(
+        messages.zh["settings.conversation.contentCardColorsSkeleton"],
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        messages.zh["settings.conversation.contentCardColorsHistorical"],
+      ),
+    ).toBeNull();
+
+    const answerInput = screen.getByRole("textbox", {
+      name: messages.zh["conversation.content.answer"],
+    }) as HTMLInputElement;
+    expect(answerInput.value).toBe("#b99545");
+
+    fireEvent.change(answerInput, { target: { value: "#c0ffee" } });
+    fireEvent.blur(answerInput);
+
+    expect(onChange).toHaveBeenCalledWith({ answer: "#c0ffee" });
+  });
+
+  it("inherits legacy underscore keys onto shared aggregate rows without duplicating historical rows", async () => {
+    listAdapters.mockResolvedValue([claudeCode, codex]);
+    await renderControl({
+      file_change: "#13579b",
+      "codex.reasoning": "#2468ac",
+    });
+
+    expect(
+      screen.queryByText(
+        messages.zh["settings.conversation.contentCardColorsHistorical"],
+      ),
+    ).toBeNull();
+    const fileChangeInput = screen.getByRole("textbox", {
+      name: "File change",
+    }) as HTMLInputElement;
+    expect(fileChangeInput.value).toBe("#13579b");
+  });
 });

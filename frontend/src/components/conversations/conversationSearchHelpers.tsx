@@ -140,7 +140,7 @@ export function buildConversationSearchFilterChips({
       iconHint: ANSWER_CONVERSATION_CARD.iconHint,
       key: ANSWER_CONVERSATION_CARD.groupKey,
       kind: "answer",
-      label: ANSWER_CONVERSATION_CARD.displayLabel,
+      label: conversationCardLabel(ANSWER_CONVERSATION_CARD.groupKey, t),
       memberIds: [ANSWER_CONVERSATION_CARD.groupKey],
       renderer: ANSWER_CONVERSATION_CARD.renderer,
     },
@@ -366,8 +366,8 @@ export function SearchCardTypeBadge({
     groups.find((candidate) => candidate.groupKey === groupKey) ?? null;
   const palette = searchCardTypePalette(groupKey, colors, group);
   const label =
+    group?.label ??
     definition?.label ??
-    group?.displayLabel ??
     conversationSearchCardTypeLabel(groupKey, t);
 
   return (
