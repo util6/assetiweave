@@ -74,6 +74,7 @@ pub use status::ProviderStatusCache;
 pub use agent_contracts::{
     DriverKind, ModelDescriptor, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
+pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 
 #[cfg(test)]
 pub mod test_support;

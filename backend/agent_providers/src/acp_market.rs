@@ -493,6 +493,20 @@ impl AcpMarketService {
     }
 
     /// Reads the cached ACP marketplace snapshot directly without making any
+    /// network request, falling back to the curated builtin snapshot on cold start.
+    pub async fn catalog_passive(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+        let installed = self.installed_runtimes().await?;
+        Ok(synthesize(
+            snapshot,
+            state,
+            Utc::now(),
+            cached_at,
+            &installed,
+        ))
+    }
+
+    /// Reads the cached ACP marketplace snapshot directly without making any
     /// network request or falling back to the builtin snapshot.
     pub async fn catalog_offline(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let entry = self

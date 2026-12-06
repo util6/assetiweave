@@ -1,14 +1,24 @@
-import { Check, Cpu, Loader2, Power, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpCircle,
+  Check,
+  Cpu,
+  Loader2,
+  Power,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import { useRef, useState } from "react";
 import { VirtualizedCollection } from "../../common/rendering";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { controlRecipe } from "../../../theme/recipes";
 import type {
+  AcpMarketEntryView,
   ProviderModelDescriptor,
   ProviderRuntimeRow,
 } from "../../../types/agentProviders";
+import type { TaskView } from "../../../types/taskCenter";
 import { abbreviateHomePath } from "../../../utils/path";
 import { Button } from "../../ui/button";
 import {
@@ -25,6 +35,7 @@ import {
   updateBadgeLabel,
   updateBadgeTone,
 } from "../runtimeModel";
+import { formatTaskStageSummary } from "../useProviderTaskProgress";
 
 function ModelItemRow({ model }: { model: ProviderModelDescriptor }) {
   return (
@@ -45,41 +56,55 @@ function ModelItemRow({ model }: { model: ProviderModelDescriptor }) {
  * 右侧详情面板：健康诊断、能力徽章、模型清单与两项主动操作同屏呈现。
  */
 export function RuntimeDetailPanel({
+  activeTask,
   busy,
+  marketEntry,
+  onCheckUpdate,
   onProbe,
+  onRequestUninstall,
   onSaveCustomModels,
   onToggleEnabled,
+  onUpgrade,
   probing,
   row,
   saving,
 }: {
+  activeTask?: TaskView | null;
   busy: boolean;
+  marketEntry?: AcpMarketEntryView | null;
+  onCheckUpdate?: () => void;
   onProbe: () => void;
+  onRequestUninstall?: () => void;
   onSaveCustomModels: (slugs: string[]) => void;
   onToggleEnabled: () => void;
+  onUpgrade?: () => void;
   probing: boolean;
   row: ProviderRuntimeRow;
   saving: boolean;
 }) {
   const { discovered, custom } = splitModels(row.models);
   const capabilities = capabilityBadges(row.capabilities);
-  const update = resolveUpdateBadge(row);
+  const update = resolveUpdateBadge(row, marketEntry?.update);
   const originLabel = runtimeOriginLabel(row.source, row.form);
   const formLabel =
     row.form && row.form !== "custom_command"
       ? runtimeFormLabel(row.form)
       : null;
+  const isManagedAcp =
+    row.source === "managed" && !isFirstPartyDriver(row.driver);
+  const targetLocked = busy || probing || Boolean(activeTask);
   const modelListScrollRef = useRef<HTMLDivElement>(null);
-  const [customDraft, setCustomDraft] = useState(
-    custom.map((model) => model.slug).join("\n"),
-  );
-
-  // 切换实例时重置草稿，避免把 A 的自定义模型带到 B 的输入框里。
-  useEffect(() => {
-    setCustomDraft(custom.map((model) => model.slug).join("\n"));
-    // 只在切换实例时重置草稿；custom 随每次读取变化，纳入依赖会打断用户输入。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row.instanceId]);
+  const initialCustomText = custom.map((model) => model.slug).join("\n");
+  const [draftState, setDraftState] = useState({
+    instanceId: row.instanceId,
+    text: initialCustomText,
+  });
+  if (draftState.instanceId !== row.instanceId) {
+    setDraftState({ instanceId: row.instanceId, text: initialCustomText });
+  }
+  const customDraft = draftState.text;
+  const setCustomDraft = (text: string) =>
+    setDraftState({ instanceId: row.instanceId, text });
 
   const draftSlugs = customDraft
     .split("\n")
@@ -139,7 +164,7 @@ export function RuntimeDetailPanel({
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button
-            disabled={busy || probing}
+            disabled={targetLocked}
             onClick={onProbe}
             size="sm"
             variant="default"
@@ -152,7 +177,7 @@ export function RuntimeDetailPanel({
             主动探活
           </Button>
           <Button
-            disabled={busy}
+            disabled={targetLocked}
             onClick={onToggleEnabled}
             size="sm"
             variant="outline"
@@ -160,7 +185,51 @@ export function RuntimeDetailPanel({
             <Power aria-hidden className="mr-1.5 size-4" />
             {row.enabled ? "停用运行时" : "启用运行时"}
           </Button>
+          {isManagedAcp && onCheckUpdate ? (
+            <Button
+              disabled={targetLocked}
+              onClick={onCheckUpdate}
+              size="sm"
+              variant="outline"
+            >
+              <RefreshCw aria-hidden className="mr-1.5 size-4" />
+              检查更新
+            </Button>
+          ) : null}
+          {isManagedAcp &&
+          update.kind === "update_available" &&
+          onUpgrade ? (
+            <Button
+              disabled={targetLocked}
+              onClick={onUpgrade}
+              size="sm"
+              variant="default"
+            >
+              <ArrowUpCircle aria-hidden className="mr-1.5 size-4" />
+              一键升级{update.version ? ` (v${update.version})` : ""}
+            </Button>
+          ) : null}
+          {isManagedAcp && onRequestUninstall ? (
+            <Button
+              disabled={targetLocked}
+              onClick={onRequestUninstall}
+              size="sm"
+              variant="destructive"
+            >
+              <Trash2 aria-hidden className="mr-1.5 size-4" />
+              安全卸载
+            </Button>
+          ) : null}
         </div>
+
+        {activeTask ? (
+          <div className="mt-3 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2">
+            <div className="flex items-center gap-2 text-body-sm font-medium text-primary">
+              <Loader2 aria-hidden className="size-4 animate-spin" />
+              <span>后台任务：{formatTaskStageSummary(activeTask)}</span>
+            </div>
+          </div>
+        ) : null}
 
         {row.message ? (
           <p className="mt-3 rounded-xl border border-status-update/30 bg-status-update/10 px-3 py-2 text-body-sm text-status-update">

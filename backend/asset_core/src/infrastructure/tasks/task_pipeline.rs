@@ -64,6 +64,15 @@ pub mod stages {
     // 构造 `PipelineDescriptor` 并桥接 `cx.progress()` → `ProgressCallback`。
     pub const PROVIDER_PROBE_CONNECT: &str = "provider_probe_connect";
     pub const PROVIDER_PROBE_MODELS: &str = "provider_probe_models";
+
+    // ACP 市场刷新与受管运行时生命周期 (#380)
+    pub const PROVIDER_MARKET_FETCH: &str = "provider_market_fetch";
+    pub const PROVIDER_MARKET_SYNTHESIZE: &str = "provider_market_synthesize";
+    pub const PROVIDER_RUNTIME_FETCH: &str = "provider_runtime_fetch";
+    pub const PROVIDER_RUNTIME_INSTALL: &str = "provider_runtime_install";
+    pub const PROVIDER_RUNTIME_VERIFY: &str = "provider_runtime_verify";
+    pub const PROVIDER_RUNTIME_PREFLIGHT: &str = "provider_runtime_preflight";
+    pub const PROVIDER_RUNTIME_REMOVE: &str = "provider_runtime_remove";
 }
 
 /// 开放任务分类。

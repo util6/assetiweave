@@ -97,3 +97,9 @@ check_provider_runtime
 set_provider_instance_enabled
 update_provider_instance_models
 register_custom_provider_runtime
+get_acp_market_catalog
+refresh_acp_market_catalog
+check_acp_market_updates
+install_acp_market_runtime
+upgrade_acp_market_runtime
+uninstall_provider_runtime

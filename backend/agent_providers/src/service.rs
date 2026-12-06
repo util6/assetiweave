@@ -149,6 +149,12 @@ impl ProviderService {
         &self.session_leases
     }
 
+    /// Number of active one-shot or persistent sessions currently holding a lease
+    /// on `driver` (used for preflight checks before uninstalling a runtime).
+    pub fn active_session_count(&self, driver: &DriverKind) -> usize {
+        self.session_leases.count(driver.as_str())
+    }
+
     // ---- accessors ------------------------------------------------------
 
     pub fn repository(&self) -> &ProviderRepository {
@@ -212,6 +218,17 @@ impl ProviderService {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
             .catalog(source)
+            .await
+    }
+
+    /// Reads the cached ACP marketplace snapshot without making any network request,
+    /// falling back to the curated builtin snapshot on cold start.
+    pub async fn acp_market_catalog_passive(
+        &self,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
+        AcpMarketService::new(client, self.repository.clone())
+            .catalog_passive()
             .await
     }
 

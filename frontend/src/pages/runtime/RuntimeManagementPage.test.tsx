@@ -15,18 +15,41 @@ import { providerKeys } from "../../app/query/providerQueries";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import type { TaskView } from "../../types/taskCenter";
 import type {
+  AcpMarketCatalogView,
   ProviderInstanceView,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
 } from "../../types/agentProviders";
 import { RuntimeManagementPage } from "./RuntimeManagementPage";
 
-/**
- * 一级「运行时管理」的黑盒接缝（#379）：
- * 双视图切换、已装列表的数据合并、主动探活调用、启停写入、自定义补充模型、
- * `taskInvalidationRegistry` 全局刷新、`custom_command` 徽章去重，以及
- * 「ACP 市场」占位未被误实现成真逻辑。
- */
+const mockTaskCenterState = vi.hoisted(() => ({
+  activeTasks: [] as TaskView[],
+  terminalTasks: [] as TaskView[],
+}));
+
+vi.mock("../../app/backgroundTasks/TaskCenterProvider", () => ({
+  useOptionalTaskCenter: () => ({
+    tasks: [
+      ...mockTaskCenterState.activeTasks,
+      ...mockTaskCenterState.terminalTasks,
+    ],
+    activeTasks: mockTaskCenterState.activeTasks,
+    terminalTasks: mockTaskCenterState.terminalTasks,
+    activeCount: mockTaskCenterState.activeTasks.length,
+    failureCount: 0,
+    selectedTaskId: null,
+    setSelectedTaskId: vi.fn(),
+    selectedTask: null,
+    cancelTask: vi.fn(),
+    retryTask: vi.fn(),
+    clearTerminal: vi.fn(),
+    refresh: vi.fn(),
+    currentNotification: null,
+    dismissNotification: vi.fn(),
+    suppressTaskNotification: vi.fn(),
+  }),
+}));
+
 const listProviderStatuses = vi.fn();
 const listProviderInstances = vi.fn();
 const listProviderRuntimes = vi.fn();
@@ -34,6 +57,12 @@ const checkProviderRuntime = vi.fn();
 const setProviderInstanceEnabled = vi.fn();
 const updateProviderInstanceModels = vi.fn();
 const registerCustomProviderRuntime = vi.fn();
+const getAcpMarketCatalog = vi.fn();
+const refreshAcpMarketCatalog = vi.fn();
+const checkAcpMarketUpdates = vi.fn();
+const installAcpMarketRuntime = vi.fn();
+const upgradeAcpMarketRuntime = vi.fn();
+const uninstallProviderRuntime = vi.fn();
 
 vi.mock("../../services/agentProviders", () => ({
   listProviderStatuses: () => listProviderStatuses(),
@@ -46,6 +75,15 @@ vi.mock("../../services/agentProviders", () => ({
     updateProviderInstanceModels(id, models),
   registerCustomProviderRuntime: (input: unknown) =>
     registerCustomProviderRuntime(input),
+  getAcpMarketCatalog: () => getAcpMarketCatalog(),
+  refreshAcpMarketCatalog: () => refreshAcpMarketCatalog(),
+  checkAcpMarketUpdates: (agentId?: string) => checkAcpMarketUpdates(agentId),
+  installAcpMarketRuntime: (agentId: string, distribution?: string) =>
+    installAcpMarketRuntime(agentId, distribution),
+  upgradeAcpMarketRuntime: (agentId: string, distribution?: string) =>
+    upgradeAcpMarketRuntime(agentId, distribution),
+  uninstallProviderRuntime: (driver: string, disableInstances?: boolean) =>
+    uninstallProviderRuntime(driver, disableInstances),
 }));
 
 const CLAUDE_STATUS: ProviderStatusSnapshot = {
@@ -83,6 +121,77 @@ const CLAUDE_RUNTIME: ProviderRuntimeView = {
   updatedAt: "2026-12-05T09:00:00Z",
 };
 
+const MARKET_CATALOG: AcpMarketCatalogView = {
+  source: "remote",
+  offline: false,
+  fetchedAt: "2026-12-06T12:00:00Z",
+  cachedAt: "2026-12-06T12:00:00Z",
+  notice: null,
+  entries: [
+    {
+      id: "kiro",
+      name: "Kiro CLI",
+      version: "3.7.0",
+      description: "Kiro AI coding agent",
+      distributions: [
+        {
+          kind: "binary_archive",
+          platform: "darwin-aarch64",
+          platformMatched: true,
+          availablePlatforms: ["darwin-aarch64", "linux-x86_64"],
+          package: null,
+          command: "./kiro-cli",
+          hasSha256: true,
+          size: 1024,
+          args: ["acp"],
+        },
+      ],
+      installed: true,
+      managed: true,
+      localVersion: "3.6.2",
+      installedForm: "binary_archive",
+      enabledInstances: 1,
+      update: { state: "updateAvailable", latest: "3.7.0" },
+    },
+    {
+      id: "gemini",
+      name: "Gemini CLI",
+      version: "0.71.1",
+      description: "Google AI coding agent",
+      distributions: [
+        {
+          kind: "npx",
+          platform: null,
+          platformMatched: true,
+          availablePlatforms: [],
+          package: "@google/gemini-cli@0.71.1",
+          command: null,
+          hasSha256: false,
+          size: null,
+          args: ["--acp"],
+        },
+        {
+          kind: "uvx",
+          platform: null,
+          platformMatched: true,
+          availablePlatforms: [],
+          package: "gemini-cli==0.71.1",
+          command: null,
+          hasSha256: false,
+          size: null,
+          args: ["--acp"],
+        },
+      ],
+      installed: false,
+      managed: false,
+      localVersion: null,
+      installedForm: null,
+      enabledInstances: 0,
+      update: null,
+    },
+  ],
+};
+
 class StubResizeObserver {
   observe() {}
   unobserve() {}
@@ -113,6 +222,8 @@ function renderPage(queryClient = createTestQueryClient()) {
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  mockTaskCenterState.activeTasks = [];
+  mockTaskCenterState.terminalTasks = [];
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
   listProviderInstances.mockResolvedValue([CLAUDE_INSTANCE]);
   listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME]);
@@ -125,6 +236,62 @@ beforeEach(() => {
     runtimeDriver: "custom-acp-demo",
     displayName: "本地自研 ACP",
     enabled: true,
+  });
+  getAcpMarketCatalog.mockResolvedValue(MARKET_CATALOG);
+  refreshAcpMarketCatalog.mockResolvedValue({
+    id: "task-market-refresh",
+    kind: "providerops",
+    state: "running",
+    title: "刷新 ACP 市场目录",
+    stages: [],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: false },
+    revision: 1,
+  });
+  checkAcpMarketUpdates.mockResolvedValue({
+    id: "task-market-check",
+    kind: "providerops",
+    state: "running",
+    title: "检查 ACP 运行时更新",
+    stages: [],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: false },
+    revision: 1,
+  });
+  installAcpMarketRuntime.mockResolvedValue({
+    id: "task-install-gemini",
+    kind: "providerops",
+    state: "running",
+    title: "安装 ACP 运行时 · gemini",
+    stages: [],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: false },
+    revision: 1,
+  });
+  upgradeAcpMarketRuntime.mockResolvedValue({
+    id: "task-upgrade-kiro",
+    kind: "providerops",
+    state: "running",
+    title: "升级 ACP 运行时 · kiro",
+    stages: [],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: false },
+    revision: 1,
+  });
+  uninstallProviderRuntime.mockResolvedValue({
+    id: "task-uninstall-kiro",
+    kind: "providerops",
+    state: "running",
+    title: "安全卸载运行时 · kiro",
+    stages: [],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: false },
+    revision: 1,
   });
 });
 
@@ -139,14 +306,199 @@ describe("runtime management workspace", () => {
     renderPage();
     const matches = await screen.findAllByText("Claude Code");
     expect(matches.length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByText("ACP 市场尚未接入")).toBeNull();
   });
 
-  it("switches to the ACP market placeholder through the pill tabs", async () => {
+  it("switches to the ACP market view, filters entries, and triggers refresh/install/upgrade/uninstall", async () => {
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
-    expect(await screen.findByText("ACP 市场尚未接入")).toBeTruthy();
+
+    expect((await screen.findAllByText("Kiro CLI")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Claude、Codex、Antigravity/)).toBeTruthy();
+
+    // 筛选「仅看可更新」只保留 Kiro CLI
+    fireEvent.click(screen.getByRole("button", { name: /仅看可更新/ }));
+    expect(screen.queryByRole("button", { name: /Gemini CLI/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /仅看可更新/ }));
+
+    // 按分发方式「npx」筛选并安装 Gemini CLI
+    fireEvent.click(screen.getByRole("button", { name: /^npx$/ }));
+    expect(screen.queryByRole("button", { name: /Kiro CLI/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /安装（npx）/ }));
+    await waitFor(() => {
+      expect(installAcpMarketRuntime).toHaveBeenCalledWith("gemini", "npx");
+    });
+
+    // 切回「全部」，触发刷新目录与 Kiro CLI 升级/安全卸载
+    fireEvent.click(screen.getByRole("button", { name: /^全部$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /刷新目录/ }));
+    await waitFor(() => {
+      expect(refreshAcpMarketCatalog).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Kiro CLI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /升级到 v3.7.0/ }));
+    await waitFor(() => {
+      expect(upgradeAcpMarketRuntime).toHaveBeenCalledWith(
+        "kiro",
+        "binary_archive",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
+    expect(
+      await screen.findByRole("heading", { name: "安全卸载 ACP 运行时" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /确认安全卸载/ }));
+    await waitFor(() => {
+      expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
+    });
+  });
+
+  it("shows offline notice and disables only the conflicting target during an active maintenance task", async () => {
+    getAcpMarketCatalog.mockResolvedValue({
+      ...MARKET_CATALOG,
+      source: "cached_offline",
+      offline: true,
+      cachedAt: "2026-12-06T08:00:00Z",
+    });
+    mockTaskCenterState.activeTasks = [
+      {
+        id: "task-kiro-active",
+        kind: "providerops",
+        category: "provider/ops",
+        title: "升级 ACP 运行时 · kiro",
+        state: "running",
+        stages: [
+          {
+            id: "provider_runtime_install",
+            name: "落盘激活运行时",
+            status: "running",
+            progress: { current: 1, total: 2 },
+            metrics: [],
+            failures: [],
+            metadata: { action: "upgrade", agentId: "kiro", driver: "kiro" },
+          },
+        ],
+        metrics: [],
+        failures: [],
+        capabilities: { cancellable: true, retryable: false, clearable: false },
+        revision: 2,
+      },
+    ];
+
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+
+    expect(await screen.findByText(/当前展示离线本地缓存/)).toBeTruthy();
+    expect(screen.getAllByText(/落盘激活运行时/).length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    // Kiro 冲突操作被局部禁用
+    const upgradeBtn = screen.getByRole("button", {
+      name: /升级到 v3.7.0/,
+    }) as HTMLButtonElement;
+    expect(upgradeBtn.disabled).toBe(true);
+
+    // 不锁死浏览其他条目：切到 Gemini CLI 时其安装按钮保持可点
+    fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
+    const installGeminiBtn = screen.getByRole("button", {
+      name: /安装（npx）/,
+    }) as HTMLButtonElement;
+    expect(installGeminiBtn.disabled).toBe(false);
+  });
+
+  it("renders structured diagnostics for active session lease block and missing runner", async () => {
+    mockTaskCenterState.terminalTasks = [
+      {
+        id: "task-kiro-fail",
+        kind: "providerops",
+        category: "provider/ops",
+        title: "安全卸载运行时 · kiro",
+        state: "failed",
+        outcome: "failure",
+        stages: [
+          {
+            id: "provider_runtime_preflight",
+            name: "检查会话与实例占用",
+            status: "failed",
+            metrics: [],
+            failures: [],
+            metadata: { action: "uninstall", driver: "kiro" },
+          },
+        ],
+        metrics: [],
+        failures: [
+          {
+            code: "runtime_active_sessions",
+            message:
+              "活跃会话租约占用，已安全拦截卸载（kiro 当前仍有 1 个活跃会话正在运行）。",
+            stage: "provider_runtime_preflight",
+            retryable: true,
+            timestamp: "2026-12-06T12:01:00Z",
+          },
+        ],
+        capabilities: { cancellable: false, retryable: false, clearable: true },
+        revision: 3,
+      },
+    ];
+
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+
+    expect(await screen.findByText(/活跃会话租约占用，已安全拦截卸载/)).toBeTruthy();
+  });
+
+  it("syncs managed ACP update/upgrade/uninstall actions into the installed detail panel", async () => {
+    const kiroInstance: ProviderInstanceView = {
+      instanceId: "kiro",
+      driver: "generic_acp",
+      runtimeDriver: "kiro",
+      displayName: "Kiro CLI",
+      enabled: true,
+    };
+    const kiroRuntime: ProviderRuntimeView = {
+      driver: "kiro",
+      source: "managed",
+      form: "binary_archive",
+      version: "3.6.2",
+      launchArgs: ["acp"],
+      updatedAt: "2026-12-05T09:00:00Z",
+    };
+    const kiroStatus: ProviderStatusSnapshot = {
+      instance_id: "kiro",
+      driver: "generic_acp",
+      display_name: "Kiro CLI",
+      enabled: true,
+      installed: true,
+      available: true,
+      state: "ready",
+      auth_status: "unknown",
+      version: "3.6.2",
+      checked_at: "2026-12-05T10:00:00Z",
+    };
+    listProviderStatuses.mockResolvedValue([CLAUDE_STATUS, kiroStatus]);
+    listProviderInstances.mockResolvedValue([CLAUDE_INSTANCE, kiroInstance]);
+    listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME, kiroRuntime]);
+
+    renderPage();
+    const kiroRow = await screen.findByRole("button", { name: /Kiro CLI/ });
+    fireEvent.click(kiroRow);
+
+    expect(await screen.findByRole("button", { name: /检查更新/ })).toBeTruthy();
+    const upgradeBtn = screen.getByRole("button", { name: /一键升级 \(v3.7.0\)/ });
+    fireEvent.click(upgradeBtn);
+    await waitFor(() => {
+      expect(upgradeAcpMarketRuntime).toHaveBeenCalledWith(
+        "kiro",
+        "binary_archive",
+      );
+    });
   });
 
   it("shows merged source / update badges and the model list", async () => {
@@ -226,11 +578,12 @@ describe("runtime management workspace", () => {
     });
   });
 
-  it("invalidates global provider caches when a ProviderOps task terminates", async () => {
+  it("invalidates global provider caches including acpMarket when a ProviderOps task terminates", async () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(providerKeys.statuses(), [CLAUDE_STATUS]);
     queryClient.setQueryData(providerKeys.instances(), [CLAUDE_INSTANCE]);
     queryClient.setQueryData(providerKeys.runtimes(), [CLAUDE_RUNTIME]);
+    queryClient.setQueryData(providerKeys.acpMarket(), MARKET_CATALOG);
 
     const task: TaskView = {
       id: "task-probe-1",
@@ -261,6 +614,9 @@ describe("runtime management workspace", () => {
     ).toBe(true);
     expect(
       queryClient.getQueryState(providerKeys.runtimes())?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(providerKeys.acpMarket())?.isInvalidated,
     ).toBe(true);
   });
 
@@ -302,7 +658,6 @@ describe("runtime management workspace", () => {
       await screen.findByRole("button", { name: /本地自研 ACP/ })
     ) as HTMLButtonElement;
 
-    // 列表行上「自定义命令」只展示一次，且不会重复衍生第二个同名运行时行。
     expect(screen.getAllByRole("button", { name: /本地自研 ACP/ })).toHaveLength(
       1,
     );

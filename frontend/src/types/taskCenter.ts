@@ -185,6 +185,7 @@ export interface TaskView {
   change_class?: TaskChangeClass;
   agentSessionRef?: AgentSessionRef | null;
   agent_session_ref?: AgentSessionRef | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 /**
@@ -364,5 +365,9 @@ export function normalizeTaskView(raw: unknown): TaskView {
       "structural") as TaskChangeClass,
     agentSessionRef: taskSessionRef,
     agent_session_ref: taskSessionRef,
+    metadata:
+      data.metadata && typeof data.metadata === "object"
+        ? (data.metadata as Record<string, unknown>)
+        : null,
   };
 }

@@ -16,6 +16,10 @@ pub(crate) mod custom;
 #[macro_use]
 pub(crate) mod instances;
 #[macro_use]
+pub(crate) mod lifecycle;
+#[macro_use]
+pub(crate) mod market;
+#[macro_use]
 pub(crate) mod models;
 #[macro_use]
 pub(crate) mod runtimes;
@@ -25,6 +29,12 @@ pub(crate) mod status;
 pub(crate) use check::check_provider_runtime;
 pub(crate) use custom::register_custom_provider_runtime;
 pub(crate) use instances::{list_provider_instances, set_provider_instance_enabled};
+pub(crate) use lifecycle::{
+    install_acp_market_runtime, uninstall_provider_runtime, upgrade_acp_market_runtime,
+};
+pub(crate) use market::{
+    check_acp_market_updates, get_acp_market_catalog, refresh_acp_market_catalog,
+};
 pub(crate) use models::{list_provider_models, update_provider_instance_models};
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
@@ -32,3 +42,7 @@ pub(crate) use status::list_provider_statuses;
 #[cfg(test)]
 #[path = "providers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "market_lifecycle_tests.rs"]
+mod market_lifecycle_tests;

@@ -1,30 +1,37 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw, Rocket, ServerCog } from "lucide-react";
 import { taskInvalidationRegistry } from "../../../app/backgroundTasks/taskInvalidationRegistry";
 import {
+  acpMarketCatalogQueryOptions,
   providerInstancesQueryOptions,
   providerKeys,
   providerRuntimesQueryOptions,
   providerStatusesQueryOptions,
 } from "../../../app/query/providerQueries";
+import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { PageMetrics } from "../../common/PageMetrics";
 import { Panel } from "../../foundation/Panel";
 import { EmptyState } from "../../foundation/EmptyState";
 import { AppSkeleton } from "../../foundation/skeleton";
 import {
+  checkAcpMarketUpdates,
   checkProviderRuntime,
   registerCustomProviderRuntime,
   setProviderInstanceEnabled,
+  uninstallProviderRuntime,
   updateProviderInstanceModels,
+  upgradeAcpMarketRuntime,
 } from "../../../services/agentProviders";
-import { useQuery } from "@tanstack/react-query";
+import type { ProviderRuntimeRow } from "../../../types/agentProviders";
 import { CustomAcpCommandDialog } from "../CustomAcpCommandDialog";
 import { ResizableColumns } from "../../layout/ResizableColumns";
 import { Button } from "../../ui/button";
+import { formatRuntimeDiagnostic } from "../market/runtimeMarketModel";
+import { buildRuntimeRows } from "../runtimeModel";
+import { useProviderTaskProgress } from "../useProviderTaskProgress";
 import { RuntimeDetailPanel } from "./RuntimeDetailPanel";
 import { RuntimeListRow } from "./RuntimeListRow";
-import { buildRuntimeRows } from "../runtimeModel";
 
 /**
  * 「已装运行时与模型」工作区（Issue 379）。
@@ -39,6 +46,9 @@ export function RuntimeInstalledView() {
   const statuses = useQuery(providerStatusesQueryOptions());
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
+  const market = useQuery(acpMarketCatalogQueryOptions());
+  const { activeTaskForTarget, latestFailureForTarget, trackSubmittedTask } =
+    useProviderTaskProgress();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -46,6 +56,9 @@ export function RuntimeInstalledView() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uninstallRow, setUninstallRow] = useState<ProviderRuntimeRow | null>(
+    null,
+  );
 
   const rows = useMemo(
     () =>
@@ -59,6 +72,23 @@ export function RuntimeInstalledView() {
 
   const activeRow =
     rows.find((row) => row.instanceId === selectedId) ?? rows[0] ?? null;
+
+  const marketEntryByDriver = useMemo(() => {
+    const map = new Map(
+      (market.data?.entries ?? []).map((entry) => [entry.id, entry]),
+    );
+    return map;
+  }, [market.data?.entries]);
+
+  const activeMarketEntry = activeRow
+    ? (marketEntryByDriver.get(activeRow.runtimeDriver) ?? null)
+    : null;
+  const activeTargetTask = activeRow
+    ? activeTaskForTarget(activeRow.runtimeDriver, activeRow.instanceId)
+    : null;
+  const activeTargetFailure = activeRow
+    ? latestFailureForTarget(activeRow.runtimeDriver, activeRow.instanceId)
+    : null;
 
   // 探活任务的终态本地状态清理：全局 `taskInvalidationRegistry` 已失效 providers 树，
   // 这里仅同步清除本页的 probe 忙锁。
@@ -157,6 +187,60 @@ export function RuntimeInstalledView() {
     [invalidateProviders],
   );
 
+  const handleCheckUpdate = useCallback(async () => {
+    if (!activeRow) return;
+    setError(null);
+    setBusyAction(`check:${activeRow.runtimeDriver}`);
+    try {
+      const task = await checkAcpMarketUpdates(activeRow.runtimeDriver);
+      trackSubmittedTask(`check:${activeRow.runtimeDriver}`, task);
+      setNotice(`已提交「${activeRow.displayName}」的更新检查任务。`);
+    } catch (cause) {
+      setError(formatRuntimeDiagnostic(cause));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [activeRow, trackSubmittedTask]);
+
+  const handleUpgrade = useCallback(async () => {
+    if (!activeRow) return;
+    setError(null);
+    setBusyAction(`upgrade:${activeRow.runtimeDriver}`);
+    try {
+      const task = await upgradeAcpMarketRuntime(
+        activeRow.runtimeDriver,
+        activeRow.form ?? undefined,
+      );
+      trackSubmittedTask(`maint:${activeRow.runtimeDriver}`, task);
+      setNotice(`已提交「${activeRow.displayName}」的升级任务，进度见任务中心。`);
+    } catch (cause) {
+      setError(formatRuntimeDiagnostic(cause));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [activeRow, trackSubmittedTask]);
+
+  const handleConfirmUninstall = useCallback(async () => {
+    if (!uninstallRow) return;
+    const target = uninstallRow;
+    setError(null);
+    setBusyAction(`uninstall:${target.runtimeDriver}`);
+    try {
+      const task = await uninstallProviderRuntime(
+        target.runtimeDriver,
+        target.enabled || (activeMarketEntry?.enabledInstances ?? 0) > 0,
+      );
+      trackSubmittedTask(`maint:${target.runtimeDriver}`, task);
+      setUninstallRow(null);
+      setNotice(`已提交「${target.displayName}」的安全卸载任务。`);
+    } catch (cause) {
+      setUninstallRow(null);
+      setError(formatRuntimeDiagnostic(cause));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [activeMarketEntry?.enabledInstances, trackSubmittedTask, uninstallRow]);
+
   const loading =
     statuses.isLoading || instances.isLoading || runtimes.isLoading;
   const loadError = statuses.error ?? instances.error ?? runtimes.error;
@@ -202,9 +286,11 @@ export function RuntimeInstalledView() {
           <p className="text-body-sm text-on-surface-variant">{notice}</p>
         </Panel>
       ) : null}
-      {error ? (
+      {error || activeTargetFailure ? (
         <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-status-remove">{error}</p>
+          <p className="text-body-sm text-status-remove">
+            {error ?? activeTargetFailure}
+          </p>
         </Panel>
       ) : null}
 
@@ -242,10 +328,22 @@ export function RuntimeInstalledView() {
           </div>
           {activeRow ? (
             <RuntimeDetailPanel
-              busy={busyAction !== null}
+              activeTask={activeTargetTask}
+              busy={
+                busyAction === probeKey(activeRow.instanceId) ||
+                busyAction === `toggle:${activeRow.instanceId}` ||
+                busyAction === `models:${activeRow.instanceId}` ||
+                busyAction === `check:${activeRow.runtimeDriver}` ||
+                busyAction === `upgrade:${activeRow.runtimeDriver}` ||
+                busyAction === `uninstall:${activeRow.runtimeDriver}`
+              }
+              marketEntry={activeMarketEntry}
+              onCheckUpdate={() => void handleCheckUpdate()}
               onProbe={() => void handleProbe()}
+              onRequestUninstall={() => setUninstallRow(activeRow)}
               onSaveCustomModels={(slugs) => void handleSaveModels(slugs)}
               onToggleEnabled={() => void handleToggle()}
+              onUpgrade={() => void handleUpgrade()}
               probing={busyAction === probeKey(activeRow.instanceId)}
               row={activeRow}
               saving={busyAction === `models:${activeRow.instanceId}`}
@@ -262,6 +360,26 @@ export function RuntimeInstalledView() {
         onClose={() => setDialogOpen(false)}
         onSubmit={(input) => void handleRegisterCustom(input)}
         open={dialogOpen}
+      />
+
+      <ConfirmDialog
+        busy={
+          uninstallRow !== null &&
+          busyAction === `uninstall:${uninstallRow.runtimeDriver}`
+        }
+        confirmLabel="确认安全卸载"
+        message={
+          uninstallRow
+            ? uninstallRow.enabled
+              ? `即将移除「${uninstallRow.displayName}」的受管版本目录。卸载前将先停用关联实例；若仍有活跃会话租约正在运行，卸载将被安全拦截。`
+              : `确认移除「${uninstallRow.displayName}」的受管版本目录？若仍有活跃会话租约，卸载将被安全拦截。`
+            : ""
+        }
+        onClose={() => setUninstallRow(null)}
+        onConfirm={() => void handleConfirmUninstall()}
+        open={uninstallRow !== null}
+        title="安全卸载受管运行时"
+        tone="danger"
       />
     </div>
   );

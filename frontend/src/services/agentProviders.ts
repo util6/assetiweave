@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TaskView } from "../types/taskCenter";
 import type {
+  AcpMarketCatalogView,
   ProviderInstanceView,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
@@ -20,6 +21,14 @@ import { isTauriRuntime } from "./runtime";
 const EMPTY_STATUSES: ProviderStatusSnapshot[] = [];
 const EMPTY_INSTANCES: ProviderInstanceView[] = [];
 const EMPTY_RUNTIMES: ProviderRuntimeView[] = [];
+const EMPTY_MARKET_CATALOG: AcpMarketCatalogView = {
+  source: "builtin_fallback",
+  offline: true,
+  fetchedAt: new Date(0).toISOString(),
+  cachedAt: null,
+  notice: null,
+  entries: [],
+};
 
 function assertTauriRuntime(): void {
   if (!isTauriRuntime()) {
@@ -85,5 +94,60 @@ export async function registerCustomProviderRuntime(
   assertTauriRuntime();
   return invoke<ProviderInstanceView>("register_custom_provider_runtime", {
     params: input,
+  });
+}
+
+/** 被动读取 ACP 市场目录缓存或内置兜底快照（零网络请求、零子进程）。 */
+export async function getAcpMarketCatalog(): Promise<AcpMarketCatalogView> {
+  if (!isTauriRuntime()) return EMPTY_MARKET_CATALOG;
+  return invoke<AcpMarketCatalogView>("get_acp_market_catalog");
+}
+
+/** 强制刷新 ACP 市场目录（ADR-0017 两阶段流水线）。 */
+export async function refreshAcpMarketCatalog(): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("refresh_acp_market_catalog");
+}
+
+/** 批量或单项检查 ACP 市场四态更新（ADR-0017 两阶段流水线）。 */
+export async function checkAcpMarketUpdates(
+  agentId?: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("check_acp_market_updates", {
+    params: agentId ? { agentId } : {},
+  });
+}
+
+/** 安装受管 ACP 运行时（二进制归档 / npx / uvx，ADR-0017 三阶段流水线）。 */
+export async function installAcpMarketRuntime(
+  agentId: string,
+  distribution?: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("install_acp_market_runtime", {
+    params: { agentId, distribution },
+  });
+}
+
+/** 升级已装受管 ACP 运行时（ADR-0017 三阶段流水线）。 */
+export async function upgradeAcpMarketRuntime(
+  agentId: string,
+  distribution?: string,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("upgrade_acp_market_runtime", {
+    params: { agentId, distribution },
+  });
+}
+
+/** 安全卸载受管 ACP 运行时（ADR-0017 两阶段流水线，活跃会话租约占用时拒卸）。 */
+export async function uninstallProviderRuntime(
+  driver: string,
+  disableInstances = false,
+): Promise<TaskView> {
+  assertTauriRuntime();
+  return invoke<TaskView>("uninstall_provider_runtime", {
+    params: { driver, disableInstances },
   });
 }

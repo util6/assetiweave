@@ -20,7 +20,10 @@ pub(crate) struct ProviderInstanceParams {
 }
 
 /// Maps a dispatched `TaskHandle<T>` to the front-end `TaskView` snapshot.
-fn task_view_from_handle<T>(state: &AppState, handle: TaskHandle<T>) -> RuntimeAppResult<TaskView> {
+pub(super) fn task_view_from_handle<T>(
+    state: &AppState,
+    handle: TaskHandle<T>,
+) -> RuntimeAppResult<TaskView> {
     let snapshot = state
         .runtime
         .task_runtime()
