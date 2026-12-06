@@ -284,12 +284,9 @@ pub fn resolve_content_card(
         };
         let status = source.status.and_then(owned);
         let exit_code = source.exit_code;
-        let Some(body) = resolved_card_body(
-            default_body(source, renderer),
-            renderer,
-            status.is_some(),
-            exit_code,
-        ) else {
+        let Some(body) =
+            resolved_card_body(default_body(source, renderer), status.is_some(), exit_code)
+        else {
             return Ok(None);
         };
         let semantic_role = descriptor.semantic_role.clone();
@@ -351,7 +348,6 @@ pub fn resolve_content_card(
         .or(source.exit_code);
     let Some(body) = resolved_card_body(
         optional_string(card, "text").or_else(|| default_body(source, renderer)),
-        renderer,
         status.is_some(),
         exit_code,
     ) else {
@@ -374,7 +370,6 @@ pub fn resolve_content_card(
 
 fn resolved_card_body(
     value: Option<String>,
-    renderer: ConversationCardRenderer,
     has_status: bool,
     exit_code: Option<i32>,
 ) -> Option<String> {
