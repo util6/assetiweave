@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Plus, RefreshCw, Rocket, ServerCog } from "lucide-react";
+import { taskInvalidationRegistry } from "../../../app/backgroundTasks/taskInvalidationRegistry";
+import {
+  providerInstancesQueryOptions,
+  providerKeys,
+  providerRuntimesQueryOptions,
+  providerStatusesQueryOptions,
+} from "../../../app/query/providerQueries";
+import { PageMetrics } from "../../common/PageMetrics";
+import { Panel } from "../../foundation/Panel";
+import { EmptyState } from "../../foundation/EmptyState";
+import { AppSkeleton } from "../../foundation/skeleton";
+import {
+  checkProviderRuntime,
+  registerCustomProviderRuntime,
+  setProviderInstanceEnabled,
+  updateProviderInstanceModels,
+} from "../../../services/agentProviders";
+import { useQuery } from "@tanstack/react-query";
+import { CustomAcpCommandDialog } from "../CustomAcpCommandDialog";
+import { ResizableColumns } from "../../layout/ResizableColumns";
+import { Button } from "../../ui/button";
+import { RuntimeDetailPanel } from "./RuntimeDetailPanel";
+import { RuntimeListRow } from "./RuntimeListRow";
+import { buildRuntimeRows } from "../runtimeModel";
+
+/**
+ * 「已装运行时与模型」工作区（Issue 379）。
+ *
+ * 读：三个控制面投影合并成左侧列表（纯缓存，零子进程）。
+ * 写：探活走 ADR-0017 两阶段流水线；启停与自定义模型是轻量控制面写入。
+ * 刷新：任务终态（`providerops`）与 `providers` 域 `state-invalidated` 都只
+ * 失效 `providers` 树，不做全量刷新。
+ */
+export function RuntimeInstalledView() {
+  const queryClient = useQueryClient();
+  const statuses = useQuery(providerStatusesQueryOptions());
+  const instances = useQuery(providerInstancesQueryOptions());
+  const runtimes = useQuery(providerRuntimesQueryOptions());
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const rows = useMemo(
+    () =>
+      buildRuntimeRows({
+        statuses: statuses.data ?? [],
+        instances: instances.data ?? [],
+        runtimes: runtimes.data ?? [],
+      }),
+    [statuses.data, instances.data, runtimes.data],
+  );
+
+  const activeRow =
+    rows.find((row) => row.instanceId === selectedId) ?? rows[0] ?? null;
+
+  // 探活任务的终态本地状态清理：全局 `taskInvalidationRegistry` 已失效 providers 树，
+  // 这里仅同步清除本页的 probe 忙锁。
+  useEffect(() => {
+    const clearProbeBusy = () => {
+      setBusyAction((current) =>
+        current?.startsWith("probe:") ? null : current,
+      );
+    };
+    const unregisterOps = taskInvalidationRegistry.register(
+      "providerops",
+      clearProbeBusy,
+    );
+    const unregisterSlash = taskInvalidationRegistry.register(
+      "provider/ops",
+      clearProbeBusy,
+    );
+    return () => {
+      unregisterOps();
+      unregisterSlash();
+    };
+  }, []);
+
+  const invalidateProviders = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: providerKeys.root() });
+  }, [queryClient]);
+
+  const handleProbe = useCallback(async () => {
+    if (!activeRow) return;
+    setError(null);
+    setBusyAction(probeKey(activeRow.instanceId));
+    try {
+      await checkProviderRuntime(activeRow.instanceId);
+      setNotice(`已提交「${activeRow.displayName}」的探活任务，进度见任务中心。`);
+    } catch (cause) {
+      setBusyAction(null);
+      setError(toMessage(cause));
+    }
+  }, [activeRow]);
+
+  const handleToggle = useCallback(async () => {
+    if (!activeRow) return;
+    setError(null);
+    setBusyAction(`toggle:${activeRow.instanceId}`);
+    try {
+      await setProviderInstanceEnabled(
+        activeRow.instanceId,
+        !activeRow.enabled,
+      );
+      await invalidateProviders();
+    } catch (cause) {
+      setError(toMessage(cause));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [activeRow, invalidateProviders]);
+
+  const handleSaveModels = useCallback(
+    async (slugs: string[]) => {
+      if (!activeRow) return;
+      setError(null);
+      setBusyAction(`models:${activeRow.instanceId}`);
+      try {
+        await updateProviderInstanceModels(activeRow.instanceId, slugs);
+        await invalidateProviders();
+        setNotice("自定义补充模型已保存。");
+      } catch (cause) {
+        setError(toMessage(cause));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [activeRow, invalidateProviders],
+  );
+
+  const handleRegisterCustom = useCallback(
+    async (input: {
+      args: string[];
+      displayName: string;
+      executable: string;
+    }) => {
+      setDialogError(null);
+      setBusyAction("register");
+      try {
+        const created = await registerCustomProviderRuntime(input);
+        await invalidateProviders();
+        setSelectedId(created.instanceId);
+        setDialogOpen(false);
+        setNotice(`已登记「${input.displayName}」，可以立即探活。`);
+      } catch (cause) {
+        setDialogError(toMessage(cause));
+      } finally {
+        setBusyAction((current) => (current === "register" ? null : current));
+      }
+    },
+    [invalidateProviders],
+  );
+
+  const loading =
+    statuses.isLoading || instances.isLoading || runtimes.isLoading;
+  const loadError = statuses.error ?? instances.error ?? runtimes.error;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 items-center justify-between gap-3">
+        <PageMetrics
+          metrics={[
+            { label: "运行时", value: rows.length },
+            { label: "已连接", value: rows.filter((row) => row.available).length },
+            {
+              label: "已停用",
+              value: rows.filter((row) => !row.enabled).length,
+            },
+          ]}
+        />
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => void invalidateProviders()}
+            size="sm"
+            variant="outline"
+          >
+            <RefreshCw aria-hidden className="mr-1.5 size-4" />
+            刷新
+          </Button>
+          <Button
+            onClick={() => {
+              setDialogError(null);
+              setDialogOpen(true);
+            }}
+            size="sm"
+            variant="default"
+          >
+            <Plus aria-hidden className="mr-1.5 size-4" />
+            添加本地自定义 ACP 命令
+          </Button>
+        </div>
+      </div>
+
+      {notice ? (
+        <Panel className="shrink-0" padding="sm">
+          <p className="text-body-sm text-on-surface-variant">{notice}</p>
+        </Panel>
+      ) : null}
+      {error ? (
+        <Panel className="shrink-0" padding="sm">
+          <p className="text-body-sm text-status-remove">{error}</p>
+        </Panel>
+      ) : null}
+
+      {loading ? (
+        <AppSkeleton label="Loading" layout="columns" />
+      ) : loadError ? (
+        <EmptyState
+          description={toMessage(loadError)}
+          icon={<ServerCog className="size-5" />}
+          title="读取控制面状态失败"
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          description="控制面里还没有任何 Provider 实例。重启应用会补齐内置的 Claude / Codex / Antigravity。"
+          icon={<Rocket className="size-5" />}
+          title="暂无运行时"
+        />
+      ) : (
+        <ResizableColumns
+          ariaLabel="已装运行时与模型"
+          className="min-h-0 flex-1"
+          columns={[{ defaultWeight: 38 }, { defaultWeight: 62 }]}
+          minimumWidth={720}
+          storageKey="runtime.installed.columns"
+        >
+          <div className="flex h-full min-h-0 flex-col gap-1.5 overflow-y-auto pr-1">
+            {rows.map((row) => (
+              <RuntimeListRow
+                active={row.instanceId === activeRow?.instanceId}
+                key={row.instanceId}
+                onSelect={() => setSelectedId(row.instanceId)}
+                row={row}
+              />
+            ))}
+          </div>
+          {activeRow ? (
+            <RuntimeDetailPanel
+              busy={busyAction !== null}
+              onProbe={() => void handleProbe()}
+              onSaveCustomModels={(slugs) => void handleSaveModels(slugs)}
+              onToggleEnabled={() => void handleToggle()}
+              probing={busyAction === probeKey(activeRow.instanceId)}
+              row={activeRow}
+              saving={busyAction === `models:${activeRow.instanceId}`}
+            />
+          ) : (
+            <EmptyState title="选择一个运行时查看详情" />
+          )}
+        </ResizableColumns>
+      )}
+
+      <CustomAcpCommandDialog
+        busy={busyAction === "register"}
+        error={dialogError}
+        onClose={() => setDialogOpen(false)}
+        onSubmit={(input) => void handleRegisterCustom(input)}
+        open={dialogOpen}
+      />
+    </div>
+  );
+}
+
+function probeKey(instanceId: string): string {
+  return `probe:${instanceId}`;
+}
+
+function toMessage(cause: unknown): string {
+  if (typeof cause === "string") return cause;
+  if (cause instanceof Error) return cause.message;
+  return "操作失败，请稍后重试。";
+}

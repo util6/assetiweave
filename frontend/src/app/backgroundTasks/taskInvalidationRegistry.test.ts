@@ -4,6 +4,7 @@ import { accountKeys } from "../query/accountQueries";
 import { catalogKeys } from "../query/catalogQueries";
 import { conversationKeys } from "../query/conversationQueries";
 import { memoryKeys } from "../query/memoryQueries";
+import { providerKeys } from "../query/providerQueries";
 import { usageKeys } from "../query/usageQueries";
 import type { TaskView } from "../../types/taskCenter";
 import { taskInvalidationRegistry } from "./taskInvalidationRegistry";
@@ -271,6 +272,34 @@ describe("taskInvalidationRegistry memory & pricing invalidation", () => {
       queryClient.getQueryState(
         memoryKeys.recent(scope, { window: "48h", all: false }),
       )?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("invalidates global provider caches when a provider ops task finishes", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+
+    queryClient.setQueryData(providerKeys.statuses(), []);
+    queryClient.setQueryData(providerKeys.instances(), []);
+    queryClient.setQueryData(providerKeys.runtimes(), []);
+    queryClient.setQueryData(usageKeys.dashboard(scope, {}), {});
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "ProviderOps", category: "provider/ops" }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(providerKeys.statuses())?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(providerKeys.instances())?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(providerKeys.runtimes())?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(usageKeys.dashboard(scope, {}))?.isInvalidated,
     ).toBe(false);
   });
 });

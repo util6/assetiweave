@@ -15,7 +15,7 @@ use crate::{
     domain::RuntimeSource,
     runtime::{BinaryArchiveInstall, RuntimeForm, RuntimeProbe, SystemRuntimeProbe},
     test_support::{
-        execution_request, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
+        execution_request, model, sandbox_anchors, usage_snapshot, window, FakeAdapter, TestService,
     },
 };
 
@@ -463,6 +463,49 @@ async fn quota_source_config_requires_http_endpoint_and_existing_instance() {
         .await
         .expect("list")
         .is_empty());
+}
+
+#[tokio::test]
+async fn update_instance_custom_models_replaces_supplements_and_keeps_discovered() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    adapter.set_models(vec![model("native-a"), model("native-b")]);
+    let ts = TestService::with_adapter(Some(adapter)).await;
+    ts.create_instance("codex-work", DriverKind::Codex).await;
+    let id = ProviderInstanceId::parse("codex-work").expect("id");
+    // Prime the cache so discovered models exist before any supplement is added.
+    ts.service.refresh_status(&id, None).await.expect("refresh");
+
+    let snapshot = ts
+        .service
+        .update_instance_custom_models(&id, vec![model("custom-x")])
+        .await
+        .expect("update custom models");
+    assert!(
+        snapshot
+            .models
+            .iter()
+            .any(|entry| entry.slug == "native-a" && !entry.is_custom),
+        "discovered models must be preserved"
+    );
+    let custom = snapshot
+        .models
+        .iter()
+        .find(|entry| entry.slug == "custom-x")
+        .expect("custom supplement persisted");
+    assert!(custom.is_custom);
+
+    // A second save replaces (not accumulates) the previous supplement set.
+    let snapshot = ts
+        .service
+        .update_instance_custom_models(&id, vec![model("custom-y")])
+        .await
+        .expect("replace custom models");
+    assert!(snapshot.models.iter().any(|entry| entry.slug == "custom-y"));
+    assert!(!snapshot.models.iter().any(|entry| entry.slug == "custom-x"));
+
+    // The write is visible to the passive reader without a new probe.
+    let hydrated = ts.service.status_snapshot(&id).await.expect("hydrate");
+    assert!(hydrated.models.iter().any(|entry| entry.slug == "custom-y"));
 }
 
 #[tokio::test]

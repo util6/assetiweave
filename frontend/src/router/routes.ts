@@ -11,6 +11,7 @@ export type AppRouteId =
   | "skill-mounts"
   | "memory"
   | "agent-workspace"
+  | "runtime"
   | "under-construction";
 
 const retiredRouteKeys = new Set([
