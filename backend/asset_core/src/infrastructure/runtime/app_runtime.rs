@@ -2,7 +2,7 @@ use super::session_streams;
 pub use super::shutdown::*;
 use crate::backend::{
     infrastructure::error::{InfraError, InfraResult},
-    infrastructure::tasks::{self, TaskRuntime},
+    infrastructure::tasks::TaskRuntime,
 };
 use arc_swap::ArcSwap;
 use std::{
@@ -15,8 +15,7 @@ use std::{
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use crate::backend::{
     domain::{ConversationAdapter, RequestContext, Tenant},
-    infrastructure::agent_execution::{execution_port_from_runtime, AgentExecutionRuntime},
-    infrastructure::agent_market::AgentRuntimeManager,
+    infrastructure::agent_execution::unconfigured_execution_port,
     infrastructure::events::{EventDispatcher, EventDispatcherHandle},
     infrastructure::extensions::RegistrySnapshot,
     store::{self, Database},
@@ -37,8 +36,6 @@ pub enum RuntimeRole {
 pub struct RequestContextSnapshot {
     pub tenant: Tenant,
     pub request_context: RequestContext,
-    pub agent_runtime_manager: Arc<AgentRuntimeManager>,
-    pub agent_runtime: Arc<dyn AgentExecutionRuntime>,
     pub agent_execution_port: Arc<dyn AgentExecutionPort>,
 }
 
@@ -138,27 +135,16 @@ impl AppRuntime {
         config: Arc<super::config::RuntimeConfig>,
     ) -> InfraResult<Arc<Self>> {
         let context = store::load_local_request_context_sqlx(&pool).await?;
-        let workspace_root = std::env::var("ASSETIWEAVE_AGENT_RUNS_DIR")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| config.home_dir.join("agent-runs"));
-        let agent_runtime_manager =
-            Arc::new(AgentRuntimeManager::new(pool.clone(), workspace_root));
         let initial_settings =
             crate::backend::infrastructure::app_settings::load_or_import_app_settings_sqlx(&pool)
                 .await
                 .unwrap_or_else(|_| serde_json::json!({}));
         let task_runtime = TaskRuntime::with_runtime_handle(tokio::runtime::Handle::current());
         let db = Database::from_pool(pool);
-        let agent_runtime = agent_runtime_manager.runtime();
         let snapshot = RequestContextSnapshot {
             tenant: context.tenant.clone(),
             request_context: context,
-            agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
-            agent_runtime,
-            agent_runtime_manager,
+            agent_execution_port: unconfigured_execution_port(),
         };
         let browser_host: Arc<dyn crate::backend::infrastructure::browser_host::BrowserHost> =
             Arc::new(crate::backend::infrastructure::browser_host::SystemBrowserHost::new());
@@ -204,21 +190,19 @@ impl AppRuntime {
 
     /// Test-only runtime builder. Tests still construct the same resident
     /// runtime boundary as production, but inject their temporary database and
-    /// agent backend instead of reopening a second application service path.
+    /// execution port instead of reopening a second application service path.
     #[cfg(test)]
     pub async fn for_test(
         db_path: PathBuf,
         db: Database,
         context: RequestContext,
-        agent_runtime_manager: Arc<AgentRuntimeManager>,
-        agent_runtime: Arc<dyn AgentExecutionRuntime>,
+        agent_execution_port: Arc<dyn AgentExecutionPort>,
     ) -> Arc<Self> {
         Self::for_test_with_target_catalog(
             db_path,
             db,
             context,
-            agent_runtime_manager,
-            agent_runtime,
+            agent_execution_port,
             TargetCatalog::builtin().expect("test target catalog must be valid"),
         )
         .await
@@ -229,8 +213,7 @@ impl AppRuntime {
         db_path: PathBuf,
         db: Database,
         context: RequestContext,
-        agent_runtime_manager: Arc<AgentRuntimeManager>,
-        agent_runtime: Arc<dyn AgentExecutionRuntime>,
+        agent_execution_port: Arc<dyn AgentExecutionPort>,
         target_catalog: TargetCatalog,
     ) -> Arc<Self> {
         let target_catalog_dir = db_path
@@ -279,9 +262,7 @@ impl AppRuntime {
             context: ArcSwap::from_pointee(RequestContextSnapshot {
                 tenant: context.tenant.clone(),
                 request_context: context,
-                agent_runtime_manager,
-                agent_execution_port: execution_port_from_runtime(agent_runtime.clone()),
-                agent_runtime,
+                agent_execution_port,
             }),
             task_runtime: TaskRuntime::new(),
             context_update_gate: tokio::sync::Mutex::new(()),
@@ -310,7 +291,6 @@ impl AppRuntime {
     }
 
     pub async fn start_resident_services(self: &Arc<Self>) {
-        self.start_agent_health_refresh();
         let dispatcher = Arc::new(EventDispatcher::with_consumers(
             self.db.pool().clone(),
             self.db_path.clone(),
@@ -353,44 +333,6 @@ impl AppRuntime {
             }
         }
         Ok(())
-    }
-
-    fn start_agent_health_refresh(&self) {
-        let snapshot = self.context();
-        let runtime_manager = snapshot.agent_runtime_manager.clone();
-        let mut spec = tasks::TaskSpec::global(
-            tasks::TaskKind::Other,
-            Some("agent-health-startup".to_string()),
-        );
-        spec.detail = serde_json::json!({
-            "domain": "agent_market",
-            "operation": "startup_health_refresh",
-        });
-        let spawn = self
-            .task_runtime
-            .spawn_async(spec, move |context| async move {
-                if context.is_cancelled() {
-                    return Err(InfraError::Cancelled(
-                        "Agent startup health refresh was cancelled".to_string(),
-                    ));
-                }
-                let summary = runtime_manager
-                    .refresh_installed_agent_health()
-                    .await
-                    .map_err(InfraError::external)?;
-                Ok(serde_json::json!({
-                    "checked": summary.checked,
-                    "available": summary.available,
-                    "unavailable": summary.unavailable,
-                }))
-            });
-        if let Err(error) = spawn {
-            tracing::warn!(
-                action = "app.startup.agent_health_refresh",
-                error = %error,
-                "Agent startup health refresh could not be started"
-            );
-        }
     }
 
     pub fn db(&self) -> &Database {
@@ -450,10 +392,6 @@ impl AppRuntime {
         )
     }
 
-    pub fn agent_runtime(&self) -> Arc<dyn AgentExecutionRuntime> {
-        self.context().agent_runtime.clone()
-    }
-
     pub fn agent_execution_port(&self) -> Arc<dyn AgentExecutionPort> {
         self.context().agent_execution_port.clone()
     }
@@ -462,11 +400,11 @@ impl AppRuntime {
     ///
     /// This is the production seam the composition roots use to install the
     /// provider control-plane execution bridge in place of the default
-    /// [`crate::backend::infrastructure::agent_execution::LegacyAgentExecutionPort`]
-    /// once the legacy agent runtime has bootstrapped. Existing `AppService` views
-    /// clone the snapshot on construction, so any service built with
-    /// [`crate::backend::application::AppService::from_runtime`] *after* this call
-    /// picks up the new port; the active tenant context is preserved across the swap.
+    /// [`crate::backend::infrastructure::agent_execution::UnconfiguredExecutionPort`]
+    /// at startup. Existing `AppService` views clone the snapshot on construction,
+    /// so any service built with [`crate::backend::application::AppService::from_runtime`]
+    /// *after* this call picks up the new port; the active tenant context is
+    /// preserved across the swap.
     pub fn replace_execution_port(&self, port: Arc<dyn AgentExecutionPort>) {
         let mut snapshot = (*self.context.load_full()).clone();
         snapshot.agent_execution_port = port;
@@ -478,14 +416,9 @@ impl AppRuntime {
         db_path: PathBuf,
         db: Database,
         context: RequestContext,
-        agent_runtime_manager: Arc<AgentRuntimeManager>,
-        agent_runtime: Arc<dyn AgentExecutionRuntime>,
         agent_execution_port: Arc<dyn AgentExecutionPort>,
     ) -> Arc<Self> {
-        let runtime =
-            Self::for_test(db_path, db, context, agent_runtime_manager, agent_runtime).await;
-        runtime.replace_execution_port(agent_execution_port);
-        runtime
+        Self::for_test(db_path, db, context, agent_execution_port).await
     }
     pub fn task_runtime(&self) -> &TaskRuntime {
         &self.task_runtime

@@ -1199,12 +1199,8 @@ async fn switching_tenant_rebinds_the_next_app_service_request() {
         .expect("switch to tenant B");
     let runtime_after_switch = service.runtime.context();
     assert!(std::sync::Arc::ptr_eq(
-        &runtime_before_switch.agent_runtime_manager,
-        &runtime_after_switch.agent_runtime_manager,
-    ));
-    assert!(std::sync::Arc::ptr_eq(
-        &runtime_before_switch.agent_runtime,
-        &runtime_after_switch.agent_runtime,
+        &runtime_before_switch.agent_execution_port,
+        &runtime_after_switch.agent_execution_port,
     ));
 
     let next_request = AppService::from_runtime(&service.runtime);

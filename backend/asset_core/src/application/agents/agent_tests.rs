@@ -7,15 +7,6 @@ use agent_contracts::{
 };
 use async_trait::async_trait;
 
-use crate::backend::{
-    domain::agents::{
-        AgentInstallation, AgentMarketProtocol, DistributionType, InstallationStatus, Ownership,
-        ProtocolStatus, RuntimeStatus,
-    },
-    infrastructure::{agent_market::AgentRuntimeManager, runtime::AppRuntime},
-    store::{load_local_request_context_sqlx, system::AgentInstallationRepository, Database},
-};
-
 /// Records the target it was asked about and returns canned snapshots, so the
 /// four capability methods can be proven to delegate to the execution port.
 struct FakePort {
@@ -342,136 +333,45 @@ async fn resolve_available_agent_for_falls_back_to_a_present_target() {
 }
 
 #[tokio::test]
-async fn acp_startup_health_refresh_checks_installed_agents() {
-    let (service, repository, root) = acp_service_fixture().await;
+async fn save_app_settings_validates_agent_assignments_against_execution_port() {
+    let mut port = FakePort::new();
+    port.targets = vec![
+        target("claude", "Claude", true),
+        target("codex", "Codex", false),
+    ];
+    let (service, root) = service_with_port(Arc::new(port)).await;
 
-    let scheduled = service
-        .agent_runtime_manager
-        .prepare_startup_health_refresh()
+    // 1. Selecting an available target from the execution port succeeds.
+    service
+        .save_app_settings(serde_json::json!({
+            "agentAssignments": {
+                "prompt.optimization": { "agentId": "claude" }
+            }
+        }))
         .await
-        .expect("mark acp health unchecked");
-    assert_eq!(scheduled, 1);
-    let summary = service
-        .agent_runtime_manager
-        .clone()
-        .refresh_installed_agent_health()
-        .await
-        .expect("refresh acp startup health");
-    assert_eq!(summary.checked, 1);
-    assert_eq!(summary.available, 1);
-    assert_eq!(summary.unavailable, 0);
+        .expect("available target should validate");
 
-    let installation = service
-        .list_installed_agents()
+    // 2. Selecting a missing target returns agent_not_installed.
+    let err = service
+        .save_app_settings(serde_json::json!({
+            "agentAssignments": {
+                "prompt.optimization": { "agentId": "missing-agent" }
+            }
+        }))
         .await
-        .expect("list refreshed acp installation")
-        .into_iter()
-        .find(|installation| installation.agent_id == "acp-fixture")
-        .expect("acp installation view");
-    assert!(!installation.health_stale);
+        .expect_err("missing target should fail");
+    assert!(err.to_string().contains("agent_not_installed"));
 
-    drop(service);
-    drop(repository);
+    // 3. Selecting an unavailable target returns agent_not_ready.
+    let err = service
+        .save_app_settings(serde_json::json!({
+            "agentAssignments": {
+                "prompt.optimization": { "agentId": "codex" }
+            }
+        }))
+        .await
+        .expect_err("unavailable target should fail");
+    assert!(err.to_string().contains("agent_not_ready"));
+
     let _ = std::fs::remove_dir_all(root);
-}
-
-async fn acp_service_fixture() -> (
-    AppService,
-    crate::backend::store::system::AgentInstallationRepository,
-    std::path::PathBuf,
-) {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-acp-agent-health-{}",
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir_all(&root).expect("create acp fixture root");
-    let db_path = root.join("app.db");
-    let db = Database::open_initialized_async(&db_path)
-        .await
-        .expect("open database");
-    let pool = db.pool().clone();
-    let context = load_local_request_context_sqlx(&pool)
-        .await
-        .expect("load request context");
-    let program = crate::backend::infrastructure::host_process::resolve_host_executable("node")
-        .expect("node runtime for acp fixture");
-    let fixture =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("test-fixtures/fake-acp-agent.mjs");
-    let args = vec![fixture.to_string_lossy().to_string()];
-    let stale = (chrono::Utc::now() - chrono::Duration::minutes(31)).to_rfc3339();
-    let installation = AgentInstallation {
-        agent_id: "acp-fixture".to_string(),
-        installation_id: uuid::Uuid::new_v4().to_string(),
-        display_name: "ACP Fixture".to_string(),
-        catalog_item_version: "1.0.0".to_string(),
-        agent_version: "1.0.0".to_string(),
-        protocol: AgentMarketProtocol::Acp,
-        distribution_id: "system-fixture".to_string(),
-        distribution_type: DistributionType::Binary,
-        ownership: Ownership::System,
-        install_dir: None,
-        resolved_program: program.clone(),
-        args: args.clone(),
-        definition_json: serde_json::json!({
-            "id": "acp-fixture",
-            "display_name": "ACP Fixture",
-            "protocol": "acp",
-            "program": program.to_string_lossy(),
-            "args": args,
-            "env": [],
-        }),
-        integrity_json: None,
-        source_registry: "acp-fixture".to_string(),
-        catalog_version: "2026.09.01.1".to_string(),
-        enabled: true,
-        installation_status: InstallationStatus::Ready,
-        runtime_status: RuntimeStatus::Ready,
-        runtime_error_code: None,
-        runtime_error_message: None,
-        runtime_checked_at: Some(stale.clone()),
-        protocol_status: ProtocolStatus::Ready,
-        protocol_error_code: None,
-        protocol_error_message: None,
-        protocol_checked_at: Some(stale.clone()),
-        model_status: Some("ready".to_string()),
-        model_error_code: None,
-        model_checked_at: Some(stale),
-        installed_at: "2026-08-01T00:00:00Z".to_string(),
-        updated_at: "2026-08-01T00:00:00Z".to_string(),
-    };
-    let repository = AgentInstallationRepository::new(db.pool().clone());
-    repository
-        .upsert_active(&installation)
-        .await
-        .expect("persist acp fixture");
-    let manager = Arc::new(AgentRuntimeManager::new(
-        db.pool().clone(),
-        root.join("agent-executions"),
-    ));
-    manager
-        .reload()
-        .await
-        .expect("restore acp fixture registry");
-    let agent_runtime = manager.runtime();
-    let app_runtime = AppRuntime::for_test(
-        db_path.clone(),
-        db.clone(),
-        context.clone(),
-        manager.clone(),
-        agent_runtime.clone(),
-    )
-    .await;
-    let service = AppService {
-        runtime: app_runtime.clone(),
-        db,
-        db_path,
-        context,
-        agent_runtime_manager: manager,
-        agent_execution_port: app_runtime.agent_execution_port(),
-        agent_runtime,
-        browser_runtime: app_runtime.browser_runtime(),
-        system_browser_reader: app_runtime.system_browser_reader(),
-    };
-
-    (service, repository, root)
 }

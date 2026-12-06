@@ -180,7 +180,6 @@ try {
   // 新增条目需要先在评审中确认，再补进快照。
   const LOW_WATER_SNAPSHOT = {
     "frontend/src/components/conversations/ConversationContentCards.tsx": 2043,
-    "frontend/src/components/settings/AgentSettingsPanel.tsx": 1133,
     "frontend/src/components/settings/GlobalSettingsDialog.tsx": 3783,
     "frontend/src/components/tasks/TaskCenterModal.tsx": 1867,
     "frontend/src/pages/conversations/ConversationsPage.tsx": 3028,

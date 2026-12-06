@@ -24,11 +24,11 @@ import {
   resolveAgentIconAccentColor,
 } from "./AgentCatalogIcon";
 import {
-  agentCatalog,
-  registryAgentIds,
-  type AgentCatalogItem,
+  fallbackAgentPresentationItems,
+  findAgentPresentation,
   type AgentConnectionState,
-} from "./agentCatalog";
+  type AgentPresentationItem,
+} from "./agentPresentation";
 
 export function AgentCapabilityDialog({
   agentId,
@@ -49,16 +49,14 @@ export function AgentCapabilityDialog({
   const [connectionStates, setConnectionStates] = useState<
     Record<string, AgentConnectionState>
   >({});
-  const [catalogAgents, setCatalogAgents] = useState<AgentCatalogItem[] | null>(
-    null,
-  );
+  const [catalogAgents, setCatalogAgents] = useState<
+    AgentPresentationItem[] | null
+  >(null);
   const capabilityAgents = useMemo(() => {
-    const readyAgents =
-      catalogAgents ??
-      agentCatalog.filter((agent) => agent.connectionMode === "registry");
+    const readyAgents = catalogAgents ?? fallbackAgentPresentationItems;
     const currentUnavailable =
       agentId && !readyAgents.some((agent) => agent.id === agentId)
-        ? agentCatalog.find((agent) => agent.id === agentId)
+        ? findAgentPresentation(agentId)
         : undefined;
     return currentUnavailable
       ? [currentUnavailable, ...readyAgents]
@@ -66,7 +64,7 @@ export function AgentCapabilityDialog({
   }, [agentId, catalogAgents]);
   const selectedAgent =
     capabilityAgents.find((agent) => agent.id === agentId) ??
-    agentCatalog.find((agent) => agent.id === agentId);
+    findAgentPresentation(agentId);
   const availableCount = Object.values(connectionStates).filter(
     (state) => state === "available",
   ).length;
@@ -78,27 +76,28 @@ export function AgentCapabilityDialog({
     let cancelled = false;
 
     async function loadTargetsAndAvailability() {
-      let ids = registryAgentIds;
+      let ids = fallbackAgentPresentationItems.map((agent) => agent.id);
       try {
         const runtimeCatalog = await agentRuntime.listAgentCatalog();
         if (!cancelled && runtimeCatalog.length > 0) {
-          const merged = runtimeCatalog.map((entry) => {
-            const known = agentCatalog.find((item) => item.id === entry.id);
-            return {
-              id: entry.id,
-              name: entry.display_name || known?.name || entry.id,
-              command: entry.command || known?.command || "managed runtime",
-              protocol: entry.protocol.toUpperCase(),
-              description: known?.description ?? entry.display_name,
-              icon: known?.icon ?? Bot,
-              connectionMode: "registry" as const,
-            };
-          });
+          const merged: AgentPresentationItem[] = runtimeCatalog.map(
+            (entry) => {
+              const known = findAgentPresentation(entry.id);
+              return {
+                id: entry.id,
+                name: entry.display_name || known?.name || entry.id,
+                command: entry.command || known?.command || "managed runtime",
+                protocol: entry.protocol.toUpperCase(),
+                description: known?.description ?? entry.display_name,
+                icon: known?.icon ?? Bot,
+              };
+            },
+          );
           setCatalogAgents(merged);
           ids = runtimeCatalog.map((entry) => entry.id);
         }
       } catch {
-        // Fallback to static presentation catalog when runtime catalog is unavailable.
+        // Fallback to static presentation metadata when runtime catalog is unavailable.
       }
 
       if (cancelled) return;
@@ -249,7 +248,7 @@ function CapabilityAgentOption({
   selected,
   t,
 }: {
-  agent: AgentCatalogItem;
+  agent: AgentPresentationItem;
   appShortcuts: AppShortcut[];
   connectionState: AgentConnectionState;
   currentModel?: string;

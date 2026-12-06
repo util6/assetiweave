@@ -120,7 +120,6 @@ vi.mock("../../services/agentRuntime", () => ({
     error_code: null,
     error: null,
   }),
-  listAgentMarket: undefined,
   listAgentCatalog: vi.fn().mockResolvedValue([]),
   listAgentModels: vi.fn().mockResolvedValue({
     agent_id: "opencode",
@@ -165,7 +164,8 @@ describe("GlobalSettingsDialog", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes the Agent settings panel through the settings navigation", async () => {
+  it("exposes a clean runtime workspace jump entry and normalizes legacy agent panels", () => {
+    const onOpenRuntimeWorkspace = vi.fn();
     render(
       <GlobalSettingsDialog
         appShortcuts={[]}
@@ -174,50 +174,37 @@ describe("GlobalSettingsDialog", () => {
         onAppShortcutsChange={vi.fn()}
         onClose={vi.fn()}
         onNavigationModelChange={vi.fn()}
+        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
         open
       />,
     );
 
     expect(
-      screen.getByRole("heading", { name: "settings.agents.title" }),
+      screen.getByRole("button", { name: "settings.section.acpRuntime" }),
     ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "settings.section.acpMarket" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "settings.section.acpSettings" }),
+    ).toBeNull();
     expect(
       screen.queryByRole("button", { name: "settings.agents.addCustom" }),
     ).toBeNull();
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "OpenCode" })).toBeTruthy(),
-    );
-  });
 
-  it("keeps ACP market and ACP settings as separate Agent navigation panels", () => {
-    render(
-      <GlobalSettingsDialog
-        appShortcuts={[]}
-        initialPanel="agents.market"
-        navigationModel={navigationModel}
-        onAppShortcutsChange={vi.fn()}
-        onClose={vi.fn()}
-        onNavigationModelChange={vi.fn()}
-        open
-      />,
-    );
-
-    expect(
-      screen.getByRole("button", { name: "settings.section.acpMarket" }),
-    ).toBeTruthy();
     fireEvent.click(
-      screen.getByRole("button", { name: "settings.section.acpSettings" }),
+      screen.getByRole("button", {
+        name: "settings.agents.openRuntimeWorkspace",
+      }),
     );
+    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("installed");
 
-    expect(
-      screen.getByRole("heading", { name: "settings.section.acpSettings" }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole("tab", { name: "settings.agents.marketTab" }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("tab", { name: "settings.agents.installedTab" }),
-    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "settings.agents.openRuntimeMarket",
+      }),
+    );
+    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("market");
   });
 
   it("renders every built-in APP icon as an editable row in the shared APP settings list", () => {
@@ -435,7 +422,8 @@ describe("GlobalSettingsDialog", () => {
     ).toBeNull();
   });
 
-  it("jumps from the capability picker to the focused Agent settings row", () => {
+  it("jumps from the capability picker to the Runtime workspace", () => {
+    const onOpenRuntimeWorkspace = vi.fn();
     render(
       <GlobalSettingsDialog
         appShortcuts={[]}
@@ -444,6 +432,7 @@ describe("GlobalSettingsDialog", () => {
         onAppShortcutsChange={vi.fn()}
         onClose={vi.fn()}
         onNavigationModelChange={vi.fn()}
+        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
         open
       />,
     );
@@ -455,10 +444,7 @@ describe("GlobalSettingsDialog", () => {
       })[0],
     );
 
-    expect(
-      screen.getByRole("heading", { name: "settings.agents.title" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Codex CLI" })).toBeTruthy();
+    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("installed");
   });
 
   it.each([

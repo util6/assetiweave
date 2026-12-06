@@ -1,33 +1,61 @@
 use super::*;
-use crate::backend::infrastructure::agent_execution::{
-    executor::BackendFuture, AgentExecutionRuntime, AiExecutionRequest,
-};
 use crate::backend::infrastructure::conversations::{
     ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
 };
+use agent_contracts::{
+    AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
+    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ModelDescriptor,
+};
+use async_trait::async_trait;
 use std::sync::Arc;
 
-struct FakeAgentRuntime;
+struct FakeAgentPort;
 
-impl AgentExecutionRuntime for FakeAgentRuntime {
-    fn execute<'a>(&'a self, _request: AiExecutionRequest) -> BackendFuture<'a> {
-        Box::pin(async { panic!("runtime execution is outside this constructor test") })
+#[async_trait]
+impl AgentExecutionPort for FakeAgentPort {
+    async fn execute(
+        &self,
+        _request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        panic!("runtime execution is outside this constructor test")
+    }
+
+    fn check_availability_cached(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn check_connection(&self, _target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn discover_models(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        Ok(Vec::new())
+    }
+
+    fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
+        Vec::new()
     }
 }
 
 #[tokio::test]
-async fn app_service_accepts_an_injected_agent_runtime() {
+async fn app_service_accepts_an_injected_execution_port() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-runtime-injection-{}.sqlite",
         uuid::Uuid::new_v4()
     ));
-    let runtime: Arc<dyn AgentExecutionRuntime> = Arc::new(FakeAgentRuntime);
+    let port: Arc<dyn AgentExecutionPort> = Arc::new(FakeAgentPort);
 
-    let service = AppService::open_with_db_path_and_runtime(db_path.clone(), runtime.clone())
+    let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port.clone())
         .await
-        .expect("open service with fake runtime");
+        .expect("open service with fake port");
 
-    assert!(Arc::ptr_eq(&service.agent_runtime, &runtime));
+    assert!(Arc::ptr_eq(&service.agent_execution_port, &port));
     drop(service);
     let _ = std::fs::remove_file(db_path);
 }
@@ -50,9 +78,7 @@ async fn default_app_services_use_independent_runtime_snapshots() {
         .await
         .expect("second service");
 
-    let first_runtime = first.agent_runtime.clone();
-    let second_runtime = second.agent_runtime.clone();
-    assert!(!Arc::ptr_eq(&first_runtime, &second_runtime));
+    assert!(!Arc::ptr_eq(&first.runtime, &second.runtime));
     drop(first);
     drop(second);
     let _ = std::fs::remove_file(first_path);

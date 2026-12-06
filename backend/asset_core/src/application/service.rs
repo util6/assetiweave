@@ -7,10 +7,6 @@ pub struct AppService {
     pub(super) db: crate::backend::store::Database,
     pub(super) db_path: PathBuf,
     pub(super) context: RequestContext,
-    pub(super) agent_runtime_manager:
-        std::sync::Arc<crate::backend::infrastructure::agent_market::AgentRuntimeManager>,
-    pub(super) agent_runtime:
-        std::sync::Arc<dyn crate::backend::infrastructure::agent_execution::AgentExecutionRuntime>,
     pub(super) agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
     pub(super) browser_runtime:
         std::sync::Arc<crate::backend::infrastructure::browser_host::BrowserSessionRuntime>,

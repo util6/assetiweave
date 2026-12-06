@@ -140,7 +140,7 @@ fn test_unknown_path_reports_clear_error() {
 fn test_root_report_is_l0_navigation() {
     let report = report_for(&["--help-all"]);
     assert!(report.target.is_none());
-    assert_eq!(report.root.subcommands.len(), 20);
+    assert_eq!(report.root.subcommands.len(), 19);
     let names = report
         .root
         .subcommands
@@ -149,8 +149,9 @@ fn test_root_report_is_l0_navigation() {
         .collect::<HashSet<_>>();
     assert!(names.contains("conversation"));
     assert!(names.contains("memory"));
-    // #381：ACP 运行时/市场是独立业务域，与对话 Adapter 树平级。
+    // #381：ACP 运行时/市场是独立业务域，与对话 Adapter 树平级；#382 已拔除旧 `agent` 命令。
     assert!(names.contains("provider"));
+    assert!(!names.contains("agent"));
 
     let markdown = render_human(&report);
     assert!(markdown.contains("command map"));
@@ -169,7 +170,7 @@ fn test_root_report_is_l0_navigation() {
             .as_array()
             .expect("domains array")
             .len(),
-        20
+        19
     );
 }
 

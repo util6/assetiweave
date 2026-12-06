@@ -43,15 +43,11 @@ import {
   Puzzle,
   RefreshCw,
   RotateCcw,
-  Search,
   Settings,
-  Shield,
   Sparkles,
   Tags,
   Terminal,
   Type,
-  Trash2,
-  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -87,8 +83,8 @@ import { SkillBackupDirectorySetting } from "../backup/SkillBackupDirectorySetti
 import { SkillBackupLibraryDialog } from "../backup/SkillBackupLibraryDialog";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { AgentCapabilityDialog } from "./AgentCapabilityDialog";
-import { AgentSettingsPanel } from "./AgentSettingsPanel";
 import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
+import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
@@ -135,7 +131,6 @@ import {
   normalizeConversationTranslationTargetLanguage,
   PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH,
   assignAgentToAction,
-  assignModelToAgentActions,
   modelsByAgentFromAssignments,
   resolveAgentCapability,
   resolveFontFamilyCss,
@@ -185,7 +180,13 @@ interface SettingsGroupConfig {
 }
 
 function normalizeSettingsPanelId(panelId: SettingsPanelId): SettingsPanelId {
-  if (panelId === "general.agents") return "agents.market";
+  if (
+    panelId === "general.agents" ||
+    panelId === "agents.market" ||
+    panelId === "agents.settings"
+  ) {
+    return "agents.runtime";
+  }
   if (panelId === "conversations.pricing") return "models.pricing";
   return panelId;
 }
@@ -197,6 +198,7 @@ export function GlobalSettingsDialog({
   onClose,
   onAppShortcutsChange,
   onNavigationModelChange,
+  onOpenRuntimeWorkspace,
   onSkillBackupLibraryChange,
   open,
 }: {
@@ -206,6 +208,7 @@ export function GlobalSettingsDialog({
   onClose?: () => void;
   onAppShortcutsChange: (shortcuts: AppShortcut[]) => void;
   onNavigationModelChange: (model: NavigationModel) => void;
+  onOpenRuntimeWorkspace?: (tab?: "installed" | "market") => void;
   onSkillBackupLibraryChange?: () => Promise<void> | void;
   open?: boolean;
 }) {
@@ -274,14 +277,9 @@ export function GlobalSettingsDialog({
         scope: t("settings.scope.agents"),
         panels: [
           {
-            id: "agents.market",
+            id: "agents.runtime",
             icon: Bot,
-            label: t("settings.section.acpMarket"),
-          },
-          {
-            id: "agents.settings",
-            icon: Settings,
-            label: t("settings.section.acpSettings"),
+            label: t("settings.section.acpRuntime"),
           },
         ],
       },
@@ -404,7 +402,6 @@ export function GlobalSettingsDialog({
     (!isMemoryGenerating && latestMemoryTask?.status === "failed"
       ? latestMemoryTask.error?.message
       : "");
-  const [agentFocusId, setAgentFocusId] = useState<string | null>(null);
   const [agentCapabilityDialog, setAgentCapabilityDialog] = useState<{
     agentId: string;
     model?: string;
@@ -514,10 +511,18 @@ export function GlobalSettingsDialog({
     onAppShortcutsChange(nextAppShortcuts);
   }
 
-  function openAgentSettings(agentId: string) {
+  function openRuntimeWorkspace(tab: "installed" | "market" = "installed") {
     setAgentCapabilityDialog(null);
-    setAgentFocusId(agentId);
-    openPanel("agents.market");
+    if (onOpenRuntimeWorkspace) {
+      onOpenRuntimeWorkspace(tab);
+      return;
+    }
+    useAppUiStore.getState().requestRuntimeTab(tab);
+    handleDialogClose();
+  }
+
+  function openAgentSettings(_agentId: string) {
+    openRuntimeWorkspace("installed");
   }
 
   function openAgentCapabilityDialog(serviceId: AgentCapabilityServiceId) {
@@ -1201,25 +1206,9 @@ export function GlobalSettingsDialog({
               </SettingsGroup>
             )}
 
-            {(activePanel === "agents.market" ||
-              activePanel === "agents.settings") && (
-              <AgentSettingsPanel
-                appShortcuts={appShortcuts}
-                focusAgentId={agentFocusId}
-                onModelChange={(agentId, modelId) => {
-                  updateSetting(
-                    "agentAssignments",
-                    assignModelToAgentActions(
-                      settings.agentAssignments,
-                      agentId,
-                      modelId,
-                    ),
-                  );
-                }}
-                selectedModels={modelsByAgentFromAssignments(
-                  settings.agentAssignments,
-                )}
-                view={activePanel === "agents.settings" ? "settings" : "market"}
+            {activePanel === "agents.runtime" && (
+              <RuntimeWorkspaceRedirectPanel
+                onOpenRuntimeWorkspace={openRuntimeWorkspace}
               />
             )}
 

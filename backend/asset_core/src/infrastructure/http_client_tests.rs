@@ -303,14 +303,8 @@ fn download_to_file_loopback_and_cleanup_on_error() {
 
 #[test]
 fn artifact_production_paths_no_longer_use_ureq_or_buffered_extract() {
-    for source in [
-        include_str!("agent_market/materialize.rs"),
-        include_str!("../application/conversations/conversation_adapter_installer.rs"),
-    ] {
-        assert!(!source.contains(concat!("ur", "eq::")));
-    }
-    let source = include_str!("extensions/installers/binary.rs");
-    assert!(source.contains("materialize_file"));
+    let source = include_str!("../application/conversations/conversation_adapter_installer.rs");
+    assert!(!source.contains(concat!("ur", "eq::")));
 }
 
 #[test]

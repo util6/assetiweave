@@ -223,14 +223,14 @@ async fn task_center_and_event_log_writes_report_nothing() {
     // Exactly what internal bookkeeping looks like from another process: rows in
     // runtime tables only, no `state_revisions` row.
     sqlx::query(
-        "INSERT INTO agent_execution_bindings \
-         (tenant_id, execution_context_key, provider_session_id, agent_id, workspace_path, created_at, updated_at) \
-         VALUES (?1, 'ctx-1', 'session-1', 'agent-1', '/tmp/ws', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        "INSERT INTO domain_event_consumer_offsets \
+         (consumer_id, tenant_id, last_seq, updated_at) \
+         VALUES ('test-consumer', ?1, 42, '2026-01-01T00:00:00Z')",
     )
     .bind(harness.resident_tenant())
     .execute(harness.writer_pool())
     .await
-    .expect("execution binding insert");
+    .expect("consumer offset insert");
     sqlx::query(
         "INSERT INTO domain_event_outbox (event_id, tenant_id, event_type, payload, created_at) \
          VALUES ('event-1', ?1, 'conversation.synced', '{}', '2026-01-01T00:00:00Z')",

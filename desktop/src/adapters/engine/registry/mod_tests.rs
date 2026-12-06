@@ -13,7 +13,7 @@ fn registry_methods_are_unique() {
 
 /// `aiwc account list` / `aiwc account verify` 有真实 CLI 子命令，必须在引擎表面
 /// 契约里声明 `cli` verb（否则生成的 surface-matrix 会显示为 `—`，与 CLI 脱节）。
-/// 语义与 `list_agent_market` 等既有「桌面可调 + CLI 可达」命令一致：exposure 保持
+/// 语义与既有的「桌面可调 + CLI 可达」命令一致：exposure 保持
 /// `App`（它们仍是 Tauri handler），仅补 `cli` 槽位。
 #[test]
 fn account_list_and_verify_declare_cli_verbs() {

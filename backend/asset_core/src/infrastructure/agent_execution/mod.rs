@@ -1,11 +1,13 @@
+pub use agent_contracts::AgentExecutionPort;
 pub use agent_engine::infrastructure::*;
 pub mod event_bridge;
 pub mod port_adapter;
 pub mod port_mapping;
 pub use event_bridge::{map_provider_event_to_session_event, map_session_event_to_provider_event};
 pub use port_adapter::{
-    execute_legacy_compat_via_port, execution_port_from_runtime, observer_from_progress_sink,
-    parse_model_descriptors_from_bytes, LegacyAgentExecutionPort, ProgressSinkAsObserver,
+    execute_legacy_compat_via_port, observer_from_progress_sink,
+    parse_model_descriptors_from_bytes, unconfigured_execution_port, ProgressSinkAsObserver,
+    UnconfiguredExecutionPort,
 };
 pub use port_mapping::{ai_error_from_port, port_error_from_ai};
 

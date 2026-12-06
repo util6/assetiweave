@@ -5,7 +5,6 @@ const names = [
   "ConversationSync",
   "ConversationDataMaintenance",
   "AiExecutionTask",
-  "AgentLifecycleTask",
   "MemoryTask",
   "SkillBackup",
   "CatalogTask",

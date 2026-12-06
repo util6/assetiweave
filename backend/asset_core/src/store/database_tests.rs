@@ -648,9 +648,9 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .expect("collect table names");
 
     // 规格 #104 与 ADR-0019 定义的核心表收敛白名单（#239 删除日汇总表后为 17 张，
-    // #305 新增清理墓碑表后为 18 张，#347 下沉同步游标表后为 19 张）
+    // #305 新增清理墓碑表后为 18 张，#347 下沉同步游标表后为 19 张，
+    // #382 删除 legacy agent_execution_bindings 后为 18 张）
     let expected_core_tables = [
-        "agent_execution_bindings",
         "app_extension_catalog_releases",
         "app_extension_versions",
         "app_extensions",
@@ -677,7 +677,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（19 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（18 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -2362,7 +2362,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
     drop(conn);
 
     let expected_core_tables = [
-        "agent_execution_bindings",
         "app_extension_catalog_releases",
         "app_extension_versions",
         "app_extensions",
@@ -2388,7 +2387,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 19 core tables"
+        "baseline clean database must match exactly 18 core tables"
     );
 
     // Helper to test oracle rejection
@@ -2432,7 +2431,6 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         };
 
         let expected_core_tables = [
-            "agent_execution_bindings",
             "app_extension_catalog_releases",
             "app_extension_versions",
             "app_extensions",
@@ -2920,7 +2918,6 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
         .into_owned();
     let project_abs = format!("{home}/code-space/legacy");
     let locator_abs = format!("{home}/.claude/projects/legacy/session.jsonl");
-    let workspace_abs = format!("{home}/.assetiweave/agent-executions/execution-legacy");
 
     {
         let database = Database::open_async(&db_path).await.expect("open database");
@@ -2952,18 +2949,6 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
         .execute(pool)
         .await
         .expect("insert tmp session");
-
-        sqlx::query(
-            "INSERT INTO agent_execution_bindings (\
-                tenant_id, execution_context_key, provider_session_id, agent_id, workspace_path, \
-                binding_version, provider_metadata_json, created_at, updated_at\
-             ) VALUES ('default', 'ctx-legacy', 'prov-legacy', 'agent-legacy', ?1, 1, '{}', \
-                '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        )
-        .bind(&workspace_abs)
-        .execute(pool)
-        .await
-        .expect("insert legacy binding");
 
         pool.close().await;
     }
@@ -3008,18 +2993,6 @@ async fn startup_converges_legacy_absolute_paths_across_all_columns() {
             kept.as_deref(),
             Some("/tmp/keep-as-is"),
             "不可折叠的路径必须原样保留，不能被改写成假锚点"
-        );
-
-        let workspace: String = sqlx::query_scalar(
-            "SELECT workspace_path FROM agent_execution_bindings \
-             WHERE tenant_id = 'default' AND execution_context_key = 'ctx-legacy'",
-        )
-        .fetch_one(pool)
-        .await
-        .expect("legacy binding row");
-        assert_eq!(
-            workspace, "~/.assetiweave/agent-executions/execution-legacy",
-            "workspace_path 必须在启动期收敛为锚点"
         );
 
         pool.close().await;
@@ -3366,6 +3339,273 @@ async fn migrations_drop_memory_session_watermarks_while_preserving_recall_and_u
         fresh_table_count, 0,
         "fresh migrated pool 中不得存在 memory_session_watermarks 表"
     );
+    fresh_pool.close().await;
+    cleanup_database(&fresh_db_path);
+}
+
+const PURGE_LEGACY_AGENT_MARKET_SQL: &str =
+    include_str!("../../migrations/20261206000001_purge_legacy_agent_market.sql");
+
+/// #382 无损清理迁移对比测试：
+/// 1. 仅按 `capability_kind = 'agent'` 精准清理通用扩展三表中的旧版 agent 记录；
+/// 2. 彻底 DROP `agent_execution_bindings`；
+/// 3. 通用扩展三表结构、`conversation.adapter` 安装包/版本/市场缓存行，以及网页同步账号表
+///    (`accounts` / `web_sync_account_configs`) 与 `plugin_enablements` 保持 100% 零误伤。
+#[tokio::test]
+async fn purge_legacy_agent_market_migration_preserves_conversation_adapters_and_web_accounts() {
+    let db_path = temp_database_path("purge-legacy-agent-market-lossless");
+    let pool = open_pool_migrated_before(&db_path, 20261206000001)
+        .await
+        .expect("open pre-purge pool");
+
+    // 迁移前确认旧执行绑定表存在
+    let pre_bindings_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'agent_execution_bindings'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("check pre agent_execution_bindings");
+    assert_eq!(pre_bindings_table, 1);
+
+    // 1. 插入旧 agent 与活跃 conversation.adapter 两类扩展及版本、市场缓存
+    sqlx::query(
+        r#"
+        INSERT INTO app_extensions (
+            extension_id, capability_kind, target_id, display_name, active_version,
+            distribution_type, install_dir, enabled, installation_status, runtime_status,
+            error_code, error_message, checked_at, installed_at, updated_at, capability_meta_json
+        ) VALUES
+        (
+            'legacy-agent-codex', 'agent', 'codex', 'Codex Legacy', '0.1.0',
+            'npx', '/tmp/agents/codex', 1, 'ready', 'ready',
+            NULL, NULL, '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z', '{}'
+        ),
+        (
+            'com.assetiweave.chatgpt-web', 'conversation.adapter', 'chatgpt-web', 'ChatGPT Web', '2.1.0',
+            'archive', '/tmp/adapters/chatgpt-web', 1, 'ready', 'ready',
+            NULL, NULL, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '{}'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed app_extensions");
+
+    sqlx::query(
+        r#"
+        INSERT INTO app_extension_versions (
+            extension_id, version, install_dir, artifact_sha256, content_hash, verification_status, installed_at
+        ) VALUES
+        (
+            'legacy-agent-codex', '0.1.0', '/tmp/agents/codex/0.1.0', NULL, 'sha256-agent-010', 'tested', '2026-10-31T00:00:00Z'
+        ),
+        (
+            'com.assetiweave.chatgpt-web', '2.0.0', '/tmp/adapters/chatgpt-web/2.0.0', NULL, 'sha256-adapter-200', 'tested', '2026-10-20T00:00:00Z'
+        ),
+        (
+            'com.assetiweave.chatgpt-web', '2.1.0', '/tmp/adapters/chatgpt-web/2.1.0', NULL, 'sha256-adapter-210', 'tested', '2026-11-01T00:00:00Z'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed app_extension_versions");
+
+    sqlx::query(
+        r#"
+        INSERT INTO app_extension_catalog_releases (
+            catalog_source, extension_id, version, capability_kind, target_id,
+            display_name, publisher, channel, released_at, artifact_url,
+            artifact_size, artifact_sha256, release_meta_json, fetched_at
+        ) VALUES
+        (
+            'https://catalog.example/repo', 'legacy-agent-codex', '0.2.0', 'agent', 'codex',
+            'Codex Legacy', 'AssetIWeave', 'stable', '2026-10-31T00:00:00Z', 'https://catalog.example/codex.tgz',
+            100, 'sha-agent', '{}', '2026-10-31T00:00:00Z'
+        ),
+        (
+            'https://catalog.example/repo', 'com.assetiweave.chatgpt-web', '2.2.0', 'conversation.adapter', 'chatgpt-web',
+            'ChatGPT Web', 'AssetIWeave', 'stable', '2026-11-02T00:00:00Z', 'https://catalog.example/chatgpt.zip',
+            200, 'sha-adapter', '{}', '2026-11-02T00:00:00Z'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed app_extension_catalog_releases");
+
+    // 2. 插入旧 execution binding
+    sqlx::query(
+        r#"
+        INSERT INTO agent_execution_bindings (
+            tenant_id, execution_context_key, provider_session_id, agent_id, workspace_path,
+            binding_version, provider_metadata_json, created_at, updated_at
+        ) VALUES (
+            'default', 'ctx-old', 'prov-1', 'codex', '/tmp/ws',
+            1, '{}', '2026-10-31T00:00:00Z', '2026-10-31T00:00:00Z'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed agent_execution_bindings");
+
+    // 3. 插入活跃网页同步账号与插件启用声明
+    sqlx::query(
+        r#"
+        INSERT INTO accounts (
+            tenant_id, id, domain, provider, auth_type, display_name, account_identifier,
+            avatar_url, status, last_verified_at, expires_at, last_error_code, last_error_message,
+            metadata_json, created_at, updated_at
+        ) VALUES (
+            'default', 'acct-web-1', 'web', 'chatgpt', 'browser_session', 'Work ChatGPT', 'user@example.com',
+            NULL, 'active', '2026-11-01T00:00:00Z', NULL, NULL, NULL,
+            '{}', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed accounts");
+
+    sqlx::query(
+        r#"
+        INSERT INTO web_sync_account_configs (
+            tenant_id, account_id, site_id, browser_engine, browser_binary_stored_path,
+            profile_stored_path, source_id, keep_alive_enabled, keep_alive_interval_hours, last_synced_at
+        ) VALUES (
+            'default', 'acct-web-1', 'chatgpt', 'chromium', NULL,
+            '~/.assetiweave/web-profiles/acct-web-1', 'src-web-1', 1, 24, '2026-11-01T00:00:00Z'
+        )
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed web_sync_account_configs");
+
+    sqlx::query(
+        "INSERT INTO plugin_enablements (plugin_id, enabled, updated_at) VALUES ('com.assetiweave.chatgpt-web', 1, '2026-11-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed plugin_enablements");
+
+    // 执行清理迁移（重复两次验证幂等性）
+    for attempt in 0..2 {
+        sqlx::raw_sql(PURGE_LEGACY_AGENT_MARKET_SQL)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("purge migration attempt #{attempt} failed: {error}"));
+    }
+
+    // 验收 1：三张通用扩展表结构仍完整保留
+    let extension_tables: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('app_extensions', 'app_extension_versions', 'app_extension_catalog_releases')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count unified extension tables");
+    assert_eq!(extension_tables, 3, "通用扩展三表结构必须保留");
+
+    // 验收 2：capability_kind = 'agent' 及关联版本、旧执行绑定表已清除
+    let agent_ext_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM app_extensions WHERE capability_kind = 'agent'")
+            .fetch_one(&pool)
+            .await
+            .expect("count remaining agent extensions");
+    assert_eq!(agent_ext_count, 0);
+
+    let agent_ver_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_extension_versions WHERE extension_id = 'legacy-agent-codex'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count remaining agent versions");
+    assert_eq!(agent_ver_count, 0);
+
+    let agent_rel_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_extension_catalog_releases WHERE capability_kind = 'agent'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count remaining agent releases");
+    assert_eq!(agent_rel_count, 0);
+
+    let post_bindings_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'agent_execution_bindings'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("check post agent_execution_bindings");
+    assert_eq!(
+        post_bindings_table, 0,
+        "agent_execution_bindings 表必须已移除"
+    );
+
+    // 验收 3：conversation.adapter 与网页同步账号 100% 完好无损
+    let adapter_ext_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_extensions WHERE extension_id = 'com.assetiweave.chatgpt-web' AND capability_kind = 'conversation.adapter' AND active_version = '2.1.0'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved adapter extension");
+    assert_eq!(adapter_ext_count, 1);
+
+    let adapter_ver_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_extension_versions WHERE extension_id = 'com.assetiweave.chatgpt-web'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved adapter versions");
+    assert_eq!(adapter_ver_count, 2);
+
+    let adapter_rel_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM app_extension_catalog_releases WHERE extension_id = 'com.assetiweave.chatgpt-web' AND capability_kind = 'conversation.adapter'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved adapter releases");
+    assert_eq!(adapter_rel_count, 1);
+
+    let web_account_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM accounts WHERE tenant_id = 'default' AND id = 'acct-web-1' AND domain = 'web' AND status = 'active'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved web account");
+    assert_eq!(web_account_count, 1);
+
+    let web_cfg_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM web_sync_account_configs WHERE tenant_id = 'default' AND account_id = 'acct-web-1' AND source_id = 'src-web-1'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved web sync config");
+    assert_eq!(web_cfg_count, 1);
+
+    let enablement_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM plugin_enablements WHERE plugin_id = 'com.assetiweave.chatgpt-web' AND enabled = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count preserved plugin enablements");
+    assert_eq!(enablement_count, 1);
+
+    pool.close().await;
+    cleanup_database(&db_path);
+
+    // 验收 4：全新库全量迁移后，同样不存在 agent_execution_bindings 表，且扩展三表完整可用
+    let fresh_db_path = temp_database_path("fresh-after-purge-agent-market");
+    let fresh_pool = open_migrated_pool(&fresh_db_path)
+        .await
+        .expect("open fresh migrated pool");
+    let fresh_bindings_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'agent_execution_bindings'",
+    )
+    .fetch_one(&fresh_pool)
+    .await
+    .expect("check fresh agent_execution_bindings");
+    assert_eq!(fresh_bindings_table, 0);
     fresh_pool.close().await;
     cleanup_database(&fresh_db_path);
 }

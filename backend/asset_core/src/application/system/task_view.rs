@@ -196,9 +196,6 @@ impl TaskView {
                 crate::backend::infrastructure::tasks::TaskKind::AiExecution => {
                     "AI 执行".to_string()
                 }
-                crate::backend::infrastructure::tasks::TaskKind::AgentMarketRefresh => {
-                    "市场刷新".to_string()
-                }
                 crate::backend::infrastructure::tasks::TaskKind::Memory => "记忆生成".to_string(),
                 crate::backend::infrastructure::tasks::TaskKind::RemoteSkillAcquire => {
                     "远程技能获取".to_string()

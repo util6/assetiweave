@@ -52,9 +52,7 @@ pub async fn activate_tenant_with_fault(
         let next_snapshot = RequestContextSnapshot {
             tenant: next_context.tenant.clone(),
             request_context: next_context,
-            agent_runtime: previous.agent_runtime.clone(),
             agent_execution_port: previous.agent_execution_port.clone(),
-            agent_runtime_manager: previous.agent_runtime_manager.clone(),
         };
         AppResult::Ok((tenant, next_snapshot))
     }

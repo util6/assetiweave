@@ -6,10 +6,10 @@ import {
   supportsAppIcon,
 } from "../apps/AppShortcutIcon";
 import type { AppShortcut } from "../../types";
-import type { AgentCatalogItem } from "./agentCatalog";
+import type { AgentPresentationItem } from "./agentPresentation";
 
 export function resolveAgentIconAccentColor(
-  agent: AgentCatalogItem,
+  agent: Pick<AgentPresentationItem, "id" | "name">,
   appShortcuts: AppShortcut[] = [],
 ) {
   return resolveAppShortcutAccentColor(
@@ -28,7 +28,7 @@ export function AgentCatalogIcon({
   className,
   fallbackSize = 22,
 }: {
-  agent: AgentCatalogItem;
+  agent: Pick<AgentPresentationItem, "id" | "name" | "icon">;
   appShortcuts?: AppShortcut[];
   className?: string;
   fallbackSize?: number;

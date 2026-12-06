@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "files": {
     "frontend/src/components/conversations/ConversationContentCards.tsx": 2043,
-    "frontend/src/components/settings/AgentSettingsPanel.tsx": 1133,
     "frontend/src/components/settings/GlobalSettingsDialog.tsx": 3707,
     "frontend/src/components/tasks/TaskCenterModal.tsx": 1867,
     "frontend/src/pages/conversations/ConversationsPage.tsx": 3028,

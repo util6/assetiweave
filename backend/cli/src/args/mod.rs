@@ -1,5 +1,4 @@
 pub mod account;
-pub mod agent;
 pub mod api;
 pub mod asset;
 pub mod completion;
@@ -115,12 +114,6 @@ pub enum Commands {
 
     #[command(alias = "acc", about = "List and verify bound unified accounts")]
     Account(account::AccountArgs),
-
-    #[command(
-        alias = "ag",
-        about = "Manage Agent Market installations and runtime bindings"
-    )]
-    Agent(agent::AgentArgs),
 
     #[command(
         alias = "prov",

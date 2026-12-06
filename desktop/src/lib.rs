@@ -688,9 +688,14 @@ pub fn run_engine_stdio() {
     };
     let engine_db_path = backend::infrastructure::path_utils::app_db_path();
     let (_app_runtime, runtime) = match engine_db_path {
-        Ok(path) => match tokio_runtime
-            .block_on(AppService::bootstrap_runtime(path, RuntimeRole::OneShot))
-        {
+        Ok(path) => match tokio_runtime.block_on(async {
+            let runtime = AppService::bootstrap_runtime(path, RuntimeRole::OneShot)
+                .await
+                .map_err(|error| error.to_string())?;
+            let providers = providers_bootstrap::bootstrap_provider_service().await?;
+            runtime.replace_execution_port(providers.execution_bridge.clone());
+            Ok::<_, String>(runtime)
+        }) {
             Ok(runtime) => {
                 if let Err(error) =
                     backend::infrastructure::runtime::install_process_runtime(runtime.clone())
@@ -699,7 +704,7 @@ pub fn run_engine_stdio() {
                     drop(_logging_guard);
                     std::process::exit(1);
                 }
-                (runtime.clone(), runtime.agent_runtime())
+                (runtime.clone(), runtime.agent_execution_port())
             }
             Err(error) => {
                 eprintln!("failed to initialize Engine AppRuntime: {error}");
@@ -733,7 +738,7 @@ pub fn run_engine_stdio() {
 }
 
 fn install_engine_termination_handlers(
-    runtime: Arc<dyn backend::infrastructure::agent_execution::AgentExecutionRuntime>,
+    runtime: Arc<dyn backend::infrastructure::agent_execution::AgentExecutionPort>,
 ) -> Result<(), String> {
     #[cfg(unix)]
     {

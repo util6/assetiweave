@@ -1,244 +1,44 @@
-use std::{
-    future::Future,
-    pin::Pin,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
-
 use agent_contracts::{
-    AgentExecutionCleanup, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
-    AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionTarget,
-    AgentRecallToolScope, ExecutionCancellation, ModelDescriptor, ProviderError, ProviderEvent,
+    AgentExecutionMode, AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest,
+    AgentExecutionTarget, ExecutionCancellation, ModelDescriptor, ProviderError, ProviderEvent,
     ProviderInstanceId, ThreadId, TurnId, TurnTerminalStatus,
 };
 
 use super::*;
 use crate::backend::{
-    domain::agents::{AgentCatalogEntry, AgentProtocol, DeclaredAgentCapabilities},
+    domain::agents::AgentId,
     infrastructure::agent_execution::{
-        executor::BackendFuture, AgentAvailability, AgentExecutionRuntime, AgentProbeError,
-        AiExecutionCleanupReport, AiExecutionError, AiExecutionPhase, AiExecutionRequest,
-        AiExecutionResult, SessionCleanupStatus, SessionEvent, SessionEventDelivery,
+        event_bridge::map_session_event_to_provider_event, SessionEvent, SessionEventDelivery,
         SessionEventIdentity, SessionEventKind, SessionProcessingState,
     },
 };
 
-struct RecordingRuntime {
-    requests: Mutex<Vec<AiExecutionRequest>>,
-    emit_events: bool,
-    fail_with: Mutex<Option<AiExecutionError>>,
-}
-
-impl RecordingRuntime {
-    fn ok(emit_events: bool) -> Self {
-        Self {
-            requests: Mutex::new(Vec::new()),
-            emit_events,
-            fail_with: Mutex::new(None),
-        }
-    }
-
-    fn failing(error: AiExecutionError) -> Self {
-        Self {
-            requests: Mutex::new(Vec::new()),
-            emit_events: false,
-            fail_with: Mutex::new(Some(error)),
-        }
-    }
-}
-
-impl AgentExecutionRuntime for RecordingRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
-        let emit = self.emit_events;
-        let failure = self.fail_with.lock().expect("lock").take();
-        if let Some(progress) = request.progress.as_ref() {
-            progress.set_phase(AiExecutionPhase::Prompting);
-            if emit {
-                progress.emit_session_event(SessionEvent {
-                    identity: SessionEventIdentity {
-                        session_id: "sess-1".to_string(),
-                        member_id: "mem-1".to_string(),
-                        execution_id: request.execution_id.clone(),
-                        turn_id: "turn-1".to_string(),
-                        item_id: "item-1".to_string(),
-                        event_id: "evt-1".to_string(),
-                    },
-                    sequence: 1,
-                    delivery: SessionEventDelivery::Live,
-                    kind: SessionEventKind::AssistantTextDelta {
-                        text: "hello".to_string(),
-                    },
-                    truncation: None,
-                });
-                progress.set_cleanup_report(AiExecutionCleanupReport {
-                    process_reaped: true,
-                    workspace_removed: false,
-                    failure_count: 0,
-                    session_closed: Some(true),
-                    session_deleted: None,
-                    session_delete_method: None,
-                });
-            }
-        }
-        let agent_id = request.agent_id.clone();
-        let requested_model = request.model.clone();
-        self.requests.lock().expect("lock").push(request);
-
-        Box::pin(async move {
-            if let Some(err) = failure {
-                return Err(err);
-            }
-            Ok(AiExecutionResult {
-                text: "ok-response".to_string(),
-                agent_id,
-                protocol: AgentProtocol::Acp,
-                requested_model,
-                elapsed_ms: 12,
-                persistent_binding: None,
-                replay_text: None,
-                session_cleanup: SessionCleanupStatus::Skipped,
-            })
-        })
-    }
-
-    fn list_agent_catalog(&self) -> Vec<AgentCatalogEntry> {
-        vec![AgentCatalogEntry {
-            id: "opencode".to_string(),
-            display_name: "OpenCode".to_string(),
-            command: "opencode".to_string(),
-            args: vec![],
-            availability_command: "opencode --version".to_string(),
-            protocol: "acp".to_string(),
-            capabilities: DeclaredAgentCapabilities::default(),
-        }]
-    }
-
-    fn check_availability(&self, _agent_id: &AgentId) -> AgentAvailability {
-        AgentAvailability {
-            available: true,
-            installed: true,
-            version: Some("1.2.3".to_string()),
-            error: None,
-        }
-    }
-
-    fn discover_models(
-        &self,
-        _agent_id: &AgentId,
-        _timeout: Duration,
-    ) -> Result<Vec<u8>, AgentProbeError> {
-        Ok(b"opencode models\nz-model\na-model\na-model\n".to_vec())
-    }
-}
-
-#[derive(Default)]
-struct RecordingObserver {
-    phases: Mutex<Vec<AgentExecutionPhase>>,
-    events: Mutex<Vec<ProviderEvent>>,
-    cleanups: Mutex<Vec<AgentExecutionCleanup>>,
-}
-
-impl AgentExecutionObserver for RecordingObserver {
-    fn on_phase(&self, phase: AgentExecutionPhase) {
-        self.phases.lock().expect("lock").push(phase);
-    }
-
-    fn on_event(&self, event: &ProviderEvent) {
-        self.events.lock().expect("lock").push(event.clone());
-    }
-
-    fn on_cleanup(&self, cleanup: AgentExecutionCleanup) {
-        self.cleanups.lock().expect("lock").push(cleanup);
-    }
-}
-
 #[tokio::test]
-async fn legacy_port_executes_and_forwards_events_phases_and_cleanup() {
-    let runtime = Arc::new(RecordingRuntime::ok(true));
-    let port = execution_port_from_runtime(runtime.clone());
-    let observer = Arc::new(RecordingObserver::default());
+async fn unconfigured_execution_port_reports_unavailable_and_empty_targets() {
+    let port = unconfigured_execution_port();
+    assert!(port.list_available_targets().is_empty());
 
-    let request = AgentExecutionRequest {
-        execution_id: "exec-1".to_string(),
-        target: AgentExecutionTarget::for_legacy_agent("opencode")
-            .with_model(Some("gpt-5".to_string())),
-        purpose: AgentExecutionPurpose::Recall,
-        mode: AgentExecutionMode::Persistent {
-            context_key: "ctx-1".to_string(),
-            replay: false,
-            restore_only: false,
-        },
-        prompt: "find notes".to_string(),
-        tenant_id: Some("tenant-1".to_string()),
-        limits: Default::default(),
-        recall_tools: Some(AgentRecallToolScope {
-            tenant_id: "tenant-1".to_string(),
-            recall_session_id: "rs-1".to_string(),
-            database_path: "/tmp/test.db".to_string(),
-        }),
-        cancellation: ExecutionCancellation::new(),
-        observer: Some(observer.clone()),
-    };
-
-    let response = port.execute(request).await.expect("execution succeeds");
-    assert_eq!(response.text, "ok-response");
-    assert_eq!(response.resolved_agent_id, "opencode");
-    assert_eq!(
-        response
-            .resolved_instance_id
-            .as_ref()
-            .map(ProviderInstanceId::as_str),
-        Some("opencode")
-    );
-    assert_eq!(response.protocol, "acp");
-    assert_eq!(response.requested_model.as_deref(), Some("gpt-5"));
-
-    let recorded = runtime.requests.lock().expect("lock");
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].execution_context_key.as_deref(), Some("ctx-1"));
-    assert!(recorded[0].recall_tools.is_some());
-
-    assert_eq!(
-        *observer.phases.lock().expect("lock"),
-        vec![AgentExecutionPhase::Prompting]
-    );
-    let events = observer.events.lock().expect("lock");
-    assert_eq!(events.len(), 1);
-    assert!(matches!(events[0], ProviderEvent::TextDelta { .. }));
-    let cleanups = observer.cleanups.lock().expect("lock");
-    assert_eq!(cleanups.len(), 1);
-    assert!(cleanups[0].process_reaped);
-}
-
-#[tokio::test]
-async fn legacy_port_discovers_models_checks_availability_and_maps_errors() {
-    let runtime = Arc::new(RecordingRuntime::ok(false));
-    let port = execution_port_from_runtime(runtime);
     let target = AgentExecutionTarget::for_legacy_agent("opencode");
+    let availability = port.check_availability_cached(&target);
+    assert!(!availability.available);
+    assert_eq!(
+        availability.error_code.as_deref(),
+        Some("execution_port_unconfigured")
+    );
 
-    let snap = port.check_availability_cached(&target);
-    assert!(snap.available);
-    assert!(snap.installed);
-    assert_eq!(snap.version.as_deref(), Some("1.2.3"));
-
-    let models = port
-        .discover_models_cached(&target)
-        .expect("model discovery succeeds");
-    let slugs: Vec<_> = models.into_iter().map(|m| m.slug).collect();
-    assert_eq!(slugs, vec!["a-model".to_string(), "z-model".to_string()]);
-
-    let targets = port.list_available_targets();
-    assert_eq!(targets.len(), 1);
-    assert_eq!(targets[0].target_id, "opencode");
-
-    let failing_runtime = Arc::new(RecordingRuntime::failing(
-        AiExecutionError::ResumeUnavailable,
+    let model_err = port
+        .discover_models(&target)
+        .await
+        .expect_err("unconfigured port rejects model discovery");
+    assert!(matches!(
+        model_err,
+        AgentExecutionPortError::AgentNotFound { .. }
     ));
-    let failing_port = execution_port_from_runtime(failing_runtime);
-    let err = failing_port
+
+    let exec_err = port
         .execute(AgentExecutionRequest {
-            execution_id: "exec-2".to_string(),
-            target: AgentExecutionTarget::for_legacy_agent("opencode"),
+            execution_id: "exec-unconfigured".to_string(),
+            target,
             purpose: AgentExecutionPurpose::Translation,
             mode: AgentExecutionMode::OneShot,
             prompt: "hi".to_string(),
@@ -249,11 +49,10 @@ async fn legacy_port_discovers_models_checks_availability_and_maps_errors() {
             observer: None,
         })
         .await
-        .expect_err("resume failure surfaces");
-    assert_eq!(err.code(), "resume_unavailable");
+        .expect_err("unconfigured port rejects execution");
     assert!(matches!(
-        err,
-        AgentExecutionPortError::ResumeUnavailable { .. }
+        exec_err,
+        AgentExecutionPortError::AgentNotFound { .. }
     ));
 
     let agent_id = AgentId::parse("opencode").expect("valid");
@@ -262,6 +61,7 @@ async fn legacy_port_discovers_models_checks_availability_and_maps_errors() {
         &agent_id,
     );
     assert!(roundtrip.to_view().message.contains("quota exceeded"));
+    let _ = ProviderInstanceId::parse("opencode").expect("valid instance id");
 }
 
 #[test]
@@ -312,8 +112,3 @@ fn parse_model_descriptors_reuses_trimmed_sorted_dedup_rules() {
         ]
     );
 }
-
-#[allow(dead_code)]
-fn _assert_future_send<F: Future + Send>(_f: F) {}
-#[allow(dead_code)]
-fn _assert_pin_boxed(_f: Pin<Box<dyn Future<Output = ()> + Send>>) {}

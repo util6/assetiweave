@@ -8,7 +8,6 @@ import { I18nEffects } from "../i18n/I18nEffects";
 import { SettingsEffects } from "../store/settings/SettingsEffects";
 import { ConversationSyncProvider } from "./backgroundTasks/ConversationSyncProvider";
 import { AiExecutionTaskProvider } from "./backgroundTasks/AiExecutionTaskProvider";
-import { AgentLifecycleTaskProvider } from "./backgroundTasks/AgentLifecycleTaskProvider";
 import { SearchIndexProvider } from "./backgroundTasks/SearchIndexProvider";
 import { SkillBackupProvider } from "./backgroundTasks/SkillBackupProvider";
 import { MemoryTaskProvider } from "./backgroundTasks/MemoryTaskProvider";
@@ -56,22 +55,20 @@ export function AppProviders({ children, i18n }: AppProvidersProps) {
               <ConversationSyncProvider>
                 <ConversationDataMaintenanceProvider>
                   <AiExecutionTaskProvider>
-                    <AgentLifecycleTaskProvider>
-                      <MemoryTaskProvider>
-                        <SkillBackupProvider>
-                          <CatalogTaskProvider>
-                            <TaskCenterProvider>
-                              <ConversationSearchProvider>
-                                <AppUpdateProvider>
-                                  <SearchIndexProvider />
-                                  {children}
-                                </AppUpdateProvider>
-                              </ConversationSearchProvider>
-                            </TaskCenterProvider>
-                          </CatalogTaskProvider>
-                        </SkillBackupProvider>
-                      </MemoryTaskProvider>
-                    </AgentLifecycleTaskProvider>
+                    <MemoryTaskProvider>
+                      <SkillBackupProvider>
+                        <CatalogTaskProvider>
+                          <TaskCenterProvider>
+                            <ConversationSearchProvider>
+                              <AppUpdateProvider>
+                                <SearchIndexProvider />
+                                {children}
+                              </AppUpdateProvider>
+                            </ConversationSearchProvider>
+                          </TaskCenterProvider>
+                        </CatalogTaskProvider>
+                      </SkillBackupProvider>
+                    </MemoryTaskProvider>
                   </AiExecutionTaskProvider>
                 </ConversationDataMaintenanceProvider>
               </ConversationSyncProvider>

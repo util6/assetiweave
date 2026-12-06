@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Cpu, Store } from "lucide-react";
 import {
   PillTabs,
@@ -6,6 +6,7 @@ import {
 } from "../../components/common/PillTabs";
 import { RuntimeInstalledView } from "../../components/runtime/installed/RuntimeInstalledView";
 import { RuntimeMarketView } from "../../components/runtime/market/RuntimeMarketView";
+import { useAppUiStore } from "../../store/ui/appUiStore";
 
 export type RuntimeTabId = "installed" | "market";
 
@@ -16,7 +17,20 @@ export type RuntimeTabId = "installed" | "market";
  * 市场继续留在各自业务域，这里不设跨业务的中央插件列表。
  */
 export function RuntimeManagementPage() {
-  const [activeTab, setActiveTab] = useState<RuntimeTabId>("installed");
+  const requestedTab = useAppUiStore((state) => state.runtimeRequestedTab);
+  const clearRequestedTab = useAppUiStore(
+    (state) => state.clearRuntimeRequestedTab,
+  );
+  const [activeTab, setActiveTab] = useState<RuntimeTabId>(
+    () => requestedTab ?? "installed",
+  );
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+      clearRequestedTab();
+    }
+  }, [clearRequestedTab, requestedTab]);
 
   const tabs: PillTabItem<RuntimeTabId>[] = [
     {

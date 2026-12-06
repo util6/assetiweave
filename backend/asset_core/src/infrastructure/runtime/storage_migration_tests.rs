@@ -162,10 +162,6 @@ fn remaps_legacy_path_strings_in_sqlite_tables() {
             summary_document_path TEXT,
             memory_document_path TEXT
         );
-        CREATE TABLE agent_execution_bindings (
-            id TEXT PRIMARY KEY,
-            workspace_path TEXT
-        );
         "#,
     )
     .unwrap();
@@ -173,7 +169,6 @@ fn remaps_legacy_path_strings_in_sqlite_tables() {
     let legacy_doc = legacy_dir.join("memory/projects/1/MEMORY.md");
     let legacy_summary = legacy_dir.join("memory/global/1/summary.md");
     let legacy_mem = legacy_dir.join("memory/global/1/MEMORY.md");
-    let legacy_ws = legacy_dir.join("agent-executions/1");
 
     conn.execute(
         "INSERT INTO project_memories (id, document_path) VALUES ('1', ?1)",
@@ -183,11 +178,6 @@ fn remaps_legacy_path_strings_in_sqlite_tables() {
     conn.execute(
         "INSERT INTO global_memories (id, summary_document_path, memory_document_path) VALUES ('1', ?1, ?2)",
         rusqlite::params![legacy_summary.to_string_lossy(), legacy_mem.to_string_lossy()],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO agent_execution_bindings (id, workspace_path) VALUES ('1', ?1)",
-        rusqlite::params![legacy_ws.to_string_lossy()],
     )
     .unwrap();
     drop(conn);
@@ -209,13 +199,6 @@ fn remaps_legacy_path_strings_in_sqlite_tables() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    let remapped_ws: String = conn
-        .query_row(
-            "SELECT workspace_path FROM agent_execution_bindings WHERE id = '1'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
 
     assert_eq!(
         remapped_doc,
@@ -234,10 +217,6 @@ fn remaps_legacy_path_strings_in_sqlite_tables() {
         target_home
             .join("memory/global/1/MEMORY.md")
             .to_string_lossy()
-    );
-    assert_eq!(
-        remapped_ws,
-        target_home.join("agent-executions/1").to_string_lossy()
     );
 
     let _ = fs::remove_dir_all(&tmp);

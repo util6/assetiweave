@@ -56,51 +56,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
-        canonical_method: "agent.disable",
-        tauri_command: Some("disable_agent"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.enable",
-        tauri_command: Some("enable_agent"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.install.preview",
-        tauri_command: Some("preview_agent_installation"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.install.run",
-        tauri_command: None,
-        note: Some("engine-only capability"),
-    },
-    SurfaceMapping {
-        canonical_method: "agent.installed.get",
-        tauri_command: Some("get_installed_agent"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.installed.list",
-        tauri_command: Some("list_installed_agents"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.market.inspect",
-        tauri_command: Some("inspect_agent_market_item"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.market.list",
-        tauri_command: Some("list_agent_market"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.market.refresh.run",
-        tauri_command: Some("refresh_agent_market"),
-        note: None,
-    },
-    SurfaceMapping {
         canonical_method: "agent.models.list",
         tauri_command: Some("list_agent_models"),
         note: None,
@@ -109,21 +64,6 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         canonical_method: "agent.models.probe.cancel",
         tauri_command: Some("cancel_agent_model_probe"),
         note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.runtime.check",
-        tauri_command: Some("check_agent_runtime"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.uninstall.preview",
-        tauri_command: Some("preview_agent_uninstall"),
-        note: None,
-    },
-    SurfaceMapping {
-        canonical_method: "agent.uninstall.run",
-        tauri_command: None,
-        note: Some("engine-only capability"),
     },
     SurfaceMapping {
         canonical_method: "apply_skill_group_exclusive_mount",

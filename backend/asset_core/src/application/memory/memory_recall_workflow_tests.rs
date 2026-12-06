@@ -1,8 +1,9 @@
 use super::*;
-use crate::backend::domain::agents::AgentProtocol;
-use crate::backend::infrastructure::agent_execution::{
-    executor::BackendFuture, AgentExecutionRuntime, AiExecutionRequest, AiExecutionResult,
+use agent_contracts::{
+    AgentAvailabilitySnapshot, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
+    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ModelDescriptor,
 };
+use async_trait::async_trait;
 use std::sync::Arc;
 
 #[test]
@@ -19,29 +20,57 @@ fn recall_json_fence_is_removed_without_changing_payload() {
     assert_eq!(strip_json_fence("```json\n{}\n```"), "{}");
 }
 
-struct FakeRecallRuntime;
+struct FakeRecallPort;
 
-impl AgentExecutionRuntime for FakeRecallRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
-        Box::pin(async move {
-            Ok(AiExecutionResult {
-                text: r#"{
-                        "answer": "找到了一条相关线索。",
-                        "sessionReferences": [],
-                        "contentReferences": [],
-                        "followUpSuggestions": ["继续缩小时间范围"]
-                    }"#
-                .to_string(),
-                agent_id: request.agent_id,
-                protocol: AgentProtocol::Acp,
-                requested_model: request.model,
-                elapsed_ms: 1,
-                persistent_binding: None,
-                replay_text: None,
-                session_cleanup:
-                    crate::backend::infrastructure::agent_execution::SessionCleanupStatus::Deleted,
-            })
+#[async_trait]
+impl AgentExecutionPort for FakeRecallPort {
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        let resolved_agent_id = request
+            .target
+            .preferred_target_id()
+            .unwrap_or("opencode")
+            .to_string();
+        Ok(AgentExecutionResponse {
+            text: r#"{
+                    "answer": "找到了一条相关线索。",
+                    "sessionReferences": [],
+                    "contentReferences": [],
+                    "followUpSuggestions": ["继续缩小时间范围"]
+                }"#
+            .to_string(),
+            resolved_instance_id: request.target.provider_instance_id,
+            resolved_agent_id,
+            protocol: "acp".to_string(),
+            requested_model: request.target.model,
+            elapsed_ms: 1,
+            replay_text: None,
+            usage: None,
         })
+    }
+
+    fn check_availability_cached(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn check_connection(&self, _target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn discover_models(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        Ok(Vec::new())
+    }
+
+    fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
+        Vec::new()
     }
 }
 
@@ -53,8 +82,8 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     ));
     std::fs::create_dir_all(&root).expect("create Recall fixture root");
     let db_path = root.join("app.db");
-    let runtime: Arc<dyn AgentExecutionRuntime> = Arc::new(FakeRecallRuntime);
-    let service = AppService::open_with_db_path_and_runtime(db_path.clone(), runtime.clone())
+    let port: Arc<dyn AgentExecutionPort> = Arc::new(FakeRecallPort);
+    let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port.clone())
         .await
         .expect("open Recall fixture service");
     let invalid = parse_and_validate_recall_output(
@@ -139,7 +168,7 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
     assert_eq!(completed.status, MemoryRecallSessionStatus::Active);
 
     drop(service);
-    let reopened = AppService::open_with_db_path_and_runtime(db_path.clone(), runtime)
+    let reopened = AppService::open_with_db_path_and_execution_port(db_path.clone(), port)
         .await
         .expect("reopen Recall fixture service");
     let restored = reopened
@@ -169,8 +198,8 @@ async fn recall_session_supports_sequential_turns_without_replaying_completed_tu
     ));
     std::fs::create_dir_all(&root).expect("create multi-turn fixture root");
     let db_path = root.join("app.db");
-    let runtime: Arc<dyn AgentExecutionRuntime> = Arc::new(FakeRecallRuntime);
-    let service = AppService::open_with_db_path_and_runtime(db_path.clone(), runtime)
+    let port: Arc<dyn AgentExecutionPort> = Arc::new(FakeRecallPort);
+    let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port)
         .await
         .expect("open multi-turn service");
     let session = service
@@ -215,8 +244,8 @@ async fn recall_cancel_is_durable_and_does_not_allow_late_agent_output() {
     ));
     std::fs::create_dir_all(&root).expect("create cancellation fixture root");
     let db_path = root.join("app.db");
-    let runtime: Arc<dyn AgentExecutionRuntime> = Arc::new(BlockingRecallRuntime);
-    let service = AppService::open_with_db_path_and_runtime(db_path, runtime)
+    let port: Arc<dyn AgentExecutionPort> = Arc::new(BlockingRecallPort);
+    let service = AppService::open_with_db_path_and_execution_port(db_path, port)
         .await
         .expect("open cancellation service");
     let session = service
@@ -249,18 +278,40 @@ async fn recall_cancel_is_durable_and_does_not_allow_late_agent_output() {
     std::fs::remove_dir_all(root).ok();
 }
 
-struct BlockingRecallRuntime;
+struct BlockingRecallPort;
 
-impl AgentExecutionRuntime for BlockingRecallRuntime {
-    fn execute<'a>(&'a self, request: AiExecutionRequest) -> BackendFuture<'a> {
-        Box::pin(async move {
-            request.cancellation.cancelled().await;
-            Err(
-                crate::backend::infrastructure::agent_execution::AiExecutionError::Cancelled {
-                    program: std::path::PathBuf::from("recall-fixture"),
-                },
-            )
+#[async_trait]
+impl AgentExecutionPort for BlockingRecallPort {
+    async fn execute(
+        &self,
+        request: AgentExecutionRequest,
+    ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
+        request.cancellation.cancelled().await;
+        Err(AgentExecutionPortError::Cancelled {
+            message: "recall-fixture cancelled".to_string(),
         })
+    }
+
+    fn check_availability_cached(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn check_connection(&self, _target: &AgentExecutionTarget) -> AgentAvailabilitySnapshot {
+        AgentAvailabilitySnapshot::default()
+    }
+
+    async fn discover_models(
+        &self,
+        _target: &AgentExecutionTarget,
+    ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
+        Ok(Vec::new())
+    }
+
+    fn list_available_targets(&self) -> Vec<AgentTargetSummary> {
+        Vec::new()
     }
 }
 
@@ -297,8 +348,8 @@ async fn recall_legacy_question_prefix_references_resolve_against_turn_records()
     ));
     std::fs::create_dir_all(&root).expect("create legacy prefix fixture root");
     let db_path = root.join("app.db");
-    let runtime: Arc<dyn AgentExecutionRuntime> = Arc::new(FakeRecallRuntime);
-    let service = AppService::open_with_db_path_and_runtime(db_path, runtime)
+    let port: Arc<dyn AgentExecutionPort> = Arc::new(FakeRecallPort);
+    let service = AppService::open_with_db_path_and_execution_port(db_path, port)
         .await
         .expect("open legacy prefix fixture service");
 

@@ -21,8 +21,6 @@ impl AppService {
             db: self.db.clone(),
             db_path: self.db_path.clone(),
             context,
-            agent_runtime_manager: self.agent_runtime_manager.clone(),
-            agent_runtime: self.agent_runtime.clone(),
             agent_execution_port: self.agent_execution_port.clone(),
             browser_runtime: self.browser_runtime.clone(),
             system_browser_reader: self.system_browser_reader.clone(),
@@ -53,8 +51,6 @@ impl AppService {
             db: runtime.db().clone(),
             db_path: runtime.db_path().to_path_buf(),
             context: snapshot.request_context.clone(),
-            agent_runtime_manager: snapshot.agent_runtime_manager.clone(),
-            agent_runtime: snapshot.agent_runtime.clone(),
             agent_execution_port: snapshot.agent_execution_port.clone(),
             browser_runtime: runtime.browser_runtime(),
             system_browser_reader: runtime.system_browser_reader(),
@@ -93,35 +89,6 @@ impl AppService {
     }
 
     #[cfg(test)]
-    pub async fn open_with_db_path_and_runtime(
-        db_path: PathBuf,
-        agent_runtime: std::sync::Arc<
-            dyn crate::backend::infrastructure::agent_execution::AgentExecutionRuntime,
-        >,
-    ) -> AppResult<Self> {
-        let service = Self::open_with_db_path(db_path).await?;
-        let runtime = crate::backend::infrastructure::runtime::AppRuntime::for_test(
-            service.db_path.clone(),
-            service.db.clone(),
-            service.context.clone(),
-            service.agent_runtime_manager.clone(),
-            agent_runtime.clone(),
-        )
-        .await;
-        Ok(Self {
-            runtime: runtime.clone(),
-            db: service.db,
-            db_path: service.db_path,
-            context: service.context,
-            agent_runtime_manager: service.agent_runtime_manager,
-            agent_execution_port: runtime.agent_execution_port(),
-            agent_runtime,
-            browser_runtime: runtime.browser_runtime(),
-            system_browser_reader: runtime.system_browser_reader(),
-        })
-    }
-
-    #[cfg(test)]
     pub async fn open_with_db_path_and_execution_port(
         db_path: PathBuf,
         agent_execution_port: std::sync::Arc<dyn agent_contracts::AgentExecutionPort>,
@@ -132,8 +99,6 @@ impl AppService {
                 service.db_path.clone(),
                 service.db.clone(),
                 service.context.clone(),
-                service.agent_runtime_manager.clone(),
-                service.agent_runtime.clone(),
                 agent_execution_port.clone(),
             )
             .await;
@@ -142,8 +107,6 @@ impl AppService {
             db: service.db,
             db_path: service.db_path,
             context: service.context,
-            agent_runtime_manager: service.agent_runtime_manager,
-            agent_runtime: service.agent_runtime,
             agent_execution_port,
             browser_runtime: runtime.browser_runtime(),
             system_browser_reader: runtime.system_browser_reader(),
@@ -331,8 +294,7 @@ impl AppService {
         };
         let previous = self.app_settings_value();
         let previous_assignments = previous.get("agentAssignments").and_then(Value::as_object);
-        let repository =
-            crate::backend::store::system::AgentInstallationRepository::new(self.db.pool().clone());
+        let targets = self.agent_execution_port.list_available_targets();
         for (action_id, value) in assignments {
             let Some(agent_id) = value
                 .get("agentId")
@@ -352,47 +314,32 @@ impl AppService {
             {
                 continue;
             }
-            let installation = repository
-                .get(agent_id)
-                .await
-                .map_err(AppError::external)?
-                .ok_or_else(|| AppError::NotFound(format!("agent_not_installed: {agent_id}")))?;
-            if !installation.enabled || !installation.execution_ready() {
-                return Err(AppError::Conflict(format!("agent_not_ready: {agent_id}")));
-            }
-            let repo = crate::backend::store::system::ExtensionCatalogReleaseRepository::new(
-                self.db.pool().clone(),
-            );
-            let item = if let Ok(Some((_, meta))) = repo.get_latest_agent_meta(agent_id).await {
-                meta.item
-            } else {
-                let catalog =
-                    crate::backend::domain::agents::market::catalog::CatalogService::bundled()
-                        .map_err(AppError::external)?;
-                catalog.item(agent_id).cloned().ok_or_else(|| {
-                    AppError::Validation(format!("agent_capability_unsupported: {agent_id}"))
-                })?
-            };
-            let purpose = match action_id.as_str() {
-                "translation.card" => "card_translation",
-                "memory.extraction" | "memory.generation" | "memory.project" | "memory.global"
-                | "memory.recall" => "memory",
-                "prompt.optimization" => "prompt_optimization",
+            match action_id.as_str() {
+                "translation.card"
+                | "memory.extraction"
+                | "memory.generation"
+                | "memory.project"
+                | "memory.global"
+                | "memory.recall"
+                | "prompt.optimization" => {}
                 other => {
                     return Err(AppError::Validation(format!(
                         "agent_capability_unsupported: unknown action {other}"
                     )));
                 }
-            };
-            if !item
-                .capabilities
-                .purposes
+            }
+            let target = targets
                 .iter()
-                .any(|candidate| candidate == purpose)
-            {
-                return Err(AppError::Validation(format!(
-                    "agent_capability_unsupported: {agent_id}/{purpose}"
-                )));
+                .find(|candidate| {
+                    candidate.target_id == agent_id
+                        || candidate
+                            .provider_instance_id
+                            .as_ref()
+                            .is_some_and(|id| id.as_str() == agent_id)
+                })
+                .ok_or_else(|| AppError::NotFound(format!("agent_not_installed: {agent_id}")))?;
+            if !target.available {
+                return Err(AppError::Conflict(format!("agent_not_ready: {agent_id}")));
             }
         }
         Ok(())

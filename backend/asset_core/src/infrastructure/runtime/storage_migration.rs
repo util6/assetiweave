@@ -307,12 +307,6 @@ fn remap_legacy_db_paths(
         rusqlite::params![legacy_prefix, new_prefix, pattern],
     );
 
-    // 3. agent_execution_bindings
-    let _ = conn.execute(
-        "UPDATE agent_execution_bindings SET workspace_path = REPLACE(workspace_path, ?1, ?2) WHERE workspace_path LIKE ?3",
-        rusqlite::params![legacy_prefix, new_prefix, pattern],
-    );
-
     Ok(())
 }
 

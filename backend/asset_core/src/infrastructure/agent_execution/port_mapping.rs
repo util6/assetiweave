@@ -7,7 +7,7 @@ use agent_contracts::{
 
 use crate::backend::domain::agents::AgentId;
 
-use super::{AgentProbeError, AiExecutionError, AiExecutionPhase, AiExecutionPurpose};
+use super::{AiExecutionError, AiExecutionPhase, AiExecutionPurpose};
 
 /// Maps a legacy [`AiExecutionError`] into [`AgentExecutionPortError`] while preserving code/retryability.
 pub fn port_error_from_ai(error: AiExecutionError) -> AgentExecutionPortError {
@@ -111,22 +111,6 @@ pub fn ai_error_from_port(
     }
 }
 
-pub(super) fn port_error_from_probe(error: AgentProbeError) -> AgentExecutionPortError {
-    match &error {
-        AgentProbeError::AgentNotFound { agent_id } => AgentExecutionPortError::AgentNotFound {
-            target: agent_id.to_string(),
-        },
-        AgentProbeError::Timeout { .. } => AgentExecutionPortError::Timeout {
-            message: error.to_string(),
-        },
-        _ => AgentExecutionPortError::ExecutionFailed {
-            code: error.code().to_string(),
-            message: error.to_string(),
-            retryable: false,
-        },
-    }
-}
-
 pub(super) fn unavailable_snapshot(
     target_id: &str,
     code: &str,
@@ -143,20 +127,6 @@ pub(super) fn unavailable_snapshot(
     }
 }
 
-pub(super) fn map_port_purpose(purpose: AgentExecutionPurpose) -> AiExecutionPurpose {
-    match purpose {
-        AgentExecutionPurpose::Translation => AiExecutionPurpose::Translation,
-        AgentExecutionPurpose::PromptOptimization => AiExecutionPurpose::PromptOptimization,
-        AgentExecutionPurpose::SessionMemory => AiExecutionPurpose::SessionMemory,
-        AgentExecutionPurpose::MemoryGeneration => AiExecutionPurpose::MemoryGeneration,
-        AgentExecutionPurpose::ProjectMemory => AiExecutionPurpose::ProjectMemory,
-        AgentExecutionPurpose::GlobalMemory => AiExecutionPurpose::GlobalMemory,
-        AgentExecutionPurpose::Recall => AiExecutionPurpose::Recall,
-        AgentExecutionPurpose::ConnectionTest => AiExecutionPurpose::ConnectionTest,
-        AgentExecutionPurpose::ModelDiscovery => AiExecutionPurpose::ModelDiscovery,
-    }
-}
-
 pub(super) fn map_ai_purpose(purpose: AiExecutionPurpose) -> AgentExecutionPurpose {
     match purpose {
         AiExecutionPurpose::Translation => AgentExecutionPurpose::Translation,
@@ -168,21 +138,6 @@ pub(super) fn map_ai_purpose(purpose: AiExecutionPurpose) -> AgentExecutionPurpo
         AiExecutionPurpose::Recall => AgentExecutionPurpose::Recall,
         AiExecutionPurpose::ConnectionTest => AgentExecutionPurpose::ConnectionTest,
         AiExecutionPurpose::ModelDiscovery => AgentExecutionPurpose::ModelDiscovery,
-    }
-}
-
-pub(super) fn map_ai_phase_to_port(phase: AiExecutionPhase) -> AgentExecutionPhase {
-    match phase {
-        AiExecutionPhase::Queued => AgentExecutionPhase::Queued,
-        AiExecutionPhase::Resolving => AgentExecutionPhase::Resolving,
-        AiExecutionPhase::Spawning => AgentExecutionPhase::Spawning,
-        AiExecutionPhase::Initializing => AgentExecutionPhase::Initializing,
-        AiExecutionPhase::CreatingSession => AgentExecutionPhase::CreatingSession,
-        AiExecutionPhase::Configuring => AgentExecutionPhase::Configuring,
-        AiExecutionPhase::Prompting => AgentExecutionPhase::Prompting,
-        AiExecutionPhase::Cancelling => AgentExecutionPhase::Cancelling,
-        AiExecutionPhase::Closing => AgentExecutionPhase::Closing,
-        AiExecutionPhase::CleaningUp => AgentExecutionPhase::CleaningUp,
     }
 }
 
