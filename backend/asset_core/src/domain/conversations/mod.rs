@@ -277,6 +277,19 @@ pub struct ConversationAdapter {
     pub updated_at: String,
 }
 
+/// 卡片种类自声明的本地化标签。
+///
+/// `zh` / `en` 之外的键刻意保持宽容（不做 `deny_unknown_fields`）：未来清单再多一种
+/// 语言时，旧核心不应因此整份清单拒绝加载，未识别的语言由
+/// [`ConversationCardKindDefinition::label_for`] 统一回退到 `label`。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationCardKindLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zh: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub en: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationCardKindDefinition {
@@ -290,6 +303,36 @@ pub struct ConversationCardKindDefinition {
     pub allowed_renderers: Vec<String>,
     #[serde(default, alias = "iconHint")]
     pub icon_hint: Option<String>,
+    /// 可选本地化标签；缺省时整份清单仍按单一 `label` 工作。
+    #[serde(default)]
+    pub labels: Option<ConversationCardKindLabels>,
+}
+
+impl ConversationCardKindDefinition {
+    /// 按语言取展示标签：确定性优先级为 `zh`/`en` 精确命中 → `label` 回退。
+    ///
+    /// 语言标识只取主标签并忽略大小写（`zh-CN`、`zh_Hans` 都归入 `zh`），
+    /// 空白标签视同未声明，绝不让空字符串覆盖可读的 `label`。
+    pub fn label_for(&self, locale: &str) -> &str {
+        let primary = locale
+            .split(['-', '_'])
+            .next()
+            .unwrap_or(locale)
+            .trim()
+            .to_ascii_lowercase();
+        let localized = self
+            .labels
+            .as_ref()
+            .and_then(|labels| match primary.as_str() {
+                "zh" => labels.zh.as_deref(),
+                "en" => labels.en.as_deref(),
+                _ => None,
+            });
+        localized
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+            .unwrap_or(self.label.as_str())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -5,8 +5,8 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
 import {
   type ConversationSearchAppChipMeta,
-  SearchCardTypeFilterButton,
-  SemanticRoleFilterButton,
+  type ConversationSearchFilterChip,
+  ConversationSearchFilterChipButton,
 } from "./conversationSearchHelpers";
 
 export interface ConversationSearchFilterBarProps {
@@ -14,23 +14,20 @@ export interface ConversationSearchFilterBarProps {
   allCardTypesSelected: boolean;
   appMetaById?: ReadonlyMap<string, ConversationSearchAppChipMeta>;
   availableAdapters: string[];
-  availableCardKinds: string[];
-  availableSemanticRoles: string[];
+  /** Unified aggregate chips: `Prompt` + `Answer` skeletons, then shared/scoped. */
+  chips: ConversationSearchFilterChip[];
   contentCardColors: ConversationContentCardColorSettings;
-  countByKind: Map<string, number>;
   displayedTotalCount: number;
   hasPendingFilterChanges?: boolean;
   includePrompts: boolean;
   loading: boolean;
   onAdapterChange?: (adapterId: string | null) => void;
   onApplyFilters?: () => void;
-  onCardKindToggle: (kind: string) => void;
+  onChipToggle: (chip: ConversationSearchFilterChip) => void;
   onPromptToggle: () => void;
   onResetFilters: () => void;
-  onSemanticRoleToggle: (role: string) => void;
   pendingChangeCount?: number;
   query: string;
-  promptHitCount: number;
   resultHitsCount: number;
   selectedCardKinds: string[];
   selectedSemanticRoles: string[];
@@ -43,23 +40,19 @@ export const ConversationSearchFilterBar = memo(
     allCardTypesSelected,
     appMetaById,
     availableAdapters,
-    availableCardKinds,
-    availableSemanticRoles,
+    chips,
     contentCardColors,
-    countByKind,
     displayedTotalCount,
     hasPendingFilterChanges = false,
     includePrompts,
     loading,
     onAdapterChange,
     onApplyFilters,
-    onCardKindToggle,
+    onChipToggle,
     onPromptToggle,
     onResetFilters,
-    onSemanticRoleToggle,
     pendingChangeCount = 0,
     query,
-    promptHitCount,
     resultHitsCount,
     selectedCardKinds,
     selectedSemanticRoles,
@@ -173,35 +166,12 @@ export const ConversationSearchFilterBar = memo(
             ) : null}
           </button>
 
-          <SearchCardTypeFilterButton
-            active={includePrompts}
-            cardType="prompt"
-            colors={contentCardColors}
-            count={promptHitCount}
-            disabled={false}
-            onClick={onPromptToggle}
-            t={t}
-          />
-
-          {availableCardKinds.map((cardType: string) => (
-            <SearchCardTypeFilterButton
-              active={selectedCardKinds.includes(cardType)}
-              cardType={cardType}
+          {chips.map((chip) => (
+            <ConversationSearchFilterChipButton
+              chip={chip}
               colors={contentCardColors}
-              count={countByKind.get(cardType)}
-              disabled={false}
-              key={cardType}
-              onClick={() => onCardKindToggle(cardType)}
-              t={t}
-            />
-          ))}
-
-          {availableSemanticRoles.map((role: string) => (
-            <SemanticRoleFilterButton
-              active={selectedSemanticRoles.includes(role)}
-              key={role}
-              onClick={() => onSemanticRoleToggle(role)}
-              role={role}
+              key={`${chip.kind}:${chip.key}`}
+              onToggle={onChipToggle}
             />
           ))}
 

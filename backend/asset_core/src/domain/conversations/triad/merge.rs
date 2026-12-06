@@ -1,8 +1,9 @@
 use super::super::id::derive_part_id;
+use super::super::projection::cards_validation::legacy_answer_semantic_role;
 use super::super::{
     ConversationContentCardDescriptor, ConversationPart, ConversationPartKind, ConversationPartRole,
 };
-use super::types::{TriadPart, TurnProcess};
+use super::types::{normalized_semantic_role, TriadPart, TurnProcess};
 
 /// Restores a full ordered list of ConversationPart domain models from the 3-part triad
 /// (prompt, process, response) and database parts.
@@ -147,34 +148,45 @@ pub fn merge_turn_triad(
         };
 
         let kind_lower = p.kind.to_ascii_lowercase();
+        // 优先依据 `attrs_json` 中的显式 `semantic_role` 还原内部 `ConversationPartKind` 结构枚举；
+        // 仅当历史入库零件缺少该字段时才以原始 `p.kind` 尾段兜底还原内部结构，
+        // 绝不自行构造 `content_card.semantic_role`（由投影层按适配器清单声明补齐）。
+        let semantic_key = semantic_role.as_deref().map(normalized_semantic_role);
+        let semantic_is = |role: &str| semantic_key.as_deref() == Some(role);
         let (role, kind) = if prefix == "web-record-part" {
             if p.kind == "answer" {
                 (ConversationPartRole::Assistant, ConversationPartKind::Text)
             } else {
                 (ConversationPartRole::Tool, ConversationPartKind::Tool)
             }
-        } else if kind_lower.ends_with(".command") || kind_lower == "command" {
+        } else if semantic_is("command") {
             (ConversationPartRole::Tool, ConversationPartKind::Command)
-        } else if kind_lower.ends_with(".reasoning")
-            || kind_lower.ends_with(".answer")
+        } else if semantic_is("reasoning")
+            || semantic_is("answer")
+            || kind_lower.ends_with(".reasoning")
             || kind_lower == "reasoning"
-            || kind_lower == "answer"
+            || legacy_answer_semantic_role(&p.kind).is_some()
         {
             (ConversationPartRole::Assistant, ConversationPartKind::Text)
-        } else if kind_lower.ends_with(".file-change")
+        } else if semantic_is("file-change")
+            || kind_lower.ends_with(".file-change")
             || kind_lower.ends_with(".file_change")
             || kind_lower == "file-change"
             || kind_lower == "file_change"
         {
             (ConversationPartRole::Tool, ConversationPartKind::FileChange)
-        } else if kind_lower.ends_with(".code") || kind_lower == "code" {
+        } else if semantic_is("code") {
             (
                 ConversationPartRole::Assistant,
                 ConversationPartKind::CodeBlock,
             )
-        } else if kind_lower.ends_with(".subagent") || kind_lower == "subagent" {
+        } else if semantic_is("subagent")
+            || kind_lower.ends_with(".subagent")
+            || kind_lower == "subagent"
+        {
             (ConversationPartRole::Tool, ConversationPartKind::Subagent)
-        } else if kind_lower.ends_with(".skill")
+        } else if semantic_is("skill")
+            || kind_lower.ends_with(".skill")
             || kind_lower == "skill"
             || kind_lower.ends_with(".prompt_envelope")
             || kind_lower == "prompt_envelope"

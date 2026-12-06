@@ -362,6 +362,8 @@ export interface ConversationCardKindDefinition {
   id: string;
   semantic_role?: string | null;
   label: string;
+  /** Adapter-declared per-locale labels, keyed by locale subtag (`zh`, `en`). */
+  labels?: Record<string, string | null | undefined> | null;
   default_renderer: ConversationCardRenderer;
   allowed_renderers: ConversationCardRenderer[];
   icon_hint?: string | null;
@@ -563,13 +565,15 @@ export type ConversationContentVisibility = Record<
   boolean
 >;
 
+/**
+ * Content visibility is keyed by aggregate card key (see
+ * `conversationContentVisibilityKey`): `answer` plus one entry per aggregated
+ * process group the user hid. Nothing is pre-seeded, so a node stays visible
+ * until its group is explicitly turned off.
+ */
 export const DEFAULT_CONVERSATION_CONTENT_VISIBILITY: ConversationContentVisibility =
   {
     answer: true,
-    tool: true,
-    command: true,
-    code: true,
-    result: true,
   };
 
 export type ConversationSyncPhase =
@@ -603,6 +607,7 @@ export interface ConversationSearchScope {
   semantic_roles: string[];
   include_prompts: boolean;
   include_cards: boolean;
+  include_answers?: boolean;
   since?: string | null;
   until?: string | null;
   timeline: boolean;

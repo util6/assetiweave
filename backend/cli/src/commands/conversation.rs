@@ -26,6 +26,8 @@ pub async fn handle_conversation(args: ConversationArgs, renderer: &OutputRender
                 .search_conversations(crate::service::ConversationSearchCliRequest {
                     query,
                     kinds: s.kinds,
+                    semantic_roles: s.semantic_roles,
+                    include_answers: s.include_answers,
                     limit: s.limit,
                     offset: s.offset,
                     since,

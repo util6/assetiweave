@@ -32,7 +32,7 @@ Search normalized conversation cards for memory retrieval.
 ### Use this when
 - Searching past conversations by keyword, concept, or natural language query.
 - Locating specific discussions, decisions, code snippets, or error traces across all indexed sessions.
-- Filtering dialogue cards by relative time window (`--time 24h`, `--time 7d`) or record kinds (`--kinds card`).
+- Filtering dialogue cards by relative time window (`--time 24h`, `--time 7d`), raw card kinds (`--kinds antigravity.mcp`), semantic roles (`--semantic-roles file-change`), or fixed Answer skeleton visibility (`--include-answers false`).
 
 ### Avoid when
 - You already have a session ID, turn ID, or card ID and want the structure (use `aiwc conversation outline <ID>` instead).
@@ -43,6 +43,8 @@ Search normalized conversation cards for memory retrieval.
 - `aiwc conversation search --query "tantivy index"`
 - `aiwc conversation search --query "login issue" --limit 5`
 - `aiwc conversation search --query "refactor" --time 7d --timeline`
+- `aiwc conversation search --query "migration" --semantic-roles file-change --include-answers false --format json`
+- `aiwc conversation search --query "tool" --kinds antigravity.mcp --format json`
 
 ### Related skills
 - `aiwc skill builtin read assetiweave-conversation-recall`

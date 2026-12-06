@@ -316,6 +316,14 @@ export const settingsZh = {
   "settings.conversation.openPluginMarket": "打开插件市场",
   "settings.conversation.sessionBrowserSize": "Session 浏览字号",
   "settings.conversation.contentCardColors": "内容卡片颜色",
+  "settings.conversation.contentCardColorsSkeleton": "固定对话骨架",
+  "settings.conversation.contentCardColorsSkeletonHint":
+    "轮次最终回答属于固定结构，独立于解析器过程卡片。",
+  "settings.conversation.contentCardColorsShared": "共有过程卡片",
+  "settings.conversation.contentCardColorsSharedHint":
+    "多个宿主声明同一类卡片时自动聚合，改色一次对所有宿主生效。",
+  "settings.conversation.contentCardColorsScoped": "宿主专属卡片",
+  "settings.conversation.contentCardColorsHistorical": "历史卡片键",
   "settings.conversation.addCardKind": "添加历史卡片类型",
   "settings.conversation.cardKindPlaceholder": "例如 custom-app.trace",
   "settings.conversation.contentFont": "对话内容字体",

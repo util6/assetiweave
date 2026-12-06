@@ -15,6 +15,7 @@ pub async fn search_conversation_cards_sqlx(
     semantic_roles: &[String],
     include_prompts: bool,
     include_cards: bool,
+    include_answers: bool,
     since: Option<&str>,
     until: Option<&str>,
     timeline: bool,
@@ -30,7 +31,11 @@ pub async fn search_conversation_cards_sqlx(
     let since = parse_search_time_bound(since, SearchTimeBound::Since)?;
     let until = parse_search_time_bound(until, SearchTimeBound::Until)?;
     let allowed_types = content_types.iter().cloned().collect::<BTreeSet<_>>();
-    let allowed_semantic_roles = semantic_roles.iter().cloned().collect::<BTreeSet<_>>();
+    let normalized_allowed_semantic_roles = semantic_roles
+        .iter()
+        .map(|role| crate::backend::domain::normalize_conversation_semantic_key(role))
+        .filter(|role| !role.is_empty())
+        .collect::<BTreeSet<_>>();
     let all_types = BTreeSet::new();
     let adapter_card_kinds = load_search_adapter_card_kinds_sqlx(pool, tenant_id).await?;
     let tables = record_kind.tables();
@@ -157,7 +162,7 @@ pub async fn search_conversation_cards_sqlx(
                 );
             }
 
-            if !include_cards {
+            if !include_cards && !include_answers {
                 continue;
             }
             let restored_parts = parts_by_turn.remove(&turn_id).unwrap_or_default();
@@ -171,19 +176,45 @@ pub async fn search_conversation_cards_sqlx(
                         .map(Vec::as_slice)
                         .unwrap_or_default(),
                 ) {
-                    if !allowed_semantic_roles.is_empty()
-                        && entry
-                            .semantic_role
-                            .as_ref()
-                            .is_none_or(|role| !allowed_semantic_roles.contains(role))
-                    {
+                    let entry_is_answer = is_answer_entry(&entry);
+                    if !include_answers && entry_is_answer {
                         continue;
+                    }
+                    if !include_cards {
+                        if !entry_is_answer {
+                            continue;
+                        }
+                    } else if !allowed_types.is_empty()
+                        || !normalized_allowed_semantic_roles.is_empty()
+                    {
+                        let matches_card_kind = !allowed_types.is_empty()
+                            && (allowed_types.contains(&entry.card_type)
+                                || allowed_types.iter().any(|allowed| {
+                                    entry
+                                        .card_type
+                                        .as_str()
+                                        .ends_with(&format!(".{}", allowed.as_str()))
+                                        || (crate::backend::domain::is_answer_card_kind(
+                                            allowed.as_str(),
+                                        ) && entry_is_answer)
+                                }));
+                        let matches_semantic_role = !normalized_allowed_semantic_roles.is_empty()
+                            && entry
+                                .semantic_role
+                                .as_deref()
+                                .map(crate::backend::domain::normalize_conversation_semantic_key)
+                                .is_some_and(|role| {
+                                    normalized_allowed_semantic_roles.contains(&role)
+                                });
+                        if !(matches_card_kind || matches_semantic_role) {
+                            continue;
+                        }
                     }
                     let entry_block_id = entry.block_id.clone();
                     push_search_hit_if_matching(
                         &mut hits,
                         &needle,
-                        &allowed_types,
+                        &all_types,
                         &session_item,
                         turn_id.clone(),
                         turn_index,
@@ -405,6 +436,18 @@ pub async fn hydrate_conversation_search_matches_sqlx(
         total_count: matches.total_count,
         hits,
     })
+}
+
+/// 单条检索条目是否属于固定骨架里的轮次最终回答。
+///
+/// 判定只看显式语义角色与卡片名（`answer` / `<adapter>.answer`），不看正文，
+/// 因此 `include_answers=false` 在事实回退扫描上与索引检索保持同一口径。
+fn is_answer_entry(entry: &ConversationSearchEntry) -> bool {
+    entry
+        .semantic_role
+        .as_deref()
+        .is_some_and(crate::backend::domain::is_answer_semantic_role)
+        || crate::backend::domain::is_answer_card_kind(entry.card_type.as_str())
 }
 
 /// 从索引文档标识里还原高信号语料信号。

@@ -38,6 +38,11 @@ pub struct ResolvedConversationContentCard {
     pub kind: String,
     pub semantic_role: Option<String>,
     pub renderer: ConversationCardRenderer,
+    /// 渲染器是否来自数据里的显式声明（`renderer` / `presentation.renderer` / `format`）。
+    ///
+    /// 只有显式值才允许压过适配器清单的 `default_renderer`；否则渲染器由声明驱动，
+    /// 声明缺失时才走「shell 执行痕迹 → `Command`，其余 `Plain`」的最小回退。
+    pub renderer_is_explicit: bool,
     pub legacy_suffix: Option<String>,
     pub body: String,
     pub language: Option<String>,
@@ -126,6 +131,11 @@ pub fn project_conversation_content_cards(
     )
 }
 
+/// 投影一张内容卡片，语义角色与渲染器由所属适配器的卡片清单声明驱动。
+///
+/// 反查顺序：原始卡片 `id` 精确命中 → 归一化 `id`（小写、`_`→`-`）命中 →
+/// 归一化语义键命中。声明补齐 `semantic_role` 与受控 `default_renderer`；
+/// 数据里显式给出的渲染器永远优先。声明缺失时只保留最小安全回退，绝不按卡片名猜角色。
 pub fn project_resolved_content_card(
     source: ConversationCardProjectionSource<'_>,
     card_kinds: &[ConversationCardKindDefinition],
@@ -133,31 +143,107 @@ pub fn project_resolved_content_card(
     let Some(mut card) = resolve_historical_content_card(source)? else {
         return Ok(None);
     };
-    let matching_definition = card_kinds
-        .iter()
-        .find(|definition| definition.id == card.kind);
+    let declaration = resolve_card_declaration(card_kinds, &card);
     if card.semantic_role.is_none() {
-        card.semantic_role = matching_definition
+        card.semantic_role = declaration
             .and_then(|definition| definition.semantic_role.clone())
             .or_else(|| {
-                super::cards_validation::infer_semantic_role(&card.kind).map(ToString::to_string)
+                super::cards_validation::legacy_answer_semantic_role(&card.kind)
+                    .map(ToString::to_string)
             });
     }
-    if source
-        .content_card
-        .as_ref()
-        .and_then(|d| d.renderer.as_deref())
-        .is_none()
-    {
-        if let Some(definition) = matching_definition {
-            if let Ok(default_renderer) =
-                super::cards_validation::parse_renderer(&definition.default_renderer)
-            {
-                card.renderer = default_renderer;
-            }
+    if !card.renderer_is_explicit {
+        if let Some(renderer) = declaration.and_then(controlled_default_renderer) {
+            card.renderer = renderer;
         }
     }
     Ok(Some(card))
+}
+
+/// 按适配器声明反查卡片种类；只有「恰好一张子卡片」的语义键命中才采信渲染器。
+fn resolve_card_declaration<'a>(
+    card_kinds: &'a [ConversationCardKindDefinition],
+    card: &ResolvedConversationContentCard,
+) -> Option<&'a ConversationCardKindDefinition> {
+    if let Some(declaration) = card_kinds
+        .iter()
+        .find(|definition| definition.id == card.kind)
+    {
+        return Some(declaration);
+    }
+    let normalized_kind = crate::backend::domain::normalize_conversation_semantic_key(&card.kind);
+    if let Some(declaration) = card_kinds.iter().find(|definition| {
+        crate::backend::domain::normalize_conversation_semantic_key(&definition.id)
+            == normalized_kind
+    }) {
+        return Some(declaration);
+    }
+    // 语义键命中：优先数据里显式声明的 `semantic_role`，否则用卡片名末段。
+    let key = card
+        .semantic_role
+        .as_deref()
+        .map(crate::backend::domain::normalize_conversation_semantic_key)
+        .unwrap_or_else(|| {
+            crate::backend::domain::normalize_conversation_semantic_key(
+                crate::backend::domain::conversation_card_kind_leaf(&card.kind),
+            )
+        });
+    let candidates: Vec<&ConversationCardKindDefinition> = card_kinds
+        .iter()
+        .filter(|definition| {
+            definition
+                .semantic_role
+                .as_deref()
+                .map(crate::backend::domain::normalize_conversation_semantic_key)
+                .as_deref()
+                == Some(key.as_str())
+        })
+        .collect();
+    candidates
+        .iter()
+        .copied()
+        .find(|definition| definition.default_renderer == card.renderer.as_str())
+        .or_else(|| {
+            // 同语义键多张子卡片时，渲染器各不相同，不能替数据挑一个。
+            let mut iter = candidates.iter();
+            let first = iter.next().copied();
+            match (first, iter.next()) {
+                (Some(first), None) => Some(first),
+                _ => None,
+            }
+        })
+}
+
+/// 受控 `default_renderer`：必须可解析，且落在清单自声明的 `allowed_renderers` 内。
+fn controlled_default_renderer(
+    definition: &ConversationCardKindDefinition,
+) -> Option<ConversationCardRenderer> {
+    if !definition
+        .allowed_renderers
+        .iter()
+        .any(|allowed| allowed == &definition.default_renderer)
+    {
+        return None;
+    }
+    super::cards_validation::parse_renderer(&definition.default_renderer).ok()
+}
+
+/// 声明缺失的历史遗留数据的最小安全回退。
+///
+/// 只认两条物理证据：旧包 `*.answer` 终态回答收敛（兼容红线）与 shell 执行痕迹
+/// （`command` 字段存在）。其余一律 `Plain`，不再因名字含 `command`/`result`/`code`
+/// 而被误判成命令或终端输出。
+pub(super) fn legacy_renderer_fallback(
+    command: Option<&str>,
+    kind: &str,
+) -> ConversationCardRenderer {
+    if super::cards_validation::legacy_answer_semantic_role(kind).is_some() {
+        ConversationCardRenderer::Markdown
+    } else if command.is_some() {
+        ConversationCardRenderer::Command
+    } else {
+        ConversationCardRenderer::Plain
+    }
 }
 
 pub fn resolve_historical_content_card(
@@ -178,29 +264,24 @@ pub fn resolve_content_card(
             });
         }
         validate_card_kind(&descriptor.kind)?;
-        let renderer = match descriptor.renderer.as_deref() {
-            Some(renderer) => {
+        let (renderer, renderer_is_explicit) = match descriptor.renderer.as_deref() {
+            Some(renderer) => (
                 super::cards_validation::parse_renderer(renderer).or_else(|error| match mode {
                     CardParseMode::AdapterBoundary => Err(error),
                     CardParseMode::HistoricalRead => Ok(ConversationCardRenderer::Plain),
-                })?
-            }
-            None => {
-                if descriptor.kind.ends_with(".answer") {
-                    ConversationCardRenderer::Markdown
-                } else {
-                    ConversationCardRenderer::Plain
-                }
-            }
+                })?,
+                true,
+            ),
+            None => (
+                legacy_renderer_fallback(source.command, &descriptor.kind),
+                false,
+            ),
         };
         let status = source.status.and_then(owned);
         let exit_code = source.exit_code;
-        let Some(body) = resolved_card_body(
-            default_body(source, renderer),
-            renderer,
-            status.is_some(),
-            exit_code,
-        ) else {
+        let Some(body) =
+            resolved_card_body(default_body(source, renderer), status.is_some(), exit_code)
+        else {
             return Ok(None);
         };
         let semantic_role = descriptor.semantic_role.clone();
@@ -208,6 +289,7 @@ pub fn resolve_content_card(
             kind: descriptor.kind.clone(),
             semantic_role,
             renderer,
+            renderer_is_explicit,
             legacy_suffix: legacy_suffix_from_metadata(source.metadata_json),
             body,
             language: source.language.and_then(owned),
@@ -244,19 +326,16 @@ pub fn resolve_content_card(
     validate_schema_version(card)?;
     let kind = resolve_card_kind(card)?;
     validate_card_kind(&kind)?;
+    // 只采信遗留数据里显式给出的值；旧式 `*.answer` 仍收敛为轮次最终回答。
     let semantic_role = optional_string(card, "semantic_role")
         .or_else(|| optional_string(card, "semanticRole"))
         .or_else(|| {
-            matches!(
-                kind.as_str(),
-                "answer" | "tool" | "command" | "code" | "result"
-            )
-            .then(|| kind.clone())
+            super::cards_validation::legacy_answer_semantic_role(&kind).map(ToString::to_string)
         });
     if let Some(semantic_role) = semantic_role.as_deref() {
         validate_card_kind(semantic_role)?;
     }
-    let renderer = resolve_renderer(card, &kind, mode)?;
+    let (renderer, renderer_is_explicit) = resolve_renderer(card, &kind, source.command, mode)?;
     let legacy_suffix = optional_string(card, "suffix");
     let status = optional_string(card, "status").or_else(|| source.status.and_then(owned));
     let exit_code = optional_i32(card, "exit_code")
@@ -264,7 +343,6 @@ pub fn resolve_content_card(
         .or(source.exit_code);
     let Some(body) = resolved_card_body(
         optional_string(card, "text").or_else(|| default_body(source, renderer)),
-        renderer,
         status.is_some(),
         exit_code,
     ) else {
@@ -275,6 +353,7 @@ pub fn resolve_content_card(
         kind,
         semantic_role,
         renderer,
+        renderer_is_explicit,
         legacy_suffix,
         body,
         language: optional_string(card, "language").or_else(|| source.language.and_then(owned)),
@@ -286,7 +365,6 @@ pub fn resolve_content_card(
 
 fn resolved_card_body(
     value: Option<String>,
-    renderer: ConversationCardRenderer,
     has_status: bool,
     exit_code: Option<i32>,
 ) -> Option<String> {
@@ -296,7 +374,10 @@ fn resolved_card_body(
     {
         return Some(body);
     }
-    if renderer == ConversationCardRenderer::TerminalOutput && (has_status || exit_code.is_some()) {
+    // 只有状态/退出码、没有正文的卡片依然是真实的过程记录（典型是 shell 执行结果）。
+    // 渲染器不再承担「这条记录是否存在」的判断：只要观察到状态或退出码就保留空正文，
+    // 否则 `Plain` 形态的 status-only 卡片会被整条丢弃。
+    if has_status || exit_code.is_some() {
         return Some(String::new());
     }
     None

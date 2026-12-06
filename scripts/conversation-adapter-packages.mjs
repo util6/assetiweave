@@ -61,6 +61,33 @@ const crc32Table = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
+/**
+ * 受控图标池：与前端 `ConversationCardKindRegistry.tsx` 的 `iconHints` 键一一对应。
+ *
+ * 池外的 `icon_hint` 不会报错但会退化成 renderer 图标，于是「同语义角色同图标」
+ * 在多宿主之间失效；因此清单侧直接收口到池内键。
+ */
+export const CONTROLLED_CARD_ICON_HINTS = new Set([
+  "accordion",
+  "book-open",
+  "brain",
+  "code",
+  "command",
+  "diff",
+  "eye",
+  "file-change",
+  "result",
+  "skill",
+  "subagent",
+  "subagent-tree",
+  "subagent_tree",
+  "terminal",
+  "tool",
+]);
+
+/** Answer 属轮次固定骨架：适配器声明它就是重复定义骨架。 */
+const ANSWER_SEMANTIC_ROLE = "answer";
+
 const DEFAULT_PLUGINS_REPO = "util6/assetiweave-plugins";
 const DEFAULT_RELEASE_TAG = "conversation-adapter-packages-main";
 
@@ -117,6 +144,7 @@ export function runCli(argv = process.argv) {
   }
 
   const seenPackageVersions = new Set();
+  const cardKindEntries = [];
   for (const packageIndex of index.packages) {
     validatePackageId(packageIndex.package_id);
     const historyPath = resolveCatalogPath(packageIndex.history_url);
@@ -133,6 +161,7 @@ export function runCli(argv = process.argv) {
     const adapterManifest = readJson(adapterManifestPath);
     assert(packageManifest.package_id === history.package_id, `package manifest id mismatch: ${history.package_id}`);
     assert(adapterManifest.id === history.adapter_id, `adapter manifest id mismatch: ${history.package_id}`);
+    cardKindEntries.push(...cardKindDeclarations(history.adapter_id, adapterManifest.card_kinds ?? []));
     assert(adapterManifest.version === packageManifest.version, `adapter/package version mismatch: ${history.package_id}`);
     assert(packageManifest.adapter_manifest === path.basename(adapterManifestPath), `adapter manifest path mismatch: ${history.package_id}`);
     assert(packageManifest.runtime?.protocol === "stdio-ndjson-v1", `unsupported runtime protocol: ${history.package_id}`);
@@ -208,6 +237,8 @@ export function runCli(argv = process.argv) {
     }
   }
 
+  assertCardKindNamingConsistency(cardKindEntries);
+
   if (update) {
     index.updated_at = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
     legacyCatalog.updated_at = index.updated_at;
@@ -217,6 +248,90 @@ export function runCli(argv = process.argv) {
 
   const verb = command === "build" ? "built" : "checked";
   console.log(`${verb} ${index.packages.length} conversation adapter packages${update ? " and updated hashes" : ""}`);
+}
+
+/**
+ * 校验单个适配器的卡片声明，并归一化成可跨宿主比对的命名条目。
+ *
+ * 规则全部来自 #369 的卡片声明契约：
+ * - `*.answer` 与 `semantic_role: "answer"` 一律禁止（Answer 是轮次骨架）；
+ * - 每张过程卡片必须有可打印 `label`，且同时给出 `labels.zh` / `labels.en`；
+ * - `icon_hint` 必须落在受控图标池内，未知键会静默退化成 renderer 图标。
+ */
+export function cardKindDeclarations(adapterId, cardKinds) {
+  assert(Array.isArray(cardKinds) && cardKinds.length > 0,
+    `adapter ${adapterId} must declare at least one process card kind`);
+  const namespace = `${adapterId}.`;
+  const seen = new Set();
+  const entries = [];
+  for (const cardKind of cardKinds) {
+    assert(cardKind && typeof cardKind === "object" && !Array.isArray(cardKind),
+      `adapter ${adapterId} has a malformed card kind declaration`);
+    const id = cardKind.id;
+    assert(typeof id === "string" && id.startsWith(namespace),
+      `adapter ${adapterId} card kind ${id} must use namespace "${namespace}"`);
+    assert(!seen.has(id), `adapter ${adapterId} declares duplicate card kind ${id}`);
+    seen.add(id);
+
+    const semanticRole = typeof cardKind.semantic_role === "string" ? cardKind.semantic_role.trim() : "";
+    assert(semanticRole.toLowerCase() !== ANSWER_SEMANTIC_ROLE && !/\.answer$/i.test(id),
+      `adapter ${adapterId} must not declare the answer skeleton card kind ${id}: ${id}`);
+
+    const label = typeof cardKind.label === "string" ? cardKind.label.trim() : "";
+    assert(label && label.length <= 80 && !/[\u0000-\u001f\u007f]/.test(label),
+      `adapter ${adapterId} card kind ${id} must declare a printable label of at most 80 bytes`);
+
+    const labels = cardKind.labels;
+    const zh = typeof labels?.zh === "string" ? labels.zh.trim() : "";
+    const en = typeof labels?.en === "string" ? labels.en.trim() : "";
+    assert(zh && en, `adapter ${adapterId} card kind ${id} must declare zh/en labels: ${id}`);
+
+    const iconHint = typeof cardKind.icon_hint === "string" ? cardKind.icon_hint.trim() : "";
+    assert(CONTROLLED_CARD_ICON_HINTS.has(iconHint),
+      `adapter ${adapterId} card kind ${id} must declare a controlled icon_hint: ${id}`);
+
+    entries.push({
+      adapterId,
+      cardId: id,
+      semanticRole,
+      renderer: String(cardKind.default_renderer ?? ""),
+      zh,
+      en,
+      iconHint,
+    });
+  }
+  return entries;
+}
+
+/**
+ * 跨宿主比对命名：
+ * - 同一 `semantic_role` + `default_renderer` 组合必须中英文标签一致（
+ *   `codex.skill` 与 `codex.skill-content` 就是靠这层区分「同一角色、不同渲染」）；
+ * - 同一 `semantic_role` 必须全宿主同一个图标键，聚合分组才有一致图标。
+ */
+export function assertCardKindNamingConsistency(entries) {
+  const byCard = new Map();
+  const byRole = new Map();
+  for (const entry of entries) {
+    const cardKey = `${entry.semanticRole}|${entry.renderer}`;
+    const knownCard = byCard.get(cardKey);
+    if (!knownCard) {
+      byCard.set(cardKey, entry);
+    } else {
+      assert(knownCard.zh === entry.zh,
+        `semantic_role ${entry.semanticRole} 的中文名不一致: ${knownCard.cardId} (${knownCard.zh}) vs ${entry.cardId} (${entry.zh})`);
+      assert(knownCard.en === entry.en,
+        `semantic_role ${entry.semanticRole} 的英文名不一致: ${knownCard.cardId} (${knownCard.en}) vs ${entry.cardId} (${entry.en})`);
+    }
+    const knownRole = byRole.get(entry.semanticRole);
+    if (!knownRole) {
+      byRole.set(entry.semanticRole, entry);
+    } else {
+      assert(knownRole.iconHint === entry.iconHint,
+        `semantic_role ${entry.semanticRole} 的图标不一致: ${knownRole.cardId} (${knownRole.iconHint}) vs ${entry.cardId} (${entry.iconHint})`);
+    }
+  }
+  return byRole;
 }
 
 export function extractModuleSpecifiers(sourceText) {

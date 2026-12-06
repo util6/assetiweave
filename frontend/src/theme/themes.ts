@@ -3,6 +3,31 @@ import { defineTheme, type ThemeDefinition, type ThemeId } from "./schema";
 export const DEFAULT_ENTITY_ACCENT_HEX = "#5f7fb8";
 export const DEFAULT_GROUP_COLOR_HEX = "#2f9d78";
 
+/** 主题调色盘中的受控色调槽（ADR-0009），派生卡片默认色的取值域（不含硬编码卡片名）。 */
+export type CardAccentTone =
+  | "amber"
+  | "emerald"
+  | "sky"
+  | "indigo"
+  | "violet"
+  | "ochre"
+  | "gold"
+  | "neutral";
+
+export const CARD_ACCENT_TONE_HEX: Record<CardAccentTone, string> = {
+  amber: "#d08a19",
+  emerald: "#2f9d78",
+  sky: "#46a4d5",
+  indigo: "#4f8bd9",
+  violet: "#9065b0",
+  ochre: "#a07855",
+  gold: "#b99545",
+  neutral: "#71717a",
+};
+
+export const HUE_ACCENT_TONES: ReadonlyArray<Exclude<CardAccentTone, "neutral">> =
+  ["amber", "emerald", "sky", "indigo", "violet", "ochre", "gold"];
+
 const themes = [
   defineTheme({
     id: "promptStudio",

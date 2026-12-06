@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.2",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.9.2-universal.zip",
+      "artifact_size": 332277,
+      "artifact_sha256": "1b61783fb0ca2665cb7f84371e25fabef950b6c42e6339f3f9484146956e3ad6",
+      "changelog_markdown": "## 1.9.2\n\n- Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.9.1",
       "channel": "stable",
       "released_at": "2026-12-04T00:00:00Z",

@@ -278,28 +278,24 @@ pub fn split_turn_triad(
             || is_answer_candidate(adapter_id, part)
         {
             format!("{adapter_id}.reasoning")
-        } else if part.kind == ConversationPartKind::Subagent
-            || part.semantic_role.as_deref() == Some("subagent")
-        {
-            if kind.ends_with(".subagent") || kind == "subagent" {
-                kind.to_string()
-            } else {
-                format!("{adapter_id}.subagent")
-            }
-        } else if part.kind == ConversationPartKind::FileChange
-            || part.semantic_role.as_deref() == Some("file_change")
-        {
-            if kind.ends_with(".file-change")
-                || kind.ends_with(".file_change")
-                || kind == "file-change"
-                || kind == "file_change"
-            {
-                kind.to_string()
-            } else {
-                format!("{adapter_id}.file-change")
-            }
         } else if !kind.is_empty() {
             kind.to_string()
+        } else if part
+            .semantic_role
+            .as_deref()
+            .map(crate::backend::domain::normalize_conversation_semantic_key)
+            .as_deref()
+            == Some("subagent")
+        {
+            format!("{adapter_id}.subagent")
+        } else if part
+            .semantic_role
+            .as_deref()
+            .map(crate::backend::domain::normalize_conversation_semantic_key)
+            .as_deref()
+            == Some("file-change")
+        {
+            format!("{adapter_id}.file-change")
         } else {
             match part.kind {
                 ConversationPartKind::Text => format!("{adapter_id}.reasoning"),

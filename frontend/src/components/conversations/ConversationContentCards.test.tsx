@@ -250,7 +250,7 @@ describe("ConversationContentCards", () => {
       id: "conversation-part-stable",
       legacyAnchorIds: ["conversation-part-stable-reasoning"],
       renderer: "markdown",
-      type: "claude-code.reasoning",
+      type: "reasoning",
     });
     expect(conversationCardColor("claude-code.reasoning", {})).toMatch(
       /^#[0-9a-f]{6}$/,
@@ -804,6 +804,140 @@ describe("ConversationContentCards", () => {
     expect(html).toContain("diff-code-insert");
   });
 
+  it("hides one semantic card in every host from a single aggregate visibility key", () => {
+    const seeds: ConversationContentBlockSeed[] = [
+      {
+        node_id: "part-antigravity-file-change",
+        part_id: "part-antigravity-file-change",
+        adapter_id: "antigravity",
+        kind: "antigravity.file-change",
+        semantic_role: "file-change",
+        renderer: "diff",
+        role: "tool",
+        body: [
+          "--- a/antigravity.ts",
+          "+++ b/antigravity.ts",
+          "@@ -1 +1 @@",
+          "-export const value = 1;",
+          "+export const value = 2;",
+        ].join("\n"),
+        legacy_anchor_ids: [],
+      },
+      {
+        node_id: "part-codex-file-change",
+        part_id: "part-codex-file-change",
+        adapter_id: "codex",
+        kind: "codex.file-change",
+        semantic_role: "file-change",
+        renderer: "diff",
+        role: "tool",
+        body: [
+          "--- a/codex.ts",
+          "+++ b/codex.ts",
+          "@@ -1 +1 @@",
+          "-export const value = 1;",
+          "+export const value = 2;",
+        ].join("\n"),
+        legacy_anchor_ids: [],
+      },
+    ];
+    const nodes = buildConversationDisplayNodesFromNodes(
+      seeds.map((seed, index) => projectedNodeFromSeed(seed, undefined, index)),
+    );
+
+    const visibleHtml = renderToStaticMarkup(
+      <ConversationContentCards blocks={[]} nodes={nodes} t={t} visibility={{}} />,
+    );
+    expect(visibleHtml.match(/data-content-type="file-change"/g)).toHaveLength(2);
+
+    const hiddenHtml = renderToStaticMarkup(
+      <ConversationContentCards
+        blocks={[]}
+        nodes={nodes}
+        t={t}
+        visibility={{ "file-change": false }}
+      />,
+    );
+    expect(hiddenHtml).not.toContain("data-content-type=\"file-change\"");
+    expect(hiddenHtml).not.toContain("codex.ts");
+    expect(hiddenHtml).not.toContain("antigravity.ts");
+  });
+
+  it("ignores host-prefixed visibility keys now that the store is aggregate-keyed", () => {
+    const seed: ConversationContentBlockSeed = {
+      node_id: "part-codex-file-change-legacy-key",
+      part_id: "part-codex-file-change-legacy-key",
+      adapter_id: "codex",
+      kind: "codex.file-change",
+      semantic_role: "file-change",
+      renderer: "diff",
+      role: "tool",
+      body: [
+        "--- a/codex.ts",
+        "+++ b/codex.ts",
+        "@@ -1 +1 @@",
+        "-export const value = 1;",
+        "+export const value = 2;",
+      ].join("\n"),
+      legacy_anchor_ids: [],
+    };
+    const nodes = buildConversationDisplayNodesFromNodes([
+      projectedNodeFromSeed(seed, undefined, 0),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <ConversationContentCards
+        blocks={[]}
+        nodes={nodes}
+        t={t}
+        visibility={{ "codex.file-change": false }}
+      />,
+    );
+
+    expect(html).toContain('data-content-type="file-change"');
+  });
+
+  it("keeps process cards while the Answer skeleton is hidden", () => {
+    const answerSeed: ConversationContentBlockSeed = {
+      node_id: "part-answer",
+      part_id: "part-answer",
+      adapter_id: "codex",
+      kind: "codex.answer",
+      semantic_role: "answer",
+      renderer: "markdown",
+      role: "assistant",
+      body: "Attached answer body",
+      legacy_anchor_ids: [],
+    };
+    const reasoningSeed: ConversationContentBlockSeed = {
+      node_id: "part-reasoning",
+      part_id: "part-reasoning",
+      adapter_id: "codex",
+      kind: "codex.reasoning",
+      semantic_role: "reasoning",
+      renderer: "markdown",
+      role: "assistant",
+      body: "Reasoning body",
+      legacy_anchor_ids: [],
+    };
+    const nodes = buildConversationDisplayNodesFromNodes([
+      projectedNodeFromSeed(answerSeed, undefined, 0),
+      projectedNodeFromSeed(reasoningSeed, undefined, 1),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <ConversationContentCards
+        blocks={[]}
+        nodes={nodes}
+        t={t}
+        visibility={{ answer: false }}
+      />,
+    );
+
+    expect(html).not.toContain("Attached answer body");
+    expect(html).toContain("Reasoning body");
+  });
+
   it("renders an adapter-defined file change as a standalone Diff card", () => {
     const cards: ConversationContentBlockSeed[] = [
       {
@@ -835,7 +969,7 @@ describe("ConversationContentCards", () => {
         block: {
           kind: "codex.file-change",
           renderer: "diff",
-          type: "codex.file-change",
+          type: "file-change",
         },
       },
     ]);
@@ -849,7 +983,7 @@ describe("ConversationContentCards", () => {
       />,
     );
 
-    expect(html).toContain('data-content-type="codex.file-change"');
+    expect(html).toContain('data-content-type="file-change"');
     expect(html).toContain('data-conversation-diff="unified"');
     expect(html).not.toContain("data-conversation-execution-id=");
     expect(html).not.toContain("data-result-summary=");

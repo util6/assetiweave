@@ -32,6 +32,7 @@ import {
   type ConversationSearchFilterValues,
   useConversationSearchDraftFilters,
 } from "./useConversationSearchDraftFilters";
+import { useConversationCardKindRegistry } from "./ConversationCardKindRegistry";
 import { ConversationContentSearchResults } from "./ConversationContentSearchResults";
 
 export * from "./conversationSearchHelpers";
@@ -119,6 +120,7 @@ export function ConversationSearchDialog({
   const lastCompositionEndAtRef = useRef(0);
   const isPasteRef = useRef(false);
   const [, startTransition] = useTransition();
+  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
 
   useEffect(() => {
     onQueryChangeRef.current = onQueryChange;
@@ -209,6 +211,7 @@ export function ConversationSearchDialog({
     () =>
       filterVisibleConversationSearchHits(hits, {
         adapterId: draftAdapterId,
+        definitions: cardDefinitions,
         includePrompts: draftIncludesPrompts,
         selectedCardKinds: draftCardKinds,
         selectedSemanticRoles: draftSemanticRoles,
@@ -216,6 +219,7 @@ export function ConversationSearchDialog({
     [
       hits,
       draftAdapterId,
+      cardDefinitions,
       draftIncludesPrompts,
       draftCardKinds,
       draftSemanticRoles,

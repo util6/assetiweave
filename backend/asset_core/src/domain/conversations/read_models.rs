@@ -48,31 +48,53 @@ impl ConversationExportContentFilter {
         self.0.get(kind).copied().unwrap_or(true)
     }
 
+    fn lookup_visibility(&self, target: &str) -> Option<bool> {
+        if let Some(visible) = self.0.get(target) {
+            return Some(*visible);
+        }
+        let normalized_target = crate::backend::domain::normalize_conversation_semantic_key(target);
+        if normalized_target.is_empty() {
+            return None;
+        }
+        self.0.iter().find_map(|(key, visible)| {
+            (crate::backend::domain::normalize_conversation_semantic_key(key) == normalized_target)
+                .then_some(*visible)
+        })
+    }
+
+    /// 内容节点可见性。
+    ///
+    /// 求值顺序固定为「原始 `node_type` 精确键 → 归一化 `node_type` 键 →
+    /// 归一化聚合键（`semantic_role` 优先，缺省回退去前缀尾段；小写、`_`→`-`）→ 默认可见」，
+    /// 与前端 `conversationCardGroupKeyFor` 保持同一口径，并兼容带下划线的历史过滤键。
     pub fn is_visible_node(&self, kind: &str, semantic_role: Option<&str>) -> bool {
         if let Some(visible) = self.0.get(kind) {
             return *visible;
         }
-        if let Some(role) = semantic_role {
-            if let Some(visible) = self.0.get(role) {
-                return *visible;
+        if let Some(visible) = self.lookup_visibility(kind) {
+            return visible;
+        }
+        let aggregate_key = semantic_role
+            .map(crate::backend::domain::normalize_conversation_semantic_key)
+            .filter(|role| !role.is_empty())
+            .unwrap_or_else(|| {
+                crate::backend::domain::normalize_conversation_semantic_key(
+                    crate::backend::domain::conversation_card_kind_leaf(kind),
+                )
+            });
+        if !aggregate_key.is_empty() {
+            if let Some(visible) = self.lookup_visibility(&aggregate_key) {
+                return visible;
             }
         }
-        self.0
-            .get(kind.rsplit('.').next().unwrap_or(kind))
-            .copied()
-            .unwrap_or(true)
+        true
     }
 }
 
 impl Default for ConversationExportContentFilter {
+    /// 缺省是空映射：未显式置 `false` 的内容节点一律可见。
     fn default() -> Self {
-        Self(BTreeMap::from([
-            ("answer".to_string(), true),
-            ("tool".to_string(), true),
-            ("command".to_string(), true),
-            ("code".to_string(), true),
-            ("result".to_string(), true),
-        ]))
+        Self(BTreeMap::new())
     }
 }
 
@@ -326,6 +348,7 @@ pub struct ConversationSearchScope {
     pub semantic_roles: Vec<String>,
     pub include_prompts: bool,
     pub include_cards: bool,
+    pub include_answers: bool,
     pub since: Option<String>,
     pub until: Option<String>,
     pub timeline: bool,
@@ -355,3 +378,7 @@ pub struct ConversationSearchIncrementalScope {
     pub included_run_count: usize,
     pub changed_session_count: usize,
 }
+
+#[cfg(test)]
+#[path = "read_models_tests.rs"]
+mod tests;

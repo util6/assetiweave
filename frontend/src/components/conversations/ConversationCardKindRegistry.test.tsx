@@ -2,11 +2,13 @@
 
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
+import { I18nProvider } from "../../i18n/I18nProvider";
 import {
   ConversationCardKindIcon,
   ConversationCardKindRegistryProvider,
-  conversationCardPresentationKind,
-  isRedundantConversationCardKind,
+  conversationCardGroupKeyFor,
+  isAnswerConversationCardKind,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
 
@@ -72,7 +74,7 @@ it("uses the Core built-in icon before the renderer fallback", () => {
   expect(document.querySelector("svg.lucide-wrench")).toBeTruthy();
 });
 
-it("keeps one presentation type for namespaced built-in semantics", () => {
+it("resolves namespaced cards to their aggregate key and only drops answer", () => {
   const definition = {
     id: "claude-code.command",
     semantic_role: "command",
@@ -82,15 +84,16 @@ it("keeps one presentation type for namespaced built-in semantics", () => {
   };
 
   expect(
-    conversationCardPresentationKind(definition.id, definition.semantic_role),
+    conversationCardGroupKeyFor(definition.id, definition.semantic_role),
   ).toBe("command");
-  expect(isRedundantConversationCardKind(definition.id, definition)).toBe(true);
   expect(
-    isRedundantConversationCardKind("claude-code.reasoning", {
-      ...definition,
-      id: "claude-code.reasoning",
-      semantic_role: "reasoning",
-    }),
+    isAnswerConversationCardKind(definition.id, definition.semantic_role),
+  ).toBe(false);
+  expect(isAnswerConversationCardKind("claude-code.answer", "answer")).toBe(
+    true,
+  );
+  expect(
+    isAnswerConversationCardKind("claude-code.reasoning", "reasoning"),
   ).toBe(false);
 });
 
@@ -126,4 +129,137 @@ it("refreshes after Adapter changes without retaining an uninstalled Manifest de
   expect(await screen.findByText("Custom trace")).toBeTruthy();
   window.dispatchEvent(new Event("assetiweave:conversation-adapters-changed"));
   expect(await screen.findByText("unregistered")).toBeTruthy();
+});
+
+it("publishes aggregated groups with the fixed Answer skeleton", async () => {
+  listAdapters.mockResolvedValue([
+    {
+      id: "antigravity",
+      name: "Antigravity",
+      card_kinds: [
+        {
+          id: "antigravity.answer",
+          semantic_role: "answer",
+          label: "Answer",
+          default_renderer: "markdown",
+          allowed_renderers: ["markdown"],
+        },
+        {
+          id: "antigravity.tool",
+          semantic_role: "tool",
+          label: "Tool",
+          default_renderer: "plain",
+          allowed_renderers: ["plain"],
+        },
+        {
+          id: "antigravity.mcp",
+          semantic_role: "mcp",
+          label: "MCP",
+          default_renderer: "json",
+          allowed_renderers: ["json"],
+        },
+      ],
+    },
+    {
+      id: "codex",
+      name: "Codex",
+      card_kinds: [
+        {
+          id: "codex.tool",
+          semantic_role: "tool",
+          label: "Tool",
+          default_renderer: "plain",
+          allowed_renderers: ["plain"],
+        },
+        {
+          id: "codex.file-change",
+          semantic_role: "file-change",
+          label: "文件更改",
+          default_renderer: "diff",
+          allowed_renderers: ["diff"],
+        },
+      ],
+    },
+  ]);
+
+  function Probe() {
+    const { groups, answerCard } = useConversationCardKindRegistry();
+    return (
+      <span>
+        {groups
+          .map(
+            (group) => `${group.kind}:${group.groupKey}:${group.adapterCount}`,
+          )
+          .join("|")}
+        {` / ${answerCard.groupKey}`}
+      </span>
+    );
+  }
+
+  render(
+    <ConversationCardKindRegistryProvider>
+      <Probe />
+    </ConversationCardKindRegistryProvider>,
+  );
+
+  expect(
+    await screen.findByText(
+      "shared:tool:2|scoped:file-change:1|scoped:mcp:1 / answer",
+    ),
+  ).toBeTruthy();
+});
+
+it("updates elected group labels reactively when i18n language changes at runtime", async () => {
+  listAdapters.mockResolvedValue([
+    {
+      id: "antigravity",
+      name: "Antigravity",
+      card_kinds: [
+        {
+          id: "antigravity.plan",
+          semantic_role: "plan",
+          label: "Plan",
+          labels: { zh: "任务列表", en: "Plan" },
+          default_renderer: "markdown",
+          allowed_renderers: ["markdown"],
+        },
+      ],
+    },
+    {
+      id: "codex",
+      name: "Codex",
+      card_kinds: [
+        {
+          id: "codex.plan",
+          semantic_role: "plan",
+          label: "Plan",
+          labels: { zh: "任务列表", en: "Plan" },
+          default_renderer: "markdown",
+          allowed_renderers: ["markdown"],
+        },
+      ],
+    },
+  ]);
+
+  const i18n = createAppI18nSync("zh");
+  function Probe() {
+    const { groups } = useConversationCardKindRegistry();
+    return <span>{groups[0]?.displayLabel ?? "loading"}</span>;
+  }
+
+  render(
+    <I18nProvider i18n={i18n}>
+      <ConversationCardKindRegistryProvider>
+        <Probe />
+      </ConversationCardKindRegistryProvider>
+    </I18nProvider>,
+  );
+
+  expect(await screen.findByText("任务列表")).toBeTruthy();
+
+  await act(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  expect(await screen.findByText("Plan")).toBeTruthy();
 });

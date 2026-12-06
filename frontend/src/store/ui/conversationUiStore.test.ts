@@ -59,6 +59,7 @@ describe("conversationUiStore", () => {
     expect(slices.session.selectedSessionId).toBeNull();
     expect(slices.session.sessionView).toBe("browser");
     expect(slices.session.browserScrollTop).toBe(0);
-    expect(slices.session.contentVisibility.tool).toBe(true);
+    // 缺省集合只保留 `Answer` 骨架；未出现的键语义为「可见」。
+    expect(slices.session.contentVisibility).toEqual({ answer: true });
   });
 });

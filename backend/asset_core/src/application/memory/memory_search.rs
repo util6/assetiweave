@@ -56,6 +56,7 @@ impl AppService {
                     semantic_roles: Vec::new(),
                     include_prompts: None,
                     include_cards: None,
+                    include_answers: None,
                     since: params.since.clone(),
                     until: params.until.clone(),
                     timeline: false,

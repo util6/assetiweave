@@ -30,21 +30,17 @@ import { revealPath } from "../../services/catalog";
 import { TruncatedText } from "../foundation/TruncatedText";
 import {
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
-  type ConversationCardRenderer,
   type ConversationContentNode,
   type ConversationContentType,
   type ConversationContentVisibility,
   type ConversationPart,
-  type ConversationPartRole,
   type ConversationRecordKind,
 } from "../../types";
 import {
   DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
   DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
-  DEFAULT_FALLBACK_CARD_COLOR,
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
-  SEMANTIC_FALLBACK_CARD_COLORS,
   normalizeConversationTranslationTargetLanguage,
   type ConversationContentCardColorSettings,
   type ResolvedConversationTranslationSettings,
@@ -56,8 +52,9 @@ import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
 import {
   ConversationCardKindIcon,
-  conversationCardPresentationKind,
+  resolveConversationCardColor,
   useConversationCardKindRegistry,
+  type ConversationCardGroup,
 } from "./ConversationCardKindRegistry";
 import type { SubagentDispatchPortalViewModel } from "./conversationSubagents";
 import { SubagentPortalCard } from "./SubagentPortalCard";
@@ -65,8 +62,41 @@ import {
   ConversationDiff,
   summarizeConversationDiff,
 } from "./ConversationDiff";
+import {
+  buildConversationCardPreview,
+  clearCopiedResetTimer,
+  conversationCardColor,
+  conversationCardDomId,
+  conversationCardLabel,
+  conversationContentVisibilityKey,
+  createDeclaredContentBlock,
+  errorMessage,
+  isFailedResult,
+  isSuccessfulCommand,
+  isSuccessfulResult,
+  legacyRenderer,
+  removeRecordKey,
+  shouldDisplayContentBlock,
+  translationButtonLabel,
+  translationPhaseLabel,
+  withAlpha,
+  writeClipboardText,
+  type ConversationContentBlock,
+  type ConversationContentBlockSeed,
+  type ConversationContentFormat,
+  type ConversationDisplayNode,
+} from "./conversationContentCardHelpers";
 
-export type ConversationContentFormat = "plain" | "markdown";
+export {
+  conversationCardColor,
+  conversationCardDomId,
+  conversationCardLabel,
+  conversationContentVisibilityKey,
+  type ConversationContentBlock,
+  type ConversationContentBlockSeed,
+  type ConversationContentFormat,
+  type ConversationDisplayNode,
+};
 
 export { DEFAULT_CONVERSATION_CONTENT_VISIBILITY } from "../../types";
 export type {
@@ -89,69 +119,6 @@ export type {
   ConversationTranslationTaskController,
   TranslationAvailabilityStatus,
 } from "./useConversationContentController";
-
-export interface ConversationContentBlock {
-  id: string;
-  kind?: string;
-  partId?: string;
-  type: ConversationContentType;
-  renderer?: ConversationCardRenderer;
-  legacyAnchorIds?: string[];
-  role: ConversationPartRole;
-  text: string;
-  format?: ConversationContentFormat;
-  language?: string | null;
-  cwd?: string | null;
-  status?: string | null;
-  exitCode?: number | null;
-  translatedText?: string | null;
-  commandLabel?: string | null;
-  signal?: "ambient" | "focus" | string | null;
-  filePath?: string | null;
-  toolName?: string | null;
-  /** 子代理锚点卡片的内联视图模型；仅 `subagent_portal` 渲染器使用。 */
-  portal?: SubagentDispatchPortalViewModel | null;
-}
-
-export type ConversationContentBlockSeed = {
-  node_id: string;
-  part_id: string;
-  adapter_id?: string;
-  kind: string;
-  semantic_role?: string | null;
-  renderer: ConversationCardRenderer;
-  role: ConversationPartRole;
-  body: string;
-  language?: string | null;
-  cwd?: string | null;
-  status?: string | null;
-  exit_code?: number | null;
-  translated_body?: string | null;
-  command_label?: string | null;
-  source_execution_id?: string | null;
-  legacy_anchor_ids: string[];
-};
-
-export type ConversationDisplayNode =
-  | {
-      type: "card";
-      turnId: string;
-      block: ConversationContentBlock;
-    }
-  | {
-      type: "execution";
-      turnId: string;
-      sourceExecutionId: string;
-      commands: ConversationContentBlock[];
-      results: ConversationContentBlock[];
-    };
-
-export function conversationCardDomId(blockId: string) {
-  return `conversation-card-${blockId}`;
-}
-
-const adapterBrowseMarkerPattern =
-  /\s*\[AssetIWeave adapter (?:truncated \d+ characters for browsing|compacted low-signal tool output for browsing; original \d+ characters)\.\]/g;
 
 export function buildConversationContentBlocks(
   parts: ConversationPart[],
@@ -226,7 +193,7 @@ function conversationContentBlockSeedToBlock(
     id: card.node_id,
     kind: card.kind,
     partId: card.part_id,
-    type: conversationCardPresentationKind(card.kind, card.semantic_role),
+    type: conversationContentVisibilityKey(card.kind, card.semantic_role),
     renderer: card.renderer,
     legacyAnchorIds: card.legacy_anchor_ids,
     role: card.role,
@@ -253,7 +220,7 @@ function conversationContentNodeToBlock(
     id: node.node_id,
     kind: node.node_type,
     partId: node.part_id,
-    type: conversationCardPresentationKind(node.node_type, node.semantic_role),
+    type: conversationContentVisibilityKey(node.node_type, node.semantic_role),
     renderer: node.renderer,
     legacyAnchorIds: node.legacy_anchor_ids,
     role: node.role,
@@ -582,20 +549,20 @@ export function ConversationContentCards({
   visibility: ConversationContentVisibility;
 }) {
   const displayNodes = nodes;
+  // Resolve every card to its aggregate key first, so a shared switch turns off
+  // the same semantic content in every host.
+  const isBlockVisible = (block: ConversationContentBlock) =>
+    visibility[conversationContentVisibilityKey(block.type)] ?? true;
   const visibleNodes = displayNodes.flatMap(
     (node): ConversationDisplayNode[] => {
       if (node.type === "card") {
-        return (visibility[node.block.type] ?? true) &&
-          shouldDisplayContentBlock(node.block)
+        return isBlockVisible(node.block) && shouldDisplayContentBlock(node.block)
           ? [node]
           : [];
       }
-      const commands = node.commands.filter(
-        (block) => visibility[block.type] ?? true,
-      );
+      const commands = node.commands.filter(isBlockVisible);
       const results = node.results.filter(
-        (block) =>
-          (visibility[block.type] ?? true) && shouldDisplayContentBlock(block),
+        (block) => isBlockVisible(block) && shouldDisplayContentBlock(block),
       );
       if (commands.length === 1 && results.length === 0) {
         return commands.map((command) => ({
@@ -997,16 +964,23 @@ function ConversationContentCard({
   translationTargetLanguage: ConversationTranslationTargetLanguage;
 }) {
   const renderer = block.renderer ?? legacyRenderer(block.type, block.format);
-  const { definitions } = useConversationCardKindRegistry();
+  const { definitions, groups } = useConversationCardKindRegistry();
+  const visibilityKey = conversationContentVisibilityKey(block.type);
+  const group: ConversationCardGroup | null =
+    groups.find((entry) => entry.groupKey === visibilityKey) ?? null;
   const definition =
     (block.kind ? definitions.get(block.kind) : undefined) ??
+    definitions.get(visibilityKey) ??
     (block.type ? definitions.get(block.type) : undefined);
-  const label = definition?.label ?? conversationCardLabel(block.type, t);
+  const label =
+    group?.displayLabel ??
+    definition?.label ??
+    conversationCardLabel(block.type, t);
   const role = t(`conversation.part.role.${block.role}` as TranslationKey);
-  const accentColor = conversationCardColor(
-    block.type,
+  const accentColor = resolveConversationCardColor(
+    visibilityKey,
     colors,
-    definition?.semantic_role,
+    group,
   );
   const copyLabel = copied
     ? t("conversation.content.copied")
@@ -1693,154 +1667,6 @@ function LocalPathCardBody({
   );
 }
 
-const builtInCardKinds = new Set([
-  "answer",
-  "tool",
-  "command",
-  "code",
-  "result",
-  "ambient",
-  "subagent",
-]);
-
-export function conversationCardLabel(kind: string, t: Translator) {
-  if (kind === "prompt_envelope" || kind.endsWith(".prompt_envelope")) {
-    return t("conversation.content.promptEnvelope");
-  }
-  if (builtInCardKinds.has(kind)) {
-    return t(`conversation.content.${kind}` as TranslationKey);
-  }
-  const segments = kind.split(".");
-  const leaf = segments[segments.length - 1] ?? kind;
-  return (
-    leaf
-      .split(/[-_]+/)
-      .filter(Boolean)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(" ") || kind
-  );
-}
-
-export function conversationCardColor(
-  kind: string,
-  colors: ConversationContentCardColorSettings,
-  semanticRole?: string | null,
-) {
-  if (colors[kind]) return colors[kind];
-  if (semanticRole && colors[semanticRole]) return colors[semanticRole];
-
-  const leaf = kind.includes(".")
-    ? kind.slice(kind.lastIndexOf(".") + 1)
-    : kind;
-  if (colors[leaf]) return colors[leaf];
-
-  if (semanticRole && SEMANTIC_FALLBACK_CARD_COLORS[semanticRole]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[semanticRole];
-  }
-  if (SEMANTIC_FALLBACK_CARD_COLORS[leaf]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[leaf];
-  }
-  if (SEMANTIC_FALLBACK_CARD_COLORS[kind]) {
-    return SEMANTIC_FALLBACK_CARD_COLORS[kind];
-  }
-
-  return DEFAULT_FALLBACK_CARD_COLOR;
-}
-
-function translationButtonLabel({
-  hasTranslation,
-  label,
-  status,
-  t,
-  targetLanguage,
-  translating,
-}: {
-  hasTranslation: boolean;
-  label: string;
-  status: TranslationAvailabilityStatus;
-  t: Translator;
-  targetLanguage: string;
-  translating: boolean;
-}) {
-  if (translating) {
-    return t("conversation.content.translating");
-  }
-  if (status === "checking" || status === "idle") {
-    return t("conversation.content.translationChecking");
-  }
-  if (status === "unavailable") {
-    return t("conversation.content.translationUnavailable");
-  }
-  return hasTranslation
-    ? t("conversation.content.retranslate", {
-        language: targetLanguage,
-        type: label,
-      })
-    : t("conversation.content.translate", {
-        language: targetLanguage,
-        type: label,
-      });
-}
-
-function translationPhaseLabel(phase: AiExecutionPhase, t: Translator) {
-  return t(`conversation.content.translationPhase.${phase}` as TranslationKey);
-}
-
-function removeRecordKey<T>(record: Record<string, T>, key: string) {
-  if (!(key in record)) return record;
-  const next = { ...record };
-  delete next[key];
-  return next;
-}
-
-function normalizeResultPreviewText(value: string) {
-  return value.replace(/\r\n?/g, "\n").trimEnd();
-}
-
-function buildConversationCardPreview(
-  value: string,
-  lineLimit: number,
-  expanded: boolean,
-) {
-  const safeLineLimit = Number.isFinite(lineLimit)
-    ? Math.max(1, Math.round(lineLimit))
-    : DEFAULT_RESULT_PREVIEW_LINE_LIMIT;
-  const formattedValue = normalizeResultPreviewText(value);
-  const lines = formattedValue.split("\n");
-  const hasOverflow = lines.length > safeLineLimit;
-
-  return {
-    hasOverflow,
-    lines,
-    visibleLineCount: hasOverflow && !expanded ? safeLineLimit : lines.length,
-    visibleValue:
-      hasOverflow && !expanded
-        ? lines.slice(0, safeLineLimit).join("\n")
-        : formattedValue,
-  };
-}
-
-function clearCopiedResetTimer(timerRef: { current: number | null }) {
-  if (timerRef.current === null) return;
-  window.clearTimeout(timerRef.current);
-  timerRef.current = null;
-}
-
-async function writeClipboardText(value: string) {
-  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-    throw new Error("Clipboard API is unavailable");
-  }
-  await navigator.clipboard.writeText(value);
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function withAlpha(hexColor: string, alpha: string) {
-  return `${hexColor}${alpha}`;
-}
-
 function BlockMetadata({
   block,
   t,
@@ -1871,179 +1697,4 @@ function BlockMetadata({
       ))}
     </div>
   );
-}
-
-function isSuccessfulCommand(block: ConversationContentBlock) {
-  if (block.type !== "command") return false;
-  if (block.exitCode === 0) return true;
-  return [
-    "success",
-    "succeeded",
-    "completed",
-    "complete",
-    "done",
-    "ok",
-  ].includes(block.status?.toLowerCase() ?? "");
-}
-
-function isSuccessfulResult(block: ConversationContentBlock) {
-  if (block.type !== "result") return false;
-  if (block.exitCode === 0) return true;
-  return [
-    "success",
-    "succeeded",
-    "completed",
-    "complete",
-    "done",
-    "ok",
-  ].includes(block.status?.toLowerCase() ?? "");
-}
-
-function isFailedResult(block: ConversationContentBlock) {
-  if (block.type !== "result") return false;
-  if (block.exitCode != null && block.exitCode !== 0) return true;
-  return [
-    "error",
-    "failed",
-    "failure",
-    "cancelled",
-    "canceled",
-    "interrupted",
-    "timeout",
-    "timed_out",
-  ].includes(block.status?.toLowerCase() ?? "");
-}
-
-function shouldDisplayContentBlock(block: ConversationContentBlock) {
-  if (block.type !== "result") return true;
-  const renderer = block.renderer ?? legacyRenderer(block.type, block.format);
-  const text = block.text.trim();
-  if (renderer === "diff") return text.length > 0;
-  if (isSuccessfulResult(block)) return false;
-  if (/^(?:\{\}|\[\]|null|undefined)$/i.test(text)) return false;
-  return text.length > 0 || isFailedResult(block);
-}
-
-function createBlock(
-  part: ConversationPart,
-  type: ConversationContentType,
-  value?: string | null,
-  suffix: string = type,
-  metadataMode: "all" | "command" | "result" = "all",
-  overrides: Partial<ConversationContentBlock> = {},
-): ConversationContentBlock[] {
-  const text = visibleCardText(value) ?? "";
-  const hasOverride = (key: keyof ConversationContentBlock) =>
-    Object.prototype.hasOwnProperty.call(overrides, key) &&
-    overrides[key] !== undefined;
-  const status = hasOverride("status") ? overrides.status : part.status;
-  const exitCode = hasOverride("exitCode")
-    ? overrides.exitCode
-    : part.exit_code;
-  const renderer = overrides.renderer ?? legacyRenderer(type, overrides.format);
-  const statusOnlyResult =
-    type === "result" &&
-    (status != null || exitCode != null || renderer === "diff");
-  if (!text && !statusOnlyResult) return [];
-
-  const signal = overrides.signal ?? part.signal ?? null;
-  const filePath = overrides.filePath ?? part.file_path ?? null;
-  const toolName = overrides.toolName ?? part.tool_name ?? null;
-  const commandLabel = part.command_label ?? null;
-
-  return [
-    {
-      id: `${part.id}-${suffix}`,
-      partId: part.id,
-      type,
-      renderer,
-      role: part.role,
-      text,
-      commandLabel,
-      translatedText: part.translated_text,
-      format: overrides.format,
-      signal,
-      filePath,
-      toolName,
-      language: hasOverride("language")
-        ? overrides.language
-        : metadataMode === "result"
-          ? null
-          : part.language,
-      cwd: hasOverride("cwd")
-        ? overrides.cwd
-        : metadataMode === "result"
-          ? null
-          : part.cwd,
-      status: hasOverride("status")
-        ? overrides.status
-        : metadataMode === "command"
-          ? null
-          : part.status,
-      exitCode: hasOverride("exitCode")
-        ? overrides.exitCode
-        : metadataMode === "command"
-          ? null
-          : part.exit_code,
-    },
-  ];
-}
-
-function createDeclaredContentBlock(
-  part: ConversationPart,
-): ConversationContentBlock[] {
-  if (!part.content_card) return [];
-
-  const renderer =
-    part.content_card.renderer ??
-    (part.content_card.kind.endsWith(".answer") ||
-    part.content_card.semantic_role === "answer"
-      ? "markdown"
-      : "plain");
-  const declaredType = contentTypeValue(part.content_card.kind);
-  if (!declaredType) return [];
-  const type = conversationCardPresentationKind(declaredType);
-  return createBlock(
-    part,
-    type,
-    defaultContentCardText(part, type),
-    type,
-    "all",
-    {
-      renderer,
-      format: renderer === "markdown" ? "markdown" : "plain",
-    },
-  );
-}
-
-function contentTypeValue(value: unknown): ConversationContentType | null {
-  return typeof value === "string" && /^[a-z0-9][a-z0-9._-]{0,127}$/.test(value)
-    ? value
-    : null;
-}
-
-function legacyRenderer(
-  type: ConversationContentType,
-  format?: ConversationContentFormat,
-): ConversationCardRenderer {
-  if (type === "command") return "command";
-  if (type === "code") return "code";
-  if (type === "result") return "terminal_output";
-  if (format === "plain") return "plain";
-  return "markdown";
-}
-
-function defaultContentCardText(
-  part: ConversationPart,
-  type: ConversationContentType,
-) {
-  if (type === "command") {
-    return part.command?.trim() || part.text;
-  }
-  return part.text ?? part.command;
-}
-
-function visibleCardText(value?: string | null) {
-  const text = value?.replace(adapterBrowseMarkerPattern, "").trim();
-  return text || undefined;
 }

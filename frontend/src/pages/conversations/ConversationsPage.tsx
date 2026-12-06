@@ -39,13 +39,13 @@ import {
 } from "../../components/common/rendering";
 import type { NotificationMessage } from "../../components/notifications/NotificationBanner";
 import {
-  conversationCardColor,
-  conversationCardLabel,
   conversationCardDomId,
+  conversationContentVisibilityKey,
   DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
   type ConversationContentType,
   type ConversationContentVisibility,
 } from "../../components/conversations/ConversationContentCards";
+import { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
 import {
   buildConversationTurnPresentation,
   collectConversationTurnBlocks,
@@ -69,8 +69,6 @@ import {
 import { MarkdownContent } from "../../components/conversations/ConversationMarkdown";
 import {
   ConversationCardKindIcon,
-  conversationCardPresentationKind,
-  isRedundantConversationCardKind,
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
@@ -238,6 +236,7 @@ export function ConversationsPage({
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
+  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
     activeSearchTarget,
@@ -595,7 +594,7 @@ export function ConversationsPage({
     const kinds =
       sessionDetail?.turns.flatMap((turnDetail) =>
         turnDetail.projected_content_nodes.map((node) =>
-          conversationCardPresentationKind(node.node_type, node.semantic_role),
+          conversationContentVisibilityKey(node.node_type, node.semantic_role),
         ),
       ) ?? [];
     if (kinds.length === 0) return;
@@ -951,13 +950,17 @@ export function ConversationsPage({
         focusSearchTarget(
           searchTarget,
           resolved.cardType && resolved.cardType !== "prompt"
-            ? conversationCardPresentationKind(resolved.cardType)
+            ? conversationContentVisibilityKey(
+                resolved.cardType,
+                cardDefinitions.get(resolved.cardType)?.semantic_role ?? null,
+              )
             : undefined,
         );
       }
     }
     consumeNavigationTarget(navigationTarget.nonce);
   }, [
+    cardDefinitions,
     consumeNavigationTarget,
     currentRecordKind,
     focusSearchTarget,
@@ -1302,11 +1305,20 @@ export function ConversationsPage({
         });
       }
       if (hit.card_type !== "prompt") {
-        updateContentVisibility(hit.card_type, true);
+        // 命中跳转必须让该命中所属的聚合项（或 Answer 骨架）可见：
+        // 保存的是聚合键，因此此前在别的宿主里关掉同类卡片时也能恢复定位。
+        const semanticRole =
+          cardDefinitions.get(hit.card_type)?.semantic_role ?? null;
+        const visibilityKey = conversationContentVisibilityKey(
+          hit.card_type,
+          semanticRole,
+        );
+        updateContentVisibility(visibilityKey, true);
       }
       refetchOpenSessionDetail(hit.session.id);
     },
     [
+      cardDefinitions,
       currentRecordKind,
       openConversationTarget,
       openDetachedSession,
@@ -1902,19 +1914,7 @@ export function ConversationShell(props: {
   );
 }
 
-export function conversationContentTypesForTurns(
-  turns: readonly ConversationTurnDetail[],
-): ConversationContentType[] {
-  return Array.from(
-    new Set(
-      turns.flatMap((turnDetail) =>
-        turnDetail.projected_content_nodes.map((node) =>
-          conversationCardPresentationKind(node.node_type, node.semantic_role),
-        ),
-      ),
-    ),
-  );
-}
+export { conversationContentTypesForTurns } from "../../components/conversations/conversationContentCardHelpers";
 
 export function canonicalConversationAppName(
   appId: string,
