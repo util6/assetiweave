@@ -28,19 +28,18 @@ function headerShell(): HTMLElement {
 }
 
 describe("ConversationShell scroll wiring", () => {
-  it("ignores scrolls from nested local scroll regions and follows the bounded surface", () => {
+  it("ignores local scroll surfaces and applies Top-Pinned Reveal on the primary surface", () => {
     render(
       <I18nProvider>
         <ConversationShell
           onManualOpen={vi.fn()}
-          subtitle="subtitle"
           t={t}
           title="Shell title"
         >
-          <div data-testid="local-scroller" style={{ overflowY: "auto" }}>
+          <RenderSafeScrollSurface data-testid="local-scroller">
             <div style={{ height: 2000 }}>Local overflow content</div>
-          </div>
-          <RenderSafeScrollSurface data-testid="surface">
+          </RenderSafeScrollSurface>
+          <RenderSafeScrollSurface data-testid="surface" scrollRole="primary">
             <div style={{ height: 2000 }}>Bounded surface content</div>
           </RenderSafeScrollSurface>
         </ConversationShell>
@@ -56,15 +55,22 @@ describe("ConversationShell scroll wiring", () => {
     });
     expect(headerShell().dataset.collapsed).toBe("false");
 
-    // 有界滚动面才是页头的滚动主体。
+    // 主滚动面下滑离开顶部阈值 -> 折叠
     const surface = screen.getByTestId("surface");
     act(() => {
       fireEvent.scroll(surface, { target: { scrollTop: 300 } });
     });
     expect(headerShell().dataset.collapsed).toBe("true");
 
+    // 中段向上滚动 -> 依然保持折叠
     act(() => {
       fireEvent.scroll(surface, { target: { scrollTop: 120 } });
+    });
+    expect(headerShell().dataset.collapsed).toBe("true");
+
+    // 回到顶部阈值内 -> 展开
+    act(() => {
+      fireEvent.scroll(surface, { target: { scrollTop: 5 } });
     });
     expect(headerShell().dataset.collapsed).toBe("false");
   });

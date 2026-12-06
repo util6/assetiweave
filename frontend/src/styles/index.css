@@ -2051,13 +2051,16 @@
 
 .app-bounded-route > header,
 .app-bounded-route > [data-toolbar-root],
+.app-bounded-route > [data-workspace-toolbar],
 .app-bounded-route > .sticky {
   flex-shrink: 0;
 }
 
 /* Toolbars stay outside bounded routes' scroll surfaces; retain their visual recipe. */
 .app-bounded-route > [data-toolbar-root],
-.app-bounded-route > .sticky {
+.app-bounded-route > .sticky,
+.app-bounded-route [data-workspace-toolbar] > [data-toolbar-root],
+.app-bounded-route [data-workspace-toolbar] > .sticky {
   position: relative;
   top: auto;
 }

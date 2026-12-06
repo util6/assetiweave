@@ -177,6 +177,7 @@ function DiagnosticPage() {
       onPromptToggle={noop}
       onSemanticRoleToggle={noop}
       onShowAllCardTypes={noop}
+      scrollRole="primary"
       selectedCardKinds={[]}
       selectedSemanticRoles={[]}
       t={t}
@@ -311,7 +312,6 @@ function DiagnosticPage() {
         {mode !== "assets" ? (
           <ConversationShell
             title="Rendering diagnostics"
-            subtitle=""
             t={t}
             onManualOpen={noop}
             headerActions={controls}

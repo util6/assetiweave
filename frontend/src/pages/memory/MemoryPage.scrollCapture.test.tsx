@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryTaskProvider } from "../../app/backgroundTasks/MemoryTaskProvider";
 import { createAppI18nSync } from "../../i18n/createAppI18n";
@@ -85,7 +91,21 @@ vi.mock("../../services/memory", () => ({
   cancelMemoryPublicTask: vi.fn(),
   retryMemoryPublicTask: vi.fn(),
   subscribeMemoryTasks: vi.fn(async () => () => {}),
-  createMemoryRecallSession: vi.fn(),
+  createMemoryRecallSession: vi.fn(async () => ({
+    id: "recall-1",
+    scope: {
+      app_id: null,
+      source_id: null,
+      project_path: null,
+      session_id: null,
+    },
+    projectPath: "",
+    agentId: "codex",
+    model: null,
+    activeTurnId: null,
+    turnCount: 0,
+    turns: [],
+  })),
   getMemoryRecallSession: vi.fn(async () => null),
   searchMemoryRecall: vi.fn(async () => null),
   sendMemoryRecallTurn: vi.fn(),
@@ -126,16 +146,12 @@ describe("MemoryPage 页头滚动捕获", () => {
     expect(await screen.findByText("Completed node summary")).toBeTruthy();
 
     const header = container.querySelector("[data-collapsed]");
-    const primary = container.querySelector(
-      '[data-collapsible-scroll="primary"]',
-    );
-    const secondary = Array.from(
-      container.querySelectorAll(".overflow-y-auto"),
-    ).find((element) => !element.hasAttribute("data-collapsible-scroll"));
+    const primary = container.querySelector('[data-scroll-role="primary"]');
+    const secondary = container.querySelector('[data-scroll-role="local"]');
 
     expect(header).toBeTruthy();
     expect(primary).toBeInstanceOf(HTMLElement);
-    // 第一个未打标记的溢出容器即左栏侧边栏，用来代表所有次级滚动面板。
+    // 左栏侧边栏使用 RenderSafeScrollSurface 默认的 scrollRole="local"。
     expect(secondary).toBeInstanceOf(HTMLElement);
     if (!header || !primary || !secondary) return;
 
@@ -152,6 +168,43 @@ describe("MemoryPage 页头滚动捕获", () => {
 
     secondary.scrollTop = 0;
     fireEvent.scroll(secondary);
+    expect(header.getAttribute("data-collapsed")).toBe("true");
+
+    primary.scrollTop = 0;
+    fireEvent.scroll(primary);
+    expect(header.getAttribute("data-collapsed")).toBe("false");
+  });
+
+  it("切换回溯视图后仍由右侧主滚动区驱动页头，左侧会话列表保持局部滚动隔离", async () => {
+    const { container } = render(
+      <I18nProvider i18n={createAppI18nSync("zh")}>
+        <MemoryTaskProvider>
+          <MemoryPage activeSubNavId="recall" />
+        </MemoryTaskProvider>
+      </I18nProvider>,
+    );
+
+    const primary = await waitFor(() => {
+      const element = container.querySelector('[data-scroll-role="primary"]');
+      expect(element).toBeInstanceOf(HTMLElement);
+      return element as HTMLElement;
+    });
+    const local = container.querySelector('[data-scroll-role="local"]');
+    const header = container.querySelector("[data-collapsed]");
+
+    expect(local).toBeInstanceOf(HTMLElement);
+    expect(header).toBeInstanceOf(HTMLElement);
+    if (!local || !header) return;
+
+    expect(local.contains(primary)).toBe(false);
+    expect(header.getAttribute("data-collapsed")).toBe("false");
+
+    local.scrollTop = 320;
+    fireEvent.scroll(local);
+    expect(header.getAttribute("data-collapsed")).toBe("false");
+
+    primary.scrollTop = 320;
+    fireEvent.scroll(primary);
     expect(header.getAttribute("data-collapsed")).toBe("true");
 
     primary.scrollTop = 0;

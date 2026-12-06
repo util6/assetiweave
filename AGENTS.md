@@ -8,7 +8,7 @@
 - **用户级插件启用唯一声明源（ADR-0025）**：插件启停（`com.assetiweave.*` 是否启用）以 SQLite 独立声明表 `plugin_enablements` 为**唯一声明式真相源**（与包健康状态 `app_extensions.runtime_status` 及适配表行 Projection 完全解耦；仅首次升级时从 `$ASSETIWEAVE_HOME/plugins.json` 只读导入一次，运行时已退役 `plugins.json` 读写与文件监听器）。写声明时必须在同一 SQLite 事务内通过 `bump_state_revision_all_tenants_sqlx` 推进全部租户的 `adapters` 域修订。SQLite 的业务表、账号资产、同步游标（`conversation_sync_cursors`）与内部数据流身份（`conversation_streams`，无 `enabled` 列、无用户暴露面）不承载启停决策；**严禁**把启用开关写回 `conversation_adapters.enabled`、在常驻进程内存缓存启用集合，或让启动对账/包异常检测反向改写 `plugin_enablements`。网页账号的独立启停继续由 `accounts.status` 管理，执行条件为「插件已声明启用 && 账号 Active」。
 - **单层直接软链接**：默认采用从目标 App 目录直连真实源资产的单层直接软链接，禁止私自引入中间软链接池。
 - **长任务与并发安全**：目录扫描、大批量挂载、远程拉取、会话同步等 I/O 密集操作必须后台化，禁止在耗时任务期间持有全局应用锁阻塞 UI 或核心读写。
-- **前端视觉规范红线**：所有页面与组件必须严格遵循 ADR-0009 与 `agent-docs/governance/frontend-design-system.md` (AssetIWeave UI)。严禁自由发挥、严禁在交互控件上使用 `rounded-sm`/`rounded-md` 等生硬方角破坏流体质感、严禁 Ad-hoc 拼凑未经设计系统收口的按钮与输入框。新 UI 必须以“对话记录”与“Skill 目录总览”为黄金参考系。
+- **前端视觉与壳层规范红线**：所有页面与组件必须严格遵循 ADR-0009 与 `agent-docs/governance/frontend-design-system.md` (AssetIWeave UI)。严禁自由发挥、严禁在交互控件上使用 `rounded-sm`/`rounded-md` 等生硬方角破坏流体质感、严禁 Ad-hoc 拼凑未经设计系统收口的按钮与输入框。新 UI 必须以“对话记录”与“Skill 目录总览”为黄金参考系。工作台页面（Catalog、Sources、Skill Groups、Skill Mounts、Conversations、Memory）统一使用 `WorkspacePageShell` + `RenderSafeScrollSurface(scrollRole="primary" | "local")`，禁止页面直接引入 `CollapsibleHeader` 或手写 `onScrollCapture` / `data-collapsible-scroll`。
 
 ## 2. 模块职责与运行时数据流 (Architecture & Data Flow)
 

@@ -36,17 +36,11 @@ import {
   type AssetToolbarViewMode,
 } from "../../components/assets/AssetToolbar";
 import { MountStatePill } from "../../components/assets/MountStatePill";
-import { QuickMountButtons } from "../../components/assets/QuickMountButtons";
-import { SkillBackupBadge } from "../../components/assets/SkillBackupBadge";
 import {
   AppShortcutIconForShortcut,
   APP_SHORTCUT_ICON_FRAME_CLASS,
 } from "../../components/apps/AppShortcutIcon";
 import { SkillBackupLibraryDialog } from "../../components/backup/SkillBackupLibraryDialog";
-import {
-  isSkillBackupRunning,
-  SkillBackupButtonContent,
-} from "../../components/backup/SkillBackupProgress";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import {
   ToolbarMultiSelectDropdown,
@@ -55,22 +49,28 @@ import {
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { PathPickerInput } from "../../components/common/PathPickerInput";
+import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { DialogFrame } from "../../components/foundation/DialogFrame";
 import { EmptyState as FoundationEmptyState } from "../../components/foundation/EmptyState";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { Panel as FoundationPanel } from "../../components/foundation/Panel";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
-import { ResizableColumns } from "../../components/layout/ResizableColumns";
+import {
+  AppMountColumnView,
+  AppMountWorkbench,
+  getProfileMountCounts,
+  shortcutForProfile,
+  type MountScope,
+} from "../../components/mounts/AppMountColumnView";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { SimpleSelect } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
-import { assetKindLabel, sourceOriginLabel } from "../../i18n/domain";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
-import { useAppSettings } from "../../store/settings/useAppSettings";
 import { DEFAULT_ENTITY_ACCENT_HEX } from "../../theme/themes";
 import {
   createProfile,
@@ -88,13 +88,11 @@ import type {
   Source,
   TargetProfile,
 } from "../../types";
-import {
-  getAssetMountSummaryState,
-  groupMountStatusesByAssetId,
-} from "../../utils/mountState";
-import { isDirectMountBlockedSource } from "../../utils/mountPolicy";
-import { abbreviateHomePath, displayAssetPath } from "../../utils/path";
 import { isDefaultAppProfileId } from "../../utils/defaultApps";
+import { formatErrorMessage } from "../../utils/error";
+import { isDirectMountBlockedSource } from "../../utils/mountPolicy";
+import { groupMountStatusesByAssetId } from "../../utils/mountState";
+import { abbreviateHomePath } from "../../utils/path";
 import {
   buildTargetProfileInput,
   defaultAppShortcut,
@@ -102,25 +100,14 @@ import {
   targetProfileFromInput,
 } from "../../utils/profile";
 import { groupMemberAssetIds } from "../../utils/skillGroups";
-import { kindBadgeClass } from "../../utils/styles";
 import {
   appProfileKindOptions,
   formatAppKindLabel,
 } from "./skillMountProfiles";
 
 type SkillMountViewMode = Extract<AssetToolbarViewMode, "list" | "columns">;
-type MountScopeKind = "source" | "group";
 type ProfileStatusFilter = "enabled" | "disabled";
 type ProfileSortBy = "name" | "app-kind" | "mounted-count";
-
-interface MountScope {
-  assetIds: string[];
-  blockedReason?: string;
-  description: string;
-  id: string;
-  kind: MountScopeKind;
-  name: string;
-}
 
 interface SkillMountsPageProps {
   appShortcuts: AppShortcut[];
@@ -308,7 +295,7 @@ export function SkillMountsPage({
       });
       await queryClient.fetchQuery(groupsQueryOptions(activeScope));
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      onNotifyError(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -372,7 +359,7 @@ export function SkillMountsPage({
       setDialogProfile(null);
       setSelectedProfileId(savedProfile.id);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      onNotifyError(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -399,7 +386,7 @@ export function SkillMountsPage({
       );
       setDeletingProfile(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      onNotifyError(formatErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -409,7 +396,7 @@ export function SkillMountsPage({
     try {
       await startBackup([asset.id]);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      onNotifyError(formatErrorMessage(error));
     }
   }
 
@@ -426,164 +413,165 @@ export function SkillMountsPage({
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]">
-      <PageHeader
-        actions={
-          <PageMetrics
-            metrics={[
-              { label: t("appMount.metric.apps"), value: profiles.length },
-              { label: t("appMount.metric.skills"), value: skillAssets.length },
-            ]}
-          />
-        }
-        eyebrow={t("appMount.page.subtitle")}
-        icon={<Boxes size={21} />}
-        title={t("appMount.page.title")}
-        titleAction={<ManualHelpButton onOpen={onManualOpen} />}
-      />
-
-      <AssetToolbar
-        actionGroups={[
-          [
-            {
-              disabled: busy,
-              icon: <Archive size={17} />,
-              label: t("backup.action.open"),
-              onClick: () => setBackupDialogOpen(true),
-              text: t("backup.action.open"),
-            },
-            {
-              disabled: busy,
-              icon: <Plus size={17} />,
-              label: t("appMount.action.import"),
-              onClick: () => {
-                setDialogProfile(null);
-                setDialogOpen(true);
-              },
-              primary: true,
-              text: t("appMount.action.import"),
-            },
-          ],
-          [
-            {
-              disabled: busy || refreshingMountStatus,
-              icon: <RefreshCw size={17} />,
-              label: t("toolbar.refreshMountStatus"),
-              onClick: () => void onRefreshMountStatus(),
-            },
-            {
-              icon: <Settings size={17} />,
-              label: t("toolbar.settings"),
-              onClick: onOpenSettings,
-            },
-          ],
-        ]}
-        ariaLabel={t("appMount.page.title")}
-        filterControls={
-          <>
-            <ToolbarMultiSelectDropdown
-              allLabel={t("appMount.toolbar.appKindAll", {
-                count: profiles.length,
-              })}
-              ariaLabel={t("appMount.toolbar.appKindFilter")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<AppWindow size={15} />}
-              label={t("appMount.toolbar.appKindFilter")}
-              onClear={() => setAppKindFilters([])}
-              onToggleValue={(value) =>
-                setAppKindFilters((current) =>
-                  toggleFilterValue(current, value),
-                )
-              }
-              options={appKindFilterOptions}
-              selectedValues={appKindFilters}
-            />
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.statusAll", {
-                count: profiles.length,
-              })}
-              ariaLabel={t("appMount.toolbar.statusFilter")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<Power size={15} />}
-              label={t("appMount.toolbar.statusFilter")}
-              onClear={() => setStatusFilters([])}
-              onToggleValue={(value) =>
-                setStatusFilters((current) => toggleFilterValue(current, value))
-              }
-              options={profileStatusOptions}
-              selectedValues={statusFilters}
-            />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("toolbar.sort.label")}
-              icon={<ArrowDownWideNarrow size={15} />}
-              onChange={setSortBy}
-              options={[
-                { label: t("toolbar.sort.name"), value: "name" },
+    <WorkspacePageShell
+      header={
+        <PageHeader
+          actions={
+            <PageMetrics
+              metrics={[
+                { label: t("appMount.metric.apps"), value: profiles.length },
                 {
-                  label: t("appMount.toolbar.sort.appKind"),
-                  value: "app-kind",
-                },
-                {
-                  label: t("appMount.toolbar.sort.mountedCount"),
-                  value: "mounted-count",
+                  label: t("appMount.metric.skills"),
+                  value: skillAssets.length,
                 },
               ]}
-              value={sortBy}
             />
-            <ToolbarSortDirectionButton
-              direction={sortDirection}
-              label={t("toolbar.sort.direction.label")}
-              onClick={() =>
-                setSortDirection((current) =>
-                  current === "desc" ? "asc" : "desc",
-                )
-              }
-              title={t(
-                sortDirection === "desc"
-                  ? "toolbar.sort.direction.descTitle"
-                  : "toolbar.sort.direction.ascTitle",
-              )}
-            />
-          </>
-        }
-        onQueryChange={setQuery}
-        onViewModeChange={setViewMode}
-        query={query}
-        searchClassName="w-72 max-[1160px]:w-full"
-        searchPlaceholder={t("appMount.searchPlaceholder")}
-        searchSubmitLabel={t("appMount.searchSubmit")}
-        sticky
-        stickyBleed
-        viewAriaLabel={t("toolbar.view.aria")}
-        viewMode={viewMode}
-        viewOptions={[
-          {
-            icon: <LayoutList size={17} />,
-            label: t("toolbar.view.list"),
-            value: "list",
-          },
-          {
-            icon: <Columns3 size={17} />,
-            label: t("toolbar.view.columns"),
-            value: "columns",
-          },
-        ]}
-      />
-
-      {loading ? (
-        <AppSkeleton
-          label={t("common.loading")}
-          layout="columns"
-          layoutProps={{ columns: 3 }}
-          scope="content"
+          }
+          eyebrow={t("appMount.page.subtitle")}
+          icon={<Boxes size={21} />}
+          title={t("appMount.page.title")}
+          titleAction={<ManualHelpButton onOpen={onManualOpen} />}
         />
-      ) : filteredProfiles.length === 0 ? (
-        <EmptyState className="ui-empty-surface">
-          {t("appMount.empty")}
-        </EmptyState>
-      ) : viewMode === "columns" && selectedProfile && selectedScope ? (
+      }
+      toolbar={
+        <AssetToolbar
+          actionGroups={[
+            [
+              {
+                disabled: busy,
+                icon: <Archive size={17} />,
+                label: t("backup.action.open"),
+                onClick: () => setBackupDialogOpen(true),
+                text: t("backup.action.open"),
+              },
+              {
+                disabled: busy,
+                icon: <Plus size={17} />,
+                label: t("appMount.action.import"),
+                onClick: () => {
+                  setDialogProfile(null);
+                  setDialogOpen(true);
+                },
+                primary: true,
+                text: t("appMount.action.import"),
+              },
+            ],
+            [
+              {
+                disabled: busy || refreshingMountStatus,
+                icon: <RefreshCw size={17} />,
+                label: t("toolbar.refreshMountStatus"),
+                onClick: () => void onRefreshMountStatus(),
+              },
+              {
+                icon: <Settings size={17} />,
+                label: t("toolbar.settings"),
+                onClick: onOpenSettings,
+              },
+            ],
+          ]}
+          ariaLabel={t("appMount.page.title")}
+          filterControls={
+            <>
+              <ToolbarMultiSelectDropdown
+                allLabel={t("appMount.toolbar.appKindAll", {
+                  count: profiles.length,
+                })}
+                ariaLabel={t("appMount.toolbar.appKindFilter")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<AppWindow size={15} />}
+                label={t("appMount.toolbar.appKindFilter")}
+                onClear={() => setAppKindFilters([])}
+                onToggleValue={(value) =>
+                  setAppKindFilters((current) =>
+                    toggleFilterValue(current, value),
+                  )
+                }
+                options={appKindFilterOptions}
+                selectedValues={appKindFilters}
+              />
+              <ToolbarMultiSelectDropdown
+                allLabel={t("toolbar.filter.statusAll", {
+                  count: profiles.length,
+                })}
+                ariaLabel={t("appMount.toolbar.statusFilter")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<Power size={15} />}
+                label={t("appMount.toolbar.statusFilter")}
+                onClear={() => setStatusFilters([])}
+                onToggleValue={(value) =>
+                  setStatusFilters((current) =>
+                    toggleFilterValue(current, value),
+                  )
+                }
+                options={profileStatusOptions}
+                selectedValues={statusFilters}
+              />
+              <ToolbarSingleSelectDropdown
+                ariaLabel={t("toolbar.sort.label")}
+                icon={<ArrowDownWideNarrow size={15} />}
+                onChange={setSortBy}
+                options={[
+                  { label: t("toolbar.sort.name"), value: "name" },
+                  {
+                    label: t("appMount.toolbar.sort.appKind"),
+                    value: "app-kind",
+                  },
+                  {
+                    label: t("appMount.toolbar.sort.mountedCount"),
+                    value: "mounted-count",
+                  },
+                ]}
+                value={sortBy}
+              />
+              <ToolbarSortDirectionButton
+                direction={sortDirection}
+                label={t("toolbar.sort.direction.label")}
+                onClick={() =>
+                  setSortDirection((current) =>
+                    current === "desc" ? "asc" : "desc",
+                  )
+                }
+                title={t(
+                  sortDirection === "desc"
+                    ? "toolbar.sort.direction.descTitle"
+                    : "toolbar.sort.direction.ascTitle",
+                )}
+              />
+            </>
+          }
+          onQueryChange={setQuery}
+          onViewModeChange={setViewMode}
+          query={query}
+          searchClassName="w-72 max-[1160px]:w-full"
+          searchPlaceholder={t("appMount.searchPlaceholder")}
+          searchSubmitLabel={t("appMount.searchSubmit")}
+          sticky
+          stickyBleed
+          viewAriaLabel={t("toolbar.view.aria")}
+          viewMode={viewMode}
+          viewOptions={[
+            {
+              icon: <LayoutList size={17} />,
+              label: t("toolbar.view.list"),
+              value: "list",
+            },
+            {
+              icon: <Columns3 size={17} />,
+              label: t("toolbar.view.columns"),
+              value: "columns",
+            },
+          ]}
+        />
+      }
+    >
+      {!loading &&
+      filteredProfiles.length > 0 &&
+      viewMode === "columns" &&
+      selectedProfile &&
+      selectedScope ? (
         <AppMountColumnView
           appShortcuts={appShortcuts}
           backupTask={backupTask}
@@ -608,36 +596,57 @@ export function SkillMountsPage({
           sourceById={sourceById}
         />
       ) : (
-        <FoundationPanel
-          className="ui-list-surface !gap-2 !p-2"
-          padding="none"
+        <RenderSafeScrollSurface
           aria-label={t("appMount.page.title")}
+          className="min-h-0 flex-1"
+          scrollRole="primary"
+          tabIndex={0}
         >
-          {filteredProfiles.map((profile) => (
-            <AppMountRow
-              appShortcuts={appShortcuts}
-              backupTask={backupTask}
-              busy={busy}
-              expanded={expandedProfileIds.has(profile.id)}
-              key={profile.id}
-              mountStatusesByAssetId={mountStatusesByAssetId}
-              onDelete={() => setDeletingProfile(profile)}
-              onBackupSkill={handleBackupSkill}
-              onEdit={() => {
-                setDialogProfile(profile);
-                setDialogOpen(true);
-              }}
-              onReveal={() => onRevealPath(profile.target_paths[0] ?? "")}
-              onSetSkillMountProfiles={onSetSkillMountProfiles}
-              onToggleExpanded={() => toggleExpanded(profile.id)}
-              onToggleMount={onToggleMount}
-              profile={profile}
-              scopes={scopes}
-              skillAssetById={skillAssetById}
-              sourceById={sourceById}
+          {loading ? (
+            <AppSkeleton
+              label={t("common.loading")}
+              layout="columns"
+              layoutProps={{ columns: 3 }}
+              scope="content"
             />
-          ))}
-        </FoundationPanel>
+          ) : filteredProfiles.length === 0 ? (
+            <FoundationEmptyState
+              className="ui-empty-surface min-h-0 px-4 py-10 text-body-md"
+              title={t("appMount.empty")}
+            />
+          ) : (
+            <FoundationPanel
+              className="ui-list-surface !gap-2 !p-2"
+              padding="none"
+              aria-label={t("appMount.page.title")}
+            >
+              {filteredProfiles.map((profile) => (
+                <AppMountRow
+                  appShortcuts={appShortcuts}
+                  backupTask={backupTask}
+                  busy={busy}
+                  expanded={expandedProfileIds.has(profile.id)}
+                  key={profile.id}
+                  mountStatusesByAssetId={mountStatusesByAssetId}
+                  onDelete={() => setDeletingProfile(profile)}
+                  onBackupSkill={handleBackupSkill}
+                  onEdit={() => {
+                    setDialogProfile(profile);
+                    setDialogOpen(true);
+                  }}
+                  onReveal={() => onRevealPath(profile.target_paths[0] ?? "")}
+                  onSetSkillMountProfiles={onSetSkillMountProfiles}
+                  onToggleExpanded={() => toggleExpanded(profile.id)}
+                  onToggleMount={onToggleMount}
+                  profile={profile}
+                  scopes={scopes}
+                  skillAssetById={skillAssetById}
+                  sourceById={sourceById}
+                />
+              ))}
+            </FoundationPanel>
+          )}
+        </RenderSafeScrollSurface>
       )}
 
       <AppProfileDialog
@@ -730,7 +739,7 @@ export function SkillMountsPage({
             : ""}
         </FoundationPanel>
       </ConfirmDialog>
-    </section>
+    </WorkspacePageShell>
   );
 }
 
@@ -822,12 +831,12 @@ function AppMountRow({
               >
                 {profile.name}
               </TruncatedText>
-              <span className="rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
+              <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
                 {profile.app_kind}
               </span>
               <span
                 className={clsx(
-                  "rounded-md px-2 py-0.5 text-label-caps uppercase",
+                  "rounded-full px-2 py-0.5 text-label-caps uppercase",
                   profile.enabled
                     ? "bg-status-create/15 text-status-create"
                     : "bg-theme-control-hover text-outline",
@@ -910,555 +919,6 @@ function AppMountRow({
         </div>
       )}
     </article>
-  );
-}
-
-function AppMountColumnView({
-  appShortcuts,
-  backupTask,
-  busy,
-  mountStatusesByAssetId,
-  onBackupSkill,
-  onEditProfile,
-  onDeleteProfile,
-  onRevealPath,
-  onSelectProfile,
-  onSelectScope,
-  onSetSkillMountProfiles,
-  onToggleMount,
-  profiles,
-  scopes,
-  selectedProfile,
-  selectedScope,
-  skillAssetById,
-  sourceById,
-}: {
-  appShortcuts: AppShortcut[];
-  backupTask: SkillBackupTaskSnapshot | null;
-  busy: boolean;
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onBackupSkill: (asset: Asset) => Promise<void>;
-  onEditProfile: (profile: TargetProfile) => void;
-  onDeleteProfile: (profile: TargetProfile) => void;
-  onRevealPath: (path: string) => void;
-  onSelectProfile: (profileId: string) => void;
-  onSelectScope: (scopeId: string) => void;
-  onSetSkillMountProfiles: (
-    assetIds: string[],
-    profileId: string,
-    enabled: boolean,
-  ) => Promise<void>;
-  onToggleMount: (assetId: string, profileId: string) => void | Promise<void>;
-  profiles: TargetProfile[];
-  scopes: MountScope[];
-  selectedProfile: TargetProfile;
-  selectedScope: MountScope;
-  skillAssetById: Map<string, Asset>;
-  sourceById: Map<string, Source>;
-}) {
-  const { t } = useI18n();
-  const { settings } = useAppSettings();
-  const scopeAssets = selectedScope.assetIds.flatMap((assetId) => {
-    const asset = skillAssetById.get(assetId);
-    return asset ? [asset] : [];
-  });
-  const shortcut = shortcutForProfile(selectedProfile, appShortcuts);
-  const defaultSelectedApp = isDefaultAppProfileId(selectedProfile.id);
-
-  return (
-    <FoundationPanel
-      className="ui-workbench-surface overflow-visible"
-      padding="none"
-    >
-      <ResizableColumns
-        ariaLabel={t("layout.resizeColumns")}
-        className="ui-workbench-surface min-h-[560px]"
-        columns={[
-          { defaultWeight: 0.7 },
-          { defaultWeight: 0.85, minWidthScale: 1.1 },
-          { defaultWeight: 1.5, minWidthScale: 1.5 },
-        ]}
-        handleClassName="max-[1120px]:hidden"
-        minimumWidth={settings.columnMinWidth}
-        responsiveClassName="max-[1120px]:w-full max-[1120px]:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.2fr)]"
-        scrollBarLabel={t("layout.scrollColumns")}
-        scrollLeftLabel={t("layout.scrollColumnsLeft")}
-        scrollRightLabel={t("layout.scrollColumnsRight")}
-        storageKey="assetiweave.mountColumns.v2"
-      >
-        <section className="ui-workbench-column flex min-h-0 flex-col">
-          <ColumnHeader
-            meta={t("appMount.metric.appsWithCount", {
-              count: profiles.length,
-            })}
-            title={t("appMount.column.apps")}
-          />
-          <div
-            className="min-h-0 overflow-y-auto py-1"
-            role="listbox"
-            aria-label={t("appMount.column.apps")}
-          >
-            {profiles.map((profile) => {
-              const active = profile.id === selectedProfile.id;
-              const profileShortcut = shortcutForProfile(profile, appShortcuts);
-              return (
-                <button
-                  aria-label={t("appMount.column.selectApp", {
-                    name: profile.name,
-                  })}
-                  aria-selected={active}
-                  className={clsx(
-                    "ui-workbench-item flex min-h-[72px] w-[calc(100%-0.7rem)] items-start gap-3 px-3 py-3 text-left",
-                    active ? "text-on-surface" : "text-on-surface-variant",
-                  )}
-                  data-selected={active}
-                  key={profile.id}
-                  onClick={() => onSelectProfile(profile.id)}
-                  role="option"
-                  type="button"
-                >
-                  <span
-                    className={clsx(
-                      APP_SHORTCUT_ICON_FRAME_CLASS,
-                      "mt-0.5 size-9 shrink-0",
-                    )}
-                    style={{
-                      backgroundColor: `${profileShortcut.accentColor}18`,
-                      borderColor: `${profileShortcut.accentColor}66`,
-                      color: profileShortcut.accentColor,
-                    }}
-                  >
-                    <AppShortcutIconForShortcut
-                      className="size-4"
-                      shortcut={profileShortcut}
-                    />
-                  </span>
-                  <span className="min-w-0">
-                    <TruncatedText className="font-mono text-code-md font-semibold">
-                      {profile.name}
-                    </TruncatedText>
-                    <TruncatedText className="mt-1 font-mono text-body-sm text-outline">
-                      {abbreviateHomePath(profile.target_paths[0] ?? "")}
-                    </TruncatedText>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="ui-workbench-column flex min-h-0 flex-col">
-          <ColumnHeader
-            actionIcon={<Pencil size={16} />}
-            actionLabel={t("appMount.action.edit")}
-            dangerActionIcon={<Trash2 size={16} />}
-            dangerActionLabel={t("appMount.action.delete")}
-            dangerActionDisabled={defaultSelectedApp}
-            meta={abbreviateHomePath(selectedProfile.target_paths[0] ?? "")}
-            onAction={() => onEditProfile(selectedProfile)}
-            onDangerAction={() => onDeleteProfile(selectedProfile)}
-            title={selectedProfile.name}
-          />
-          <ScopeList
-            mountStatusesByAssetId={mountStatusesByAssetId}
-            onSelectScope={onSelectScope}
-            profile={selectedProfile}
-            scopes={scopes}
-            selectedScopeId={selectedScope.id}
-            skillAssetById={skillAssetById}
-          />
-        </section>
-
-        <section className="ui-workbench-column flex min-h-0 flex-col max-[1120px]:col-span-2">
-          <ColumnHeader
-            actionLabel={t("appMount.action.reveal")}
-            actionIcon={<FolderOpen size={16} />}
-            meta={t("appMount.scope.assetCount", { count: scopeAssets.length })}
-            onAction={() => onRevealPath(selectedProfile.target_paths[0] ?? "")}
-            title={selectedScope.name}
-          />
-          <div className="p-3">
-            <ScopeBatchActions
-              busy={busy}
-              mountStatusesByAssetId={mountStatusesByAssetId}
-              onSetSkillMountProfiles={onSetSkillMountProfiles}
-              profile={selectedProfile}
-              scope={selectedScope}
-              skillAssetById={skillAssetById}
-            />
-          </div>
-          <SkillScopeAssetList
-            backupTask={backupTask}
-            busy={busy}
-            mountStatusesByAssetId={mountStatusesByAssetId}
-            onBackupSkill={onBackupSkill}
-            onToggleMount={onToggleMount}
-            profile={selectedProfile}
-            shortcut={shortcut}
-            skillAssets={scopeAssets}
-            sourceById={sourceById}
-          />
-        </section>
-      </ResizableColumns>
-    </FoundationPanel>
-  );
-}
-
-function AppMountWorkbench({
-  appShortcuts,
-  backupTask,
-  busy,
-  mountStatusesByAssetId,
-  onBackupSkill,
-  onSetSkillMountProfiles,
-  onToggleMount,
-  profile,
-  scopes,
-  skillAssetById,
-  sourceById,
-}: {
-  appShortcuts: AppShortcut[];
-  backupTask: SkillBackupTaskSnapshot | null;
-  busy: boolean;
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onBackupSkill: (asset: Asset) => Promise<void>;
-  onSetSkillMountProfiles: (
-    assetIds: string[],
-    profileId: string,
-    enabled: boolean,
-  ) => Promise<void>;
-  onToggleMount: (assetId: string, profileId: string) => void | Promise<void>;
-  profile: TargetProfile;
-  scopes: MountScope[];
-  skillAssetById: Map<string, Asset>;
-  sourceById: Map<string, Source>;
-}) {
-  const { t } = useI18n();
-  const { settings } = useAppSettings();
-  const [selectedScopeId, setSelectedScopeId] = useState<string | null>(null);
-  const selectedScope =
-    scopes.find((scope) => scope.id === selectedScopeId) ?? scopes[0] ?? null;
-  const scopeAssets = selectedScope
-    ? selectedScope.assetIds.flatMap((assetId) => {
-        const asset = skillAssetById.get(assetId);
-        return asset ? [asset] : [];
-      })
-    : [];
-
-  if (!selectedScope) {
-    return <EmptyState>{t("appMount.scope.empty")}</EmptyState>;
-  }
-
-  return (
-    <FoundationPanel
-      className="ui-workbench-surface overflow-visible"
-      padding="none"
-      variant="muted"
-    >
-      <ResizableColumns
-        ariaLabel={t("layout.resizeColumns")}
-        className="min-h-[420px]"
-        columns={[
-          { defaultWeight: 0.8, minWidthScale: 1.05 },
-          { defaultWeight: 1.45, minWidthScale: 1.55 },
-        ]}
-        handleClassName="max-[960px]:hidden"
-        minimumWidth={settings.columnMinWidth}
-        responsiveClassName="max-[960px]:w-full max-[960px]:grid-cols-1"
-        scrollBarLabel={t("layout.scrollColumns")}
-        scrollLeftLabel={t("layout.scrollColumnsLeft")}
-        scrollRightLabel={t("layout.scrollColumnsRight")}
-        storageKey="assetiweave.mountWorkbenchColumns.v2"
-      >
-        <section className="ui-workbench-column flex min-h-0 flex-col">
-          <ColumnHeader
-            meta={t("appMount.scope.count", { count: scopes.length })}
-            title={t("appMount.column.scopes")}
-          />
-          <ScopeList
-            mountStatusesByAssetId={mountStatusesByAssetId}
-            onSelectScope={setSelectedScopeId}
-            profile={profile}
-            scopes={scopes}
-            selectedScopeId={selectedScope.id}
-            skillAssetById={skillAssetById}
-          />
-        </section>
-        <section className="flex min-h-0 flex-col">
-          <ColumnHeader
-            meta={t("appMount.scope.assetCount", { count: scopeAssets.length })}
-            title={selectedScope.name}
-          />
-          <div className="p-3">
-            <ScopeBatchActions
-              busy={busy}
-              mountStatusesByAssetId={mountStatusesByAssetId}
-              onSetSkillMountProfiles={onSetSkillMountProfiles}
-              profile={profile}
-              scope={selectedScope}
-              skillAssetById={skillAssetById}
-            />
-          </div>
-          <SkillScopeAssetList
-            backupTask={backupTask}
-            busy={busy}
-            mountStatusesByAssetId={mountStatusesByAssetId}
-            onBackupSkill={onBackupSkill}
-            onToggleMount={onToggleMount}
-            profile={profile}
-            shortcut={shortcutForProfile(profile, appShortcuts)}
-            skillAssets={scopeAssets}
-            sourceById={sourceById}
-          />
-        </section>
-      </ResizableColumns>
-    </FoundationPanel>
-  );
-}
-
-function ScopeList({
-  mountStatusesByAssetId,
-  onSelectScope,
-  profile,
-  scopes,
-  selectedScopeId,
-  skillAssetById,
-}: {
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onSelectScope: (scopeId: string) => void;
-  profile: TargetProfile;
-  scopes: MountScope[];
-  selectedScopeId: string;
-  skillAssetById: Map<string, Asset>;
-}) {
-  const { t } = useI18n();
-
-  return (
-    <div
-      className="min-h-0 overflow-y-auto py-1"
-      role="listbox"
-      aria-label={t("appMount.column.scopes")}
-    >
-      {scopes.map((scope) => {
-        const active = scope.id === selectedScopeId;
-        const skillAssets = scope.assetIds.flatMap((assetId) => {
-          const asset = skillAssetById.get(assetId);
-          return asset ? [asset] : [];
-        });
-        const counts = getProfileMountCounts(
-          profile.id,
-          skillAssets,
-          mountStatusesByAssetId,
-        );
-        return (
-          <button
-            aria-label={t("appMount.column.selectScope", { name: scope.name })}
-            aria-selected={active}
-            className={clsx(
-              "flex min-h-[76px] w-full items-start justify-between gap-3 border-l-2 px-3 py-3 text-left transition-colors",
-              active
-                ? "border-primary bg-primary/10 text-on-surface"
-                : "border-transparent text-on-surface-variant hover:bg-theme-control-hover hover:text-on-surface",
-            )}
-            key={scope.id}
-            onClick={() => onSelectScope(scope.id)}
-            role="option"
-            type="button"
-          >
-            <span className="min-w-0">
-              <TruncatedText className="font-mono text-code-md font-semibold">
-                {scope.name}
-              </TruncatedText>
-              <TruncatedText className="mt-1 text-body-sm text-outline">
-                {scope.description}
-              </TruncatedText>
-              <span className="mt-1 text-body-sm text-on-surface-variant">
-                {t("appMount.scope.mountProgress", {
-                  selected: counts.mounted,
-                  total: counts.total,
-                })}
-              </span>
-            </span>
-            <span className="mt-1 rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
-              {t(`appMount.scope.${scope.kind}` as TranslationKey)}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function ScopeBatchActions({
-  busy,
-  mountStatusesByAssetId,
-  onSetSkillMountProfiles,
-  profile,
-  scope,
-  skillAssetById,
-}: {
-  busy: boolean;
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onSetSkillMountProfiles: (
-    assetIds: string[],
-    profileId: string,
-    enabled: boolean,
-  ) => Promise<void>;
-  profile: TargetProfile;
-  scope: MountScope;
-  skillAssetById: Map<string, Asset>;
-}) {
-  const { t } = useI18n();
-  const skillAssets = scope.assetIds.flatMap((assetId) => {
-    const asset = skillAssetById.get(assetId);
-    return asset ? [asset] : [];
-  });
-  const counts = getProfileMountCounts(
-    profile.id,
-    skillAssets,
-    mountStatusesByAssetId,
-  );
-  const allMounted = counts.total > 0 && counts.mounted === counts.total;
-  const disabled = busy || counts.total === 0 || Boolean(scope.blockedReason);
-  const label =
-    scope.blockedReason ??
-    t(
-      allMounted
-        ? "appMount.action.unmountScope"
-        : "appMount.action.mountScope",
-      { profile: profile.name },
-    );
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
-        <div className="text-label-caps uppercase text-outline">
-          {t("appMount.scope.batch")}
-        </div>
-        <div className="mt-1 text-body-sm text-on-surface-variant">
-          {scope.blockedReason ??
-            t("appMount.scope.mountProgress", {
-              selected: counts.mounted,
-              total: counts.total,
-            })}
-        </div>
-      </div>
-      <Button
-        disabled={disabled}
-        onClick={() =>
-          void onSetSkillMountProfiles(scope.assetIds, profile.id, !allMounted)
-        }
-        type="button"
-        variant={allMounted ? "outline" : "default"}
-      >
-        {label}
-      </Button>
-    </div>
-  );
-}
-
-function SkillScopeAssetList({
-  backupTask,
-  busy,
-  mountStatusesByAssetId,
-  onBackupSkill,
-  onToggleMount,
-  profile,
-  shortcut,
-  skillAssets,
-  sourceById,
-}: {
-  backupTask: SkillBackupTaskSnapshot | null;
-  busy: boolean;
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
-  onBackupSkill: (asset: Asset) => Promise<void>;
-  onToggleMount: (assetId: string, profileId: string) => void | Promise<void>;
-  profile: TargetProfile;
-  shortcut: AppShortcut;
-  skillAssets: Asset[];
-  sourceById: Map<string, Source>;
-}) {
-  const { t } = useI18n();
-
-  if (skillAssets.length === 0) {
-    return (
-      <div className="px-4 py-5 text-body-sm text-on-surface-variant">
-        {t("appMount.scope.noSkills")}
-      </div>
-    );
-  }
-
-  return (
-    <div className="ui-list-surface min-h-0 overflow-y-auto !gap-2 !p-2">
-      {skillAssets.map((asset) => {
-        const source = sourceById.get(asset.source_id);
-        const mountStatuses = mountStatusesByAssetId.get(asset.id) ?? [];
-        const profileMountStatuses = mountStatuses.filter(
-          (status) => status.profile_id === profile.id,
-        );
-        const mountBlocked = isDirectMountBlockedSource(source);
-        const mountBlockedReason = mountBlocked
-          ? t("mount.blocked")
-          : undefined;
-        return (
-          <article
-            className="ui-workbench-item m-0 grid min-h-[88px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 max-[760px]:grid-cols-1"
-            key={asset.id}
-          >
-            <div className="min-w-0">
-              <div className="flex min-w-0 items-center gap-2">
-                <TruncatedText className="font-mono text-code-md font-semibold text-on-surface">
-                  {asset.name}
-                </TruncatedText>
-                <span className={kindBadgeClass(asset.kind)}>
-                  {assetKindLabel(asset.kind, t)}
-                </span>
-                <SkillBackupBadge asset={asset} />
-                <MountStatePill
-                  compact
-                  state={getAssetMountSummaryState(profileMountStatuses)}
-                />
-              </div>
-              <div className="mt-1 flex min-w-0 items-center gap-2">
-                <TruncatedText className="font-mono text-body-sm text-on-surface-variant">
-                  {displayAssetPath(asset)}
-                </TruncatedText>
-                {source && (
-                  <span className="shrink-0 rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
-                    {sourceOriginLabel(source.source_origin, t)}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2 max-[760px]:justify-start">
-              <QuickMountButtons
-                asset={asset}
-                mountBlockedReason={mountBlockedReason}
-                mountStatuses={profileMountStatuses}
-                onToggle={() => void onToggleMount(asset.id, profile.id)}
-                profiles={[profile]}
-                shortcuts={[{ ...shortcut, enabled: true }]}
-              />
-              {mountBlocked && (
-                <Button
-                  disabled={busy || isSkillBackupRunning(backupTask)}
-                  onClick={() => void onBackupSkill(asset)}
-                  type="button"
-                  variant="outline"
-                >
-                  <SkillBackupButtonContent
-                    assetIds={[asset.id]}
-                    defaultLabel={t("backup.action.backup")}
-                    task={backupTask}
-                    t={t}
-                  />
-                </Button>
-              )}
-            </div>
-          </article>
-        );
-      })}
-    </div>
   );
 }
 
@@ -1836,34 +1296,6 @@ function buildMountScopes({
   );
 }
 
-function getProfileMountCounts(
-  profileId: string,
-  skillAssets: Asset[],
-  mountStatusesByAssetId: Map<string, AssetMountStatus[]>,
-) {
-  return skillAssets.reduce(
-    (counts, asset) => {
-      const status = (mountStatusesByAssetId.get(asset.id) ?? []).find(
-        (candidate) => candidate.profile_id === profileId,
-      );
-      return {
-        broken: counts.broken + (status?.state === "broken" ? 1 : 0),
-        conflict: counts.conflict + (status?.state === "conflict" ? 1 : 0),
-        mounted: counts.mounted + (status?.state === "mounted" ? 1 : 0),
-        total: counts.total + 1,
-      };
-    },
-    { broken: 0, conflict: 0, mounted: 0, total: 0 },
-  );
-}
-
-function shortcutForProfile(profile: TargetProfile, shortcuts: AppShortcut[]) {
-  return (
-    shortcuts.find((shortcut) => shortcut.profileId === profile.id) ??
-    defaultAppShortcut(profile)
-  );
-}
-
 function MountCountBadge({
   count,
   label,
@@ -1880,69 +1312,6 @@ function MountCountBadge({
         {count}/{total}
       </strong>
     </span>
-  );
-}
-
-function ColumnHeader({
-  actionIcon,
-  actionLabel,
-  dangerActionIcon,
-  dangerActionDisabled = false,
-  dangerActionLabel,
-  meta,
-  onAction,
-  onDangerAction,
-  title,
-}: {
-  actionIcon?: ReactNode;
-  actionLabel?: string;
-  dangerActionIcon?: ReactNode;
-  dangerActionDisabled?: boolean;
-  dangerActionLabel?: string;
-  meta: string;
-  onAction?: () => void;
-  onDangerAction?: () => void;
-  title: string;
-}) {
-  return (
-    <header className="ui-workbench-header flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <TruncatedText
-          as="h3"
-          className="text-body-md font-semibold text-on-surface"
-        >
-          {title}
-        </TruncatedText>
-        <TruncatedText as="p" className="mt-0.5 text-body-sm text-outline">
-          {meta}
-        </TruncatedText>
-      </div>
-      {onAction && actionLabel && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            aria-label={actionLabel}
-            className="grid size-8 place-items-center rounded-xl text-on-surface-variant transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-theme-control-hover hover:text-primary"
-            onClick={onAction}
-            title={actionLabel}
-            type="button"
-          >
-            {actionIcon ?? <Pencil size={16} />}
-          </button>
-          {onDangerAction && dangerActionLabel && (
-            <button
-              aria-label={dangerActionLabel}
-              className="grid size-8 place-items-center rounded-xl text-on-surface-variant transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-theme-control-hover hover:text-status-remove disabled:cursor-not-allowed disabled:opacity-45"
-              disabled={dangerActionDisabled}
-              onClick={onDangerAction}
-              title={dangerActionLabel}
-              type="button"
-            >
-              {dangerActionIcon ?? <Trash2 size={16} />}
-            </button>
-          )}
-        </div>
-      )}
-    </header>
   );
 }
 
@@ -2018,23 +1387,4 @@ function Field({
       {children}
     </label>
   );
-}
-
-function EmptyState({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <FoundationEmptyState
-      className={clsx("min-h-0 px-4 py-10 text-body-md", className)}
-      title={children}
-    />
-  );
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }

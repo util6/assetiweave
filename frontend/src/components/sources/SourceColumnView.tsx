@@ -22,6 +22,12 @@ import { kindBadgeClass } from "../../utils/styles";
 import { MountStatePill } from "../assets/MountStatePill";
 import { QuickMountButtons } from "../assets/QuickMountButtons";
 import { SkillBackupBadge } from "../assets/SkillBackupBadge";
+import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
+import {
+  WorkbenchColumnHeader,
+  WorkbenchDetailRow,
+  WorkbenchRuleList,
+} from "../common/WorkbenchColumnPrimitives";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { SourceBulkMountControls } from "./SourceBulkMountControls";
@@ -80,7 +86,7 @@ export function SourceColumnView({
   return (
     <ResizableColumns
       ariaLabel={t("layout.resizeColumns")}
-      className="ui-workbench-surface min-h-[560px]"
+      className="ui-workbench-surface h-full min-h-0 flex-1"
       columns={[
         { defaultWeight: 0.72 },
         { defaultWeight: 0.9, minWidthScale: 1.1 },
@@ -94,15 +100,16 @@ export function SourceColumnView({
       scrollRightLabel={t("layout.scrollColumnsRight")}
       storageKey="assetiweave.sourceColumns.v2"
     >
-      <section className="ui-workbench-column flex min-h-0 flex-col">
-        <ColumnHeader
+      <section className="ui-workbench-column flex h-full min-h-0 flex-col">
+        <WorkbenchColumnHeader
           title={t("source.column.sources")}
           meta={t("source.column.sourceCount", { count: sources.length })}
         />
-        <div
-          className="min-h-0 overflow-y-auto py-1"
+        <RenderSafeScrollSurface
+          className="min-h-0 flex-1 py-1"
           role="listbox"
           aria-label={t("source.column.sources")}
+          tabIndex={0}
         >
           {sources.map((source) => {
             const sourceAssets = assetsBySourceId.get(source.id) ?? [];
@@ -144,17 +151,23 @@ export function SourceColumnView({
               </button>
             );
           })}
-        </div>
+        </RenderSafeScrollSurface>
       </section>
 
-      <section className="ui-workbench-column flex min-h-0 flex-col">
-        <ColumnHeader
+      <section className="ui-workbench-column flex h-full min-h-0 flex-col">
+        <WorkbenchColumnHeader
+          actionIcon={<FolderOpen size={16} />}
           title={selectedSource.name}
           meta={t("source.assetCount", { count: selectedAssets.length })}
           actionLabel={t("source.action.reveal")}
           onAction={() => onReveal(selectedSource.root_path)}
         />
-        <div className="min-h-0 overflow-y-auto">
+        <RenderSafeScrollSurface
+          aria-label={selectedSource.name}
+          className="min-h-0 flex-1"
+          scrollRole="primary"
+          tabIndex={0}
+        >
           {selectedAssets.length === 0 ? (
             <div className="px-4 py-5 text-body-sm text-on-surface-variant">
               {t("source.emptySkills")}
@@ -225,15 +238,19 @@ export function SourceColumnView({
               );
             })
           )}
-        </div>
+        </RenderSafeScrollSurface>
       </section>
 
-      <section className="ui-workbench-column flex min-h-0 flex-col max-[1120px]:col-span-2">
-        <ColumnHeader
+      <section className="ui-workbench-column flex h-full min-h-0 flex-col max-[1120px]:col-span-2">
+        <WorkbenchColumnHeader
           title={t("source.column.mountTargets")}
           meta={translateScanStatus(selectedSource.last_scan_status, t)}
         />
-        <div className="min-h-0 overflow-y-auto p-4">
+        <RenderSafeScrollSurface
+          aria-label={t("source.column.mountTargets")}
+          className="min-h-0 flex-1 p-4"
+          tabIndex={0}
+        >
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <button
               className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-3 text-body-sm font-semibold text-on-surface-variant transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-theme-control-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
@@ -285,29 +302,31 @@ export function SourceColumnView({
           />
 
           <div className="ui-detail-surface mt-4 space-y-3 p-3">
-            <SourceDetailRow
+            <WorkbenchDetailRow
               label={t("source.field.kind")}
               value={sourceKindLabel(selectedSource.kind, t)}
             />
-            <SourceDetailRow
+            <WorkbenchDetailRow
               label={t("source.field.rootPath")}
               value={abbreviateHomePath(selectedSource.root_path)}
               mono
             />
-            <SourceDetailRow
+            <WorkbenchDetailRow
               label={t("source.field.origin")}
               value={sourceOriginLabel(selectedSource.source_origin, t)}
             />
-            <RuleList
+            <WorkbenchRuleList
+              emptyLabel={t("source.rules.empty")}
               label={t("source.rules.include")}
               rules={selectedSource.include_globs}
             />
-            <RuleList
+            <WorkbenchRuleList
+              emptyLabel={t("source.rules.empty")}
               label={t("source.rules.exclude")}
               rules={selectedSource.exclude_globs}
             />
           </div>
-        </div>
+        </RenderSafeScrollSurface>
       </section>
     </ResizableColumns>
   );
@@ -342,94 +361,4 @@ function ColumnAssetIconButton({
 
 function isProtectedSource(source: Source) {
   return isManagedSkillSource(source);
-}
-
-function ColumnHeader({
-  actionLabel,
-  meta,
-  onAction,
-  title,
-}: {
-  actionLabel?: string;
-  meta: string;
-  onAction?: () => void;
-  title: string;
-}) {
-  return (
-    <header className="ui-workbench-header flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <TruncatedText
-          as="h3"
-          className="text-body-md font-semibold text-on-surface"
-        >
-          {title}
-        </TruncatedText>
-        <TruncatedText as="p" className="mt-0.5 text-body-sm text-outline">
-          {meta}
-        </TruncatedText>
-      </div>
-      {onAction && actionLabel && (
-        <button
-          aria-label={actionLabel}
-          className="grid size-8 shrink-0 place-items-center rounded-xl text-on-surface-variant transition-[transform,background-color,border-color,box-shadow,color] duration-200 hover:bg-theme-control-hover hover:text-primary"
-          onClick={onAction}
-          title={actionLabel}
-          type="button"
-        >
-          <FolderOpen size={16} />
-        </button>
-      )}
-    </header>
-  );
-}
-
-function SourceDetailRow({
-  label,
-  mono = false,
-  value,
-}: {
-  label: string;
-  mono?: boolean;
-  value: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="text-label-caps uppercase text-outline">{label}</div>
-      <TruncatedText
-        as="div"
-        className={clsx(
-          "mt-1 text-body-sm text-on-surface",
-          mono && "font-mono",
-        )}
-      >
-        {value}
-      </TruncatedText>
-    </div>
-  );
-}
-
-function RuleList({ label, rules }: { label: string; rules: string[] }) {
-  const { t } = useI18n();
-
-  return (
-    <div className="min-w-0">
-      <div className="text-label-caps uppercase text-outline">{label}</div>
-      {rules.length === 0 ? (
-        <div className="mt-1 text-body-sm text-on-surface-variant">
-          {t("source.rules.empty")}
-        </div>
-      ) : (
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          {rules.map((rule) => (
-            <TruncatedText
-              className="max-w-full rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 font-mono text-body-sm text-on-surface-variant"
-              key={rule}
-            >
-              {rule}
-            </TruncatedText>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }

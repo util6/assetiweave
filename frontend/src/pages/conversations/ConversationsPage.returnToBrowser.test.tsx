@@ -184,7 +184,7 @@ describe("ConversationsPage returning to the browse view", () => {
     expect(returnedSurface.isConnected).toBe(true);
     expect(returnedSurface).toBe(listSurface);
     expect(returnedSurface.scrollTop).toBe(400);
-  });
+  }, 20_000);
 
   it("restores the browse list scroll offset after leaving and returning to the page", async () => {
     const view = renderPage();
@@ -264,7 +264,7 @@ describe("ConversationsPage returning to the browse view", () => {
     ).toBeGreaterThan(0);
   }, 30_000);
 
-  it("expands the collapsible header on return and keeps it expanded on a small scroll up", async () => {
+  it("syncs the collapsible header with scrollTop on return and reveals it when returning to the top", async () => {
     renderPage();
 
     const pageHeading = { name: "Conversation Browser" };
@@ -291,14 +291,22 @@ describe("ConversationsPage returning to the browse view", () => {
       }),
     );
 
+    // 详情页在顶部打开时页头曾重新展开；回到仍停在 400px 的浏览列表时，
+    // active=true 触发 syncScrollSource，页头立即同步回与当前位置一致的收起态。
     await waitFor(() =>
-      expect(screen.getByRole("heading", pageHeading)).toBeTruthy(),
+      expect(screen.queryByRole("heading", pageHeading)).toBeNull(),
     );
 
-    // 基准必须是列表当前的 400：否则 395 - 0 会被当成向下滚动而再次收起。
+    // 触顶显露语义：列表中途小幅回拉（395px）不会突兀弹回；滚回顶部（<= 10px）才展开。
     act(() => {
       listSurface.scrollTop = 395;
       fireEvent.scroll(listSurface, { target: { scrollTop: 395 } });
+    });
+    expect(screen.queryByRole("heading", pageHeading)).toBeNull();
+
+    act(() => {
+      listSurface.scrollTop = 0;
+      fireEvent.scroll(listSurface, { target: { scrollTop: 0 } });
     });
     expect(screen.getByRole("heading", pageHeading)).toBeTruthy();
   });

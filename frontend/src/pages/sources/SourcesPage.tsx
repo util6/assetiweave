@@ -26,6 +26,8 @@ import {
   ToolbarSingleSelectDropdown,
   ToolbarSortDirectionButton,
 } from "../../components/common/DataToolbar";
+import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { SourceEditDialog } from "../../components/sources/SourceEditDialog";
@@ -378,186 +380,211 @@ export function SourcesPage({
     }
   }
 
+  const sourceListNode = (
+    <SourceList
+      appShortcuts={appShortcuts}
+      assetMountStatuses={assetMountStatuses}
+      assets={sources.sourceAssets}
+      busy={sources.busy}
+      expandedAssetIds={expandedAssetIds}
+      onDelete={setDeletingSource}
+      onDeleteAsset={setDeletingAsset}
+      onEdit={setEditingSource}
+      onEditAsset={setEditingAsset}
+      onAssetReveal={onAssetReveal}
+      onReveal={(path) => void sources.revealPath(path)}
+      onSetSourceMountProfile={(assetIds, profileId, enabled) =>
+        void onSetSourceMountProfile(assetIds, profileId, enabled)
+      }
+      onSplit={setSplittingSource}
+      onToggleAsset={onToggleAsset}
+      onToggleMount={onToggleMount}
+      profiles={profiles}
+      sources={visibleSources}
+      viewMode={viewMode}
+    />
+  );
+
   return (
-    <section className="flex flex-1 flex-col gap-[var(--app-section-gap)] px-[var(--app-page-x)] py-[var(--app-page-y)]">
-      <PageHeader
-        actions={
-          <SourceSummary
-            assets={sources.summary.assets}
-            enabled={sources.summary.enabled}
-            issues={sources.summary.issues}
-            total={sources.summary.total}
-          />
-        }
-        eyebrow={t("source.page.subtitle")}
-        icon={<DatabaseZap size={21} />}
-        title={t("source.page.title")}
-        titleAction={<ManualHelpButton onOpen={onManualOpen} />}
-      />
-
-      <AssetToolbar
-        actionGroups={[
-          [
-            {
-              disabled: sources.busy,
-              icon: <FolderPlus size={17} />,
-              label: t("source.toolbar.add"),
-              onClick: () => setImportDialogOpen(true),
-              primary: true,
-              text: t("source.toolbar.add"),
-            },
-            {
-              disabled: sources.busy,
-              icon: <DownloadCloud size={17} />,
-              label: t("source.toolbar.discover"),
-              onClick: () => setAcquireDialogOpen(true),
-              text: t("source.toolbar.discover"),
-            },
-            {
-              disabled: sources.busy,
-              icon: <GitBranch size={17} />,
-              label: t("source.toolbar.gitPull"),
-              onClick: () => setGitUpdateDialogOpen(true),
-              text: t("source.toolbar.gitPull"),
-            },
-          ],
-          [
-            {
-              disabled: sources.busy || refreshingMountStatus,
-              icon: <RefreshCw size={17} />,
-              label: t("toolbar.refreshMountStatus"),
-              onClick: () => void onRefreshMountStatus(),
-            },
-            {
-              icon: <Settings size={17} />,
-              label: t("toolbar.settings"),
-              onClick: onOpenSettings,
-            },
-          ],
-        ]}
-        ariaLabel={t("source.page.title")}
-        filterControls={
-          <>
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.kindAll", {
-                count: sources.sources.length,
-              })}
-              ariaLabel={t("source.toolbar.kindFilter")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<Filter size={15} />}
-              label={t("source.toolbar.kindFilter")}
-              onClear={() => setKindFilters([])}
-              onToggleValue={(value) =>
-                setKindFilters((current) => toggleFilterValue(current, value))
-              }
-              options={sourceKindOptions}
-              selectedValues={kindFilters}
+    <WorkspacePageShell
+      header={
+        <PageHeader
+          actions={
+            <SourceSummary
+              assets={sources.summary.assets}
+              enabled={sources.summary.enabled}
+              issues={sources.summary.issues}
+              total={sources.summary.total}
             />
-            <ToolbarMultiSelectDropdown
-              allLabel={t("toolbar.filter.statusAll", {
-                count: sources.sources.length,
-              })}
-              ariaLabel={t("source.toolbar.statusFilter")}
-              clearLabel={t("toolbar.filter.clear")}
-              emptyLabel={t("toolbar.filter.empty")}
-              icon={<Power size={15} />}
-              label={t("source.toolbar.statusFilter")}
-              onClear={() => setStatusFilters([])}
-              onToggleValue={(value) =>
-                setStatusFilters((current) => toggleFilterValue(current, value))
-              }
-              options={sourceStatusOptions}
-              selectedValues={statusFilters}
-            />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("toolbar.sort.label")}
-              icon={<ArrowDownWideNarrow size={15} />}
-              onChange={setSortBy}
-              options={[
-                { label: t("source.toolbar.sort.priority"), value: "priority" },
-                { label: t("toolbar.sort.name"), value: "name" },
-                {
-                  label: t("source.toolbar.sort.assetCount"),
-                  value: "asset-count",
-                },
-                {
-                  label: t("source.toolbar.sort.lastScanned"),
-                  value: "last-scanned",
-                },
-              ]}
-              value={sortBy}
-            />
-            <ToolbarSortDirectionButton
-              direction={sortDirection}
-              label={t("toolbar.sort.direction.label")}
-              onClick={() =>
-                setSortDirection((current) =>
-                  current === "desc" ? "asc" : "desc",
-                )
-              }
-              title={t(
-                sortDirection === "desc"
-                  ? "toolbar.sort.direction.descTitle"
-                  : "toolbar.sort.direction.ascTitle",
-              )}
-            />
-          </>
-        }
-        onQueryChange={sources.setQuery}
-        onViewModeChange={setViewMode}
-        query={sources.query}
-        searchClassName="flex-1"
-        searchPlaceholder={t("source.toolbar.searchPlaceholder")}
-        searchSubmitLabel={t("source.toolbar.searchSubmit")}
-        sticky
-        stickyBleed
-        viewAriaLabel={t("toolbar.view.aria")}
-        viewMode={viewMode}
-        viewOptions={[
-          {
-            icon: <LayoutList size={17} />,
-            label: t("toolbar.view.list"),
-            value: "list",
-          },
-          {
-            icon: <Columns3 size={17} />,
-            label: t("toolbar.view.columns"),
-            value: "columns",
-          },
-        ]}
-      />
-
-      {sources.loading ? (
-        <AppSkeleton
-          label={t("common.loading")}
-          layout="list"
-          layoutProps={{ rows: 6 }}
-          scope="content"
-        />
-      ) : (
-        <SourceList
-          appShortcuts={appShortcuts}
-          assetMountStatuses={assetMountStatuses}
-          assets={sources.sourceAssets}
-          busy={sources.busy}
-          expandedAssetIds={expandedAssetIds}
-          onDelete={setDeletingSource}
-          onDeleteAsset={setDeletingAsset}
-          onEdit={setEditingSource}
-          onEditAsset={setEditingAsset}
-          onAssetReveal={onAssetReveal}
-          onReveal={(path) => void sources.revealPath(path)}
-          onSetSourceMountProfile={(assetIds, profileId, enabled) =>
-            void onSetSourceMountProfile(assetIds, profileId, enabled)
           }
-          onSplit={setSplittingSource}
-          onToggleAsset={onToggleAsset}
-          onToggleMount={onToggleMount}
-          profiles={profiles}
-          sources={visibleSources}
-          viewMode={viewMode}
+          eyebrow={t("source.page.subtitle")}
+          icon={<DatabaseZap size={21} />}
+          title={t("source.page.title")}
+          titleAction={<ManualHelpButton onOpen={onManualOpen} />}
         />
+      }
+      toolbar={
+        <AssetToolbar
+          actionGroups={[
+            [
+              {
+                disabled: sources.busy,
+                icon: <FolderPlus size={17} />,
+                label: t("source.toolbar.add"),
+                onClick: () => setImportDialogOpen(true),
+                primary: true,
+                text: t("source.toolbar.add"),
+              },
+              {
+                disabled: sources.busy,
+                icon: <DownloadCloud size={17} />,
+                label: t("source.toolbar.discover"),
+                onClick: () => setAcquireDialogOpen(true),
+                text: t("source.toolbar.discover"),
+              },
+              {
+                disabled: sources.busy,
+                icon: <GitBranch size={17} />,
+                label: t("source.toolbar.gitPull"),
+                onClick: () => setGitUpdateDialogOpen(true),
+                text: t("source.toolbar.gitPull"),
+              },
+            ],
+            [
+              {
+                disabled: sources.busy || refreshingMountStatus,
+                icon: <RefreshCw size={17} />,
+                label: t("toolbar.refreshMountStatus"),
+                onClick: () => void onRefreshMountStatus(),
+              },
+              {
+                icon: <Settings size={17} />,
+                label: t("toolbar.settings"),
+                onClick: onOpenSettings,
+              },
+            ],
+          ]}
+          ariaLabel={t("source.page.title")}
+          filterControls={
+            <>
+              <ToolbarMultiSelectDropdown
+                allLabel={t("toolbar.filter.kindAll", {
+                  count: sources.sources.length,
+                })}
+                ariaLabel={t("source.toolbar.kindFilter")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<Filter size={15} />}
+                label={t("source.toolbar.kindFilter")}
+                onClear={() => setKindFilters([])}
+                onToggleValue={(value) =>
+                  setKindFilters((current) => toggleFilterValue(current, value))
+                }
+                options={sourceKindOptions}
+                selectedValues={kindFilters}
+              />
+              <ToolbarMultiSelectDropdown
+                allLabel={t("toolbar.filter.statusAll", {
+                  count: sources.sources.length,
+                })}
+                ariaLabel={t("source.toolbar.statusFilter")}
+                clearLabel={t("toolbar.filter.clear")}
+                emptyLabel={t("toolbar.filter.empty")}
+                icon={<Power size={15} />}
+                label={t("source.toolbar.statusFilter")}
+                onClear={() => setStatusFilters([])}
+                onToggleValue={(value) =>
+                  setStatusFilters((current) =>
+                    toggleFilterValue(current, value),
+                  )
+                }
+                options={sourceStatusOptions}
+                selectedValues={statusFilters}
+              />
+              <ToolbarSingleSelectDropdown
+                ariaLabel={t("toolbar.sort.label")}
+                icon={<ArrowDownWideNarrow size={15} />}
+                onChange={setSortBy}
+                options={[
+                  {
+                    label: t("source.toolbar.sort.priority"),
+                    value: "priority",
+                  },
+                  { label: t("toolbar.sort.name"), value: "name" },
+                  {
+                    label: t("source.toolbar.sort.assetCount"),
+                    value: "asset-count",
+                  },
+                  {
+                    label: t("source.toolbar.sort.lastScanned"),
+                    value: "last-scanned",
+                  },
+                ]}
+                value={sortBy}
+              />
+              <ToolbarSortDirectionButton
+                direction={sortDirection}
+                label={t("toolbar.sort.direction.label")}
+                onClick={() =>
+                  setSortDirection((current) =>
+                    current === "desc" ? "asc" : "desc",
+                  )
+                }
+                title={t(
+                  sortDirection === "desc"
+                    ? "toolbar.sort.direction.descTitle"
+                    : "toolbar.sort.direction.ascTitle",
+                )}
+              />
+            </>
+          }
+          onQueryChange={sources.setQuery}
+          onViewModeChange={setViewMode}
+          query={sources.query}
+          searchClassName="flex-1"
+          searchPlaceholder={t("source.toolbar.searchPlaceholder")}
+          searchSubmitLabel={t("source.toolbar.searchSubmit")}
+          sticky
+          stickyBleed
+          viewAriaLabel={t("toolbar.view.aria")}
+          viewMode={viewMode}
+          viewOptions={[
+            {
+              icon: <LayoutList size={17} />,
+              label: t("toolbar.view.list"),
+              value: "list",
+            },
+            {
+              icon: <Columns3 size={17} />,
+              label: t("toolbar.view.columns"),
+              value: "columns",
+            },
+          ]}
+        />
+      }
+    >
+      {!sources.loading &&
+      viewMode === "columns" &&
+      visibleSources.length > 0 ? (
+        sourceListNode
+      ) : (
+        <RenderSafeScrollSurface
+          aria-label={t("source.page.title")}
+          className="min-h-0 flex-1"
+          scrollRole="primary"
+          tabIndex={0}
+        >
+          {sources.loading ? (
+            <AppSkeleton
+              label={t("common.loading")}
+              layout="list"
+              layoutProps={{ rows: 6 }}
+              scope="content"
+            />
+          ) : (
+            sourceListNode
+          )}
+        </RenderSafeScrollSurface>
       )}
 
       <SourceImportDialog
@@ -657,7 +684,7 @@ export function SourcesPage({
         onClose={() => setDeletingAsset(null)}
         onConfirm={handleDeleteAsset}
       />
-    </section>
+    </WorkspacePageShell>
   );
 }
 

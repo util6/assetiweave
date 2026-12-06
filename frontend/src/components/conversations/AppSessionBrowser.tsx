@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import {
   AppWindow,
   ChevronRight,
@@ -9,6 +9,7 @@ import {
 import {
   RenderActivityProvider,
   RenderSafeScrollSurface,
+  useRestoredScrollTop,
   VirtualizedCollection,
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
@@ -31,10 +32,6 @@ import type {
 import { ShortIdChip } from "../common/ShortIdChip";
 import { ColumnPanel, EmptyPanel } from "./ConversationColumns";
 import { ModelTagBadgeGroup } from "./ModelTagBadge";
-
-/** 服务端静态渲染没有 layout effect；浏览器内仍用 layout effect 避免闪一帧收起态。 */
-const useIsomorphicLayoutEffect =
-  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export interface ConversationAppSummary {
   appKind: AppKind;
@@ -93,32 +90,6 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
   const collapsible = useCollapsibleHeader();
   const reportScrollTop = useRafScrollReporter(onScrollTopChange);
   const sessionListScrollRef = useRef<HTMLDivElement>(null);
-  const wasActiveRef = useRef(active);
-  const restoredScrollTopRef = useRef(false);
-
-  // 保活视图重新可见时展开折叠头，并用列表当前偏移作为滚动基线，
-  // 否则返回后第一次向上回滚会被误判成向下滚动而再次收起。
-  useIsomorphicLayoutEffect(() => {
-    if (active && !wasActiveRef.current) {
-      collapsible?.reset(sessionListScrollRef.current?.scrollTop ?? 0);
-    }
-    wasActiveRef.current = active;
-  }, [active, collapsible]);
-
-  // 从其他工作区切回会话页时恢复上次的列表滚动位置（只在数据就绪后恢复一次）。
-  useIsomorphicLayoutEffect(() => {
-    if (restoredScrollTopRef.current) return;
-    const element = sessionListScrollRef.current;
-    if (!element || groups.length === 0) return;
-    const target = initialScrollTop ?? 0;
-    if (target > 0) {
-      element.scrollTop = target;
-      // 保活视图回到列表时，折叠头以恢复后的偏移作为新的滚动基线，
-      // 否则第一次小幅回滚会被误判成向下滚动而再次收起。
-      collapsible?.reset(target);
-    }
-    restoredScrollTopRef.current = true;
-  }, [collapsible, groups.length, initialScrollTop]);
   const showProjectColumn = recordKind !== "web";
   const selectedGroup =
     groups.find((group) => group.app.id === selectedAppId) ?? null;
@@ -158,10 +129,20 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
     renderingFlags.conversationListVirtualization &&
     (selectedProjectGroup?.sessions.length ?? 0) >= VIRTUALIZATION_MIN_ITEMS;
 
+  useRestoredScrollTop({
+    active,
+    collapsible,
+    ready:
+      groups.length > 0 && (selectedProjectGroup?.sessions.length ?? 0) > 0,
+    scrollElementRef: sessionListScrollRef,
+    targetScrollTop: initialScrollTop ?? 0,
+    virtualized: sessionListVirtualized,
+  });
+
   return (
     <ResizableColumns
       ariaLabel={t("layout.resizeColumns")}
-      className="conversation-session-browser conversation-surface mt-5 min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
+      className="conversation-session-browser conversation-surface mt-5 h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
       columns={browserColumns}
       handleClassName="max-[1040px]:hidden"
       minimumWidth={columnMinWidth}
@@ -249,9 +230,11 @@ export const AppSessionBrowser = memo(function AppSessionBrowser({
           ) : null}
         </header>
         <RenderSafeScrollSurface
+          active={active}
           className="min-h-0 flex-1 p-4"
           onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
           ref={sessionListScrollRef}
+          scrollRole="primary"
         >
           {!selectedGroup ? (
             <EmptyPanel>{t("conversation.app.select")}</EmptyPanel>
