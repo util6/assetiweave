@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.4",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.4-universal.zip",
+      "artifact_size": 234097,
+      "artifact_sha256": "3eeef1323ed327bb8b1b91e548ff8694e9ff2d83f835b5f73cd5dcd8b4afc38a",
+      "changelog_markdown": "## 1.7.4\n\n- Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.3",
       "channel": "stable",
       "released_at": "2026-12-04T00:00:00Z",

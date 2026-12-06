@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.qwen-web",
   "name": "Qwen Web Harvester",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "min_core_version": "0.5.2",
   "record_kind": "web",
   "adapter_manifest": "conversation-adapter.json",
@@ -16,6 +16,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.6.3",
+      "date": "2026-12-06",
+      "notes": [
+        "Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind."
+      ]
+    },
     {
       "version": "0.6.2",
       "date": "2026-12-04",

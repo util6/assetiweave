@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.3",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.gemini-web-0.6.3-universal.zip",
+      "artifact_size": 108855,
+      "artifact_sha256": "a98ea4eae886ff9bc949f05b23f216f849a761d134cfbfb5cf5374b402fcc00b",
+      "changelog_markdown": "## 0.6.3\n\n- Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web"
+      }
+    },
+    {
       "version": "0.6.2",
       "channel": "stable",
       "released_at": "2026-12-04T00:00:00Z",

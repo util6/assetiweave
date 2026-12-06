@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "zcode",
   "name": "ZCode",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -23,66 +23,80 @@
   "app_kind": "zcode",
   "card_kinds": [
     {
-      "id": "zcode.answer",
-      "semantic_role": "answer",
-      "label": "Answer",
-      "default_renderer": "markdown",
-      "allowed_renderers": [
-        "markdown",
-        "plain",
-        "json"
-      ]
-    },
-    {
       "id": "zcode.tool",
       "semantic_role": "tool",
       "label": "Tool",
+      "labels": {
+        "zh": "工具",
+        "en": "Tool"
+      },
       "default_renderer": "plain",
       "allowed_renderers": [
         "plain",
         "markdown",
         "json"
-      ]
+      ],
+      "icon_hint": "tool"
     },
     {
       "id": "zcode.command",
       "semantic_role": "command",
       "label": "Command",
+      "labels": {
+        "zh": "命令",
+        "en": "Command"
+      },
       "default_renderer": "command",
       "allowed_renderers": [
         "command"
-      ]
+      ],
+      "icon_hint": "command"
     },
     {
       "id": "zcode.result",
       "semantic_role": "result",
       "label": "Result",
+      "labels": {
+        "zh": "结果",
+        "en": "Result"
+      },
       "default_renderer": "terminal_output",
       "allowed_renderers": [
         "terminal_output",
         "plain",
         "markdown",
         "json"
-      ]
+      ],
+      "icon_hint": "result"
     },
     {
       "id": "zcode.file-change",
       "semantic_role": "file-change",
-      "label": "文件更改",
+      "label": "File change",
+      "labels": {
+        "zh": "文件更改",
+        "en": "File change"
+      },
       "default_renderer": "diff",
       "allowed_renderers": [
         "diff"
-      ]
+      ],
+      "icon_hint": "diff"
     },
     {
       "id": "zcode.ambient",
       "semantic_role": "ambient",
-      "label": "环境探查",
+      "label": "Ambient",
+      "labels": {
+        "zh": "环境探查",
+        "en": "Ambient"
+      },
       "default_renderer": "compact_action",
       "allowed_renderers": [
         "compact_action",
         "plain"
-      ]
+      ],
+      "icon_hint": "eye"
     }
   ]
 }
