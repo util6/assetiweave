@@ -1589,13 +1589,9 @@ export async function exportConversationSession(
   turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
-  const resolvedContentFilter = contentFilter ?? {
-    answer: true,
-    code: true,
-    command: true,
-    result: true,
-    tool: true,
-  };
+  // Aggregate keys only: the backend normalizes node_type -> semantic_role and
+  // treats every missing key as visible.
+  const resolvedContentFilter = contentFilter ?? { answer: true };
   try {
     return await invoke("export_conversation_session", {
       params: {
@@ -1627,13 +1623,9 @@ export async function exportWebRecordSession(
   turnIds: string[] = [],
   contentFilter?: ConversationExportContentFilter,
 ) {
-  const resolvedContentFilter = contentFilter ?? {
-    answer: true,
-    code: true,
-    command: true,
-    result: true,
-    tool: true,
-  };
+  // Aggregate keys only: the backend normalizes node_type -> semantic_role and
+  // treats every missing key as visible.
+  const resolvedContentFilter = contentFilter ?? { answer: true };
   try {
     return await invoke("export_web_record_session", {
       params: {
