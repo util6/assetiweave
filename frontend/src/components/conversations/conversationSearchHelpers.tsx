@@ -6,17 +6,21 @@ import type { Translator } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { TruncatedText } from "../foundation/TruncatedText";
 import type {
+  ConversationCardKindDefinition,
+  ConversationCardRenderer,
   ConversationSearchCardType,
   ConversationSearchHit,
 } from "../../types";
 import type { ConversationContentCardColorSettings } from "../../store/settings/settingsSchema";
+import { conversationCardLabel } from "./ConversationContentCards";
 import {
-  conversationCardColor,
-  conversationCardLabel,
-} from "./ConversationContentCards";
-import {
+  ANSWER_CONVERSATION_CARD,
+  type ConversationCardGroup,
+  ConversationCardGroupIcon,
   ConversationCardKindIcon,
-  conversationCardPresentationKind,
+  conversationCardGroupKeyFor,
+  isAnswerConversationCardKind,
+  resolveConversationCardColor,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
 
@@ -27,6 +31,166 @@ export interface ConversationSearchAppChipMeta {
 
 export function getHitKey(hit: ConversationSearchHit): string {
   return `${hit.session.id}-${hit.block_id}-${hit.turn_id}-${hit.part_id ?? ""}`;
+}
+
+/** Semantic role carried by a hit, either explicit or read from the registry. */
+function hitSemanticRole(
+  hit: Pick<ConversationSearchHit, "card_type"> & {
+    semantic_role?: string | null;
+  },
+  definitions?: ReadonlyMap<string, ConversationCardKindDefinition>,
+): string | null {
+  return (
+    hit.semantic_role ?? definitions?.get(hit.card_type)?.semantic_role ?? null
+  );
+}
+
+/**
+ * Aggregate card key of a search hit: the fixed `answer` skeleton, or the
+ * shared/scoped group key resolved from semantic role / id tail.
+ */
+export function conversationSearchHitGroupKey(
+  hit: Pick<ConversationSearchHit, "card_type"> & {
+    semantic_role?: string | null;
+    session?: { adapter_id?: string | null } | null;
+  },
+  definitions?: ReadonlyMap<string, ConversationCardKindDefinition>,
+): string {
+  const semanticRole = hitSemanticRole(hit, definitions);
+  return isAnswerConversationCardKind(hit.card_type, semanticRole)
+    ? "answer"
+    : conversationCardGroupKeyFor(
+        hit.card_type,
+        semanticRole,
+        hit.session?.adapter_id,
+      );
+}
+
+export type ConversationSearchChipKind = "prompt" | "answer" | "shared" | "scoped";
+
+export interface ConversationSearchFilterChip {
+  /** Aggregate key: `prompt`, `answer`, a shared key, or a scoped key. */
+  key: string;
+  kind: ConversationSearchChipKind;
+  label: string;
+  count: number;
+  iconHint: string | null;
+  renderer: ConversationCardRenderer;
+  /** Raw card ids this chip selects; a `shared` chip selects via its key. */
+  memberIds: string[];
+  active: boolean;
+  /** Registry group backing the color/icon slot, when the registry knows it. */
+  group: ConversationCardGroup | null;
+}
+
+export interface ConversationSearchFilterChipOptions {
+  availableCardKinds: string[];
+  countByKind: ReadonlyMap<string, number>;
+  definitions?: ReadonlyMap<string, ConversationCardKindDefinition>;
+  groups?: ConversationCardGroup[];
+  includePrompts: boolean;
+  promptHitCount: number;
+  selectedCardKinds: string[];
+  selectedSemanticRoles: string[];
+  t: Translator;
+}
+
+function chipMembersForGroup(
+  group: ConversationCardGroup | null,
+  rawIds: string[],
+): string[] {
+  if (!group) return rawIds;
+  const declared = group.memberIds.filter((id) => rawIds.includes(id));
+  return declared.length > 0 ? declared : rawIds;
+}
+
+/**
+ * Unified filter chips: two fixed skeletons (`Prompt`, `Answer`) followed by
+ * one pill per shared aggregate and one per single-host aggregate.
+ */
+export function buildConversationSearchFilterChips({
+  availableCardKinds,
+  countByKind,
+  definitions,
+  groups = [],
+  includePrompts,
+  promptHitCount,
+  selectedCardKinds,
+  selectedSemanticRoles,
+  t,
+}: ConversationSearchFilterChipOptions): ConversationSearchFilterChip[] {
+  const chips: ConversationSearchFilterChip[] = [
+    {
+      active: includePrompts,
+      count: promptHitCount,
+      group: null,
+      iconHint: null,
+      key: "prompt",
+      kind: "prompt",
+      label: t("conversation.search.card.prompt"),
+      memberIds: ["prompt"],
+      renderer: "plain",
+    },
+    {
+      active:
+        selectedCardKinds.includes(ANSWER_CONVERSATION_CARD.groupKey) ||
+        selectedSemanticRoles.includes(ANSWER_CONVERSATION_CARD.groupKey),
+      count: countByKind.get(ANSWER_CONVERSATION_CARD.groupKey) ?? 0,
+      group: null,
+      iconHint: ANSWER_CONVERSATION_CARD.iconHint,
+      key: ANSWER_CONVERSATION_CARD.groupKey,
+      kind: "answer",
+      label: ANSWER_CONVERSATION_CARD.displayLabel,
+      memberIds: [ANSWER_CONVERSATION_CARD.groupKey],
+      renderer: ANSWER_CONVERSATION_CARD.renderer,
+    },
+  ];
+
+  const rawIdsByKey = new Map<string, string[]>();
+  for (const kind of availableCardKinds) {
+    if (!kind || kind === "prompt") continue;
+    const definition = definitions?.get(kind);
+    if (isAnswerConversationCardKind(kind, definition?.semantic_role)) continue;
+    const key = conversationCardGroupKeyFor(kind, definition?.semantic_role);
+    const bucket = rawIdsByKey.get(key);
+    if (bucket) bucket.push(kind);
+    else rawIdsByKey.set(key, [kind]);
+  }
+
+  const shared: ConversationSearchFilterChip[] = [];
+  const scoped: ConversationSearchFilterChip[] = [];
+  for (const [key, rawIds] of rawIdsByKey) {
+    const group = groups.find((candidate) => candidate.groupKey === key) ?? null;
+    const memberIds = chipMembersForGroup(group, rawIds);
+    const definition =
+      definitions?.get(memberIds[0] ?? key) ?? definitions?.get(key);
+    const kind = group?.kind ?? "scoped";
+    const chip: ConversationSearchFilterChip = {
+      active:
+        kind === "shared"
+          ? selectedSemanticRoles.includes(key)
+          : memberIds.every((id) => selectedCardKinds.includes(id)),
+      count: countByKind.get(key) ?? 0,
+      group,
+      iconHint: group?.iconHint ?? definition?.icon_hint ?? null,
+      key,
+      kind,
+      label:
+        group?.displayLabel ??
+        definition?.label ??
+        conversationCardLabel(key, t),
+      memberIds,
+      renderer: group?.primaryRenderer ?? definition?.default_renderer ?? "plain",
+    };
+    if (kind === "shared") shared.push(chip);
+    else scoped.push(chip);
+  }
+
+  const byKey = (
+    left: ConversationSearchFilterChip,
+    right: ConversationSearchFilterChip,
+  ) => left.key.localeCompare(right.key);
+  return [...chips, ...shared.sort(byKey), ...scoped.sort(byKey)];
 }
 
 /**
@@ -107,33 +271,23 @@ function searchHitMetaChipAccentStyle(accentColor: string): CSSProperties {
   };
 }
 
-export function SearchCardTypeFilterButton({
-  active,
-  cardType,
+export function ConversationSearchFilterChipButton({
+  chip,
   colors,
-  count,
-  disabled,
-  onClick,
-  t,
+  disabled = false,
+  onToggle,
 }: {
-  active: boolean;
-  cardType: ConversationSearchCardType;
+  chip: ConversationSearchFilterChip;
   colors: ConversationContentCardColorSettings;
-  count?: number;
-  disabled: boolean;
-  onClick: () => void;
-  t: Translator;
+  disabled?: boolean;
+  onToggle: (chip: ConversationSearchFilterChip) => void;
 }) {
-  const { definitions } = useConversationCardKindRegistry();
-  const definition = definitions.get(cardType);
-  const palette = searchCardTypePalette(cardType, colors);
-
-  const label =
-    definition?.label ?? conversationSearchCardTypeLabel(cardType, t);
+  const palette = searchCardTypePalette(chip.key, colors, chip.group);
+  const active = chip.active;
 
   return (
     <button
-      aria-label={label}
+      aria-label={chip.label}
       aria-pressed={active}
       className={clsx(
         "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium transition-[transform,background-color,border-color,box-shadow,color] duration-150 hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55 disabled:cursor-default",
@@ -141,8 +295,12 @@ export function SearchCardTypeFilterButton({
           ? "shadow-sm"
           : "border-theme-control-border/80 bg-theme-control/70 text-on-surface-variant hover:bg-theme-control-hover hover:text-on-surface",
       )}
+      data-search-filter-channel={
+        chip.kind === "shared" ? "semantic_roles" : "card_kinds"
+      }
+      data-search-filter-chip={chip.key}
       disabled={disabled}
-      onClick={onClick}
+      onClick={() => onToggle(chip)}
       style={{
         backgroundColor: active ? palette.backgroundColor : undefined,
         borderColor: active ? palette.borderColor : undefined,
@@ -150,21 +308,23 @@ export function SearchCardTypeFilterButton({
       }}
       type="button"
     >
-      {cardType === "prompt" ? (
+      {chip.kind === "prompt" ? (
         <span
           className="size-2 rounded-full"
           style={{ backgroundColor: palette.accentColor }}
         />
+      ) : chip.group ? (
+        <ConversationCardGroupIcon group={chip.group} size={13} />
       ) : (
         <ConversationCardKindIcon
-          iconHint={definition?.icon_hint}
-          kind={cardType}
-          renderer={definition?.default_renderer ?? "plain"}
+          iconHint={chip.iconHint}
+          kind={chip.key}
+          renderer={chip.renderer}
           size={13}
         />
       )}
-      <span>{label}</span>
-      {typeof count === "number" && count > 0 ? (
+      <span>{chip.label}</span>
+      {chip.count > 0 ? (
         <span
           aria-hidden="true"
           className={`ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-mono leading-none ${
@@ -179,39 +339,14 @@ export function SearchCardTypeFilterButton({
               : undefined
           }
         >
-          {count}
+          {chip.count}
         </span>
       ) : null}
     </button>
   );
 }
 
-export function SemanticRoleFilterButton({
-  active,
-  onClick,
-  role,
-}: {
-  active: boolean;
-  onClick: () => void;
-  role: string;
-}) {
-  return (
-    <button
-      aria-label={`role:${role}`}
-      aria-pressed={active}
-      className={`inline-flex h-7 shrink-0 items-center rounded-full border px-2.5 text-caption font-medium transition-[transform,background-color,border-color,box-shadow,color] duration-150 hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55 ${
-        active
-          ? "border-primary/50 bg-primary/15 text-primary shadow-sm"
-          : "border-theme-control-border/80 bg-theme-control/70 text-on-surface-variant hover:bg-theme-control-hover hover:text-on-surface"
-      }`}
-      onClick={onClick}
-      type="button"
-    >
-      {friendlySemanticRoleLabel(role)}
-    </button>
-  );
-}
-
+/** Hit badge: aggregate color slot, no host prefix (the hit row already names the host). */
 export function SearchCardTypeBadge({
   cardType,
   colors,
@@ -221,15 +356,19 @@ export function SearchCardTypeBadge({
   colors: ConversationContentCardColorSettings;
   t: Translator;
 }) {
-  const { definitions } = useConversationCardKindRegistry();
+  const { definitions, groups } = useConversationCardKindRegistry();
   const definition = definitions.get(cardType);
-  const presentationType = conversationCardPresentationKind(
-    cardType,
-    definition?.semantic_role,
+  const groupKey = conversationSearchHitGroupKey(
+    { card_type: cardType, semantic_role: definition?.semantic_role ?? null },
+    definitions,
   );
-  const presentationDefinition =
-    presentationType === cardType ? definition : undefined;
-  const palette = searchCardTypePalette(presentationType, colors);
+  const group =
+    groups.find((candidate) => candidate.groupKey === groupKey) ?? null;
+  const palette = searchCardTypePalette(groupKey, colors, group);
+  const label =
+    definition?.label ??
+    group?.displayLabel ??
+    conversationSearchCardTypeLabel(groupKey, t);
 
   return (
     <span
@@ -246,6 +385,8 @@ export function SearchCardTypeBadge({
           className="size-1.5 rounded-full"
           style={{ backgroundColor: palette.accentColor }}
         />
+      ) : group ? (
+        <ConversationCardGroupIcon group={group} size={11} />
       ) : (
         <ConversationCardKindIcon
           iconHint={definition?.icon_hint}
@@ -254,10 +395,7 @@ export function SearchCardTypeBadge({
           size={11}
         />
       )}
-      <span>
-        {presentationDefinition?.label ??
-          conversationSearchCardTypeLabel(presentationType, t)}
-      </span>
+      <span>{label}</span>
     </span>
   );
 }
@@ -265,6 +403,7 @@ export function SearchCardTypeBadge({
 export function searchCardTypePalette(
   cardType: ConversationSearchCardType,
   colors: ConversationContentCardColorSettings,
+  group?: ConversationCardGroup | null,
 ) {
   if (cardType === "prompt") {
     return {
@@ -273,7 +412,7 @@ export function searchCardTypePalette(
       borderColor: "rgb(var(--color-primary-strong) / 0.42)",
     };
   }
-  const accentColor = conversationCardColor(cardType, colors);
+  const accentColor = resolveConversationCardColor(cardType, colors, group);
   return {
     accentColor,
     backgroundColor: hexWithAlpha(accentColor, "18"),
@@ -312,28 +451,19 @@ export function formatRelativeTime(isoString?: string | null): string {
   }
 }
 
-export function friendlySemanticRoleLabel(role: string): string {
-  switch (role) {
-    case "answer":
-      return "AI 解答";
-    case "tool":
-      return "工具操作";
-    case "command":
-      return "命令执行";
-    case "code":
-      return "代码变更";
-    case "result":
-      return "执行结果";
-    default:
-      return role;
-  }
-}
-
+/**
+ * Hit visibility filter.
+ *
+ * `selectedSemanticRoles` carries the shared aggregate keys and
+ * `selectedCardKinds` carries the scoped raw card ids, so a hit survives when
+ * either channel matches. The two channels are a union: selecting one shared
+ * and one host-only chip must keep both families visible.
+ */
 export function filterVisibleConversationSearchHits(
   hits: ConversationSearchHit[],
   options: {
     adapterId?: string | null;
-    definitions?: ReadonlyMap<string, { semantic_role?: string | null }>;
+    definitions?: ReadonlyMap<string, ConversationCardKindDefinition>;
     includePrompts: boolean;
     selectedCardKinds: string[];
     selectedSemanticRoles: string[];
@@ -346,35 +476,33 @@ export function filterVisibleConversationSearchHits(
     selectedCardKinds,
     selectedSemanticRoles,
   } = options;
+  const scopedIds = new Set(selectedCardKinds);
+  const sharedKeys = new Set(selectedSemanticRoles);
+  const hasSelection = scopedIds.size > 0 || sharedKeys.size > 0;
+
   return hits.filter((hit) => {
     if (adapterId && hit.session.adapter_id !== adapterId) {
       return false;
     }
     if (hit.card_type === "prompt") return includePrompts;
+    if (!hasSelection) return true;
 
-    const hitRole =
-      (hit as unknown as { semantic_role?: string }).semantic_role ??
-      definitions?.get(hit.card_type)?.semantic_role ??
-      (hit.card_type.includes(".")
-        ? hit.card_type.split(".").pop()
-        : hit.card_type);
-    const matchesKind =
-      selectedCardKinds.length === 0 ||
-      selectedCardKinds.includes(hit.card_type);
-    const matchesRole =
-      selectedSemanticRoles.length === 0 ||
-      Boolean(hitRole && selectedSemanticRoles.includes(hitRole));
-
-    if (selectedCardKinds.length > 0 && selectedSemanticRoles.length > 0) {
-      return matchesKind && matchesRole;
-    }
-    if (selectedCardKinds.length > 0) return matchesKind;
-    if (selectedSemanticRoles.length > 0) return matchesRole;
-    return true;
+    const semanticRole = hitSemanticRole(hit, definitions);
+    const groupKey = conversationSearchHitGroupKey(hit, definitions);
+    return (
+      scopedIds.has(hit.card_type) ||
+      scopedIds.has(groupKey) ||
+      sharedKeys.has(groupKey) ||
+      Boolean(semanticRole && sharedKeys.has(semanticRole))
+    );
   });
 }
 
-export function countHitsByKind(hits: ConversationSearchHit[]): {
+/** Hit counts keyed by aggregate key, so a shared kind reports the host sum. */
+export function countHitsByKind(
+  hits: ConversationSearchHit[],
+  definitions?: ReadonlyMap<string, ConversationCardKindDefinition>,
+): {
   promptHitCount: number;
   countByKind: Map<string, number>;
 } {
@@ -383,9 +511,10 @@ export function countHitsByKind(hits: ConversationSearchHit[]): {
   for (const h of hits) {
     if (h.card_type === "prompt") {
       promptHitCount++;
-    } else {
-      countByKind.set(h.card_type, (countByKind.get(h.card_type) ?? 0) + 1);
+      continue;
     }
+    const groupKey = conversationSearchHitGroupKey(h, definitions);
+    countByKind.set(groupKey, (countByKind.get(groupKey) ?? 0) + 1);
   }
   return { promptHitCount, countByKind };
 }

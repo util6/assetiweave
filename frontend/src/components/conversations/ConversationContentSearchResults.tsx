@@ -18,13 +18,15 @@ import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSur
 import { Button } from "../ui/button";
 import {
   type ConversationSearchAppChipMeta,
+  type ConversationSearchFilterChip,
+  buildConversationSearchFilterChips,
+  conversationSearchHitGroupKey,
   countHitsByKind,
   filterVisibleConversationSearchHits,
   getHitKey,
 } from "./conversationSearchHelpers";
 import {
-  conversationCardPresentationKind,
-  isRedundantConversationCardKind,
+  isAnswerConversationCardKind,
   useConversationCardKindRegistry,
 } from "./ConversationCardKindRegistry";
 import { ConversationSearchFilterBar } from "./ConversationSearchFilterBar";
@@ -82,7 +84,7 @@ export const ConversationContentSearchResults = memo(
     selectedSemanticRoles,
     t,
   }: ConversationContentSearchResultsProps) {
-    const { definitions } = useConversationCardKindRegistry();
+    const { definitions, groups } = useConversationCardKindRegistry();
     const hits: ConversationSearchHit[] = result?.hits ?? [];
     const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -100,22 +102,16 @@ export const ConversationContentSearchResults = memo(
       return [...ids].sort();
     }, [appMetaById, hits]);
 
+    // Aggregate chips replace the old "raw card kinds + semantic roles" dual track:
+    // one pill per shared semantic key, one per host-scoped key, plus the two
+    // fixed skeletons (`Prompt` / `Answer`). `answer` never becomes a process chip.
     const availableCardKinds: string[] = (result?.cardKinds ?? []).filter(
       (kind: string) =>
-        !isRedundantConversationCardKind(kind, definitions.get(kind)),
+        !isAnswerConversationCardKind(
+          kind,
+          definitions.get(kind)?.semantic_role,
+        ),
     );
-    const availableSemanticRoles: string[] = [
-      ...new Set([
-        ...(result?.semanticRoles ?? []),
-        ...(result?.cardKinds ?? []).flatMap((kind: string) => {
-          const definition = definitions.get(kind);
-          return isRedundantConversationCardKind(kind, definition) &&
-            definition?.semantic_role
-            ? [definition.semantic_role]
-            : [];
-        }),
-      ]),
-    ];
 
     const showProjectPath = result?.recordKind !== "web";
     const allCardTypesSelected =
@@ -134,7 +130,18 @@ export const ConversationContentSearchResults = memo(
 
     const query = result?.query ?? "";
     const displayedTotalCount = result?.totalCount ?? visibleHits.length;
-    const { promptHitCount, countByKind } = countHitsByKind(hits);
+    const { promptHitCount, countByKind } = countHitsByKind(hits, definitions);
+    const filterChips = buildConversationSearchFilterChips({
+      availableCardKinds,
+      countByKind,
+      definitions,
+      groups,
+      includePrompts,
+      promptHitCount,
+      selectedCardKinds,
+      selectedSemanticRoles,
+      t,
+    });
     const hasMore = (result?.totalCount ?? 0) > hits.length;
 
     // Auto load more when scrolling to bottom sentinel
@@ -161,17 +168,13 @@ export const ConversationContentSearchResults = memo(
       return () => observer.disconnect();
     }, [hasMore, loadingMore, onLoadMore]);
 
-    // Group visible hits by card type
+    // Group visible hits by aggregate key; each hit keeps its own `node_type`
+    // so the row still renders through the renderer its declaration owns.
     const groupedCardTypes: string[] = [
       ...new Set(
         visibleHits
           .filter((hit) => hit.card_type !== "prompt")
-          .map((hit) =>
-            conversationCardPresentationKind(
-              hit.card_type,
-              definitions.get(hit.card_type)?.semantic_role,
-            ),
-          ),
+          .map((hit) => conversationSearchHitGroupKey(hit, definitions)),
       ),
     ].sort((left, right) => left.localeCompare(right));
 
@@ -188,13 +191,34 @@ export const ConversationContentSearchResults = memo(
         cardType,
         hits: visibleHits.filter(
           (hit) =>
-            conversationCardPresentationKind(
-              hit.card_type,
-              definitions.get(hit.card_type)?.semantic_role,
-            ) === cardType,
+            hit.card_type !== "prompt" &&
+            conversationSearchHitGroupKey(hit, definitions) === cardType,
         ),
       })),
     ].filter((group) => group.hits.length > 0);
+
+    /**
+     * Chips write to the channel their aggregate belongs to: shared keys and the
+     * `Answer` skeleton go to `semantic_roles`, host-scoped keys to `card_kinds`,
+     * and `Prompt` flips the fixed skeleton flag.
+     */
+    function handleChipToggle(chip: ConversationSearchFilterChip) {
+      switch (chip.kind) {
+        case "prompt":
+          onPromptToggle();
+          return;
+        case "answer":
+          // `Answer` 是固定骨架节点类型，仍走 card_kinds 通道精确命中；
+          // 只有跨宿主共有的过程卡片走 semantic_roles 聚合匹配。
+          onCardKindToggle(chip.key);
+          return;
+        case "shared":
+          onSemanticRoleToggle(chip.key);
+          return;
+        default:
+          for (const memberId of chip.memberIds) onCardKindToggle(memberId);
+      }
+    }
 
     return (
       <section
@@ -207,23 +231,19 @@ export const ConversationContentSearchResults = memo(
           allCardTypesSelected={allCardTypesSelected}
           appMetaById={appMetaById}
           availableAdapters={availableAdapters}
-          availableCardKinds={availableCardKinds}
-          availableSemanticRoles={availableSemanticRoles}
+          chips={filterChips}
           contentCardColors={contentCardColors}
-          countByKind={countByKind}
           displayedTotalCount={displayedTotalCount}
           hasPendingFilterChanges={hasPendingFilterChanges}
           includePrompts={includePrompts}
           loading={loading}
           onAdapterChange={onAdapterChange}
           onApplyFilters={onApplyFilters}
-          onCardKindToggle={onCardKindToggle}
+          onChipToggle={handleChipToggle}
           onPromptToggle={onPromptToggle}
           onResetFilters={onShowAllCardTypes}
-          onSemanticRoleToggle={onSemanticRoleToggle}
           pendingChangeCount={pendingChangeCount}
           query={query}
-          promptHitCount={promptHitCount}
           resultHitsCount={hits.length}
           selectedCardKinds={selectedCardKinds}
           selectedSemanticRoles={selectedSemanticRoles}
@@ -342,31 +362,40 @@ export const ConversationContentSearchResults = memo(
             /* Hit cards grouped by card type */
             <div className="space-y-6">
               {groupedHits.map((group) => (
-                <section className="space-y-3" key={group.cardType}>
+                <section
+                  className="space-y-3"
+                  data-search-hit-group={group.cardType}
+                  key={group.cardType}
+                >
                   <div className="grid grid-cols-1 gap-3">
                     {group.hits.map((hit: ConversationSearchHit) => {
                       const hitKey = getHitKey(hit);
                       const isActive = activeHitKey === hitKey;
 
                       return (
-                        <ConversationSearchCardItem
-                          active={isActive}
-                          appMetaById={appMetaById}
-                          colors={contentCardColors}
-                          hit={hit}
+                        <div
+                          className="min-w-0"
+                          data-search-hit={hit.card_type}
                           key={hitKey}
-                          onClick={onOpenHit}
-                          onMouseEnter={onSelectHit}
-                          query={query}
-                          refCallback={(el) => {
-                            if (itemRefs?.current) {
-                              if (el) itemRefs.current.set(hitKey, el);
-                              else itemRefs.current.delete(hitKey);
-                            }
-                          }}
-                          showProjectPath={showProjectPath}
-                          t={t}
-                        />
+                        >
+                          <ConversationSearchCardItem
+                            active={isActive}
+                            appMetaById={appMetaById}
+                            colors={contentCardColors}
+                            hit={hit}
+                            onClick={onOpenHit}
+                            onMouseEnter={onSelectHit}
+                            query={query}
+                            refCallback={(el) => {
+                              if (itemRefs?.current) {
+                                if (el) itemRefs.current.set(hitKey, el);
+                                else itemRefs.current.delete(hitKey);
+                              }
+                            }}
+                            showProjectPath={showProjectPath}
+                            t={t}
+                          />
+                        </div>
                       );
                     })}
                   </div>

@@ -69,8 +69,10 @@ import {
 import { MarkdownContent } from "../../components/conversations/ConversationMarkdown";
 import {
   ConversationCardKindIcon,
+  ANSWER_CONVERSATION_CARD,
+  conversationCardGroupKeyFor,
   conversationCardPresentationKind,
-  isRedundantConversationCardKind,
+  isAnswerConversationCardKind,
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationContentFilter } from "../../components/conversations/ConversationToolbarControls";
@@ -238,6 +240,7 @@ export function ConversationsPage({
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
+  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
     activeSearchTarget,
@@ -595,7 +598,9 @@ export function ConversationsPage({
     const kinds =
       sessionDetail?.turns.flatMap((turnDetail) =>
         turnDetail.projected_content_nodes.map((node) =>
-          conversationCardPresentationKind(node.node_type, node.semantic_role),
+          isAnswerConversationCardKind(node.node_type, node.semantic_role)
+            ? ANSWER_CONVERSATION_CARD.groupKey
+            : conversationCardGroupKeyFor(node.node_type, node.semantic_role),
         ),
       ) ?? [];
     if (kinds.length === 0) return;
@@ -1302,7 +1307,18 @@ export function ConversationsPage({
         });
       }
       if (hit.card_type !== "prompt") {
-        updateContentVisibility(hit.card_type, true);
+        // 命中跳转必须让该命中所属的聚合项（或 Answer 骨架）可见：
+        // 保存的是聚合键，因此此前在别的宿主里关掉同类卡片时也能恢复定位。
+        const semanticRole =
+          cardDefinitions.get(hit.card_type)?.semantic_role ?? null;
+        const visibilityKey = isAnswerConversationCardKind(hit.card_type, semanticRole)
+          ? ANSWER_CONVERSATION_CARD.groupKey
+          : conversationCardGroupKeyFor(
+              hit.card_type,
+              semanticRole,
+              hit.session.adapter_id,
+            );
+        updateContentVisibility(visibilityKey, true);
       }
       refetchOpenSessionDetail(hit.session.id);
     },
