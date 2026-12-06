@@ -10,6 +10,7 @@ pub mod harvester;
 pub mod json_only;
 pub mod memory;
 pub mod profile;
+pub mod provider;
 pub mod schema;
 pub mod settings;
 pub mod skill;
@@ -120,6 +121,12 @@ pub enum Commands {
         about = "Manage Agent Market installations and runtime bindings"
     )]
     Agent(agent::AgentArgs),
+
+    #[command(
+        alias = "prov",
+        about = "Manage ACP provider runtimes, the ACP marketplace and instance health"
+    )]
+    Provider(provider::ProviderArgs),
 
     #[command(alias = "hv", about = "Manage local web conversation harvesters")]
     Harvester(harvester::HarvesterArgs),

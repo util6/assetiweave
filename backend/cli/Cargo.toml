@@ -16,6 +16,8 @@ path = "src/main.rs"
 asset_core = { path = "../asset_core" }
 agent_engine = { path = "../agent_engine" }
 agent_providers = { path = "../agent_providers" }
+agent_contracts = { path = "../agent_contracts" }
+plugin_manager = { path = "../plugin_manager" }
 
 anyhow = "=1.0.104"
 async-trait = "0.1"
@@ -35,6 +37,9 @@ assert_cmd = "2"
 predicates = "3"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tempfile = "3"
+semver = "1"
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

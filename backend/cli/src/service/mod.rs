@@ -15,6 +15,8 @@ pub mod agent;
 pub mod conversation;
 pub mod harvester;
 pub mod memory;
+pub mod provider;
+pub mod provider_plan;
 pub mod system;
 
 pub struct ConversationSearchCliRequest {
@@ -100,11 +102,9 @@ impl CliService {
         &self.app_service
     }
 
-    /// Provider control-plane service; the `aiwc provider` command tree (#381)
-    /// builds on this accessor.
-    #[allow(dead_code)]
-    pub fn provider_service(&self) -> &Arc<ProviderService> {
-        &self.provider_service
+    /// `aiwc provider` 操作门面（#381）。
+    pub fn provider(&self) -> provider::ProviderOperations<'_> {
+        provider::ProviderOperations::new(&self.provider_service)
     }
 
     pub async fn get_overview(&self) -> Result<OverviewViewModel> {
