@@ -319,9 +319,15 @@ fn classify_args(cmd: &Command, path_segments: &[&str]) -> ClassifiedArgs {
     let mut hidden_options = Vec::new();
 
     for arg in cmd.get_arguments() {
-        let id = arg.get_id().to_string();
-        // clap 自动注入的 help / version 参数不进入事实层。
-        if id == "help" || id == "version" {
+        // clap 自动注入的 help / version 参数不进入事实层；业务显式声明的
+        // `--version`（ArgAction::Set 等，如 provider install/upgrade）必须保留。
+        if matches!(
+            arg.get_action(),
+            clap::ArgAction::Help
+                | clap::ArgAction::HelpShort
+                | clap::ArgAction::HelpLong
+                | clap::ArgAction::Version
+        ) {
             continue;
         }
         let spec = arg_spec(cmd, arg, path_segments);
