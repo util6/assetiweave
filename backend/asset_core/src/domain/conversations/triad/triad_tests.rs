@@ -1004,3 +1004,96 @@ fn test_split_does_not_rebind_tool_or_ambient_parts_to_prior_command_seq() {
         Some("ambient")
     );
 }
+
+#[test]
+fn test_split_does_not_treat_a_card_name_as_a_shell_command() {
+    // 只有名字像命令、既无命令字段、也无 `command` 语义角色：不得被拆成 process 命令。
+    let raw_parts = vec![
+        NormalizedConversationPart {
+            role: ConversationPartRole::Tool,
+            kind: ConversationPartKind::Tool,
+            text: Some("legacy payload".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "legacy.command".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+        NormalizedConversationPart {
+            role: ConversationPartRole::Assistant,
+            kind: ConversationPartKind::Text,
+            text: Some("最终回答".to_string()),
+            language: None,
+            command: None,
+            cwd: None,
+            status: None,
+            exit_code: None,
+            command_label: None,
+            source_execution_id: None,
+            content_card: Some(ConversationContentCardDescriptor {
+                schema_version: 1,
+                kind: "legacy.answer".to_string(),
+                renderer: None,
+                semantic_role: None,
+            }),
+            metadata_json: None,
+        },
+    ];
+
+    let triad = split_normalized_turn("legacy", "提问", &raw_parts);
+
+    assert_eq!(
+        triad.response.as_deref(),
+        Some("最终回答"),
+        "旧式 *.answer 仍收敛为轮次最终回答"
+    );
+    assert!(
+        triad
+            .process
+            .as_ref()
+            .map(|p| p.items.is_empty())
+            .unwrap_or(true),
+        "名字带 command 但没有 shell 痕迹的零件不得进入命令链"
+    );
+    assert_eq!(triad.parts.len(), 1);
+    assert_eq!(triad.parts[0].kind, "legacy.command");
+}
+
+#[test]
+fn test_split_uses_declared_semantic_role_instead_of_the_card_name() {
+    // 声明驱动：语义角色为 command 的卡片即使名字不含 command，也应归位为命令链。
+    let raw_parts = vec![NormalizedConversationPart {
+        role: ConversationPartRole::Tool,
+        kind: ConversationPartKind::Tool,
+        text: None,
+        language: None,
+        command: Some("cargo build".to_string()),
+        cwd: Some("/app".to_string()),
+        status: Some("completed".to_string()),
+        exit_code: Some(0),
+        command_label: None,
+        source_execution_id: Some("exec-1".to_string()),
+        content_card: Some(ConversationContentCardDescriptor {
+            schema_version: 1,
+            kind: "codex.shell".to_string(),
+            renderer: None,
+            semantic_role: Some("command".to_string()),
+        }),
+        metadata_json: None,
+    }];
+
+    let triad = split_normalized_turn("codex", "构建", &raw_parts);
+
+    let process = triad.process.expect("必须有 process");
+    assert_eq!(process.items.len(), 1);
+    assert_eq!(process.items[0].kind, "codex.shell");
+}
