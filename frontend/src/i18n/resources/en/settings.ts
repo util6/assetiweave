@@ -339,6 +339,11 @@ export const settingsEn = {
   "settings.conversation.openPluginMarket": "Open plugin market",
   "settings.conversation.sessionBrowserSize": "Session browser font size",
   "settings.conversation.contentCardColors": "Content card colors",
+  "settings.conversation.contentCardColorsShared": "Shared process cards",
+  "settings.conversation.contentCardColorsSharedHint":
+    "Kinds declared by two or more hosts are aggregated: one color covers every host.",
+  "settings.conversation.contentCardColorsScoped": "Host-only cards",
+  "settings.conversation.contentCardColorsHistorical": "Historical card keys",
   "settings.conversation.addCardKind": "Add historical card kind",
   "settings.conversation.cardKindPlaceholder": "For example custom-app.trace",
   "settings.conversation.contentFont": "Conversation content font",

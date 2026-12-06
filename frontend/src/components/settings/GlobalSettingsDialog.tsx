@@ -91,14 +91,7 @@ import { AgentSettingsPanel } from "./AgentSettingsPanel";
 import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
-import {
-  conversationCardColor,
-  conversationCardLabel,
-} from "../conversations/ConversationContentCards";
-import {
-  isRedundantConversationCardKind,
-  useConversationCardKindRegistry,
-} from "../conversations/ConversationCardKindRegistry";
+import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { useSettingsPanelController } from "../../hooks/settings/useSettingsPanelController";
 import { headerTabLabel, railLabel, subNavLabel } from "../../i18n/navigation";
@@ -151,7 +144,6 @@ import {
   TRANSLATION_TARGET_LANGUAGE_MAX_LENGTH,
   type ConversationTranslationProvider,
   type ConversationRuntimeOverrideSettings,
-  type ConversationContentCardColorSettings,
   type FontFallbackKind,
   type FontFamilyPresetId,
   type FontFamilyValue,
@@ -3250,151 +3242,6 @@ function FontFamilyControl({
         value={inputValue}
       />
     </div>
-  );
-}
-
-const builtInConversationCardKinds = [
-  "answer",
-  "tool",
-  "command",
-  "code",
-  "result",
-];
-
-function ConversationContentCardColorControl({
-  onChange,
-  t,
-  value,
-}: {
-  onChange: (value: ConversationContentCardColorSettings) => void;
-  t: Translator;
-  value: ConversationContentCardColorSettings;
-}) {
-  const { definitions } = useConversationCardKindRegistry();
-  const [draftKind, setDraftKind] = useState("");
-  const fields = Array.from(
-    new Set([
-      ...builtInConversationCardKinds,
-      ...Array.from(definitions.entries())
-        .filter(
-          ([kind, definition]) =>
-            !isRedundantConversationCardKind(kind, definition),
-        )
-        .map(([kind]) => kind),
-      ...Object.keys(value),
-    ]),
-  ).filter(
-    (kind) => !isRedundantConversationCardKind(kind, definitions.get(kind)),
-  );
-
-  function commitColor(key: string, color: string) {
-    const nextColor = color.trim();
-    if (!isHexColor(nextColor) || nextColor === value[key]) {
-      return;
-    }
-
-    onChange({
-      ...value,
-      [key]: nextColor.toLowerCase(),
-    });
-  }
-
-  function addHistoricalKind() {
-    const kind = draftKind.trim();
-    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(kind)) return;
-    onChange({ ...value, [kind]: conversationCardColor(kind, value) });
-    setDraftKind("");
-  }
-
-  return (
-    <div className="w-[min(42rem,100%)] space-y-3">
-      <div className="grid grid-cols-2 gap-3 max-[900px]:grid-cols-1">
-        {fields.map((kind) => (
-          <ConversationContentCardColorField
-            key={kind}
-            label={
-              definitions.get(kind)?.label ?? conversationCardLabel(kind, t)
-            }
-            onCommit={(color) => commitColor(kind, color)}
-            value={conversationCardColor(kind, value)}
-          />
-        ))}
-      </div>
-      <div className="flex items-center gap-2">
-        <Input
-          aria-label={t("settings.conversation.addCardKind")}
-          onChange={(event) => setDraftKind(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") addHistoricalKind();
-          }}
-          placeholder={t("settings.conversation.cardKindPlaceholder")}
-          value={draftKind}
-        />
-        <Button onClick={addHistoricalKind} type="button" variant="outline">
-          {t("settings.conversation.addCardKind")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ConversationContentCardColorField({
-  label,
-  onCommit,
-  value,
-}: {
-  label: string;
-  onCommit: (value: string) => void;
-  value: string;
-}) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
-  function commitDraft(nextValue: string) {
-    if (!isHexColor(nextValue)) {
-      setDraft(value);
-      return;
-    }
-
-    const normalized = nextValue.toLowerCase();
-    setDraft(normalized);
-    onCommit(normalized);
-  }
-
-  return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-label-caps uppercase text-outline">{label}</span>
-      <div className="flex h-10 items-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-2 transition-colors focus-within:border-primary-strong/60">
-        <input
-          aria-label={label}
-          className="size-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-          onChange={(event) => commitDraft(event.target.value)}
-          type="color"
-          value={value}
-        />
-        <Input
-          aria-label={label}
-          className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-code-md focus:border-transparent"
-          maxLength={7}
-          onBlur={(event) => commitDraft(event.currentTarget.value)}
-          onChange={(event) => setDraft(event.target.value.slice(0, 7))}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              commitDraft(event.currentTarget.value);
-              event.currentTarget.blur();
-            }
-            if (event.key === "Escape") {
-              setDraft(value);
-              event.currentTarget.blur();
-            }
-          }}
-          value={draft}
-        />
-      </div>
-    </label>
   );
 }
 

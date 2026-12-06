@@ -250,14 +250,9 @@ export interface ConversationRuntimeOverrideSettings {
   python: string;
 }
 
+/** Empty by design: T04 derives card colors; export kept for T08 cleanup. */
 export const DEFAULT_CONVERSATION_CONTENT_CARD_COLORS: ConversationContentCardColorSettings =
-  {
-    answer: "#b99545",
-    code: "#4f8bd9",
-    command: "#d08a19",
-    result: "#2f9d78",
-    tool: "#46a4d5",
-  };
+  {};
 
 export const SEMANTIC_FALLBACK_CARD_COLORS: Record<string, string> = {
   answer: "#b99545",
