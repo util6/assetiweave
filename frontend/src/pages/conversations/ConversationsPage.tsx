@@ -235,6 +235,7 @@ export function ConversationsPage({
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
+  const { definitions: cardDefinitions } = useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
     activeSearchTarget,
@@ -1299,7 +1300,15 @@ export function ConversationsPage({
         });
       }
       if (hit.card_type !== "prompt") {
-        updateContentVisibility(hit.card_type, true);
+        // 命中跳转必须让该命中所属的聚合项（或 Answer 骨架）可见：
+        // 保存的是聚合键，因此此前在别的宿主里关掉同类卡片时也能恢复定位。
+        const semanticRole =
+          cardDefinitions.get(hit.card_type)?.semantic_role ?? null;
+        const visibilityKey = conversationContentVisibilityKey(
+          hit.card_type,
+          semanticRole,
+        );
+        updateContentVisibility(visibilityKey, true);
       }
       refetchOpenSessionDetail(hit.session.id);
     },

@@ -863,7 +863,7 @@ describe("ConversationsPage sync scope", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Answer text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
 
     await waitFor(() =>
@@ -905,7 +905,7 @@ describe("ConversationsPage sync scope", () => {
     expect(screen.getAllByText("command match")[0]).toBeTruthy();
   });
 
-  it("sends semantic roles and prompt visibility independently from card kinds", async () => {
+  it("routes a single-host card filter into card kinds while prompt visibility stays independent", async () => {
     searchConversationRecordsMock.mockResolvedValueOnce({
       content_type_counts: { "claude-code.reasoning": 1, prompt: 1 },
       semantic_role_counts: { reasoning: 1 },
@@ -930,15 +930,16 @@ describe("ConversationsPage sync scope", () => {
     );
     searchConversationRecordsMock.mockReturnValue(new Promise(() => undefined));
 
-    fireEvent.click(screen.getByRole("button", { name: "role:reasoning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reasoning" }));
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
     await waitFor(() =>
+      // 只有 claude-code 声明 `reasoning`，因此它是宿主专属项 → 走 card_kinds。
       expect(searchConversationRecordsMock).toHaveBeenLastCalledWith({
-        card_kinds: [],
+        card_kinds: ["claude-code.reasoning"],
         content_types: [],
         include_cards: true,
         include_prompts: true,
-        semantic_roles: ["reasoning"],
+        semantic_roles: [],
         limit: 50,
         query: "reasoning",
         record_kind: "session",
@@ -949,11 +950,11 @@ describe("ConversationsPage sync scope", () => {
     fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
     await waitFor(() =>
       expect(searchConversationRecordsMock).toHaveBeenLastCalledWith({
-        card_kinds: [],
+        card_kinds: ["claude-code.reasoning"],
         content_types: [],
         include_cards: true,
         include_prompts: false,
-        semantic_roles: ["reasoning"],
+        semantic_roles: [],
         limit: 50,
         query: "reasoning",
         record_kind: "session",
