@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.9.6",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.9.6-universal.zip",
+      "artifact_size": 314478,
+      "artifact_sha256": "9d4e588e182eec431400d34ce050b93e32f0e60dfa561466cceb902e939f3096",
+      "changelog_markdown": "## 1.9.6\n\n- Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.9.5",
       "channel": "stable",
       "released_at": "2026-12-04T00:00:00Z",

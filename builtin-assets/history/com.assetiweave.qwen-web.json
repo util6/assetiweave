@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.6.3",
+      "channel": "stable",
+      "released_at": "2026-12-06T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.qwen-web-0.6.3-universal.zip",
+      "artifact_size": 106614,
+      "artifact_sha256": "511bb929c5a1c52a9072693d659374f118b6018ed9ca88a172d3ae21c54a69b2",
+      "changelog_markdown": "## 0.6.3\n\n- Remove the redundant answer card declaration and declare bilingual zh/en labels plus a controlled icon hint for every process card kind.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
+      }
+    },
+    {
       "version": "0.6.2",
       "channel": "stable",
       "released_at": "2026-12-04T00:00:00Z",

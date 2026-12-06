@@ -526,6 +526,7 @@ const iconHints: Record<string, LucideIcon> = {
   subagent_tree: GitFork,
   accordion: ListCollapse,
   diff: GitCompareArrows,
+  eye: Eye,
   "file-change": GitCompareArrows,
   skill: BookOpen,
 };
