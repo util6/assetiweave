@@ -4,6 +4,7 @@ import {
   isConversationSessionSyncKey,
   isWebConversationQueryKey,
 } from "../query/conversationQueries";
+import { providerKeys } from "../query/providerQueries";
 import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
 import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
 
@@ -51,6 +52,9 @@ export const PRICING_SYNC_TASK_KEYS = [
   "pricing/sync",
   "conversation/pricing_sync",
 ] as const;
+
+/** 运行时主动探活等 provider 控制面流水线：只让全局 providers 树失效。 */
+export const PROVIDER_OPS_TASK_KEYS = ["providerops", "provider/ops"] as const;
 
 function hasInvalidateQueries(
   queryClient: QueryClient | undefined | null,
@@ -158,6 +162,17 @@ export async function invalidateUsageQueries(
   await queryClient.invalidateQueries({
     predicate: (query) =>
       matchesScopedKey(query.queryKey, targetTenantId, "usage"),
+  });
+}
+
+/** Provider 运行时探活终态：精准失效独立控制面的 `providers` 树。 */
+export async function invalidateProviderOpsQueries(
+  _task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (!hasInvalidateQueries(queryClient)) return;
+  await queryClient.invalidateQueries({
+    queryKey: providerKeys.root(),
   });
 }
 
@@ -277,4 +292,8 @@ for (const key of MEMORY_TASK_KEYS) {
 
 for (const key of PRICING_SYNC_TASK_KEYS) {
   taskInvalidationRegistry.register(key, invalidateUsageQueries);
+}
+
+for (const key of PROVIDER_OPS_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateProviderOpsQueries);
 }

@@ -44,6 +44,12 @@ export const navigationModel: NavigationModel = {
       labels: { zh: "智能体工作台", en: "Agent Workspace" },
       enabled: true,
     },
+    {
+      id: "runtime",
+      label: "Runtime",
+      labels: { zh: "运行时管理", en: "Runtime" },
+      enabled: true,
+    },
   ],
   subNavItems: {
     skills: [
@@ -193,6 +199,15 @@ export const navigationModel: NavigationModel = {
         label: "Workspace",
         labels: { zh: "会话与协同", en: "Workspace" },
         routeKey: "agent.workspace",
+        enabled: true,
+      },
+    ],
+    runtime: [
+      {
+        id: "installed",
+        label: "Installed Runtimes & Models",
+        labels: { zh: "已装运行时与模型", en: "Installed Runtimes & Models" },
+        routeKey: "runtime.installed",
         enabled: true,
       },
     ],

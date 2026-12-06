@@ -13,6 +13,7 @@ const routeKeyToPath: Record<string, string> = {
   "memory.recent": "/memory/recent",
   "memory.recall": "/memory/recall",
   "agent.workspace": "/agent/workspace",
+  "runtime.installed": "/runtime/installed",
 };
 
 const retiredRouteKeys = new Set([

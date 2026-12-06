@@ -56,6 +56,14 @@ pub mod stages {
     pub const WAITING_INTERACTIVE: &str = "waiting_interactive";
     pub const PERSIST_CREDENTIALS: &str = "persist_credentials";
     pub const KEEPALIVE: &str = "keepalive";
+
+    // ACP Provider 运行时主动探活 (#379)
+    //
+    // 两阶段编译期常量：先握手连接（被动探活，建立可用性/鉴权态），
+    // 再主动刷新动态模型与用量。宿主侧 `check_provider_runtime` 据此
+    // 构造 `PipelineDescriptor` 并桥接 `cx.progress()` → `ProgressCallback`。
+    pub const PROVIDER_PROBE_CONNECT: &str = "provider_probe_connect";
+    pub const PROVIDER_PROBE_MODELS: &str = "provider_probe_models";
 }
 
 /// 开放任务分类。

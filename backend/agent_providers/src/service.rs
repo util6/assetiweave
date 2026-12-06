@@ -1,8 +1,8 @@
 use std::{collections::HashMap, fmt, path::PathBuf, sync::Arc};
 
 use agent_contracts::{
-    DriverKind, PortablePath, ProviderAdapter, ProviderAuthStatus, ProviderHealthState,
-    ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+    DriverKind, ModelDescriptor, PortablePath, ProviderAdapter, ProviderAuthStatus,
+    ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
 use plugin_manager::{ArtifactInstaller, RegistryCache, RegistryClient, RunnerHost};
@@ -411,6 +411,37 @@ impl ProviderService {
         let record = self.update_instance(config, None).await?;
         self.rehydrate_status(&record).await?;
         Ok(record)
+    }
+
+    /// Replaces the instance's custom model supplements while preserving discovered
+    /// and bundled-manifest models. Custom supplements are persisted in the cached
+    /// status snapshot so the workspace renders them immediately after save, without
+    /// spawning any probe subprocess.
+    pub async fn update_instance_custom_models(
+        &self,
+        instance_id: &ProviderInstanceId,
+        custom_models: Vec<ModelDescriptor>,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let mut snapshot = self.status_snapshot(instance_id).await?;
+        let mut merged: Vec<ModelDescriptor> = snapshot
+            .models
+            .iter()
+            .filter(|model| !model.is_custom)
+            .cloned()
+            .collect();
+        for mut model in custom_models {
+            if model.slug.trim().is_empty() {
+                continue;
+            }
+            if merged.iter().any(|existing| existing.slug == model.slug) {
+                continue;
+            }
+            model.is_custom = true;
+            merged.push(model);
+        }
+        snapshot.models = merged;
+        self.status_cache.store(&snapshot).await?;
+        Ok(snapshot)
     }
 
     /// Clears credentials and marks the instance unauthenticated without deleting it.
