@@ -10,7 +10,9 @@
 //! (`PRAGMA data_version`) refreshes the execution bridge after the write lands,
 //! so no extra invalidation event is emitted from here (ADR-0017 / ADR-0024).
 
-use agent_providers::{EnvVarInput, InstanceModelPreferences, ModelPreference, PortablePath, RuntimeParamsPatch};
+use agent_providers::{
+    EnvVarInput, InstanceModelPreferences, ModelPreference, PortablePath, RuntimeParamsPatch,
+};
 use tauri::State;
 
 use super::instances::{ProviderInstanceView, ProviderModelPreferenceView};
@@ -92,7 +94,9 @@ async fn view_for(
     let names = service
         .sensitive_env_names(&record.config.instance_id)
         .map_err(|error| AppError::External(error.user_message()))?;
-    Ok(ProviderInstanceView::from_record_with(record, &names, prefs))
+    Ok(ProviderInstanceView::from_record_with(
+        record, &names, prefs,
+    ))
 }
 
 /// Synthesizes the read-only command preview shown under the launch-args editor.

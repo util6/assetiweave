@@ -155,7 +155,10 @@ async fn sensitive_env_never_returns_plaintext_and_reaches_effective_config() {
         .find(|v| v.name == "OPENAI_API_KEY")
         .expect("row");
     assert!(sensitive.sensitive);
-    assert!(sensitive.value.is_empty(), "stored config must not hold the plaintext");
+    assert!(
+        sensitive.value.is_empty(),
+        "stored config must not hold the plaintext"
+    );
     assert_eq!(sensitive.secret_ref.as_deref(), Some("OPENAI_API_KEY"));
     assert_eq!(
         record
@@ -168,7 +171,10 @@ async fn sensitive_env_never_returns_plaintext_and_reaches_effective_config() {
         Some("https://example.test")
     );
 
-    let names = ts.service.sensitive_env_names(&id("opencode")).expect("names");
+    let names = ts
+        .service
+        .sensitive_env_names(&id("opencode"))
+        .expect("names");
     assert!(names.contains("OPENAI_API_KEY"));
 
     let effective = ts

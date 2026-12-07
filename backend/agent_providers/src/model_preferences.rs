@@ -34,8 +34,10 @@ pub fn apply_model_preferences(
         .filter(|entry| entry.hidden)
         .map(|entry| entry.slug.as_str())
         .collect();
-    let by_slug: std::collections::HashMap<&str, &ModelDescriptor> =
-        models.iter().map(|model| (model.slug.as_str(), model)).collect();
+    let by_slug: std::collections::HashMap<&str, &ModelDescriptor> = models
+        .iter()
+        .map(|model| (model.slug.as_str(), model))
+        .collect();
 
     let mut ordered: Vec<ModelDescriptor> = Vec::with_capacity(models.len());
     let mut emitted: HashSet<&str> = HashSet::new();

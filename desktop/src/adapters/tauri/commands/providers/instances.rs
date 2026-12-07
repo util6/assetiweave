@@ -6,8 +6,8 @@ use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::{
-    acp_market::effective_runtime_driver, InstanceModelPreferences, ModelPreference, ProviderEnvVar,
-    ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
+    acp_market::effective_runtime_driver, InstanceModelPreferences, ModelPreference,
+    ProviderEnvVar, ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
 };
 
 /// Desensitized environment-variable row exposed to the UI.
@@ -78,7 +78,11 @@ impl ProviderInstanceView {
     /// Builds a view for callers that have no preference/secret context yet
     /// (e.g. the "register custom runtime" response).
     pub(crate) fn from_record(record: ProviderInstanceRecord) -> Self {
-        Self::from_record_with(record, &BTreeSet::new(), InstanceModelPreferences::default())
+        Self::from_record_with(
+            record,
+            &BTreeSet::new(),
+            InstanceModelPreferences::default(),
+        )
     }
 
     pub(crate) fn from_record_with(

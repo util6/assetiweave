@@ -189,7 +189,10 @@ fn auth_method_reaches_the_child_environment() {
     let (_root, plan) = plan();
     let launch = resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).expect("launch");
     assert_eq!(
-        launch.env.get("ASSETIWEAVE_ACP_AUTH_METHOD").map(String::as_str),
+        launch
+            .env
+            .get("ASSETIWEAVE_ACP_AUTH_METHOD")
+            .map(String::as_str),
         Some("api_key")
     );
 }

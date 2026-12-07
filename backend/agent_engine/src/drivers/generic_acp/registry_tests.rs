@@ -19,7 +19,11 @@ fn builtin_catalog_lists_known_agents() {
 fn resolves_npx_distribution_without_installing() {
     let registry = AcpRegistry::builtin();
     let launch = registry
-        .resolve("gemini", std::path::Path::new("/tmp"), DistributionPreference::Auto)
+        .resolve(
+            "gemini",
+            std::path::Path::new("/tmp"),
+            DistributionPreference::Auto,
+        )
         .expect("gemini resolves");
     assert_eq!(launch.program, "npx");
     assert_eq!(launch.args[0], "-y");
@@ -31,7 +35,11 @@ fn resolves_npx_distribution_without_installing() {
 #[test]
 fn unknown_agent_is_rejected() {
     let error = AcpRegistry::builtin()
-        .resolve("nope", std::path::Path::new("/tmp"), DistributionPreference::Auto)
+        .resolve(
+            "nope",
+            std::path::Path::new("/tmp"),
+            DistributionPreference::Auto,
+        )
         .expect_err("unknown registry id");
     assert!(error.to_string().contains("is unknown"));
 }

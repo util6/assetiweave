@@ -45,7 +45,10 @@ fn out_of_range_threshold_is_clamped_defensively() {
 #[test]
 fn idle_compaction_policy_is_exported_as_env() {
     let settings = compact_settings(&config(Some(json!({"compactIdleThreads": "aggressive"}))));
-    assert_eq!(settings.compact_idle_threads, CompactIdleStrategy::Aggressive);
+    assert_eq!(
+        settings.compact_idle_threads,
+        CompactIdleStrategy::Aggressive
+    );
     assert_eq!(
         compact_env(&settings),
         vec![(

@@ -386,10 +386,7 @@ impl ProviderRepository {
                 let instance_id =
                     ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
                 let raw = row.try_get::<String, _>("preferences_json")?;
-                Ok((
-                    instance_id,
-                    serde_json::from_str(&raw).unwrap_or_default(),
-                ))
+                Ok((instance_id, serde_json::from_str(&raw).unwrap_or_default()))
             })
             .collect()
     }

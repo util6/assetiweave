@@ -16,9 +16,7 @@ use agent_contracts::{
 use chrono::Utc;
 
 use crate::{
-    domain::ProviderInstanceRecord,
-    env_secrets,
-    error::ProviderServiceError,
+    domain::ProviderInstanceRecord, env_secrets, error::ProviderServiceError,
     service::ProviderService,
 };
 
@@ -60,12 +58,14 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
         patch: RuntimeParamsPatch,
     ) -> Result<RuntimeParamsOutcome, ProviderServiceError> {
-        let existing = self.repository.get_instance(instance_id).await?.ok_or_else(
-            || ProviderServiceError::NotFound {
+        let existing = self
+            .repository
+            .get_instance(instance_id)
+            .await?
+            .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "provider instance",
                 id: instance_id.to_string(),
-            },
-        )?;
+            })?;
         let mut config = existing.config.clone();
         config.binary_override_path = patch.binary_override_path;
         config.launch_args = patch.launch_args;
@@ -74,7 +74,9 @@ impl ProviderService {
             config.driver_config = merge_driver_config(config.driver_config, &merge)?;
         }
         validate_driver_config(&config.driver, config.driver_config.as_ref())?;
-        let record = self.update_instance_internal_preserving(config, &existing).await?;
+        let record = self
+            .update_instance_internal_preserving(config, &existing)
+            .await?;
         let exists = record
             .config
             .binary_override_path
@@ -97,17 +99,16 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
         inputs: Vec<EnvVarInput>,
     ) -> Result<ProviderInstanceRecord, ProviderServiceError> {
-        let existing = self.repository.get_instance(instance_id).await?.ok_or_else(
-            || ProviderServiceError::NotFound {
+        let existing = self
+            .repository
+            .get_instance(instance_id)
+            .await?
+            .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "provider instance",
                 id: instance_id.to_string(),
-            },
-        )?;
-        let mut secrets = env_secrets::decode(
-            self.credentials
-                .read_env_secrets(instance_id)?
-                .as_deref(),
-        );
+            })?;
+        let mut secrets =
+            env_secrets::decode(self.credentials.read_env_secrets(instance_id)?.as_deref());
         let mut overrides: Vec<ProviderEnvVar> = Vec::with_capacity(inputs.len());
         let mut seen = std::collections::HashSet::new();
 
@@ -145,7 +146,11 @@ impl ProviderService {
         }
 
         // Drop secrets for names no longer declared as sensitive.
-        secrets.retain(|key, _| overrides.iter().any(|v| v.secret_ref.as_deref() == Some(key)));
+        secrets.retain(|key, _| {
+            overrides
+                .iter()
+                .any(|v| v.secret_ref.as_deref() == Some(key))
+        });
         if secrets.is_empty() {
             self.credentials.delete_env_secrets(instance_id)?;
         } else {
@@ -173,12 +178,13 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
         preferences: InstanceModelPreferences,
     ) -> Result<InstanceModelPreferences, ProviderServiceError> {
-        self.repository.get_instance(instance_id).await?.ok_or_else(
-            || ProviderServiceError::NotFound {
+        self.repository
+            .get_instance(instance_id)
+            .await?
+            .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "provider instance",
                 id: instance_id.to_string(),
-            },
-        )?;
+            })?;
         let normalized = normalize_preferences(preferences);
         self.repository
             .upsert_model_preferences(instance_id, &normalized)
@@ -191,11 +197,8 @@ impl ProviderService {
         &self,
         instance_id: &ProviderInstanceId,
     ) -> Result<std::collections::BTreeSet<String>, ProviderServiceError> {
-        let secrets = env_secrets::decode(
-            self.credentials
-                .read_env_secrets(instance_id)?
-                .as_deref(),
-        );
+        let secrets =
+            env_secrets::decode(self.credentials.read_env_secrets(instance_id)?.as_deref());
         Ok(secrets.into_keys().collect())
     }
 
@@ -219,7 +222,10 @@ impl ProviderService {
             if !variable.sensitive || !variable.value.is_empty() {
                 continue;
             }
-            let key = variable.secret_ref.as_deref().unwrap_or(variable.name.as_str());
+            let key = variable
+                .secret_ref
+                .as_deref()
+                .unwrap_or(variable.name.as_str());
             if let Some(value) = secrets.get(key) {
                 variable.value = value.clone();
             }

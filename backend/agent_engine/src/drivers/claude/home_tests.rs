@@ -194,7 +194,8 @@ fn compact_settings_reach_argv_and_environment() {
     let layout = resolve_claude_home(&config, temp.path());
     let env = claude_environment(&config, &layout, &host_env());
     assert_eq!(
-        env.get("CLAUDE_CODE_COMPACT_IDLE_THREADS").map(String::as_str),
+        env.get("CLAUDE_CODE_COMPACT_IDLE_THREADS")
+            .map(String::as_str),
         Some("auto")
     );
 }

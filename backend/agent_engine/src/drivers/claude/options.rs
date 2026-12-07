@@ -10,7 +10,7 @@
 //! compaction has no CLI equivalent in the current Claude Code build, so it is exported as
 //! `CLAUDE_CODE_COMPACT_IDLE_THREADS` for the child process (documented best-effort hint).
 
-use agent_contracts::{ProviderInstanceConfig, PermissionMode};
+use agent_contracts::{PermissionMode, ProviderInstanceConfig};
 
 /// Lowest accepted auto-compact threshold, mirroring `--autocompact`'s documented floor.
 pub const AUTO_COMPACT_MIN: u64 = 100_000;

@@ -14,8 +14,8 @@ use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
-    EnsureThreadRequest, ModelDescriptor, ModelSelection, OpenSessionRequest, PermissionMode,
-    InstanceModelPreferences, ProviderAdapter, ProviderAuthStatus, ProviderInstanceId,
+    EnsureThreadRequest, InstanceModelPreferences, ModelDescriptor, ModelSelection,
+    OpenSessionRequest, PermissionMode, ProviderAdapter, ProviderAuthStatus, ProviderInstanceId,
     ProviderSession, ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
@@ -23,7 +23,6 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::{
     acp_market::effective_runtime_driver,
-    model_preferences::apply_model_preferences,
     domain::ProviderInstanceRecord,
     error::ProviderServiceError,
     execution_bridge_support::{
@@ -31,6 +30,7 @@ use crate::{
         thread_id_for,
     },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
+    model_preferences::apply_model_preferences,
     service::ProviderService,
     session_leases::SessionLease,
 };
