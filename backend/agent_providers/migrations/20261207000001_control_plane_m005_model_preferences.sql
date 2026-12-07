@@ -1,4 +1,4 @@
--- M004: per-instance model preferences (favorite / hidden / order).
+-- M005: per-instance model preferences (favorite / hidden / order).
 --
 -- The discovered catalog is owned by `provider_status_cache` and is rewritten on
 -- every successful probe. User intent (pin, hide, order) must survive that

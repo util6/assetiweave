@@ -42,15 +42,14 @@ pub const BUILTIN_PROVIDER_DRIVERS: [DriverKind; 3] = [
 
 /// Locally provisioned engines the boot sequence discovers on the host `PATH`.
 ///
-/// `opencode` has no first-class driver: it speaks ACP natively (`opencode acp`) and is
-/// therefore served by the generic ACP driver through a registry agent reference.
+/// Derived from [`BUILTIN_PROVIDER_DRIVERS`] plus the two engines that have no first-class
+/// driver: `opencode` speaks ACP natively (`opencode acp`) and is therefore served by the
+/// generic ACP driver through a registry agent reference. Keeping one source means adding a
+/// built-in driver cannot silently leave it out of PATH discovery.
 pub fn local_runtime_drivers() -> Vec<DriverKind> {
-    vec![
-        DriverKind::Claude,
-        DriverKind::Codex,
-        DriverKind::Antigravity,
-        DriverKind::Custom(OPENCODE_AGENT_ID.to_string()),
-    ]
+    let mut drivers = BUILTIN_PROVIDER_DRIVERS.to_vec();
+    drivers.push(DriverKind::Custom(OPENCODE_AGENT_ID.to_string()));
+    drivers
 }
 
 /// Opens `control_plane.sqlite`, registers host-supplied adapters, seeds default
@@ -80,7 +79,7 @@ where
                 "best-effort runtime discovery failed during control-plane boot"
             );
         }
-        if let Err(error) = service.ensure_local_runtime_instances().await {
+        if let Err(error) = service.ensure_local_opencode_instance().await {
             tracing::warn!(
                 action = "providers.bootstrap.ensure_local_instances",
                 error = %error,
@@ -126,13 +125,14 @@ impl ProviderService {
         Ok(created)
     }
 
-    /// Seeds the default instance of every locally discovered runtime.
+    /// Seeds the default instance of the locally discovered OpenCode runtime.
     ///
-    /// Today that is only OpenCode: when the host `PATH` probe recorded an `opencode`
-    /// runtime, a single generic-ACP instance is prepared idempotently. Its binary, the
-    /// `acp` sub-command and the runtime environment are hydrated from the ledger at
-    /// probe/session time, so the instance row never duplicates launch details.
-    pub async fn ensure_local_runtime_instances(
+    /// OpenCode is the only engine seeded here: it has no first-class driver, so when the
+    /// host `PATH` probe recorded an `opencode` runtime, a single generic-ACP instance is
+    /// prepared idempotently. Its binary, the `acp` sub-command and the runtime environment
+    /// are hydrated from the ledger at probe/session time, so the instance row never
+    /// duplicates launch details.
+    pub async fn ensure_local_opencode_instance(
         &self,
     ) -> Result<Vec<ProviderInstanceId>, ProviderServiceError> {
         let mut created = Vec::new();

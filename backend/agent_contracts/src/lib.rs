@@ -54,9 +54,11 @@ pub use ids::{
     TurnId,
 };
 pub use provider::{
-    is_default_model_sentinel, InstanceModelPreferences, ModelDescriptor, ModelPreference,
-    ModelSelection, PermissionMode, ProbeMode, ProviderAuthStatus, ProviderCapabilities,
-    ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig, ProviderOptionChoice,
-    ProviderOptionDescriptor, ProviderOptionSelection, ProviderStatusSnapshot, UsageLimitWindow,
-    UsageLimitsSnapshot, UsageUnavailableReason, UsageWindowKind, DEFAULT_MODEL_SENTINEL,
+    is_default_model_sentinel, is_valid_env_var_name, InstanceModelPreferences, ModelDescriptor,
+    ModelPreference, ModelSelection, PermissionMode, ProbeMode, ProviderAuthStatus,
+    ProviderCapabilities, ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig,
+    ProviderOptionChoice, ProviderOptionDescriptor, ProviderOptionSelection,
+    ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot, UsageUnavailableReason,
+    UsageWindowKind, CLAUDE_AUTO_COMPACT_MAX_TOKENS, CLAUDE_AUTO_COMPACT_MIN_TOKENS,
+    DEFAULT_MODEL_SENTINEL, DISTRIBUTION_PREFERENCE_VALUES,
 };

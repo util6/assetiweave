@@ -107,8 +107,10 @@ fn the_four_local_engines_each_have_a_path_candidate() {
         vec!["codex".to_string()]
     );
     assert_eq!(
+        // `agy` is the installed name; `antigravity` stays only as a fallback so a stray
+        // same-named binary on PATH cannot shadow the real CLI.
         runtime_binary_candidates(&DriverKind::Antigravity),
-        vec!["antigravity".to_string(), "agy".to_string()]
+        vec!["agy".to_string(), "antigravity".to_string()]
     );
     assert_eq!(
         runtime_binary_candidates(&DriverKind::Custom(OPENCODE_AGENT_ID.to_string())),

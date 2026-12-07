@@ -1,7 +1,7 @@
 use agent_contracts::{DriverKind, InstanceModelPreferences, PortablePath, ProviderInstanceId};
 use serde_json::json;
 
-use super::{validate_driver_config, EnvVarInput, RuntimeParamsPatch};
+use super::{validate_driver_config, validate_env_identifier, EnvVarInput, RuntimeParamsPatch};
 use crate::test_support::TestService;
 
 fn id(raw: &str) -> ProviderInstanceId {
@@ -338,6 +338,19 @@ async fn model_preferences_roundtrip_and_normalize() {
         .await
         .expect("read");
     assert_eq!(read, stored);
+}
+
+#[test]
+fn env_identifier_rule_is_the_contract_rule() {
+    for name in [
+        "PATH", "_private", "A1", "1A", "FOO BAR", "FOO=BAR", "", "ÜBER",
+    ] {
+        assert_eq!(
+            agent_contracts::is_valid_env_var_name(name),
+            validate_env_identifier(name).is_ok(),
+            "service and contract must accept exactly the same names: {name:?}"
+        );
+    }
 }
 
 #[test]

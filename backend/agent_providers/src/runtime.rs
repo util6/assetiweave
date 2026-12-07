@@ -61,9 +61,10 @@ impl RuntimeProbe for SystemRuntimeProbe {
 /// Candidates are tried innermost first; the first hit wins.
 pub fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
     match driver {
-        // Homebrew installs the Antigravity CLI as `agy`; the longer name wins when both
-        // exist because it is the unabbreviated binary.
-        DriverKind::Antigravity => vec!["antigravity".to_string(), "agy".to_string()],
+        // Homebrew (and the vendor installer) ship the Antigravity CLI as `agy`. Prefer the
+        // canonical short name: an unrelated `antigravity` earlier on PATH would otherwise
+        // shadow the real CLI and the probe would hand back a stranger's version banner.
+        DriverKind::Antigravity => vec!["agy".to_string(), "antigravity".to_string()],
         DriverKind::Codex => vec!["codex".to_string()],
         DriverKind::Claude => vec!["claude".to_string()],
         // A generic ACP instance resolves its executable through the registry or the

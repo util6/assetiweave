@@ -6,12 +6,12 @@
 //! `credential_ref` / `storage_layout`. Every writer here therefore performs an
 //! explicit read-modify-write of *only* the fields the user touched.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use agent_contracts::{
-    DriverKind, InstanceModelPreferences, ModelPreference, PortablePath, ProviderEnvVar,
-    ProviderInstanceConfig, ProviderInstanceId,
+    is_valid_env_var_name, DriverKind, InstanceModelPreferences, ModelPreference, PortablePath,
+    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, CLAUDE_AUTO_COMPACT_MAX_TOKENS,
+    CLAUDE_AUTO_COMPACT_MIN_TOKENS, DISTRIBUTION_PREFERENCE_VALUES,
 };
 use chrono::Utc;
 
@@ -289,12 +289,7 @@ fn merge_driver_config(
 }
 
 fn validate_env_identifier(name: &str) -> Result<(), ProviderServiceError> {
-    let mut chars = name.chars();
-    let valid = chars.next().is_some_and(|first| {
-        (first.is_ascii_alphabetic() || first == '_')
-            && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
-    });
-    if valid {
+    if is_valid_env_var_name(name) {
         Ok(())
     } else {
         Err(ProviderServiceError::invalid(format!(
@@ -336,7 +331,7 @@ pub fn validate_driver_config(
         DriverKind::GenericAcp | DriverKind::Custom(_) => {
             if let Some(pref) = config.get("distributionPreference") {
                 let value = pref.as_str().unwrap_or_default();
-                if !matches!(value, "auto" | "binary" | "npx" | "uvx") {
+                if !DISTRIBUTION_PREFERENCE_VALUES.contains(&value) {
                     return Err(ProviderServiceError::invalid(
                         "分布偏好只能是 auto / binary / npx / uvx",
                     ));
@@ -354,10 +349,12 @@ pub fn validate_driver_config(
                 let Some(tokens) = threshold.as_u64() else {
                     return Err(ProviderServiceError::invalid("自动压缩阈值必须是整数"));
                 };
-                if !(100_000..=1_000_000).contains(&tokens) {
-                    return Err(ProviderServiceError::invalid(
-                        "自动压缩阈值必须在 100,000 到 1,000,000 之间",
-                    ));
+                if !(CLAUDE_AUTO_COMPACT_MIN_TOKENS..=CLAUDE_AUTO_COMPACT_MAX_TOKENS)
+                    .contains(&tokens)
+                {
+                    return Err(ProviderServiceError::invalid(format!(
+                        "自动压缩阈值必须在 {CLAUDE_AUTO_COMPACT_MIN_TOKENS} 到 {CLAUDE_AUTO_COMPACT_MAX_TOKENS} 之间"
+                    )));
                 }
             }
             if let Some(strategy) = config.get("compactIdleThreads") {
@@ -383,20 +380,6 @@ pub fn validate_driver_config(
         _ => {}
     }
     Ok(())
-}
-
-/// Convenience used by integration tests: converts a `{ name: value }` map into
-/// sensitive rows referencing the blob.
-pub fn sensitive_rows(secrets: &BTreeMap<String, String>) -> Vec<ProviderEnvVar> {
-    secrets
-        .keys()
-        .map(|name| ProviderEnvVar {
-            name: name.clone(),
-            value: String::new(),
-            sensitive: true,
-            secret_ref: Some(name.clone()),
-        })
-        .collect()
 }
 
 #[cfg(test)]
