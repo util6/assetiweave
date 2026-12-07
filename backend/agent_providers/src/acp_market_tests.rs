@@ -802,3 +802,42 @@ async fn switching_source_never_reuses_another_sources_cache() {
         "offline read for an unfetched source has no cache"
     );
 }
+
+/// Real-host verification: hits the official CDN through the production
+/// registry client and reports the catalog size, icon coverage and latency.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "network: fetches the live official ACP registry"]
+async fn real_cdn_registry_parses_the_full_catalog() {
+    let ts = TestService::new().await;
+    let started = std::time::Instant::now();
+    let catalog = ts
+        .service
+        .acp_market_catalog(ACP_REGISTRY_SOURCE)
+        .await
+        .expect("live CDN catalog");
+    let elapsed = started.elapsed();
+    let icons = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.icon_url.is_some())
+        .count();
+    println!(
+        "acp-market live: source={:?} entries={} icons={} elapsed={:?}",
+        catalog.source,
+        catalog.entries.len(),
+        icons,
+        elapsed
+    );
+    assert_eq!(catalog.source, AcpMarketSourceState::Remote);
+    assert!(catalog.entries.len() >= 20, "long tail is present");
+    assert_eq!(icons, catalog.entries.len(), "every entry keeps its icon");
+    assert!(catalog.entries.iter().any(|entry| entry.id == "opencode"));
+    assert!(catalog
+        .entries
+        .iter()
+        .any(|entry| entry.id == "opencode-v2"));
+    assert!(!catalog
+        .entries
+        .iter()
+        .any(|entry| entry.id == "codex-acp" || entry.id == "claude-acp"));
+}
