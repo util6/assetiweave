@@ -149,6 +149,7 @@ name = "agent_providers"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
+ "agent_engine",
  "async-trait",
  "chrono",
  "directories",
