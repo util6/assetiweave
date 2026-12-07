@@ -145,9 +145,16 @@ pub fn prepare_profile(
     Ok(profile)
 }
 
-/// Returns true when the profile holds a saved Google/CLI sign-in file.
+/// Returns true when the profile holds a saved Google/CLI sign-in.
+///
+/// Besides the ACP token files, the CLI keeps its Google OAuth material directly in the Gemini
+/// home (`oauth_creds.json`, `google_accounts.json`). A native-primary profile therefore counts
+/// as signed in when the host CLI is, without copying or rewriting any credential.
 pub fn has_saved_sign_in(profile: &AntigravityProfile) -> bool {
-    profile.token_path.is_file() || profile.cli_token_path.is_file()
+    profile.token_path.is_file()
+        || profile.cli_token_path.is_file()
+        || profile.gemini_home.join("oauth_creds.json").is_file()
+        || profile.gemini_home.join("google_accounts.json").is_file()
 }
 
 /// Removes only the profile's saved sign-in files.

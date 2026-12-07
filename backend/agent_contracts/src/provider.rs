@@ -163,6 +163,27 @@ pub struct ProviderCapabilities {
     pub max_recommended_handoff_chars: Option<u32>,
 }
 
+/// The only accepted shape of a provider environment variable name.
+///
+/// This is the single source of truth: the contract validation, the control-plane
+/// write path and the detail panel all describe the same `[A-Za-z_][A-Za-z0-9_]*`
+/// rule, because a name the launcher silently drops (`FOO BAR`, `1FOO`) is a
+/// configuration bug the user cannot see.
+pub fn is_valid_env_var_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|first| {
+        (first.is_ascii_alphabetic() || first == '_')
+            && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
+    })
+}
+
+/// Lowest accepted Claude `driver_config.autoCompactAfter` token threshold.
+pub const CLAUDE_AUTO_COMPACT_MIN_TOKENS: u64 = 100_000;
+/// Highest accepted Claude `driver_config.autoCompactAfter` token threshold.
+pub const CLAUDE_AUTO_COMPACT_MAX_TOKENS: u64 = 1_000_000;
+/// Accepted values for `driver_config.distributionPreference` on generic ACP instances.
+pub const DISTRIBUTION_PREFERENCE_VALUES: [&str; 4] = ["auto", "binary", "npx", "uvx"];
+
 /// Environment variable override bound to a [`ProviderInstanceConfig`].
 #[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -288,10 +309,16 @@ impl ProviderInstanceConfig {
             }
         }
         for var in &self.env_overrides {
-            if var.name.trim().is_empty() || var.name.contains(['=', '\0']) {
+            // Environment variable names must be shell-portable identifiers. A name
+            // such as `FOO BAR`, `FOO=BAR` or `1FOO` would be dropped (or mangled) by
+            // the child process launcher without any diagnostic, so reject it here.
+            if !is_valid_env_var_name(&var.name) {
                 return Err(ContractValidationError::InvalidField {
                     field: "env_overrides".to_string(),
-                    detail: format!("invalid env var name '{}'", var.name),
+                    detail: format!(
+                        "env var '{}' is not a valid identifier ([A-Za-z_][A-Za-z0-9_]*)",
+                        var.name
+                    ),
                 });
             }
             if var.value.contains('\0') {
@@ -414,6 +441,43 @@ impl ModelDescriptor {
             context_window: None,
             option_descriptors: Vec::new(),
         }
+    }
+}
+
+/// Per-slug model preference entry persisted by the control plane.
+///
+/// The order of [`InstanceModelPreferences::models`] is the user's explicit
+/// ordering; slugs absent from the list keep their discovered order after the
+/// listed ones.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ModelPreference {
+    pub slug: String,
+    /// Pinned to the top of every model selector.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Removed from selectors while staying manageable in the detail panel.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// Complete per-instance model preference payload.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct InstanceModelPreferences {
+    /// Ordered preference entries; list order is the authoritative display order
+    /// for the slugs it contains.
+    #[serde(default)]
+    pub models: Vec<ModelPreference>,
+}
+
+impl InstanceModelPreferences {
+    /// Drops empty slugs and deduplicates by slug, keeping the first occurrence.
+    pub fn normalized(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.models
+            .retain(|entry| !entry.slug.trim().is_empty() && seen.insert(entry.slug.clone()));
+        self
     }
 }
 

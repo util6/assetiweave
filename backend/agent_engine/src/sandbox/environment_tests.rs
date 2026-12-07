@@ -24,6 +24,15 @@ fn plan() -> crate::sandbox::SandboxPlan {
     )
 }
 
+fn native_plan() -> crate::sandbox::SandboxPlan {
+    plan_layout(
+        tempfile::tempdir().expect("root").path(),
+        &ProviderInstanceId::parse("alpha").expect("instance"),
+        StorageLayout::NativePrimary,
+        Some(std::path::Path::new("/Users/host")),
+    )
+}
+
 fn host_env() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("PATH".to_string(), "/usr/bin".to_string()),
@@ -40,38 +49,71 @@ fn host_env() -> BTreeMap<String, String> {
         ("CODEX_HOME".to_string(), "/Users/host/.codex".to_string()),
         ("LD_LIBRARY_PATH".to_string(), "/host/lib".to_string()),
         (
-            "ASSETIWEAVE_DB_PATH".to_string(),
-            "/host/app.db".to_string(),
+            "NODE_OPTIONS".to_string(),
+            "--max-old-space-size=4096".to_string(),
         ),
+        (
+            "SSH_AUTH_SOCK".to_string(),
+            "/tmp/ssh-agent.sock".to_string(),
+        ),
+        ("CLAUDECODE".to_string(), "1".to_string()),
+        (
+            "CLAUDE_CODE_SESSION_ID".to_string(),
+            "parent-session".to_string(),
+        ),
+        ("ANTIGRAVITY_AGENT".to_string(), "1".to_string()),
+        ("AGY_ACP_FORCE_FILE_STORAGE".to_string(), "1".to_string()),
+        ("T3CODE_THREAD_ID".to_string(), "thread-1".to_string()),
     ])
 }
 
 #[test]
-fn strips_credentials_proxies_and_config_pointers() {
+fn strips_only_cross_provider_credentials_and_parent_session_markers() {
     let env = build_child_environment(&host_env(), &config(), &plan());
     for name in [
         "OPENAI_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
         "GITHUB_TOKEN",
-        "HTTP_PROXY",
-        "CODEX_HOME",
-        "LD_LIBRARY_PATH",
-        "ASSETIWEAVE_DB_PATH",
+        "CLAUDECODE",
+        "CLAUDE_CODE_SESSION_ID",
+        "ANTIGRAVITY_AGENT",
+        "AGY_ACP_FORCE_FILE_STORAGE",
+        "T3CODE_THREAD_ID",
     ] {
         assert!(!env.contains_key(name), "{name} leaked");
     }
 }
 
 #[test]
-fn keeps_only_allowlisted_host_variables() {
+fn inherits_the_real_host_toolchain_proxy_and_home_layout_pointers() {
     let env = build_child_environment(&host_env(), &config(), &plan());
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
     assert_eq!(env.get("LANG").map(String::as_str), Some("en_US.UTF-8"));
     assert_eq!(env.get("LC_ALL").map(String::as_str), Some("en_US.UTF-8"));
+    assert_eq!(
+        env.get("HTTP_PROXY").map(String::as_str),
+        Some("http://host-proxy:8080")
+    );
+    assert_eq!(
+        env.get("CODEX_HOME").map(String::as_str),
+        Some("/Users/host/.codex")
+    );
+    assert_eq!(
+        env.get("LD_LIBRARY_PATH").map(String::as_str),
+        Some("/host/lib")
+    );
+    assert_eq!(
+        env.get("NODE_OPTIONS").map(String::as_str),
+        Some("--max-old-space-size=4096")
+    );
+    assert_eq!(
+        env.get("SSH_AUTH_SOCK").map(String::as_str),
+        Some("/tmp/ssh-agent.sock")
+    );
 }
 
 #[test]
-fn redirects_home_and_xdg_into_isolated_plan() {
+fn isolated_layout_still_redirects_home_and_xdg_roots() {
     let plan = plan();
     let env = build_child_environment(&host_env(), &config(), &plan);
     assert_eq!(
@@ -85,6 +127,24 @@ fn redirects_home_and_xdg_into_isolated_plan() {
     assert_eq!(
         env.get("ASSETIWEAVE_INSTANCE_ID").map(String::as_str),
         Some("alpha")
+    );
+    assert_eq!(
+        env.get("ASSETIWEAVE_STORAGE_LAYOUT").map(String::as_str),
+        Some("t3_isolated")
+    );
+}
+
+#[test]
+fn native_primary_layout_keeps_the_real_host_home() {
+    let env = build_child_environment(&host_env(), &config(), &native_plan());
+    assert_eq!(env.get("HOME").map(String::as_str), Some("/Users/host"));
+    assert_eq!(
+        env.get("ASSETIWEAVE_STORAGE_LAYOUT").map(String::as_str),
+        Some("native_primary")
+    );
+    assert!(
+        !env.contains_key("XDG_CONFIG_HOME"),
+        "native primary must not redirect the shared XDG root"
     );
 }
 
@@ -139,17 +199,36 @@ fn tilde_in_override_expands_to_isolated_home() {
 }
 
 #[test]
-fn sensitive_name_detection_covers_common_credentials() {
+fn sensitive_name_detection_covers_cross_provider_credentials_only() {
     for name in [
         "OPENAI_API_KEY",
         "AWS_SECRET_ACCESS_KEY",
         "GITHUB_TOKEN",
-        "CLAUDE_CONFIG_DIR",
-        "http_proxy",
+        "AZURE_CLIENT_SECRET",
+        "CODEX_THREAD_ID",
     ] {
         assert!(is_sensitive_name(name), "{name} should be sensitive");
     }
-    assert!(!is_sensitive_name("PATH"));
+    for name in [
+        "PATH",
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "TMPDIR",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "LD_LIBRARY_PATH",
+        "DYLD_LIBRARY_PATH",
+        "NODE_PATH",
+        "PYTHONPATH",
+        "SSH_AUTH_SOCK",
+    ] {
+        assert!(
+            !is_sensitive_name(name),
+            "{name} must be inherited from the host"
+        );
+    }
     assert!(is_safe_inherited("LC_CTYPE"));
 }
 

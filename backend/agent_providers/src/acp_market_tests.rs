@@ -60,6 +60,44 @@ fn snapshot(bytes: &str) -> AcpRegistrySnapshot {
 
 #[test]
 fn filters_first_class_drivers_and_keeps_original_order() {
+    let snapshot = snapshot(ACP_MARKET_BUILTIN);
+    // Expected order is derived from the snapshot itself (structural, not a
+    // pinned id list): the shipped catalog is a live upstream snapshot whose
+    // membership drifts, so only the *filtering* and *ordering* invariants are
+    // asserted here.
+    let expected: Vec<String> = snapshot
+        .agents
+        .iter()
+        .filter(|agent| first_class_driver_for_registry_id(&agent.id).is_none())
+        .map(|agent| agent.id.clone())
+        .collect();
+    let catalog = synthesize(
+        snapshot,
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let ids: Vec<String> = catalog
+        .entries
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect();
+    assert_eq!(ids, expected, "registry order preserved after filtering");
+    assert!(ids.len() >= 40, "official snapshot carries the long tail");
+    for filtered in ["codex-acp", "claude-acp", "antigravity-acp"] {
+        assert!(
+            !ids.iter().any(|id| id == filtered),
+            "{filtered} is first-class"
+        );
+    }
+    assert!(ids.iter().any(|id| id == "opencode"));
+    assert!(ids.iter().any(|id| id == "opencode-v2"));
+    assert!(!catalog.is_empty());
+}
+
+#[test]
+fn builtin_snapshot_carries_brand_metadata_for_every_entry() {
     let catalog = synthesize(
         snapshot(ACP_MARKET_BUILTIN),
         AcpMarketSourceState::Remote,
@@ -67,23 +105,141 @@ fn filters_first_class_drivers_and_keeps_original_order() {
         None,
         &HashMap::new(),
     );
-    let ids: Vec<&str> = catalog
-        .entries
-        .iter()
-        .map(|entry| entry.id.as_str())
-        .collect();
-    assert!(!ids.contains(&"codex-acp"), "first-class codex filtered");
+    assert!(catalog.entries.len() >= 40);
+    for entry in &catalog.entries {
+        assert!(!entry.name.trim().is_empty(), "{} has a name", entry.id);
+        assert!(
+            !entry.description.trim().is_empty(),
+            "{} has a description",
+            entry.id
+        );
+        assert!(
+            !entry.distributions.is_empty(),
+            "{} declares a distribution",
+            entry.id
+        );
+        let icon = entry
+            .icon_url
+            .as_deref()
+            .unwrap_or_else(|| panic!("{} ships an icon", entry.id));
+        assert!(
+            icon.starts_with(ACP_TRUSTED_ICON_PREFIX),
+            "{} icon is on the trusted CDN: {icon}",
+            entry.id
+        );
+    }
+}
+
+#[test]
+fn default_registry_source_points_at_the_official_cdn() {
     assert_eq!(
-        ids,
-        vec![
-            "gemini",
-            "github-copilot-cli",
-            "kiro",
-            "muse-code",
-            "opencode"
-        ]
+        ACP_REGISTRY_SOURCE,
+        "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
     );
-    assert!(!catalog.is_empty());
+}
+
+#[test]
+fn parses_brand_metadata_and_only_trusts_official_cdn_icons() {
+    let json = r#"{"agents":[
+      {"id":"branded","name":"Branded","version":"1.0.0","description":"d",
+       "repository":"https://github.com/acme/branded","website":"https://branded.dev",
+       "authors":["Acme","Jane Doe"],"license":"MIT",
+       "license_url":"https://github.com/acme/branded/blob/main/LICENSE",
+       "icon":"https://cdn.agentclientprotocol.com/registry/v1/latest/branded.svg",
+       "distribution":{"npx":{"package":"branded@1.0.0"}}},
+      {"id":"foreign-icon","name":"Foreign","version":"1.0.0","description":"d",
+       "icon":"https://evil.example/branded.svg",
+       "distribution":{"npx":{"package":"foreign@1.0.0"}}},
+      {"id":"plain-http-icon","name":"Plain","version":"1.0.0","description":"d",
+       "icon":"http://cdn.agentclientprotocol.com/registry/v1/latest/plain.svg",
+       "distribution":{"npx":{"package":"plain@1.0.0"}}},
+      {"id":"lookalike-icon","name":"Lookalike","version":"1.0.0","description":"d",
+       "icon":"https://cdn.agentclientprotocol.com.evil.example/x.svg",
+       "distribution":{"npx":{"package":"look@1.0.0"}}}
+    ]}"#;
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let find = |id: &str| {
+        catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("entry")
+    };
+
+    let branded = find("branded");
+    assert_eq!(
+        branded.icon_url.as_deref(),
+        Some("https://cdn.agentclientprotocol.com/registry/v1/latest/branded.svg")
+    );
+    assert_eq!(
+        branded.repository_url.as_deref(),
+        Some("https://github.com/acme/branded")
+    );
+    assert_eq!(branded.website_url.as_deref(), Some("https://branded.dev"));
+    assert_eq!(
+        branded.authors,
+        vec!["Acme".to_string(), "Jane Doe".to_string()]
+    );
+    assert_eq!(branded.license.as_deref(), Some("MIT"));
+    assert_eq!(
+        branded.license_url.as_deref(),
+        Some("https://github.com/acme/branded/blob/main/LICENSE")
+    );
+
+    // Only `https://cdn.agentclientprotocol.com/` icons survive; every other
+    // host, scheme or lookalike domain degrades to no icon so the UI falls back
+    // to its monogram badge instead of loading an untrusted remote image.
+    for id in ["foreign-icon", "plain-http-icon", "lookalike-icon"] {
+        assert_eq!(find(id).icon_url, None, "{id} must not keep its icon");
+    }
+}
+
+#[test]
+fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
+    use crate::runtime::OPENCODE_AGENT_ID;
+
+    let opencode = DriverKind::Custom(OPENCODE_AGENT_ID.to_string());
+    // The registry ships `opencode` and `opencode-v2` as two entries that both
+    // run the same pre-installed binary, so both must resolve to one ledger key.
+    assert_eq!(runtime_driver_for_agent("opencode"), opencode);
+    assert_eq!(runtime_driver_for_agent("opencode-v2"), opencode);
+    // An unrelated id keeps its own runtime family (this is not fuzzy matching).
+    assert_eq!(
+        runtime_driver_for_agent("kiro"),
+        DriverKind::Custom("kiro".to_string())
+    );
+
+    let json = r#"{"agents":[
+      {"id":"opencode","name":"OpenCode","version":"2.4.5","description":"opencode",
+       "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}},
+      {"id":"opencode-v2","name":"OpenCode v2","version":"2.4.5",
+       "description":"Compatibility entry for existing opencode-v2 installations",
+       "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}}
+    ]}"#;
+    let installed = installed_map(&[(opencode, "2.4.5")]);
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &installed,
+    );
+    for id in ["opencode", "opencode-v2"] {
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("entry");
+        assert!(entry.installed, "{id} reads the installed ledger entry");
+        assert_eq!(entry.local_version.as_deref(), Some("2.4.5"));
+        assert_eq!(entry.update, Some(UpdateStatus::UpToDate));
+    }
 }
 
 #[test]
@@ -257,7 +413,7 @@ async fn first_fetch_caches_then_revalidates_with_etag() {
         .home_dir
         .join("cache")
         .join("plugin-registry")
-        .join(ACP_MARKET_NAMESPACE)
+        .join(plugin_manager::scoped_namespace(ACP_MARKET_NAMESPACE, &url))
         .join("document.bin");
     assert!(
         cache_document.is_file(),
@@ -292,9 +448,11 @@ async fn offline_reuses_valid_disk_cache() {
         .expect("warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::Remote);
 
+    // Same source, now unreachable: the scoped disk cache is still valid.
+    drop(server);
     let offline = ts
         .service
-        .acp_market_catalog(&unreachable_registry_url().await)
+        .acp_market_catalog(&url)
         .await
         .expect("offline cache");
     assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
@@ -330,23 +488,31 @@ fn corrupt_local_source(base: &std::path::Path) -> String {
 async fn corrupt_snapshot_prefers_valid_disk_cache_over_builtin() {
     let ts = TestService::new().await;
     let body = registry_fixture();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let handler_calls = std::sync::Arc::clone(&calls);
     let server = MockRegistryServer::start(move |_request| {
-        MockRegistryReply::document(body.clone(), "\"v1\"")
+        // First response is a valid document; every later one is unparsable so
+        // the same source degrades to its still-valid scoped disk cache.
+        if handler_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            MockRegistryReply::document(body.clone(), "\"v1\"")
+        } else {
+            MockRegistryReply::document(b"{ not valid json".to_vec(), "\"v2\"")
+        }
     })
     .await;
+    let url = server.url("registry.json");
     let warm = ts
         .service
-        .acp_market_catalog(&server.url("registry.json"))
+        .acp_market_catalog(&url)
         .await
         .expect("warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::Remote);
 
-    // A downloadable but unparsable source must reuse the still-valid disk cache
-    // instead of dropping straight to the curated builtin snapshot.
-    let corrupt = corrupt_local_source(ts.dir.path());
+    // A downloadable but unparsable response must reuse the still-valid disk
+    // cache for the *same* source instead of dropping to the curated snapshot.
     let catalog = ts
         .service
-        .acp_market_catalog(&corrupt)
+        .acp_market_catalog(&url)
         .await
         .expect("offline cache fallback");
     assert_eq!(catalog.source, AcpMarketSourceState::CachedOffline);
@@ -377,7 +543,10 @@ async fn corrupt_snapshot_without_cache_falls_back_to_builtin_with_reason() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
     let ts = TestService::new().await;
-    let missing = ts.service.acp_market_catalog_offline().await;
+    let missing = ts
+        .service
+        .acp_market_catalog_offline(&unreachable_registry_url().await)
+        .await;
     assert!(matches!(
         missing,
         Err(crate::ProviderServiceError::NotFound {
@@ -400,7 +569,7 @@ async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
 
     let offline = ts
         .service
-        .acp_market_catalog_offline()
+        .acp_market_catalog_offline(&server.url("registry.json"))
         .await
         .expect("offline cache hit");
     assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
@@ -413,7 +582,7 @@ async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_ca
     let ts = TestService::new().await;
     let cold = ts
         .service
-        .acp_market_catalog_passive()
+        .acp_market_catalog_passive(ACP_REGISTRY_SOURCE)
         .await
         .expect("passive cold start uses builtin");
     assert_eq!(cold.source, AcpMarketSourceState::BuiltinFallback);
@@ -432,7 +601,7 @@ async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_ca
 
     let warm = ts
         .service
-        .acp_market_catalog_passive()
+        .acp_market_catalog_passive(&server.url("registry.json"))
         .await
         .expect("passive warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::CachedOffline);
@@ -465,4 +634,210 @@ fn effective_runtime_driver_maps_generic_acp_agent_and_custom_command() {
         effective_runtime_driver(&market_agent),
         DriverKind::Custom("kiro".to_string())
     );
+}
+
+// ---- registry source resolution + validation ------------------------------
+
+#[test]
+fn registry_source_precedence_is_explicit_env_database_default() {
+    let resolve = AcpRegistrySource::resolve;
+    let explicit = resolve(
+        Some("https://explicit.example/registry.json"),
+        Some("https://env.example/registry.json"),
+        Some("https://db.example/registry.json"),
+    );
+    assert_eq!(explicit.origin, AcpRegistrySourceOrigin::Explicit);
+    assert_eq!(explicit.source, "https://explicit.example/registry.json");
+
+    let env = resolve(
+        None,
+        Some(" https://env.example/registry.json "),
+        Some("https://db.example/registry.json"),
+    );
+    assert_eq!(env.origin, AcpRegistrySourceOrigin::Environment);
+    assert_eq!(env.source, "https://env.example/registry.json");
+
+    let database = resolve(None, Some("   "), Some("https://db.example/registry.json"));
+    assert_eq!(database.origin, AcpRegistrySourceOrigin::Database);
+
+    let default = resolve(None, None, Some(""));
+    assert_eq!(default.origin, AcpRegistrySourceOrigin::Default);
+    assert_eq!(default.source, ACP_REGISTRY_SOURCE);
+}
+
+#[tokio::test]
+async fn load_from_reads_the_persisted_setting_after_env_is_absent() {
+    let ts = TestService::new().await;
+    let repository = ts.service.repository();
+
+    let cold = AcpRegistrySource::load_from(repository, None, None)
+        .await
+        .expect("cold resolve");
+    assert_eq!(cold.origin, AcpRegistrySourceOrigin::Default);
+
+    repository
+        .put_setting(
+            ACP_REGISTRY_SOURCE_SETTING_KEY,
+            "https://mirror.example/registry.json",
+        )
+        .await
+        .expect("persist");
+
+    let stored = AcpRegistrySource::load_from(repository, None, None)
+        .await
+        .expect("resolve stored");
+    assert_eq!(stored.origin, AcpRegistrySourceOrigin::Database);
+    assert_eq!(stored.source, "https://mirror.example/registry.json");
+
+    let explicit = AcpRegistrySource::load_from(
+        repository,
+        Some("https://explicit.example/registry.json"),
+        None,
+    )
+    .await
+    .expect("resolve explicit");
+    assert_eq!(explicit.origin, AcpRegistrySourceOrigin::Explicit);
+}
+
+#[test]
+fn validate_registry_source_accepts_https_and_existing_absolute_paths() {
+    assert_eq!(
+        validate_registry_source("  https://mirror.example/acp/registry.json  ").expect("https"),
+        "https://mirror.example/acp/registry.json"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let local = dir.path().to_string_lossy().into_owned();
+    assert_eq!(validate_registry_source(&local).expect("local path"), local);
+
+    for (raw, reason) in [
+        ("", "empty"),
+        ("   ", "blank"),
+        ("http://mirror.example/registry.json", "plain http"),
+        ("ftp://mirror.example/registry.json", "other scheme"),
+        ("https:///registry.json", "no host"),
+        ("https://user@mirror.example/registry.json", "userinfo"),
+        ("relative/registry.json", "relative path"),
+        ("/definitely/not/here/registry.json", "missing path"),
+        ("https://mirror.example/reg istry.json", "embedded space"),
+    ] {
+        assert!(
+            validate_registry_source(raw).is_err(),
+            "{reason} must be rejected: {raw}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switching_source_never_reuses_another_sources_cache() {
+    let ts = TestService::new().await;
+    let body_a = r#"{"agents":[{"id":"alpha-agent","name":"Alpha","version":"1.0.0",
+      "description":"a","distribution":{"npx":{"package":"alpha@1.0.0"}}}]}"#;
+    let body_b = r#"{"agents":[{"id":"beta-agent","name":"Beta","version":"1.0.0",
+      "description":"b","distribution":{"npx":{"package":"beta@1.0.0"}}}]}"#;
+
+    let server_a = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body_a.to_string(), "\"a\"")
+    })
+    .await;
+    // The second CDN honours *any* matching validator, which is exactly how an
+    // unscoped cache would silently keep serving source A's document.
+    let body_b_owned = body_b.to_string();
+    let server_b = MockRegistryServer::start(move |request| {
+        if request.if_none_match.as_deref() == Some("\"a\"") {
+            MockRegistryReply::NotModified
+        } else {
+            MockRegistryReply::document(body_b_owned.clone(), "\"b\"")
+        }
+    })
+    .await;
+
+    let url_a = server_a.url("registry.json");
+    let url_b = server_b.url("registry.json");
+
+    let from_a = ts
+        .service
+        .acp_market_catalog(&url_a)
+        .await
+        .expect("source a");
+    assert_eq!(from_a.source, AcpMarketSourceState::Remote);
+    assert!(from_a.entries.iter().any(|entry| entry.id == "alpha-agent"));
+
+    let from_b = ts
+        .service
+        .acp_market_catalog(&url_b)
+        .await
+        .expect("source b");
+    assert_eq!(
+        from_b.source,
+        AcpMarketSourceState::Remote,
+        "a new source must be fetched, never revalidated against another source's ETag"
+    );
+    assert!(from_b.entries.iter().any(|entry| entry.id == "beta-agent"));
+    assert!(!from_b.entries.iter().any(|entry| entry.id == "alpha-agent"));
+    assert!(
+        !server_b.requests()[0].is_conditional(),
+        "the first request to a new source must not send a foreign validator"
+    );
+
+    // Passive/offline reads are source-aware too: switching to a source that has
+    // never been fetched must not surface source A's cached catalog.
+    let passive = ts
+        .service
+        .acp_market_catalog_passive(&server_b.url("other.json"))
+        .await
+        .expect("passive for unseen source");
+    assert_eq!(passive.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(!passive
+        .entries
+        .iter()
+        .any(|entry| entry.id == "alpha-agent"));
+
+    let offline = ts
+        .service
+        .acp_market_catalog_offline(&server_b.url("other.json"))
+        .await;
+    assert!(
+        offline.is_err(),
+        "offline read for an unfetched source has no cache"
+    );
+}
+
+/// Real-host verification: hits the official CDN through the production
+/// registry client and reports the catalog size, icon coverage and latency.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "network: fetches the live official ACP registry"]
+async fn real_cdn_registry_parses_the_full_catalog() {
+    let ts = TestService::new().await;
+    let started = std::time::Instant::now();
+    let catalog = ts
+        .service
+        .acp_market_catalog(ACP_REGISTRY_SOURCE)
+        .await
+        .expect("live CDN catalog");
+    let elapsed = started.elapsed();
+    let icons = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.icon_url.is_some())
+        .count();
+    println!(
+        "acp-market live: source={:?} entries={} icons={} elapsed={:?}",
+        catalog.source,
+        catalog.entries.len(),
+        icons,
+        elapsed
+    );
+    assert_eq!(catalog.source, AcpMarketSourceState::Remote);
+    assert!(catalog.entries.len() >= 20, "long tail is present");
+    assert_eq!(icons, catalog.entries.len(), "every entry keeps its icon");
+    assert!(catalog.entries.iter().any(|entry| entry.id == "opencode"));
+    assert!(catalog
+        .entries
+        .iter()
+        .any(|entry| entry.id == "opencode-v2"));
+    assert!(!catalog
+        .entries
+        .iter()
+        .any(|entry| entry.id == "codex-acp" || entry.id == "claude-acp"));
 }

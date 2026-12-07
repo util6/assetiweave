@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use agent_contracts::ProviderError;
+use agent_contracts::{ProviderEnvVar, ProviderError};
 
 use super::{
     config::AntigravityAuthConfig, platform::AntigravityPlatform, profile::AntigravityProfile,
@@ -72,6 +72,13 @@ pub struct AntigravityLaunchInput<'a> {
     pub platform: AntigravityPlatform,
     pub runtime_temp_directory: Option<&'a Path>,
     pub extra_args: &'a [String],
+    pub env_overrides: &'a [ProviderEnvVar],
+    /// True when the profile *is* the developer's real Gemini home (NativePrimary).
+    ///
+    /// A native profile must keep the host's own auth story: forcing file-based token storage
+    /// or pretending to run over SSH would hide the real keyring login and make every ACP
+    /// handshake fail with `Authentication required`.
+    pub native_profile: bool,
 }
 
 fn first_absolute_file(candidates: impl IntoIterator<Item = String>) -> Option<String> {
@@ -107,26 +114,123 @@ pub fn strip_host_environment(base_env: &BTreeMap<String, String>) -> BTreeMap<S
         .iter()
         .filter(|(key, _)| {
             let upper = key.to_ascii_uppercase();
-            !STRIPPED_ENVIRONMENT_KEYS
-                .iter()
-                .any(|removed| *removed == upper)
+            !crate::sandbox::environment::is_parent_session_marker(&upper)
+                && !STRIPPED_ENVIRONMENT_KEYS
+                    .iter()
+                    .any(|removed| *removed == upper)
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
 
-/// Builds the fully isolated environment for an Antigravity process.
+/// Strips parent-session recursion and Electron/file-storage overrides from a native host env.
+///
+/// Unlike [`strip_host_environment`], this preserves the user's own `GEMINI_API_KEY`,
+/// `GOOGLE_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, and `GOOGLE_CLOUD_*` ADC/Vertex vars,
+/// while ensuring a parent T3/Antigravity ACP harness cannot inject `AGY_ACP_FORCE_FILE_STORAGE`,
+/// `ANTIGRAVITY_APP_DATA_DIR`, `BROWSER`, or `ELECTRON_RUN_AS_NODE`.
+fn strip_native_parent_session_environment(
+    base_env: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    const NATIVE_STRIPPED_KEYS: &[&str] = &[
+        "AGY_ACP_CCPA_PROJECT",
+        "AGY_ACP_ENABLE_OAUTH",
+        "AGY_ACP_FORCE_FILE_STORAGE",
+        "AGY_CLI_DISABLE_AUTO_UPDATE",
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+        "GEMINI_HOME",
+        "BROWSER",
+        "PYTHONUNBUFFERED",
+        "ELECTRON_RUN_AS_NODE",
+        "CHROME_CRASHPAD_PIPE_NAME",
+    ];
+    base_env
+        .iter()
+        .filter(|(key, _)| {
+            let upper = key.to_ascii_uppercase();
+            !crate::sandbox::environment::is_parent_session_marker(&upper)
+                && !NATIVE_STRIPPED_KEYS.iter().any(|removed| *removed == upper)
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+fn apply_gcp_environment(environment: &mut BTreeMap<String, String>, auth: &AntigravityAuthConfig) {
+    if !auth.gcp_project.is_empty() {
+        environment.insert("GOOGLE_CLOUD_PROJECT".to_string(), auth.gcp_project.clone());
+    }
+    if !auth.gcp_location.is_empty() {
+        environment.insert(
+            "GOOGLE_CLOUD_LOCATION".to_string(),
+            auth.gcp_location.clone(),
+        );
+    }
+}
+
+fn apply_env_overrides(
+    environment: &mut BTreeMap<String, String>,
+    env_overrides: &[ProviderEnvVar],
+) {
+    for var in env_overrides {
+        // Sensitive rows arrive with an empty value unless the service already decrypted
+        // them; never hand an empty string to the child process for a declared name.
+        if var.sensitive && var.value.is_empty() {
+            continue;
+        }
+        let name = var.name.trim();
+        if !name.is_empty() {
+            environment.insert(name.to_string(), var.value.clone());
+        }
+    }
+}
+
+/// Builds the environment for an Antigravity process.
+///
+/// A native (`NativePrimary`) profile inherits the host environment untouched so the CLI keeps
+/// its real sign-in; an isolated profile is stripped of foreign credentials and pinned to
+/// file-based token storage. Both apply instance GCP settings and `env_overrides`.
 pub fn build_instance_environment(
     profile: &AntigravityProfile,
     base_env: &BTreeMap<String, String>,
     auth: &AntigravityAuthConfig,
     platform: AntigravityPlatform,
     runtime_temp_directory: Option<&Path>,
+    env_overrides: &[ProviderEnvVar],
+    native_profile: bool,
 ) -> BTreeMap<String, String> {
-    let mut environment = strip_host_environment(base_env);
+    let mut environment = if native_profile {
+        strip_native_parent_session_environment(base_env)
+    } else {
+        strip_host_environment(base_env)
+    };
+    if native_profile {
+        // Exactly the host CLI configuration: same Gemini home, same auth, same network.
+        environment.insert(
+            "GEMINI_HOME".to_string(),
+            profile.gemini_home.to_string_lossy().to_string(),
+        );
+        if let Some((name, value)) = auth.credential_env() {
+            environment.insert(name.to_string(), value.to_string());
+        }
+        apply_gcp_environment(&mut environment, auth);
+        apply_env_overrides(&mut environment, env_overrides);
+        let temp_directory = runtime_temp_directory.unwrap_or(&profile.temp_directory);
+        environment.insert(
+            platform.temp_env_var().to_string(),
+            temp_directory.to_string_lossy().to_string(),
+        );
+        if let Some(alias) = platform.temp_env_alias() {
+            environment.insert(
+                alias.to_string(),
+                temp_directory.to_string_lossy().to_string(),
+            );
+        }
+        return environment;
+    }
     if let Some((name, value)) = auth.credential_env() {
         environment.insert(name.to_string(), value.to_string());
     }
+    apply_gcp_environment(&mut environment, auth);
     if let Some(bundle) = resolve_ca_bundle(base_env, platform) {
         environment.insert("SSL_CERT_FILE".to_string(), bundle);
     }
@@ -160,6 +264,7 @@ pub fn build_instance_environment(
     );
     environment.insert("PYTHONUNBUFFERED".to_string(), "1".to_string());
     environment.insert("ELECTRON_RUN_AS_NODE".to_string(), "1".to_string());
+    apply_env_overrides(&mut environment, env_overrides);
     let temp_directory = runtime_temp_directory.unwrap_or(&profile.temp_directory);
     environment.insert(
         platform.temp_env_var().to_string(),
@@ -199,6 +304,8 @@ pub fn build_launch_plan(
             input.auth,
             input.platform,
             input.runtime_temp_directory,
+            input.env_overrides,
+            input.native_profile,
         ),
         resume_mode: ANTIGRAVITY_RESUME_MODE,
     })

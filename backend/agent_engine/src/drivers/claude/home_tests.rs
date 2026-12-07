@@ -6,6 +6,7 @@ use agent_contracts::{
 use tempfile::tempdir;
 
 use super::*;
+use crate::drivers::claude::options::ClaudeLaunchOptions;
 
 fn config(dir: &Path, instance: &str) -> ProviderInstanceConfig {
     let mut config = ProviderInstanceConfig::new(
@@ -53,7 +54,11 @@ fn instances_get_distinct_config_dirs_and_stripped_environment() {
         Some("assetiweave")
     );
     assert!(!env.contains_key("ANTHROPIC_API_KEY"));
-    assert!(!env.contains_key("HTTPS_PROXY"));
+    assert_eq!(
+        env.get("HTTPS_PROXY").map(String::as_str),
+        Some("http://proxy"),
+        "the host proxy is inherited: a provider CLI must be able to reach the network"
+    );
     assert!(!env.contains_key("CLAUDE_CODE_SESSION_ID"));
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
 }
@@ -125,13 +130,13 @@ fn credential_file_marks_instance_authenticated_without_spawning() {
 fn launch_args_carry_resume_model_and_plan_mode() {
     let temp = tempdir().expect("temp");
     let config = config(&temp.path().join("work"), "claude-work");
-    let args = claude_launch_args(
-        &config,
-        Some("claude-opus-5-5"),
-        Some("session-123"),
-        true,
-        agent_contracts::PermissionMode::Supervised,
-    );
+    let args = claude_launch_args(ClaudeLaunchOptions {
+        config: &config,
+        model: Some("claude-opus-5-5"),
+        resume_session: Some("session-123"),
+        plan_mode: true,
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+    });
     assert!(args
         .windows(2)
         .any(|pair| pair[0] == "--permission-mode" && pair[1] == "plan"));
@@ -144,13 +149,13 @@ fn launch_args_carry_resume_model_and_plan_mode() {
     assert!(args.iter().any(|arg| arg == "--include-partial-messages"));
     assert!(args.iter().any(|arg| arg == "stdio"));
 
-    let default_args = claude_launch_args(
-        &config,
-        Some("Default"),
-        None,
-        false,
-        agent_contracts::PermissionMode::FullAccess,
-    );
+    let default_args = claude_launch_args(ClaudeLaunchOptions {
+        config: &config,
+        model: Some("Default"),
+        resume_session: None,
+        plan_mode: false,
+        permission_mode: agent_contracts::PermissionMode::FullAccess,
+    });
     assert!(!default_args.iter().any(|arg| arg == "--model"));
     assert!(default_args
         .windows(2)
@@ -164,4 +169,33 @@ fn same_config_dir_shares_continuation_key() {
     let first = resolve_claude_home(&config(&dir, "claude-one"), temp.path());
     let second = resolve_claude_home(&config(&dir, "claude-two"), temp.path());
     assert!(first.is_in_place_compatible_with(&second));
+}
+
+#[test]
+fn compact_settings_reach_argv_and_environment() {
+    let temp = tempdir().expect("temp");
+    let mut config = config(&temp.path().join("work"), "claude-work");
+    config.driver_config = Some(serde_json::json!({
+        "autoCompactAfter": 250_000,
+        "compactIdleThreads": "auto"
+    }));
+
+    let args = claude_launch_args(ClaudeLaunchOptions {
+        config: &config,
+        model: None,
+        resume_session: None,
+        plan_mode: false,
+        permission_mode: agent_contracts::PermissionMode::Supervised,
+    });
+    assert!(args
+        .windows(2)
+        .any(|pair| pair[0] == "--autocompact" && pair[1] == "250000"));
+
+    let layout = resolve_claude_home(&config, temp.path());
+    let env = claude_environment(&config, &layout, &host_env());
+    assert_eq!(
+        env.get("CLAUDE_CODE_COMPACT_IDLE_THREADS")
+            .map(String::as_str),
+        Some("auto")
+    );
 }

@@ -149,6 +149,7 @@ name = "agent_providers"
 version = "0.7.0"
 dependencies = [
  "agent_contracts",
+ "agent_engine",
  "async-trait",
  "chrono",
  "directories",
@@ -297,6 +298,7 @@ dependencies = [
  "aes-gcm",
  "agent_contracts",
  "agent_engine",
+ "agent_providers",
  "anyhow",
  "arc-swap",
  "async-trait",
@@ -331,6 +333,7 @@ dependencies = [
  "tantivy",
  "tantivy-jieba",
  "tar",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",

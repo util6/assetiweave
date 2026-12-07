@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use agent_contracts::{DriverKind, ProviderError, ProviderInstanceConfig};
 use serde::Deserialize;
 
-use super::registry::{AcpRegistry, LaunchSpec};
+use super::registry::{AcpRegistry, DistributionPreference, LaunchSpec};
 use crate::sandbox::SandboxPlan;
 
 /// `driver_config` payload accepted by the generic ACP driver.
@@ -27,6 +27,16 @@ pub struct GenericAcpConfig {
     /// Additional environment variables merged into the launch environment.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Which ACP distribution to launch (`auto` / `binary` / `npx` / `uvx`).
+    ///
+    /// This struct is `deny_unknown_fields`: every key the detail panel writes MUST be
+    /// declared here, otherwise saving succeeds and the next launch fails to parse.
+    #[serde(default)]
+    pub distribution_preference: Option<String>,
+    /// Informational authentication method surfaced to the child process. ACP has no
+    /// standardized auth-method field, so it is exported as `ASSETIWEAVE_ACP_AUTH_METHOD`.
+    #[serde(default)]
+    pub auth_method: Option<String>,
 }
 
 /// Parses and validates the instance `driver_config` payload.
@@ -69,6 +79,13 @@ pub fn parse_instance_config(
             return Err(invalid("launch arguments must not contain NUL bytes"));
         }
     }
+    // Fail fast on a bad preference instead of launching with an unexpected runner.
+    DistributionPreference::parse(parsed.distribution_preference.as_deref())?;
+    if let Some(method) = parsed.auth_method.as_deref() {
+        if method.contains('\0') {
+            return Err(invalid("`driver_config.authMethod` must not contain NUL"));
+        }
+    }
     Ok(parsed)
 }
 
@@ -86,7 +103,11 @@ pub fn resolve_launch(
             args: Vec::new(),
             env: BTreeMap::new(),
         },
-        (None, Some(agent)) => match registry.resolve(agent, &install_root) {
+        (None, Some(agent)) => match registry.resolve(
+            agent,
+            &install_root,
+            DistributionPreference::parse(parsed.distribution_preference.as_deref())?,
+        ) {
             Ok(resolved) => resolved,
             Err(_) if config.binary_override_path.is_some() => LaunchSpec {
                 program: String::new(),
@@ -111,6 +132,16 @@ pub fn resolve_launch(
     spec.args.extend(parsed.args.iter().cloned());
     for (key, value) in &parsed.env {
         spec.env.insert(key.clone(), value.clone());
+    }
+    // `authMethod` has no ACP launch flag; expose it to the child process as an env hint
+    // so a driver-specific wrapper can honor it without a new argv convention.
+    if let Some(method) = parsed.auth_method.as_deref().map(str::trim) {
+        if !method.is_empty() {
+            spec.env.insert(
+                "ASSETIWEAVE_ACP_AUTH_METHOD".to_string(),
+                method.to_string(),
+            );
+        }
     }
     Ok(spec)
 }

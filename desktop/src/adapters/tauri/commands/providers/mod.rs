@@ -23,6 +23,8 @@ pub(crate) mod market;
 #[macro_use]
 pub(crate) mod models;
 #[macro_use]
+pub(crate) mod params;
+#[macro_use]
 pub(crate) mod runtimes;
 #[macro_use]
 pub(crate) mod status;
@@ -34,11 +36,25 @@ pub(crate) use lifecycle::{
     install_acp_market_runtime, uninstall_provider_runtime, upgrade_acp_market_runtime,
 };
 pub(crate) use market::{
-    check_acp_market_updates, get_acp_market_catalog, refresh_acp_market_catalog,
+    check_acp_market_updates, get_acp_market_catalog, get_acp_market_registry_source,
+    refresh_acp_market_catalog, reset_acp_market_registry_source, set_acp_market_registry_source,
 };
 pub(crate) use models::{list_provider_models, update_provider_instance_models};
+pub(crate) use params::{
+    update_provider_instance_env_vars, update_provider_instance_model_preferences,
+    update_provider_instance_runtime_params,
+};
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
+
+use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
+
+pub(super) fn parse_instance_id(
+    raw: &str,
+) -> RuntimeAppResult<agent_providers::ProviderInstanceId> {
+    agent_providers::ProviderInstanceId::parse(raw)
+        .map_err(|error| AppError::Validation(error.to_string()))
+}
 
 #[cfg(test)]
 #[path = "providers_tests.rs"]

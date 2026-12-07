@@ -23,6 +23,31 @@ export type ProviderRuntimeForm =
   | "uvx"
   | "custom_command";
 
+export interface ProviderOptionChoice {
+  id: string;
+  label: string;
+  description?: string | null;
+  is_default?: boolean;
+}
+
+export type ProviderOptionDescriptor =
+  | {
+      type: "select";
+      id: string;
+      label: string;
+      description?: string | null;
+      options: ProviderOptionChoice[];
+      current_value?: string | null;
+      role?: string | null;
+    }
+  | {
+      type: "boolean";
+      id: string;
+      label: string;
+      description?: string | null;
+      current_value?: boolean | null;
+    };
+
 export interface ProviderModelDescriptor {
   slug: string;
   name: string;
@@ -35,6 +60,7 @@ export interface ProviderModelDescriptor {
   is_legacy?: boolean;
   supports_text_generation?: boolean;
   context_window?: number | null;
+  option_descriptors?: ProviderOptionDescriptor[];
 }
 
 export interface ProviderUsageLimitWindow {
@@ -67,12 +93,59 @@ export interface ProviderStatusSnapshot {
   message?: string | null;
 }
 
+/** 脱敏后的环境变量行：敏感行的 `value` 恒为空串，仅以 `hasSecret` 表示「已存值」。 */
+export interface ProviderEnvVarView {
+  name: string;
+  value: string;
+  sensitive: boolean;
+  hasSecret: boolean;
+}
+
+/** 单个模型的用户偏好（收藏置顶 / 隐藏）。列表顺序即用户排序。 */
+export interface ProviderModelPreference {
+  slug: string;
+  favorite: boolean;
+  hidden: boolean;
+}
+
 export interface ProviderInstanceView {
   instanceId: string;
   driver: string;
   runtimeDriver?: string;
   displayName?: string | null;
   enabled: boolean;
+  binaryOverridePath?: string | null;
+  launchArgs?: string[];
+  defaultModel?: string | null;
+  driverConfig?: Record<string, unknown> | null;
+  envVars?: ProviderEnvVarView[];
+  modelPreferences?: ProviderModelPreference[];
+}
+
+/** 运行参数「patch」入参：`null` 表示清空该字段（回退自动探测 / 默认模型）。 */
+export interface ProviderRuntimeParamsInput {
+  instanceId: string;
+  binaryOverridePath: string | null;
+  launchArgs: string[];
+  defaultModel: string | null;
+  driverConfig?: Record<string, unknown> | null;
+}
+
+export interface UpdateRuntimeParamsResult {
+  instance: ProviderInstanceView;
+  binaryPathExists: boolean;
+}
+
+export interface ProviderEnvVarInput {
+  name: string;
+  value: string;
+  sensitive: boolean;
+}
+
+/** 结构化自定义模型：slug + 显示名称。 */
+export interface ProviderCustomModelInput {
+  slug: string;
+  displayName?: string | null;
 }
 
 export interface ProviderRuntimeView {
@@ -116,6 +189,11 @@ export interface ProviderRuntimeRow {
   managedDir: string | null;
   binaryPath: string | null;
   launchArgs: string[];
+  binaryOverridePath: string | null;
+  defaultModel: string | null;
+  driverConfig: Record<string, unknown> | null;
+  envVars: ProviderEnvVarView[];
+  modelPreferences: ProviderModelPreference[];
 }
 
 export type AcpMarketSourceState =
@@ -149,6 +227,13 @@ export interface AcpMarketEntryView {
   name: string;
   version: string;
   description: string;
+  repositoryUrl: string | null;
+  websiteUrl: string | null;
+  authors: string[];
+  license: string | null;
+  licenseUrl: string | null;
+  /** Official-CDN icon, already host-filtered by the backend. */
+  iconUrl: string | null;
   distributions: AcpDistributionView[];
   installed: boolean;
   managed: boolean;
@@ -165,4 +250,18 @@ export interface AcpMarketCatalogView {
   cachedAt: string | null;
   notice: string | null;
   entries: AcpMarketEntryView[];
+}
+
+/** 注册表源优先级来源，与后端 `AcpRegistrySourceOrigin` 一一对应。 */
+export type AcpRegistrySourceOrigin =
+  | "explicit"
+  | "env"
+  | "database"
+  | "default";
+
+/** 当前生效的 ACP 市场注册表源。 */
+export interface AcpRegistrySourceView {
+  source: string;
+  origin: AcpRegistrySourceOrigin;
+  defaultSource: string;
 }

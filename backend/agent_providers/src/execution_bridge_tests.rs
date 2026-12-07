@@ -391,3 +391,120 @@ async fn scratch_directory_is_cleaned_up_when_the_turn_fails() {
     );
     assert!(std::path::Path::new(&cwd).starts_with(scratch_root(dir.path())));
 }
+
+#[tokio::test]
+async fn cached_lookup_and_model_preferences_apply_to_generic_acp_legacy_targets() {
+    use agent_contracts::{InstanceModelPreferences, ModelDescriptor, ModelPreference};
+
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    adapter.set_models(vec![
+        ModelDescriptor::simple("model-a", "Model A"),
+        ModelDescriptor::simple("model-b", "Model B"),
+        ModelDescriptor::simple("model-c", "Model C"),
+    ]);
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let mut cfg = ts.instance_config("opencode", DriverKind::GenericAcp);
+    cfg.driver_config = Some(serde_json::json!({ "agent": "opencode" }));
+    ts.service
+        .create_instance(cfg, None)
+        .await
+        .expect("create opencode");
+    ts.service
+        .set_model_preferences(
+            &ProviderInstanceId::parse("opencode").expect("id"),
+            InstanceModelPreferences {
+                models: vec![
+                    ModelPreference {
+                        slug: "model-c".to_string(),
+                        favorite: true,
+                        hidden: false,
+                    },
+                    ModelPreference {
+                        slug: "model-b".to_string(),
+                        favorite: false,
+                        hidden: true,
+                    },
+                ],
+            },
+        )
+        .await
+        .expect("set preferences");
+    ts.service
+        .probe_passive(&ProviderInstanceId::parse("opencode").expect("id"))
+        .await
+        .expect("probe passive");
+
+    let service = Arc::new(ts.service.clone());
+    let bridge = service.execution_bridge();
+    bridge.refresh_cache().await.expect("refresh cache");
+
+    let target = AgentExecutionTarget::for_legacy_agent("opencode");
+    let availability = bridge.check_availability_cached(&target);
+    assert!(availability.available, "opencode must resolve in cache");
+    assert_eq!(availability.target_id, "opencode");
+
+    let models = bridge
+        .discover_models_cached(&target)
+        .expect("discover cached");
+    let slugs: Vec<&str> = models.iter().map(|m| m.slug.as_str()).collect();
+    assert_eq!(slugs, vec!["model-c", "model-a"]);
+}
+
+#[tokio::test]
+async fn discover_models_hydrates_runtime_binary_and_sensitive_env() {
+    use crate::{
+        domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
+        service_parameters::EnvVarInput,
+    };
+
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::GenericAcp));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let id = ProviderInstanceId::parse("opencode").expect("id");
+    let mut cfg = ts.instance_config("opencode", DriverKind::GenericAcp);
+    cfg.driver_config = Some(serde_json::json!({ "agent": "opencode" }));
+    ts.service.create_instance(cfg, None).await.expect("create");
+    ts.service
+        .repository()
+        .upsert_runtime(&ProviderRuntimeRecord {
+            driver: DriverKind::Custom("opencode".to_string()),
+            source: RuntimeSource::SystemPath,
+            form: Some(RuntimeForm::CustomCommand),
+            binary_path: Some("/opt/homebrew/bin/opencode".to_string()),
+            managed_dir: None,
+            version: None,
+            launch_args: vec!["acp".to_string()],
+            env: Default::default(),
+            updated_at: chrono::Utc::now(),
+        })
+        .await
+        .expect("upsert runtime");
+    ts.service
+        .set_instance_env_vars(
+            &id,
+            vec![EnvVarInput {
+                name: "OPENCODE_API_KEY".to_string(),
+                value: "secret-value".to_string(),
+                sensitive: true,
+            }],
+        )
+        .await
+        .expect("set env");
+
+    let service = Arc::new(ts.service.clone());
+    let bridge = service.execution_bridge();
+    bridge
+        .discover_models(&AgentExecutionTarget::for_instance(id))
+        .await
+        .expect("discover models");
+
+    let seen = adapter.last_discover_config().expect("discover config");
+    assert_eq!(
+        seen.binary_override_path.as_ref().map(PortablePath::as_str),
+        Some("/opt/homebrew/bin/opencode")
+    );
+    assert_eq!(seen.launch_args, vec!["acp".to_string()]);
+    assert!(seen
+        .env_overrides
+        .iter()
+        .any(|var| var.name == "OPENCODE_API_KEY" && var.value == "secret-value"));
+}

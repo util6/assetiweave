@@ -11,16 +11,27 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TaskView } from "../types/taskCenter";
 import type {
   AcpMarketCatalogView,
+  AcpRegistrySourceView,
+  ProviderCustomModelInput,
+  ProviderEnvVarInput,
   ProviderInstanceView,
+  ProviderModelPreference,
+  ProviderRuntimeParamsInput,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
   RegisterCustomProviderRuntimeInput,
+  UpdateRuntimeParamsResult,
 } from "../types/agentProviders";
 import { isTauriRuntime } from "./runtime";
 
 const EMPTY_STATUSES: ProviderStatusSnapshot[] = [];
 const EMPTY_INSTANCES: ProviderInstanceView[] = [];
 const EMPTY_RUNTIMES: ProviderRuntimeView[] = [];
+const EMPTY_REGISTRY_SOURCE: AcpRegistrySourceView = {
+  source: "",
+  origin: "default",
+  defaultSource: "",
+};
 const EMPTY_MARKET_CATALOG: AcpMarketCatalogView = {
   source: "builtin_fallback",
   offline: true,
@@ -76,15 +87,54 @@ export async function setProviderInstanceEnabled(
   });
 }
 
-/** 覆盖实例的「自定义补充模型」（不影响已发现/内置清单）。 */
+/** 覆盖实例的「自定义补充模型」（不影响已发现/内置清单，保留显示名称）。 */
 export async function updateProviderInstanceModels(
   instanceId: string,
-  models: string[],
+  models: ProviderCustomModelInput[],
 ): Promise<ProviderStatusSnapshot> {
   assertTauriRuntime();
   return invoke<ProviderStatusSnapshot>("update_provider_instance_models", {
     params: { instanceId, models },
   });
+}
+
+/**
+ * 保存运行参数（可执行路径覆盖 / 附加参数 / 默认模型 / 驱动专属项）。
+ *
+ * 只提交面板实际渲染的字段，桌面端在服务层做「读改写」补齐其余字段，
+ * 因此不会清空隔离目录、账号标识或凭据引用。
+ */
+export async function updateProviderInstanceRuntimeParams(
+  input: ProviderRuntimeParamsInput,
+): Promise<UpdateRuntimeParamsResult> {
+  assertTauriRuntime();
+  return invoke<UpdateRuntimeParamsResult>(
+    "update_provider_instance_runtime_params",
+    { params: input },
+  );
+}
+
+/** 保存环境变量行；敏感值落盘控制面凭证存储，读接口只回 `hasSecret`。 */
+export async function updateProviderInstanceEnvVars(
+  instanceId: string,
+  vars: ProviderEnvVarInput[],
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("update_provider_instance_env_vars", {
+    params: { instanceId, vars },
+  });
+}
+
+/** 保存模型收藏 / 隐藏 / 排序偏好。 */
+export async function updateProviderInstanceModelPreferences(
+  instanceId: string,
+  models: ProviderModelPreference[],
+): Promise<ProviderModelPreference[]> {
+  assertTauriRuntime();
+  return invoke<ProviderModelPreference[]>(
+    "update_provider_instance_model_preferences",
+    { params: { instanceId, models } },
+  );
 }
 
 /** 登记本机自定义 ACP 命令（可执行路径 + 字面量参数）。 */
@@ -101,6 +151,31 @@ export async function registerCustomProviderRuntime(
 export async function getAcpMarketCatalog(): Promise<AcpMarketCatalogView> {
   if (!isTauriRuntime()) return EMPTY_MARKET_CATALOG;
   return invoke<AcpMarketCatalogView>("get_acp_market_catalog");
+}
+
+/** 读取当前生效的 ACP 注册表源及其优先级来源（零网络请求）。 */
+export async function getAcpMarketRegistrySource(): Promise<AcpRegistrySourceView> {
+  if (!isTauriRuntime()) return EMPTY_REGISTRY_SOURCE;
+  return invoke<AcpRegistrySourceView>("get_acp_market_registry_source");
+}
+
+/**
+ * 保存自定义注册表源（后端校验：HTTPS URL 或已存在的绝对本地路径）。
+ * 写库后 `providers` 域门铃会在 2 秒内自动失效市场查询。
+ */
+export async function setAcpMarketRegistrySource(
+  source: string,
+): Promise<AcpRegistrySourceView> {
+  assertTauriRuntime();
+  return invoke<AcpRegistrySourceView>("set_acp_market_registry_source", {
+    params: { source },
+  });
+}
+
+/** 恢复官方默认 CDN 注册表源。 */
+export async function resetAcpMarketRegistrySource(): Promise<AcpRegistrySourceView> {
+  assertTauriRuntime();
+  return invoke<AcpRegistrySourceView>("reset_acp_market_registry_source");
 }
 
 /** 强制刷新 ACP 市场目录（ADR-0017 两阶段流水线）。 */

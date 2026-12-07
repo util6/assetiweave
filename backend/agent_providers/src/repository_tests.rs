@@ -197,3 +197,37 @@ async fn runtime_upsert_delete_and_instance_count() {
         .expect("get")
         .is_none());
 }
+
+#[tokio::test]
+async fn settings_round_trip_upsert_and_delete() {
+    let (_dir, repository) = repository().await;
+    const KEY: &str = "acp_market.registry_source";
+
+    assert_eq!(repository.get_setting(KEY).await.expect("get"), None);
+    assert!(!repository
+        .delete_setting(KEY)
+        .await
+        .expect("delete missing"));
+
+    repository
+        .put_setting(KEY, "https://mirror.example/registry.json")
+        .await
+        .expect("put");
+    assert_eq!(
+        repository.get_setting(KEY).await.expect("get"),
+        Some("https://mirror.example/registry.json".to_string())
+    );
+
+    repository
+        .put_setting(KEY, "/opt/acp/index.json")
+        .await
+        .expect("overwrite");
+    assert_eq!(
+        repository.get_setting(KEY).await.expect("get"),
+        Some("/opt/acp/index.json".to_string()),
+        "upsert replaces the value instead of duplicating the key"
+    );
+
+    assert!(repository.delete_setting(KEY).await.expect("delete"));
+    assert_eq!(repository.get_setting(KEY).await.expect("get"), None);
+}

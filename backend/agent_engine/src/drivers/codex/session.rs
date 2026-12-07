@@ -30,7 +30,9 @@ use super::{
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Matches the probe bound in `driver.rs`: a real host `initialize` takes 12-18s once the app
+/// server has read the account state, and a tighter cap turns a healthy start into a timeout.
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Shared runtime state used by the session and its notification reader.
 pub(super) struct CodexSessionShared {
@@ -318,14 +320,31 @@ async fn run_reader(shared: Arc<CodexSessionShared>, thread_id: ThreadId) {
     }
 }
 
-fn approval_policy(mode: agent_contracts::PermissionMode) -> (&'static str, Value) {
+/// Resolves the `approvalPolicy` value plus the sandbox mode name for a permission mode.
+///
+/// `thread/start` takes a **plain string** `sandbox` (`read-only` / `workspace-write` /
+/// `danger-full-access`), while `turn/start` takes a tagged `sandboxPolicy` object
+/// (`{ "type": "readOnly" | "workspaceWrite" | "dangerFullAccess" }`). Sending the object
+/// to `thread/start` fails the whole call with `unknown variant 'type'`, so the two
+/// representations are kept apart here instead of sharing one JSON value.
+fn approval_policy(mode: agent_contracts::PermissionMode) -> (&'static str, &'static str) {
     use agent_contracts::PermissionMode;
     match mode {
-        PermissionMode::Supervised => ("untrusted", json!({ "type": "readOnly" })),
+        PermissionMode::Supervised => ("untrusted", "read-only"),
+        PermissionMode::AutoAcceptEdits | PermissionMode::Auto => ("on-request", "workspace-write"),
+        PermissionMode::FullAccess => ("never", "danger-full-access"),
+    }
+}
+
+/// The tagged `sandboxPolicy` object `turn/start` expects for a permission mode.
+fn sandbox_policy(mode: agent_contracts::PermissionMode) -> Value {
+    use agent_contracts::PermissionMode;
+    match mode {
+        PermissionMode::Supervised => json!({ "type": "readOnly" }),
         PermissionMode::AutoAcceptEdits | PermissionMode::Auto => {
-            ("on-request", json!({ "type": "workspaceWrite" }))
+            json!({ "type": "workspaceWrite" })
         }
-        PermissionMode::FullAccess => ("never", json!({ "type": "dangerFullAccess" })),
+        PermissionMode::FullAccess => json!({ "type": "dangerFullAccess" }),
     }
 }
 
@@ -401,11 +420,11 @@ impl ProviderSession for CodexSession {
                 native
             }
             None => {
-                let (approval, sandbox) = approval_policy(input.permission_mode);
+                let (approval, sandbox_mode) = approval_policy(input.permission_mode);
                 let mut params = json!({
                     "cwd": self.shared.cwd,
                     "approvalPolicy": approval,
-                    "sandbox": sandbox,
+                    "sandbox": sandbox_mode,
                     "config": {},
                 });
                 if let Some(model) = &model {
@@ -449,7 +468,8 @@ impl ProviderSession for CodexSession {
             .ok_or_else(|| ProviderError::Validation {
                 message: "Codex thread is not bound yet.".to_string(),
             })?;
-        let (approval, sandbox) = approval_policy(input.permission_mode);
+        let (approval, _sandbox_mode) = approval_policy(input.permission_mode);
+        let sandbox = sandbox_policy(input.permission_mode);
         let collaboration_mode = match input.interaction_mode {
             agent_contracts::provider::InteractionMode::Plan => "plan",
             agent_contracts::provider::InteractionMode::Default => "default",

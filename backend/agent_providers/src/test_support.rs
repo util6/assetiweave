@@ -63,6 +63,7 @@ pub struct FakeAdapter {
     discover_behavior: Mutex<DiscoverBehavior>,
     discover_delay: Mutex<Option<Duration>>,
     discoveries: AtomicUsize,
+    last_discover_config: Mutex<Option<ProviderInstanceConfig>>,
 }
 
 impl FakeAdapter {
@@ -89,6 +90,7 @@ impl FakeAdapter {
             discover_behavior: Mutex::new(DiscoverBehavior::Ready),
             discover_delay: Mutex::new(None),
             discoveries: AtomicUsize::new(0),
+            last_discover_config: Mutex::new(None),
         }
     }
 
@@ -197,6 +199,10 @@ impl FakeAdapter {
     pub fn runtime_request_responses(&self) -> Vec<RuntimeRequestResponse> {
         self.runtime_request_responses.lock().expect("lock").clone()
     }
+
+    pub fn last_discover_config(&self) -> Option<ProviderInstanceConfig> {
+        self.last_discover_config.lock().expect("lock").clone()
+    }
 }
 
 #[async_trait]
@@ -244,9 +250,10 @@ impl ProviderAdapter for FakeAdapter {
 
     async fn discover_models(
         &self,
-        _config: &ProviderInstanceConfig,
+        config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
         self.discoveries.fetch_add(1, Ordering::SeqCst);
+        *self.last_discover_config.lock().expect("lock") = Some(config.clone());
         let delay = *self.discover_delay.lock().expect("lock");
         if let Some(delay) = delay {
             tokio::time::sleep(delay).await;

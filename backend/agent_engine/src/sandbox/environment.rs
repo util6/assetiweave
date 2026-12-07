@@ -1,9 +1,22 @@
-//! Zero-leak child process environment construction.
+//! Host-transparent child process environment construction.
 //!
-//! Host processes frequently carry credentials (`OPENAI_API_KEY`, proxy settings, provider home
-//! directories) that were meant for a different account. Children inherit them silently unless
-//! the runtime rebuilds the environment from scratch. This module uses a strict allowlist and
-//! only re-adds values that the instance explicitly declares.
+//! Provider CLIs are ordinary developer tools: they expect the real `HOME`, the real XDG
+//! roots, the system proxy and the host toolchain (`NODE_*`, `LD_LIBRARY_PATH`,
+//! `PYTHONPATH`, …). Rebuilding the environment from a tiny allowlist silently broke every
+//! live handshake — the child could not read `~/.codex` or reach the network.
+//!
+//! The environment is therefore inherited from the host and only two narrow classes of
+//! variables are removed:
+//!
+//! 1. **Cross-provider credentials** — a `OPENAI_API_KEY`, `GITHUB_TOKEN` or
+//!    `AWS_SECRET_ACCESS_KEY` exported for another tool must never authenticate a provider
+//!    child that did not ask for it.
+//! 2. **Parent AI session recursion markers** — when AssetIWeave itself is launched from a
+//!    Claude Code / Codex / T3 session, the parent exports session-internal variables that
+//!    would make the child believe it is a nested tool call of that session.
+//!
+//! Final layering is always: host environment → runtime ledger / sandbox plan → the
+//! instance's explicit `env_overrides`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,21 +26,12 @@ use agent_contracts::ProviderInstanceConfig;
 
 use super::SandboxPlan;
 
-const SAFE_INHERITED: &[&str] = &[
-    "PATH",
-    "SHELL",
-    "LANG",
-    "TERM",
-    "USER",
-    "LOGNAME",
-    "TZ",
-    "SYSTEMROOT",
-    "COMSPEC",
-    "PATHEXT",
-    "WINDIR",
-];
-
-const SENSITIVE_FRAGMENTS: &[&str] = &[
+/// Credential fragments that belong to another provider and must not leak.
+///
+/// Matching is substring-based on the upper-cased name, so `MY_VENDOR_API_KEY` is caught
+/// without listing every vendor. Tightened from the previous list: proxy and toolchain
+/// variables no longer match here at all.
+const CROSS_PROVIDER_SECRET_FRAGMENTS: &[&str] = &[
     "API_KEY",
     "APIKEY",
     "TOKEN",
@@ -36,40 +40,56 @@ const SENSITIVE_FRAGMENTS: &[&str] = &[
     "PASSWD",
     "CREDENTIAL",
     "AUTHORIZATION",
-    "AUTH_TOKEN",
     "COOKIE",
     "SESSION_KEY",
     "PRIVATE_KEY",
     "ACCESS_KEY",
 ];
 
-const STRIPPED_CONFIG_POINTERS: &[&str] = &[
-    "HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CACHE_HOME",
-    "TMPDIR",
-    "CODEX_HOME",
-    "CLAUDE_CONFIG_DIR",
-    "GEMINI_HOME",
-    "ANTIGRAVITY_HOME",
-    "AGY_ACP_FORCE_FILE_STORAGE",
-    "NODE_OPTIONS",
-    "NODE_PATH",
-    "LD_LIBRARY_PATH",
-    "DYLD_LIBRARY_PATH",
-    "PYTHONPATH",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-    "no_proxy",
+/// Host variables that stay even though their name looks credential-like.
+///
+/// These carry a *path* to a credential socket or agent, not a secret from another vendor,
+/// and the provider CLIs need them to talk to the operating system's own credential store.
+const PRESERVED_HOST_VARIABLES: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO"];
+
+/// Exact names exported by a parent AI session that must not reach the child.
+const PARENT_SESSION_MARKERS: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CODEX_SANDBOX",
+    "CODEX_SANDBOX_NETWORK_DISABLED",
+    "CODEX_THREAD_ID",
+    "T3_SESSION_ID",
+    "AI_AGENT",
 ];
 
-/// Builds the complete, minimal environment for one provider child process.
+/// Prefixes of session-internal variables owned by a parent AI toolchain.
+///
+/// `CODEX_HOME` is deliberately absent: the real Codex home is exactly what a NativePrimary
+/// instance must inherit. `CLAUDE_CONFIG_DIR` is absent for the same reason; the Claude
+/// driver redirects it explicitly when an instance declares its own directory.
+const PARENT_SESSION_PREFIXES: &[&str] = &[
+    "CLAUDE_CODE_",
+    "CLAUDE_AGENT_SDK_",
+    "CODEX_SANDBOX_",
+    "CODEX_INTERNAL_",
+    "CODEX_THREAD_",
+    "T3_SESSION_",
+    "T3_AGENT_",
+    "T3_ACP_",
+    "T3CODE_",
+    "ANTIGRAVITY_",
+    "AGY_ACP_",
+    "AGY_CLI_",
+];
+
+/// Builds the complete environment for one provider child process.
+///
+/// Layers: inherited host environment (minus cross-provider credentials and parent session
+/// markers) → sandbox/plan values (HOME, XDG roots, TEMP under the instance layout) → the
+/// instance's explicit `env_overrides`, which always win.
 pub fn build_child_environment(
     host: &BTreeMap<String, String>,
     config: &ProviderInstanceConfig,
@@ -113,24 +133,31 @@ pub fn build_child_environment(
     env
 }
 
-/// Returns true when a variable name looks like a credential or proxy/config pointer.
+/// Returns true when a variable name carries another vendor's credential or a parent
+/// session's internal marker.
 pub fn is_sensitive_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    SENSITIVE_FRAGMENTS
+    if PRESERVED_HOST_VARIABLES.iter().any(|kept| upper == *kept) {
+        return false;
+    }
+    CROSS_PROVIDER_SECRET_FRAGMENTS
         .iter()
         .any(|fragment| upper.contains(fragment))
-        || STRIPPED_CONFIG_POINTERS
-            .iter()
-            .any(|pointer| upper == pointer.to_ascii_uppercase())
+        || is_parent_session_marker(&upper)
 }
 
 /// Returns true when a host variable may be inherited without explicit declaration.
+///
+/// Host transparency is the default; only the two red-line classes above are withheld.
 pub fn is_safe_inherited(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    if is_sensitive_name(&upper) {
-        return false;
-    }
-    SAFE_INHERITED.iter().any(|safe| upper == *safe) || upper.starts_with("LC_")
+    !is_sensitive_name(name)
+}
+
+pub(crate) fn is_parent_session_marker(upper: &str) -> bool {
+    PARENT_SESSION_MARKERS.contains(&upper)
+        || PARENT_SESSION_PREFIXES
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
 }
 
 fn declared_values(variables: &[ProviderEnvVar]) -> BTreeMap<String, String> {

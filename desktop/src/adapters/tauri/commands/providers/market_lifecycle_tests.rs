@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
-    io::{Cursor, Read, Write},
-    net::TcpListener,
+    io::{Cursor, ErrorKind, Read, Write},
+    net::{TcpListener, TcpStream},
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -49,36 +49,11 @@ impl MockServer {
         let handle = std::thread::spawn(move || {
             while !stop_flag.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 4096];
-                        let n = stream.read(&mut buf).unwrap_or(0);
-                        let req = String::from_utf8_lossy(&buf[..n]);
-                        let path = req
-                            .lines()
-                            .next()
-                            .and_then(|line| line.split_whitespace().nth(1))
-                            .unwrap_or("/")
-                            .to_string();
-                        let body = routes_ref
-                            .lock()
-                            .ok()
-                            .and_then(|map| map.get(&path).cloned());
-                        match body {
-                            Some(bytes) => {
-                                let head = format!(
-                                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                                    bytes.len()
-                                );
-                                let _ = stream.write_all(head.as_bytes());
-                                let _ = stream.write_all(&bytes);
-                            }
-                            None => {
-                                let _ = stream.write_all(
-                                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                                );
-                            }
-                        }
-                        let _ = stream.flush();
+                    // Hand each connection to its own worker thread so the accept
+                    // loop never serializes (or blocks) concurrent client requests.
+                    Ok((stream, _)) => {
+                        let routes = Arc::clone(&routes_ref);
+                        std::thread::spawn(move || serve_connection(stream, &routes));
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(5));
@@ -115,6 +90,64 @@ impl Drop for MockServer {
             let _ = handle.join();
         }
     }
+}
+
+/// Read one complete HTTP request from `stream` and answer it from `routes`.
+///
+/// The request head is drained until the `\r\n\r\n` terminator (a single
+/// `read()` may return a short, split segment, which used to truncate the
+/// request line and resolve to a spurious 404), then the request line is
+/// parsed for the path.
+fn serve_connection(mut stream: TcpStream, routes: &Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+    // Accepted sockets do not reliably inherit the listener's non-blocking
+    // flag; force blocking reads with a timeout so a slow peer cannot wedge a
+    // worker forever.
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+                if buf.len() > 1 << 20 {
+                    break;
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+
+    let req = String::from_utf8_lossy(&buf);
+    let path = req
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("/")
+        .to_string();
+    let body = routes.lock().ok().and_then(|map| map.get(&path).cloned());
+    match body {
+        Some(bytes) => {
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&bytes);
+        }
+        None => {
+            let _ = stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        }
+    }
+    let _ = stream.flush();
 }
 
 fn zip_executable(rel_path: &str, script: &[u8]) -> Vec<u8> {

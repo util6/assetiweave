@@ -424,3 +424,41 @@ async fn answers_command_approval_inside_a_turn() {
     assert_eq!(answered["result"]["decision"], "accept");
     assert_eq!(request_id.as_str(), "codex-request-cmd-1");
 }
+
+#[test]
+fn thread_start_takes_the_plain_sandbox_mode_string() {
+    // `thread/start.sandbox` is a plain enum string; sending the tagged object makes the
+    // whole call fail with `unknown variant 'type'` (codex-cli 0.174.0).
+    assert_eq!(
+        approval_policy(PermissionMode::Supervised),
+        ("untrusted", "read-only")
+    );
+    assert_eq!(
+        approval_policy(PermissionMode::AutoAcceptEdits),
+        ("on-request", "workspace-write")
+    );
+    assert_eq!(
+        approval_policy(PermissionMode::Auto),
+        ("on-request", "workspace-write")
+    );
+    assert_eq!(
+        approval_policy(PermissionMode::FullAccess),
+        ("never", "danger-full-access")
+    );
+}
+
+#[test]
+fn turn_start_takes_the_tagged_sandbox_policy_object() {
+    assert_eq!(
+        sandbox_policy(PermissionMode::Supervised),
+        json!({ "type": "readOnly" })
+    );
+    assert_eq!(
+        sandbox_policy(PermissionMode::Auto),
+        json!({ "type": "workspaceWrite" })
+    );
+    assert_eq!(
+        sandbox_policy(PermissionMode::FullAccess),
+        json!({ "type": "dangerFullAccess" })
+    );
+}

@@ -12,6 +12,7 @@ import type {
   AcpMarketUpdateStatus,
   ProviderHealthState,
   ProviderInstanceView,
+  ProviderModelPreference,
   ProviderRuntimeForm,
   ProviderRuntimeRow,
   ProviderRuntimeSource,
@@ -19,15 +20,32 @@ import type {
   ProviderStatusSnapshot,
 } from "../../types/agentProviders";
 
-/** 内置主力驱动的展示顺序与品牌色（颜色全部走主题 token，不写死 Hex）。 */
-const DRIVER_BRAND_ORDER = ["claude", "codex", "antigravity"] as const;
+/** 内置主力驱动的展示顺序（颜色与图标全部走主题 token，不写死 Hex）。 */
+const DRIVER_BRAND_ORDER = ["claude", "codex", "antigravity", "opencode"] as const;
 
 const DRIVER_LABELS: Record<string, { zh: string; en: string }> = {
   claude: { zh: "Claude Code", en: "Claude Code" },
   codex: { zh: "Codex", en: "Codex" },
   antigravity: { zh: "Antigravity", en: "Antigravity" },
+  opencode: { zh: "OpenCode", en: "OpenCode" },
   generic_acp: { zh: "通用 ACP", en: "Generic ACP" },
 };
+
+/**
+ * 展示用驱动标识。
+ *
+ * 本机预置的 OpenCode 由通用 ACP 驱动承载（实例 driver 是 `generic_acp`，台账 driver 是
+ * `opencode`）。列表与图标要看到的是「OpenCode」这一张卡，而不是第二种「通用 ACP」，
+ * 所以当实例是通用 ACP 且台账已有具名驱动时，用台账驱动做展示键。
+ */
+export function resolveDisplayDriver(input: {
+  driver: string;
+  runtimeDriver?: string | null;
+}): string {
+  const { driver, runtimeDriver } = input;
+  if (driver === "generic_acp" && runtimeDriver) return runtimeDriver;
+  return driver;
+}
 
 export function driverLabel(driver: string): string {
   return DRIVER_LABELS[driver]?.zh ?? driver;
@@ -46,6 +64,8 @@ export function driverMonogram(driver: string): string {
       return "X";
     case "antigravity":
       return "A";
+    case "opencode":
+      return "O";
     case "generic_acp":
       return "ACP";
     default:
@@ -306,10 +326,11 @@ function toRow(input: {
   status?: ProviderStatusSnapshot;
 }): ProviderRuntimeRow {
   const { driver, instance, instanceId, runtime, status } = input;
+  const runtimeDriver = instance?.runtimeDriver ?? runtime?.driver ?? driver;
   return {
     instanceId,
-    driver,
-    runtimeDriver: instance?.runtimeDriver ?? runtime?.driver ?? driver,
+    driver: resolveDisplayDriver({ driver, runtimeDriver }),
+    runtimeDriver,
     displayName:
       status?.display_name ?? instance?.displayName ?? driverLabel(driver),
     enabled: status?.enabled ?? instance?.enabled ?? true,
@@ -330,6 +351,11 @@ function toRow(input: {
     managedDir: runtime?.managedDir ?? null,
     binaryPath: runtime?.binaryPath ?? null,
     launchArgs: runtime?.launchArgs ?? [],
+    binaryOverridePath: instance?.binaryOverridePath ?? null,
+    defaultModel: instance?.defaultModel ?? null,
+    driverConfig: instance?.driverConfig ?? null,
+    envVars: instance?.envVars ?? [],
+    modelPreferences: instance?.modelPreferences ?? [],
   };
 }
 
@@ -348,4 +374,80 @@ export function formatCheckedAt(value: string | null): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString();
+}
+
+/** 偏好索引：slug -> 偏好。 */
+export function preferenceIndex(
+  preferences: ProviderModelPreference[],
+): Map<string, ProviderModelPreference> {
+  return new Map(preferences.map((entry) => [entry.slug, entry]));
+}
+
+/**
+ * 按偏好（收藏置顶 / 隐藏 / 显式顺序）投影模型清单。
+ *
+ * 与 Rust `apply_model_preferences`
+ * （`backend/agent_providers/src/model_preferences.rs`）保持同一语义。
+ *
+ * 为什么这里仍要本地重排，而不是只渲染后端顺序：服务端那份投影会**丢掉隐藏模型**
+ * （选择器只应看到可选项），而「模型管理」面板必须把隐藏项也列出来供用户撤销隐藏，
+ * 且面板顺序还要跟随用户尚未保存的草稿。所以本地投影只用于面板草稿的初始化，
+ * 应用侧（选择器 / 执行桥）始终使用后端给出的顺序。两条实现的语义一致性由
+ * `runtimeModel.test.ts` 逐条对照 `model_preferences_tests.rs` 的用例守护，
+ * 改动任一侧都要同步夹具。
+ *
+ * `includeHidden` 只用于「模型管理」列表：隐藏项仍按「收藏置顶 → 偏好顺序」出现，
+ * 便于用户原地撤销隐藏；默认值（对应应用侧的选择器语义）与 Rust 一致，隐藏项全部剔除。
+ */
+export function groupModelsByPreference(
+  models: ProviderRuntimeRow["models"],
+  preferences: ProviderModelPreference[],
+  includeHidden = false,
+): ProviderRuntimeRow["models"] {
+  if (preferences.length === 0) {
+    return models.slice();
+  }
+  const bySlug = new Map(models.map((model) => [model.slug, model]));
+  const hidden = new Set(
+    preferences.filter((entry) => entry.hidden).map((entry) => entry.slug),
+  );
+  const ordered: ProviderRuntimeRow["models"] = [];
+  const emitted = new Set<string>();
+  // Hidden rows never take part in the preference passes: they are parked at the tail by the
+  // manager projection so the user can unhide them in place, and dropped entirely by the
+  // selector projection. This matches `apply_model_preferences` on the Rust side.
+  for (const bucket of [true, false]) {
+    for (const entry of preferences) {
+      if (entry.favorite !== bucket) continue;
+      if (hidden.has(entry.slug)) continue;
+      const model = bySlug.get(entry.slug);
+      if (model && !emitted.has(model.slug)) {
+        emitted.add(model.slug);
+        ordered.push(model);
+      }
+    }
+  }
+  for (const model of models) {
+    if (emitted.has(model.slug)) continue;
+    if (hidden.has(model.slug)) continue;
+    emitted.add(model.slug);
+    ordered.push(model);
+  }
+  if (!includeHidden) {
+    return ordered;
+  }
+  for (const entry of preferences) {
+    if (!entry.hidden) continue;
+    const model = bySlug.get(entry.slug);
+    if (model && !emitted.has(model.slug)) {
+      emitted.add(model.slug);
+      ordered.push(model);
+    }
+  }
+  for (const model of models) {
+    if (!hidden.has(model.slug) || emitted.has(model.slug)) continue;
+    emitted.add(model.slug);
+    ordered.push(model);
+  }
+  return ordered;
 }

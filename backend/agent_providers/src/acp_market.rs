@@ -24,7 +24,7 @@ use crate::{
     domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     repository::ProviderRepository,
-    runtime::{BinaryArchiveInstall, PackageRuntimeInstall},
+    runtime::{BinaryArchiveInstall, PackageRuntimeInstall, OPENCODE_AGENT_ID},
 };
 
 /// Dedicated cache namespace so ACP snapshots never collide with the
@@ -32,10 +32,187 @@ use crate::{
 pub const ACP_MARKET_NAMESPACE: &str = "com.assetiweave.acp-market";
 
 /// Default official ACP registry endpoint.
-pub const ACP_REGISTRY_SOURCE: &str = "https://agentclientprotocol.com/registry.json";
+///
+/// This is the CDN-hosted, versioned registry that carries the full long-tail
+/// agent catalog (46+ entries as of 2026-12) plus brand metadata and SVG icons.
+/// The un-versioned marketing-site path (`agentclientprotocol.com/registry.json`)
+/// only ever served a handful of entries and must never be reintroduced.
+pub const ACP_REGISTRY_SOURCE: &str =
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+
+/// Host that is allowed to serve marketplace brand icons.
+///
+/// Icons are rendered as remote images, so only the official CDN may supply
+/// them. Any other host/scheme (including lookalike domains) is treated as
+/// "no icon" and the UI degrades to its monogram badge.
+pub const ACP_TRUSTED_ICON_PREFIX: &str = "https://cdn.agentclientprotocol.com/";
+
+/// Returns `raw` only when it is an `https` asset on the official icon CDN.
+pub fn trusted_icon_url(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    trimmed
+        .starts_with(ACP_TRUSTED_ICON_PREFIX)
+        .then(|| trimmed.to_string())
+}
 
 /// Curated snapshot shipped for offline cold-start so the catalog is never empty.
 pub const ACP_MARKET_BUILTIN: &str = include_str!("acp_market_builtin.json");
+
+/// Environment override for the registry source (tests and headless scripts).
+///
+/// It outranks the persisted user setting so integration tests can point the
+/// market at a loopback mock without touching `control_plane.sqlite`.
+pub const ACP_MARKET_SOURCE_ENV: &str = "ASSETIWEAVE_ACP_REGISTRY_SOURCE";
+
+/// `control_plane_settings` key holding the user's custom registry source.
+pub const ACP_REGISTRY_SOURCE_SETTING_KEY: &str = "acp_market.registry_source";
+
+/// Longest accepted registry source, in bytes.
+const MAX_REGISTRY_SOURCE_LEN: usize = 2048;
+
+/// Where the effective registry source came from, surfaced to the UI so the
+/// settings row can explain why the address is not editable via the database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcpRegistrySourceOrigin {
+    /// Passed explicitly by the caller for one call.
+    Explicit,
+    /// Taken from [`ACP_MARKET_SOURCE_ENV`].
+    Environment,
+    /// Persisted custom value in `control_plane_settings`.
+    Database,
+    /// The official CDN default.
+    Default,
+}
+
+impl AcpRegistrySourceOrigin {
+    /// Stable machine-readable code for the frontend.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Environment => "env",
+            Self::Database => "database",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// The registry source in effect plus the reason it won.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcpRegistrySource {
+    /// Effective source (an `https` URL or an absolute local path).
+    pub source: String,
+    /// Which precedence rung supplied it.
+    pub origin: AcpRegistrySourceOrigin,
+}
+
+impl AcpRegistrySource {
+    /// Pure precedence resolution: explicit > environment > database > default.
+    pub fn resolve(
+        explicit: Option<&str>,
+        environment: Option<&str>,
+        stored: Option<&str>,
+    ) -> Self {
+        let pick = |value: Option<&str>| {
+            value
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        };
+        if let Some(source) = pick(explicit) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Explicit,
+            };
+        }
+        if let Some(source) = pick(environment) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Environment,
+            };
+        }
+        if let Some(source) = pick(stored) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Database,
+            };
+        }
+        Self {
+            source: ACP_REGISTRY_SOURCE.to_string(),
+            origin: AcpRegistrySourceOrigin::Default,
+        }
+    }
+
+    /// Resolves against an already-read environment value (keeps tests free of
+    /// process-global environment mutation).
+    pub async fn load_from(
+        repository: &ProviderRepository,
+        explicit: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<Self, ProviderServiceError> {
+        let stored = repository
+            .get_setting(ACP_REGISTRY_SOURCE_SETTING_KEY)
+            .await?;
+        Ok(Self::resolve(explicit, environment, stored.as_deref()))
+    }
+
+    /// Resolves using the process environment, the persisted setting and the
+    /// official default.
+    pub async fn load(
+        repository: &ProviderRepository,
+        explicit: Option<&str>,
+    ) -> Result<Self, ProviderServiceError> {
+        let environment = std::env::var(ACP_MARKET_SOURCE_ENV).ok();
+        Self::load_from(repository, explicit, environment.as_deref()).await
+    }
+}
+
+/// Validates and normalizes a user-supplied registry source.
+///
+/// Accepts only an `https://` URL or an existing absolute local path. The
+/// registry client would happily consume `http://` and any path, but a desktop
+/// setting that silently accepts plaintext or a nonexistent directory produces
+/// an unexplainable empty market, so the save path is stricter than the reader.
+pub fn validate_registry_source(raw: &str) -> Result<String, ProviderServiceError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ProviderServiceError::invalid("注册表源地址不能为空"));
+    }
+    if trimmed.len() > MAX_REGISTRY_SOURCE_LEN {
+        return Err(ProviderServiceError::invalid(format!(
+            "注册表源地址不能超过 {MAX_REGISTRY_SOURCE_LEN} 字节"
+        )));
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(ProviderServiceError::invalid(
+            "注册表源地址不能包含空白或控制字符",
+        ));
+    }
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.is_empty() || authority.contains('@') || !authority.contains('.') {
+            return Err(ProviderServiceError::invalid(
+                "注册表源地址必须是合法的 HTTPS URL",
+            ));
+        }
+        return Ok(trimmed.to_string());
+    }
+    if trimmed.contains("://") {
+        return Err(ProviderServiceError::invalid(
+            "注册表源地址只支持 HTTPS URL 或本地路径",
+        ));
+    }
+    let path = std::path::Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(ProviderServiceError::invalid("本地注册表源必须是绝对路径"));
+    }
+    if !path.exists() {
+        return Err(ProviderServiceError::invalid("本地注册表源路径不存在"));
+    }
+    Ok(trimmed.to_string())
+}
 
 // ---- raw registry snapshot (shape mirrors the public ACP registry) ----------
 
@@ -52,6 +229,13 @@ struct AcpAgent {
     name: String,
     version: String,
     description: String,
+    repository: Option<String>,
+    website: Option<String>,
+    #[serde(default)]
+    authors: Vec<String>,
+    license: Option<String>,
+    license_url: Option<String>,
+    icon: Option<String>,
     distribution: AcpDistribution,
 }
 
@@ -125,6 +309,18 @@ pub struct AcpMarketEntry {
     /// Version published by the registry snapshot.
     pub version: String,
     pub description: String,
+    /// Upstream source repository URL, when the registry declares one.
+    pub repository_url: Option<String>,
+    /// Upstream project website, when the registry declares one.
+    pub website_url: Option<String>,
+    /// Declared authors/maintainers (order preserved).
+    pub authors: Vec<String>,
+    /// SPDX-style license identifier, when declared.
+    pub license: Option<String>,
+    /// URL of the full license text, when declared.
+    pub license_url: Option<String>,
+    /// Official-CDN icon URL, already filtered through [`trusted_icon_url`].
+    pub icon_url: Option<String>,
     /// Declared usable forms for this host.
     pub distributions: Vec<AcpDistributionAvailability>,
     /// Whether a runtime is recorded for this entry locally.
@@ -271,8 +467,16 @@ pub fn first_class_driver_for_registry_id(id: &str) -> Option<DriverKind> {
 /// Each ACP agent is recorded as its own `Custom(<id>)` runtime family so the
 /// per-entry installed version is unambiguous (a single shared `GenericAcp`
 /// row could not carry one version per agent).
+///
+/// `opencode-v2` is a compatibility alias published by the registry for hosts
+/// that already installed OpenCode under the older id; it ships the exact same
+/// binary, so it is folded onto the single [`OPENCODE_AGENT_ID`] ledger row
+/// instead of showing up as a second, perpetually "not installed" entry.
 pub fn runtime_driver_for_agent(id: &str) -> DriverKind {
-    DriverKind::Custom(id.to_string())
+    match id {
+        "opencode-v2" => DriverKind::Custom(OPENCODE_AGENT_ID.to_string()),
+        _ => DriverKind::Custom(id.to_string()),
+    }
 }
 
 /// Extracts a trimmed non-empty `driver_config.agent` identifier if present.
@@ -284,6 +488,14 @@ pub(crate) fn extract_generic_acp_agent_id(
 
 fn has_generic_acp_custom_command(driver_config: Option<&serde_json::Value>) -> bool {
     extract_non_empty_field(driver_config, "command").is_some()
+}
+
+/// Trims an optional registry string, collapsing blank values to `None`.
+fn non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 fn extract_non_empty_field<'a>(
@@ -441,6 +653,17 @@ fn synthesize(
             name: agent.name,
             version: agent.version,
             description: agent.description,
+            repository_url: non_empty(agent.repository.as_deref()),
+            website_url: non_empty(agent.website.as_deref()),
+            authors: agent
+                .authors
+                .into_iter()
+                .map(|author| author.trim().to_string())
+                .filter(|author| !author.is_empty())
+                .collect(),
+            license: non_empty(agent.license.as_deref()),
+            license_url: non_empty(agent.license_url.as_deref()),
+            icon_url: trusted_icon_url(agent.icon.as_deref()),
             distributions: distributions_for(&agent.distribution, host),
             installed: is_installed,
             managed,
@@ -493,9 +716,14 @@ impl AcpMarketService {
     }
 
     /// Reads the cached ACP marketplace snapshot directly without making any
-    /// network request, falling back to the curated builtin snapshot on cold start.
-    pub async fn catalog_passive(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
-        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+    /// network request, falling back to the curated builtin snapshot on cold
+    /// start. The cache is scoped to `source`, so a freshly switched source
+    /// reads as a cold start instead of replaying the previous source.
+    pub async fn catalog_passive(
+        &self,
+        source: &str,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
         let installed = self.installed_runtimes().await?;
         Ok(synthesize(
             snapshot,
@@ -506,20 +734,24 @@ impl AcpMarketService {
         ))
     }
 
-    /// Reads the cached ACP marketplace snapshot directly without making any
-    /// network request or falling back to the builtin snapshot.
-    pub async fn catalog_offline(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
+    /// Reads the cached ACP marketplace snapshot for `source` directly without
+    /// making any network request or falling back to the builtin snapshot.
+    pub async fn catalog_offline(
+        &self,
+        source: &str,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let namespace = cache_namespace(source);
         let entry = self
             .client
             .cache()
-            .load(ACP_MARKET_NAMESPACE)
+            .load(&namespace)
             .await
             .map_err(|error| {
                 ProviderServiceError::invalid(format!("failed to read ACP market cache: {error}"))
             })?
             .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "acp market cache",
-                id: ACP_MARKET_NAMESPACE.to_string(),
+                id: namespace.clone(),
             })?;
         let snapshot = parse_snapshot(&entry.bytes)?;
         let installed = self.installed_runtimes().await?;
@@ -541,7 +773,19 @@ impl AcpMarketService {
         Option<DateTime<Utc>>,
         Option<String>,
     ) {
-        match self.client.fetch(ACP_MARKET_NAMESPACE, source).await {
+        let namespace = cache_namespace(source);
+        // Capture the last known-good snapshot *before* the fetch can overwrite
+        // it, so an unparsable upstream response can be rolled back instead of
+        // poisoning the cache for the next passive read.
+        let previous = self
+            .client
+            .cache()
+            .load(&namespace)
+            .await
+            .ok()
+            .flatten()
+            .filter(|entry| parse_snapshot(&entry.bytes).is_ok());
+        match self.client.fetch(&namespace, source).await {
             Ok(document) => {
                 let state = source_state_from_origin(document.origin());
                 let cached_at = document.cached_at();
@@ -549,12 +793,27 @@ impl AcpMarketService {
                     Ok(snapshot) => (snapshot, state, cached_at, None),
                     Err(error) => {
                         // A downloadable but unparsable document must not drop
-                        // straight to the curated snapshot: a still-valid disk
-                        // cache (e.g. from an earlier good fetch) is preferable.
-                        // Carry the parse reason so the degradation is diagnosable.
+                        // straight to the curated snapshot: the previous good
+                        // cache for this same source is preferable. Carry the
+                        // parse reason so the degradation is diagnosable.
                         let reason =
                             format!("remote ACP registry snapshot was unparsable: {error}");
-                        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                        if let Some(entry) = previous {
+                            let snapshot = parse_snapshot(&entry.bytes).unwrap_or_default();
+                            // Restore the good bytes the failed fetch replaced.
+                            let _ = self
+                                .client
+                                .cache()
+                                .store(&namespace, &entry.bytes, &entry.meta)
+                                .await;
+                            return (
+                                snapshot,
+                                AcpMarketSourceState::CachedOffline,
+                                Some(entry.meta.fetched_at),
+                                Some(format!("{reason}; served offline disk cache")),
+                            );
+                        }
+                        let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
                         let notice = match state {
                             AcpMarketSourceState::CachedOffline => {
                                 format!("{reason}; served offline disk cache")
@@ -569,7 +828,7 @@ impl AcpMarketService {
             // a hard error means there was no usable cache, so fall back to the
             // disk cache directly and then to the curated snapshot.
             Err(error) => {
-                let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
                 let notice = match state {
                     AcpMarketSourceState::CachedOffline => None,
                     _ => Some(format!(
@@ -583,12 +842,14 @@ impl AcpMarketService {
 
     async fn disk_cache_or_builtin(
         &self,
+        source: &str,
     ) -> (
         AcpRegistrySnapshot,
         AcpMarketSourceState,
         Option<DateTime<Utc>>,
     ) {
-        if let Ok(Some(entry)) = self.client.cache().load(ACP_MARKET_NAMESPACE).await {
+        let namespace = cache_namespace(source);
+        if let Ok(Some(entry)) = self.client.cache().load(&namespace).await {
             if let Ok(snapshot) = parse_snapshot(&entry.bytes) {
                 return (
                     snapshot,
@@ -609,6 +870,16 @@ impl AcpMarketService {
             .map(|record| (record.driver.clone(), record))
             .collect())
     }
+}
+
+/// Source-scoped cache namespace.
+///
+/// The plain [`ACP_MARKET_NAMESPACE`] stays the human-facing identity, but every
+/// disk read/write goes through a namespace that also fingerprints `source`, so
+/// switching the registry source can never revalidate or replay another
+/// source's cached document.
+fn cache_namespace(source: &str) -> String {
+    plugin_manager::scoped_namespace(ACP_MARKET_NAMESPACE, source)
 }
 
 /// Parses the shipped curated snapshot so the catalog is never empty.

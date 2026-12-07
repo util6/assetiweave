@@ -205,3 +205,52 @@ fn managed_runtime_root_is_stable() {
         Path::new("/state/tools/antigravity-acp/macos-aarch64")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn resolves_a_homebrew_style_symlinked_cli_on_path() {
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
+
+    let root = tempfile::tempdir().expect("tempdir");
+    let bin = root.path().join("bin");
+    let caskroom = root.path().join("Caskroom");
+    fs::create_dir_all(&bin).expect("bin");
+    fs::create_dir_all(&caskroom).expect("caskroom");
+    let real = caskroom.join("agy");
+    fs::write(&real, b"#!/bin/sh\n").expect("wrapper");
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).expect("mode");
+    // Homebrew exposes `/opt/homebrew/bin/agy` as a link into the Caskroom wrapper.
+    symlink(&real, bin.join("agy")).expect("symlink");
+
+    let installation = AntigravityInstallation::new(root.path().join("managed"));
+    let resolved = installation
+        .resolve(
+            None,
+            &environment_with_path(&bin),
+            AntigravityPlatform::MacOs,
+        )
+        .expect("a symlinked Homebrew CLI counts as installed");
+    assert_eq!(resolved.source, AntigravityExecutableSource::Path);
+    assert_eq!(resolved.executable_path, bin.join("agy"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_something_that_is_not_an_executable_file_is_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().expect("tempdir");
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    // Dangling link: the target does not exist.
+    symlink(root.path().join("missing"), bin.join("agy")).expect("symlink");
+
+    let installation = AntigravityInstallation::new(root.path().join("managed"));
+    assert!(installation
+        .resolve(
+            None,
+            &environment_with_path(&bin),
+            AntigravityPlatform::MacOs
+        )
+        .is_err());
+}

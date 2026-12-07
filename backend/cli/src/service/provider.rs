@@ -98,7 +98,8 @@ impl<'a> ProviderOperations<'a> {
 
     pub async fn market_catalog(&self, offline: bool) -> Result<AcpMarketCatalog, CliError> {
         if offline {
-            return match self.service.acp_market_catalog_offline().await {
+            let source = self.market_source();
+            return match self.service.acp_market_catalog_offline(&source).await {
                 Ok(catalog) => Ok(catalog),
                 Err(ProviderServiceError::NotFound {
                     entity: "acp market cache",

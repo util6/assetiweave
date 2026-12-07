@@ -41,6 +41,16 @@ impl StubTransport {
             closed: Mutex::new(Vec::new()),
         }
     }
+
+    /// A handshake that starts but advertises no models (expired / plan-less account).
+    fn without_models() -> Self {
+        let mut native = native_session();
+        native.config_options = Vec::new();
+        Self {
+            native,
+            closed: Mutex::new(Vec::new()),
+        }
+    }
 }
 
 fn native_session() -> AntigravityNativeSession {
@@ -287,6 +297,42 @@ async fn disabled_instances_report_disabled_even_when_installed() {
 }
 
 #[tokio::test]
+async fn active_probe_marks_an_empty_model_catalog_as_error() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    factory.push(std::sync::Arc::new(StubTransport::without_models()));
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    // Signed in, so the probe reaches the handshake instead of stopping at `auth_required`.
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("token dir");
+    std::fs::write(&token, b"{}").expect("token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+    assert_eq!(status.state, ProviderHealthState::Error);
+    assert!(!status.available);
+    assert_eq!(status.error_code.as_deref(), Some("model_catalog_empty"));
+    assert!(status
+        .message
+        .unwrap_or_default()
+        .contains("advertised no models"));
+    assert!(status.models.is_empty());
+
+    // A passive probe never spawns the handshake and keeps the signed-in Ready answer.
+    let passive = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("passive probe");
+    assert_eq!(passive.state, ProviderHealthState::Ready);
+}
+
+#[tokio::test]
 async fn discover_models_opens_and_closes_a_temporary_native_session() {
     let temp = tempfile::tempdir().expect("tempdir");
     let factory = std::sync::Arc::new(FakeFactory::default());
@@ -361,13 +407,23 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
 }
 
 #[tokio::test]
-async fn open_session_rejects_the_unimplemented_native_layout() {
+async fn open_session_reuses_the_native_gemini_home() {
     let temp = tempfile::tempdir().expect("tempdir");
     let factory = std::sync::Arc::new(FakeFactory::default());
     let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
     let mut config = config(temp.path(), "antigravity-work");
     config.storage_layout = StorageLayout::NativePrimary;
-    let result = driver
+
+    let directories = driver
+        .instance_directories(&config)
+        .expect("native directories resolve");
+    assert_eq!(
+        directories.profile,
+        dirs::home_dir().expect("host home").join(".gemini"),
+        "native primary points the profile at the developer's real Antigravity home"
+    );
+
+    let session = driver
         .open_session(OpenSessionRequest {
             thread_id: ThreadId::parse("thread-1").expect("thread"),
             provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
@@ -380,17 +436,10 @@ async fn open_session_rejects_the_unimplemented_native_layout() {
             model_selection: None,
             resume_native_thread_id: None,
         })
-        .await;
-    let error = match result {
-        Ok(_) => panic!("native layout must be rejected"),
-        Err(error) => error,
-    };
-    assert!(matches!(
-        error,
-        agent_contracts::ProviderError::UnsupportedCapability { capability, .. }
-            if capability == "storage_layout.native_primary"
-    ));
-    assert_eq!(factory.spawns(), 0);
+        .await
+        .expect("a native session opens over the host profile");
+    assert_eq!(factory.spawns(), 1);
+    drop(session);
 }
 
 #[tokio::test]
@@ -582,4 +631,44 @@ fn model_selection(instance_id: &ProviderInstanceId) -> ModelSelection {
         model: "Default".to_string(),
         options: Default::default(),
     }
+}
+
+#[tokio::test]
+async fn native_primary_probe_passes_gcp_config_and_env_overrides_into_launch_plan() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    factory.push(std::sync::Arc::new(StubTransport::new()));
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let mut cfg = config(temp.path(), "antigravity-native");
+    cfg.storage_layout = StorageLayout::NativePrimary;
+    cfg.driver_config = Some(serde_json::json!({
+        "auth_method": "oauth-business",
+        "gcp_project": "proj-native",
+        "gcp_location": "asia-east1",
+    }));
+    cfg.env_overrides.push(agent_contracts::ProviderEnvVar {
+        name: "AGY_EXTRA_TOKEN".to_string(),
+        value: "tok-123".to_string(),
+        sensitive: true,
+        secret_ref: Some("secret-1".to_string()),
+    });
+    let models = driver.discover_models(&cfg).await.expect("discover");
+    assert!(!models.is_empty());
+    let plans = factory.plans();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(
+        plans[0].env.get("GOOGLE_CLOUD_PROJECT").map(String::as_str),
+        Some("proj-native")
+    );
+    assert_eq!(
+        plans[0]
+            .env
+            .get("GOOGLE_CLOUD_LOCATION")
+            .map(String::as_str),
+        Some("asia-east1")
+    );
+    assert_eq!(
+        plans[0].env.get("AGY_EXTRA_TOKEN").map(String::as_str),
+        Some("tok-123")
+    );
 }

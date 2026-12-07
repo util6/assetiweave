@@ -21,24 +21,33 @@ pub mod coordinator;
 pub mod credentials;
 pub mod db;
 pub mod domain;
+pub mod env_secrets;
 pub mod error;
 pub mod execution_bridge;
 mod execution_bridge_support;
 mod execution_workspace;
 pub mod manifest;
+pub mod model_preferences;
 pub mod paths;
 pub mod quota;
 pub mod registry;
 pub mod repository;
 pub mod runtime;
 pub mod service;
+mod service_market;
+pub mod service_parameters;
 pub mod session_leases;
 pub mod status;
 
 pub use acp_market::{
-    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent,
-    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketService,
-    AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
+    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
+    validate_registry_source, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
+    AcpMarketService, AcpMarketSourceState, AcpRegistrySource, AcpRegistrySourceOrigin,
+    ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
+    ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX,
+};
+pub use bootstrap::{
+    bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
 };
 pub use cockpit::{
     CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
@@ -53,6 +62,7 @@ pub use domain::{
 pub use error::ProviderServiceError;
 pub use execution_bridge::AssetCoreExecutionBridge;
 pub use manifest::ModelManifestStore;
+pub use model_preferences::apply_model_preferences;
 pub use paths::{ControlPlanePaths, PathAnchors};
 pub use quota::{
     HttpQuotaClient, ProviderUsageAggregate, ProviderUsagePool, ProviderUsagePoolMember,
@@ -65,6 +75,9 @@ pub use runtime::{
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use service_parameters::{
+    validate_driver_config, EnvVarInput, RuntimeParamsOutcome, RuntimeParamsPatch,
+};
 pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
 
@@ -72,7 +85,8 @@ pub use status::ProviderStatusCache;
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
-    DriverKind, ModelDescriptor, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+    DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
+    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 

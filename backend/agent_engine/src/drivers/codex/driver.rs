@@ -1,7 +1,7 @@
 //! Codex first-party native driver: probing, model discovery, usage and session factory.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -27,9 +27,16 @@ use super::{
     usage::codex_usage_limits,
 };
 use crate::drivers::codex::home::CodexHomeError;
+use crate::sandbox::{
+    app_cache_root, build_child_environment, plan_layout, ProbeScratchDir, SandboxPlan,
+};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
-const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+/// `codex app-server` answers `initialize` only after it has read the host account state, so a
+/// real machine routinely needs 12-18s and occasionally more when the host is busy. The old 20s
+/// cap made an active probe flap between `Ready` and `Error` on the same machine, so the bound is
+/// calibrated to the measured worst case instead of cutting a healthy handshake short.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Declarative capabilities advertised by the Codex driver.
 pub(super) fn codex_capabilities() -> ProviderCapabilities {
@@ -149,14 +156,15 @@ impl CodexDriver {
         config: &ProviderInstanceConfig,
         layout: &CodexHomeLayout,
     ) -> HashMap<String, String> {
-        let mut env: HashMap<String, String> = std::env::vars()
-            .filter(|(name, _)| crate::sandbox::environment::is_safe_inherited(name))
-            .collect();
-        for var in &config.env_overrides {
-            if !var.name.trim().is_empty() {
-                env.insert(var.name.clone(), var.value.clone());
-            }
-        }
+        // The environment is built by the shared sandbox seam, exactly like every other
+        // driver: host transparency for a native-primary instance, and a pinned
+        // `HOME`/XDG/temp tree for an isolated one. Reading `std::env::vars()` here
+        // directly used to leak the host `HOME` into `T3Isolated` instances.
+        let host: BTreeMap<String, String> = std::env::vars().collect();
+        let mut env: HashMap<String, String> =
+            build_child_environment(&host, config, &self.plan(config))
+                .into_iter()
+                .collect();
         env.insert(
             "CODEX_HOME".to_string(),
             layout.process_home().to_string_lossy().to_string(),
@@ -166,6 +174,34 @@ impl CodexDriver {
             "assetiweave".to_string(),
         );
         env
+    }
+
+    /// Directory plan that pins the child's `HOME` for this instance.
+    ///
+    /// Codex keeps its own state in `CODEX_HOME`; the sandbox plan is what decides
+    /// whether the child sees the host home (native primary) or an isolated one.
+    fn plan(&self, config: &ProviderInstanceConfig) -> SandboxPlan {
+        plan_layout(
+            &app_cache_root(),
+            &config.instance_id,
+            config.storage_layout,
+            Some(&self.host_home),
+        )
+    }
+
+    /// Creates the isolated home directories before a child inherits `HOME`.
+    fn prepare_sandbox(&self, config: &ProviderInstanceConfig) -> Result<(), ProviderError> {
+        let plan = self.plan(config);
+        if plan.layout() == agent_contracts::StorageLayout::NativePrimary {
+            return Ok(());
+        }
+        plan.prepare()
+            .map_err(|error| ProviderError::RuntimeUnavailable {
+                message: format!(
+                    "cannot prepare Codex sandbox at {}: {error}",
+                    plan.root().display()
+                ),
+            })
     }
 
     fn launch_args(layout: &CodexHomeLayout, config: &ProviderInstanceConfig) -> Vec<String> {
@@ -289,6 +325,38 @@ fn effort_label(id: &str) -> String {
     .to_string()
 }
 
+/// Returns true when a probe failure means "this account cannot be used", not
+/// "this build does not expose the method".
+///
+/// Optional account-metadata calls (`account/read`, `account/rateLimits/read`) are allowed
+/// to fail on app-server builds or gateways that do not serve them; the shared failure
+/// taxonomy decides whether the text is an authentication problem. Reusing
+/// [`classify_failure`] keeps the Codex probe aligned with every other driver instead of
+/// hand-listing a second set of auth phrases.
+fn is_authentication_failure(error: &ProviderError) -> bool {
+    match error {
+        ProviderError::AuthRequired { .. } => true,
+        ProviderError::Protocol { message, .. } => matches!(
+            crate::core::classify_failure(message),
+            ProviderError::AuthRequired { .. }
+        ),
+        _ => false,
+    }
+}
+
+/// Health state a failed active probe lands in.
+///
+/// Authentication failures stay `Warning` (the runtime works, the account does not);
+/// everything else — including an auth-class error on an optional call, which is surfaced
+/// as [`ProviderError::Protocol`] — is an engine-level `Error`.
+fn probe_failure_state(error: &ProviderError) -> ProviderHealthState {
+    if matches!(error, ProviderError::AuthRequired { .. }) {
+        ProviderHealthState::Warning
+    } else {
+        ProviderHealthState::Error
+    }
+}
+
 struct CodexProbe {
     version: Option<String>,
     models: Vec<ModelDescriptor>,
@@ -300,11 +368,16 @@ async fn run_probe(
     driver: &CodexDriver,
     config: &ProviderInstanceConfig,
     include_usage: bool,
-    cwd: &str,
 ) -> Result<CodexProbe, ProviderError> {
     let layout = driver.layout(config);
     materialize_codex_shadow_home(&layout).map_err(home_error)?;
-    let protocol = driver.spawn_protocol(config, &layout, cwd).await?;
+    driver.prepare_sandbox(config)?;
+    // Handshakes run in a throw-away empty directory: the app-server must not discover the
+    // user's project files, and the directory is deleted when the probe finishes.
+    let scratch = ProbeScratchDir::create(&app_cache_root());
+    let protocol = driver
+        .spawn_protocol(config, &layout, &scratch.cwd())
+        .await?;
     let initialized = tokio::time::timeout(
         PROBE_TIMEOUT,
         protocol.request(
@@ -328,7 +401,7 @@ async fn run_probe(
     let version = match initialized
         .get("userAgent")
         .and_then(Value::as_str)
-        .and_then(|agent| agent.split('/').next_back())
+        .and_then(parse_user_agent_version)
     {
         Some(version) => Some(version.to_string()),
         None => match driver.resolve_binary(config) {
@@ -340,9 +413,32 @@ async fn run_probe(
         },
     };
 
-    let account = protocol
+    // `account/read` also resolves the account's workspace routing. Hosts that front Codex
+    // with a gateway answer it with `workspace routing discovery timed out`, which is an
+    // account-metadata problem, not an engine problem: `initialize` and `model/list` below
+    // already prove the app server works, so that transport failure degrades to the
+    // on-disk auth state instead of marking a usable engine as `Error` (issue 388 gate).
+    //
+    // An authentication failure is *not* such a metadata problem: degrading it would report
+    // a signed-out instance as Ready, so it propagates and turns the probe into `Error`.
+    let account = match protocol
         .request("account/read", serde_json::json!({}))
-        .await?;
+        .await
+    {
+        Ok(account) => account,
+        Err(error) if is_authentication_failure(&error) => {
+            protocol.kill().await;
+            return Err(error);
+        }
+        Err(error) => {
+            tracing::warn!(
+                action = "codex.probe.account_read_degraded",
+                error = %error,
+                "account/read failed; falling back to the on-disk auth state"
+            );
+            Value::Null
+        }
+    };
     let account_type = account
         .get("account")
         .and_then(|account| account.get("type"))
@@ -383,11 +479,28 @@ async fn run_probe(
     }
 
     let usage = if include_usage {
-        let response = protocol
+        // Rate limits are telemetry, not health, so a gateway that has no `workspace
+        // routing` endpoint must not fail the probe. Authentication failures are different:
+        // they mean the account cannot be used at all, so they propagate.
+        match protocol
             .request("account/rateLimits/read", Value::Null)
-            .await?;
-        preferred_rate_limits(&response)
-            .map(|limits| codex_usage_limits(&limits, chrono::Utc::now()))
+            .await
+        {
+            Ok(response) => preferred_rate_limits(&response)
+                .map(|limits| codex_usage_limits(&limits, chrono::Utc::now())),
+            Err(error) if is_authentication_failure(&error) => {
+                protocol.kill().await;
+                return Err(error);
+            }
+            Err(error) => {
+                tracing::debug!(
+                    action = "codex.probe.rate_limits_skipped",
+                    error = %error,
+                    "optional rate-limit read failed; keeping the engine healthy"
+                );
+                None
+            }
+        }
     } else {
         None
     };
@@ -399,6 +512,20 @@ async fn run_probe(
         usage,
         account_type,
     })
+}
+
+/// Extracts the bare version from the app-server `userAgent`.
+///
+/// Real payloads look like
+/// `codex_cli_rs/0.174.0 (Mac OS 27.2.1; arm64) xterm-256color (assetiweave; 0.7.0)`, so the
+/// version is the first whitespace-delimited token after the program name rather than
+/// "everything after the last slash".
+fn parse_user_agent_version(agent: &str) -> Option<String> {
+    let rest = agent.split('/').nth(1)?;
+    rest.split_whitespace()
+        .next()
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
 }
 
 fn home_error(error: CodexHomeError) -> ProviderError {
@@ -508,7 +635,7 @@ impl ProviderAdapter for CodexDriver {
             });
         }
 
-        match run_probe(self, config, true, ".").await {
+        match run_probe(self, config, true).await {
             Ok(probe) => Ok(ProviderStatusSnapshot {
                 instance_id: config.instance_id.clone(),
                 driver: DriverKind::Codex,
@@ -537,11 +664,7 @@ impl ProviderAdapter for CodexDriver {
                 true,
                 version,
                 CodexDriver::auth_status(&layout),
-                if matches!(error, ProviderError::AuthRequired { .. }) {
-                    ProviderHealthState::Warning
-                } else {
-                    ProviderHealthState::Error
-                },
+                probe_failure_state(&error),
                 error.to_string(),
             )),
         }
@@ -551,7 +674,7 @@ impl ProviderAdapter for CodexDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let probe = run_probe(self, config, false, ".").await?;
+        let probe = run_probe(self, config, false).await?;
         Ok(probe.models)
     }
 
@@ -559,7 +682,7 @@ impl ProviderAdapter for CodexDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
-        let probe = run_probe(self, config, true, ".").await?;
+        let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)
     }
 
@@ -612,6 +735,7 @@ impl ProviderAdapter for CodexDriver {
         }
         let layout = self.layout(&input.instance_config);
         materialize_codex_shadow_home(&layout).map_err(home_error)?;
+        self.prepare_sandbox(&input.instance_config)?;
         let protocol = self
             .spawn_protocol(&input.instance_config, &layout, &input.cwd)
             .await?;

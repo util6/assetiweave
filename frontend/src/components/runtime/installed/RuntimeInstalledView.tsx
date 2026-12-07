@@ -20,10 +20,19 @@ import {
   registerCustomProviderRuntime,
   setProviderInstanceEnabled,
   uninstallProviderRuntime,
+  updateProviderInstanceEnvVars,
+  updateProviderInstanceModelPreferences,
   updateProviderInstanceModels,
+  updateProviderInstanceRuntimeParams,
   upgradeAcpMarketRuntime,
 } from "../../../services/agentProviders";
-import type { ProviderRuntimeRow } from "../../../types/agentProviders";
+import type {
+  ProviderCustomModelInput,
+  ProviderEnvVarInput,
+  ProviderModelPreference,
+  ProviderRuntimeParamsInput,
+  ProviderRuntimeRow,
+} from "../../../types/agentProviders";
 import { CustomAcpCommandDialog } from "../CustomAcpCommandDialog";
 import { ResizableColumns } from "../../layout/ResizableColumns";
 import { Button } from "../../ui/button";
@@ -147,14 +156,101 @@ export function RuntimeInstalledView() {
   }, [activeRow, invalidateProviders]);
 
   const handleSaveModels = useCallback(
-    async (slugs: string[]) => {
+    async (models: ProviderCustomModelInput[]) => {
       if (!activeRow) return;
       setError(null);
       setBusyAction(`models:${activeRow.instanceId}`);
       try {
-        await updateProviderInstanceModels(activeRow.instanceId, slugs);
+        await updateProviderInstanceModels(activeRow.instanceId, models);
         await invalidateProviders();
         setNotice("自定义补充模型已保存。");
+      } catch (cause) {
+        setError(toMessage(cause));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [activeRow, invalidateProviders],
+  );
+
+  const saveRuntimeParams = useCallback(
+    async (input: ProviderRuntimeParamsInput) => {
+      setError(null);
+      setBusyAction(`params:${input.instanceId}`);
+      try {
+        const result = await updateProviderInstanceRuntimeParams(input);
+        await invalidateProviders();
+        setNotice(
+          result.binaryPathExists
+            ? "运行参数已保存。"
+            : "运行参数已保存，但填写可执行路径当前不存在，启动前请确认。",
+        );
+        return result;
+      } catch (cause) {
+        setError(toMessage(cause));
+        return null;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [invalidateProviders],
+  );
+
+  const handleSaveRuntimeParams = useCallback(
+    (input: ProviderRuntimeParamsInput) => {
+      void saveRuntimeParams(input);
+    },
+    [saveRuntimeParams],
+  );
+
+  const handleSaveAndProbe = useCallback(
+    async (input: ProviderRuntimeParamsInput) => {
+      const saved = await saveRuntimeParams(input);
+      if (!saved || !activeRow) return;
+      setBusyAction(probeKey(activeRow.instanceId));
+      try {
+        await checkProviderRuntime(input.instanceId);
+        setNotice(
+          `已保存运行参数并提交「${activeRow.displayName}」的探活任务，进度见任务中心。`,
+        );
+      } catch (cause) {
+        setBusyAction(null);
+        setError(toMessage(cause));
+      }
+    },
+    [activeRow, saveRuntimeParams],
+  );
+
+  const handleSaveEnvVars = useCallback(
+    async (vars: ProviderEnvVarInput[]) => {
+      if (!activeRow) return;
+      setError(null);
+      setBusyAction(`env:${activeRow.instanceId}`);
+      try {
+        await updateProviderInstanceEnvVars(activeRow.instanceId, vars);
+        await invalidateProviders();
+        setNotice("环境变量已保存；敏感值不会回显。");
+      } catch (cause) {
+        setError(toMessage(cause));
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [activeRow, invalidateProviders],
+  );
+
+  const handleSavePreferences = useCallback(
+    async (preferences: ProviderModelPreference[]) => {
+      if (!activeRow) return;
+      setError(null);
+      setBusyAction(`prefs:${activeRow.instanceId}`);
+      try {
+        await updateProviderInstanceModelPreferences(
+          activeRow.instanceId,
+          preferences,
+        );
+        await invalidateProviders();
+        setNotice("模型收藏 / 隐藏 / 排序已保存。");
       } catch (cause) {
         setError(toMessage(cause));
       } finally {
@@ -333,6 +429,9 @@ export function RuntimeInstalledView() {
                 busyAction === probeKey(activeRow.instanceId) ||
                 busyAction === `toggle:${activeRow.instanceId}` ||
                 busyAction === `models:${activeRow.instanceId}` ||
+                busyAction === `params:${activeRow.instanceId}` ||
+                busyAction === `env:${activeRow.instanceId}` ||
+                busyAction === `prefs:${activeRow.instanceId}` ||
                 busyAction === `check:${activeRow.runtimeDriver}` ||
                 busyAction === `upgrade:${activeRow.runtimeDriver}` ||
                 busyAction === `uninstall:${activeRow.runtimeDriver}`
@@ -341,12 +440,21 @@ export function RuntimeInstalledView() {
               onCheckUpdate={() => void handleCheckUpdate()}
               onProbe={() => void handleProbe()}
               onRequestUninstall={() => setUninstallRow(activeRow)}
-              onSaveCustomModels={(slugs) => void handleSaveModels(slugs)}
+              onSaveAndProbe={(input) => void handleSaveAndProbe(input)}
+              onSaveCustomModels={(models) => void handleSaveModels(models)}
+              onSaveEnvVars={(vars) => void handleSaveEnvVars(vars)}
+              onSavePreferences={(prefs) => void handleSavePreferences(prefs)}
+              onSaveRuntimeParams={handleSaveRuntimeParams}
               onToggleEnabled={() => void handleToggle()}
               onUpgrade={() => void handleUpgrade()}
               probing={busyAction === probeKey(activeRow.instanceId)}
               row={activeRow}
-              saving={busyAction === `models:${activeRow.instanceId}`}
+              saving={
+                busyAction === `models:${activeRow.instanceId}` ||
+                busyAction === `params:${activeRow.instanceId}` ||
+                busyAction === `env:${activeRow.instanceId}` ||
+                busyAction === `prefs:${activeRow.instanceId}`
+              }
             />
           ) : (
             <EmptyState title="选择一个运行时查看详情" />

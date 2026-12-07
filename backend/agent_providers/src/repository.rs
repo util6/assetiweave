@@ -1,6 +1,6 @@
 use agent_contracts::{
-    DriverKind, PortablePath, ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderStatusSnapshot, StorageLayout,
+    DriverKind, InstanceModelPreferences, PortablePath, ProviderEnvVar, ProviderInstanceConfig,
+    ProviderInstanceId, ProviderStatusSnapshot, StorageLayout,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use sqlx::{Row, SqlitePool};
@@ -329,6 +329,68 @@ impl ProviderRepository {
         Ok(result.rows_affected() > 0)
     }
 
+    // ---- model preferences ----------------------------------------------
+
+    pub async fn upsert_model_preferences(
+        &self,
+        instance_id: &ProviderInstanceId,
+        preferences: &InstanceModelPreferences,
+    ) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO provider_model_preferences (instance_id, preferences_json, updated_at) \
+             VALUES (?1, ?2, ?3) \
+             ON CONFLICT(instance_id) DO UPDATE SET \
+               preferences_json = excluded.preferences_json, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(instance_id.as_str())
+        .bind(serde_json::to_string(preferences)?)
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_model_preferences(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<InstanceModelPreferences, ProviderServiceError> {
+        let row = sqlx::query(
+            "SELECT preferences_json FROM provider_model_preferences WHERE instance_id = ?1",
+        )
+        .bind(instance_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => {
+                let raw = row.try_get::<String, _>("preferences_json")?;
+                Ok(serde_json::from_str(&raw).unwrap_or_default())
+            }
+            None => Ok(InstanceModelPreferences::default()),
+        }
+    }
+
+    /// Returns every persisted preference set, keyed by instance ID. Used by the
+    /// execution bridge to project model selectors without N+1 round-trips.
+    pub async fn list_model_preferences(
+        &self,
+    ) -> Result<Vec<(ProviderInstanceId, InstanceModelPreferences)>, ProviderServiceError> {
+        let rows = sqlx::query(
+            "SELECT instance_id, preferences_json FROM provider_model_preferences \
+             ORDER BY instance_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let instance_id =
+                    ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
+                let raw = row.try_get::<String, _>("preferences_json")?;
+                Ok((instance_id, serde_json::from_str(&raw).unwrap_or_default()))
+            })
+            .collect()
+    }
+
     // ---- quota sources --------------------------------------------------
 
     pub async fn upsert_quota_source(
@@ -377,6 +439,43 @@ impl ProviderRepository {
     ) -> Result<bool, ProviderServiceError> {
         let result = sqlx::query("DELETE FROM provider_quota_sources WHERE instance_id = ?1")
             .bind(instance_id.as_str())
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    // ---- control-plane settings (M004) ----------------------------------
+
+    /// Reads one persisted setting, or `None` when it was never written.
+    pub async fn get_setting(&self, key: &str) -> Result<Option<String>, ProviderServiceError> {
+        let row = sqlx::query("SELECT value FROM control_plane_settings WHERE key = ?1")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|row| row.try_get::<String, _>("value"))
+            .transpose()
+            .map_err(ProviderServiceError::from)
+    }
+
+    /// Upserts one setting, stamping `updated_at` with the current time.
+    pub async fn put_setting(&self, key: &str, value: &str) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO control_plane_settings (key, value, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Removes one setting, returning whether a row was actually deleted.
+    pub async fn delete_setting(&self, key: &str) -> Result<bool, ProviderServiceError> {
+        let result = sqlx::query("DELETE FROM control_plane_settings WHERE key = ?1")
+            .bind(key)
             .execute(&self.pool)
             .await?;
         Ok(result.rows_affected() > 0)

@@ -1,9 +1,10 @@
 use tauri::State;
 
+use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
-use agent_providers::{ModelDescriptor, ProviderInstanceId, ProviderStatusSnapshot};
+use agent_providers::{ModelDescriptor, ProviderStatusSnapshot};
 
 /// Params for `list_provider_models`. `refresh=false` (default) reads the cached
 /// snapshot without spawning any provider process.
@@ -15,18 +16,26 @@ pub(crate) struct ListProviderModelsParams {
     pub(crate) refresh: Option<bool>,
 }
 
-/// Params for `update_provider_instance_models`. `models` are custom supplement
-/// slugs/ids the user hand-added on top of the discovered/manifest catalog.
+/// One structured custom model row (slug + display name).
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CustomModelInput {
+    #[serde(default)]
+    pub(crate) slug: String,
+    /// Display label; falls back to the slug when blank.
+    #[serde(default)]
+    pub(crate) display_name: Option<String>,
+}
+
+/// Params for `update_provider_instance_models`. `models` are the structured
+/// custom supplements the user hand-added on top of the discovered/manifest
+/// catalog. The display name is no longer assumed to equal the slug.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateProviderInstanceModelsParams {
     pub(crate) instance_id: String,
     #[serde(default)]
-    pub(crate) models: Vec<String>,
-}
-
-fn parse_instance_id(raw: &str) -> RuntimeAppResult<ProviderInstanceId> {
-    ProviderInstanceId::parse(raw).map_err(|error| AppError::Validation(error.to_string()))
+    pub(crate) models: Vec<CustomModelInput>,
 }
 
 /// Reads the merged model catalog for one instance strictly from cache (no subprocess).
@@ -65,12 +74,18 @@ pub(crate) async fn update_provider_instance_models(
     let supplements: Vec<ModelDescriptor> = params
         .models
         .into_iter()
-        .filter_map(|raw| {
-            let slug = raw.trim();
+        .filter_map(|row| {
+            let slug = row.slug.trim();
             if slug.is_empty() {
                 None
             } else {
-                Some(ModelDescriptor::simple(slug, slug))
+                let name = row
+                    .display_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(slug);
+                Some(ModelDescriptor::simple(slug, name))
             }
         })
         .collect();

@@ -10,6 +10,7 @@ pub mod auth_url;
 pub mod config;
 pub mod driver;
 pub mod installation;
+pub mod live;
 pub mod platform;
 pub mod profile;
 pub mod projection;
@@ -34,6 +35,7 @@ pub use self::{
     config::{AntigravityAuthConfig, AntigravityAuthMethod},
     driver::{AntigravityDriver, AntigravityTransportFactory},
     installation::{AntigravityExecutable, AntigravityInstallation, AntigravityRuntimeLease},
+    live::AgyAcpTransportFactory,
     platform::AntigravityPlatform,
     profile::{has_saved_sign_in, prepare_profile, AntigravityProfile},
     projection::AntigravityTurnProjector,

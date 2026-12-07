@@ -117,3 +117,6 @@ PROJECT.md
 TEST_INFRA.md
 TEST_READY.md
 agent-docs/feature-plans/memory-rewrite/recent-ui-prototype.html
+
+# Per-worktree Rust build cache (CARGO_TARGET_DIR override)
+.cargo-target/

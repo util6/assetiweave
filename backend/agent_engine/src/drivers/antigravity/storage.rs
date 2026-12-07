@@ -2,8 +2,9 @@
 //!
 //! T3 Code hashes the instance ID with SHA-256 and places every profile below a shared state
 //! directory, so accounts whose IDs differ only by case stay separate on case-insensitive
-//! filesystems. This module reproduces that layout and keeps [`StorageLayout::NativePrimary`]
-//! as an explicit, honest error until a native-affinity mode is implemented.
+//! filesystems. This module reproduces that layout. [`StorageLayout::NativePrimary`] instead
+//! reuses the developer's real `~/.gemini`, because a single local machine already has exactly
+//! one Antigravity login there and an empty isolated profile can never be signed in.
 
 use std::path::{Path, PathBuf};
 
@@ -52,10 +53,10 @@ impl AntigravityInstanceDirectories {
     }
 }
 
-/// Resolves the isolated directories for `instance_id` under `state_dir`.
+/// Resolves the directories for `instance_id` under `state_dir`.
 ///
-/// `T3Isolated` is the only implemented layout. `NativePrimary` is reserved for a future
-/// native-affinity mode and fails explicitly instead of silently sharing host state.
+/// `T3Isolated` hashes the instance id below `state_dir`. `NativePrimary` points the profile at
+/// the host's real `~/.gemini` and only keeps the runtime temp directory inside app state.
 pub fn resolve_instance_directories(
     state_dir: &Path,
     instance_id: &ProviderInstanceId,
@@ -73,11 +74,15 @@ pub fn resolve_instance_directories(
                     .join(&key[..12.min(key.len())]),
             })
         }
-        StorageLayout::NativePrimary => Err(ProviderError::UnsupportedCapability {
-            capability: "storage_layout.native_primary".to_string(),
-            message: "Antigravity currently supports only the T3-isolated storage layout."
-                .to_string(),
-        }),
+        StorageLayout::NativePrimary => {
+            let home = dirs::home_dir().ok_or_else(|| ProviderError::RuntimeUnavailable {
+                message: "cannot resolve the host home directory for Antigravity".to_string(),
+            })?;
+            Ok(AntigravityInstanceDirectories {
+                profile: home.join(".gemini"),
+                runtime_temp: state_dir.join("antigravity-tmp").join("native"),
+            })
+        }
     }
 }
 

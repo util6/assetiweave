@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt, path::PathBuf, sync::Arc};
 
 use agent_contracts::{
-    DriverKind, ModelDescriptor, PortablePath, ProviderAdapter, ProviderAuthStatus,
+    DriverKind, ModelDescriptor, PortablePath, ProviderAdapter, ProviderAuthStatus, ProviderEnvVar,
     ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
@@ -79,16 +79,16 @@ impl fmt::Debug for ProviderServiceOptions {
 /// Single business facade for the provider control plane.
 #[derive(Clone)]
 pub struct ProviderService {
-    repository: ProviderRepository,
-    registry: ProviderAdapterRegistry,
-    credentials: ProviderCredentialStore,
-    paths: ControlPlanePaths,
-    anchors: PathAnchors,
-    manifest: Arc<ModelManifestStore>,
+    pub(crate) repository: ProviderRepository,
+    pub(crate) registry: ProviderAdapterRegistry,
+    pub(crate) credentials: ProviderCredentialStore,
+    pub(crate) paths: ControlPlanePaths,
+    pub(crate) anchors: PathAnchors,
+    pub(crate) manifest: Arc<ModelManifestStore>,
     coordinator: Arc<ProviderMaintenanceCoordinator>,
     runtime_probe: Arc<dyn RuntimeProbe>,
     runtime_installer: RuntimeInstaller,
-    status_cache: ProviderStatusCache,
+    pub(crate) status_cache: ProviderStatusCache,
     http_quota: HttpQuotaClient,
     usage_aggregator: UsageAggregator,
     /// Live-session leases that block a managed-runtime uninstall.
@@ -163,7 +163,7 @@ impl ProviderService {
 
     // ---- accessors ------------------------------------------------------
 
-    pub fn repository(&self) -> &ProviderRepository {
+    pub(crate) fn repository(&self) -> &ProviderRepository {
         &self.repository
     }
 
@@ -227,24 +227,26 @@ impl ProviderService {
             .await
     }
 
-    /// Reads the cached ACP marketplace snapshot without making any network request,
-    /// falling back to the curated builtin snapshot on cold start.
+    /// Reads the cached ACP marketplace snapshot for `source` without making any
+    /// network request, falling back to the curated builtin snapshot on cold start.
     pub async fn acp_market_catalog_passive(
         &self,
+        source: &str,
     ) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
-            .catalog_passive()
+            .catalog_passive(source)
             .await
     }
 
-    /// Reads the cached ACP marketplace snapshot directly without any network call.
+    /// Reads the cached ACP marketplace snapshot for `source` without any network call.
     pub async fn acp_market_catalog_offline(
         &self,
+        source: &str,
     ) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
-            .catalog_offline()
+            .catalog_offline(source)
             .await
     }
 
@@ -404,7 +406,12 @@ impl ProviderService {
         let removed_credential = self.credentials.delete(instance_id)?;
 
         match self.repository.delete_instance(instance_id).await {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                // The env-secret blob is a sibling file and is not covered by the
+                // credential rollback above; drop it only after the row is gone.
+                let _ = self.credentials.delete_env_secrets(instance_id);
+                Ok(())
+            }
             Ok(false) => {
                 if removed_credential {
                     let _ = self.credentials.restore(instance_id, previous.as_deref());
@@ -468,6 +475,11 @@ impl ProviderService {
     }
 
     /// Clears credentials and marks the instance unauthenticated without deleting it.
+    ///
+    /// Only the *auth* credential file is removed. Sensitive environment variables
+    /// live in a separate `<instance>.env.json` blob and intentionally survive a
+    /// sign-out: runtime configuration is not an authentication artefact. Deleting
+    /// the instance removes both.
     pub async fn sign_out_instance(
         &self,
         instance_id: &ProviderInstanceId,
@@ -554,17 +566,32 @@ impl ProviderService {
         Ok(snapshots)
     }
 
-    /// Runs a passive probe (must not start an interactive session) and caches it.
-    pub async fn probe_passive(
+    async fn resolve_effective_instance(
         &self,
         instance_id: &ProviderInstanceId,
-    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+    ) -> Result<
+        (
+            ProviderInstanceRecord,
+            Option<ProviderRuntimeRecord>,
+            ProviderInstanceRecord,
+        ),
+        ProviderServiceError,
+    > {
         let record = self.get_instance(instance_id).await?;
         let runtime = self
             .repository
             .get_runtime(&effective_runtime_driver(&record.config))
             .await?;
-        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
+        let effective = self.attach_runtime_binary(&record, runtime.as_ref())?;
+        Ok((record, runtime, effective))
+    }
+
+    /// Runs a passive probe (must not start an interactive session) and caches it.
+    pub async fn probe_passive(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         self.status_cache
             .probe(
                 &effective,
@@ -580,12 +607,7 @@ impl ProviderService {
         &self,
         instance_id: &ProviderInstanceId,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
-        let record = self.get_instance(instance_id).await?;
-        let runtime = self
-            .repository
-            .get_runtime(&effective_runtime_driver(&record.config))
-            .await?;
-        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         self.status_cache
             .probe(
                 &effective,
@@ -602,12 +624,7 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
-        let record = self.get_instance(instance_id).await?;
-        let runtime = self
-            .repository
-            .get_runtime(&effective_runtime_driver(&record.config))
-            .await?;
-        let effective = self.attach_runtime_binary(&record, runtime.as_ref());
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         let scope = MaintenanceScope::instance(instance_id.as_str());
         let result = self
             .coordinator
@@ -637,22 +654,31 @@ impl ProviderService {
             .repository
             .get_runtime(&effective_runtime_driver(&record.config))
             .await?;
-        Ok(self.attach_runtime_binary(record, runtime.as_ref()).config)
+        Ok(self.attach_runtime_binary(record, runtime.as_ref())?.config)
     }
 
+    /// Resolves the runtime-bound config and injects decrypted sensitive env values.
+    ///
+    /// This is the only path that hands [`ProviderInstanceConfig`] to the engine, so
+    /// keeping both hydration steps here guarantees probes, refreshes and live turns
+    /// all see the same effective configuration.
     fn attach_runtime_binary(
         &self,
         instance: &ProviderInstanceRecord,
         runtime: Option<&ProviderRuntimeRecord>,
-    ) -> ProviderInstanceRecord {
+    ) -> Result<ProviderInstanceRecord, ProviderServiceError> {
         let mut effective = instance.clone();
-        if effective.config.driver != DriverKind::GenericAcp
-            || effective.config.binary_override_path.is_some()
+        if !matches!(
+            effective.config.driver,
+            DriverKind::GenericAcp | DriverKind::Custom(_)
+        ) || effective.config.binary_override_path.is_some()
         {
-            return effective;
+            self.inject_sensitive_env(&mut effective.config)?;
+            return Ok(effective);
         }
         let Some(runtime) = runtime else {
-            return effective;
+            self.inject_sensitive_env(&mut effective.config)?;
+            return Ok(effective);
         };
         if let Some(raw_binary) = runtime
             .binary_path
@@ -668,7 +694,27 @@ impl ProviderService {
         if effective.config.launch_args.is_empty() && !runtime.launch_args.is_empty() {
             effective.config.launch_args = runtime.launch_args.clone();
         }
-        effective
+        // Distribution environment declared by the ledger (for example a market package's
+        // runner prefixes) is merged below the instance's own overrides: a user-declared
+        // value for the same name always wins.
+        for (name, value) in &runtime.env {
+            if effective
+                .config
+                .env_overrides
+                .iter()
+                .any(|variable| variable.name.eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            effective.config.env_overrides.push(ProviderEnvVar {
+                name: name.clone(),
+                value: value.clone(),
+                sensitive: false,
+                secret_ref: None,
+            });
+        }
+        self.inject_sensitive_env(&mut effective.config)?;
+        Ok(effective)
     }
 
     pub async fn refresh_all_statuses(

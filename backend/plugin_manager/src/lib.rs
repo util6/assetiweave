@@ -121,7 +121,7 @@ pub use brand_id::{
     is_legacy_brand_id, normalize_plugin_id, BRAND_ID_PREFIX, BRAND_ID_ROOT, LEGACY_ID_PREFIX,
     LEGACY_ID_ROOT,
 };
-pub use cache::{RegistryCache, RegistryCacheEntry, RegistryCacheMeta};
+pub use cache::{scoped_namespace, RegistryCache, RegistryCacheEntry, RegistryCacheMeta};
 pub use client::{
     is_remote_source, RegistryClient, RegistryClientConfig, LOCAL_SOURCE_DOCUMENT_FILE,
 };

@@ -56,6 +56,9 @@ const listProviderRuntimes = vi.fn();
 const checkProviderRuntime = vi.fn();
 const setProviderInstanceEnabled = vi.fn();
 const updateProviderInstanceModels = vi.fn();
+const updateProviderInstanceRuntimeParams = vi.fn();
+const updateProviderInstanceEnvVars = vi.fn();
+const updateProviderInstanceModelPreferences = vi.fn();
 const registerCustomProviderRuntime = vi.fn();
 const getAcpMarketCatalog = vi.fn();
 const refreshAcpMarketCatalog = vi.fn();
@@ -71,8 +74,16 @@ vi.mock("../../services/agentProviders", () => ({
   checkProviderRuntime: (id: string) => checkProviderRuntime(id),
   setProviderInstanceEnabled: (id: string, enabled: boolean) =>
     setProviderInstanceEnabled(id, enabled),
-  updateProviderInstanceModels: (id: string, models: string[]) =>
-    updateProviderInstanceModels(id, models),
+  updateProviderInstanceModels: (
+    id: string,
+    models: { slug: string; displayName?: string | null }[],
+  ) => updateProviderInstanceModels(id, models),
+  updateProviderInstanceRuntimeParams: (input: unknown) =>
+    updateProviderInstanceRuntimeParams(input),
+  updateProviderInstanceEnvVars: (id: string, vars: unknown) =>
+    updateProviderInstanceEnvVars(id, vars),
+  updateProviderInstanceModelPreferences: (id: string, prefs: unknown) =>
+    updateProviderInstanceModelPreferences(id, prefs),
   registerCustomProviderRuntime: (input: unknown) =>
     registerCustomProviderRuntime(input),
   getAcpMarketCatalog: () => getAcpMarketCatalog(),
@@ -110,6 +121,12 @@ const CLAUDE_INSTANCE: ProviderInstanceView = {
   runtimeDriver: "claude",
   displayName: "Claude Code",
   enabled: true,
+  binaryOverridePath: null,
+  launchArgs: [],
+  defaultModel: null,
+  driverConfig: { autoCompactAfter: 150_000, compactIdleThreads: "off" },
+  envVars: [],
+  modelPreferences: [],
 };
 
 const CLAUDE_RUNTIME: ProviderRuntimeView = {
@@ -133,6 +150,13 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       name: "Kiro CLI",
       version: "3.7.0",
       description: "Kiro AI coding agent",
+      repositoryUrl: "https://github.com/kirodotdev/Kiro",
+      websiteUrl: "https://kiro.dev",
+      authors: ["Kiro"],
+      license: "Apache-2.0",
+      licenseUrl: "https://github.com/kirodotdev/Kiro/blob/main/LICENSE",
+      iconUrl:
+        "https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg",
       distributions: [
         {
           kind: "binary_archive",
@@ -158,6 +182,13 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       name: "Gemini CLI",
       version: "0.71.1",
       description: "Google AI coding agent",
+      repositoryUrl: null,
+      websiteUrl: "https://github.com/google-gemini/gemini-cli",
+      authors: [],
+      license: null,
+      licenseUrl: null,
+      // Deliberately non-CDN: proves the row falls back to the monogram.
+      iconUrl: "https://example.com/gemini.svg",
       distributions: [
         {
           kind: "npx",
@@ -230,6 +261,12 @@ beforeEach(() => {
   checkProviderRuntime.mockResolvedValue({ id: "task-1" });
   setProviderInstanceEnabled.mockResolvedValue(CLAUDE_STATUS);
   updateProviderInstanceModels.mockResolvedValue(CLAUDE_STATUS);
+  updateProviderInstanceRuntimeParams.mockResolvedValue({
+    instance: CLAUDE_INSTANCE,
+    binaryPathExists: true,
+  });
+  updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_INSTANCE);
+  updateProviderInstanceModelPreferences.mockResolvedValue([]);
   registerCustomProviderRuntime.mockResolvedValue({
     instanceId: "custom-acp-demo",
     driver: "generic_acp",
@@ -355,6 +392,23 @@ describe("runtime management workspace", () => {
     await waitFor(() => {
       expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
     });
+  });
+
+  it("renders only trusted CDN icons and falls back to the monogram otherwise", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    await screen.findAllByText("Kiro CLI");
+
+    const trusted = document.querySelector(
+      'img[src="https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg"]',
+    );
+    expect(trusted).toBeTruthy();
+    // A non-CDN icon URL is never turned into an <img>; the row keeps its badge.
+    expect(
+      document.querySelector('img[src="https://example.com/gemini.svg"]'),
+    ).toBeNull();
+    expect(screen.getAllByText("GE").length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows offline notice and disables only the conflicting target during an active maintenance task", async () => {
@@ -633,25 +687,23 @@ describe("runtime management workspace", () => {
     });
   });
 
-  it("saves custom model supplements via the control-plane service", async () => {
+  it("saves structured custom models (slug + display name)", async () => {
     renderPage();
     await screen.findAllByText("Claude Code");
 
-    const textarea = screen.getByPlaceholderText(
-      /my-private-model/,
-    ) as HTMLTextAreaElement;
-    fireEvent.change(textarea, {
-      target: { value: "my-private-model\n  second-model  " },
+    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
+    fireEvent.change(screen.getByLabelText("模型 Slug"), {
+      target: { value: "my-private-model" },
+    });
+    fireEvent.change(screen.getByLabelText("显示名称"), {
+      target: { value: "私有模型" },
     });
 
-    const saveButton = screen.getByRole("button", { name: /保存补充模型/ });
-    expect((saveButton as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(saveButton);
+    fireEvent.click(screen.getByRole("button", { name: /保存自定义模型/ }));
 
     await waitFor(() => {
       expect(updateProviderInstanceModels).toHaveBeenCalledWith("claude", [
-        "my-private-model",
-        "second-model",
+        { slug: "my-private-model", displayName: "私有模型" },
       ]);
     });
   });
@@ -743,5 +795,240 @@ describe("runtime management workspace", () => {
 
     fireEvent.click(rowButton);
     expect(await screen.findByText("~/bin/my-acp")).toBeTruthy();
+  });
+
+  it("saves launch arguments through the runtime-params patch service", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.change(screen.getByLabelText("附加启动参数"), {
+      target: { value: "--debug\n--max-turns 5" },
+    });
+    fireEvent.change(screen.getByLabelText("可执行文件路径"), {
+      target: { value: "/opt/homebrew/bin/claude" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /保存配置/ }));
+
+    await waitFor(() => {
+      expect(updateProviderInstanceRuntimeParams).toHaveBeenCalledWith(
+        expect.objectContaining({
+          instanceId: "claude",
+          binaryOverridePath: "/opt/homebrew/bin/claude",
+          launchArgs: ["--debug", "--max-turns 5"],
+        }),
+      );
+    });
+  });
+
+  it("saves and immediately probes from the launch params block", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.change(screen.getByLabelText("附加启动参数"), {
+      target: { value: "--verbose" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /保存并立即探活/ }));
+
+    await waitFor(() => {
+      expect(updateProviderInstanceRuntimeParams).toHaveBeenCalled();
+      expect(checkProviderRuntime).toHaveBeenCalledWith("claude");
+    });
+  });
+
+  it("masks sensitive env rows and never sends stored plaintext", async () => {
+    listProviderInstances.mockResolvedValue([
+      {
+        ...CLAUDE_INSTANCE,
+        envVars: [
+          {
+            name: "OPENAI_API_KEY",
+            value: "",
+            sensitive: true,
+            hasSecret: true,
+          },
+        ],
+      },
+    ]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    expect(screen.getByText("敏感")).toBeTruthy();
+    expect(
+      screen.getByPlaceholderText("已保存（留空则保留原值）"),
+    ).toBeTruthy();
+    // A password field never carries the stored secret.
+    expect(
+      (screen.getByLabelText("环境变量值") as HTMLInputElement).value,
+    ).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: /保存环境变量/ }));
+
+    await waitFor(() => {
+      expect(updateProviderInstanceEnvVars).toHaveBeenCalledWith("claude", [
+        { name: "OPENAI_API_KEY", value: "", sensitive: true },
+      ]);
+    });
+  });
+
+  it("offers a live model search once the catalog reaches eight entries", async () => {
+    const models = Array.from({ length: 9 }, (_, index) => ({
+      slug: `model-${index}`,
+      name: `Model ${index}`,
+    }));
+    listProviderStatuses.mockResolvedValue([
+      { ...CLAUDE_STATUS, models },
+    ]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    expect(screen.getByLabelText("搜索模型")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("搜索模型"), {
+      target: { value: "model-3" },
+    });
+    expect(screen.getByText("Model 3")).toBeTruthy();
+    expect(screen.queryByText("Model 1")).toBeNull();
+  });
+
+  it("reorders the model the user pointed at even while a search filters the list", async () => {
+    // Interleaved catalog so the filtered neighbours are not adjacent in the full list:
+    // searching "alpha" leaves a0, a1, a2, … with b0, b1 between them.
+    const models = [
+      "alpha-0",
+      "beta-0",
+      "alpha-1",
+      "beta-1",
+      "alpha-2",
+      "beta-2",
+      "alpha-3",
+      "beta-3",
+      "alpha-4",
+    ].map((slug) => ({ slug, name: slug }));
+    listProviderStatuses.mockResolvedValue([{ ...CLAUDE_STATUS, models }]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.change(screen.getByLabelText("搜索模型"), {
+      target: { value: "alpha" },
+    });
+    expect(screen.queryByText("beta-0")).toBeNull();
+
+    // Up: alpha-2 must trade places with alpha-1, not with the hidden-between beta rows.
+    fireEvent.click(screen.getByRole("button", { name: /上移 alpha-2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
+    await waitFor(() => {
+      const calls = updateProviderInstanceModelPreferences.mock.calls;
+      const [instanceId, saved] = calls[calls.length - 1] ?? [];
+      expect(instanceId).toBe("claude");
+      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
+        "alpha-0",
+        "beta-0",
+        "alpha-2",
+        "beta-1",
+        "alpha-1",
+        "beta-2",
+        "alpha-3",
+        "beta-3",
+        "alpha-4",
+      ]);
+    });
+
+    // Down: alpha-0's visible successor is alpha-2 (beta-0 sits between them in the
+    // full list), so only those two may swap.
+    fireEvent.click(screen.getByRole("button", { name: /下移 alpha-0/ }));
+    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
+    await waitFor(() => {
+      const calls = updateProviderInstanceModelPreferences.mock.calls;
+      const [, saved] = calls[calls.length - 1] ?? [];
+      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
+        "alpha-2",
+        "beta-0",
+        "alpha-0",
+        "beta-1",
+        "alpha-1",
+        "beta-2",
+        "alpha-3",
+        "beta-3",
+        "alpha-4",
+      ]);
+    });
+  });
+
+  it("persists favorite / hidden / order preferences", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.click(screen.getByRole("button", { name: /收藏 sonnet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
+
+    await waitFor(() => {
+      expect(updateProviderInstanceModelPreferences).toHaveBeenCalledWith(
+        "claude",
+        [
+          { slug: "sonnet", favorite: true, hidden: false },
+          { slug: "opus", favorite: false, hidden: false },
+        ],
+      );
+    });
+  });
+
+  it("renders option_descriptors capability badges and driver-specific custom model placeholders", async () => {
+    listProviderStatuses.mockResolvedValue([
+      {
+        ...CLAUDE_STATUS,
+        models: [
+          {
+            slug: "sonnet",
+            name: "Claude Sonnet",
+            option_descriptors: [
+              {
+                type: "select",
+                id: "reasoning_effort",
+                label: "推理档位",
+                role: "reasoning",
+                options: [{ id: "high", label: "High" }],
+              },
+              {
+                type: "boolean",
+                id: "fast_mode",
+                label: "快速模式",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...CLAUDE_STATUS,
+        instance_id: "codex",
+        driver: "codex",
+        display_name: "Codex",
+        models: [],
+      },
+    ]);
+    listProviderInstances.mockResolvedValue([
+      CLAUDE_INSTANCE,
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+      },
+    ]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    expect(screen.getByText("推理档位")).toBeTruthy();
+    expect(screen.getByText("快速模式")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
+    expect(
+      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
+    ).toBe("claude-sonnet-4-6");
+
+    fireEvent.click(screen.getByRole("button", { name: /Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
+    expect(
+      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
+    ).toBe("gpt-5.4-custom");
   });
 });

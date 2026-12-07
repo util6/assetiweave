@@ -1,15 +1,64 @@
+use std::collections::BTreeSet;
+
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
 use agent_providers::{
-    acp_market::effective_runtime_driver, ProviderInstanceId, ProviderInstanceRecord,
-    ProviderStatusSnapshot,
+    acp_market::effective_runtime_driver, InstanceModelPreferences, ModelPreference,
+    ProviderEnvVar, ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
 };
 
-/// Read-only projection of a provider instance for the transitional UI.
-#[derive(Clone, Debug, serde::Serialize)]
+/// Desensitized environment-variable row exposed to the UI.
+///
+/// A sensitive row always carries an empty `value`; `has_secret` tells the panel
+/// whether a value is stored so it can render dots instead of an empty field.
+#[derive(Clone, Debug, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderEnvVarView {
+    pub(crate) name: String,
+    pub(crate) value: String,
+    pub(crate) sensitive: bool,
+    pub(crate) has_secret: bool,
+}
+
+impl ProviderEnvVarView {
+    fn from_env_var(var: &ProviderEnvVar, secret_names: &BTreeSet<String>) -> Self {
+        let has_secret = var.sensitive
+            && (secret_names.contains(&var.name)
+                || var
+                    .secret_ref
+                    .as_deref()
+                    .is_some_and(|reference| secret_names.contains(reference)));
+        Self {
+            name: var.name.clone(),
+            // Never hand a sensitive plaintext back to the UI, not even when it
+            // happens to be present on the row (engine-side decrypted copies).
+            value: if var.sensitive {
+                String::new()
+            } else {
+                var.value.clone()
+            },
+            sensitive: var.sensitive,
+            has_secret,
+        }
+    }
+}
+
+/// Model preference row (favorite / hidden) exposed to the UI.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderModelPreferenceView {
+    pub(crate) slug: String,
+    #[serde(default)]
+    pub(crate) favorite: bool,
+    #[serde(default)]
+    pub(crate) hidden: bool,
+}
+
+/// Read-only projection of a provider instance for the runtime workspace.
+#[derive(Clone, Debug, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProviderInstanceView {
     pub(crate) instance_id: String,
@@ -17,10 +66,30 @@ pub(crate) struct ProviderInstanceView {
     pub(crate) runtime_driver: String,
     pub(crate) display_name: Option<String>,
     pub(crate) enabled: bool,
+    pub(crate) binary_override_path: Option<String>,
+    pub(crate) launch_args: Vec<String>,
+    pub(crate) default_model: Option<String>,
+    pub(crate) driver_config: Option<serde_json::Value>,
+    pub(crate) env_vars: Vec<ProviderEnvVarView>,
+    pub(crate) model_preferences: Vec<ProviderModelPreferenceView>,
 }
 
 impl ProviderInstanceView {
+    /// Builds a view for callers that have no preference/secret context yet
+    /// (e.g. the "register custom runtime" response).
     pub(crate) fn from_record(record: ProviderInstanceRecord) -> Self {
+        Self::from_record_with(
+            record,
+            &BTreeSet::new(),
+            InstanceModelPreferences::default(),
+        )
+    }
+
+    pub(crate) fn from_record_with(
+        record: ProviderInstanceRecord,
+        secret_names: &BTreeSet<String>,
+        preferences: InstanceModelPreferences,
+    ) -> Self {
         let runtime_driver = effective_runtime_driver(&record.config)
             .as_str()
             .to_string();
@@ -30,6 +99,29 @@ impl ProviderInstanceView {
             runtime_driver,
             display_name: record.config.display_name.clone(),
             enabled: record.config.enabled,
+            binary_override_path: record
+                .config
+                .binary_override_path
+                .as_ref()
+                .map(|path| path.as_str().to_string()),
+            launch_args: record.config.launch_args.clone(),
+            default_model: record.config.default_model.clone(),
+            driver_config: record.config.driver_config.clone(),
+            env_vars: record
+                .config
+                .env_overrides
+                .iter()
+                .map(|var| ProviderEnvVarView::from_env_var(var, secret_names))
+                .collect(),
+            model_preferences: preferences
+                .models
+                .iter()
+                .map(|entry: &ModelPreference| ProviderModelPreferenceView {
+                    slug: entry.slug.clone(),
+                    favorite: entry.favorite,
+                    hidden: entry.hidden,
+                })
+                .collect(),
         }
     }
 }
@@ -43,10 +135,22 @@ pub(crate) async fn list_provider_instances(
         .list_instances()
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
-    Ok(instances
-        .into_iter()
-        .map(ProviderInstanceView::from_record)
-        .collect())
+    let mut views = Vec::with_capacity(instances.len());
+    for record in instances {
+        let preferences = service
+            .model_preferences(&record.config.instance_id)
+            .await
+            .map_err(|error| AppError::External(error.user_message()))?;
+        let secret_names = service
+            .sensitive_env_names(&record.config.instance_id)
+            .map_err(|error| AppError::External(error.user_message()))?;
+        views.push(ProviderInstanceView::from_record_with(
+            record,
+            &secret_names,
+            preferences,
+        ));
+    }
+    Ok(views)
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]

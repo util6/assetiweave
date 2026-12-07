@@ -46,6 +46,21 @@ impl ProviderCredentialStore {
             .join(format!("{}.json", validate_id(instance_id.as_str())?)))
     }
 
+    /// Path of the instance's sensitive environment-variable blob.
+    ///
+    /// The auth credential keeps `<instance>.json`; sensitive env values live in a
+    /// sibling `<instance>.env.json` so signing out (which deletes the auth file)
+    /// never destroys unrelated runtime configuration. Both files share the same
+    /// `0700` directory / `0600` file contract and the same atomic write path.
+    pub fn env_path_for(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<PathBuf, ProviderServiceError> {
+        Ok(self
+            .root
+            .join(format!("{}.env.json", validate_id(instance_id.as_str())?)))
+    }
+
     /// Returns the opaque reference persisted in `provider_instances.credential_ref`.
     pub fn credential_ref(instance_id: &ProviderInstanceId) -> String {
         instance_id.to_string()
@@ -57,15 +72,69 @@ impl ProviderCredentialStore {
         instance_id: &ProviderInstanceId,
         bytes: &[u8],
     ) -> Result<String, ProviderServiceError> {
-        let target = self.path_for(instance_id)?;
-        fs::create_dir_all(&self.root).map_err(credential_io)?;
-        restrict_directory(&self.root)?;
+        self.write_at(self.path_for(instance_id)?, bytes)?;
+        Ok(Self::credential_ref(instance_id))
+    }
 
-        let temp = self.root.join(format!(
-            "{}.{}.tmp",
-            validate_id(instance_id.as_str())?,
-            uuid::Uuid::new_v4()
-        ));
+    /// Reads raw credential bytes; missing files return `None`.
+    pub fn read(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<Option<Vec<u8>>, ProviderServiceError> {
+        self.read_at(self.path_for(instance_id)?)
+    }
+
+    /// Atomically writes the sensitive env blob and returns nothing on success.
+    pub fn write_env_secrets(
+        &self,
+        instance_id: &ProviderInstanceId,
+        bytes: &[u8],
+    ) -> Result<(), ProviderServiceError> {
+        self.write_at(self.env_path_for(instance_id)?, bytes)
+    }
+
+    /// Reads the sensitive env blob; a never-written instance returns `None`.
+    pub fn read_env_secrets(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<Option<Vec<u8>>, ProviderServiceError> {
+        self.read_at(self.env_path_for(instance_id)?)
+    }
+
+    /// Removes the sensitive env blob. Missing files are a successful no-op.
+    pub fn delete_env_secrets(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<bool, ProviderServiceError> {
+        self.delete_at(self.env_path_for(instance_id)?)
+    }
+
+    fn read_at(&self, path: PathBuf) -> Result<Option<Vec<u8>>, ProviderServiceError> {
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(credential_io(error)),
+        }
+    }
+
+    fn delete_at(&self, path: PathBuf) -> Result<bool, ProviderServiceError> {
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(credential_io(error)),
+        }
+    }
+
+    fn write_at(&self, target: PathBuf, bytes: &[u8]) -> Result<(), ProviderServiceError> {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(credential_io)?;
+            restrict_directory(parent)?;
+        }
+        let stem = target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "credential".to_string());
+        let temp = target.with_file_name(format!("{stem}.{}.tmp", uuid::Uuid::new_v4()));
         {
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
@@ -82,31 +151,12 @@ impl ProviderCredentialStore {
             let _ = fs::remove_file(&temp);
             return Err(credential_io(error));
         }
-        restrict_file(&target)?;
-        Ok(Self::credential_ref(instance_id))
-    }
-
-    /// Reads raw credential bytes; missing files return `None`.
-    pub fn read(
-        &self,
-        instance_id: &ProviderInstanceId,
-    ) -> Result<Option<Vec<u8>>, ProviderServiceError> {
-        let path = self.path_for(instance_id)?;
-        match fs::read(&path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(credential_io(error)),
-        }
+        restrict_file(&target)
     }
 
     /// Removes a credential file. Missing files are a successful no-op.
     pub fn delete(&self, instance_id: &ProviderInstanceId) -> Result<bool, ProviderServiceError> {
-        let path = self.path_for(instance_id)?;
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(credential_io(error)),
-        }
+        self.delete_at(self.path_for(instance_id)?)
     }
 
     /// Restores a previously read credential snapshot, or deletes the file when
