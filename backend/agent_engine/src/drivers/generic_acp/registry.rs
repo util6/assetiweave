@@ -116,53 +116,140 @@ impl AcpRegistry {
     /// Resolves a registry agent into a launch command.
     ///
     /// `install_root` is where prebuilt binary distributions are expected to live. Package-runner
-    /// distributions resolve without any installation.
-    pub fn resolve(&self, id: &str, install_root: &Path) -> Result<LaunchSpec, ProviderError> {
+    /// distributions resolve without any installation. `preference` mirrors the detail panel's
+    /// `分发偏好` control: `Auto` keeps the historical `npx -> uvx -> binary` order, while an
+    /// explicit choice hard-fails with a readable message when that distribution is unavailable.
+    pub fn resolve(
+        &self,
+        id: &str,
+        install_root: &Path,
+        preference: DistributionPreference,
+    ) -> Result<LaunchSpec, ProviderError> {
         let agent = self.agent(id).ok_or_else(|| ProviderError::Validation {
             message: format!("ACP registry agent '{id}' is unknown"),
         })?;
         let distribution = &agent.distribution;
-        if let Some(package) = &distribution.npx {
-            if package.package.trim().is_empty() {
-                return Err(invalid(id, "npx package name is empty"));
+        let order = preference.order();
+        for kind in order {
+            match kind {
+                DistributionKind::Npx => {
+                    if let Some(package) = &distribution.npx {
+                        if package.package.trim().is_empty() {
+                            return Err(invalid(id, "npx package name is empty"));
+                        }
+                        let mut args = vec!["-y".to_string(), package.package.clone()];
+                        args.extend(package.args.iter().cloned());
+                        return Ok(LaunchSpec {
+                            program: "npx".to_string(),
+                            args,
+                            env: package.env.clone(),
+                        });
+                    }
+                }
+                DistributionKind::Uvx => {
+                    if let Some(package) = &distribution.uvx {
+                        if package.package.trim().is_empty() {
+                            return Err(invalid(id, "uvx package name is empty"));
+                        }
+                        let mut args = vec![package.package.clone()];
+                        args.extend(package.args.iter().cloned());
+                        return Ok(LaunchSpec {
+                            program: "uvx".to_string(),
+                            args,
+                            env: package.env.clone(),
+                        });
+                    }
+                }
+                DistributionKind::Binary => {
+                    let platform = platform_key();
+                    let binary = distribution
+                        .binary
+                        .as_ref()
+                        .and_then(|binaries| {
+                            binaries.get(platform).or_else(|| binaries.get("universal"))
+                        })
+                        .ok_or_else(|| {
+                            invalid(
+                                id,
+                                &format!("no npx/uvx distribution and no binary for '{platform}'"),
+                            )
+                        })?;
+                    let program = resolve_installed_binary(install_root, id, binary)?;
+                    return Ok(LaunchSpec {
+                        program,
+                        args: binary.args.clone(),
+                        env: binary.env.clone(),
+                    });
+                }
             }
-            let mut args = vec!["-y".to_string(), package.package.clone()];
-            args.extend(package.args.iter().cloned());
-            return Ok(LaunchSpec {
-                program: "npx".to_string(),
-                args,
-                env: package.env.clone(),
-            });
         }
-        if let Some(package) = &distribution.uvx {
-            if package.package.trim().is_empty() {
-                return Err(invalid(id, "uvx package name is empty"));
-            }
-            let mut args = vec![package.package.clone()];
-            args.extend(package.args.iter().cloned());
-            return Ok(LaunchSpec {
-                program: "uvx".to_string(),
-                args,
-                env: package.env.clone(),
-            });
+        Err(invalid(
+            id,
+            &format!(
+                "该 ACP 运行时没有可用的「{}」分发（平台 {}），请切换分发偏好或先安装对应产物",
+                preference.label(),
+                platform_key()
+            ),
+        ))
+    }
+}
+
+/// Distribution kind selected by the detail panel's `分发偏好` control.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DistributionKind {
+    Npx,
+    Uvx,
+    Binary,
+}
+
+/// User preference for which ACP distribution to launch.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum DistributionPreference {
+    /// Historical behaviour: `npx -> uvx -> binary`.
+    #[default]
+    Auto,
+    Binary,
+    Npx,
+    Uvx,
+}
+
+impl DistributionPreference {
+    /// Parses the `driver_config.distributionPreference` string.
+    pub fn parse(raw: Option<&str>) -> Result<Self, ProviderError> {
+        match raw.map(str::trim) {
+            None | Some("") | Some("auto") => Ok(Self::Auto),
+            Some("binary") => Ok(Self::Binary),
+            Some("npx") => Ok(Self::Npx),
+            Some("uvx") => Ok(Self::Uvx),
+            Some(other) => Err(ProviderError::Validation {
+                message: format!(
+                    "distributionPreference 只能是 auto / binary / npx / uvx，收到 '{other}'"
+                ),
+            }),
         }
-        let platform = platform_key();
-        let binary = distribution
-            .binary
-            .as_ref()
-            .and_then(|binaries| binaries.get(platform).or_else(|| binaries.get("universal")))
-            .ok_or_else(|| {
-                invalid(
-                    id,
-                    &format!("no npx/uvx distribution and no binary for '{platform}'"),
-                )
-            })?;
-        let program = resolve_installed_binary(install_root, id, binary)?;
-        Ok(LaunchSpec {
-            program,
-            args: binary.args.clone(),
-            env: binary.env.clone(),
-        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Binary => "binary",
+            Self::Npx => "npx",
+            Self::Uvx => "uvx",
+        }
+    }
+
+    /// Resolution order for this preference.
+    pub fn order(self) -> &'static [DistributionKind] {
+        match self {
+            Self::Auto => &[
+                DistributionKind::Npx,
+                DistributionKind::Uvx,
+                DistributionKind::Binary,
+            ],
+            Self::Binary => &[DistributionKind::Binary],
+            Self::Npx => &[DistributionKind::Npx],
+            Self::Uvx => &[DistributionKind::Uvx],
+        }
     }
 }
 

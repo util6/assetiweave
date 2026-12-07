@@ -11,12 +11,12 @@ fn load_baseline_commands() -> BTreeSet<&'static str> {
 }
 
 #[test]
-fn baseline_contains_exactly_220_unique_commands() {
+fn baseline_contains_exactly_223_unique_commands() {
     let baseline = load_baseline_commands();
     assert_eq!(
         baseline.len(),
-        220,
-        "Baseline commands count should be exactly 220"
+        223,
+        "Baseline commands count should be exactly 223"
     );
 }
 
@@ -57,7 +57,7 @@ fn commands_mod_handler_matches_baseline_commands() {
     );
     assert_eq!(
         registered_commands.len(),
-        220,
-        "Total registered commands in commands.rs should be exactly 220"
+        223,
+        "Total registered commands in commands.rs should be exactly 223"
     );
 }

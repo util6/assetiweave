@@ -8,6 +8,8 @@ use std::{
 
 use agent_contracts::ProviderInstanceConfig;
 
+use super::options::{compact_args, compact_env, compact_settings, ClaudeLaunchOptions};
+
 /// Environment variables a host Claude Code session exports into its children.
 const CLAUDE_HOST_SESSION_VARIABLES: [&str; 12] = [
     "CLAUDECODE",
@@ -146,9 +148,18 @@ pub fn claude_environment(
         .collect();
 
     for var in &config.env_overrides {
+        // Sensitive rows arrive with an empty value unless the service already decrypted
+        // them; never hand an empty string to the child process for a declared name.
+        if var.sensitive && var.value.is_empty() {
+            continue;
+        }
         if !var.name.trim().is_empty() {
             env.insert(var.name.clone(), var.value.clone());
         }
+    }
+
+    for (name, value) in compact_env(&compact_settings(config)) {
+        env.insert(name, value);
     }
 
     if layout.route == ClaudeRoutePreset::OpenRouter && !env.contains_key("ANTHROPIC_BASE_URL") {
@@ -195,13 +206,14 @@ pub fn claude_auth_hint(
 }
 
 /// Launch arguments derived from instance configuration and interaction mode.
-pub fn claude_launch_args(
-    config: &ProviderInstanceConfig,
-    model: Option<&str>,
-    resume_session: Option<&str>,
-    plan_mode: bool,
-    permission_mode: agent_contracts::PermissionMode,
-) -> Vec<String> {
+pub fn claude_launch_args(options: ClaudeLaunchOptions<'_>) -> Vec<String> {
+    let ClaudeLaunchOptions {
+        config,
+        model,
+        resume_session,
+        plan_mode,
+        permission_mode,
+    } = options;
     let mut args = vec![
         "-p".to_string(),
         "--input-format".to_string(),
@@ -229,6 +241,8 @@ pub fn claude_launch_args(
         args.push("--append-system-prompt".to_string());
         args.push("Do not edit files while planning.".to_string());
     }
+    // Compact settings contribute `--autocompact <tokens>` (real CLI flag).
+    args.extend(compact_args(&compact_settings(config)));
     if let Some(model) = model.filter(|model| !model.trim().is_empty()) {
         if !agent_contracts::is_default_model_sentinel(model) {
             args.push("--model".to_string());

@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::AcpRegistry;
+use super::{AcpRegistry, DistributionPreference};
 
 #[test]
 fn builtin_catalog_lists_known_agents() {
@@ -19,7 +19,7 @@ fn builtin_catalog_lists_known_agents() {
 fn resolves_npx_distribution_without_installing() {
     let registry = AcpRegistry::builtin();
     let launch = registry
-        .resolve("gemini", std::path::Path::new("/tmp"))
+        .resolve("gemini", std::path::Path::new("/tmp"), DistributionPreference::Auto)
         .expect("gemini resolves");
     assert_eq!(launch.program, "npx");
     assert_eq!(launch.args[0], "-y");
@@ -31,7 +31,7 @@ fn resolves_npx_distribution_without_installing() {
 #[test]
 fn unknown_agent_is_rejected() {
     let error = AcpRegistry::builtin()
-        .resolve("nope", std::path::Path::new("/tmp"))
+        .resolve("nope", std::path::Path::new("/tmp"), DistributionPreference::Auto)
         .expect_err("unknown registry id");
     assert!(error.to_string().contains("is unknown"));
 }
@@ -39,7 +39,11 @@ fn unknown_agent_is_rejected() {
 #[test]
 fn binary_distribution_reports_missing_install() {
     let error = AcpRegistry::builtin()
-        .resolve("opencode", std::path::Path::new("/tmp/definitely-missing"))
+        .resolve(
+            "opencode",
+            std::path::Path::new("/tmp/definitely-missing"),
+            DistributionPreference::Auto,
+        )
         .expect_err("binary not installed");
     assert!(matches!(
         error,
@@ -59,7 +63,7 @@ fn binary_distribution_resolves_when_installed() {
     fs::create_dir_all(binary.parent().expect("parent")).expect("dirs");
     fs::write(&binary, b"#!/bin/sh\n").expect("binary");
     let launch = AcpRegistry::builtin()
-        .resolve("opencode", root.path())
+        .resolve("opencode", root.path(), DistributionPreference::Auto)
         .expect("installed binary");
     assert_eq!(launch.program, binary.to_string_lossy());
     assert_eq!(launch.args, vec!["acp".to_string()]);
@@ -83,7 +87,11 @@ fn parses_downloaded_snapshot_shape() {
     )
     .expect("registry");
     let launch = registry
-        .resolve("custom-agent", std::path::Path::new("/tmp"))
+        .resolve(
+            "custom-agent",
+            std::path::Path::new("/tmp"),
+            DistributionPreference::Auto,
+        )
         .expect("uvx");
     assert_eq!(launch.program, "uvx");
     assert_eq!(
@@ -100,4 +108,41 @@ fn rejects_malformed_snapshot() {
 #[test]
 fn platform_key_is_known() {
     assert!(!super::platform_key().is_empty());
+}
+
+#[test]
+fn explicit_npx_preference_skips_binary_distribution() {
+    let error = AcpRegistry::builtin()
+        .resolve(
+            "opencode",
+            std::path::Path::new("/tmp/definitely-missing"),
+            DistributionPreference::Npx,
+        )
+        .expect_err("opencode only ships a binary");
+    assert!(error.to_string().contains("npx"));
+}
+
+#[test]
+fn explicit_binary_preference_skips_npx_distribution() {
+    let error = AcpRegistry::builtin()
+        .resolve(
+            "gemini",
+            std::path::Path::new("/tmp"),
+            DistributionPreference::Binary,
+        )
+        .expect_err("gemini only ships npx");
+    assert!(error.to_string().contains("binary"));
+}
+
+#[test]
+fn parse_rejects_unknown_distribution_preference() {
+    assert!(DistributionPreference::parse(Some("yarn")).is_err());
+    assert_eq!(
+        DistributionPreference::parse(None).expect("auto"),
+        DistributionPreference::Auto
+    );
+    assert_eq!(
+        DistributionPreference::parse(Some("npx")).expect("npx"),
+        DistributionPreference::Npx
+    );
 }

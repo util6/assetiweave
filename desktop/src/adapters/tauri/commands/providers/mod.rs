@@ -23,6 +23,8 @@ pub(crate) mod market;
 #[macro_use]
 pub(crate) mod models;
 #[macro_use]
+pub(crate) mod params;
+#[macro_use]
 pub(crate) mod runtimes;
 #[macro_use]
 pub(crate) mod status;
@@ -37,6 +39,10 @@ pub(crate) use market::{
     check_acp_market_updates, get_acp_market_catalog, refresh_acp_market_catalog,
 };
 pub(crate) use models::{list_provider_models, update_provider_instance_models};
+pub(crate) use params::{
+    update_provider_instance_env_vars, update_provider_instance_model_preferences,
+    update_provider_instance_runtime_params,
+};
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
 

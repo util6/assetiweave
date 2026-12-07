@@ -21,17 +21,20 @@ pub mod coordinator;
 pub mod credentials;
 pub mod db;
 pub mod domain;
+pub mod env_secrets;
 pub mod error;
 pub mod execution_bridge;
 mod execution_bridge_support;
 mod execution_workspace;
 pub mod manifest;
+pub mod model_preferences;
 pub mod paths;
 pub mod quota;
 pub mod registry;
 pub mod repository;
 pub mod runtime;
 pub mod service;
+pub mod service_parameters;
 pub mod session_leases;
 pub mod status;
 
@@ -56,6 +59,7 @@ pub use domain::{
 pub use error::ProviderServiceError;
 pub use execution_bridge::AssetCoreExecutionBridge;
 pub use manifest::ModelManifestStore;
+pub use model_preferences::apply_model_preferences;
 pub use paths::{ControlPlanePaths, PathAnchors};
 pub use quota::{
     HttpQuotaClient, ProviderUsageAggregate, ProviderUsagePool, ProviderUsagePoolMember,
@@ -68,6 +72,9 @@ pub use runtime::{
     PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{ProviderCredentialWrite, ProviderService, ProviderServiceOptions};
+pub use service_parameters::{
+    validate_driver_config, EnvVarInput, RuntimeParamsOutcome, RuntimeParamsPatch,
+};
 pub use session_leases::{SessionLease, SessionLeaseRegistry};
 pub use status::ProviderStatusCache;
 
@@ -75,7 +82,8 @@ pub use status::ProviderStatusCache;
 // desktop command surface can project status/model/instance data without taking
 // a direct `agent_contracts` dependency of its own.
 pub use agent_contracts::{
-    DriverKind, ModelDescriptor, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
+    DriverKind, InstanceModelPreferences, ModelDescriptor, ModelPreference, PortablePath,
+    ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 
