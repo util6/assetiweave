@@ -24,6 +24,7 @@ use super::{
         resolve_claude_home, ClaudeAuthHint, ClaudeHomeLayout,
     },
     models::{models_for_instance, with_default},
+    options::{compact_args, compact_settings},
     protocol::{ClaudeIncoming, ClaudeProtocol},
     session::ClaudeSession,
     usage::usage_snapshot_from_control,
@@ -152,8 +153,8 @@ impl ClaudeDriver {
             .map(str::to_string)
     }
 
-    fn probe_args() -> Vec<String> {
-        vec![
+    fn probe_args(config: &ProviderInstanceConfig) -> Vec<String> {
+        let mut args = vec![
             "-p".to_string(),
             "--input-format".to_string(),
             "stream-json".to_string(),
@@ -166,7 +167,10 @@ impl ClaudeDriver {
             String::new(),
             "--settings".to_string(),
             r#"{"disableAllHooks":true}"#.to_string(),
-        ]
+        ];
+        args.extend(compact_args(&compact_settings(config)));
+        args.extend(config.launch_args.iter().cloned());
+        args
     }
 
     /// Builds the SDK-style `initialize` control request.
@@ -249,7 +253,7 @@ async fn run_probe(
     let scratch = ProbeScratchDir::create(&app_cache_root());
     let protocol = ClaudeProtocol::spawn(
         &binary.to_string_lossy(),
-        &ClaudeDriver::probe_args(),
+        &ClaudeDriver::probe_args(config),
         &env,
         &scratch.cwd(),
     )?;

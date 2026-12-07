@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
 import type { AcpRegistrySourceView } from "../../types/agentProviders";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 
@@ -28,7 +29,7 @@ const CUSTOM: AcpRegistrySourceView = {
 
 function renderPanel() {
   return render(
-    <I18nProvider>
+    <I18nProvider i18n={createAppI18nSync("zh")}>
       <RuntimeWorkspaceRedirectPanel onOpenRuntimeWorkspace={vi.fn()} />
     </I18nProvider>,
   );
@@ -41,7 +42,6 @@ function sourceInput(): HTMLInputElement {
 }
 
 beforeEach(() => {
-  localStorage.setItem("assetiweave.locale", "zh");
   getAcpMarketRegistrySource.mockResolvedValue(CUSTOM);
   setAcpMarketRegistrySource.mockResolvedValue({
     ...CUSTOM,
@@ -57,7 +57,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  localStorage.clear();
   vi.clearAllMocks();
 });
 

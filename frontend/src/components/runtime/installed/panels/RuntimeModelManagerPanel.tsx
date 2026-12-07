@@ -9,7 +9,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Badge } from "../../../foundation/Badge";
 import { Panel } from "../../../foundation/Panel";
@@ -20,9 +20,11 @@ import type {
   ProviderCustomModelInput,
   ProviderModelPreference,
   ProviderModelDescriptor,
+  ProviderOptionDescriptor,
   ProviderRuntimeRow,
 } from "../../../../types/agentProviders";
 import { groupModelsByPreference } from "../../runtimeModel";
+import { useRowKeys } from "./useRowKeys";
 
 interface PreferenceDraft {
   slug: string;
@@ -34,21 +36,6 @@ interface CustomDraft {
   key: string;
   slug: string;
   displayName: string;
-}
-
-/**
- * 为草稿行发放稳定 key。
- *
- * 不能用模块级可变计数器：草稿构造函数既在 `useState` 惰性初始化里跑，也会在实例切换
- * 时于 render 期重算，StrictMode 双渲染会让计数器多走几步并产生重复 key。ref 只在
- * 本组件实例内递增，且只在真正新增一行时调用。
- */
-function useRowKeys(prefix: string): () => string {
-  const sequence = useRef(0);
-  return useCallback(() => {
-    sequence.current += 1;
-    return `${prefix}-${sequence.current}`;
-  }, [prefix]);
 }
 
 /** 草稿顺序 = 收藏置顶 → 偏好顺序 → 其余发现顺序（含隐藏项，便于撤销）。 */
@@ -95,12 +82,62 @@ export function buildCustomModels(rows: CustomDraft[]): ProviderCustomModelInput
     .filter((row) => row.slug.length > 0);
 }
 
+function optionBadgeTone(
+  option: ProviderOptionDescriptor,
+): "primary" | "update" | "neutral" {
+  const hint = `${option.id} ${option.label}`.toLowerCase();
+  if (
+    (option.type === "select" && option.role === "reasoning") ||
+    /reason|think|effort/.test(hint)
+  ) {
+    return "primary";
+  }
+  if (/fast|speed|turbo/.test(hint)) {
+    return "update";
+  }
+  return "neutral";
+}
+
+function customModelPlaceholders(
+  driver: string,
+  runtimeDriver: string,
+): { slug: string; displayName: string } {
+  const target = (driver === "generic_acp" ? runtimeDriver : driver).toLowerCase();
+  switch (target) {
+    case "codex":
+      return {
+        slug: "gpt-5.4-custom",
+        displayName: "Codex 私有模型（可留空）",
+      };
+    case "claude":
+      return {
+        slug: "claude-sonnet-4-6",
+        displayName: "Claude 私有模型（可留空）",
+      };
+    case "antigravity":
+      return {
+        slug: "gemini-2.5-pro",
+        displayName: "Antigravity 私有模型（可留空）",
+      };
+    default:
+      return {
+        slug: "provider/model-id",
+        displayName: "ACP 私有模型（可留空）",
+      };
+  }
+}
+
 function CapabilityBadges({ model }: { model: ProviderModelDescriptor }) {
   return (
     <>
       {model.is_default ? <Badge tone="primary">默认</Badge> : null}
       {model.is_custom ? <Badge tone="update">自定义</Badge> : null}
       {model.badge ? <Badge tone="neutral">{model.badge}</Badge> : null}
+      {model.option_descriptors?.map((option) => (
+        <Badge key={option.id} tone={optionBadgeTone(option)}>
+          {option.label || option.id}
+        </Badge>
+      ))}
       {model.context_window ? (
         <Badge tone="neutral">
           {(model.context_window / 1000).toFixed(0)}k ctx
@@ -209,6 +246,7 @@ export function RuntimeModelManagerPanel({
 
   const setCustomRows = (next: CustomDraft[]) =>
     setCustomState({ instanceId: customState.instanceId, rows: next });
+  const placeholders = customModelPlaceholders(row.driver, row.runtimeDriver);
 
   return (
     <Panel className="shrink-0" padding="md">
@@ -390,7 +428,7 @@ export function RuntimeModelManagerPanel({
                       ),
                     )
                   }
-                  placeholder="my-private-model"
+                  placeholder={placeholders.slug}
                   spellCheck={false}
                   value={entry.slug}
                 />
@@ -405,7 +443,7 @@ export function RuntimeModelManagerPanel({
                       ),
                     )
                   }
-                  placeholder="私有模型（可留空）"
+                  placeholder={placeholders.displayName}
                   spellCheck={false}
                   value={entry.displayName}
                 />

@@ -78,6 +78,11 @@ const PARENT_SESSION_PREFIXES: &[&str] = &[
     "CODEX_THREAD_",
     "T3_SESSION_",
     "T3_AGENT_",
+    "T3_ACP_",
+    "T3CODE_",
+    "ANTIGRAVITY_",
+    "AGY_ACP_",
+    "AGY_CLI_",
 ];
 
 /// Builds the complete environment for one provider child process.
@@ -148,7 +153,7 @@ pub fn is_safe_inherited(name: &str) -> bool {
     !is_sensitive_name(name)
 }
 
-fn is_parent_session_marker(upper: &str) -> bool {
+pub(crate) fn is_parent_session_marker(upper: &str) -> bool {
     PARENT_SESSION_MARKERS.contains(&upper)
         || PARENT_SESSION_PREFIXES
             .iter()

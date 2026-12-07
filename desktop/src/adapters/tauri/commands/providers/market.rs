@@ -12,22 +12,21 @@ use crate::backend::infrastructure::tasks::{
     TaskKind, TaskOutput, TaskSpec,
 };
 use agent_providers::{
-    acp_market::effective_runtime_driver, runtime_driver_for_agent, validate_registry_source,
-    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpRegistrySource, DriverKind,
-    ProviderRuntimeRecord, ProviderService, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
-    ACP_REGISTRY_SOURCE_SETTING_KEY,
+    acp_market::effective_runtime_driver, runtime_driver_for_agent, AcpDistributionAvailability,
+    AcpMarketCatalog, AcpMarketEntry, AcpRegistrySource, DriverKind, ProviderRuntimeRecord,
+    ProviderService, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
 };
 
 use super::check::task_view_from_handle;
 use super::lifecycle_support::fail_stage_with_provider_error;
 
-/// Resolves the ACP registry source for this call.
+/// Resolves the ACP registry source through [`ProviderService`].
 ///
-/// Precedence is owned by `agent_providers` (explicit > environment >
-/// `control_plane_settings` > official CDN default). The desktop command layer
-/// never reads the database directly so the same rule applies to every caller.
+/// Precedence and storage remain owned by `agent_providers` (ADR-0016).
 pub(super) async fn resolve_market_source(state: &AppState) -> RuntimeAppResult<AcpRegistrySource> {
-    AcpRegistrySource::load(state.provider_service.repository(), None)
+    state
+        .provider_service
+        .acp_market_registry_source()
         .await
         .map_err(|error| AppError::External(error.user_message()))
 }
@@ -405,17 +404,17 @@ pub(crate) async fn set_acp_market_registry_source(
     state: State<'_, AppState>,
     params: SetAcpRegistrySourceParams,
 ) -> RuntimeAppResult<AcpRegistrySourceView> {
-    let source = validate_registry_source(&params.source)
-        .map_err(|error| AppError::Validation(error.user_message()))?;
     state
         .provider_service
-        .repository()
-        .put_setting(ACP_REGISTRY_SOURCE_SETTING_KEY, &source)
-        .await
-        .map_err(|error| AppError::External(error.user_message()))?;
-    resolve_market_source(&state)
+        .set_acp_market_registry_source(&params.source)
         .await
         .map(AcpRegistrySourceView::from_resolution)
+        .map_err(|error| match &error {
+            agent_providers::ProviderServiceError::Invalid { .. } => {
+                AppError::Validation(error.user_message())
+            }
+            _ => AppError::External(error.user_message()),
+        })
 }
 
 /// Restores the official CDN default by dropping the persisted override.
@@ -425,11 +424,8 @@ pub(crate) async fn reset_acp_market_registry_source(
 ) -> RuntimeAppResult<AcpRegistrySourceView> {
     state
         .provider_service
-        .repository()
-        .delete_setting(ACP_REGISTRY_SOURCE_SETTING_KEY)
-        .await
-        .map_err(|error| AppError::External(error.user_message()))?;
-    resolve_market_source(&state)
+        .reset_acp_market_registry_source()
         .await
         .map(AcpRegistrySourceView::from_resolution)
+        .map_err(|error| AppError::External(error.user_message()))
 }

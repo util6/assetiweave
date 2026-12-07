@@ -632,3 +632,43 @@ fn model_selection(instance_id: &ProviderInstanceId) -> ModelSelection {
         options: Default::default(),
     }
 }
+
+#[tokio::test]
+async fn native_primary_probe_passes_gcp_config_and_env_overrides_into_launch_plan() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    factory.push(std::sync::Arc::new(StubTransport::new()));
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let mut cfg = config(temp.path(), "antigravity-native");
+    cfg.storage_layout = StorageLayout::NativePrimary;
+    cfg.driver_config = Some(serde_json::json!({
+        "auth_method": "oauth-business",
+        "gcp_project": "proj-native",
+        "gcp_location": "asia-east1",
+    }));
+    cfg.env_overrides.push(agent_contracts::ProviderEnvVar {
+        name: "AGY_EXTRA_TOKEN".to_string(),
+        value: "tok-123".to_string(),
+        sensitive: true,
+        secret_ref: Some("secret-1".to_string()),
+    });
+    let models = driver.discover_models(&cfg).await.expect("discover");
+    assert!(!models.is_empty());
+    let plans = factory.plans();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(
+        plans[0].env.get("GOOGLE_CLOUD_PROJECT").map(String::as_str),
+        Some("proj-native")
+    );
+    assert_eq!(
+        plans[0]
+            .env
+            .get("GOOGLE_CLOUD_LOCATION")
+            .map(String::as_str),
+        Some("asia-east1")
+    );
+    assert_eq!(
+        plans[0].env.get("AGY_EXTRA_TOKEN").map(String::as_str),
+        Some("tok-123")
+    );
+}

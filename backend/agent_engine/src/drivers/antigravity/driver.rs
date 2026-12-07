@@ -240,6 +240,7 @@ impl AntigravityDriver {
             platform: self.platform,
             runtime_temp_directory: None,
             extra_args: &config.launch_args,
+            env_overrides: &config.env_overrides,
             native_profile: layout == agent_contracts::StorageLayout::NativePrimary,
         })?;
         Ok(PreparedInstance {

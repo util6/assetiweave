@@ -628,3 +628,43 @@ async fn effective_instance_config_merges_the_runtime_environment_below_the_inst
         "an instance override always beats the ledger default"
     );
 }
+
+#[tokio::test]
+async fn service_owns_registry_source_validation_save_and_reset() {
+    let ts = TestService::new().await;
+    let err = ts
+        .service
+        .set_acp_market_registry_source("http://insecure.example/registry.json")
+        .await
+        .expect_err("http must be rejected");
+    assert!(matches!(err, ProviderServiceError::Invalid { .. }));
+
+    let saved = ts
+        .service
+        .set_acp_market_registry_source("https://mirror.example.com/registry.json")
+        .await
+        .expect("save https source");
+    assert_eq!(saved.source, "https://mirror.example.com/registry.json");
+    assert_eq!(
+        saved.origin,
+        crate::acp_market::AcpRegistrySourceOrigin::Database
+    );
+
+    let read = ts
+        .service
+        .acp_market_registry_source()
+        .await
+        .expect("read source");
+    assert_eq!(read, saved);
+
+    let reset = ts
+        .service
+        .reset_acp_market_registry_source()
+        .await
+        .expect("reset source");
+    assert_eq!(reset.source, crate::acp_market::ACP_REGISTRY_SOURCE);
+    assert_eq!(
+        reset.origin,
+        crate::acp_market::AcpRegistrySourceOrigin::Default
+    );
+}

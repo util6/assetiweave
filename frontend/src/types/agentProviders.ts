@@ -23,6 +23,31 @@ export type ProviderRuntimeForm =
   | "uvx"
   | "custom_command";
 
+export interface ProviderOptionChoice {
+  id: string;
+  label: string;
+  description?: string | null;
+  is_default?: boolean;
+}
+
+export type ProviderOptionDescriptor =
+  | {
+      type: "select";
+      id: string;
+      label: string;
+      description?: string | null;
+      options: ProviderOptionChoice[];
+      current_value?: string | null;
+      role?: string | null;
+    }
+  | {
+      type: "boolean";
+      id: string;
+      label: string;
+      description?: string | null;
+      current_value?: boolean | null;
+    };
+
 export interface ProviderModelDescriptor {
   slug: string;
   name: string;
@@ -35,6 +60,7 @@ export interface ProviderModelDescriptor {
   is_legacy?: boolean;
   supports_text_generation?: boolean;
   context_window?: number | null;
+  option_descriptors?: ProviderOptionDescriptor[];
 }
 
 export interface ProviderUsageLimitWindow {

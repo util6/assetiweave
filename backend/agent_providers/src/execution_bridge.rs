@@ -79,6 +79,7 @@ struct CachedTarget {
     target_id: String,
     instance_id: Option<ProviderInstanceId>,
     driver: Option<DriverKind>,
+    runtime_driver: Option<DriverKind>,
     display_name: String,
     available: bool,
     installed: bool,
@@ -124,11 +125,12 @@ impl AssetCoreExecutionBridge {
         let cached: Vec<CachedTarget> = snapshots
             .into_iter()
             .filter_map(|snapshot| {
-                by_id.get(&snapshot.instance_id)?;
+                let record = by_id.get(&snapshot.instance_id)?;
                 Some(CachedTarget {
                     target_id: snapshot.instance_id.to_string(),
                     instance_id: Some(snapshot.instance_id.clone()),
                     driver: Some(snapshot.driver.clone()),
+                    runtime_driver: Some(effective_runtime_driver(&record.config)),
                     display_name: snapshot
                         .display_name
                         .clone()
@@ -552,6 +554,34 @@ impl AssetCoreExecutionBridge {
         })
     }
 
+    fn find_cached_entry<'a>(
+        cache: &'a [CachedTarget],
+        target: &AgentExecutionTarget,
+    ) -> Option<&'a CachedTarget> {
+        if let Some(instance_id) = target.provider_instance_id.as_ref() {
+            return cache
+                .iter()
+                .find(|entry| entry.instance_id.as_ref() == Some(instance_id));
+        }
+        let legacy = target.legacy_agent_id.as_deref()?;
+        if let Ok(instance_id) = ProviderInstanceId::parse(legacy) {
+            if let Some(entry) = cache
+                .iter()
+                .find(|entry| entry.instance_id.as_ref() == Some(&instance_id))
+            {
+                return Some(entry);
+            }
+        }
+        let driver = DriverKind::parse(legacy).ok()?;
+        let matches_driver = |entry: &&CachedTarget| {
+            entry.driver.as_ref() == Some(&driver) || entry.runtime_driver.as_ref() == Some(&driver)
+        };
+        cache
+            .iter()
+            .find(|entry| matches_driver(entry) && entry.available)
+            .or_else(|| cache.iter().find(matches_driver))
+    }
+
     fn cached_targets_count(&self) -> usize {
         self.cache.read().map(|cache| cache.len()).unwrap_or(0)
     }
@@ -611,25 +641,9 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
     ) -> AgentAvailabilitySnapshot {
         let cache = self.cache.read().ok();
         let target_id = target.preferred_target_id().unwrap_or_default().to_string();
-        let entry = cache.and_then(|cache| {
-            if let Some(instance_id) = target.provider_instance_id.as_ref() {
-                cache
-                    .iter()
-                    .find(|entry| entry.instance_id.as_ref() == Some(instance_id))
-                    .cloned()
-            } else {
-                target
-                    .legacy_agent_id
-                    .as_deref()
-                    .and_then(|legacy| DriverKind::parse(legacy).ok())
-                    .and_then(|driver| {
-                        cache
-                            .iter()
-                            .find(|entry| entry.driver.as_ref() == Some(&driver))
-                            .cloned()
-                    })
-            }
-        });
+        let entry = cache
+            .as_deref()
+            .and_then(|entries| Self::find_cached_entry(entries, target).cloned());
         match entry {
             Some(entry) => AgentAvailabilitySnapshot {
                 target_id: entry.target_id,
@@ -657,25 +671,14 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         target: &AgentExecutionTarget,
     ) -> Result<Vec<ModelDescriptor>, AgentExecutionPortError> {
         if let Ok(cache) = self.cache.read() {
-            if let Some(instance_id) = target.provider_instance_id.as_ref() {
-                if let Some(entry) = cache
-                    .iter()
-                    .find(|entry| entry.instance_id.as_ref() == Some(instance_id))
-                {
-                    return Ok(apply_model_preferences(
-                        entry.models.clone(),
-                        &entry.preferences,
-                    ));
-                }
+            if let Some(entry) = Self::find_cached_entry(&cache, target) {
+                return Ok(apply_model_preferences(
+                    entry.models.clone(),
+                    &entry.preferences,
+                ));
             }
             if let Some(legacy) = target.legacy_agent_id.as_deref() {
                 if let Ok(driver) = DriverKind::parse(legacy) {
-                    if let Some(entry) = cache
-                        .iter()
-                        .find(|entry| entry.driver.as_ref() == Some(&driver))
-                    {
-                        return Ok(entry.models.clone());
-                    }
                     return Ok(self.service.manifest().models(&driver));
                 }
             }
@@ -728,8 +731,13 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
             .ok_or_else(|| AgentExecutionPortError::AgentNotFound {
                 target: record.config.instance_id.to_string(),
             })?;
+        let effective_config = self
+            .service
+            .effective_instance_config(&record)
+            .await
+            .map_err(port_error)?;
         let models = adapter
-            .discover_models(&record.config)
+            .discover_models(&effective_config)
             .await
             .map_err(AgentExecutionPortError::Provider)?;
         let merged = self

@@ -163,7 +163,7 @@ impl ProviderService {
 
     // ---- accessors ------------------------------------------------------
 
-    pub fn repository(&self) -> &ProviderRepository {
+    pub(crate) fn repository(&self) -> &ProviderRepository {
         &self.repository
     }
 
@@ -566,17 +566,32 @@ impl ProviderService {
         Ok(snapshots)
     }
 
-    /// Runs a passive probe (must not start an interactive session) and caches it.
-    pub async fn probe_passive(
+    async fn resolve_effective_instance(
         &self,
         instance_id: &ProviderInstanceId,
-    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+    ) -> Result<
+        (
+            ProviderInstanceRecord,
+            Option<ProviderRuntimeRecord>,
+            ProviderInstanceRecord,
+        ),
+        ProviderServiceError,
+    > {
         let record = self.get_instance(instance_id).await?;
         let runtime = self
             .repository
             .get_runtime(&effective_runtime_driver(&record.config))
             .await?;
         let effective = self.attach_runtime_binary(&record, runtime.as_ref())?;
+        Ok((record, runtime, effective))
+    }
+
+    /// Runs a passive probe (must not start an interactive session) and caches it.
+    pub async fn probe_passive(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         self.status_cache
             .probe(
                 &effective,
@@ -592,12 +607,7 @@ impl ProviderService {
         &self,
         instance_id: &ProviderInstanceId,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
-        let record = self.get_instance(instance_id).await?;
-        let runtime = self
-            .repository
-            .get_runtime(&effective_runtime_driver(&record.config))
-            .await?;
-        let effective = self.attach_runtime_binary(&record, runtime.as_ref())?;
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         self.status_cache
             .probe(
                 &effective,
@@ -614,12 +624,7 @@ impl ProviderService {
         instance_id: &ProviderInstanceId,
         progress: Option<ProgressCallback>,
     ) -> Result<ProviderStatusSnapshot, ProviderServiceError> {
-        let record = self.get_instance(instance_id).await?;
-        let runtime = self
-            .repository
-            .get_runtime(&effective_runtime_driver(&record.config))
-            .await?;
-        let effective = self.attach_runtime_binary(&record, runtime.as_ref())?;
+        let (_record, runtime, effective) = self.resolve_effective_instance(instance_id).await?;
         let scope = MaintenanceScope::instance(instance_id.as_str());
         let result = self
             .coordinator

@@ -47,6 +47,15 @@ pub(crate) use params::{
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
 
+use crate::backend::application::{AppError, AppResult as RuntimeAppResult};
+
+pub(super) fn parse_instance_id(
+    raw: &str,
+) -> RuntimeAppResult<agent_providers::ProviderInstanceId> {
+    agent_providers::ProviderInstanceId::parse(raw)
+        .map_err(|error| AppError::Validation(error.to_string()))
+}
+
 #[cfg(test)]
 #[path = "providers_tests.rs"]
 mod tests;

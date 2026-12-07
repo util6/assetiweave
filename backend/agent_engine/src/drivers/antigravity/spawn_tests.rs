@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs};
 
-use agent_contracts::{ProviderInstanceId, StorageLayout};
+use agent_contracts::{ProviderEnvVar, ProviderInstanceId, StorageLayout};
 
 use super::{
     super::{
@@ -54,6 +54,7 @@ fn launch_plan(profile: &AntigravityProfile) -> AntigravityLaunchPlan {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &["--debug".to_string()],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect("launch plan")
@@ -153,6 +154,7 @@ fn api_key_methods_inject_only_their_own_credential() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &[],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect("launch plan");
@@ -182,6 +184,7 @@ fn incomplete_auth_configuration_blocks_spawning() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &[],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect_err("missing key rejected");
@@ -218,6 +221,7 @@ fn runtime_temp_override_replaces_the_profile_temp() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: Some(&runtime_temp),
         extra_args: &[],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect("launch plan");
@@ -247,6 +251,7 @@ fn linux_ca_bundle_is_injected_only_when_the_host_has_none() {
         platform: AntigravityPlatform::Linux,
         runtime_temp_directory: None,
         extra_args: &[],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect("launch plan");
@@ -265,6 +270,7 @@ fn linux_ca_bundle_is_injected_only_when_the_host_has_none() {
         platform: AntigravityPlatform::Linux,
         runtime_temp_directory: None,
         extra_args: &[],
+        env_overrides: &[],
         native_profile: false,
     })
     .expect("launch plan");
@@ -284,10 +290,123 @@ fn windows_temp_aliases_are_both_set() {
         &AntigravityAuthConfig::personal(),
         AntigravityPlatform::Windows,
         None,
+        &[],
         false,
     );
     let expected = profile.temp_directory.to_string_lossy().to_string();
     assert_eq!(environment.get("TEMP"), Some(&expected));
     assert_eq!(environment.get("TMP"), Some(&expected));
     assert!(!environment.contains_key("TMPDIR"));
+}
+
+#[test]
+fn native_and_isolated_plans_apply_gcp_config_and_env_overrides() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let profile = profile_for(root.path(), "gcp-env");
+    let auth = AntigravityAuthConfig {
+        auth_method: AntigravityAuthMethod::OAuthBusiness,
+        gcp_project: "my-gcp-project".to_string(),
+        gcp_location: "us-central1".to_string(),
+        ..AntigravityAuthConfig::default()
+    };
+    let overrides = vec![
+        ProviderEnvVar {
+            name: "CUSTOM_GATEWAY".to_string(),
+            value: "https://gateway.internal".to_string(),
+            sensitive: false,
+            secret_ref: None,
+        },
+        ProviderEnvVar {
+            name: "EMPTY_SECRET".to_string(),
+            value: String::new(),
+            sensitive: true,
+            secret_ref: Some("ref".to_string()),
+        },
+    ];
+    for native_profile in [true, false] {
+        let plan = build_launch_plan(AntigravityLaunchInput {
+            executable: std::path::Path::new("/opt/agy"),
+            profile: &profile,
+            cwd: root.path(),
+            base_env: &base_environment(),
+            auth: &auth,
+            platform: AntigravityPlatform::MacOs,
+            runtime_temp_directory: None,
+            extra_args: &[],
+            env_overrides: &overrides,
+            native_profile,
+        })
+        .expect("launch plan");
+        assert_eq!(
+            plan.env.get("GOOGLE_CLOUD_PROJECT").map(String::as_str),
+            Some("my-gcp-project")
+        );
+        assert_eq!(
+            plan.env.get("GOOGLE_CLOUD_LOCATION").map(String::as_str),
+            Some("us-central1")
+        );
+        assert_eq!(
+            plan.env.get("CUSTOM_GATEWAY").map(String::as_str),
+            Some("https://gateway.internal")
+        );
+        assert!(!plan.env.contains_key("EMPTY_SECRET"));
+    }
+}
+
+#[test]
+fn native_profile_strips_parent_harness_recursion_and_forced_file_storage() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let profile = profile_for(root.path(), "native-harness-strip");
+    let mut base = base_environment();
+    base.insert("AGY_ACP_FORCE_FILE_STORAGE".to_string(), "1".to_string());
+    base.insert(
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_string(),
+        "1".to_string(),
+    );
+    base.insert(
+        "ANTIGRAVITY_APP_DATA_DIR".to_string(),
+        "/tmp/parent/antigravity-acp".to_string(),
+    );
+    base.insert(
+        "ANTIGRAVITY_LS_ADDRESS".to_string(),
+        "localhost:51683".to_string(),
+    );
+    base.insert("ELECTRON_RUN_AS_NODE".to_string(), "1".to_string());
+    base.insert(
+        "HTTP_PROXY".to_string(),
+        "http://127.0.0.1:7890".to_string(),
+    );
+
+    let plan = build_launch_plan(AntigravityLaunchInput {
+        executable: std::path::Path::new("/opt/agy"),
+        profile: &profile,
+        cwd: root.path(),
+        base_env: &base,
+        auth: &AntigravityAuthConfig::personal(),
+        platform: AntigravityPlatform::MacOs,
+        runtime_temp_directory: None,
+        extra_args: &[],
+        env_overrides: &[],
+        native_profile: true,
+    })
+    .expect("launch plan");
+
+    for stripped in [
+        "AGY_ACP_FORCE_FILE_STORAGE",
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+        "ANTIGRAVITY_APP_DATA_DIR",
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ELECTRON_RUN_AS_NODE",
+        "BROWSER",
+    ] {
+        assert!(!plan.env.contains_key(stripped), "{stripped} leaked");
+    }
+    assert_eq!(
+        plan.env.get("HTTP_PROXY").map(String::as_str),
+        Some("http://127.0.0.1:7890")
+    );
+    assert_eq!(
+        plan.env.get("GEMINI_API_KEY").map(String::as_str),
+        Some("host-key")
+    );
 }

@@ -132,3 +132,14 @@ async fn passive_probe_reads_the_version_without_opening_a_session() {
     assert_eq!(status.version.as_deref(), Some("2.0.0"));
     assert!(status.usage_limits.is_none());
 }
+
+#[test]
+fn probe_args_include_autocompact_and_launch_args() {
+    let temp = tempdir().expect("temp");
+    let mut cfg = config(&temp.path().join("cfg"), "claude-work");
+    cfg.launch_args = vec!["--debug".to_string(), "mcp".to_string()];
+    cfg.driver_config = Some(serde_json::json!({ "autoCompactAfter": 250000 }));
+    let args = ClaudeDriver::probe_args(&cfg);
+    assert!(args.windows(2).any(|w| w == ["--autocompact", "250000"]));
+    assert!(args.ends_with(&["--debug".to_string(), "mcp".to_string()]));
+}

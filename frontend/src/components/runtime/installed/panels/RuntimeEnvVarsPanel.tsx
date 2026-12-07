@@ -1,5 +1,5 @@
 import { Eraser, Eye, EyeOff, Lock, Plus, Save, Trash2 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 
 import { Panel } from "../../../foundation/Panel";
 import { Badge } from "../../../foundation/Badge";
@@ -10,6 +10,7 @@ import type {
   ProviderEnvVarInput,
   ProviderRuntimeRow,
 } from "../../../../types/agentProviders";
+import { useRowKeys } from "./useRowKeys";
 
 /** 编辑态行：敏感且已存值的行保留空 `value`，保存时服务端会保留原密文。 */
 interface EnvDraftRow {
@@ -18,21 +19,6 @@ interface EnvDraftRow {
   value: string;
   sensitive: boolean;
   hasSecret: boolean;
-}
-
-/**
- * 为编辑行发放稳定 key。
- *
- * 模块级可变计数器会在 render 期自增（`envDraftFromRow` 既在惰性初始化里跑，也在实例
- * 切换重算时跑），StrictMode 双渲染下会重复递增并产生重复 key。ref 只在本组件实例内
- * 递增，所以 key 稳定且不会跨渲染泄漏。
- */
-function useRowKeys(prefix: string): () => string {
-  const sequence = useRef(0);
-  return useCallback(() => {
-    sequence.current += 1;
-    return `${prefix}-${sequence.current}`;
-  }, [prefix]);
 }
 
 export function envDraftFromRow(

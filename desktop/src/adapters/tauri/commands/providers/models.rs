@@ -1,9 +1,10 @@
 use tauri::State;
 
+use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
-use agent_providers::{ModelDescriptor, ProviderInstanceId, ProviderStatusSnapshot};
+use agent_providers::{ModelDescriptor, ProviderStatusSnapshot};
 
 /// Params for `list_provider_models`. `refresh=false` (default) reads the cached
 /// snapshot without spawning any provider process.
@@ -35,10 +36,6 @@ pub(crate) struct UpdateProviderInstanceModelsParams {
     pub(crate) instance_id: String,
     #[serde(default)]
     pub(crate) models: Vec<CustomModelInput>,
-}
-
-fn parse_instance_id(raw: &str) -> RuntimeAppResult<ProviderInstanceId> {
-    ProviderInstanceId::parse(raw).map_err(|error| AppError::Validation(error.to_string()))
 }
 
 /// Reads the merged model catalog for one instance strictly from cache (no subprocess).

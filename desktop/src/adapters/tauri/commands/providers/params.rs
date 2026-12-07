@@ -16,6 +16,7 @@ use agent_providers::{
 use tauri::State;
 
 use super::instances::{ProviderInstanceView, ProviderModelPreferenceView};
+use super::parse_instance_id;
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
 use crate::backend::application::AppResult as RuntimeAppResult;
@@ -78,11 +79,6 @@ pub(crate) struct UpdateModelPreferencesParams {
     pub(crate) instance_id: String,
     #[serde(default)]
     pub(crate) models: Vec<ProviderModelPreferenceView>,
-}
-
-fn parse_instance_id(raw: &str) -> RuntimeAppResult<agent_providers::ProviderInstanceId> {
-    agent_providers::ProviderInstanceId::parse(raw)
-        .map_err(|error| AppError::Validation(error.to_string()))
 }
 
 async fn view_for(

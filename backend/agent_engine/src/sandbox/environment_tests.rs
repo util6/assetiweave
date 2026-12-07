@@ -61,6 +61,9 @@ fn host_env() -> BTreeMap<String, String> {
             "CLAUDE_CODE_SESSION_ID".to_string(),
             "parent-session".to_string(),
         ),
+        ("ANTIGRAVITY_AGENT".to_string(), "1".to_string()),
+        ("AGY_ACP_FORCE_FILE_STORAGE".to_string(), "1".to_string()),
+        ("T3CODE_THREAD_ID".to_string(), "thread-1".to_string()),
     ])
 }
 
@@ -73,6 +76,9 @@ fn strips_only_cross_provider_credentials_and_parent_session_markers() {
         "GITHUB_TOKEN",
         "CLAUDECODE",
         "CLAUDE_CODE_SESSION_ID",
+        "ANTIGRAVITY_AGENT",
+        "AGY_ACP_FORCE_FILE_STORAGE",
+        "T3CODE_THREAD_ID",
     ] {
         assert!(!env.contains_key(name), "{name} leaked");
     }

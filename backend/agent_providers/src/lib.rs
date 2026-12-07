@@ -34,6 +34,7 @@ pub mod registry;
 pub mod repository;
 pub mod runtime;
 pub mod service;
+mod service_market;
 pub mod service_parameters;
 pub mod session_leases;
 pub mod status;

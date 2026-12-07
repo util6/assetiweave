@@ -971,4 +971,64 @@ describe("runtime management workspace", () => {
       );
     });
   });
+
+  it("renders option_descriptors capability badges and driver-specific custom model placeholders", async () => {
+    listProviderStatuses.mockResolvedValue([
+      {
+        ...CLAUDE_STATUS,
+        models: [
+          {
+            slug: "sonnet",
+            name: "Claude Sonnet",
+            option_descriptors: [
+              {
+                type: "select",
+                id: "reasoning_effort",
+                label: "推理档位",
+                role: "reasoning",
+                options: [{ id: "high", label: "High" }],
+              },
+              {
+                type: "boolean",
+                id: "fast_mode",
+                label: "快速模式",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ...CLAUDE_STATUS,
+        instance_id: "codex",
+        driver: "codex",
+        display_name: "Codex",
+        models: [],
+      },
+    ]);
+    listProviderInstances.mockResolvedValue([
+      CLAUDE_INSTANCE,
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+      },
+    ]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    expect(screen.getByText("推理档位")).toBeTruthy();
+    expect(screen.getByText("快速模式")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
+    expect(
+      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
+    ).toBe("claude-sonnet-4-6");
+
+    fireEvent.click(screen.getByRole("button", { name: /Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: /新增模型/ }));
+    expect(
+      (screen.getByLabelText("模型 Slug") as HTMLInputElement).placeholder,
+    ).toBe("gpt-5.4-custom");
+  });
 });
