@@ -15,7 +15,11 @@
 
 use std::time::Instant;
 
-use agent_contracts::{AgentExecutionPort, ProviderHealthState, ProviderInstanceId};
+use agent_contracts::{
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionPort, AgentExecutionPurpose,
+    AgentExecutionRequest, AgentExecutionTarget, ExecutionCancellation, ProviderHealthState,
+    ProviderInstanceId,
+};
 use agent_providers::{
     bootstrap_control_plane, ControlPlanePaths, PathAnchors, ProviderServiceOptions,
 };
@@ -123,4 +127,63 @@ async fn every_locally_installed_engine_reaches_ready_with_models() {
         failures.is_empty(),
         "engines that did not reach Ready with models: {failures:?}"
     );
+
+    // Single-machine end-to-end: the exact `AgentExecutionPort` contract that card
+    // translation and prompt optimization call, executed against the real local engine.
+    for (purpose, prompt) in [
+        (
+            AgentExecutionPurpose::Translation,
+            "Translate the sentence 'Hello, world.' into Chinese. Reply with the translation only.",
+        ),
+        (
+            AgentExecutionPurpose::PromptOptimization,
+            "Rewrite this into one concise instruction: please help me debug my rust code",
+        ),
+    ] {
+        let request = AgentExecutionRequest {
+            execution_id: format!("real-host-{}", uuid_like()),
+            target: AgentExecutionTarget::for_instance(
+                ProviderInstanceId::parse("opencode").expect("opencode"),
+            ),
+            purpose,
+            mode: AgentExecutionMode::OneShot,
+            prompt: prompt.to_string(),
+            tenant_id: None,
+            limits: AgentExecutionLimits::default(),
+            recall_tools: None,
+            cancellation: ExecutionCancellation::new(),
+            observer: None,
+        };
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(240),
+            bootstrap.execution_bridge.execute(request),
+        )
+        .await;
+        match outcome {
+            Ok(Ok(response)) => {
+                eprintln!(
+                    "{purpose:?}: instance={:?} protocol={} chars={} elapsed={:?}",
+                    response.resolved_instance_id,
+                    response.protocol,
+                    response.text.chars().count(),
+                    started.elapsed()
+                );
+                assert!(
+                    !response.text.trim().is_empty(),
+                    "{purpose:?} returned empty text"
+                );
+            }
+            Ok(Err(error)) => panic!("{purpose:?} execution failed: {error}"),
+            Err(_) => panic!("{purpose:?} execution timed out"),
+        }
+    }
+}
+
+fn uuid_like() -> u128 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default()
 }
