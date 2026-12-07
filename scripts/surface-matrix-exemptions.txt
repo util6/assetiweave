@@ -94,3 +94,9 @@ check_acp_market_updates
 install_acp_market_runtime
 upgrade_acp_market_runtime
 uninstall_provider_runtime
+# Runtime-layer parameter writes (#387): patch `control_plane.sqlite` through
+# `AppState.provider_service`, so they stay Tauri-only for the same reason as the
+# provider control-plane block above.
+update_provider_instance_runtime_params
+update_provider_instance_env_vars
+update_provider_instance_model_preferences
