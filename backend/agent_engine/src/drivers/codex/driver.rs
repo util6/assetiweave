@@ -333,7 +333,7 @@ async fn run_probe(
     let version = match initialized
         .get("userAgent")
         .and_then(Value::as_str)
-        .and_then(|agent| agent.split('/').next_back())
+        .and_then(parse_user_agent_version)
     {
         Some(version) => Some(version.to_string()),
         None => match driver.resolve_binary(config) {
@@ -345,9 +345,25 @@ async fn run_probe(
         },
     };
 
-    let account = protocol
+    // `account/read` also resolves the account's workspace routing. Hosts that front Codex
+    // with a gateway answer it with `workspace routing discovery timed out`, which is an
+    // account-metadata problem, not an engine problem: `initialize` and `model/list` below
+    // already prove the app server works, so a transport failure here degrades to the
+    // on-disk auth state instead of marking a usable engine as `Error` (issue 388 gate).
+    let account = match protocol
         .request("account/read", serde_json::json!({}))
-        .await?;
+        .await
+    {
+        Ok(account) => account,
+        Err(error) => {
+            tracing::warn!(
+                action = "codex.probe.account_read_degraded",
+                error = %error,
+                "account/read failed; falling back to the on-disk auth state"
+            );
+            Value::Null
+        }
+    };
     let account_type = account
         .get("account")
         .and_then(|account| account.get("type"))
@@ -388,11 +404,25 @@ async fn run_probe(
     }
 
     let usage = if include_usage {
-        let response = protocol
+        // Rate limits are telemetry, not health. Some hosts front Codex with a gateway that
+        // has no `workspace routing` endpoint, so this call answers with
+        // `workspace routing discovery timed out`; treating that as a probe failure used to
+        // mark a perfectly usable engine as `Error` (surfaced by the issue 388 live gate).
+        match protocol
             .request("account/rateLimits/read", Value::Null)
-            .await?;
-        preferred_rate_limits(&response)
-            .map(|limits| codex_usage_limits(&limits, chrono::Utc::now()))
+            .await
+        {
+            Ok(response) => preferred_rate_limits(&response)
+                .map(|limits| codex_usage_limits(&limits, chrono::Utc::now())),
+            Err(error) => {
+                tracing::debug!(
+                    action = "codex.probe.rate_limits_skipped",
+                    error = %error,
+                    "optional rate-limit read failed; keeping the engine healthy"
+                );
+                None
+            }
+        }
     } else {
         None
     };
@@ -404,6 +434,20 @@ async fn run_probe(
         usage,
         account_type,
     })
+}
+
+/// Extracts the bare version from the app-server `userAgent`.
+///
+/// Real payloads look like
+/// `codex_cli_rs/0.174.0 (Mac OS 27.2.1; arm64) xterm-256color (assetiweave; 0.7.0)`, so the
+/// version is the first whitespace-delimited token after the program name rather than
+/// "everything after the last slash".
+fn parse_user_agent_version(agent: &str) -> Option<String> {
+    let rest = agent.split('/').nth(1)?;
+    rest.split_whitespace()
+        .next()
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
 }
 
 fn home_error(error: CodexHomeError) -> ProviderError {

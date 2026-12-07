@@ -99,3 +99,16 @@ fn default_sentinel_is_not_sent_to_codex() {
         Some("gpt-6.1-sol")
     );
 }
+
+#[test]
+fn user_agent_version_keeps_only_the_bare_semver() {
+    assert_eq!(
+        parse_user_agent_version("codex_cli_rs/0.174.0 (Mac OS 27.2.1; arm64) xterm-256color"),
+        Some("0.174.0".to_string())
+    );
+    assert_eq!(
+        parse_user_agent_version("codex/0.155.0"),
+        Some("0.155.0".to_string())
+    );
+    assert_eq!(parse_user_agent_version("no-slash"), None);
+}
