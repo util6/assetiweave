@@ -10,12 +10,18 @@
 //! compaction has no CLI equivalent in the current Claude Code build, so it is exported as
 //! `CLAUDE_CODE_COMPACT_IDLE_THREADS` for the child process (documented best-effort hint).
 
-use agent_contracts::{PermissionMode, ProviderInstanceConfig};
+use agent_contracts::{
+    PermissionMode, ProviderInstanceConfig, CLAUDE_AUTO_COMPACT_MAX_TOKENS,
+    CLAUDE_AUTO_COMPACT_MIN_TOKENS,
+};
 
 /// Lowest accepted auto-compact threshold, mirroring `--autocompact`'s documented floor.
-pub const AUTO_COMPACT_MIN: u64 = 100_000;
+///
+/// The bound is owned by `agent_contracts` so the write-path validation and the
+/// launch path cannot drift apart.
+pub const AUTO_COMPACT_MIN: u64 = CLAUDE_AUTO_COMPACT_MIN_TOKENS;
 /// Highest accepted auto-compact threshold.
-pub const AUTO_COMPACT_MAX: u64 = 1_000_000;
+pub const AUTO_COMPACT_MAX: u64 = CLAUDE_AUTO_COMPACT_MAX_TOKENS;
 
 /// Idle-thread compaction strategy.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

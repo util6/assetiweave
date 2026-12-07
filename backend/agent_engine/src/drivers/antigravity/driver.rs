@@ -373,6 +373,20 @@ impl ProviderAdapter for AntigravityDriver {
             // Antigravity exposes no health endpoint: the honest active answer is a real
             // `agy acp` handshake in a throw-away workspace, which also yields the models.
             match self.discover_models(config).await {
+                // A handshake that reports no models proves the runtime started but not that
+                // it can serve a turn: the account/plan behind this profile cannot be sent a
+                // model, so the instance is not ready. Passive probes stay untouched.
+                Ok(models) if models.is_empty() => {
+                    snapshot.models.clear();
+                    snapshot.state = ProviderHealthState::Error;
+                    snapshot.available = false;
+                    snapshot.error_code = Some("model_catalog_empty".to_string());
+                    snapshot.message = Some(
+                        "The Antigravity ACP handshake completed but advertised no models. \
+                         Sign in again or check the account plan."
+                            .to_string(),
+                    );
+                }
                 Ok(models) => {
                     snapshot.models = models;
                     snapshot.state = ProviderHealthState::Ready;

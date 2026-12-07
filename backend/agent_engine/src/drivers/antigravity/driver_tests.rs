@@ -41,6 +41,16 @@ impl StubTransport {
             closed: Mutex::new(Vec::new()),
         }
     }
+
+    /// A handshake that starts but advertises no models (expired / plan-less account).
+    fn without_models() -> Self {
+        let mut native = native_session();
+        native.config_options = Vec::new();
+        Self {
+            native,
+            closed: Mutex::new(Vec::new()),
+        }
+    }
 }
 
 fn native_session() -> AntigravityNativeSession {
@@ -284,6 +294,42 @@ async fn disabled_instances_report_disabled_even_when_installed() {
     assert!(status.installed);
     assert!(!status.available);
     assert_eq!(status.state, ProviderHealthState::Disabled);
+}
+
+#[tokio::test]
+async fn active_probe_marks_an_empty_model_catalog_as_error() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let factory = std::sync::Arc::new(FakeFactory::default());
+    factory.push(std::sync::Arc::new(StubTransport::without_models()));
+    let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
+    let config = config(temp.path(), "antigravity-work");
+    // Signed in, so the probe reaches the handshake instead of stopping at `auth_required`.
+    let token = driver
+        .instance_directories(&config)
+        .expect("directories")
+        .token_path();
+    std::fs::create_dir_all(token.parent().expect("token parent")).expect("token dir");
+    std::fs::write(&token, b"{}").expect("token");
+
+    let status = driver
+        .probe_status(&config, ProbeMode::ActiveRefresh)
+        .await
+        .expect("probe");
+    assert_eq!(status.state, ProviderHealthState::Error);
+    assert!(!status.available);
+    assert_eq!(status.error_code.as_deref(), Some("model_catalog_empty"));
+    assert!(status
+        .message
+        .unwrap_or_default()
+        .contains("advertised no models"));
+    assert!(status.models.is_empty());
+
+    // A passive probe never spawns the handshake and keeps the signed-in Ready answer.
+    let passive = driver
+        .probe_status(&config, ProbeMode::Passive)
+        .await
+        .expect("passive probe");
+    assert_eq!(passive.state, ProviderHealthState::Ready);
 }
 
 #[tokio::test]

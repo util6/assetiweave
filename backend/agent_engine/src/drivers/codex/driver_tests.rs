@@ -112,3 +112,114 @@ fn user_agent_version_keeps_only_the_bare_semver() {
     );
     assert_eq!(parse_user_agent_version("no-slash"), None);
 }
+
+fn protocol_error(message: &str) -> ProviderError {
+    ProviderError::Protocol {
+        operation: "codex_request".to_string(),
+        message: message.to_string(),
+        retryable: false,
+    }
+}
+
+#[test]
+fn optional_account_calls_tolerate_missing_methods_but_not_auth_failures() {
+    // A build/gateway that simply does not serve the method: degrade, keep the engine usable.
+    assert!(!is_authentication_failure(&protocol_error(
+        "Method not found"
+    )));
+    assert!(!is_authentication_failure(&protocol_error(
+        "unknown method: account/rateLimits/read"
+    )));
+    assert!(!is_authentication_failure(&protocol_error(
+        "workspace routing discovery timed out"
+    )));
+    // A signed-out account: the probe must not stay Ready.
+    assert!(is_authentication_failure(&protocol_error(
+        "401 Unauthorized"
+    )));
+    assert!(is_authentication_failure(&protocol_error(
+        "not logged in; run codex login"
+    )));
+    assert!(is_authentication_failure(&ProviderError::AuthRequired {
+        message: "codex login required".to_string(),
+        requires_sign_in: true,
+    }));
+}
+
+#[test]
+fn auth_class_probe_failures_land_in_error_with_a_message() {
+    let auth = protocol_error("Not authenticated");
+    assert_eq!(probe_failure_state(&auth), ProviderHealthState::Error);
+    assert!(auth.to_string().contains("Not authenticated"));
+    // The explicit `requiresOpenaiAuth` branch stays a warning: the runtime is installed.
+    assert_eq!(
+        probe_failure_state(&ProviderError::AuthRequired {
+            message: "Codex CLI is not authenticated".to_string(),
+            requires_sign_in: true,
+        }),
+        ProviderHealthState::Warning
+    );
+}
+
+#[test]
+fn isolated_instances_pin_home_while_native_primary_passes_the_host_home() {
+    let temp = tempfile::tempdir().expect("temp");
+    let driver = CodexDriver::with_host_home(temp.path());
+    let host_home = dirs::home_dir().expect("host home");
+
+    let mut isolated = config(&temp.path().join("shared"), &temp.path().join("work"));
+    isolated.storage_layout = agent_contracts::StorageLayout::T3Isolated;
+    let layout = driver.layout(&isolated);
+    let env = driver.environment(&isolated, &layout);
+    assert_ne!(
+        env["HOME"],
+        host_home.display().to_string(),
+        "an isolated instance must not inherit the host HOME"
+    );
+    assert!(
+        env["HOME"].contains("instances/codex-work"),
+        "isolated HOME must live under the instance sandbox: {}",
+        env["HOME"]
+    );
+    assert!(env.contains_key("XDG_CONFIG_HOME"));
+    assert_eq!(
+        env["CODEX_HOME"],
+        layout.process_home().display().to_string(),
+        "CODEX_HOME still points at this instance's Codex home"
+    );
+
+    let mut native = config(&temp.path().join("shared"), &temp.path().join("work"));
+    native.storage_layout = agent_contracts::StorageLayout::NativePrimary;
+    let native_env = driver.environment(&native, &driver.layout(&native));
+    assert_eq!(
+        native_env["HOME"],
+        temp.path().display().to_string(),
+        "a native-primary instance keeps host transparency"
+    );
+    assert!(!native_env.contains_key("XDG_CONFIG_HOME"));
+}
+
+#[test]
+fn declared_env_overrides_win_over_the_sandbox_plan() {
+    let temp = tempfile::tempdir().expect("temp");
+    let driver = CodexDriver::with_host_home(temp.path());
+    let mut isolated = config(&temp.path().join("shared"), &temp.path().join("work"));
+    isolated.storage_layout = agent_contracts::StorageLayout::T3Isolated;
+    isolated.env_overrides = vec![
+        agent_contracts::ProviderEnvVar {
+            name: "HOME".to_string(),
+            value: "~/custom-home".to_string(),
+            sensitive: false,
+            secret_ref: None,
+        },
+        agent_contracts::ProviderEnvVar {
+            name: "OPENAI_BASE_URL".to_string(),
+            value: "https://example.test/v1".to_string(),
+            sensitive: false,
+            secret_ref: None,
+        },
+    ];
+    let env = driver.environment(&isolated, &driver.layout(&isolated));
+    assert!(env["HOME"].ends_with("custom-home"));
+    assert_eq!(env["OPENAI_BASE_URL"], "https://example.test/v1");
+}

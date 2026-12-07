@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use agent_client_protocol::schema::v1::{
@@ -25,7 +24,9 @@ use crate::acp::{
     AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, SharedAcpFlavorHook,
 };
 use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
-use crate::sandbox::{build_child_environment, plan_layout, SandboxPlan};
+use crate::sandbox::{
+    app_cache_root, build_child_environment, plan_layout, ProbeScratchDir, SandboxPlan,
+};
 
 /// Opens an [`AcpSessionRuntime`] for a freshly resolved launch spec.
 ///
@@ -62,9 +63,6 @@ impl GenericAcpRuntimeConnector for SpawnProcessConnector {
         AcpSessionRuntime::spawn_process_with_hook(options, spawn, flavor).await
     }
 }
-
-/// Monotonic counter that keeps concurrent discovery workspaces distinct.
-static DISCOVERY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Generic ACP driver serving registry agents and user-provided local ACP commands.
 pub struct GenericAcpDriver {
@@ -210,35 +208,12 @@ impl ProviderAdapter for GenericAcpDriver {
             .map_err(|error| ProviderError::RuntimeUnavailable {
                 message: format!("cannot prepare ACP sandbox at {root_display}: {error}"),
             })?;
-        let discovery_dir = discovery_workspace(&plan);
-        tokio::fs::create_dir_all(&discovery_dir)
-            .await
-            .map_err(|error| ProviderError::RuntimeUnavailable {
-                message: format!(
-                    "cannot create ACP discovery workspace at {}: {error}",
-                    discovery_dir.display()
-                ),
-            })?;
+        let discovery_dir = ProbeScratchDir::create(&app_cache_root());
         let outcome = self
-            .run_model_discovery(config, &parsed, &plan, &discovery_dir)
+            .run_model_discovery(config, &parsed, &plan, discovery_dir.path())
             .await;
-        if let Err(error) = tokio::fs::remove_dir_all(&discovery_dir).await {
-            if outcome.is_ok() {
-                return Err(ProviderError::RuntimeUnavailable {
-                    message: format!(
-                        "cannot remove ACP discovery workspace at {}: {error}",
-                        discovery_dir.display()
-                    ),
-                });
-            }
-            tracing::warn!(
-                action = "generic_acp.discover_models.cleanup_warning",
-                instance_id = %config.instance_id,
-                workspace = %discovery_dir.display(),
-                error = %error,
-                "ACP model discovery failed and left a temporary workspace behind"
-            );
-        }
+        // Dropping the scratch directory deletes it, whether or not the handshake succeeded.
+        drop(discovery_dir);
         outcome
     }
 
@@ -470,14 +445,6 @@ fn build_launch_environment(
         }
     }
     child_env
-}
-
-/// Allocates a unique empty workspace under the instance cache for one discovery handshake.
-fn discovery_workspace(plan: &SandboxPlan) -> PathBuf {
-    let sequence = DISCOVERY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    plan.cache()
-        .join("model-discovery")
-        .join(format!("{}-{sequence}", std::process::id()))
 }
 
 fn discovery_thread_id() -> Result<ThreadId, ProviderError> {
