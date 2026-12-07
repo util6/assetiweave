@@ -30,7 +30,11 @@ use crate::drivers::codex::home::CodexHomeError;
 use crate::sandbox::{app_cache_root, ProbeScratchDir};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
-const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+/// `codex app-server` answers `initialize` only after it has read the host account state, so a
+/// real machine routinely needs 12-18s and occasionally more when the host is busy. The old 20s
+/// cap made an active probe flap between `Ready` and `Error` on the same machine, so the bound is
+/// calibrated to the measured worst case instead of cutting a healthy handshake short.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Declarative capabilities advertised by the Codex driver.
 pub(super) fn codex_capabilities() -> ProviderCapabilities {

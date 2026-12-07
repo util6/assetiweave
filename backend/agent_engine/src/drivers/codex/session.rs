@@ -30,7 +30,9 @@ use super::{
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Matches the probe bound in `driver.rs`: a real host `initialize` takes 12-18s once the app
+/// server has read the account state, and a tighter cap turns a healthy start into a timeout.
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Shared runtime state used by the session and its notification reader.
 pub(super) struct CodexSessionShared {
