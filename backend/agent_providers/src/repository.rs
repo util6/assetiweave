@@ -1,6 +1,6 @@
 use agent_contracts::{
-    DriverKind, PortablePath, ProviderEnvVar, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderStatusSnapshot, StorageLayout,
+    DriverKind, InstanceModelPreferences, PortablePath, ProviderEnvVar, ProviderInstanceConfig,
+    ProviderInstanceId, ProviderStatusSnapshot, StorageLayout,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use sqlx::{Row, SqlitePool};
@@ -327,6 +327,68 @@ impl ProviderRepository {
             .execute(&self.pool)
             .await?;
         Ok(result.rows_affected() > 0)
+    }
+
+    // ---- model preferences ----------------------------------------------
+
+    pub async fn upsert_model_preferences(
+        &self,
+        instance_id: &ProviderInstanceId,
+        preferences: &InstanceModelPreferences,
+    ) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO provider_model_preferences (instance_id, preferences_json, updated_at) \
+             VALUES (?1, ?2, ?3) \
+             ON CONFLICT(instance_id) DO UPDATE SET \
+               preferences_json = excluded.preferences_json, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(instance_id.as_str())
+        .bind(serde_json::to_string(preferences)?)
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_model_preferences(
+        &self,
+        instance_id: &ProviderInstanceId,
+    ) -> Result<InstanceModelPreferences, ProviderServiceError> {
+        let row = sqlx::query(
+            "SELECT preferences_json FROM provider_model_preferences WHERE instance_id = ?1",
+        )
+        .bind(instance_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => {
+                let raw = row.try_get::<String, _>("preferences_json")?;
+                Ok(serde_json::from_str(&raw).unwrap_or_default())
+            }
+            None => Ok(InstanceModelPreferences::default()),
+        }
+    }
+
+    /// Returns every persisted preference set, keyed by instance ID. Used by the
+    /// execution bridge to project model selectors without N+1 round-trips.
+    pub async fn list_model_preferences(
+        &self,
+    ) -> Result<Vec<(ProviderInstanceId, InstanceModelPreferences)>, ProviderServiceError> {
+        let rows = sqlx::query(
+            "SELECT instance_id, preferences_json FROM provider_model_preferences \
+             ORDER BY instance_id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let instance_id =
+                    ProviderInstanceId::parse(row.try_get::<String, _>("instance_id")?)?;
+                let raw = row.try_get::<String, _>("preferences_json")?;
+                Ok((instance_id, serde_json::from_str(&raw).unwrap_or_default()))
+            })
+            .collect()
     }
 
     // ---- quota sources --------------------------------------------------

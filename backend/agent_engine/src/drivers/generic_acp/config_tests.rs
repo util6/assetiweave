@@ -132,6 +132,8 @@ fn empty_resolved_program_is_rejected() {
         command: Some(String::new()),
         args: Vec::new(),
         env: Default::default(),
+        distribution_preference: None,
+        auth_method: None,
     };
     let (_root, plan) = plan();
     assert!(resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).is_err());
@@ -161,4 +163,45 @@ fn binary_override_allows_non_builtin_registry_agent() {
     let (_root, plan) = plan();
     let launch = resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).expect("launch");
     assert_eq!(launch.program, "/opt/custom/market-agent");
+}
+
+#[test]
+fn new_driver_config_keys_do_not_trip_deny_unknown_fields() {
+    // A saved detail-panel payload must still parse; otherwise "save succeeds,
+    // launch fails" — the exact failure mode `deny_unknown_fields` produces.
+    let config = instance(serde_json::json!({
+        "agent": "gemini",
+        "distributionPreference": "npx",
+        "authMethod": "oauth"
+    }));
+    let parsed = parse_instance_config(&config).expect("parse");
+    assert_eq!(parsed.distribution_preference.as_deref(), Some("npx"));
+    assert_eq!(parsed.auth_method.as_deref(), Some("oauth"));
+}
+
+#[test]
+fn auth_method_reaches_the_child_environment() {
+    let config = instance(serde_json::json!({
+        "command": "my-agent",
+        "authMethod": "api_key"
+    }));
+    let parsed = parse_instance_config(&config).expect("parse");
+    let (_root, plan) = plan();
+    let launch = resolve_launch(&config, &parsed, &AcpRegistry::builtin(), &plan).expect("launch");
+    assert_eq!(
+        launch
+            .env
+            .get("ASSETIWEAVE_ACP_AUTH_METHOD")
+            .map(String::as_str),
+        Some("api_key")
+    );
+}
+
+#[test]
+fn unknown_distribution_preference_is_rejected_at_parse_time() {
+    let config = instance(serde_json::json!({
+        "agent": "gemini",
+        "distributionPreference": "yarn"
+    }));
+    assert!(parse_instance_config(&config).is_err());
 }

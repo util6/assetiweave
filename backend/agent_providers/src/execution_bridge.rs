@@ -14,9 +14,9 @@ use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
-    EnsureThreadRequest, ModelDescriptor, ModelSelection, OpenSessionRequest, PermissionMode,
-    ProviderAdapter, ProviderAuthStatus, ProviderInstanceId, ProviderSession, ProviderSessionId,
-    ProviderThreadBinding, ThreadId, TurnUsage,
+    EnsureThreadRequest, InstanceModelPreferences, ModelDescriptor, ModelSelection,
+    OpenSessionRequest, PermissionMode, ProviderAdapter, ProviderAuthStatus, ProviderInstanceId,
+    ProviderSession, ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
@@ -30,6 +30,7 @@ use crate::{
         thread_id_for,
     },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
+    model_preferences::apply_model_preferences,
     service::ProviderService,
     session_leases::SessionLease,
 };
@@ -86,6 +87,8 @@ struct CachedTarget {
     error_code: Option<String>,
     error: Option<String>,
     models: Vec<ModelDescriptor>,
+    /// Favorite/hidden/order projection captured at cache-refresh time.
+    preferences: InstanceModelPreferences,
 }
 
 impl AssetCoreExecutionBridge {
@@ -111,6 +114,13 @@ impl AssetCoreExecutionBridge {
             .into_iter()
             .map(|record| (record.config.instance_id.clone(), record))
             .collect();
+        let preferences: HashMap<ProviderInstanceId, InstanceModelPreferences> = self
+            .service
+            .repository()
+            .list_model_preferences()
+            .await?
+            .into_iter()
+            .collect();
         let cached: Vec<CachedTarget> = snapshots
             .into_iter()
             .filter_map(|snapshot| {
@@ -130,6 +140,10 @@ impl AssetCoreExecutionBridge {
                     error_code: snapshot.error_code.clone(),
                     error: snapshot.message.clone(),
                     models: snapshot.models.clone(),
+                    preferences: preferences
+                        .get(&snapshot.instance_id)
+                        .cloned()
+                        .unwrap_or_default(),
                 })
             })
             .collect();
@@ -648,7 +662,10 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
                     .iter()
                     .find(|entry| entry.instance_id.as_ref() == Some(instance_id))
                 {
-                    return Ok(entry.models.clone());
+                    return Ok(apply_model_preferences(
+                        entry.models.clone(),
+                        &entry.preferences,
+                    ));
                 }
             }
             if let Some(legacy) = target.legacy_agent_id.as_deref() {
@@ -715,10 +732,16 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
             .discover_models(&record.config)
             .await
             .map_err(AgentExecutionPortError::Provider)?;
-        Ok(self
+        let merged = self
             .service
             .manifest()
-            .merge_models(record.driver(), models))
+            .merge_models(record.driver(), models);
+        let preferences = self
+            .service
+            .model_preferences(&record.config.instance_id)
+            .await
+            .unwrap_or_default();
+        Ok(apply_model_preferences(merged, &preferences))
     }
 
     fn list_available_targets(&self) -> Vec<AgentTargetSummary> {

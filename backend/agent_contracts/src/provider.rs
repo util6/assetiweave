@@ -294,6 +294,23 @@ impl ProviderInstanceConfig {
                     detail: format!("invalid env var name '{}'", var.name),
                 });
             }
+            // Environment variable names must be shell-portable identifiers. A name
+            // such as `FOO BAR` or `1FOO` would be dropped by the child process
+            // launcher without any diagnostic, so reject it at the contract layer.
+            let mut chars = var.name.chars();
+            let valid_identifier = chars.next().is_some_and(|first| {
+                (first.is_ascii_alphabetic() || first == '_')
+                    && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
+            });
+            if !valid_identifier {
+                return Err(ContractValidationError::InvalidField {
+                    field: "env_overrides".to_string(),
+                    detail: format!(
+                        "env var '{}' is not a valid identifier ([A-Za-z_][A-Za-z0-9_]*)",
+                        var.name
+                    ),
+                });
+            }
             if var.value.contains('\0') {
                 return Err(ContractValidationError::InvalidField {
                     field: "env_overrides".to_string(),
@@ -414,6 +431,48 @@ impl ModelDescriptor {
             context_window: None,
             option_descriptors: Vec::new(),
         }
+    }
+}
+
+/// Per-slug model preference entry persisted by the control plane.
+///
+/// The order of [`InstanceModelPreferences::models`] is the user's explicit
+/// ordering; slugs absent from the list keep their discovered order after the
+/// listed ones.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ModelPreference {
+    pub slug: String,
+    /// Pinned to the top of every model selector.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Removed from selectors while staying manageable in the detail panel.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// Complete per-instance model preference payload.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct InstanceModelPreferences {
+    /// Ordered preference entries; list order is the authoritative display order
+    /// for the slugs it contains.
+    #[serde(default)]
+    pub models: Vec<ModelPreference>,
+}
+
+impl InstanceModelPreferences {
+    /// Returns the preference entry for `slug`, if the user customized it.
+    pub fn get(&self, slug: &str) -> Option<&ModelPreference> {
+        self.models.iter().find(|entry| entry.slug == slug)
+    }
+
+    /// Drops empty slugs and deduplicates by slug, keeping the first occurrence.
+    pub fn normalized(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.models
+            .retain(|entry| !entry.slug.trim().is_empty() && seen.insert(entry.slug.clone()));
+        self
     }
 }
 

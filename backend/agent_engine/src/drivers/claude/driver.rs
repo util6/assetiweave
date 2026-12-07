@@ -584,13 +584,13 @@ impl ProviderAdapter for ClaudeDriver {
             .as_ref()
             .map(|selection| selection.model.as_str());
         let plan_mode = input.interaction_mode == agent_contracts::provider::InteractionMode::Plan;
-        let args = claude_launch_args(
-            &input.instance_config,
+        let args = claude_launch_args(crate::drivers::claude::ClaudeLaunchOptions {
+            config: &input.instance_config,
             model,
-            input.resume_native_thread_id.as_deref(),
+            resume_session: input.resume_native_thread_id.as_deref(),
             plan_mode,
-            input.permission_mode,
-        );
+            permission_mode: input.permission_mode,
+        });
         let protocol = ClaudeProtocol::spawn(&binary.to_string_lossy(), &args, &env, &input.cwd)?;
         let session = ClaudeSession::open(
             input.clone(),

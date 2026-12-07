@@ -12,10 +12,15 @@ import type { TaskView } from "../types/taskCenter";
 import type {
   AcpMarketCatalogView,
   AcpRegistrySourceView,
+  ProviderCustomModelInput,
+  ProviderEnvVarInput,
   ProviderInstanceView,
+  ProviderModelPreference,
+  ProviderRuntimeParamsInput,
   ProviderRuntimeView,
   ProviderStatusSnapshot,
   RegisterCustomProviderRuntimeInput,
+  UpdateRuntimeParamsResult,
 } from "../types/agentProviders";
 import { isTauriRuntime } from "./runtime";
 
@@ -82,15 +87,54 @@ export async function setProviderInstanceEnabled(
   });
 }
 
-/** 覆盖实例的「自定义补充模型」（不影响已发现/内置清单）。 */
+/** 覆盖实例的「自定义补充模型」（不影响已发现/内置清单，保留显示名称）。 */
 export async function updateProviderInstanceModels(
   instanceId: string,
-  models: string[],
+  models: ProviderCustomModelInput[],
 ): Promise<ProviderStatusSnapshot> {
   assertTauriRuntime();
   return invoke<ProviderStatusSnapshot>("update_provider_instance_models", {
     params: { instanceId, models },
   });
+}
+
+/**
+ * 保存运行参数（可执行路径覆盖 / 附加参数 / 默认模型 / 驱动专属项）。
+ *
+ * 只提交面板实际渲染的字段，桌面端在服务层做「读改写」补齐其余字段，
+ * 因此不会清空隔离目录、账号标识或凭据引用。
+ */
+export async function updateProviderInstanceRuntimeParams(
+  input: ProviderRuntimeParamsInput,
+): Promise<UpdateRuntimeParamsResult> {
+  assertTauriRuntime();
+  return invoke<UpdateRuntimeParamsResult>(
+    "update_provider_instance_runtime_params",
+    { params: input },
+  );
+}
+
+/** 保存环境变量行；敏感值落盘控制面凭证存储，读接口只回 `hasSecret`。 */
+export async function updateProviderInstanceEnvVars(
+  instanceId: string,
+  vars: ProviderEnvVarInput[],
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("update_provider_instance_env_vars", {
+    params: { instanceId, vars },
+  });
+}
+
+/** 保存模型收藏 / 隐藏 / 排序偏好。 */
+export async function updateProviderInstanceModelPreferences(
+  instanceId: string,
+  models: ProviderModelPreference[],
+): Promise<ProviderModelPreference[]> {
+  assertTauriRuntime();
+  return invoke<ProviderModelPreference[]>(
+    "update_provider_instance_model_preferences",
+    { params: { instanceId, models } },
+  );
 }
 
 /** 登记本机自定义 ACP 命令（可执行路径 + 字面量参数）。 */

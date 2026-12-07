@@ -12,6 +12,7 @@ import type {
   AcpMarketUpdateStatus,
   ProviderHealthState,
   ProviderInstanceView,
+  ProviderModelPreference,
   ProviderRuntimeForm,
   ProviderRuntimeRow,
   ProviderRuntimeSource,
@@ -350,6 +351,11 @@ function toRow(input: {
     managedDir: runtime?.managedDir ?? null,
     binaryPath: runtime?.binaryPath ?? null,
     launchArgs: runtime?.launchArgs ?? [],
+    binaryOverridePath: instance?.binaryOverridePath ?? null,
+    defaultModel: instance?.defaultModel ?? null,
+    driverConfig: instance?.driverConfig ?? null,
+    envVars: instance?.envVars ?? [],
+    modelPreferences: instance?.modelPreferences ?? [],
   };
 }
 
@@ -368,4 +374,52 @@ export function formatCheckedAt(value: string | null): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString();
+}
+
+/** 偏好索引：slug -> 偏好。 */
+export function preferenceIndex(
+  preferences: ProviderModelPreference[],
+): Map<string, ProviderModelPreference> {
+  return new Map(preferences.map((entry) => [entry.slug, entry]));
+}
+
+/**
+ * 按偏好（收藏置顶 / 隐藏 / 显式顺序）投影模型清单。
+ *
+ * 与 Rust `apply_model_preferences` 保持同一语义，供详情面板在本地即时预览。
+ * `includeHidden` 用于「模型管理」列表：隐藏项仍需出现以便撤销隐藏。
+ */
+export function groupModelsByPreference(
+  models: ProviderRuntimeRow["models"],
+  preferences: ProviderModelPreference[],
+  includeHidden = false,
+): ProviderRuntimeRow["models"] {
+  if (preferences.length === 0) {
+    return models.slice();
+  }
+  const bySlug = new Map(models.map((model) => [model.slug, model]));
+  const hidden = new Set(
+    preferences.filter((entry) => entry.hidden).map((entry) => entry.slug),
+  );
+  const ordered: ProviderRuntimeRow["models"] = [];
+  const emitted = new Set<string>();
+  for (const bucket of [true, false]) {
+    for (const entry of preferences) {
+      if (entry.favorite !== bucket) continue;
+      const model = bySlug.get(entry.slug);
+      if (model && !emitted.has(model.slug)) {
+        emitted.add(model.slug);
+        ordered.push(model);
+      }
+    }
+  }
+  for (const model of models) {
+    if (emitted.has(model.slug)) continue;
+    if (!includeHidden && hidden.has(model.slug)) continue;
+    emitted.add(model.slug);
+    ordered.push(model);
+  }
+  return includeHidden
+    ? ordered
+    : ordered.filter((model) => !hidden.has(model.slug));
 }
