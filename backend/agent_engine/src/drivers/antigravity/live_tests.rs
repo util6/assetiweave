@@ -35,7 +35,6 @@ fn spawns_lazily_so_no_process_starts_on_registration() {
     let factory = AgyAcpTransportFactory;
     let transport = factory
         .spawn(&plan("/nonexistent/agy-for-test"))
-        .ok()
         .expect("lazy construction");
     assert!(Arc::strong_count(&transport) >= 1);
 }

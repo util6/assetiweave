@@ -149,7 +149,7 @@ pub fn is_safe_inherited(name: &str) -> bool {
 }
 
 fn is_parent_session_marker(upper: &str) -> bool {
-    PARENT_SESSION_MARKERS.iter().any(|marker| upper == *marker)
+    PARENT_SESSION_MARKERS.contains(&upper)
         || PARENT_SESSION_PREFIXES
             .iter()
             .any(|prefix| upper.starts_with(prefix))
