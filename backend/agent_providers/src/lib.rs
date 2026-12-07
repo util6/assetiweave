@@ -40,6 +40,9 @@ pub use acp_market::{
     AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketService,
     AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
 };
+pub use bootstrap::{
+    bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
+};
 pub use cockpit::{
     CockpitAccountCandidate, CockpitImportItemStatus, CockpitImportPaths, CockpitImportPreview,
     CockpitImportPreviewItem, CockpitImportReport, CockpitImporter,

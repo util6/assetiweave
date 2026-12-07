@@ -215,7 +215,11 @@ impl AntigravityDriver {
         }
         let directories =
             resolve_instance_directories(&self.state_dir, &config.instance_id, layout)?;
-        let profile = if write_profile {
+        // A native-primary profile *is* the developer's real Gemini home. Creating its
+        // directories, chmod-ing them or rewriting `settings.json` would mutate the host's own
+        // Antigravity install, so only a genuinely isolated profile is prepared.
+        let isolated = layout == agent_contracts::StorageLayout::T3Isolated;
+        let profile = if write_profile && isolated {
             prepare_profile(&directories, &auth, self.platform)?
         } else {
             AntigravityProfile::from_directories(&directories)
@@ -236,6 +240,7 @@ impl AntigravityDriver {
             platform: self.platform,
             runtime_temp_directory: None,
             extra_args: &config.launch_args,
+            native_profile: layout == agent_contracts::StorageLayout::NativePrimary,
         })?;
         Ok(PreparedInstance {
             profile,
@@ -282,7 +287,7 @@ impl ProviderAdapter for AntigravityDriver {
     async fn probe_status(
         &self,
         config: &ProviderInstanceConfig,
-        _mode: ProbeMode,
+        mode: ProbeMode,
     ) -> Result<ProviderStatusSnapshot, ProviderError> {
         if config.driver != DriverKind::Antigravity {
             return Err(validation(format!(
@@ -345,7 +350,7 @@ impl ProviderAdapter for AntigravityDriver {
         if !installed && message.is_none() {
             message = Some("The Antigravity runtime is not installed.".to_string());
         }
-        Ok(ProviderStatusSnapshot {
+        let mut snapshot = ProviderStatusSnapshot {
             instance_id: config.instance_id.clone(),
             driver: DriverKind::Antigravity,
             display_name: config.display_name.clone(),
@@ -363,14 +368,36 @@ impl ProviderAdapter for AntigravityDriver {
             checked_at: Utc::now(),
             error_code,
             message,
-        })
+        };
+        if mode == ProbeMode::ActiveRefresh && snapshot.installed && config.enabled {
+            // Antigravity exposes no health endpoint: the honest active answer is a real
+            // `agy acp` handshake in a throw-away workspace, which also yields the models.
+            match self.discover_models(config).await {
+                Ok(models) => {
+                    snapshot.models = models;
+                    snapshot.state = ProviderHealthState::Ready;
+                    snapshot.available = true;
+                    snapshot.error_code = None;
+                    snapshot.message = None;
+                }
+                Err(error) => {
+                    snapshot.state = ProviderHealthState::Error;
+                    snapshot.available = false;
+                    snapshot.error_code = Some(error.error_code().to_string());
+                    snapshot.message = Some(error.to_string());
+                }
+            }
+            snapshot.checked_at = Utc::now();
+        }
+        Ok(snapshot)
     }
 
     async fn discover_models(
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let prepared = self.prepare(config, config.storage_layout, None, true)?;
+        let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
+        let prepared = self.prepare(config, config.storage_layout, Some(scratch.path()), true)?;
         let transport = self.transport_factory.spawn(&prepared.plan)?;
         transport
             .initialize(client_info(prepared.executable.version.as_deref()))

@@ -361,13 +361,23 @@ async fn open_session_isolates_each_account_and_strips_host_credentials() {
 }
 
 #[tokio::test]
-async fn open_session_rejects_the_unimplemented_native_layout() {
+async fn open_session_reuses_the_native_gemini_home() {
     let temp = tempfile::tempdir().expect("tempdir");
     let factory = std::sync::Arc::new(FakeFactory::default());
     let driver = driver(temp.path(), std::sync::Arc::clone(&factory));
     let mut config = config(temp.path(), "antigravity-work");
     config.storage_layout = StorageLayout::NativePrimary;
-    let result = driver
+
+    let directories = driver
+        .instance_directories(&config)
+        .expect("native directories resolve");
+    assert_eq!(
+        directories.profile,
+        dirs::home_dir().expect("host home").join(".gemini"),
+        "native primary points the profile at the developer's real Antigravity home"
+    );
+
+    let session = driver
         .open_session(OpenSessionRequest {
             thread_id: ThreadId::parse("thread-1").expect("thread"),
             provider_session_id: ProviderSessionId::parse("session-1").expect("session"),
@@ -380,17 +390,10 @@ async fn open_session_rejects_the_unimplemented_native_layout() {
             model_selection: None,
             resume_native_thread_id: None,
         })
-        .await;
-    let error = match result {
-        Ok(_) => panic!("native layout must be rejected"),
-        Err(error) => error,
-    };
-    assert!(matches!(
-        error,
-        agent_contracts::ProviderError::UnsupportedCapability { capability, .. }
-            if capability == "storage_layout.native_primary"
-    ));
-    assert_eq!(factory.spawns(), 0);
+        .await
+        .expect("a native session opens over the host profile");
+    assert_eq!(factory.spawns(), 1);
+    drop(session);
 }
 
 #[tokio::test]

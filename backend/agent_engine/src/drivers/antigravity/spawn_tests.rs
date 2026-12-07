@@ -54,6 +54,7 @@ fn launch_plan(profile: &AntigravityProfile) -> AntigravityLaunchPlan {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &["--debug".to_string()],
+        native_profile: false,
     })
     .expect("launch plan")
 }
@@ -152,6 +153,7 @@ fn api_key_methods_inject_only_their_own_credential() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &[],
+        native_profile: false,
     })
     .expect("launch plan");
     assert_eq!(
@@ -180,6 +182,7 @@ fn incomplete_auth_configuration_blocks_spawning() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: None,
         extra_args: &[],
+        native_profile: false,
     })
     .expect_err("missing key rejected");
     assert!(matches!(error, ProviderError::Validation { .. }));
@@ -215,6 +218,7 @@ fn runtime_temp_override_replaces_the_profile_temp() {
         platform: AntigravityPlatform::MacOs,
         runtime_temp_directory: Some(&runtime_temp),
         extra_args: &[],
+        native_profile: false,
     })
     .expect("launch plan");
     assert_eq!(
@@ -243,6 +247,7 @@ fn linux_ca_bundle_is_injected_only_when_the_host_has_none() {
         platform: AntigravityPlatform::Linux,
         runtime_temp_directory: None,
         extra_args: &[],
+        native_profile: false,
     })
     .expect("launch plan");
     assert_eq!(
@@ -260,6 +265,7 @@ fn linux_ca_bundle_is_injected_only_when_the_host_has_none() {
         platform: AntigravityPlatform::Linux,
         runtime_temp_directory: None,
         extra_args: &[],
+        native_profile: false,
     })
     .expect("launch plan");
     assert_eq!(
@@ -278,6 +284,7 @@ fn windows_temp_aliases_are_both_set() {
         &AntigravityAuthConfig::personal(),
         AntigravityPlatform::Windows,
         None,
+        false,
     );
     let expected = profile.temp_directory.to_string_lossy().to_string();
     assert_eq!(environment.get("TEMP"), Some(&expected));

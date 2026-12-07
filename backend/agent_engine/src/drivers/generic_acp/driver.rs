@@ -11,8 +11,9 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_contracts::{
     DriverKind, ModelDescriptor, OpenSessionRequest, PermissionMode, ProbeMode, ProviderAdapter,
-    ProviderCapabilities, ProviderError, ProviderInstanceConfig, ProviderOptionDescriptor,
-    ProviderSession, ProviderSessionId, ProviderStatusSnapshot, StorageLayout, ThreadId,
+    ProviderCapabilities, ProviderError, ProviderHealthState, ProviderInstanceConfig,
+    ProviderOptionDescriptor, ProviderSession, ProviderSessionId, ProviderStatusSnapshot,
+    StorageLayout, ThreadId,
 };
 use async_trait::async_trait;
 
@@ -162,16 +163,35 @@ impl ProviderAdapter for GenericAcpDriver {
     async fn probe_status(
         &self,
         config: &ProviderInstanceConfig,
-        _mode: ProbeMode,
+        mode: ProbeMode,
     ) -> Result<ProviderStatusSnapshot, ProviderError> {
         let parsed = parse_instance_config(config)?;
         let plan = self.plan(config);
         let launch = resolve_launch(config, &parsed, &self.registry, &plan)?;
-        Ok(passive_status(
-            config,
-            &generic_capabilities(),
-            &launch.program,
-        ))
+        let mut snapshot = passive_status(config, &generic_capabilities(), &launch.program);
+        if mode == ProbeMode::Passive {
+            return Ok(snapshot);
+        }
+        // An ACP agent has no separate health endpoint: the only honest "active" answer is a
+        // real handshake. Discovery spawns the agent in a throw-away workspace, so this both
+        // proves the launch vector works and returns the dynamic model catalog.
+        match self.discover_models(config).await {
+            Ok(models) => {
+                snapshot.models = models;
+                snapshot.state = ProviderHealthState::Ready;
+                snapshot.available = true;
+                snapshot.error_code = None;
+                snapshot.message = None;
+            }
+            Err(error) => {
+                snapshot.models.clear();
+                snapshot.state = ProviderHealthState::Error;
+                snapshot.available = false;
+                snapshot.error_code = Some(error.error_code().to_string());
+                snapshot.message = Some(error.to_string());
+            }
+        }
+        Ok(snapshot)
     }
 
     async fn discover_models(

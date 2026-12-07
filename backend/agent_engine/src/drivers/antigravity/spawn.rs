@@ -72,6 +72,12 @@ pub struct AntigravityLaunchInput<'a> {
     pub platform: AntigravityPlatform,
     pub runtime_temp_directory: Option<&'a Path>,
     pub extra_args: &'a [String],
+    /// True when the profile *is* the developer's real Gemini home (NativePrimary).
+    ///
+    /// A native profile must keep the host's own auth story: forcing file-based token storage
+    /// or pretending to run over SSH would hide the real keyring login and make every ACP
+    /// handshake fail with `Authentication required`.
+    pub native_profile: bool,
 }
 
 fn first_absolute_file(candidates: impl IntoIterator<Item = String>) -> Option<String> {
@@ -115,15 +121,43 @@ pub fn strip_host_environment(base_env: &BTreeMap<String, String>) -> BTreeMap<S
         .collect()
 }
 
-/// Builds the fully isolated environment for an Antigravity process.
+/// Builds the environment for an Antigravity process.
+///
+/// A native (`NativePrimary`) profile inherits the host environment untouched so the CLI keeps
+/// its real sign-in; an isolated profile is stripped of foreign credentials and pinned to
+/// file-based token storage.
 pub fn build_instance_environment(
     profile: &AntigravityProfile,
     base_env: &BTreeMap<String, String>,
     auth: &AntigravityAuthConfig,
     platform: AntigravityPlatform,
     runtime_temp_directory: Option<&Path>,
+    native_profile: bool,
 ) -> BTreeMap<String, String> {
-    let mut environment = strip_host_environment(base_env);
+    let mut environment = if native_profile {
+        base_env.clone()
+    } else {
+        strip_host_environment(base_env)
+    };
+    if native_profile {
+        // Exactly the host CLI configuration: same Gemini home, same auth, same network.
+        environment.insert(
+            "GEMINI_HOME".to_string(),
+            profile.gemini_home.to_string_lossy().to_string(),
+        );
+        let temp_directory = runtime_temp_directory.unwrap_or(&profile.temp_directory);
+        environment.insert(
+            platform.temp_env_var().to_string(),
+            temp_directory.to_string_lossy().to_string(),
+        );
+        if let Some(alias) = platform.temp_env_alias() {
+            environment.insert(
+                alias.to_string(),
+                temp_directory.to_string_lossy().to_string(),
+            );
+        }
+        return environment;
+    }
     if let Some((name, value)) = auth.credential_env() {
         environment.insert(name.to_string(), value.to_string());
     }
@@ -199,6 +233,7 @@ pub fn build_launch_plan(
             input.auth,
             input.platform,
             input.runtime_temp_directory,
+            input.native_profile,
         ),
         resume_mode: ANTIGRAVITY_RESUME_MODE,
     })

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use agent_contracts::{ProviderError, ProviderInstanceId, StorageLayout};
+use agent_contracts::{ProviderInstanceId, StorageLayout};
 
 use super::*;
 
@@ -76,21 +76,21 @@ fn acp_paths_stay_inside_the_instance_profile() {
 }
 
 #[test]
-fn native_primary_layout_is_rejected_explicitly() {
-    let error = resolve_instance_directories(
+fn native_primary_layout_reuses_the_host_gemini_home() {
+    let dirs = resolve_instance_directories(
         Path::new("/state"),
         &instance("work"),
         StorageLayout::NativePrimary,
     )
-    .expect_err("native primary is not implemented");
-    match error {
-        ProviderError::UnsupportedCapability {
-            capability,
-            message,
-        } => {
-            assert_eq!(capability, "storage_layout.native_primary");
-            assert!(message.contains("T3-isolated"));
-        }
-        other => panic!("unexpected error: {other:?}"),
-    }
+    .expect("native primary resolves");
+    let home = dirs::home_dir().expect("host home");
+    assert_eq!(dirs.profile, home.join(".gemini"));
+    assert_eq!(
+        dirs.acp_directory(),
+        home.join(".gemini").join("antigravity-acp")
+    );
+    assert!(
+        dirs.runtime_temp.starts_with(Path::new("/state")),
+        "only the runtime temp directory stays inside app state"
+    );
 }

@@ -416,27 +416,6 @@ async fn passive_probe_never_connects_to_an_agent() {
 }
 
 #[tokio::test]
-async fn active_refresh_probe_stays_passive_until_models_are_discovered() {
-    let root = tempfile::tempdir().expect("root");
-    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
-    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
-    let status = driver
-        .probe_status(
-            &config(serde_json::json!({"command": "echo"})),
-            ProbeMode::ActiveRefresh,
-        )
-        .await
-        .expect("status");
-
-    assert!(status.models.is_empty());
-    assert_eq!(
-        connector.spawns(),
-        0,
-        "status probing stays passive; active discovery runs through discover_models"
-    );
-}
-
-#[tokio::test]
 async fn open_session_rejects_missing_executable() {
     let root = tempfile::tempdir().expect("root");
     let driver = GenericAcpDriver::new(root.path());
@@ -462,4 +441,53 @@ async fn open_session_rejects_missing_executable() {
 fn generic_capabilities_have_no_native_permission_enforcement() {
     assert!(!generic_capabilities().native_permission_enforcement);
     assert!(generic_capabilities().supports_mcp_tools);
+}
+
+#[tokio::test]
+async fn active_probe_completes_a_real_handshake_and_reports_models() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript {
+        config_options: config_options_fixture(),
+        ..ReplayScript::default()
+    }));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector.clone());
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "true"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert!(status.installed);
+    assert!(status.available);
+    assert_eq!(status.state, agent_contracts::ProviderHealthState::Ready);
+    assert_eq!(
+        status.models.len(),
+        2,
+        "the dedicated model select is the catalog"
+    );
+    assert_eq!(connector.spawns(), 1, "one throw-away handshake process");
+}
+
+#[tokio::test]
+async fn active_probe_reports_a_failed_handshake_as_an_error_state() {
+    let root = tempfile::tempdir().expect("root");
+    let connector = Arc::new(ReplayConnector::new(ReplayScript::default()));
+    let driver = GenericAcpDriver::new(root.path()).with_connector(connector);
+    let status = driver
+        .probe_status(
+            &config(serde_json::json!({"command": "true"})),
+            ProbeMode::ActiveRefresh,
+        )
+        .await
+        .expect("status");
+
+    assert!(!status.available);
+    assert_eq!(
+        status.state,
+        agent_contracts::ProviderHealthState::Error,
+        "a handshake that advertises no model catalog is not Ready"
+    );
+    assert!(status.models.is_empty());
 }
