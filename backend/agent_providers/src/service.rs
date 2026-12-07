@@ -227,24 +227,26 @@ impl ProviderService {
             .await
     }
 
-    /// Reads the cached ACP marketplace snapshot without making any network request,
-    /// falling back to the curated builtin snapshot on cold start.
+    /// Reads the cached ACP marketplace snapshot for `source` without making any
+    /// network request, falling back to the curated builtin snapshot on cold start.
     pub async fn acp_market_catalog_passive(
         &self,
+        source: &str,
     ) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
-            .catalog_passive()
+            .catalog_passive(source)
             .await
     }
 
-    /// Reads the cached ACP marketplace snapshot directly without any network call.
+    /// Reads the cached ACP marketplace snapshot for `source` without any network call.
     pub async fn acp_market_catalog_offline(
         &self,
+        source: &str,
     ) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let client = RegistryClient::new(RegistryCache::at_home(&self.paths.home_dir))?;
         AcpMarketService::new(client, self.repository.clone())
-            .catalog_offline()
+            .catalog_offline(source)
             .await
     }
 

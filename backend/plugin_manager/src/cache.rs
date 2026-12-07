@@ -174,6 +174,24 @@ impl RegistryCache {
     }
 }
 
+/// Derives the on-disk cache namespace for one `source`.
+///
+/// A registry namespace alone is not a cache key: when the user repoints a
+/// market at a mirror or a local snapshot, the cached document and its `ETag`
+/// belong to the *old* source. Scoping the namespace with a stable fingerprint
+/// of the source keeps each source's bytes and validators in their own
+/// directory, so a switch is a cache miss instead of a stale hit.
+pub fn scoped_namespace(namespace: &str, source: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::digest(source.trim().as_bytes());
+    let fingerprint = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("{namespace}.s{fingerprint}")
+}
+
 /// Writes `bytes` to `path` through a sibling temp file, so a reader never
 /// observes a partially written cache file.
 async fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), RegistryError> {

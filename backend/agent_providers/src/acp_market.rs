@@ -716,9 +716,14 @@ impl AcpMarketService {
     }
 
     /// Reads the cached ACP marketplace snapshot directly without making any
-    /// network request, falling back to the curated builtin snapshot on cold start.
-    pub async fn catalog_passive(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
-        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+    /// network request, falling back to the curated builtin snapshot on cold
+    /// start. The cache is scoped to `source`, so a freshly switched source
+    /// reads as a cold start instead of replaying the previous source.
+    pub async fn catalog_passive(
+        &self,
+        source: &str,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
         let installed = self.installed_runtimes().await?;
         Ok(synthesize(
             snapshot,
@@ -729,20 +734,24 @@ impl AcpMarketService {
         ))
     }
 
-    /// Reads the cached ACP marketplace snapshot directly without making any
-    /// network request or falling back to the builtin snapshot.
-    pub async fn catalog_offline(&self) -> Result<AcpMarketCatalog, ProviderServiceError> {
+    /// Reads the cached ACP marketplace snapshot for `source` directly without
+    /// making any network request or falling back to the builtin snapshot.
+    pub async fn catalog_offline(
+        &self,
+        source: &str,
+    ) -> Result<AcpMarketCatalog, ProviderServiceError> {
+        let namespace = cache_namespace(source);
         let entry = self
             .client
             .cache()
-            .load(ACP_MARKET_NAMESPACE)
+            .load(&namespace)
             .await
             .map_err(|error| {
                 ProviderServiceError::invalid(format!("failed to read ACP market cache: {error}"))
             })?
             .ok_or_else(|| ProviderServiceError::NotFound {
                 entity: "acp market cache",
-                id: ACP_MARKET_NAMESPACE.to_string(),
+                id: namespace.clone(),
             })?;
         let snapshot = parse_snapshot(&entry.bytes)?;
         let installed = self.installed_runtimes().await?;
@@ -764,7 +773,19 @@ impl AcpMarketService {
         Option<DateTime<Utc>>,
         Option<String>,
     ) {
-        match self.client.fetch(ACP_MARKET_NAMESPACE, source).await {
+        let namespace = cache_namespace(source);
+        // Capture the last known-good snapshot *before* the fetch can overwrite
+        // it, so an unparsable upstream response can be rolled back instead of
+        // poisoning the cache for the next passive read.
+        let previous = self
+            .client
+            .cache()
+            .load(&namespace)
+            .await
+            .ok()
+            .flatten()
+            .filter(|entry| parse_snapshot(&entry.bytes).is_ok());
+        match self.client.fetch(&namespace, source).await {
             Ok(document) => {
                 let state = source_state_from_origin(document.origin());
                 let cached_at = document.cached_at();
@@ -772,12 +793,27 @@ impl AcpMarketService {
                     Ok(snapshot) => (snapshot, state, cached_at, None),
                     Err(error) => {
                         // A downloadable but unparsable document must not drop
-                        // straight to the curated snapshot: a still-valid disk
-                        // cache (e.g. from an earlier good fetch) is preferable.
-                        // Carry the parse reason so the degradation is diagnosable.
+                        // straight to the curated snapshot: the previous good
+                        // cache for this same source is preferable. Carry the
+                        // parse reason so the degradation is diagnosable.
                         let reason =
                             format!("remote ACP registry snapshot was unparsable: {error}");
-                        let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                        if let Some(entry) = previous {
+                            let snapshot = parse_snapshot(&entry.bytes).unwrap_or_default();
+                            // Restore the good bytes the failed fetch replaced.
+                            let _ = self
+                                .client
+                                .cache()
+                                .store(&namespace, &entry.bytes, &entry.meta)
+                                .await;
+                            return (
+                                snapshot,
+                                AcpMarketSourceState::CachedOffline,
+                                Some(entry.meta.fetched_at),
+                                Some(format!("{reason}; served offline disk cache")),
+                            );
+                        }
+                        let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
                         let notice = match state {
                             AcpMarketSourceState::CachedOffline => {
                                 format!("{reason}; served offline disk cache")
@@ -792,7 +828,7 @@ impl AcpMarketService {
             // a hard error means there was no usable cache, so fall back to the
             // disk cache directly and then to the curated snapshot.
             Err(error) => {
-                let (snapshot, state, cached_at) = self.disk_cache_or_builtin().await;
+                let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
                 let notice = match state {
                     AcpMarketSourceState::CachedOffline => None,
                     _ => Some(format!(
@@ -806,12 +842,14 @@ impl AcpMarketService {
 
     async fn disk_cache_or_builtin(
         &self,
+        source: &str,
     ) -> (
         AcpRegistrySnapshot,
         AcpMarketSourceState,
         Option<DateTime<Utc>>,
     ) {
-        if let Ok(Some(entry)) = self.client.cache().load(ACP_MARKET_NAMESPACE).await {
+        let namespace = cache_namespace(source);
+        if let Ok(Some(entry)) = self.client.cache().load(&namespace).await {
             if let Ok(snapshot) = parse_snapshot(&entry.bytes) {
                 return (
                     snapshot,
@@ -832,6 +870,16 @@ impl AcpMarketService {
             .map(|record| (record.driver.clone(), record))
             .collect())
     }
+}
+
+/// Source-scoped cache namespace.
+///
+/// The plain [`ACP_MARKET_NAMESPACE`] stays the human-facing identity, but every
+/// disk read/write goes through a namespace that also fingerprints `source`, so
+/// switching the registry source can never revalidate or replay another
+/// source's cached document.
+fn cache_namespace(source: &str) -> String {
+    plugin_manager::scoped_namespace(ACP_MARKET_NAMESPACE, source)
 }
 
 /// Parses the shipped curated snapshot so the catalog is never empty.

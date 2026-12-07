@@ -413,7 +413,7 @@ async fn first_fetch_caches_then_revalidates_with_etag() {
         .home_dir
         .join("cache")
         .join("plugin-registry")
-        .join(ACP_MARKET_NAMESPACE)
+        .join(plugin_manager::scoped_namespace(ACP_MARKET_NAMESPACE, &url))
         .join("document.bin");
     assert!(
         cache_document.is_file(),
@@ -448,9 +448,11 @@ async fn offline_reuses_valid_disk_cache() {
         .expect("warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::Remote);
 
+    // Same source, now unreachable: the scoped disk cache is still valid.
+    drop(server);
     let offline = ts
         .service
-        .acp_market_catalog(&unreachable_registry_url().await)
+        .acp_market_catalog(&url)
         .await
         .expect("offline cache");
     assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
@@ -486,23 +488,31 @@ fn corrupt_local_source(base: &std::path::Path) -> String {
 async fn corrupt_snapshot_prefers_valid_disk_cache_over_builtin() {
     let ts = TestService::new().await;
     let body = registry_fixture();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let handler_calls = std::sync::Arc::clone(&calls);
     let server = MockRegistryServer::start(move |_request| {
-        MockRegistryReply::document(body.clone(), "\"v1\"")
+        // First response is a valid document; every later one is unparsable so
+        // the same source degrades to its still-valid scoped disk cache.
+        if handler_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            MockRegistryReply::document(body.clone(), "\"v1\"")
+        } else {
+            MockRegistryReply::document(b"{ not valid json".to_vec(), "\"v2\"")
+        }
     })
     .await;
+    let url = server.url("registry.json");
     let warm = ts
         .service
-        .acp_market_catalog(&server.url("registry.json"))
+        .acp_market_catalog(&url)
         .await
         .expect("warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::Remote);
 
-    // A downloadable but unparsable source must reuse the still-valid disk cache
-    // instead of dropping straight to the curated builtin snapshot.
-    let corrupt = corrupt_local_source(ts.dir.path());
+    // A downloadable but unparsable response must reuse the still-valid disk
+    // cache for the *same* source instead of dropping to the curated snapshot.
     let catalog = ts
         .service
-        .acp_market_catalog(&corrupt)
+        .acp_market_catalog(&url)
         .await
         .expect("offline cache fallback");
     assert_eq!(catalog.source, AcpMarketSourceState::CachedOffline);
@@ -533,7 +543,10 @@ async fn corrupt_snapshot_without_cache_falls_back_to_builtin_with_reason() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
     let ts = TestService::new().await;
-    let missing = ts.service.acp_market_catalog_offline().await;
+    let missing = ts
+        .service
+        .acp_market_catalog_offline(&unreachable_registry_url().await)
+        .await;
     assert!(matches!(
         missing,
         Err(crate::ProviderServiceError::NotFound {
@@ -556,7 +569,7 @@ async fn catalog_offline_reads_disk_cache_or_returns_not_found() {
 
     let offline = ts
         .service
-        .acp_market_catalog_offline()
+        .acp_market_catalog_offline(&server.url("registry.json"))
         .await
         .expect("offline cache hit");
     assert_eq!(offline.source, AcpMarketSourceState::CachedOffline);
@@ -569,7 +582,7 @@ async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_ca
     let ts = TestService::new().await;
     let cold = ts
         .service
-        .acp_market_catalog_passive()
+        .acp_market_catalog_passive(ACP_REGISTRY_SOURCE)
         .await
         .expect("passive cold start uses builtin");
     assert_eq!(cold.source, AcpMarketSourceState::BuiltinFallback);
@@ -588,7 +601,7 @@ async fn catalog_passive_falls_back_to_builtin_before_first_fetch_then_reuses_ca
 
     let warm = ts
         .service
-        .acp_market_catalog_passive()
+        .acp_market_catalog_passive(&server.url("registry.json"))
         .await
         .expect("passive warm cache");
     assert_eq!(warm.source, AcpMarketSourceState::CachedOffline);
@@ -713,4 +726,79 @@ fn validate_registry_source_accepts_https_and_existing_absolute_paths() {
             "{reason} must be rejected: {raw}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switching_source_never_reuses_another_sources_cache() {
+    let ts = TestService::new().await;
+    let body_a = r#"{"agents":[{"id":"alpha-agent","name":"Alpha","version":"1.0.0",
+      "description":"a","distribution":{"npx":{"package":"alpha@1.0.0"}}}]}"#;
+    let body_b = r#"{"agents":[{"id":"beta-agent","name":"Beta","version":"1.0.0",
+      "description":"b","distribution":{"npx":{"package":"beta@1.0.0"}}}]}"#;
+
+    let server_a = MockRegistryServer::start(move |_request| {
+        MockRegistryReply::document(body_a.to_string(), "\"a\"")
+    })
+    .await;
+    // The second CDN honours *any* matching validator, which is exactly how an
+    // unscoped cache would silently keep serving source A's document.
+    let body_b_owned = body_b.to_string();
+    let server_b = MockRegistryServer::start(move |request| {
+        if request.if_none_match.as_deref() == Some("\"a\"") {
+            MockRegistryReply::NotModified
+        } else {
+            MockRegistryReply::document(body_b_owned.clone(), "\"b\"")
+        }
+    })
+    .await;
+
+    let url_a = server_a.url("registry.json");
+    let url_b = server_b.url("registry.json");
+
+    let from_a = ts
+        .service
+        .acp_market_catalog(&url_a)
+        .await
+        .expect("source a");
+    assert_eq!(from_a.source, AcpMarketSourceState::Remote);
+    assert!(from_a.entries.iter().any(|entry| entry.id == "alpha-agent"));
+
+    let from_b = ts
+        .service
+        .acp_market_catalog(&url_b)
+        .await
+        .expect("source b");
+    assert_eq!(
+        from_b.source,
+        AcpMarketSourceState::Remote,
+        "a new source must be fetched, never revalidated against another source's ETag"
+    );
+    assert!(from_b.entries.iter().any(|entry| entry.id == "beta-agent"));
+    assert!(!from_b.entries.iter().any(|entry| entry.id == "alpha-agent"));
+    assert!(
+        !server_b.requests()[0].is_conditional(),
+        "the first request to a new source must not send a foreign validator"
+    );
+
+    // Passive/offline reads are source-aware too: switching to a source that has
+    // never been fetched must not surface source A's cached catalog.
+    let passive = ts
+        .service
+        .acp_market_catalog_passive(&server_b.url("other.json"))
+        .await
+        .expect("passive for unseen source");
+    assert_eq!(passive.source, AcpMarketSourceState::BuiltinFallback);
+    assert!(!passive
+        .entries
+        .iter()
+        .any(|entry| entry.id == "alpha-agent"));
+
+    let offline = ts
+        .service
+        .acp_market_catalog_offline(&server_b.url("other.json"))
+        .await;
+    assert!(
+        offline.is_err(),
+        "offline read for an unfetched source has no cache"
+    );
 }
