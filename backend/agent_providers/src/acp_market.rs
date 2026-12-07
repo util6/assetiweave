@@ -24,7 +24,7 @@ use crate::{
     domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     repository::ProviderRepository,
-    runtime::{BinaryArchiveInstall, PackageRuntimeInstall},
+    runtime::{BinaryArchiveInstall, PackageRuntimeInstall, OPENCODE_AGENT_ID},
 };
 
 /// Dedicated cache namespace so ACP snapshots never collide with the
@@ -314,8 +314,16 @@ pub fn first_class_driver_for_registry_id(id: &str) -> Option<DriverKind> {
 /// Each ACP agent is recorded as its own `Custom(<id>)` runtime family so the
 /// per-entry installed version is unambiguous (a single shared `GenericAcp`
 /// row could not carry one version per agent).
+///
+/// `opencode-v2` is a compatibility alias published by the registry for hosts
+/// that already installed OpenCode under the older id; it ships the exact same
+/// binary, so it is folded onto the single [`OPENCODE_AGENT_ID`] ledger row
+/// instead of showing up as a second, perpetually "not installed" entry.
 pub fn runtime_driver_for_agent(id: &str) -> DriverKind {
-    DriverKind::Custom(id.to_string())
+    match id {
+        "opencode-v2" => DriverKind::Custom(OPENCODE_AGENT_ID.to_string()),
+        _ => DriverKind::Custom(id.to_string()),
+    }
 }
 
 /// Extracts a trimmed non-empty `driver_config.agent` identifier if present.

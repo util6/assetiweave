@@ -157,6 +157,48 @@ fn parses_brand_metadata_and_only_trusts_official_cdn_icons() {
 }
 
 #[test]
+fn opencode_v2_shares_the_opencode_runtime_ledger_entry() {
+    use crate::runtime::OPENCODE_AGENT_ID;
+
+    let opencode = DriverKind::Custom(OPENCODE_AGENT_ID.to_string());
+    // The registry ships `opencode` and `opencode-v2` as two entries that both
+    // run the same pre-installed binary, so both must resolve to one ledger key.
+    assert_eq!(runtime_driver_for_agent("opencode"), opencode);
+    assert_eq!(runtime_driver_for_agent("opencode-v2"), opencode);
+    // An unrelated id keeps its own runtime family (this is not fuzzy matching).
+    assert_eq!(
+        runtime_driver_for_agent("kiro"),
+        DriverKind::Custom("kiro".to_string())
+    );
+
+    let json = r#"{"agents":[
+      {"id":"opencode","name":"OpenCode","version":"2.4.5","description":"opencode",
+       "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}},
+      {"id":"opencode-v2","name":"OpenCode v2","version":"2.4.5",
+       "description":"Compatibility entry for existing opencode-v2 installations",
+       "distribution":{"binary":{"darwin-aarch64":{"archive":"https://x/o.zip","cmd":"./opencode"}}}}
+    ]}"#;
+    let installed = installed_map(&[(opencode, "2.4.5")]);
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &installed,
+    );
+    for id in ["opencode", "opencode-v2"] {
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("entry");
+        assert!(entry.installed, "{id} reads the installed ledger entry");
+        assert_eq!(entry.local_version.as_deref(), Some("2.4.5"));
+        assert_eq!(entry.update, Some(UpdateStatus::UpToDate));
+    }
+}
+
+#[test]
 fn first_class_mapping_is_explicit() {
     assert_eq!(
         first_class_driver_for_registry_id("codex-acp"),
