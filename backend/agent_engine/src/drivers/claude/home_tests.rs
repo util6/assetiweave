@@ -53,7 +53,11 @@ fn instances_get_distinct_config_dirs_and_stripped_environment() {
         Some("assetiweave")
     );
     assert!(!env.contains_key("ANTHROPIC_API_KEY"));
-    assert!(!env.contains_key("HTTPS_PROXY"));
+    assert_eq!(
+        env.get("HTTPS_PROXY").map(String::as_str),
+        Some("http://proxy"),
+        "the host proxy is inherited: a provider CLI must be able to reach the network"
+    );
     assert!(!env.contains_key("CLAUDE_CODE_SESSION_ID"));
     assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
 }

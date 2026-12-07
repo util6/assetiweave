@@ -27,6 +27,7 @@ use super::{
     usage::codex_usage_limits,
 };
 use crate::drivers::codex::home::CodexHomeError;
+use crate::sandbox::{app_cache_root, ProbeScratchDir};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -300,11 +301,15 @@ async fn run_probe(
     driver: &CodexDriver,
     config: &ProviderInstanceConfig,
     include_usage: bool,
-    cwd: &str,
 ) -> Result<CodexProbe, ProviderError> {
     let layout = driver.layout(config);
     materialize_codex_shadow_home(&layout).map_err(home_error)?;
-    let protocol = driver.spawn_protocol(config, &layout, cwd).await?;
+    // Handshakes run in a throw-away empty directory: the app-server must not discover the
+    // user's project files, and the directory is deleted when the probe finishes.
+    let scratch = ProbeScratchDir::create(&app_cache_root());
+    let protocol = driver
+        .spawn_protocol(config, &layout, &scratch.cwd())
+        .await?;
     let initialized = tokio::time::timeout(
         PROBE_TIMEOUT,
         protocol.request(
@@ -508,7 +513,7 @@ impl ProviderAdapter for CodexDriver {
             });
         }
 
-        match run_probe(self, config, true, ".").await {
+        match run_probe(self, config, true).await {
             Ok(probe) => Ok(ProviderStatusSnapshot {
                 instance_id: config.instance_id.clone(),
                 driver: DriverKind::Codex,
@@ -551,7 +556,7 @@ impl ProviderAdapter for CodexDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        let probe = run_probe(self, config, false, ".").await?;
+        let probe = run_probe(self, config, false).await?;
         Ok(probe.models)
     }
 
@@ -559,7 +564,7 @@ impl ProviderAdapter for CodexDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
-        let probe = run_probe(self, config, true, ".").await?;
+        let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)
     }
 

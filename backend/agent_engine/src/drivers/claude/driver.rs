@@ -16,6 +16,8 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+use crate::sandbox::{app_cache_root, ProbeScratchDir};
+
 use super::{
     home::{
         claude_auth_hint, claude_environment, claude_launch_args, expand_portable_path,
@@ -166,6 +168,43 @@ impl ClaudeDriver {
             r#"{"disableAllHooks":true}"#.to_string(),
         ]
     }
+
+    /// Builds the SDK-style `initialize` control request.
+    ///
+    /// `claude -p --input-format stream-json` only starts once it receives a frame. The
+    /// handshake therefore has to be *sent*, not awaited: `initialize` returns the reported
+    /// models, account and CLI version without spending a model turn.
+    fn initialize_request(request_id: &str) -> Value {
+        json!({
+            "type": "control_request",
+            "request_id": request_id,
+            "request": { "subtype": "initialize" },
+        })
+    }
+}
+
+/// Returns true when `frame` answers the `control_request` carrying `request_id`.
+fn is_control_response(frame: &Value, request_id: &str) -> bool {
+    frame.get("type").and_then(Value::as_str) == Some("control_response")
+        && frame
+            .get("response")
+            .and_then(|response| response.get("request_id"))
+            .and_then(Value::as_str)
+            == Some(request_id)
+}
+
+fn is_system_init(frame: &Value) -> bool {
+    frame.get("type").and_then(Value::as_str) == Some("system")
+        && frame.get("subtype").and_then(Value::as_str) == Some("init")
+}
+
+/// Flattens either handshake frame into one payload with `models` / `account` / version.
+fn handshake_payload(frame: &Value) -> Value {
+    if frame.get("type").and_then(Value::as_str) == Some("control_response") {
+        let response = frame.get("response").cloned().unwrap_or(Value::Null);
+        return response.get("response").cloned().unwrap_or(Value::Null);
+    }
+    frame.clone()
 }
 
 struct ClaudeProbe {
@@ -195,7 +234,6 @@ fn model_from_reported(entry: &Value) -> Option<ModelDescriptor> {
 async fn run_probe(
     driver: &ClaudeDriver,
     config: &ProviderInstanceConfig,
-    cwd: &str,
     include_usage: bool,
 ) -> Result<ClaudeProbe, ProviderError> {
     if !config.enabled {
@@ -206,49 +244,73 @@ async fn run_probe(
     let layout = driver.layout(config);
     let binary = driver.resolve_binary(config)?;
     let env = driver.environment(config, &layout);
+    // The handshake runs in a throw-away empty directory so the agent never reads the
+    // user's project files, and it is removed as soon as the probe settles.
+    let scratch = ProbeScratchDir::create(&app_cache_root());
     let protocol = ClaudeProtocol::spawn(
         &binary.to_string_lossy(),
         &ClaudeDriver::probe_args(),
         &env,
-        cwd,
+        &scratch.cwd(),
     )?;
 
-    let init = tokio::time::timeout(PROBE_TIMEOUT, async {
+    let request_id = format!("initialize-{}", uuid::Uuid::new_v4());
+    protocol.send(ClaudeDriver::initialize_request(&request_id))?;
+    let mut legacy_init = None;
+    let attempted = tokio::time::timeout(PROBE_TIMEOUT, async {
         loop {
             match protocol.next_frame().await {
-                Some(ClaudeIncoming::Frame(frame))
-                    if frame.get("type").and_then(Value::as_str) == Some("system")
-                        && frame.get("subtype").and_then(Value::as_str) == Some("init") =>
-                {
-                    return Some(frame)
+                Some(ClaudeIncoming::Frame(frame)) => {
+                    if is_control_response(&frame, &request_id) {
+                        return Some(frame);
+                    }
+                    if is_system_init(&frame) {
+                        legacy_init = Some(frame);
+                    }
                 }
-                Some(ClaudeIncoming::Frame(_)) => continue,
                 Some(ClaudeIncoming::Closed { .. }) | None => return None,
             }
         }
     })
-    .await
-    .map_err(|_| ProviderError::Timeout {
-        message: "Claude Code did not initialize in time.".to_string(),
-    })?;
-    let Some(init) = init else {
-        protocol.kill().await;
-        return Err(ProviderError::Protocol {
-            operation: "claude_init".to_string(),
-            message: "Claude Code exited before initialization.".to_string(),
-            retryable: true,
-        });
+    .await;
+    let handshake = match attempted {
+        Ok(Some(frame)) => frame,
+        Ok(None) => {
+            if let Some(frame) = legacy_init.take() {
+                frame
+            } else {
+                protocol.kill().await;
+                return Err(ProviderError::Protocol {
+                    operation: "claude_initialize".to_string(),
+                    message: "Claude Code exited before the initialize handshake.".to_string(),
+                    retryable: true,
+                });
+            }
+        }
+        Err(_) => {
+            if let Some(frame) = legacy_init.take() {
+                frame
+            } else {
+                protocol.kill().await;
+                return Err(ProviderError::Timeout {
+                    message: "Claude Code did not answer the initialize handshake in time."
+                        .to_string(),
+                });
+            }
+        }
     };
 
-    let account = init.get("account");
+    let payload = handshake_payload(&handshake);
+    let account = payload.get("account");
     let authenticated = account
         .and_then(|account| account.get("email").or_else(|| account.get("tokenSource")))
         .is_some();
-    let version = init
-        .get("version")
+    let version = payload
+        .get("claude_code_version")
+        .or_else(|| payload.get("version"))
         .and_then(Value::as_str)
         .map(str::to_string);
-    let models = init
+    let models = payload
         .get("models")
         .and_then(Value::as_array)
         .map(|models| models.iter().filter_map(model_from_reported).collect())
@@ -420,7 +482,7 @@ impl ProviderAdapter for ClaudeDriver {
             });
         }
 
-        match run_probe(self, config, ".", true).await {
+        match run_probe(self, config, true).await {
             Ok(probe) => Ok(ProviderStatusSnapshot {
                 instance_id: config.instance_id.clone(),
                 driver: DriverKind::Claude,
@@ -461,7 +523,7 @@ impl ProviderAdapter for ClaudeDriver {
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
         let static_models =
             with_default(models_for_instance(config), config.default_model.as_deref());
-        match run_probe(self, config, ".", false).await {
+        match run_probe(self, config, false).await {
             Ok(probe) => Ok(merge_reported(static_models, &probe.models)),
             Err(_) => Ok(static_models),
         }
@@ -471,7 +533,7 @@ impl ProviderAdapter for ClaudeDriver {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<Option<UsageLimitsSnapshot>, ProviderError> {
-        let probe = run_probe(self, config, ".", true).await?;
+        let probe = run_probe(self, config, true).await?;
         Ok(probe.usage)
     }
 

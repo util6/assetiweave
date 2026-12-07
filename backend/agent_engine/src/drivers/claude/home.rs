@@ -24,8 +24,12 @@ const CLAUDE_HOST_SESSION_VARIABLES: [&str; 12] = [
     "CLAUDE_AGENT_SDK_VERSION",
 ];
 
-/// Anthropic and proxy variables that must never leak between account instances.
-const LEAKED_ENVIRONMENT_VARIABLES: [&str; 15] = [
+/// Anthropic variables that must never leak between account instances.
+///
+/// System proxy variables are deliberately absent: the host proxy is a legitimate part of
+/// the environment and a provider CLI that cannot reach the network is worse than a shared
+/// proxy setting.
+const LEAKED_ENVIRONMENT_VARIABLES: [&str; 11] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
@@ -36,10 +40,6 @@ const LEAKED_ENVIRONMENT_VARIABLES: [&str; 15] = [
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
     "ELECTRON_RUN_AS_NODE",
 ];
 
