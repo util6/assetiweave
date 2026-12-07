@@ -381,6 +381,43 @@ impl ProviderRepository {
             .await?;
         Ok(result.rows_affected() > 0)
     }
+
+    // ---- control-plane settings (M004) ----------------------------------
+
+    /// Reads one persisted setting, or `None` when it was never written.
+    pub async fn get_setting(&self, key: &str) -> Result<Option<String>, ProviderServiceError> {
+        let row = sqlx::query("SELECT value FROM control_plane_settings WHERE key = ?1")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|row| row.try_get::<String, _>("value"))
+            .transpose()
+            .map_err(ProviderServiceError::from)
+    }
+
+    /// Upserts one setting, stamping `updated_at` with the current time.
+    pub async fn put_setting(&self, key: &str, value: &str) -> Result<(), ProviderServiceError> {
+        sqlx::query(
+            "INSERT INTO control_plane_settings (key, value, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+               updated_at = excluded.updated_at",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(format_timestamp(Utc::now()))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Removes one setting, returning whether a row was actually deleted.
+    pub async fn delete_setting(&self, key: &str) -> Result<bool, ProviderServiceError> {
+        let result = sqlx::query("DELETE FROM control_plane_settings WHERE key = ?1")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
 }
 
 fn runtime_from_row(

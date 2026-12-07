@@ -622,3 +622,95 @@ fn effective_runtime_driver_maps_generic_acp_agent_and_custom_command() {
         DriverKind::Custom("kiro".to_string())
     );
 }
+
+// ---- registry source resolution + validation ------------------------------
+
+#[test]
+fn registry_source_precedence_is_explicit_env_database_default() {
+    let resolve = AcpRegistrySource::resolve;
+    let explicit = resolve(
+        Some("https://explicit.example/registry.json"),
+        Some("https://env.example/registry.json"),
+        Some("https://db.example/registry.json"),
+    );
+    assert_eq!(explicit.origin, AcpRegistrySourceOrigin::Explicit);
+    assert_eq!(explicit.source, "https://explicit.example/registry.json");
+
+    let env = resolve(
+        None,
+        Some(" https://env.example/registry.json "),
+        Some("https://db.example/registry.json"),
+    );
+    assert_eq!(env.origin, AcpRegistrySourceOrigin::Environment);
+    assert_eq!(env.source, "https://env.example/registry.json");
+
+    let database = resolve(None, Some("   "), Some("https://db.example/registry.json"));
+    assert_eq!(database.origin, AcpRegistrySourceOrigin::Database);
+
+    let default = resolve(None, None, Some(""));
+    assert_eq!(default.origin, AcpRegistrySourceOrigin::Default);
+    assert_eq!(default.source, ACP_REGISTRY_SOURCE);
+}
+
+#[tokio::test]
+async fn load_from_reads_the_persisted_setting_after_env_is_absent() {
+    let ts = TestService::new().await;
+    let repository = ts.service.repository();
+
+    let cold = AcpRegistrySource::load_from(repository, None, None)
+        .await
+        .expect("cold resolve");
+    assert_eq!(cold.origin, AcpRegistrySourceOrigin::Default);
+
+    repository
+        .put_setting(
+            ACP_REGISTRY_SOURCE_SETTING_KEY,
+            "https://mirror.example/registry.json",
+        )
+        .await
+        .expect("persist");
+
+    let stored = AcpRegistrySource::load_from(repository, None, None)
+        .await
+        .expect("resolve stored");
+    assert_eq!(stored.origin, AcpRegistrySourceOrigin::Database);
+    assert_eq!(stored.source, "https://mirror.example/registry.json");
+
+    let explicit = AcpRegistrySource::load_from(
+        repository,
+        Some("https://explicit.example/registry.json"),
+        None,
+    )
+    .await
+    .expect("resolve explicit");
+    assert_eq!(explicit.origin, AcpRegistrySourceOrigin::Explicit);
+}
+
+#[test]
+fn validate_registry_source_accepts_https_and_existing_absolute_paths() {
+    assert_eq!(
+        validate_registry_source("  https://mirror.example/acp/registry.json  ").expect("https"),
+        "https://mirror.example/acp/registry.json"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let local = dir.path().to_string_lossy().into_owned();
+    assert_eq!(validate_registry_source(&local).expect("local path"), local);
+
+    for (raw, reason) in [
+        ("", "empty"),
+        ("   ", "blank"),
+        ("http://mirror.example/registry.json", "plain http"),
+        ("ftp://mirror.example/registry.json", "other scheme"),
+        ("https:///registry.json", "no host"),
+        ("https://user@mirror.example/registry.json", "userinfo"),
+        ("relative/registry.json", "relative path"),
+        ("/definitely/not/here/registry.json", "missing path"),
+        ("https://mirror.example/reg istry.json", "embedded space"),
+    ] {
+        assert!(
+            validate_registry_source(raw).is_err(),
+            "{reason} must be rejected: {raw}"
+        );
+    }
+}

@@ -61,6 +61,159 @@ pub fn trusted_icon_url(raw: Option<&str>) -> Option<String> {
 /// Curated snapshot shipped for offline cold-start so the catalog is never empty.
 pub const ACP_MARKET_BUILTIN: &str = include_str!("acp_market_builtin.json");
 
+/// Environment override for the registry source (tests and headless scripts).
+///
+/// It outranks the persisted user setting so integration tests can point the
+/// market at a loopback mock without touching `control_plane.sqlite`.
+pub const ACP_MARKET_SOURCE_ENV: &str = "ASSETIWEAVE_ACP_REGISTRY_SOURCE";
+
+/// `control_plane_settings` key holding the user's custom registry source.
+pub const ACP_REGISTRY_SOURCE_SETTING_KEY: &str = "acp_market.registry_source";
+
+/// Longest accepted registry source, in bytes.
+const MAX_REGISTRY_SOURCE_LEN: usize = 2048;
+
+/// Where the effective registry source came from, surfaced to the UI so the
+/// settings row can explain why the address is not editable via the database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcpRegistrySourceOrigin {
+    /// Passed explicitly by the caller for one call.
+    Explicit,
+    /// Taken from [`ACP_MARKET_SOURCE_ENV`].
+    Environment,
+    /// Persisted custom value in `control_plane_settings`.
+    Database,
+    /// The official CDN default.
+    Default,
+}
+
+impl AcpRegistrySourceOrigin {
+    /// Stable machine-readable code for the frontend.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Environment => "env",
+            Self::Database => "database",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// The registry source in effect plus the reason it won.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcpRegistrySource {
+    /// Effective source (an `https` URL or an absolute local path).
+    pub source: String,
+    /// Which precedence rung supplied it.
+    pub origin: AcpRegistrySourceOrigin,
+}
+
+impl AcpRegistrySource {
+    /// Pure precedence resolution: explicit > environment > database > default.
+    pub fn resolve(
+        explicit: Option<&str>,
+        environment: Option<&str>,
+        stored: Option<&str>,
+    ) -> Self {
+        let pick = |value: Option<&str>| {
+            value
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        };
+        if let Some(source) = pick(explicit) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Explicit,
+            };
+        }
+        if let Some(source) = pick(environment) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Environment,
+            };
+        }
+        if let Some(source) = pick(stored) {
+            return Self {
+                source,
+                origin: AcpRegistrySourceOrigin::Database,
+            };
+        }
+        Self {
+            source: ACP_REGISTRY_SOURCE.to_string(),
+            origin: AcpRegistrySourceOrigin::Default,
+        }
+    }
+
+    /// Resolves against an already-read environment value (keeps tests free of
+    /// process-global environment mutation).
+    pub async fn load_from(
+        repository: &ProviderRepository,
+        explicit: Option<&str>,
+        environment: Option<&str>,
+    ) -> Result<Self, ProviderServiceError> {
+        let stored = repository
+            .get_setting(ACP_REGISTRY_SOURCE_SETTING_KEY)
+            .await?;
+        Ok(Self::resolve(explicit, environment, stored.as_deref()))
+    }
+
+    /// Resolves using the process environment, the persisted setting and the
+    /// official default.
+    pub async fn load(
+        repository: &ProviderRepository,
+        explicit: Option<&str>,
+    ) -> Result<Self, ProviderServiceError> {
+        let environment = std::env::var(ACP_MARKET_SOURCE_ENV).ok();
+        Self::load_from(repository, explicit, environment.as_deref()).await
+    }
+}
+
+/// Validates and normalizes a user-supplied registry source.
+///
+/// Accepts only an `https://` URL or an existing absolute local path. The
+/// registry client would happily consume `http://` and any path, but a desktop
+/// setting that silently accepts plaintext or a nonexistent directory produces
+/// an unexplainable empty market, so the save path is stricter than the reader.
+pub fn validate_registry_source(raw: &str) -> Result<String, ProviderServiceError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ProviderServiceError::invalid("注册表源地址不能为空"));
+    }
+    if trimmed.len() > MAX_REGISTRY_SOURCE_LEN {
+        return Err(ProviderServiceError::invalid(format!(
+            "注册表源地址不能超过 {MAX_REGISTRY_SOURCE_LEN} 字节"
+        )));
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(ProviderServiceError::invalid(
+            "注册表源地址不能包含空白或控制字符",
+        ));
+    }
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.is_empty() || authority.contains('@') || !authority.contains('.') {
+            return Err(ProviderServiceError::invalid(
+                "注册表源地址必须是合法的 HTTPS URL",
+            ));
+        }
+        return Ok(trimmed.to_string());
+    }
+    if trimmed.contains("://") {
+        return Err(ProviderServiceError::invalid(
+            "注册表源地址只支持 HTTPS URL 或本地路径",
+        ));
+    }
+    let path = std::path::Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(ProviderServiceError::invalid("本地注册表源必须是绝对路径"));
+    }
+    if !path.exists() {
+        return Err(ProviderServiceError::invalid("本地注册表源路径不存在"));
+    }
+    Ok(trimmed.to_string())
+}
+
 // ---- raw registry snapshot (shape mirrors the public ACP registry) ----------
 
 #[derive(Clone, Debug, Default, Deserialize)]
