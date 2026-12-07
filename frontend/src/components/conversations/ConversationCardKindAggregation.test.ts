@@ -309,4 +309,30 @@ describe("default color derivation", () => {
       ),
     ).toBe("#335577");
   });
+
+  it("prefers the aggregate groupKey color over legacy member ids or underscore aliases", () => {
+    const registry = buildConversationCardRegistry([antigravity, codex]);
+    const group = groupOf(registry, "file-change");
+
+    expect(
+      resolveConversationCardColor(
+        "codex.file-change",
+        {
+          "codex.file-change": "#445566",
+          "file-change": "#112233",
+        },
+        group,
+      ),
+    ).toBe("#112233");
+    expect(
+      resolveConversationCardColor(
+        "file_change",
+        {
+          file_change: "#445566",
+          "file-change": "#112233",
+        },
+        group,
+      ),
+    ).toBe("#112233");
+  });
 });

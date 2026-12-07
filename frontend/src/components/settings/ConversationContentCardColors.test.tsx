@@ -206,4 +206,57 @@ describe("ConversationContentCardColorControl", () => {
     }) as HTMLInputElement;
     expect(fileChangeInput.value).toBe("#13579b");
   });
+
+  it("decouples native color picker inputs from the hex textbox label and commits color input edits", async () => {
+    listAdapters.mockResolvedValue([claudeCode, codex]);
+    const onChange = vi.fn();
+    const initialColors = { answer: "#b99545" };
+    const { container } = render(
+      <ConversationCardKindRegistryProvider>
+        <ConversationContentCardColorControl
+          onChange={onChange}
+          t={t}
+          value={initialColors}
+        />
+      </ConversationCardKindRegistryProvider>,
+    );
+    await act(async () => undefined);
+
+    const colorInputs = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="color"]'),
+    );
+    expect(colorInputs.length).toBeGreaterThanOrEqual(2);
+    for (const colorInput of colorInputs) {
+      expect(colorInput.closest("label")).toBeNull();
+    }
+
+    const answerLabelText = messages.zh["conversation.content.answer"];
+    const answerTextbox = screen.getByRole("textbox", {
+      name: answerLabelText,
+    }) as HTMLInputElement;
+    const answerLabel = Array.from(container.querySelectorAll("label")).find(
+      (element) => element.textContent === answerLabelText,
+    );
+    expect(answerLabel).toBeTruthy();
+    expect(answerTextbox.id).toBeTruthy();
+    expect(answerLabel?.getAttribute("for")).toBe(answerTextbox.id);
+
+    const answerColorInput = container.querySelector<HTMLInputElement>(
+      `input[type="color"][aria-label="${answerLabelText}"]`,
+    );
+    const reasoningColorInput = container.querySelector<HTMLInputElement>(
+      'input[type="color"][aria-label="Reasoning"]',
+    );
+    expect(answerColorInput).toBeTruthy();
+    expect(reasoningColorInput).toBeTruthy();
+
+    fireEvent.change(answerColorInput!, { target: { value: "#c0ffee" } });
+    fireEvent.change(reasoningColorInput!, { target: { value: "#123456" } });
+
+    expect(onChange).toHaveBeenNthCalledWith(1, { answer: "#c0ffee" });
+    expect(onChange).toHaveBeenNthCalledWith(2, {
+      answer: "#b99545",
+      reasoning: "#123456",
+    });
+  });
 });

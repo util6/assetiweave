@@ -591,3 +591,65 @@ async fn sqlite_settings_ignore_corrupt_legacy_file_after_import() {
 
     std::fs::remove_dir_all(root).ok();
 }
+
+#[tokio::test]
+async fn conversations_frontend_fields_including_content_card_colors_survive_save_and_reload() {
+    let env_guard =
+        crate::backend::infrastructure::runtime::test_env::ScopedTestEnv::acquire().await;
+    let temp_dir = std::env::temp_dir().join(format!(
+        "assetiweave-settings-card-colors-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    env_guard.set_assetiweave_home(&temp_dir);
+    let db_path = temp_dir.join("card-colors.db");
+    let db = crate::backend::store::Database::open_initialized_async(&db_path)
+        .await
+        .unwrap();
+
+    let payload = json!({
+        "theme": "sunlight",
+        "locale": "zh",
+        "conversations": {
+            "autoFullSyncOnStartup": false,
+            "contentCardColors": {
+                "answer": "#b99545",
+                "command": "#ff00aa",
+                "antigravity.mcp": "#123456"
+            },
+            "contentFontSize": 16,
+            "resultPreviewLineLimit": 24,
+            "sessionToolbarCompact": true
+        },
+        "memory": {
+            "generationEnabled": false,
+            "frontendExtra": "keep"
+        }
+    });
+
+    let saved = save_app_settings_sqlx(db.pool(), payload)
+        .await
+        .expect("save settings with frontend conversations/memory fields");
+
+    for doc in [
+        &saved.settings,
+        &read_app_settings_value_sqlx(db.pool()).await.unwrap(),
+    ] {
+        assert_eq!(doc["conversations"]["autoFullSyncOnStartup"], false);
+        assert_eq!(
+            doc["conversations"]["contentCardColors"],
+            json!({
+                "answer": "#b99545",
+                "command": "#ff00aa",
+                "antigravity.mcp": "#123456"
+            })
+        );
+        assert_eq!(doc["conversations"]["contentFontSize"], 16);
+        assert_eq!(doc["conversations"]["resultPreviewLineLimit"], 24);
+        assert_eq!(doc["conversations"]["sessionToolbarCompact"], true);
+        assert_eq!(doc["memory"]["generationEnabled"], false);
+        assert_eq!(doc["memory"]["frontendExtra"], "keep");
+    }
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

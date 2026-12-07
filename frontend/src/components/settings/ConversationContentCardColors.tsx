@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Translator } from "../../i18n/I18nProvider";
@@ -223,6 +223,7 @@ function ConversationContentCardColorField({
   onCommit: (value: string) => void;
   value: string;
 }) {
+  const textInputId = useId();
   const [draft, setDraft] = useState(value);
 
   useEffect(() => {
@@ -241,8 +242,13 @@ function ConversationContentCardColorField({
   }
 
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-label-caps uppercase text-outline">{label}</span>
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        className="text-label-caps uppercase text-outline"
+        htmlFor={textInputId}
+      >
+        {label}
+      </label>
       <div className="flex h-10 items-center gap-2 rounded-xl border border-theme-control-border bg-theme-control px-2 transition-colors focus-within:border-primary-strong/60">
         <input
           aria-label={label}
@@ -254,6 +260,7 @@ function ConversationContentCardColorField({
         <Input
           aria-label={label}
           className="h-auto min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-code-md focus:border-transparent"
+          id={textInputId}
           maxLength={7}
           onBlur={(event) => commitDraft(event.currentTarget.value)}
           onChange={(event) => setDraft(event.target.value.slice(0, 7))}
@@ -270,6 +277,6 @@ function ConversationContentCardColorField({
           value={draft}
         />
       </div>
-    </label>
+    </div>
   );
 }

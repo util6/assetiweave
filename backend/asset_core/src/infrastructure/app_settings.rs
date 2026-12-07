@@ -222,6 +222,20 @@ pub struct BackendSettings {
     pub column_layouts: std::collections::BTreeMap<String, Vec<f64>>,
 }
 
+fn merge_object_slice(root: &mut serde_json::Map<String, Value>, key: &str, value: Value) {
+    let Value::Object(slice) = value else {
+        root.insert(key.to_string(), value);
+        return;
+    };
+    if let Some(existing) = root.get_mut(key).and_then(Value::as_object_mut) {
+        for (field, field_value) in slice {
+            existing.insert(field, field_value);
+        }
+    } else {
+        root.insert(key.to_string(), Value::Object(slice));
+    }
+}
+
 impl BackendSettings {
     pub fn from_document(document: &AppSettingsDocument) -> InfraResult<Self> {
         Self::from_value(&document.settings)
@@ -240,20 +254,23 @@ impl BackendSettings {
             InfraError::Validation("settings root must be a JSON object".to_string())
         })?;
 
-        root.insert(
-            "memory".to_string(),
+        merge_object_slice(
+            root,
+            "memory",
             serde_json::to_value(&self.memory).map_err(InfraError::external)?,
         );
         if root.contains_key("conversations")
             || self.conversations != ConversationsSettings::default()
         {
-            root.insert(
-                "conversations".to_string(),
+            merge_object_slice(
+                root,
+                "conversations",
                 serde_json::to_value(&self.conversations).map_err(InfraError::external)?,
             );
         }
-        root.insert(
-            "aiRuntime".to_string(),
+        merge_object_slice(
+            root,
+            "aiRuntime",
             serde_json::to_value(&self.ai_runtime).map_err(InfraError::external)?,
         );
         root.insert(

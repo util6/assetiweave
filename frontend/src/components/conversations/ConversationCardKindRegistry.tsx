@@ -478,6 +478,11 @@ export function resolveConversationCardColor(
   colors: ConversationContentCardColorSettings,
   group?: ConversationCardGroup | null,
 ): string {
+  if (group) {
+    const byGroupKey = lookupConfiguredColor(colors, group.groupKey);
+    if (byGroupKey) return byGroupKey;
+  }
+
   const direct = colors[key];
   if (direct) return direct;
 
@@ -486,9 +491,6 @@ export function resolveConversationCardColor(
   if (byKey) return byKey;
 
   if (group) {
-    const byGroupKey = lookupConfiguredColor(colors, group.groupKey);
-    if (byGroupKey) return byGroupKey;
-
     for (const memberId of group.memberIds) {
       const memberColor = lookupConfiguredColor(colors, memberId);
       if (memberColor) return memberColor;
