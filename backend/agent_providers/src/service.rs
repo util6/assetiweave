@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt, path::PathBuf, sync::Arc};
 
 use agent_contracts::{
-    DriverKind, ModelDescriptor, PortablePath, ProviderAdapter, ProviderAuthStatus,
+    DriverKind, ModelDescriptor, PortablePath, ProviderAdapter, ProviderAuthStatus, ProviderEnvVar,
     ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use chrono::Utc;
@@ -646,8 +646,10 @@ impl ProviderService {
         runtime: Option<&ProviderRuntimeRecord>,
     ) -> ProviderInstanceRecord {
         let mut effective = instance.clone();
-        if effective.config.driver != DriverKind::GenericAcp
-            || effective.config.binary_override_path.is_some()
+        if !matches!(
+            effective.config.driver,
+            DriverKind::GenericAcp | DriverKind::Custom(_)
+        ) || effective.config.binary_override_path.is_some()
         {
             return effective;
         }
@@ -667,6 +669,25 @@ impl ProviderService {
         }
         if effective.config.launch_args.is_empty() && !runtime.launch_args.is_empty() {
             effective.config.launch_args = runtime.launch_args.clone();
+        }
+        // Distribution environment declared by the ledger (for example a market package's
+        // runner prefixes) is merged below the instance's own overrides: a user-declared
+        // value for the same name always wins.
+        for (name, value) in &runtime.env {
+            if effective
+                .config
+                .env_overrides
+                .iter()
+                .any(|variable| variable.name.eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            effective.config.env_overrides.push(ProviderEnvVar {
+                name: name.clone(),
+                value: value.clone(),
+                sensitive: false,
+                secret_ref: None,
+            });
         }
         effective
     }

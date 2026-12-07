@@ -55,15 +55,37 @@ impl RuntimeProbe for SystemRuntimeProbe {
     }
 }
 
-fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
+/// Local engines AssetIWeave provisions from the host `PATH` without any marketplace
+/// install: Claude, Codex, Antigravity (Homebrew's `agy`) and OpenCode (`opencode acp`).
+///
+/// Candidates are tried innermost first; the first hit wins.
+pub fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
     match driver {
+        // Homebrew installs the Antigravity CLI as `agy`; the longer name wins when both
+        // exist because it is the unabbreviated binary.
         DriverKind::Antigravity => vec!["antigravity".to_string(), "agy".to_string()],
         DriverKind::Codex => vec!["codex".to_string()],
         DriverKind::Claude => vec!["claude".to_string()],
+        // A generic ACP instance resolves its executable through the registry or the
+        // runtime ledger, so probing `PATH` here would guess the wrong agent.
         DriverKind::GenericAcp => Vec::new(),
         DriverKind::Custom(slug) => vec![slug.clone()],
     }
 }
+
+/// Base launch arguments recorded for a runtime discovered on the host `PATH`.
+///
+/// OpenCode only speaks ACP through its `acp` sub-command, so the ledger stores that
+/// sub-command instead of teaching every caller about one vendor.
+pub fn default_launch_args(driver: &DriverKind) -> Vec<String> {
+    match driver {
+        DriverKind::Custom(slug) if slug == OPENCODE_AGENT_ID => vec!["acp".to_string()],
+        _ => Vec::new(),
+    }
+}
+
+/// Ledger/registry identifier of the locally installed OpenCode ACP agent.
+pub const OPENCODE_AGENT_ID: &str = "opencode";
 
 /// A prebuilt binary / binary archive build for the current host.
 #[derive(Clone, Debug)]

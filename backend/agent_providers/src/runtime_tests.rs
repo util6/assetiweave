@@ -95,3 +95,39 @@ async fn custom_preparation_rejects_nul_bytes() {
     };
     assert!(prepare_custom(&registration).await.is_err());
 }
+
+#[test]
+fn the_four_local_engines_each_have_a_path_candidate() {
+    assert_eq!(
+        runtime_binary_candidates(&DriverKind::Claude),
+        vec!["claude".to_string()]
+    );
+    assert_eq!(
+        runtime_binary_candidates(&DriverKind::Codex),
+        vec!["codex".to_string()]
+    );
+    assert_eq!(
+        runtime_binary_candidates(&DriverKind::Antigravity),
+        vec!["antigravity".to_string(), "agy".to_string()]
+    );
+    assert_eq!(
+        runtime_binary_candidates(&DriverKind::Custom(OPENCODE_AGENT_ID.to_string())),
+        vec!["opencode".to_string()]
+    );
+}
+
+#[test]
+fn opencode_is_recorded_with_its_acp_sub_command() {
+    assert_eq!(
+        default_launch_args(&DriverKind::Custom(OPENCODE_AGENT_ID.to_string())),
+        vec!["acp".to_string()]
+    );
+    assert_eq!(
+        default_launch_args(&DriverKind::Codex),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        default_launch_args(&DriverKind::Antigravity),
+        Vec::<String>::new()
+    );
+}

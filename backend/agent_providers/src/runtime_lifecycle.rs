@@ -16,8 +16,8 @@ use crate::{
     domain::{ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     runtime::{
-        self, BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime,
-        ManagedRuntimeRequest, PackageRuntimeInstall, ProgressCallback,
+        self, default_launch_args, BinaryArchiveInstall, CustomRuntimeRegistration,
+        InstalledRuntime, ManagedRuntimeRequest, PackageRuntimeInstall, ProgressCallback,
     },
 };
 
@@ -48,7 +48,9 @@ impl ProviderService {
             binary_path: Some(binary_path.as_str().to_string()),
             managed_dir: None,
             version: None,
-            launch_args: Vec::new(),
+            // A verified local install may still need a sub-command to expose ACP
+            // (`opencode acp`); the ledger is the single place that remembers it.
+            launch_args: default_launch_args(driver),
             env: Default::default(),
             updated_at: Utc::now(),
         };

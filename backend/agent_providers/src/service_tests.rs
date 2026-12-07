@@ -576,3 +576,55 @@ async fn effective_instance_config_attaches_managed_runtime_binary_without_persi
     assert!(persisted.config.binary_override_path.is_none());
     assert!(persisted.config.launch_args.is_empty());
 }
+
+#[tokio::test]
+async fn effective_instance_config_merges_the_runtime_environment_below_the_instance_overrides() {
+    let ts = TestService::new().await;
+    ts.service
+        .repository()
+        .upsert_runtime(&crate::domain::ProviderRuntimeRecord {
+            driver: DriverKind::Custom("kiro".to_string()),
+            source: RuntimeSource::Managed,
+            form: Some(RuntimeForm::Npx),
+            binary_path: Some(ts.anchors.fold(Path::new("/tmp/kiro-runner"))),
+            managed_dir: None,
+            version: Some("1.0.0".to_string()),
+            launch_args: vec!["acp".to_string()],
+            env: std::collections::BTreeMap::from([
+                ("npm_config_prefix".to_string(), "/runner".to_string()),
+                ("KIRO_HOME".to_string(), "/runner/home".to_string()),
+            ]),
+            updated_at: Utc::now(),
+        })
+        .await
+        .expect("upsert runtime");
+
+    let mut cfg = config("kiro-work", DriverKind::GenericAcp);
+    cfg.driver_config = Some(json!({ "agent": "kiro" }));
+    cfg.env_overrides.push(agent_contracts::ProviderEnvVar {
+        name: "KIRO_HOME".to_string(),
+        value: "/instance/home".to_string(),
+        sensitive: false,
+        secret_ref: None,
+    });
+    let record = ts.service.create_instance(cfg, None).await.expect("create");
+
+    let effective = ts
+        .service
+        .effective_instance_config(&record)
+        .await
+        .expect("effective config");
+    let value_of = |name: &str| {
+        effective
+            .env_overrides
+            .iter()
+            .find(|variable| variable.name == name)
+            .map(|variable| variable.value.clone())
+    };
+    assert_eq!(value_of("npm_config_prefix").as_deref(), Some("/runner"));
+    assert_eq!(
+        value_of("KIRO_HOME").as_deref(),
+        Some("/instance/home"),
+        "an instance override always beats the ledger default"
+    );
+}
