@@ -2,6 +2,8 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   Download,
+  GitBranch,
+  Globe2,
   Loader2,
   RefreshCw,
   ShieldAlert,
@@ -17,8 +19,8 @@ import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
-import { driverMonogram } from "../runtimeModel";
 import { formatTaskStageSummary } from "../useProviderTaskProgress";
+import { RuntimeMarketIcon } from "./RuntimeMarketIcon";
 import {
   distributionLabel,
   isDistributionUsable,
@@ -72,12 +74,12 @@ export function RuntimeMarketDetailPanel({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
-          <span
-            aria-hidden
-            className="grid size-11 shrink-0 place-items-center rounded-2xl border border-primary/35 bg-primary/10 text-body-sm font-semibold text-primary"
-          >
-            {driverMonogram(entry.id)}
-          </span>
+          <RuntimeMarketIcon
+            iconUrl={entry.iconUrl}
+            id={entry.id}
+            installed={entry.installed}
+            variant="detail"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <TruncatedText className="text-body-md font-semibold text-on-surface">
@@ -106,6 +108,53 @@ export function RuntimeMarketDetailPanel({
             </Badge>
           ) : null}
         </div>
+
+        {entry.repositoryUrl ||
+        entry.websiteUrl ||
+        entry.license ||
+        entry.authors.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-label-caps text-on-surface-variant">
+            {entry.repositoryUrl ? (
+              <a
+                className="inline-flex items-center gap-1 hover:text-on-surface"
+                href={entry.repositoryUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                <GitBranch aria-hidden className="size-3.5" />
+                仓库
+              </a>
+            ) : null}
+            {entry.websiteUrl ? (
+              <a
+                className="inline-flex items-center gap-1 hover:text-on-surface"
+                href={entry.websiteUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                <Globe2 aria-hidden className="size-3.5" />
+                官网
+              </a>
+            ) : null}
+            {entry.license ? (
+              entry.licenseUrl ? (
+                <a
+                  className="hover:text-on-surface"
+                  href={entry.licenseUrl}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  许可证 · {entry.license}
+                </a>
+              ) : (
+                <span>许可证 · {entry.license}</span>
+              )
+            ) : null}
+            {entry.authors.length > 0 ? (
+              <span>作者 · {entry.authors.join("、")}</span>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {!entry.installed ? (

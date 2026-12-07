@@ -5,8 +5,8 @@ import type { TaskView } from "../../../types/taskCenter";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
-import { driverMonogram } from "../runtimeModel";
 import { formatTaskStageSummary } from "../useProviderTaskProgress";
+import { RuntimeMarketIcon } from "./RuntimeMarketIcon";
 import {
   distributionLabel,
   marketEntryBadge,
@@ -43,17 +43,12 @@ export function RuntimeMarketRow({
       type="button"
       variant="ghost"
     >
-      <span
-        aria-hidden
-        className={clsx(
-          "grid size-9 shrink-0 place-items-center rounded-xl border text-label-caps font-semibold",
-          entry.installed
-            ? "border-primary/40 bg-primary/10 text-primary"
-            : "border-theme-control-border bg-theme-control text-on-surface-variant",
-        )}
-      >
-        {driverMonogram(entry.id)}
-      </span>
+      <RuntimeMarketIcon
+        iconUrl={entry.iconUrl}
+        id={entry.id}
+        installed={entry.installed}
+        variant="row"
+      />
 
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">

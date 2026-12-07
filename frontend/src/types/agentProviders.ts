@@ -149,6 +149,13 @@ export interface AcpMarketEntryView {
   name: string;
   version: string;
   description: string;
+  repositoryUrl: string | null;
+  websiteUrl: string | null;
+  authors: string[];
+  license: string | null;
+  licenseUrl: string | null;
+  /** Official-CDN icon, already host-filtered by the backend. */
+  iconUrl: string | null;
   distributions: AcpDistributionView[];
   installed: boolean;
   managed: boolean;
@@ -165,4 +172,18 @@ export interface AcpMarketCatalogView {
   cachedAt: string | null;
   notice: string | null;
   entries: AcpMarketEntryView[];
+}
+
+/** 注册表源优先级来源，与后端 `AcpRegistrySourceOrigin` 一一对应。 */
+export type AcpRegistrySourceOrigin =
+  | "explicit"
+  | "env"
+  | "database"
+  | "default";
+
+/** 当前生效的 ACP 市场注册表源。 */
+export interface AcpRegistrySourceView {
+  source: string;
+  origin: AcpRegistrySourceOrigin;
+  defaultSource: string;
 }

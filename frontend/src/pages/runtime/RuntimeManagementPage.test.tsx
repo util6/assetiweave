@@ -133,6 +133,13 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       name: "Kiro CLI",
       version: "3.7.0",
       description: "Kiro AI coding agent",
+      repositoryUrl: "https://github.com/kirodotdev/Kiro",
+      websiteUrl: "https://kiro.dev",
+      authors: ["Kiro"],
+      license: "Apache-2.0",
+      licenseUrl: "https://github.com/kirodotdev/Kiro/blob/main/LICENSE",
+      iconUrl:
+        "https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg",
       distributions: [
         {
           kind: "binary_archive",
@@ -158,6 +165,13 @@ const MARKET_CATALOG: AcpMarketCatalogView = {
       name: "Gemini CLI",
       version: "0.71.1",
       description: "Google AI coding agent",
+      repositoryUrl: null,
+      websiteUrl: "https://github.com/google-gemini/gemini-cli",
+      authors: [],
+      license: null,
+      licenseUrl: null,
+      // Deliberately non-CDN: proves the row falls back to the monogram.
+      iconUrl: "https://example.com/gemini.svg",
       distributions: [
         {
           kind: "npx",
@@ -355,6 +369,23 @@ describe("runtime management workspace", () => {
     await waitFor(() => {
       expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
     });
+  });
+
+  it("renders only trusted CDN icons and falls back to the monogram otherwise", async () => {
+    renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+    await screen.findAllByText("Kiro CLI");
+
+    const trusted = document.querySelector(
+      'img[src="https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg"]',
+    );
+    expect(trusted).toBeTruthy();
+    // A non-CDN icon URL is never turned into an <img>; the row keeps its badge.
+    expect(
+      document.querySelector('img[src="https://example.com/gemini.svg"]'),
+    ).toBeNull();
+    expect(screen.getAllByText("GE").length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows offline notice and disables only the conflicting target during an active maintenance task", async () => {
