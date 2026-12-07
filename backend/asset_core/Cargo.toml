@@ -65,6 +65,14 @@ pbkdf2 = "0.12"
 plist = "1.10"
 sha1 = "0.10"
 
+[dev-dependencies]
+# Test-only edge for `tests/providers_live_verify.rs` (issue 388): the real provider
+# control plane lives in `agent_providers`, so the business-level end-to-end gate can
+# drive `AppService::translate_conversation_card` / `optimize_prompt` through the real
+# execution bridge instead of a double. Production code in this crate never links it.
+agent_providers = { path = "../agent_providers" }
+tempfile = "3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # 仅第二步显式导入时读取 "Chrome Safe Storage" 钥匙串条目，第一步枚举不触碰。
 security-framework = "3.7"
