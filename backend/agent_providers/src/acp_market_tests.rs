@@ -87,6 +87,76 @@ fn filters_first_class_drivers_and_keeps_original_order() {
 }
 
 #[test]
+fn default_registry_source_points_at_the_official_cdn() {
+    assert_eq!(
+        ACP_REGISTRY_SOURCE,
+        "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
+    );
+}
+
+#[test]
+fn parses_brand_metadata_and_only_trusts_official_cdn_icons() {
+    let json = r#"{"agents":[
+      {"id":"branded","name":"Branded","version":"1.0.0","description":"d",
+       "repository":"https://github.com/acme/branded","website":"https://branded.dev",
+       "authors":["Acme","Jane Doe"],"license":"MIT",
+       "license_url":"https://github.com/acme/branded/blob/main/LICENSE",
+       "icon":"https://cdn.agentclientprotocol.com/registry/v1/latest/branded.svg",
+       "distribution":{"npx":{"package":"branded@1.0.0"}}},
+      {"id":"foreign-icon","name":"Foreign","version":"1.0.0","description":"d",
+       "icon":"https://evil.example/branded.svg",
+       "distribution":{"npx":{"package":"foreign@1.0.0"}}},
+      {"id":"plain-http-icon","name":"Plain","version":"1.0.0","description":"d",
+       "icon":"http://cdn.agentclientprotocol.com/registry/v1/latest/plain.svg",
+       "distribution":{"npx":{"package":"plain@1.0.0"}}},
+      {"id":"lookalike-icon","name":"Lookalike","version":"1.0.0","description":"d",
+       "icon":"https://cdn.agentclientprotocol.com.evil.example/x.svg",
+       "distribution":{"npx":{"package":"look@1.0.0"}}}
+    ]}"#;
+    let catalog = synthesize(
+        snapshot(json),
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let find = |id: &str| {
+        catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("entry")
+    };
+
+    let branded = find("branded");
+    assert_eq!(
+        branded.icon_url.as_deref(),
+        Some("https://cdn.agentclientprotocol.com/registry/v1/latest/branded.svg")
+    );
+    assert_eq!(
+        branded.repository_url.as_deref(),
+        Some("https://github.com/acme/branded")
+    );
+    assert_eq!(branded.website_url.as_deref(), Some("https://branded.dev"));
+    assert_eq!(
+        branded.authors,
+        vec!["Acme".to_string(), "Jane Doe".to_string()]
+    );
+    assert_eq!(branded.license.as_deref(), Some("MIT"));
+    assert_eq!(
+        branded.license_url.as_deref(),
+        Some("https://github.com/acme/branded/blob/main/LICENSE")
+    );
+
+    // Only `https://cdn.agentclientprotocol.com/` icons survive; every other
+    // host, scheme or lookalike domain degrades to no icon so the UI falls back
+    // to its monogram badge instead of loading an untrusted remote image.
+    for id in ["foreign-icon", "plain-http-icon", "lookalike-icon"] {
+        assert_eq!(find(id).icon_url, None, "{id} must not keep its icon");
+    }
+}
+
+#[test]
 fn first_class_mapping_is_explicit() {
     assert_eq!(
         first_class_driver_for_registry_id("codex-acp"),

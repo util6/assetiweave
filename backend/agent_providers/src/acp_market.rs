@@ -32,7 +32,31 @@ use crate::{
 pub const ACP_MARKET_NAMESPACE: &str = "com.assetiweave.acp-market";
 
 /// Default official ACP registry endpoint.
-pub const ACP_REGISTRY_SOURCE: &str = "https://agentclientprotocol.com/registry.json";
+///
+/// This is the CDN-hosted, versioned registry that carries the full long-tail
+/// agent catalog (46+ entries as of 2026-12) plus brand metadata and SVG icons.
+/// The un-versioned marketing-site path (`agentclientprotocol.com/registry.json`)
+/// only ever served a handful of entries and must never be reintroduced.
+pub const ACP_REGISTRY_SOURCE: &str =
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+
+/// Host that is allowed to serve marketplace brand icons.
+///
+/// Icons are rendered as remote images, so only the official CDN may supply
+/// them. Any other host/scheme (including lookalike domains) is treated as
+/// "no icon" and the UI degrades to its monogram badge.
+pub const ACP_TRUSTED_ICON_PREFIX: &str = "https://cdn.agentclientprotocol.com/";
+
+/// Returns `raw` only when it is an `https` asset on the official icon CDN.
+pub fn trusted_icon_url(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    trimmed
+        .starts_with(ACP_TRUSTED_ICON_PREFIX)
+        .then(|| trimmed.to_string())
+}
 
 /// Curated snapshot shipped for offline cold-start so the catalog is never empty.
 pub const ACP_MARKET_BUILTIN: &str = include_str!("acp_market_builtin.json");
@@ -52,6 +76,13 @@ struct AcpAgent {
     name: String,
     version: String,
     description: String,
+    repository: Option<String>,
+    website: Option<String>,
+    #[serde(default)]
+    authors: Vec<String>,
+    license: Option<String>,
+    license_url: Option<String>,
+    icon: Option<String>,
     distribution: AcpDistribution,
 }
 
@@ -125,6 +156,18 @@ pub struct AcpMarketEntry {
     /// Version published by the registry snapshot.
     pub version: String,
     pub description: String,
+    /// Upstream source repository URL, when the registry declares one.
+    pub repository_url: Option<String>,
+    /// Upstream project website, when the registry declares one.
+    pub website_url: Option<String>,
+    /// Declared authors/maintainers (order preserved).
+    pub authors: Vec<String>,
+    /// SPDX-style license identifier, when declared.
+    pub license: Option<String>,
+    /// URL of the full license text, when declared.
+    pub license_url: Option<String>,
+    /// Official-CDN icon URL, already filtered through [`trusted_icon_url`].
+    pub icon_url: Option<String>,
     /// Declared usable forms for this host.
     pub distributions: Vec<AcpDistributionAvailability>,
     /// Whether a runtime is recorded for this entry locally.
@@ -286,6 +329,14 @@ fn has_generic_acp_custom_command(driver_config: Option<&serde_json::Value>) -> 
     extract_non_empty_field(driver_config, "command").is_some()
 }
 
+/// Trims an optional registry string, collapsing blank values to `None`.
+fn non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
 fn extract_non_empty_field<'a>(
     driver_config: Option<&'a serde_json::Value>,
     field: &str,
@@ -441,6 +492,17 @@ fn synthesize(
             name: agent.name,
             version: agent.version,
             description: agent.description,
+            repository_url: non_empty(agent.repository.as_deref()),
+            website_url: non_empty(agent.website.as_deref()),
+            authors: agent
+                .authors
+                .into_iter()
+                .map(|author| author.trim().to_string())
+                .filter(|author| !author.is_empty())
+                .collect(),
+            license: non_empty(agent.license.as_deref()),
+            license_url: non_empty(agent.license_url.as_deref()),
+            icon_url: trusted_icon_url(agent.icon.as_deref()),
             distributions: distributions_for(&agent.distribution, host),
             installed: is_installed,
             managed,

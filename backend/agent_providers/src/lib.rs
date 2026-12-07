@@ -36,9 +36,9 @@ pub mod session_leases;
 pub mod status;
 
 pub use acp_market::{
-    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent,
+    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
     AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpMarketService,
-    AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE,
+    AcpMarketSourceState, ACP_MARKET_NAMESPACE, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
 pub use bootstrap::{
     bootstrap_control_plane, local_runtime_drivers, ControlPlaneBootstrap, BUILTIN_PROVIDER_DRIVERS,
