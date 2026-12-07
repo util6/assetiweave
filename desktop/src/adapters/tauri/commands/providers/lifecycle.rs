@@ -22,7 +22,7 @@ use super::lifecycle_support::{
     ensure_default_acp_instance, fail_stage_with_provider_error, request_for_form,
     DistributionPreference,
 };
-use super::market::market_source;
+use super::market::resolve_market_source;
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -340,7 +340,7 @@ pub(super) fn spawn_uninstall_task(
 /// Installs an ACP marketplace runtime (`binary_archive` / `npx` / `uvx`) via
 /// an ADR-0017 three-stage pipeline.
 #[tauri::command]
-pub(crate) fn install_acp_market_runtime(
+pub(crate) async fn install_acp_market_runtime(
     state: State<'_, AppState>,
     params: AcpRuntimeActionParams,
 ) -> RuntimeAppResult<TaskView> {
@@ -349,10 +349,11 @@ pub(crate) fn install_acp_market_runtime(
         return Err(AppError::Validation("ACP 代理 ID 不能为空".to_string()));
     }
     let preference = DistributionPreference::parse(params.distribution.as_deref())?;
+    let source = resolve_market_source(&state).await?;
     let handle = spawn_install_or_upgrade_task(
         &state.runtime,
         state.provider_service.clone(),
-        market_source(),
+        source.source,
         agent_id,
         preference,
         false,
@@ -363,7 +364,7 @@ pub(crate) fn install_acp_market_runtime(
 /// Upgrades an existing app-managed ACP runtime in place via an ADR-0017
 /// three-stage pipeline.
 #[tauri::command]
-pub(crate) fn upgrade_acp_market_runtime(
+pub(crate) async fn upgrade_acp_market_runtime(
     state: State<'_, AppState>,
     params: AcpRuntimeActionParams,
 ) -> RuntimeAppResult<TaskView> {
@@ -372,10 +373,11 @@ pub(crate) fn upgrade_acp_market_runtime(
         return Err(AppError::Validation("ACP 代理 ID 不能为空".to_string()));
     }
     let preference = DistributionPreference::parse(params.distribution.as_deref())?;
+    let source = resolve_market_source(&state).await?;
     let handle = spawn_install_or_upgrade_task(
         &state.runtime,
         state.provider_service.clone(),
-        market_source(),
+        source.source,
         agent_id,
         preference,
         true,

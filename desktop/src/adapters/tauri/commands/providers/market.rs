@@ -12,24 +12,51 @@ use crate::backend::infrastructure::tasks::{
     TaskKind, TaskOutput, TaskSpec,
 };
 use agent_providers::{
-    acp_market::effective_runtime_driver, runtime_driver_for_agent, AcpDistributionAvailability,
-    AcpMarketCatalog, AcpMarketEntry, DriverKind, ProviderRuntimeRecord, ProviderService,
-    RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
+    acp_market::effective_runtime_driver, runtime_driver_for_agent, validate_registry_source,
+    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpRegistrySource, DriverKind,
+    ProviderRuntimeRecord, ProviderService, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
+    ACP_REGISTRY_SOURCE_SETTING_KEY,
 };
 
 use super::check::task_view_from_handle;
 use super::lifecycle_support::fail_stage_with_provider_error;
 
-/// Overrides the official ACP registry endpoint (mirrors, air-gapped builds,
-/// and local mock integration tests).
-pub(crate) const ACP_MARKET_SOURCE_ENV: &str = "ASSETIWEAVE_ACP_MARKET_SOURCE";
+/// Resolves the ACP registry source for this call.
+///
+/// Precedence is owned by `agent_providers` (explicit > environment >
+/// `control_plane_settings` > official CDN default). The desktop command layer
+/// never reads the database directly so the same rule applies to every caller.
+pub(super) async fn resolve_market_source(state: &AppState) -> RuntimeAppResult<AcpRegistrySource> {
+    AcpRegistrySource::load(state.provider_service.repository(), None)
+        .await
+        .map_err(|error| AppError::External(error.user_message()))
+}
 
-pub(super) fn market_source() -> String {
-    std::env::var(ACP_MARKET_SOURCE_ENV)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| ACP_REGISTRY_SOURCE.to_string())
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AcpRegistrySourceView {
+    /// Effective source (https URL or absolute local path).
+    pub(crate) source: String,
+    /// `explicit` | `env` | `database` | `default`.
+    pub(crate) origin: String,
+    /// The official CDN default, so the UI can offer "restore default".
+    pub(crate) default_source: String,
+}
+
+impl AcpRegistrySourceView {
+    fn from_resolution(resolved: AcpRegistrySource) -> Self {
+        Self {
+            source: resolved.source,
+            origin: resolved.origin.as_str().to_string(),
+            default_source: ACP_REGISTRY_SOURCE.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SetAcpRegistrySourceParams {
+    pub(crate) source: String,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -69,6 +96,13 @@ pub(crate) struct AcpMarketEntryView {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) description: String,
+    pub(crate) repository_url: Option<String>,
+    pub(crate) website_url: Option<String>,
+    pub(crate) authors: Vec<String>,
+    pub(crate) license: Option<String>,
+    pub(crate) license_url: Option<String>,
+    /// Already filtered to the official CDN host by `agent_providers`.
+    pub(crate) icon_url: Option<String>,
     pub(crate) distributions: Vec<AcpDistributionView>,
     pub(crate) installed: bool,
     pub(crate) managed: bool,
@@ -135,6 +169,12 @@ impl AcpMarketEntryView {
             name: entry.name,
             version: entry.version,
             description: entry.description,
+            repository_url: entry.repository_url,
+            website_url: entry.website_url,
+            authors: entry.authors,
+            license: entry.license,
+            license_url: entry.license_url,
+            icon_url: entry.icon_url,
             distributions: entry
                 .distributions
                 .iter()
@@ -156,9 +196,10 @@ impl AcpMarketEntryView {
 pub(crate) async fn get_acp_market_catalog(
     state: State<'_, AppState>,
 ) -> RuntimeAppResult<AcpMarketCatalogView> {
+    let source = resolve_market_source(&state).await?;
     let service = state.provider_service.clone();
     let catalog = service
-        .acp_market_catalog_passive()
+        .acp_market_catalog_passive(&source.source)
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
     let runtimes = service
@@ -310,11 +351,14 @@ pub(super) fn spawn_market_refresh_task(
 
 /// Refreshes the ACP marketplace catalog via an ADR-0017 two-stage pipeline.
 #[tauri::command]
-pub(crate) fn refresh_acp_market_catalog(state: State<'_, AppState>) -> RuntimeAppResult<TaskView> {
+pub(crate) async fn refresh_acp_market_catalog(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<TaskView> {
+    let source = resolve_market_source(&state).await?;
     let handle = spawn_market_refresh_task(
         &state.runtime,
         state.provider_service.clone(),
-        market_source(),
+        source.source,
         None,
     )?;
     task_view_from_handle(&state, handle)
@@ -323,7 +367,7 @@ pub(crate) fn refresh_acp_market_catalog(state: State<'_, AppState>) -> RuntimeA
 /// Checks four-state updates for one ACP agent or all installed ACP agents via
 /// an ADR-0017 two-stage pipeline.
 #[tauri::command]
-pub(crate) fn check_acp_market_updates(
+pub(crate) async fn check_acp_market_updates(
     state: State<'_, AppState>,
     params: Option<CheckAcpMarketUpdatesParams>,
 ) -> RuntimeAppResult<TaskView> {
@@ -331,11 +375,61 @@ pub(crate) fn check_acp_market_updates(
         .and_then(|p| p.agent_id)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let source = resolve_market_source(&state).await?;
     let handle = spawn_market_refresh_task(
         &state.runtime,
         state.provider_service.clone(),
-        market_source(),
+        source.source,
         agent_id,
     )?;
     task_view_from_handle(&state, handle)
+}
+
+/// Reads the effective ACP registry source and where it came from.
+#[tauri::command]
+pub(crate) async fn get_acp_market_registry_source(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<AcpRegistrySourceView> {
+    resolve_market_source(&state)
+        .await
+        .map(AcpRegistrySourceView::from_resolution)
+}
+
+/// Persists a validated custom ACP registry source.
+///
+/// Writing `control_plane.sqlite` is enough: the `providers` bell compares
+/// `PRAGMA data_version` and emits `state-invalidated` within two seconds, so
+/// no revision bump or manual emit happens here.
+#[tauri::command]
+pub(crate) async fn set_acp_market_registry_source(
+    state: State<'_, AppState>,
+    params: SetAcpRegistrySourceParams,
+) -> RuntimeAppResult<AcpRegistrySourceView> {
+    let source = validate_registry_source(&params.source)
+        .map_err(|error| AppError::Validation(error.user_message()))?;
+    state
+        .provider_service
+        .repository()
+        .put_setting(ACP_REGISTRY_SOURCE_SETTING_KEY, &source)
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
+    resolve_market_source(&state)
+        .await
+        .map(AcpRegistrySourceView::from_resolution)
+}
+
+/// Restores the official CDN default by dropping the persisted override.
+#[tauri::command]
+pub(crate) async fn reset_acp_market_registry_source(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<AcpRegistrySourceView> {
+    state
+        .provider_service
+        .repository()
+        .delete_setting(ACP_REGISTRY_SOURCE_SETTING_KEY)
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
+    resolve_market_source(&state)
+        .await
+        .map(AcpRegistrySourceView::from_resolution)
 }
