@@ -9,6 +9,10 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { VirtualizedCollection } from "../../common/rendering";
+import {
+  RuntimeBrandIcon,
+  isBrandRuntimeDriver,
+} from "../../common/RuntimeBrandIcon";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -121,7 +125,11 @@ export function RuntimeDetailPanel({
             aria-hidden
             className="grid size-11 shrink-0 place-items-center rounded-2xl border border-primary/35 bg-primary/10 text-body-sm font-semibold text-primary"
           >
-            {driverMonogram(row.driver)}
+            {isBrandRuntimeDriver(row.driver) ? (
+              <RuntimeBrandIcon driver={row.driver} size={24} />
+            ) : (
+              driverMonogram(row.driver)
+            )}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">

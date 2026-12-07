@@ -19,15 +19,32 @@ import type {
   ProviderStatusSnapshot,
 } from "../../types/agentProviders";
 
-/** 内置主力驱动的展示顺序与品牌色（颜色全部走主题 token，不写死 Hex）。 */
-const DRIVER_BRAND_ORDER = ["claude", "codex", "antigravity"] as const;
+/** 内置主力驱动的展示顺序（颜色与图标全部走主题 token，不写死 Hex）。 */
+const DRIVER_BRAND_ORDER = ["claude", "codex", "antigravity", "opencode"] as const;
 
 const DRIVER_LABELS: Record<string, { zh: string; en: string }> = {
   claude: { zh: "Claude Code", en: "Claude Code" },
   codex: { zh: "Codex", en: "Codex" },
   antigravity: { zh: "Antigravity", en: "Antigravity" },
+  opencode: { zh: "OpenCode", en: "OpenCode" },
   generic_acp: { zh: "通用 ACP", en: "Generic ACP" },
 };
+
+/**
+ * 展示用驱动标识。
+ *
+ * 本机预置的 OpenCode 由通用 ACP 驱动承载（实例 driver 是 `generic_acp`，台账 driver 是
+ * `opencode`）。列表与图标要看到的是「OpenCode」这一张卡，而不是第二种「通用 ACP」，
+ * 所以当实例是通用 ACP 且台账已有具名驱动时，用台账驱动做展示键。
+ */
+export function resolveDisplayDriver(input: {
+  driver: string;
+  runtimeDriver?: string | null;
+}): string {
+  const { driver, runtimeDriver } = input;
+  if (driver === "generic_acp" && runtimeDriver) return runtimeDriver;
+  return driver;
+}
 
 export function driverLabel(driver: string): string {
   return DRIVER_LABELS[driver]?.zh ?? driver;
@@ -46,6 +63,8 @@ export function driverMonogram(driver: string): string {
       return "X";
     case "antigravity":
       return "A";
+    case "opencode":
+      return "O";
     case "generic_acp":
       return "ACP";
     default:
@@ -306,10 +325,11 @@ function toRow(input: {
   status?: ProviderStatusSnapshot;
 }): ProviderRuntimeRow {
   const { driver, instance, instanceId, runtime, status } = input;
+  const runtimeDriver = instance?.runtimeDriver ?? runtime?.driver ?? driver;
   return {
     instanceId,
-    driver,
-    runtimeDriver: instance?.runtimeDriver ?? runtime?.driver ?? driver,
+    driver: resolveDisplayDriver({ driver, runtimeDriver }),
+    runtimeDriver,
     displayName:
       status?.display_name ?? instance?.displayName ?? driverLabel(driver),
     enabled: status?.enabled ?? instance?.enabled ?? true,

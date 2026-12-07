@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
+import { RuntimeBrandIcon, isBrandRuntimeDriver } from "../../common/RuntimeBrandIcon";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
@@ -58,7 +59,11 @@ export function RuntimeListRow({
             : "border-theme-control-border bg-theme-control text-on-surface-variant",
         )}
       >
-        {driverMonogram(row.driver)}
+        {isBrandRuntimeDriver(row.driver) ? (
+          <RuntimeBrandIcon driver={row.driver} size={20} />
+        ) : (
+          driverMonogram(row.driver)
+        )}
       </span>
 
       <span className="min-w-0 flex-1">
