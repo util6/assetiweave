@@ -9,34 +9,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use agent_contracts::{ProviderAdapter, ProviderError};
+use agent_contracts::ProviderAdapter;
 
-use super::antigravity::{
-    AntigravityDriver, AntigravityInstallation, AntigravityLaunchPlan, AntigravityTransport,
-    AntigravityTransportFactory,
-};
+use super::antigravity::{AgyAcpTransportFactory, AntigravityDriver, AntigravityInstallation};
 use super::claude::ClaudeDriver;
 use super::codex::CodexDriver;
 use super::generic_acp::GenericAcpDriver;
-
-/// Placeholder Antigravity transport used until the live ACP transport is wired
-/// end-to-end. Registration and passive probing work; opening a live session
-/// surfaces an explicit unsupported error rather than silently hanging.
-#[derive(Debug, Default)]
-pub struct UnavailableAntigravityTransportFactory;
-
-impl AntigravityTransportFactory for UnavailableAntigravityTransportFactory {
-    fn spawn(
-        &self,
-        _plan: &AntigravityLaunchPlan,
-    ) -> Result<Arc<dyn AntigravityTransport>, ProviderError> {
-        Err(ProviderError::UnsupportedCapability {
-            capability: "antigravity_acp_transport".to_string(),
-            message: "The live Antigravity ACP transport is not available in this build."
-                .to_string(),
-        })
-    }
-}
 
 /// Builds one adapter per first-class built-in driver.
 ///
@@ -55,7 +33,7 @@ pub fn builtin_provider_adapters(
         Arc::new(AntigravityDriver::new(
             antigravity_state_dir,
             AntigravityInstallation::new(antigravity_managed_root.into()),
-            Arc::new(UnavailableAntigravityTransportFactory),
+            Arc::new(AgyAcpTransportFactory),
         )),
     ]
 }

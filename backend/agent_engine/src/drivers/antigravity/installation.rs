@@ -66,22 +66,24 @@ fn installation_error(action: &str, detail: impl Into<String>) -> ProviderError 
     }
 }
 
-fn is_real_file(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .map(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
-        .unwrap_or(false)
-}
-
+/// Returns true when `path` resolves (through symlinks) to an executable file.
+///
+/// Homebrew exposes its CLIs as links (`/opt/homebrew/bin/agy` →
+/// `…/Caskroom/…/.homebrew-command-wrappers/agy`), so following the link is required to
+/// recognise a real installation. Removal of an app-owned runtime never goes through this
+/// predicate: `ManagedRoot` refuses to cross a link, so following here cannot widen a
+/// delete boundary.
 fn is_executable(path: &Path) -> bool {
-    if !is_real_file(path) {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
         return false;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        fs::metadata(path)
-            .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
+        metadata.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {

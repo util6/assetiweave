@@ -24,20 +24,3 @@ fn builds_one_adapter_per_first_class_driver() {
         assert!(kinds.contains(&driver), "missing adapter for {driver}");
     }
 }
-
-#[test]
-fn unavailable_antigravity_transport_fails_closed() {
-    let factory = UnavailableAntigravityTransportFactory;
-    let plan = AntigravityLaunchPlan {
-        command: std::path::PathBuf::from("/nonexistent/agy"),
-        args: Vec::new(),
-        cwd: std::env::temp_dir(),
-        env: Default::default(),
-        resume_mode: super::super::antigravity::ANTIGRAVITY_RESUME_MODE,
-    };
-    let result = factory.spawn(&plan);
-    assert!(matches!(
-        result,
-        Err(agent_contracts::ProviderError::UnsupportedCapability { .. })
-    ));
-}
