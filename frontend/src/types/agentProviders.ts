@@ -108,8 +108,6 @@ export interface ProviderRuntimeParamsInput {
 export interface UpdateRuntimeParamsResult {
   instance: ProviderInstanceView;
   binaryPathExists: boolean;
-  /** 只读命令预览（程序路径 + 添加的参数）。 */
-  commandPreview: string[];
 }
 
 export interface ProviderEnvVarInput {

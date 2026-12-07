@@ -40,7 +40,6 @@ export function RuntimeParamsField({
           disabled={disabled || !dirty}
           onClick={onReset}
           size="icon-sm"
-          title={`重置${label}为已保存值`}
           variant="ghost"
         >
           <RotateCcw aria-hidden className="size-3.5" />

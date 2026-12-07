@@ -1,5 +1,5 @@
 import { Eraser, Eye, EyeOff, Lock, Plus, Save, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { Panel } from "../../../foundation/Panel";
 import { Badge } from "../../../foundation/Badge";
@@ -20,13 +20,25 @@ interface EnvDraftRow {
   hasSecret: boolean;
 }
 
-let rowSeq = 0;
-function nextKey(): string {
-  rowSeq += 1;
-  return `env-row-${rowSeq}`;
+/**
+ * 为编辑行发放稳定 key。
+ *
+ * 模块级可变计数器会在 render 期自增（`envDraftFromRow` 既在惰性初始化里跑，也在实例
+ * 切换重算时跑），StrictMode 双渲染下会重复递增并产生重复 key。ref 只在本组件实例内
+ * 递增，所以 key 稳定且不会跨渲染泄漏。
+ */
+function useRowKeys(prefix: string): () => string {
+  const sequence = useRef(0);
+  return useCallback(() => {
+    sequence.current += 1;
+    return `${prefix}-${sequence.current}`;
+  }, [prefix]);
 }
 
-export function envDraftFromRow(row: ProviderRuntimeRow): EnvDraftRow[] {
+export function envDraftFromRow(
+  row: ProviderRuntimeRow,
+  nextKey: () => string,
+): EnvDraftRow[] {
   return row.envVars.map((env) => ({
     key: nextKey(),
     name: env.name,
@@ -48,6 +60,11 @@ export function buildEnvInputs(rows: EnvDraftRow[]): ProviderEnvVarInput[] {
 
 const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * 名称规则与后端唯一实现保持一致：`agent_contracts::is_valid_env_var_name`
+ * （见 `backend/agent_contracts/src/provider.rs`，服务层 `validate_env_identifier`
+ * 直接复用它）。前端只做即时反馈，保存时以后端判定为准，改动这里必须同步那边。
+ */
 export function RuntimeEnvVarsPanel({
   busy,
   onSave,
@@ -57,12 +74,13 @@ export function RuntimeEnvVarsPanel({
   onSave: (vars: ProviderEnvVarInput[]) => void;
   row: ProviderRuntimeRow;
 }) {
-  const [state, setState] = useState({
+  const nextKey = useRowKeys("env-row");
+  const [state, setState] = useState(() => ({
     instanceId: row.instanceId,
-    rows: envDraftFromRow(row),
-  });
+    rows: envDraftFromRow(row, nextKey),
+  }));
   if (state.instanceId !== row.instanceId) {
-    setState({ instanceId: row.instanceId, rows: envDraftFromRow(row) });
+    setState({ instanceId: row.instanceId, rows: envDraftFromRow(row, nextKey) });
   }
   const rows = state.rows;
   const setRows = (next: EnvDraftRow[]) =>

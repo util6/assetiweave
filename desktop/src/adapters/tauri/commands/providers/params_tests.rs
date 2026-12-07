@@ -6,7 +6,6 @@ use agent_providers::{
 };
 use chrono::Utc;
 
-use super::command_preview;
 use crate::adapters::tauri::commands::providers::instances::ProviderInstanceView;
 
 fn record(env: Vec<ProviderEnvVar>) -> ProviderInstanceRecord {
@@ -84,17 +83,4 @@ fn model_preferences_are_projected_in_order() {
     assert_eq!(view.model_preferences[0].slug, "opus");
     assert!(view.model_preferences[0].favorite);
     assert!(view.model_preferences[1].hidden);
-}
-
-#[test]
-fn command_preview_puts_the_override_first_then_launch_args() {
-    let view = ProviderInstanceView::from_record_with(
-        record(Vec::new()),
-        &BTreeSet::new(),
-        InstanceModelPreferences::default(),
-    );
-    assert_eq!(
-        command_preview(&view),
-        vec!["/opt/claude".to_string(), "--verbose".to_string()]
-    );
 }

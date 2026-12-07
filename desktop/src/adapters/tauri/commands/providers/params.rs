@@ -38,14 +38,16 @@ pub(crate) struct UpdateRuntimeParamsParams {
 }
 
 /// Result of a runtime-param write: the refreshed view plus an existence hint.
+///
+/// The read-only command preview lives in the panel (`RuntimeLaunchParamsPanel`), which
+/// can render it live from the unsaved draft; a second server-side implementation would
+/// only ever describe the last saved row.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateRuntimeParamsResult {
     pub(crate) instance: ProviderInstanceView,
     /// `false` when the submitted override path does not exist yet (still saved).
     pub(crate) binary_path_exists: bool,
-    /// Fully synthesized command preview (program + effective args), read-only.
-    pub(crate) command_preview: Vec<String>,
 }
 
 /// One environment-variable row submitted by the panel.
@@ -99,23 +101,6 @@ async fn view_for(
     ))
 }
 
-/// Synthesizes the read-only command preview shown under the launch-args editor.
-///
-/// This mirrors what the engine will exec: a binary override (or the ledger path)
-/// followed by the instance/ledger launch args and the driver's own arguments.
-fn command_preview(view: &ProviderInstanceView) -> Vec<String> {
-    let mut preview = Vec::new();
-    if let Some(binary) = view
-        .binary_override_path
-        .as_deref()
-        .filter(|path| !path.trim().is_empty())
-    {
-        preview.push(binary.to_string());
-    }
-    preview.extend(view.launch_args.iter().cloned());
-    preview
-}
-
 #[tauri::command]
 pub(crate) async fn update_provider_instance_runtime_params(
     state: State<'_, AppState>,
@@ -149,11 +134,9 @@ pub(crate) async fn update_provider_instance_runtime_params(
         .await
         .map_err(|error| AppError::External(error.user_message()))?;
     let view = view_for(&service, outcome.record).await?;
-    let command_preview = command_preview(&view);
     Ok(UpdateRuntimeParamsResult {
         instance: view,
         binary_path_exists: outcome.binary_override_path_exists,
-        command_preview,
     })
 }
 

@@ -264,7 +264,6 @@ beforeEach(() => {
   updateProviderInstanceRuntimeParams.mockResolvedValue({
     instance: CLAUDE_INSTANCE,
     binaryPathExists: true,
-    commandPreview: [],
   });
   updateProviderInstanceEnvVars.mockResolvedValue(CLAUDE_INSTANCE);
   updateProviderInstanceModelPreferences.mockResolvedValue([]);
@@ -889,6 +888,70 @@ describe("runtime management workspace", () => {
     });
     expect(screen.getByText("Model 3")).toBeTruthy();
     expect(screen.queryByText("Model 1")).toBeNull();
+  });
+
+  it("reorders the model the user pointed at even while a search filters the list", async () => {
+    // Interleaved catalog so the filtered neighbours are not adjacent in the full list:
+    // searching "alpha" leaves a0, a1, a2, … with b0, b1 between them.
+    const models = [
+      "alpha-0",
+      "beta-0",
+      "alpha-1",
+      "beta-1",
+      "alpha-2",
+      "beta-2",
+      "alpha-3",
+      "beta-3",
+      "alpha-4",
+    ].map((slug) => ({ slug, name: slug }));
+    listProviderStatuses.mockResolvedValue([{ ...CLAUDE_STATUS, models }]);
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.change(screen.getByLabelText("搜索模型"), {
+      target: { value: "alpha" },
+    });
+    expect(screen.queryByText("beta-0")).toBeNull();
+
+    // Up: alpha-2 must trade places with alpha-1, not with the hidden-between beta rows.
+    fireEvent.click(screen.getByRole("button", { name: /上移 alpha-2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
+    await waitFor(() => {
+      const calls = updateProviderInstanceModelPreferences.mock.calls;
+      const [instanceId, saved] = calls[calls.length - 1] ?? [];
+      expect(instanceId).toBe("claude");
+      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
+        "alpha-0",
+        "beta-0",
+        "alpha-2",
+        "beta-1",
+        "alpha-1",
+        "beta-2",
+        "alpha-3",
+        "beta-3",
+        "alpha-4",
+      ]);
+    });
+
+    // Down: alpha-0's visible successor is alpha-2 (beta-0 sits between them in the
+    // full list), so only those two may swap.
+    fireEvent.click(screen.getByRole("button", { name: /下移 alpha-0/ }));
+    fireEvent.click(screen.getByRole("button", { name: /保存模型偏好/ }));
+    await waitFor(() => {
+      const calls = updateProviderInstanceModelPreferences.mock.calls;
+      const [, saved] = calls[calls.length - 1] ?? [];
+      expect(saved.map((entry: { slug: string }) => entry.slug)).toEqual([
+        "alpha-2",
+        "beta-0",
+        "alpha-0",
+        "beta-1",
+        "alpha-1",
+        "beta-2",
+        "alpha-3",
+        "beta-3",
+        "alpha-4",
+      ]);
+    });
   });
 
   it("persists favorite / hidden / order preferences", async () => {

@@ -9,7 +9,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Badge } from "../../../foundation/Badge";
 import { Panel } from "../../../foundation/Panel";
@@ -36,10 +36,19 @@ interface CustomDraft {
   displayName: string;
 }
 
-let customSeq = 0;
-function nextCustomKey(): string {
-  customSeq += 1;
-  return `custom-model-${customSeq}`;
+/**
+ * 为草稿行发放稳定 key。
+ *
+ * 不能用模块级可变计数器：草稿构造函数既在 `useState` 惰性初始化里跑，也会在实例切换
+ * 时于 render 期重算，StrictMode 双渲染会让计数器多走几步并产生重复 key。ref 只在
+ * 本组件实例内递增，且只在真正新增一行时调用。
+ */
+function useRowKeys(prefix: string): () => string {
+  const sequence = useRef(0);
+  return useCallback(() => {
+    sequence.current += 1;
+    return `${prefix}-${sequence.current}`;
+  }, [prefix]);
 }
 
 /** 草稿顺序 = 收藏置顶 → 偏好顺序 → 其余发现顺序（含隐藏项，便于撤销）。 */
@@ -64,11 +73,14 @@ export function preferenceDraftFromRow(
   });
 }
 
-export function customDraftFromRow(row: ProviderRuntimeRow): CustomDraft[] {
+export function customDraftFromRow(
+  row: ProviderRuntimeRow,
+  nextKey: () => string,
+): CustomDraft[] {
   return row.models
     .filter((model) => model.is_custom)
     .map((model) => ({
-      key: nextCustomKey(),
+      key: nextKey(),
       slug: model.slug,
       displayName: model.name === model.slug ? "" : model.name,
     }));
@@ -112,14 +124,15 @@ export function RuntimeModelManagerPanel({
   onSavePreferences: (preferences: ProviderModelPreference[]) => void;
   row: ProviderRuntimeRow;
 }) {
-  const [prefState, setPrefState] = useState({
+  const nextCustomKey = useRowKeys("custom-model");
+  const [prefState, setPrefState] = useState(() => ({
     instanceId: row.instanceId,
     rows: preferenceDraftFromRow(row),
-  });
-  const [customState, setCustomState] = useState({
+  }));
+  const [customState, setCustomState] = useState(() => ({
     instanceId: row.instanceId,
-    rows: customDraftFromRow(row),
-  });
+    rows: customDraftFromRow(row, nextCustomKey),
+  }));
   if (prefState.instanceId !== row.instanceId) {
     setPrefState({
       instanceId: row.instanceId,
@@ -129,7 +142,7 @@ export function RuntimeModelManagerPanel({
   if (customState.instanceId !== row.instanceId) {
     setCustomState({
       instanceId: row.instanceId,
-      rows: customDraftFromRow(row),
+      rows: customDraftFromRow(row, nextCustomKey),
     });
   }
 
@@ -161,11 +174,24 @@ export function RuntimeModelManagerPanel({
       ),
     );
 
-  const move = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= preferences.length) return;
+  /**
+   * 在「过滤后」的可见顺序里上移 / 下移。
+   *
+   * 搜索时可见列表是 `preferences` 的子集，用可见下标直接去重排全量列表会搬错行，
+   * 所以先按 slug 找到被让位的相邻可见项，再交换两者在全量列表里的真实位置。
+   */
+  const move = (slug: string, delta: number) => {
+    const visibleIndex = visiblePreferences.findIndex(
+      (entry) => entry.slug === slug,
+    );
+    if (visibleIndex < 0) return;
+    const neighbour = visiblePreferences[visibleIndex + delta];
+    if (!neighbour) return;
+    const from = preferences.findIndex((entry) => entry.slug === slug);
+    const to = preferences.findIndex((entry) => entry.slug === neighbour.slug);
+    if (from < 0 || to < 0 || from === to) return;
     const next = preferences.slice();
-    [next[index], next[target]] = [next[target], next[index]];
+    [next[from], next[to]] = [next[to], next[from]];
     setPreferences(next);
   };
 
@@ -268,7 +294,7 @@ export function RuntimeModelManagerPanel({
                   <Button
                     aria-label={`上移 ${entry.slug}`}
                     disabled={busy || index === 0}
-                    onClick={() => move(index, -1)}
+                    onClick={() => move(entry.slug, -1)}
                     size="icon-sm"
                     variant="ghost"
                   >
@@ -276,8 +302,8 @@ export function RuntimeModelManagerPanel({
                   </Button>
                   <Button
                     aria-label={`下移 ${entry.slug}`}
-                    disabled={busy || index === preferences.length - 1}
-                    onClick={() => move(index, 1)}
+                    disabled={busy || index === visiblePreferences.length - 1}
+                    onClick={() => move(entry.slug, 1)}
                     size="icon-sm"
                     variant="ghost"
                   >
