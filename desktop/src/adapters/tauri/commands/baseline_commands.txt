@@ -221,3 +221,6 @@ start_web_accounts_sync_task
 start_web_account_login
 set_web_account_keepalive
 start_web_account_verify_task
+get_acp_market_registry_source
+set_acp_market_registry_source
+reset_acp_market_registry_source
