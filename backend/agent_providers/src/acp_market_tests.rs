@@ -60,6 +60,44 @@ fn snapshot(bytes: &str) -> AcpRegistrySnapshot {
 
 #[test]
 fn filters_first_class_drivers_and_keeps_original_order() {
+    let snapshot = snapshot(ACP_MARKET_BUILTIN);
+    // Expected order is derived from the snapshot itself (structural, not a
+    // pinned id list): the shipped catalog is a live upstream snapshot whose
+    // membership drifts, so only the *filtering* and *ordering* invariants are
+    // asserted here.
+    let expected: Vec<String> = snapshot
+        .agents
+        .iter()
+        .filter(|agent| first_class_driver_for_registry_id(&agent.id).is_none())
+        .map(|agent| agent.id.clone())
+        .collect();
+    let catalog = synthesize(
+        snapshot,
+        AcpMarketSourceState::Remote,
+        now(),
+        None,
+        &HashMap::new(),
+    );
+    let ids: Vec<String> = catalog
+        .entries
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect();
+    assert_eq!(ids, expected, "registry order preserved after filtering");
+    assert!(ids.len() >= 40, "official snapshot carries the long tail");
+    for filtered in ["codex-acp", "claude-acp", "antigravity-acp"] {
+        assert!(
+            !ids.iter().any(|id| id == filtered),
+            "{filtered} is first-class"
+        );
+    }
+    assert!(ids.iter().any(|id| id == "opencode"));
+    assert!(ids.iter().any(|id| id == "opencode-v2"));
+    assert!(!catalog.is_empty());
+}
+
+#[test]
+fn builtin_snapshot_carries_brand_metadata_for_every_entry() {
     let catalog = synthesize(
         snapshot(ACP_MARKET_BUILTIN),
         AcpMarketSourceState::Remote,
@@ -67,23 +105,29 @@ fn filters_first_class_drivers_and_keeps_original_order() {
         None,
         &HashMap::new(),
     );
-    let ids: Vec<&str> = catalog
-        .entries
-        .iter()
-        .map(|entry| entry.id.as_str())
-        .collect();
-    assert!(!ids.contains(&"codex-acp"), "first-class codex filtered");
-    assert_eq!(
-        ids,
-        vec![
-            "gemini",
-            "github-copilot-cli",
-            "kiro",
-            "muse-code",
-            "opencode"
-        ]
-    );
-    assert!(!catalog.is_empty());
+    assert!(catalog.entries.len() >= 40);
+    for entry in &catalog.entries {
+        assert!(!entry.name.trim().is_empty(), "{} has a name", entry.id);
+        assert!(
+            !entry.description.trim().is_empty(),
+            "{} has a description",
+            entry.id
+        );
+        assert!(
+            !entry.distributions.is_empty(),
+            "{} declares a distribution",
+            entry.id
+        );
+        let icon = entry
+            .icon_url
+            .as_deref()
+            .unwrap_or_else(|| panic!("{} ships an icon", entry.id));
+        assert!(
+            icon.starts_with(ACP_TRUSTED_ICON_PREFIX),
+            "{} icon is on the trusted CDN: {icon}",
+            entry.id
+        );
+    }
 }
 
 #[test]
