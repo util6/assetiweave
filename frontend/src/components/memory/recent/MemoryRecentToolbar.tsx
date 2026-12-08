@@ -1,6 +1,8 @@
+import clsx from "clsx";
 import { Filter, FolderOpen, RefreshCw, Sparkles } from "lucide-react";
-import type { ComponentProps } from "react";
+import { useMemo, type ComponentProps } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
+import type { LastSyncReceipt } from "../../../types/memory";
 import {
   DataToolbar,
   DebouncedToolbarSearch,
@@ -9,10 +11,20 @@ import {
   ToolbarSingleSelectDropdown,
 } from "../../common/DataToolbar";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
-import type { RecentStatusFilter, RecentViewMode } from "./recentModel";
+import { Button } from "../../ui/button";
+import { LazyTooltip } from "../../ui/tooltip";
+import { MemoryTimeRangeDropdown } from "./MemoryTimeRangeDropdown";
+import {
+  formatShortTime,
+  type MemoryTimeRangeSelection,
+  type RecentStatusFilter,
+  type RecentViewMode,
+} from "./recentModel";
 
 export interface MemoryRecentToolbarProps {
+  effectiveOnlyLastSync: boolean;
   isMemoryTaskRunning: boolean;
+  lastSync?: LastSyncReceipt | null;
   loading: boolean;
   onGenerateNow: () => void;
   onReslice: () => void;
@@ -20,6 +32,8 @@ export interface MemoryRecentToolbarProps {
   onSelectProjectKey: (nextProj: string) => void;
   onSelectView: (id: RecentViewMode) => void;
   onStatusFilterChange: (next: RecentStatusFilter) => void;
+  onTimeRangeChange: (next: MemoryTimeRangeSelection) => void;
+  onToggleOnlyLastSync: () => void;
   projectOptions: ComponentProps<
     typeof ToolbarSingleSelectDropdown<string>
   >["options"];
@@ -31,12 +45,15 @@ export interface MemoryRecentToolbarProps {
     typeof ToolbarSingleSelectDropdown<RecentStatusFilter>
   >["options"];
   t: Translator;
+  timeRange: MemoryTimeRangeSelection;
   view: RecentViewMode;
   viewTabs: PillTabItem<RecentViewMode>[];
 }
 
 export function MemoryRecentToolbar({
+  effectiveOnlyLastSync,
   isMemoryTaskRunning,
+  lastSync,
   loading,
   onGenerateNow,
   onReslice,
@@ -44,6 +61,8 @@ export function MemoryRecentToolbar({
   onSelectProjectKey,
   onSelectView,
   onStatusFilterChange,
+  onTimeRangeChange,
+  onToggleOnlyLastSync,
   projectOptions,
   reslicing,
   searchQuery,
@@ -51,9 +70,31 @@ export function MemoryRecentToolbar({
   statusFilter,
   statusOptions,
   t,
+  timeRange,
   view,
   viewTabs,
 }: MemoryRecentToolbarProps) {
+  const lastSyncCount = lastSync?.nodes.length ?? 0;
+  const lastSyncTooltipContent = useMemo(() => {
+    if (!lastSync || lastSync.nodes.length === 0) {
+      return null;
+    }
+    const syncTimeLabel = formatShortTime(lastSync.syncedAt);
+    return (
+      <div className="flex flex-col gap-0.5 text-caption">
+        <span className="font-medium text-on-surface">
+          {t("memory.recent.lastSync.summary", {
+            count: lastSync.nodes.length,
+          })}
+        </span>
+        {syncTimeLabel && (
+          <span className="font-mono text-on-surface-variant">
+            {t("memory.recent.lastSync.syncedAt", { time: syncTimeLabel })}
+          </span>
+        )}
+      </div>
+    );
+  }, [lastSync, t]);
   return (
     <DataToolbar
       actions={
@@ -132,6 +173,39 @@ export function MemoryRecentToolbar({
             options={projectOptions}
             value={selectedProjectKey}
           />
+          <MemoryTimeRangeDropdown
+            onChange={onTimeRangeChange}
+            t={t}
+            value={timeRange}
+          />
+          {lastSyncCount > 0 && lastSyncTooltipContent && (
+            <LazyTooltip content={lastSyncTooltipContent} side="bottom">
+              <Button
+                aria-pressed={effectiveOnlyLastSync}
+                className={clsx(
+                  "h-9 gap-1.5 rounded-full px-3 text-caption",
+                  effectiveOnlyLastSync
+                    ? "border-status-create/50 bg-status-create/15 font-semibold text-status-create shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.16)] hover:bg-status-create/20 hover:text-status-create"
+                    : "border-theme-control-border/80 bg-theme-control/70 text-theme-control-fg hover:border-status-create/45 hover:text-on-surface",
+                )}
+                data-testid="memory-only-last-sync-toggle"
+                onClick={onToggleOnlyLastSync}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <Sparkles
+                  className={clsx(
+                    "size-3.5 shrink-0",
+                    !effectiveOnlyLastSync && "text-status-create",
+                  )}
+                />
+                <span>
+                  {t("memory.recent.lastSync.onlyFilter")} ({lastSyncCount})
+                </span>
+              </Button>
+            </LazyTooltip>
+          )}
         </ToolbarCluster>
       }
     />

@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render as rtlRender, screen } from "@testing-library/react";
+import {
+  cleanup,
+  render as rtlRender,
+  screen,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryTaskProvider } from "../../app/backgroundTasks/MemoryTaskProvider";
+import { TooltipProvider } from "../../components/ui/tooltip";
 import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
@@ -99,7 +105,9 @@ function renderWithClient(ui: ReactElement) {
   return rtlRender(
     <QueryClientProvider client={testQueryClient}>
       <I18nProvider i18n={createAppI18nSync("zh")}>
-        <MemoryTaskProvider>{ui}</MemoryTaskProvider>
+        <TooltipProvider delayDuration={0}>
+          <MemoryTaskProvider>{ui}</MemoryTaskProvider>
+        </TooltipProvider>
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -246,5 +254,107 @@ describe("MemoryPage", () => {
     );
     expect(screen.getByText("Unexplored branch summary")).toBeTruthy();
     expect(screen.queryByText("Completed node summary")).toBeNull();
+  });
+
+  it("enforces strict three-segment layout with a single toolbar and zero banners even when lastSync has new nodes", async () => {
+    const memorySvc = await import("../../services/memory");
+    vi.mocked(memorySvc.getRecentMemorySnapshot).mockResolvedValueOnce({
+      status: "ready",
+      latestAttemptTaskId: null,
+      latestAttemptError: null,
+      lastSync: {
+        schemaVersion: 1,
+        syncedAt: "2026-11-19T15:57:00Z",
+        scannedSessions: 2,
+        committedCount: 1,
+        nodes: [
+          {
+            projectSlug: "assetiweave",
+            topicId: "topic-1",
+            nodeId: "578cd34e#T21",
+            action: "created",
+          },
+        ],
+      },
+      snapshot: {
+        snapshotId: "snap-three-seg",
+        sequence: 1,
+        targetWatermark: "2026-11-19T15:57:00Z",
+        windowStart: "2026-11-17T15:57:00Z",
+        windowEnd: "2026-11-19T15:57:00Z",
+        windowHours: 48,
+        publicationKind: "generated",
+        reusedFromSnapshotId: null,
+        contentGeneratedAt: "2026-11-19T15:57:00Z",
+        publishedAt: "2026-11-19T15:57:00Z",
+        projects: [
+          {
+            projectKey: "assetiweave",
+            projectTitle: "AssetIWeave",
+            projectPath: "/Users/demo/assetiweave",
+            summary: "",
+            noMaterialChange: false,
+            latestActivityAt: "2026-11-19T15:57:00Z",
+            sourceSessionCount: 1,
+            items: [],
+            topics: [
+              {
+                topicId: "topic-1",
+                topic: "Memory Rewrite",
+                updatedAt: "2026-11-19T15:57:00Z",
+                nodes: [
+                  {
+                    id: "578cd34e#T21",
+                    parentId: null,
+                    parentSummary: null,
+                    status: "unexplored",
+                    label: "待探索",
+                    summary: "Single toolbar invariant check",
+                    recordedAt: "2026-11-19T15:57:00Z",
+                    sourceSessionId: "session-1",
+                    turnIndex: 21,
+                    sessionTitle: "Audit Session",
+                    sourceAgent: "claude",
+                    sessionAvailable: true,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { container } = renderMemoryPage("recent");
+    expect(
+      await screen.findByText("Single toolbar invariant check"),
+    ).toBeTruthy();
+
+    const shell = container.querySelector(".app-bounded-route");
+    expect(shell).toBeTruthy();
+    expect(shell?.children).toHaveLength(3);
+
+    const headerWrapper = shell?.children[0] as HTMLElement;
+    const toolbarHost = shell?.children[1] as HTMLElement;
+    const contentWrapper = shell?.children[2] as HTMLElement;
+
+    expect(headerWrapper.hasAttribute("data-collapsed")).toBe(true);
+    expect(toolbarHost.hasAttribute("data-workspace-toolbar")).toBe(true);
+    expect(contentWrapper.getAttribute("data-testid")).toBe(
+      "memory-recent-workspace",
+    );
+
+    expect(toolbarHost.querySelectorAll("[data-toolbar-root]")).toHaveLength(1);
+    expect(toolbarHost.firstElementChild?.children).toHaveLength(1);
+    expect(
+      within(toolbarHost).getByRole("button", { name: "选择时间范围" }),
+    ).toBeTruthy();
+    expect(
+      within(toolbarHost).getByRole("button", { name: "仅看本次新增 (1)" }),
+    ).toBeTruthy();
+
+    expect(screen.queryByTestId("memory-last-sync-bar")).toBeNull();
+    expect(screen.queryByTestId("memory-time-range-bar")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
