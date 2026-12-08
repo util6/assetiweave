@@ -86,14 +86,13 @@ async fn apply_migration(pool: &SqlitePool) {
 }
 
 async fn load_payload(pool: &SqlitePool, tenant_id: &str, id: &str) -> Value {
-    let raw: String =
-        sqlx::query("SELECT payload FROM profiles WHERE tenant_id = ? AND id = ?")
-            .bind(tenant_id)
-            .bind(id)
-            .fetch_one(pool)
-            .await
-            .map(|row| row.get::<String, _>("payload"))
-            .expect("load profile payload");
+    let raw: String = sqlx::query("SELECT payload FROM profiles WHERE tenant_id = ? AND id = ?")
+        .bind(tenant_id)
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .map(|row| row.get::<String, _>("payload"))
+        .expect("load profile payload");
     serde_json::from_str(&raw).expect("payload must be valid JSON")
 }
 
@@ -104,7 +103,14 @@ async fn target_paths_of(pool: &SqlitePool, tenant_id: &str, id: &str) -> Value 
 #[tokio::test]
 async fn corrects_opencode_bad_default_to_xdg_anchor() {
     let pool = legacy_pool().await;
-    seed(&pool, "default", "opencode", "OpenCode", &["@config/opencode/skills"]).await;
+    seed(
+        &pool,
+        "default",
+        "opencode",
+        "OpenCode",
+        &["@config/opencode/skills"],
+    )
+    .await;
 
     apply_migration(&pool).await;
 
@@ -117,7 +123,14 @@ async fn corrects_opencode_bad_default_to_xdg_anchor() {
 #[tokio::test]
 async fn corrects_cursor_bad_default_to_home_anchor() {
     let pool = legacy_pool().await;
-    seed(&pool, "default", "cursor", "Cursor", &["@config/Cursor/skills"]).await;
+    seed(
+        &pool,
+        "default",
+        "cursor",
+        "Cursor",
+        &["@config/Cursor/skills"],
+    )
+    .await;
 
     apply_migration(&pool).await;
 
@@ -159,7 +172,14 @@ async fn leaves_multi_path_configuration_untouched() {
 #[tokio::test]
 async fn corrects_bad_default_across_all_tenants() {
     let pool = legacy_pool().await;
-    seed(&pool, "tenant-b", "opencode", "OpenCode", &["@config/opencode/skills"]).await;
+    seed(
+        &pool,
+        "tenant-b",
+        "opencode",
+        "OpenCode",
+        &["@config/opencode/skills"],
+    )
+    .await;
 
     apply_migration(&pool).await;
 
@@ -173,8 +193,22 @@ async fn corrects_bad_default_across_all_tenants() {
 #[tokio::test]
 async fn migration_is_idempotent() {
     let pool = legacy_pool().await;
-    seed(&pool, "default", "opencode", "OpenCode", &["@config/opencode/skills"]).await;
-    seed(&pool, "default", "cursor", "Cursor", &["@config/Cursor/skills"]).await;
+    seed(
+        &pool,
+        "default",
+        "opencode",
+        "OpenCode",
+        &["@config/opencode/skills"],
+    )
+    .await;
+    seed(
+        &pool,
+        "default",
+        "cursor",
+        "Cursor",
+        &["@config/Cursor/skills"],
+    )
+    .await;
 
     apply_migration(&pool).await;
     let opencode_once = load_payload(&pool, "default", "opencode").await;
@@ -184,8 +218,14 @@ async fn migration_is_idempotent() {
     let opencode_twice = load_payload(&pool, "default", "opencode").await;
     let cursor_twice = load_payload(&pool, "default", "cursor").await;
 
-    assert_eq!(opencode_once, opencode_twice, "second run must not mutate opencode");
-    assert_eq!(cursor_once, cursor_twice, "second run must not mutate cursor");
+    assert_eq!(
+        opencode_once, opencode_twice,
+        "second run must not mutate opencode"
+    );
+    assert_eq!(
+        cursor_once, cursor_twice,
+        "second run must not mutate cursor"
+    );
 }
 
 #[tokio::test]
@@ -193,7 +233,14 @@ async fn preserves_rest_of_payload_and_deserializes_into_target_profile() {
     use crate::backend::domain::TargetProfile;
 
     let pool = legacy_pool().await;
-    seed(&pool, "default", "opencode", "OpenCode", &["@config/opencode/skills"]).await;
+    seed(
+        &pool,
+        "default",
+        "opencode",
+        "OpenCode",
+        &["@config/opencode/skills"],
+    )
+    .await;
 
     apply_migration(&pool).await;
 

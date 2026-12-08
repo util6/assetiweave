@@ -265,7 +265,9 @@ async fn failed_profile_write_leaves_asset_sources_revision_unchanged() {
         .await
         .expect_err("an empty profile name must be rejected");
     assert!(
-        validation_error.to_string().contains("profile name is required"),
+        validation_error
+            .to_string()
+            .contains("profile name is required"),
         "unexpected error: {validation_error}"
     );
 

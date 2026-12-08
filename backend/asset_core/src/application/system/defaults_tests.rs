@@ -195,10 +195,9 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         let root = isolated_root("profile-path-preservation");
         let db_path = root.join("app.db");
 
-        let runtime =
-            AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
-                .await
-                .expect("bootstrap isolated runtime");
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+            .await
+            .expect("bootstrap isolated runtime");
         let service = AppService::from_runtime(&runtime);
 
         let mut saved = find_profile(&service, "opencode").await;
@@ -210,10 +209,9 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         drop(service);
         drop(runtime);
 
-        let runtime =
-            AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
-                .await
-                .expect("restart the runtime");
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+            .await
+            .expect("restart the runtime");
         let service = AppService::from_runtime(&runtime);
         service
             .refresh_target_profile_descriptors()
