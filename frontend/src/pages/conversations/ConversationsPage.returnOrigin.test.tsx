@@ -429,8 +429,6 @@ function renderPage(
           appShortcuts={[]}
           navigationTarget={props.navigationTarget ?? null}
           onManualOpen={vi.fn()}
-          onNotify={vi.fn()}
-          onNotifyError={vi.fn()}
           onOpenSettings={vi.fn()}
           onReturnToMemory={onReturnToMemory}
           recordKind="session"

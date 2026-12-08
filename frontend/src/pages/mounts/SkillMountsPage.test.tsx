@@ -100,7 +100,6 @@ function renderPage(
               assets={[]}
               onCatalogRefresh={async () => {}}
               onManualOpen={vi.fn()}
-              onNotifyError={vi.fn()}
               onOpenSettings={vi.fn()}
               onReady={vi.fn()}
               onRefreshMountStatus={async () => {}}

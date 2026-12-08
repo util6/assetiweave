@@ -341,34 +341,6 @@ export function packageTaskRunningLabel(
   }
 }
 
-export function packageTaskCompletedLabel(
-  action?: ConversationScriptInstallTaskSnapshot["action"],
-) {
-  switch (action) {
-    case "update":
-      return "conversation.scriptMarket.updateCompleted";
-    case "uninstall":
-      return "conversation.scriptMarket.uninstallCompleted";
-    case "install":
-    default:
-      return "conversation.scriptMarket.installCompleted";
-  }
-}
-
-export function packageTaskFailedLabel(
-  action?: ConversationScriptInstallTaskSnapshot["action"],
-) {
-  switch (action) {
-    case "update":
-      return "conversation.scriptMarket.updateFailed";
-    case "uninstall":
-      return "conversation.scriptMarket.uninstallFailed";
-    case "install":
-    default:
-      return "conversation.scriptMarket.installFailed";
-  }
-}
-
 export function manifestPathForEntry(
   entry: ConversationAdapterPackageCatalogEntry,
 ) {

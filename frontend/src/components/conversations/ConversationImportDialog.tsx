@@ -2,26 +2,19 @@ import { PackageCheck } from "lucide-react";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { ConversationRecordKind } from "../../types";
 import { DialogFrame } from "../foundation/DialogFrame";
-import type { NotificationMessage } from "../notifications/NotificationBanner";
 import { Button } from "../ui/button";
 import { ConversationScriptResourcePanel } from "./ConversationScriptResourcePanel";
-
-type ConversationImportNotification = Omit<NotificationMessage, "id">;
 
 const NOOP = () => undefined;
 
 export function ConversationImportDialog({
   busy = false,
   onClose,
-  onNotify = NOOP,
-  onNotifyError = NOOP,
   onScriptInstalled = NOOP,
   recordKind,
 }: {
   busy?: boolean;
   onClose: () => void;
-  onNotify?: (notification: ConversationImportNotification) => void;
-  onNotifyError?: (message: string) => void;
   onScriptInstalled?: () => Promise<void> | void;
   recordKind: ConversationRecordKind;
 }) {
@@ -44,8 +37,6 @@ export function ConversationImportDialog({
       <ConversationScriptResourcePanel
         disabled={busy}
         onInstalled={onScriptInstalled}
-        onNotify={onNotify}
-        onNotifyError={onNotifyError}
         recordKind={recordKind}
       />
     </DialogFrame>

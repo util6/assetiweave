@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
@@ -369,6 +369,135 @@ describe("WorkspacePageShell 与主副滚动面静态边界", () => {
         violations.push(filePath);
       }
     }
+    expect(violations).toEqual([]);
+  });
+});
+
+function collectProductionSourceFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectProductionSourceFiles(full));
+      continue;
+    }
+    if (
+      !/\.(ts|tsx|css)$/.test(entry.name) ||
+      /\.(test|spec)\.(ts|tsx)$/.test(entry.name)
+    ) {
+      continue;
+    }
+    results.push(full);
+  }
+  return results;
+}
+
+describe("统一通知体系、合法状态色 Token 与退役横幅静态门禁", () => {
+  it("blocks undefined Tailwind state color classes across production frontend source", () => {
+    const prodFiles = collectProductionSourceFiles(sourceRoot);
+    const forbiddenColorTokenPattern =
+      /(?:\b(?:text|bg|border|ring|outline|from|to|via|fill|stroke|divide|shadow|accent|caret|decoration|placeholder)-destructive\b|\bstatus-(?:danger|add|warning|success)\b)/;
+
+    const violations: string[] = [];
+    for (const filePath of prodFiles) {
+      const relativePath = path
+        .relative(repoRoot, filePath)
+        .split(path.sep)
+        .join("/");
+      const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+      lines.forEach((line, index) => {
+        if (forbiddenColorTokenPattern.test(line)) {
+          violations.push(`${relativePath}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it("blocks retired local notice/banner components and legacy error styles from returning", () => {
+    const prodFiles = collectProductionSourceFiles(sourceRoot);
+    const retiredPattern =
+      /\b(PricingPanelNotice|UnmatchedBindingsBanner|MemoryRecentBanners|MemoryLastSyncBar|WebAccountReauthBanner)\b|(?:^|[^\w-])log-viewer-error\b/;
+
+    const violations: string[] = [];
+    for (const filePath of prodFiles) {
+      const relativePath = path
+        .relative(repoRoot, filePath)
+        .split(path.sep)
+        .join("/");
+      const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+      lines.forEach((line, index) => {
+        if (retiredPattern.test(line)) {
+          violations.push(`${relativePath}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(violations).toEqual([]);
+
+    for (const retiredRelativePath of [
+      "components/memory/recent/MemoryRecentBanners.tsx",
+      "components/memory/recent/MemoryLastSyncBar.tsx",
+      "components/conversations/webAccounts/WebAccountReauthBanner.tsx",
+    ]) {
+      expect(existsSync(path.resolve(sourceRoot, retiredRelativePath))).toBe(
+        false,
+      );
+    }
+  });
+
+  it("forbids legacy notification prop drilling and controlled NotificationBanner props", () => {
+    const bannerSource = readFileSync(
+      path.resolve(
+        sourceRoot,
+        "components/notifications/NotificationBanner.tsx",
+      ),
+      "utf8",
+    );
+    for (const deadSymbol of [
+      "NotificationBannerProps",
+      "toControlledRecord",
+      "isControlled",
+      "export type {",
+    ]) {
+      expect(bannerSource).not.toContain(deadSymbol);
+    }
+
+    const legacyBridgePattern =
+      /\b(showNotification|dismissNotification|onDismissNotification|onNotify|onNotifyError|onNotifySuccess)\b/;
+    for (const contractFile of [
+      "hooks/catalog/useCatalogController.ts",
+      "layouts/app/AppLayout.tsx",
+      "router/AppRouter.tsx",
+      "router/routeTree.tsx",
+    ]) {
+      const content = readFileSync(
+        path.resolve(sourceRoot, contractFile),
+        "utf8",
+      );
+      expect(content, contractFile).not.toMatch(legacyBridgePattern);
+    }
+
+    const prodFiles = collectProductionSourceFiles(sourceRoot).filter((file) =>
+      /\.(ts|tsx)$/.test(file),
+    );
+    const propDrillingPattern =
+      /\b(onNotify|onNotifyError|onNotifySuccess|onDismissNotification)\b/;
+    const violations: string[] = [];
+    for (const filePath of prodFiles) {
+      const relativePath = path
+        .relative(repoRoot, filePath)
+        .split(path.sep)
+        .join("/");
+      const lines = readFileSync(filePath, "utf8").split(/\r?\n/);
+      lines.forEach((line, index) => {
+        if (propDrillingPattern.test(line)) {
+          violations.push(`${relativePath}:${index + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
     expect(violations).toEqual([]);
   });
 });

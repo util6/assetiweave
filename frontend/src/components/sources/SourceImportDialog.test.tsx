@@ -74,7 +74,6 @@ describe("SourceImportDialog", () => {
         <SourceImportDialog
           busy={false}
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           onPickRootPath={vi.fn()}
           onSubmit={onSubmit}
           open={true}
@@ -101,7 +100,6 @@ describe("SourceImportDialog", () => {
         <SourceImportDialog
           busy={false}
           onClose={onClose}
-          onNotifyError={vi.fn()}
           onPickRootPath={vi.fn().mockResolvedValue("/home/user/skills")}
           onSubmit={onSubmit}
           open={true}
@@ -139,7 +137,6 @@ describe("SourceImportDialog", () => {
         <SourceImportDialog
           busy={false}
           onClose={onClose}
-          onNotifyError={vi.fn()}
           onPickRootPath={vi.fn().mockResolvedValue("/home/user/skills-fork")}
           onSubmit={onSubmit}
           open={true}
@@ -191,7 +188,6 @@ describe("SourceImportDialog", () => {
         <SourceImportDialog
           busy={false}
           onClose={onClose}
-          onNotifyError={vi.fn()}
           onPickRootPath={vi.fn()}
           onSubmit={onSubmit}
           open={true}

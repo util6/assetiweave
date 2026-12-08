@@ -1,4 +1,3 @@
-import { useCallback } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -109,9 +108,6 @@ function SourcesView() {
       onApplyAssetUpdate={catalog.applyAssetUpdate}
       onCatalogRefresh={catalog.refreshOverview}
       onManualOpen={onManualOpen}
-      onNotifyError={(message) =>
-        catalog.showNotification({ tone: "error", message })
-      }
       onOpenSettings={() => onOpenSettings("workspace.menu")}
       onRefreshMountStatus={catalog.refreshMountStatus}
       onRemoveAsset={catalog.removeAsset}
@@ -133,9 +129,6 @@ function SkillGroupsView() {
       assets={catalog.assets}
       expandedAssetIds={catalog.expandedIds}
       onManualOpen={onManualOpen}
-      onNotifyError={(message) =>
-        catalog.showNotification({ tone: "error", message })
-      }
       onOpenSettings={() => onOpenSettings("general.storage")}
       onApplyGroupExclusiveMount={catalog.applyGroupExclusiveMount}
       onPreviewGroupExclusiveMount={catalog.previewGroupExclusiveMount}
@@ -161,9 +154,6 @@ function SkillMountsView() {
       assets={catalog.assets}
       onCatalogRefresh={catalog.refreshOverview}
       onManualOpen={onManualOpen}
-      onNotifyError={(message) =>
-        catalog.showNotification({ tone: "error", message })
-      }
       onOpenSettings={() => onOpenSettings("general.storage")}
       onRefreshMountStatus={catalog.refreshMountStatus}
       onRefreshProfiles={catalog.refreshProfiles}
@@ -188,18 +178,6 @@ function ConversationsSessionsView() {
     onOpenSettings,
     setConversationNavigationTarget,
   } = useWorkspaceContext();
-  const handleNotify = useCallback(
-    (notification: Parameters<typeof catalog.showNotification>[0]) => {
-      catalog.showNotification(notification);
-    },
-    [catalog.showNotification],
-  );
-  const handleNotifyError = useCallback(
-    (message: string) => {
-      catalog.showNotification({ tone: "error", message });
-    },
-    [catalog.showNotification],
-  );
   return (
     <ConversationsPage
       activeSubNavId={activeSubNavId}
@@ -215,8 +193,6 @@ function ConversationsSessionsView() {
           current?.nonce === nonce ? null : current,
         )
       }
-      onNotify={handleNotify}
-      onNotifyError={handleNotifyError}
       onOpenSettings={onOpenSettings}
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
@@ -236,18 +212,6 @@ function ConversationsWebRecordsView() {
     onOpenSettings,
     setConversationNavigationTarget,
   } = useWorkspaceContext();
-  const handleNotify = useCallback(
-    (notification: Parameters<typeof catalog.showNotification>[0]) => {
-      catalog.showNotification(notification);
-    },
-    [catalog.showNotification],
-  );
-  const handleNotifyError = useCallback(
-    (message: string) => {
-      catalog.showNotification({ tone: "error", message });
-    },
-    [catalog.showNotification],
-  );
   return (
     <ConversationsPage
       activeSubNavId={activeSubNavId}
@@ -263,8 +227,6 @@ function ConversationsWebRecordsView() {
           current?.nonce === nonce ? null : current,
         )
       }
-      onNotify={handleNotify}
-      onNotifyError={handleNotifyError}
       onOpenSettings={onOpenSettings}
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
@@ -290,15 +252,8 @@ function ConversationsUsageView() {
 }
 
 function PromptsOverviewView() {
-  const { onManualOpen, catalog } = useWorkspaceContext();
-  return (
-    <PromptOverviewPage
-      onManualOpen={onManualOpen}
-      onNotifyError={(message) =>
-        catalog.showNotification({ tone: "error", message })
-      }
-    />
-  );
+  const { onManualOpen } = useWorkspaceContext();
+  return <PromptOverviewPage onManualOpen={onManualOpen} />;
 }
 
 function MemoryRecentView() {

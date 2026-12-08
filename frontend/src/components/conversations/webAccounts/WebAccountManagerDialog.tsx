@@ -27,8 +27,6 @@ export interface WebAccountManagerDialogProps {
   initialSiteId?: string | null;
   onClose: () => void;
   onAccountsChanged: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError?: (message: string) => void;
   t: Translator;
 }
 
@@ -40,8 +38,6 @@ export function WebAccountManagerDialog({
   initialSiteId = null,
   onClose,
   onAccountsChanged,
-  onNotify,
-  onNotifyError,
   t,
 }: WebAccountManagerDialogProps) {
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -76,7 +72,7 @@ export function WebAccountManagerDialog({
     try {
       const result = await verifyAccount(account.account.id);
       if (result.verified) {
-        onNotify?.(t("conversation.webAccounts.action.testSuccess"));
+        notify.success(t("conversation.webAccounts.action.testSuccess"));
       } else {
         notify.error(
           result.message?.trim() ||
@@ -96,7 +92,7 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: false,
       });
-      onNotify?.(t("conversation.webAccounts.action.syncStarted"));
+      notify.success(t("conversation.webAccounts.action.syncStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);
@@ -110,7 +106,7 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: true,
       });
-      onNotify?.(t("conversation.webAccounts.action.verifyStarted"));
+      notify.success(t("conversation.webAccounts.action.verifyStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);
@@ -148,7 +144,7 @@ export function WebAccountManagerDialog({
         account_id: account.account.id,
         purge_history: purgeHistory,
       });
-      onNotify?.(
+      notify.success(
         t("conversation.webAccounts.unbind.success", {
           name:
             account.account.account_identifier?.trim() ||
@@ -253,8 +249,6 @@ export function WebAccountManagerDialog({
           onCompleted={async () => {
             await onAccountsChanged();
           }}
-          onNotify={onNotify}
-          onNotifyError={onNotifyError ?? ((message) => notify.error(message))}
           open
           t={t}
         />

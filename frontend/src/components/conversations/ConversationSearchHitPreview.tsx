@@ -279,7 +279,7 @@ export function ConversationSearchHitPreview({
               type="button"
             >
               {copied ? (
-                <Check className="size-3.5 text-status-success" />
+                <Check className="size-3.5 text-status-create" />
               ) : (
                 <Copy className="size-3.5" />
               )}
@@ -315,7 +315,7 @@ export function ConversationSearchHitPreview({
             type="button"
           >
             {copiedId ? (
-              <Check className="size-3 text-status-success" />
+              <Check className="size-3 text-status-create" />
             ) : (
               <Copy className="size-3" />
             )}

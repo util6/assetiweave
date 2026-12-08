@@ -95,15 +95,11 @@ function makeWebAccount(
 function Harness({
   accounts,
   onAccountsChanged = vi.fn(),
-  onNotify = vi.fn(),
-  onNotifyError = vi.fn(),
   loading = false,
   error = null,
 }: {
   accounts: AccountView[];
   onAccountsChanged?: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError?: (message: string) => void;
   loading?: boolean;
   error?: string | null;
 }) {
@@ -115,8 +111,6 @@ function Harness({
       loading={loading}
       onAccountsChanged={onAccountsChanged}
       onClose={vi.fn()}
-      onNotify={onNotify}
-      onNotifyError={onNotifyError}
       open
       t={t}
     />
@@ -234,7 +228,6 @@ describe("WebAccountManagerDialog", () => {
 
   it("runs a connection test through verifyAccount and notifies success", async () => {
     const onAccountsChanged = vi.fn();
-    const onNotify = vi.fn();
     verifyAccountMock.mockResolvedValue({
       account_id: "acc-1",
       status: "active",
@@ -246,7 +239,6 @@ describe("WebAccountManagerDialog", () => {
         <Harness
           accounts={[makeWebAccount("acc-1", "active")]}
           onAccountsChanged={onAccountsChanged}
-          onNotify={onNotify}
         />
       </I18nProvider>,
     );
@@ -259,7 +251,10 @@ describe("WebAccountManagerDialog", () => {
       expect(verifyAccountMock).toHaveBeenCalledWith("acc-1");
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("连接测试通过。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "连接测试通过。",
+    });
   });
 
   it("routes verification failure to global notifications", async () => {
@@ -287,7 +282,6 @@ describe("WebAccountManagerDialog", () => {
 
   it("starts a single-account sync task with the account id", async () => {
     const onAccountsChanged = vi.fn();
-    const onNotify = vi.fn();
     syncMock.mockResolvedValue({ id: "task-sync" } as never);
 
     render(
@@ -295,7 +289,6 @@ describe("WebAccountManagerDialog", () => {
         <Harness
           accounts={[makeWebAccount("acc-1", "active")]}
           onAccountsChanged={onAccountsChanged}
-          onNotify={onNotify}
         />
       </I18nProvider>,
     );
@@ -311,12 +304,14 @@ describe("WebAccountManagerDialog", () => {
       });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("已开始同步该账号。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "已开始同步该账号。",
+    });
   });
 
   it("resumes a needs_reauth account through the interactive sync pipeline", async () => {
     const onAccountsChanged = vi.fn();
-    const onNotify = vi.fn();
     syncMock.mockResolvedValue({ id: "task-verify" } as never);
 
     render(
@@ -324,7 +319,6 @@ describe("WebAccountManagerDialog", () => {
         <Harness
           accounts={[makeWebAccount("acc-1", "needs_reauth")]}
           onAccountsChanged={onAccountsChanged}
-          onNotify={onNotify}
         />
       </I18nProvider>,
     );
@@ -340,7 +334,10 @@ describe("WebAccountManagerDialog", () => {
       });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("已在浏览器中开始验证。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "已在浏览器中开始验证。",
+    });
   });
 
   it("toggles keepalive with a 24h interval and toggles enabled state", async () => {
@@ -377,7 +374,6 @@ describe("WebAccountManagerDialog", () => {
 
   it("keeps local history by default when unbinding", async () => {
     const onAccountsChanged = vi.fn();
-    const onNotify = vi.fn();
     deleteMock.mockResolvedValue({
       account_id: "acc-1",
       purged_history: false,
@@ -390,7 +386,6 @@ describe("WebAccountManagerDialog", () => {
         <Harness
           accounts={[makeWebAccount("acc-1", "active")]}
           onAccountsChanged={onAccountsChanged}
-          onNotify={onNotify}
         />
       </I18nProvider>,
     );
@@ -416,7 +411,10 @@ describe("WebAccountManagerDialog", () => {
       });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("已解绑账号 acc-1@example.com。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "已解绑账号 acc-1@example.com。",
+    });
   });
 
   it("passes purge_history true when the purge option is checked", async () => {
@@ -452,15 +450,11 @@ describe("WebAccountManagerDialog", () => {
   });
 
   it("routes unbind failures to global notifications and keeps the confirm dialog open", async () => {
-    const onNotify = vi.fn();
     deleteMock.mockRejectedValue(new Error("account is in use"));
 
     render(
       <I18nProvider>
-        <Harness
-          accounts={[makeWebAccount("acc-1", "active")]}
-          onNotify={onNotify}
-        />
+        <Harness accounts={[makeWebAccount("acc-1", "active")]} />
       </I18nProvider>,
     );
 
@@ -477,7 +471,11 @@ describe("WebAccountManagerDialog", () => {
         message: "account is in use",
       });
     });
-    expect(onNotify).not.toHaveBeenCalled();
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.some((item) => item.tone === "success"),
+    ).toBe(false);
     expect(screen.getByText("解绑网页账号")).toBeDefined();
   });
 

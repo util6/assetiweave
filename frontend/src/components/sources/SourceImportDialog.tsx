@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useI18n } from "../../i18n/I18nProvider";
 import { probeSourcePath } from "../../services/catalog";
+import { notify } from "../../store/notifications/notificationStore";
 import type { SourceInput, SourceProbeResult } from "../../types";
 import {
   buildCandidateSourceInputs,
@@ -24,7 +25,6 @@ import { sourceFormResolver, type SourceFormValues } from "./sourceFormSchema";
 export function SourceImportDialog({
   busy,
   onClose,
-  onNotifyError,
   onPickRootPath,
   onSubmit,
   open,
@@ -32,7 +32,6 @@ export function SourceImportDialog({
 }: {
   busy: boolean;
   onClose: () => void;
-  onNotifyError: (message: string) => void;
   onPickRootPath: () => Promise<string | null>;
   onSubmit: (source: SourceInput | SourceInput[]) => Promise<void>;
   open: boolean;
@@ -152,7 +151,7 @@ export function SourceImportDialog({
         runProbeDebounced(nextPath, true);
       }
     } catch (error) {
-      onNotifyError(
+      notify.error(
         error instanceof Error
           ? error.message
           : t("source.import.error.pickDirectory"),
@@ -169,7 +168,7 @@ export function SourceImportDialog({
           selectedCandidatePaths.has(candidate.path),
         );
         if (selected.length === 0) {
-          onNotifyError(t("source.import.probe.noCandidateSelected"));
+          notify.error(t("source.import.probe.noCandidateSelected"));
           return;
         }
         const inputs = selected.map((candidate, idx) =>
@@ -182,7 +181,7 @@ export function SourceImportDialog({
       }
       onClose();
     } catch (error) {
-      onNotifyError(
+      notify.error(
         error instanceof Error
           ? error.message
           : t("source.import.error.submit"),

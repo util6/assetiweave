@@ -293,9 +293,7 @@ function DiagnosticPage() {
       activeSubNavId={fallbackNavigationModel.activeSubNavId}
       appShortcuts={[]}
       navigationModel={fallbackNavigationModel}
-      notification={null}
       onAppShortcutsChange={noop}
-      onDismissNotification={noop}
       onHeaderTabSelect={noop}
       onNavigationModelChange={noop}
       onSubNavSelect={noop}

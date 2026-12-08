@@ -2299,7 +2299,6 @@ export function GlobalSettingsDialog({
       )}
       <SkillBackupLibraryDialog
         onClose={() => setBackupDialogOpen(false)}
-        onNotifyError={notifySkillBackupError}
         onSaved={async (nextSettings) => {
           setBackupSettings(nextSettings);
           await onSkillBackupLibraryChange?.();

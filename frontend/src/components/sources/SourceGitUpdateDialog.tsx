@@ -9,6 +9,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCatalogTasks } from "../../app/backgroundTasks/CatalogTaskProvider";
 import { useI18n } from "../../i18n/I18nProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import type { GitSourcePullItemResult, Source } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { DialogFrame } from "../foundation/DialogFrame";
@@ -19,7 +20,6 @@ import { Input } from "../ui/input";
 
 export interface SourceGitUpdateDialogProps {
   onClose: () => void;
-  onNotifyError: (message: string) => void;
   onSuccess?: () => Promise<void>;
   open: boolean;
   sources: Source[];
@@ -50,7 +50,6 @@ function getRepoName(source: Source): string {
 
 export function SourceGitUpdateDialog({
   onClose,
-  onNotifyError,
   onSuccess,
   open,
   sources,
@@ -169,7 +168,7 @@ export function SourceGitUpdateDialog({
     try {
       await startGitSourcePull(targetSourceIds);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -179,7 +178,7 @@ export function SourceGitUpdateDialog({
     try {
       await startGitSourcePull(allSourceIds);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -188,7 +187,7 @@ export function SourceGitUpdateDialog({
     try {
       await startGitSourcePull(group.sourceIds);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -197,7 +196,7 @@ export function SourceGitUpdateDialog({
     try {
       await cancelGitSourcePull(gitSourcePull.id);
     } catch (err) {
-      onNotifyError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err));
     }
   };
 

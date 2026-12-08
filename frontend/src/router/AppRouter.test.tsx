@@ -13,12 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { ConversationNavigationTarget } from "./navigationTargets";
 import { AppRouter } from "./AppRouter";
+import type { SkillBackupTaskSnapshot } from "../services/catalog";
+import { useNotificationStore } from "../store/notifications/notificationStore";
 import { resetWorkspaceUiStores } from "../store/ui/resetWorkspaceUiStores";
 import { useConversationUiStore } from "../store/ui/conversationUiStore";
 
 const saveNavigationModelMock = vi.hoisted(() => vi.fn());
 const createAppRouterSpy = vi.hoisted(() => vi.fn());
 const memoryMountCount = vi.hoisted(() => ({ value: 0 }));
+const refreshOverviewMock = vi.hoisted(() => vi.fn(async () => undefined));
+const skillBackupTaskFixture = vi.hoisted(() => ({
+  current: null as SkillBackupTaskSnapshot | null,
+}));
 
 vi.mock("./createAppRouter", async () => {
   const actual =
@@ -56,15 +62,13 @@ vi.mock("../hooks/catalog/useCatalogController", async () => {
         assetMountStatuses: [],
         assets: [],
         createLocalTenant: vi.fn(),
-        dismissNotification: vi.fn(),
         error: null,
         expandedIds: new Set<string>(),
         loading: false,
         navigationModel: model,
-        notification: null,
         profiles: [],
         refreshMountStatus: vi.fn(),
-        refreshOverview: vi.fn(async () => undefined),
+        refreshOverview: refreshOverviewMock,
         refreshProfiles: vi.fn(),
         refreshingMountStatus: false,
         removeAsset: vi.fn(),
@@ -77,7 +81,6 @@ vi.mock("../hooks/catalog/useCatalogController", async () => {
         },
         setGroupMountProfile: vi.fn(),
         setMountProfiles: vi.fn(),
-        showNotification: vi.fn(),
         sources: [],
         switchActiveTenant: vi.fn(),
         tenantBusy: false,
@@ -131,7 +134,7 @@ vi.mock("../app/backgroundTasks/SearchIndexProvider", () => ({
 }));
 
 vi.mock("../app/backgroundTasks/SkillBackupProvider", () => ({
-  useSkillBackup: () => ({ task: null }),
+  useSkillBackup: () => ({ task: skillBackupTaskFixture.current }),
 }));
 
 vi.mock("../app/backgroundTasks/MemoryTaskProvider", () => ({
@@ -291,12 +294,17 @@ function render(ui: ReactElement) {
 }
 
 beforeEach(() => {
+  useNotificationStore.getState().clear();
+  skillBackupTaskFixture.current = null;
+  refreshOverviewMock.mockReset().mockResolvedValue(undefined);
   resetWorkspaceUiStores();
 });
 
 afterEach(() => {
   cleanup();
   testQueryClient?.clear();
+  useNotificationStore.getState().clear();
+  skillBackupTaskFixture.current = null;
   resetWorkspaceUiStores();
   vi.clearAllMocks();
 });
@@ -592,5 +600,103 @@ describe("AppRouter clears cross-page memory return origins", () => {
       { kind: "search-dialog", recordKind: "web", activeHitKey: "hit-1" },
       { kind: "browser" },
     ]);
+  });
+});
+
+describe("AppRouter single-track skill backup notifications", () => {
+  function makeSkillBackupTask(
+    status: SkillBackupTaskSnapshot["status"],
+  ): SkillBackupTaskSnapshot {
+    return {
+      id: "backup-task-1",
+      status,
+      asset_ids: ["skill-1"],
+      total_count: 1,
+      completed_count: status === "completed" ? 1 : 0,
+      failed_count: status === "failed" ? 1 : 0,
+      current_asset_id: status === "running" ? "skill-1" : null,
+      started_at: "2026-12-08T10:00:00Z",
+      finished_at: status === "running" ? null : "2026-12-08T10:00:05Z",
+      assets: [],
+      errors: [],
+      error:
+        status === "failed"
+          ? { code: "backup_error", message: "disk full", retryable: false }
+          : null,
+    };
+  }
+
+  it("refreshes catalog overview on terminal backup completion without pushing duplicate top-right notifications", async () => {
+    skillBackupTaskFixture.current = makeSkillBackupTask("running");
+    const view = render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+    await screen.findByRole("button", { name: "Open web evidence" });
+
+    skillBackupTaskFixture.current = makeSkillBackupTask("completed");
+    view.rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider>
+          <AppRouter />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(refreshOverviewMock).toHaveBeenCalledTimes(1));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
+
+  it("refreshes catalog overview on terminal backup failure without pushing duplicate top-right notifications", async () => {
+    skillBackupTaskFixture.current = makeSkillBackupTask("running");
+    const view = render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+    await screen.findByRole("button", { name: "Open web evidence" });
+
+    skillBackupTaskFixture.current = makeSkillBackupTask("failed");
+    view.rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider>
+          <AppRouter />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(refreshOverviewMock).toHaveBeenCalledTimes(1));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
+
+  it("reports a top-right error if refreshing overview fails after skill backup completes", async () => {
+    refreshOverviewMock.mockRejectedValueOnce(new Error("overview stale"));
+    skillBackupTaskFixture.current = makeSkillBackupTask("running");
+    const view = render(
+      <I18nProvider>
+        <AppRouter />
+      </I18nProvider>,
+    );
+    await screen.findByRole("button", { name: "Open web evidence" });
+
+    skillBackupTaskFixture.current = makeSkillBackupTask("completed");
+    view.rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider>
+          <AppRouter />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        messageKey: "backup.notification.failed",
+        messageParams: { message: "overview stale" },
+      });
+    });
   });
 });

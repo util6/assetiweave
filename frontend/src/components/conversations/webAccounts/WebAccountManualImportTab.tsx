@@ -17,7 +17,6 @@ import {
 export interface WebAccountManualImportTabProps {
   initialSiteId?: string | null;
   onCompleted: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
   t: Translator;
 }
 
@@ -30,7 +29,6 @@ const SITE_OPTIONS = WEB_ACCOUNT_SITES.map((siteId) => ({
 export function WebAccountManualImportTab({
   initialSiteId = null,
   onCompleted,
-  onNotify,
   t,
 }: WebAccountManualImportTabProps) {
   const [siteId, setSiteId] = useState<string>(
@@ -62,7 +60,9 @@ export function WebAccountManualImportTab({
       const name =
         result.account.account.account_identifier?.trim() ||
         result.account.account.display_name;
-      onNotify?.(t("conversation.webAccounts.wizard.manualSuccess", { name }));
+      notify.success(
+        t("conversation.webAccounts.wizard.manualSuccess", { name }),
+      );
       setInput("");
       await onCompleted();
     } catch (cause) {

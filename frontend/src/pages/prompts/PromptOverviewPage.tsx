@@ -43,6 +43,7 @@ import {
 } from "../../components/common/DataToolbar";
 import { PathPickerInput } from "../../components/common/PathPickerInput";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   checkConversationTranslationAvailability,
   translateConversationCardContent,
@@ -164,7 +165,6 @@ const PROMPT_SEARCH_COMMIT_DELAY_MS = 700;
 export function PromptOverviewPage({
   availabilityChecker,
   onManualOpen,
-  onNotifyError = () => undefined,
   onReady,
   optimizer = optimizePromptContent,
   translator = translateConversationCardContent,
@@ -173,7 +173,6 @@ export function PromptOverviewPage({
     request: ConversationTranslationAvailabilityRequest,
   ) => Promise<OpencodeTranslationAvailability>;
   onManualOpen: () => void;
-  onNotifyError?: (message: string) => void;
   onReady?: () => void;
   optimizer?: (
     request: PromptOptimizationRequest,
@@ -470,7 +469,7 @@ export function PromptOverviewPage({
         copiedResetTimerRef.current = null;
       }, COPIED_RESET_MS);
     } catch (error) {
-      onNotifyError(
+      notify.error(
         t("prompt.action.copyFailed", { message: errorMessage(error) }),
       );
     }
@@ -573,7 +572,7 @@ export function PromptOverviewPage({
       );
       return true;
     } catch (error) {
-      onNotifyError(
+      notify.error(
         action === "translate"
           ? t("prompt.action.translateFailed", { message: errorMessage(error) })
           : t("prompt.action.optimizeFailed", { message: errorMessage(error) }),

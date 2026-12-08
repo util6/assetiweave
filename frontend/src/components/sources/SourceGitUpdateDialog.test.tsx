@@ -89,7 +89,6 @@ describe("SourceGitUpdateDialog", () => {
       <I18nProvider>
         <SourceGitUpdateDialog
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           open
           sources={[mockSources[2]]} // only local folder
         />
@@ -104,12 +103,7 @@ describe("SourceGitUpdateDialog", () => {
   it("仅展示 Git 来源并支持单选、多选与全选", async () => {
     render(
       <I18nProvider>
-        <SourceGitUpdateDialog
-          onClose={vi.fn()}
-          onNotifyError={vi.fn()}
-          open
-          sources={mockSources}
-        />
+        <SourceGitUpdateDialog onClose={vi.fn()} open sources={mockSources} />
       </I18nProvider>,
     );
 
@@ -146,12 +140,7 @@ describe("SourceGitUpdateDialog", () => {
 
     render(
       <I18nProvider>
-        <SourceGitUpdateDialog
-          onClose={vi.fn()}
-          onNotifyError={vi.fn()}
-          open
-          sources={mockSources}
-        />
+        <SourceGitUpdateDialog onClose={vi.fn()} open sources={mockSources} />
       </I18nProvider>,
     );
 
@@ -190,12 +179,7 @@ describe("SourceGitUpdateDialog", () => {
 
     render(
       <I18nProvider>
-        <SourceGitUpdateDialog
-          onClose={vi.fn()}
-          onNotifyError={vi.fn()}
-          open
-          sources={mockSources}
-        />
+        <SourceGitUpdateDialog onClose={vi.fn()} open sources={mockSources} />
       </I18nProvider>,
     );
 
@@ -249,7 +233,6 @@ describe("SourceGitUpdateDialog", () => {
       <I18nProvider>
         <SourceGitUpdateDialog
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           open
           sources={multiSourcesSameRepo}
         />
@@ -277,7 +260,6 @@ describe("SourceGitUpdateDialog", () => {
       <I18nProvider>
         <SourceGitUpdateDialog
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           open
           sources={[
             {

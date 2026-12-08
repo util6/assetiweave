@@ -21,7 +21,6 @@ describe("SourceEditDialog", () => {
           busy={false}
           onBackup={vi.fn()}
           onClose={vi.fn()}
-          onNotifyError={vi.fn()}
           onPickRootPath={vi.fn()}
           onSubmit={vi.fn()}
           source={source}

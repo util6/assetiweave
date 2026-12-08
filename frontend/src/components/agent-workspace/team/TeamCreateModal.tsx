@@ -189,7 +189,7 @@ export function TeamCreateModal({
                   <div className="col-span-3">
                     <div className="flex items-center gap-1.5 mb-1">
                       {member.role === "leader" ? (
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-status-warning">
+                        <span className="flex items-center gap-1 text-[11px] font-semibold text-status-conflict">
                           <Crown className="h-3 w-3" />
                           <span>组长 (Leader)</span>
                         </span>

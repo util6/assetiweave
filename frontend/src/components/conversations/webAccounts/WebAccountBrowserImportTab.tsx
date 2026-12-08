@@ -25,7 +25,6 @@ import {
 
 export interface WebAccountBrowserImportTabProps {
   onCompleted: () => void | Promise<void>;
-  onNotifyError?: (message: string) => void;
   t: Translator;
 }
 

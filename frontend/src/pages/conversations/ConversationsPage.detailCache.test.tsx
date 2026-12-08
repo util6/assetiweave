@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -89,10 +90,10 @@ vi.mock("../../services/conversations", async () => {
 configure({ asyncUtilTimeout: 5_000 });
 
 let testQueryClient: QueryClient;
-let onNotifyError: ReturnType<typeof vi.fn<(message: string) => void>>;
 
 describe("ConversationsPage detail query cache", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     // 使用真实的缓存新鲜度窗口，缓存命中才有意义（沿用生产默认的 60s）。
     testQueryClient = new QueryClient({
       defaultOptions: {
@@ -102,7 +103,6 @@ describe("ConversationsPage detail query cache", () => {
         },
       },
     });
-    onNotifyError = vi.fn();
     conversationSyncTaskMock.current = null;
     window.scrollTo = vi.fn();
     vi.stubGlobal(
@@ -138,6 +138,7 @@ describe("ConversationsPage detail query cache", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
@@ -285,14 +286,18 @@ describe("ConversationsPage detail query cache", () => {
       await screen.findByRole("button", { name: "Open session First target" }),
     );
 
-    await waitFor(() =>
-      expect(onNotifyError).toHaveBeenCalledWith("detail unavailable"),
-    );
-    expect(onNotifyError).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "detail unavailable",
+      });
+    });
 
     view.rerenderPage();
     await act(async () => undefined);
-    expect(onNotifyError).toHaveBeenCalledTimes(1);
+    expect(useNotificationStore.getState().notifications).toHaveLength(1);
   });
 });
 
@@ -304,8 +309,6 @@ function renderPage(recordKind: "session" | "web") {
           <ConversationsPage
             appShortcuts={[]}
             onManualOpen={vi.fn()}
-            onNotify={vi.fn()}
-            onNotifyError={onNotifyError}
             onOpenSettings={vi.fn()}
             recordKind={recordKind}
           />

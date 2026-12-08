@@ -8,6 +8,7 @@ import { AppSkeleton } from "../components/foundation/skeleton";
 import { useCatalogController } from "../hooks/catalog/useCatalogController";
 import { useI18n } from "../i18n/I18nProvider";
 import { AppLayout } from "../layouts/app/AppLayout";
+import { notify } from "../store/notifications/notificationStore";
 import { createAppRouter } from "./createAppRouter";
 import { navigationPath } from "./navigationPath";
 import {
@@ -119,34 +120,13 @@ export function AppRouter() {
         await catalog.refreshOverview();
       } catch (error) {
         if (skillBackupTask.status === "completed") {
-          catalog.showNotification({
+          notify.show({
             tone: "error",
             messageKey: "backup.notification.failed",
             messageParams: { message: errorMessage(error) },
           });
-          return;
         }
       }
-
-      if (skillBackupTask.status === "failed") {
-        catalog.showNotification({
-          tone: "error",
-          messageKey: "backup.notification.failed",
-          messageParams: {
-            message:
-              skillBackupTask.error?.message ??
-              skillBackupTask.errors[0]?.error.message ??
-              "Unknown error",
-          },
-        });
-        return;
-      }
-
-      catalog.showNotification({
-        tone: "success",
-        messageKey: "backup.notification.batchCompleted",
-        messageParams: { count: skillBackupTask.completed_count },
-      });
     })();
   }, [skillBackupTask?.id, skillBackupTask?.status]);
 
@@ -302,11 +282,9 @@ export function AppRouter() {
         activeSubNavId={activeSubNavId}
         appShortcuts={catalog.appShortcuts}
         navigationModel={catalog.navigationModel}
-        notification={catalog.notification}
         onAppShortcutsChange={(shortcuts) =>
           void catalog.saveAppShortcuts(shortcuts)
         }
-        onDismissNotification={catalog.dismissNotification}
         onHeaderTabSelect={handleHeaderTabSelect}
         onHeaderTabPrefetch={handleHeaderTabPrefetch}
         onNavigationModelChange={(navigationModel) =>

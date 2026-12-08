@@ -303,13 +303,13 @@ export function AccountManagerModal({
                         </>
                       ) : acc.state === "rate_limited" ? (
                         <>
-                          <span className="h-2 w-2 rounded-full bg-status-warning shadow-[0_0_6px_rgba(245,158,11,0.5)]" />
-                          <span className="text-status-warning">已限流</span>
+                          <span className="h-2 w-2 rounded-full bg-status-conflict shadow-[0_0_6px_rgba(245,158,11,0.5)]" />
+                          <span className="text-status-conflict">已限流</span>
                         </>
                       ) : (
                         <>
-                          <span className="h-2 w-2 rounded-full bg-status-conflict shadow-[0_0_6px_rgba(244,63,94,0.5)]" />
-                          <span className="text-status-conflict">已失效</span>
+                          <span className="h-2 w-2 rounded-full bg-status-remove shadow-[0_0_6px_rgba(244,63,94,0.5)]" />
+                          <span className="text-status-remove">已失效</span>
                         </>
                       )}
                     </div>

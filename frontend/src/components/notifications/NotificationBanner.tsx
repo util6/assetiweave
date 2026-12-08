@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -13,11 +13,8 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
   MAX_VISIBLE_NOTIFICATIONS,
-  resolveNotificationDurationMs,
   STARTUP_NOTIFICATION_ID,
   useNotificationStore,
-  type NotificationAction,
-  type NotificationMessage,
   type NotificationRecord,
   type NotificationTone,
 } from "../../store/notifications/notificationStore";
@@ -25,13 +22,6 @@ import { useAppSettings } from "../../store/settings/useAppSettings";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { LazyTooltip } from "../ui/tooltip";
-
-export type { NotificationAction, NotificationMessage, NotificationTone };
-
-export interface NotificationBannerProps {
-  notification?: NotificationMessage | null;
-  onDismiss?: (id: string) => void;
-}
 
 const toneClass: Record<NotificationTone, string> = {
   success: "border-status-create/50 text-status-create",
@@ -50,22 +40,7 @@ const toneIcon = {
 const LONG_MESSAGE_THRESHOLD = 90;
 const COPY_FEEDBACK_MS = 1500;
 
-function toControlledRecord(
-  notification: NotificationMessage,
-): NotificationRecord {
-  return {
-    ...notification,
-    durationMs: resolveNotificationDurationMs(notification),
-    createdAt: 0,
-    updatedAt: 0,
-    revision: 1,
-  };
-}
-
-export function NotificationBanner({
-  notification,
-  onDismiss,
-}: NotificationBannerProps = {}) {
+export function NotificationBanner() {
   const { t } = useI18n();
   const { settings } = useAppSettings();
   const storeNotifications = useNotificationStore(
@@ -73,24 +48,14 @@ export function NotificationBanner({
   );
   const storeDismiss = useNotificationStore((state) => state.dismiss);
 
-  const isControlled = notification !== undefined;
-
   useEffect(() => {
-    if (isControlled || settings.showStartupNotification) {
+    if (settings.showStartupNotification) {
       return;
     }
     storeDismiss(STARTUP_NOTIFICATION_ID);
-  }, [isControlled, settings.showStartupNotification, storeDismiss]);
+  }, [settings.showStartupNotification, storeDismiss]);
 
-  const controlledRecords = useMemo(
-    () => (notification ? [toControlledRecord(notification)] : []),
-    [notification],
-  );
-
-  const items = isControlled
-    ? controlledRecords
-    : storeNotifications.slice(0, MAX_VISIBLE_NOTIFICATIONS);
-  const handleDismiss = onDismiss ?? storeDismiss;
+  const items = storeNotifications.slice(0, MAX_VISIBLE_NOTIFICATIONS);
 
   if (items.length === 0) {
     return null;
@@ -102,7 +67,7 @@ export function NotificationBanner({
       className="ui-notification-shell pointer-events-none fixed right-[var(--app-page-x)] top-[calc(var(--app-window-titlebar-height)+12px)] z-[95] flex w-[min(30rem,calc(100vw-2*var(--app-page-x)))] flex-col items-end gap-2.5"
     >
       {items.map((item) => (
-        <NotificationCard item={item} key={item.id} onDismiss={handleDismiss} />
+        <NotificationCard item={item} key={item.id} onDismiss={storeDismiss} />
       ))}
     </section>
   );
