@@ -98,6 +98,7 @@ import {
   defaultAppShortcut,
   displayProfilePath,
   hasProfileIdConflict,
+  isProfileTargetPathUnchanged,
   targetProfileFromInput,
 } from "../../utils/profile";
 import { groupMemberAssetIds } from "../../utils/skillGroups";
@@ -1147,7 +1148,7 @@ function initialDialogValues(
 }
 
 function hasTargetPathChanged(profile: TargetProfile, nextTargetPath: string) {
-  return displayProfilePath(profile).trim() !== nextTargetPath.trim();
+  return !isProfileTargetPathUnchanged(profile, nextTargetPath);
 }
 
 function filterAndSortProfiles({

@@ -56,6 +56,23 @@ export function displayProfilePath(
   return abbreviateHomePath(profile.target_paths[0] ?? "");
 }
 
+/**
+ * Whether the path field still holds the value the dialog seeded it with.
+ *
+ * Single source of truth for "did the user actually edit the path?". The dialog
+ * seeds its input with `displayProfilePath`, so comparing against the stored
+ * anchor instead would report every untouched custom `@config/...` profile as
+ * edited (ADR-0020: the portable anchor must survive a rename-only save). Both
+ * the submit path (`buildTargetProfileInput`) and the default-app confirmation
+ * gate (`hasTargetPathChanged`) must ask this one question here.
+ */
+export function isProfileTargetPathUnchanged(
+  profile: Pick<TargetProfile, "display_target_paths" | "target_paths">,
+  nextTargetPath: string,
+) {
+  return displayProfilePath(profile).trim() === nextTargetPath.trim();
+}
+
 export function buildTargetProfileInput(
   values: AppProfileFormValues,
   editingProfile?: TargetProfile | null,
@@ -63,14 +80,9 @@ export function buildTargetProfileInput(
   const name = values.name.trim();
   const targetPath = values.targetPath.trim();
   const baseProfile = editingProfile ?? null;
-  // Compare against what the dialog initially showed, not the stored anchor:
-  // the input is seeded with the resolved display path, so an untouched path
-  // field must keep the original portable `target_paths` (ADR-0020).
-  const initialDisplayPath = baseProfile
-    ? displayProfilePath(baseProfile).trim()
-    : "";
+  // An untouched path field keeps the original portable `target_paths`.
   const targetPaths =
-    baseProfile && targetPath === initialDisplayPath
+    baseProfile && isProfileTargetPathUnchanged(baseProfile, targetPath)
       ? baseProfile.target_paths
       : [targetPath];
 

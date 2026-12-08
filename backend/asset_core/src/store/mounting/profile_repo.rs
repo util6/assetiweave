@@ -130,19 +130,24 @@ pub async fn delete_profile_sqlx(
         .bind(profile_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(sql::DELETE_PROFILE)
+    let deleted = sqlx::query(sql::DELETE_PROFILE)
         .bind(tenant_id)
         .bind(profile_id)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
     // #389 (ADR-0025): bump `asset_sources` in the same transaction as the
-    // delete so cross-process deletion is observed without a partial window.
-    crate::backend::store::bump_state_revision_sqlx(
-        &mut tx,
-        tenant_id,
-        crate::backend::domain::StateDomain::AssetSources,
-    )
-    .await?;
+    // delete so cross-process deletion is observed without a partial window —
+    // and only when a profile row actually disappeared, so a no-op delete does
+    // not ring the doorbell.
+    if deleted > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::AssetSources,
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
