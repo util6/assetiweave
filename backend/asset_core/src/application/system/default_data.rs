@@ -156,6 +156,7 @@ fn default_profiles_from_descriptors(
                     .iter()
                     .map(|target| target.path.clone())
                     .collect(),
+                display_target_paths: Vec::new(),
                 supported_kinds,
                 deployment_strategy: descriptor.deployment_strategy,
                 enabled: true,

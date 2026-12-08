@@ -32,6 +32,29 @@ fn legacy_profile_payload_derives_a_provider_id_and_round_trips() {
     assert_eq!(decoded.target_provider_id, "codex");
 }
 
+/// #389: payloads written before `display_target_paths` existed must still
+/// decode; serde `default` yields the empty (read-only) projection.
+#[test]
+fn profile_payload_without_display_target_paths_still_decodes() {
+    let legacy = serde_json::json!({
+        "id": "custom-app",
+        "name": "Custom App",
+        "app_kind": "custom",
+        "target_provider_id": "custom",
+        "target_paths": ["@config/CustomApp/skills"],
+        "supported_kinds": ["skill"],
+        "deployment_strategy": "symlink_to_source",
+        "enabled": true,
+        "include": { "kinds": ["skill"], "tags": [], "groups": [], "sources": [], "path_patterns": [] },
+        "exclude": { "kinds": ["unclassified"], "tags": [], "groups": [], "sources": [], "path_patterns": [] },
+        "safety": { "allow_remove": false, "allow_overwrite": false }
+    });
+    let profile: TargetProfile = serde_json::from_value(legacy).expect("decode pre-#389 payload");
+
+    assert!(profile.display_target_paths.is_empty());
+    assert_eq!(profile.target_paths, vec!["@config/CustomApp/skills"]);
+}
+
 #[tokio::test]
 async fn sqlx_profile_repo_round_trips_and_deletes_related_rows() {
     let db_path = std::env::temp_dir().join(format!(
@@ -265,7 +288,9 @@ async fn failed_profile_write_leaves_asset_sources_revision_unchanged() {
         .await
         .expect_err("an empty profile name must be rejected");
     assert!(
-        validation_error.to_string().contains("profile name is required"),
+        validation_error
+            .to_string()
+            .contains("profile name is required"),
         "unexpected error: {validation_error}"
     );
 
@@ -298,6 +323,7 @@ fn test_profile(id: &str) -> TargetProfile {
         app_kind: Some(AppKind::Codex),
         target_provider_id: "codex".to_string(),
         target_paths: vec![format!("/tmp/{id}")],
+        display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
         enabled: true,

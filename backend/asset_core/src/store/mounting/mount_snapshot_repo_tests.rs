@@ -271,6 +271,7 @@ fn test_profile(profile_id: &str) -> TargetProfile {
         app_kind: None,
         target_provider_id: "generic".to_string(),
         target_paths: vec!["/target".to_string()],
+        display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
         enabled: true,

@@ -55,6 +55,7 @@ pub fn target_profile_from_input(input: TargetProfileInput) -> AppResult<TargetP
         app_kind,
         target_provider_id,
         target_paths,
+        display_target_paths: Vec::new(),
         supported_kinds: input
             .supported_kinds
             .unwrap_or_else(|| vec![AssetKind::Skill]),
@@ -82,6 +83,18 @@ pub fn normalize_target_profile_paths(mut profile: TargetProfile) -> AppResult<T
     Ok(profile)
 }
 
+/// Derive the read-only, host-readable projection from the stored portable
+/// anchors. Only read/output boundaries call this; the persistence path never
+/// sees it (ADR-0020).
+pub fn attach_display_target_paths(mut profile: TargetProfile) -> TargetProfile {
+    profile.display_target_paths = profile
+        .target_paths
+        .iter()
+        .map(|path| crate::backend::infrastructure::path_utils::display_path_or_original(path))
+        .collect();
+    profile
+}
+
 pub async fn load_target_profiles_sqlx(
     pool: &SqlitePool,
     tenant_id: &str,
@@ -89,7 +102,7 @@ pub async fn load_target_profiles_sqlx(
     crate::backend::store::load_profiles_sqlx(pool, tenant_id)
         .await?
         .into_iter()
-        .map(normalize_target_profile_paths)
+        .map(|profile| normalize_target_profile_paths(profile).map(attach_display_target_paths))
         .collect()
 }
 
@@ -100,7 +113,7 @@ pub async fn load_target_profile_sqlx(
 ) -> AppResult<Option<TargetProfile>> {
     crate::backend::store::load_profile_sqlx(pool, tenant_id, profile_id)
         .await?
-        .map(normalize_target_profile_paths)
+        .map(|profile| normalize_target_profile_paths(profile).map(attach_display_target_paths))
         .transpose()
 }
 

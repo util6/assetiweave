@@ -46,7 +46,11 @@ pub async fn upsert_profile_sqlx(
     tenant_id: &str,
     profile: &TargetProfile,
 ) -> StoreResult<()> {
-    let profile = normalize_legacy_profile_provider_id(profile.clone());
+    let mut profile = normalize_legacy_profile_provider_id(profile.clone());
+    // #389 / ADR-0020: `display_target_paths` is a read-only projection resolved
+    // at read boundaries. Never let a round-tripped host path reach
+    // `profiles.payload` (`skip_serializing_if` is only a secondary guard).
+    profile.display_target_paths.clear();
     // #389 (ADR-0025): a target-profile write is an `asset_sources` write. Bump
     // once, in the same transaction, and only when the stored row actually
     // changed so idempotent startup normalization does not ring the doorbell.
@@ -87,14 +91,17 @@ pub async fn upsert_profile_sqlx(
 
 /// Compare two target profiles for *business* content changes.
 ///
-/// This is the single place that ignores derived, display-only fields: a later
-/// ticket adds `display_target_paths` (a non-persisted wire projection that the
-/// frontend round-trips back into `update_profile`). When that field lands,
-/// clear it on both sides here so an otherwise unchanged save does not bump
-/// `asset_sources` spuriously. Today `TargetProfile` has no such field, so a
-/// whole-struct comparison is exact.
+/// This is the single place that ignores derived, display-only fields.
+/// `display_target_paths` is a non-persisted wire projection that the frontend
+/// round-trips back into `update_profile`; the stored row never carries it, so
+/// comparing it would make every unchanged save look different and spuriously
+/// bump `asset_sources` on each save. Clear it on both sides before comparing.
 fn same_profile_content(a: &TargetProfile, b: &TargetProfile) -> bool {
-    a == b
+    let mut left = a.clone();
+    let mut right = b.clone();
+    left.display_target_paths.clear();
+    right.display_target_paths.clear();
+    left == right
 }
 
 fn normalize_legacy_profile_provider_id(mut profile: TargetProfile) -> TargetProfile {

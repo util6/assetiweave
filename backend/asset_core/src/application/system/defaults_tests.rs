@@ -195,10 +195,9 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         let root = isolated_root("profile-path-preservation");
         let db_path = root.join("app.db");
 
-        let runtime =
-            AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
-                .await
-                .expect("bootstrap isolated runtime");
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+            .await
+            .expect("bootstrap isolated runtime");
         let service = AppService::from_runtime(&runtime);
 
         let mut saved = find_profile(&service, "opencode").await;
@@ -210,10 +209,9 @@ async fn restart_and_descriptor_refresh_never_overwrite_a_saved_profile_path() {
         drop(service);
         drop(runtime);
 
-        let runtime =
-            AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
-                .await
-                .expect("restart the runtime");
+        let runtime = AppService::bootstrap_runtime_isolated(db_path.clone(), RuntimeRole::OneShot)
+            .await
+            .expect("restart the runtime");
         let service = AppService::from_runtime(&runtime);
         service
             .refresh_target_profile_descriptors()
@@ -252,6 +250,7 @@ async fn normalize_existing_profiles_migrates_home_paths_before_store_upsert() {
         app_kind: Some(AppKind::Codex),
         target_provider_id: "codex".to_string(),
         target_paths: vec![absolute_path],
+        display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
         enabled: true,

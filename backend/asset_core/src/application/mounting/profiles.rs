@@ -24,7 +24,7 @@ impl AppService {
         }
         super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), self.tenant_id(), &profile)
             .await?;
-        Ok(profile)
+        Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
     pub async fn update_profile(&self, profile: TargetProfile) -> RuntimeAppResult<TargetProfile> {
@@ -44,7 +44,7 @@ impl AppService {
         super::profile_ops::ensure_default_profile_update_is_allowed(&existing_profile, &profile)?;
         super::profile_ops::upsert_target_profile_sqlx(self.db.pool(), self.tenant_id(), &profile)
             .await?;
-        Ok(profile)
+        Ok(super::profile_ops::attach_display_target_paths(profile))
     }
 
     pub async fn delete_profile(&self, id: String) -> RuntimeAppResult<()> {
