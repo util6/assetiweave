@@ -4,7 +4,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  CircleAlert,
   Loader2,
   PackageCheck,
   RefreshCw,
@@ -18,6 +17,7 @@ import {
 } from "../../app/query/conversationQueries";
 import { useQueryScope } from "../../app/query/QueryScopeProvider";
 import { useI18n } from "../../i18n/I18nProvider";
+import { notify as globalNotify } from "../../store/notifications/notificationStore";
 import { Skeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { formatErrorMessage } from "../../utils/error";
@@ -128,10 +128,6 @@ export function ConversationScriptResourcePanel({
   const loading = packagesQuery.isPending;
   const [refreshing, setRefreshing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const error =
-    refreshError ??
-    (packagesQuery.error ? errorMessage(packagesQuery.error) : null);
   const [installTask, setInstallTask] =
     useState<ConversationScriptInstallTaskSnapshot | null>(null);
   const [pendingChange, setPendingChange] = useState<{
@@ -167,14 +163,17 @@ export function ConversationScriptResourcePanel({
   const lastQueryErrorRef = useRef<unknown>(null);
 
   useEffect(() => {
-    if (
-      packagesQuery.error &&
-      packagesQuery.error !== lastQueryErrorRef.current
-    ) {
-      lastQueryErrorRef.current = packagesQuery.error;
-      notifyError(errorMessage(packagesQuery.error));
+    if (!packagesQuery.error) {
+      lastQueryErrorRef.current = null;
+      return;
     }
-  }, [notifyError, packagesQuery.error]);
+    if (packagesQuery.error !== lastQueryErrorRef.current) {
+      lastQueryErrorRef.current = packagesQuery.error;
+      globalNotify.error(errorMessage(packagesQuery.error), {
+        dedupeKey: "conversation:script-resources:catalog-error",
+      });
+    }
+  }, [packagesQuery.error]);
 
   const initialRefreshStartedRef = useRef(false);
   useEffect(() => {
@@ -188,7 +187,6 @@ export function ConversationScriptResourcePanel({
         if (cancelled) {
           return;
         }
-        setRefreshError(null);
         if (Array.isArray(refreshed) && refreshed.length > 0) {
           await queryClient.invalidateQueries({
             queryKey: conversationKeys.adapterPackages(activeScope),
@@ -199,14 +197,14 @@ export function ConversationScriptResourcePanel({
         if (cancelled) {
           return;
         }
-        const message = errorMessage(catalogError);
-        setRefreshError(message);
-        notifyError(message);
+        globalNotify.error(errorMessage(catalogError), {
+          dedupeKey: "conversation:script-resources:catalog-error",
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [activeScope, notifyError, queryClient]);
+  }, [activeScope, queryClient]);
 
   const loadCatalog = useCallback(
     async (_mode: "initial" | "refresh" = "refresh") => {
@@ -230,21 +228,22 @@ export function ConversationScriptResourcePanel({
             queryKey: conversationKeys.adapters(activeScope, "web"),
           }),
         ]);
-        setRefreshError(refreshErrorMessage);
         if (refreshErrorMessage) {
-          notifyError(refreshErrorMessage);
+          globalNotify.error(refreshErrorMessage, {
+            dedupeKey: "conversation:script-resources:catalog-error",
+          });
         }
         return result.data ?? null;
       } catch (loadError) {
-        const message = errorMessage(loadError);
-        setRefreshError(message);
-        notifyError(message);
+        globalNotify.error(errorMessage(loadError), {
+          dedupeKey: "conversation:script-resources:catalog-error",
+        });
         return null;
       } finally {
         setRefreshing(false);
       }
     },
-    [activeScope, notifyError, queryClient],
+    [activeScope, queryClient],
   );
 
   useEffect(() => {
@@ -835,12 +834,7 @@ export function ConversationScriptResourcePanel({
         </div>
       ) : null}
 
-      {error ? (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-status-remove/35 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove">
-          <CircleAlert className="mt-0.5 shrink-0" size={15} />
-          <span>{error}</span>
-        </div>
-      ) : isInitialLoading ? (
+      {isInitialLoading ? (
         <div className="mt-3 grid gap-2">
           <div
             aria-live="polite"

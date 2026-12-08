@@ -28,6 +28,7 @@ import {
 } from "../../app/query/QueryScopeProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import type { ConversationAdapterPackageCatalogEntry } from "../../services/conversations";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import { ConversationScriptResourcePanel } from "./ConversationScriptResourcePanel";
 
 beforeAll(() => {
@@ -82,6 +83,7 @@ vi.mock("../../services/conversations", async () => {
 
 describe("ConversationScriptResourcePanel", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     serviceMocks.checkUpdates.mockReset().mockResolvedValue([]);
     serviceMocks.deleteVersion.mockReset().mockResolvedValue({ deleted: true });
     serviceMocks.getTask.mockReset().mockResolvedValue(null);
@@ -176,6 +178,7 @@ describe("ConversationScriptResourcePanel", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     cleanup();
     vi.clearAllMocks();
   });
@@ -860,7 +863,7 @@ describe("ConversationScriptResourcePanel", () => {
     expect(screen.getAllByText("Not recorded").length).toBe(2);
   });
 
-  it("displays structured backend error message instead of [object Object]", async () => {
+  it("routes structured backend error message to global notifications instead of [object Object] or inline red box", async () => {
     serviceMocks.list.mockRejectedValueOnce({
       code: "storage_error",
       message: "error returned from database: (code: 5) database is locked",
@@ -868,17 +871,47 @@ describe("ConversationScriptResourcePanel", () => {
       details: null,
     });
     const onNotifyError = vi.fn();
-    renderPanel({ onNotifyError });
+    const { container } = renderPanel({ onNotifyError });
 
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "error returned from database: (code: 5) database is locked",
+      });
+    });
     expect(
-      await screen.findByText(
+      screen.queryByText(
         "error returned from database: (code: 5) database is locked",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(screen.queryByText("[object Object]")).toBeNull();
-    expect(onNotifyError).toHaveBeenCalledWith(
-      "error returned from database: (code: 5) database is locked",
+    expect(container.querySelector(".border-status-remove\\/35")).toBeNull();
+  });
+
+  it("routes manual catalog refresh errors to global notifications while keeping visible entries intact", async () => {
+    serviceMocks.list.mockResolvedValue(entries);
+    const { container } = renderPanel();
+
+    expect(await screen.findByText("Built-in Codex")).toBeTruthy();
+
+    serviceMocks.refreshCatalogs.mockRejectedValueOnce(
+      new Error("catalog timeout"),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "catalog timeout",
+      });
+    });
+    expect(screen.getByText("Built-in Codex")).toBeTruthy();
+    expect(screen.queryByText("catalog timeout")).toBeNull();
+    expect(container.querySelector(".border-status-remove\\/35")).toBeNull();
   });
 
   it("keeps the updates tab count on the four-state verdict, so ahead-of-remote and offline entries never inflate it", async () => {

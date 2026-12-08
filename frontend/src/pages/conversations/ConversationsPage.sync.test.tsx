@@ -12,6 +12,7 @@ import {
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -165,6 +166,7 @@ describe("ConversationsPage sync scope", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     cleanup();
     testQueryClient.clear();
@@ -1135,6 +1137,59 @@ describe("ConversationsPage sync scope", () => {
       );
     });
   });
+
+  it("does not emit duplicate top-right error notifications when a background sync task fails", async () => {
+    const onNotifyError = vi.fn();
+    conversationSyncTaskMock.current = {
+      adapter_id: null,
+      dry_run: false,
+      error: null,
+      finished_at: null,
+      id: "sync-failed-1",
+      record_kind: "session",
+      result: null,
+      source_id: null,
+      started_at: "2026-06-15T00:00:00Z",
+      status: "running",
+    };
+
+    const view = renderConversationsPage("session", { onNotifyError });
+    await waitFor(() =>
+      expect(listConversationSessionsMock).toHaveBeenCalledTimes(1),
+    );
+
+    conversationSyncTaskMock.current = {
+      ...conversationSyncTaskMock.current,
+      error: { message: "Adapter crashed" },
+      finished_at: "2026-06-15T00:01:00Z",
+      status: "failed",
+    };
+    view.rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider>
+          <ConversationsPage
+            appShortcuts={[]}
+            onManualOpen={vi.fn()}
+            onNotify={() => undefined}
+            onNotifyError={onNotifyError}
+            onOpenSettings={vi.fn()}
+            recordKind="session"
+          />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => undefined);
+    expect(onNotifyError).not.toHaveBeenCalled();
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    startSyncMock.mockRejectedValueOnce(new Error("RPC unreachable"));
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+
+    await waitFor(() =>
+      expect(onNotifyError).toHaveBeenCalledWith("RPC unreachable"),
+    );
+  });
 });
 
 function renderConversationsPage(
@@ -1143,6 +1198,7 @@ function renderConversationsPage(
     navigationTarget?: ConversationNavigationTarget | null;
     onNavigationTargetConsumed?: (nonce: string) => void;
     onNotify?: ConversationNotify;
+    onNotifyError?: (message: string) => void;
   } = {},
 ) {
   const onNotify = options.onNotify ?? (() => undefined);
@@ -1156,7 +1212,7 @@ function renderConversationsPage(
           onManualOpen={vi.fn()}
           onNavigationTargetConsumed={options.onNavigationTargetConsumed}
           onNotify={onNotify}
-          onNotifyError={vi.fn()}
+          onNotifyError={options.onNotifyError ?? vi.fn()}
           onOpenSettings={vi.fn()}
           recordKind={recordKind}
         />

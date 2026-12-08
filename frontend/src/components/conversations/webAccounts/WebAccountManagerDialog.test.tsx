@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider, useI18n } from "../../../i18n/I18nProvider";
 import type { AccountStatus, AccountView } from "../../../types/accounts";
+import { useNotificationStore } from "../../../store/notifications/notificationStore";
 import { WebAccountManagerDialog } from "./WebAccountManagerDialog";
 
 vi.mock("../../../services/accounts", () => ({
@@ -145,6 +146,7 @@ function createMockLocalStorage(): Storage {
 
 describe("WebAccountManagerDialog", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     vi.stubGlobal("localStorage", createMockLocalStorage());
     localStorage.setItem("assetiweave.locale", "zh");
     verifyAccountMock.mockReset();
@@ -155,6 +157,7 @@ describe("WebAccountManagerDialog", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     cleanup();
     vi.unstubAllGlobals();
   });
@@ -244,23 +247,24 @@ describe("WebAccountManagerDialog", () => {
     expect(onNotify).toHaveBeenCalledWith("连接测试通过。");
   });
 
-  it("reports verification failure through onNotifyError", async () => {
-    const onNotifyError = vi.fn();
+  it("routes verification failure to global notifications", async () => {
     verifyAccountMock.mockRejectedValue(new Error("token expired"));
 
     render(
       <I18nProvider>
-        <Harness
-          accounts={[makeWebAccount("acc-1", "active")]}
-          onNotifyError={onNotifyError}
-        />
+        <Harness accounts={[makeWebAccount("acc-1", "active")]} />
       </I18nProvider>,
     );
 
     fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "测试连接" }));
 
     await waitFor(() => {
-      expect(onNotifyError).toHaveBeenCalledWith("token expired");
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "token expired",
+      });
     });
   });
 
@@ -422,8 +426,7 @@ describe("WebAccountManagerDialog", () => {
     });
   });
 
-  it("surfaces unbind failures and keeps the confirm dialog open", async () => {
-    const onNotifyError = vi.fn();
+  it("routes unbind failures to global notifications and keeps the confirm dialog open", async () => {
     const onNotify = vi.fn();
     deleteMock.mockRejectedValue(new Error("account is in use"));
 
@@ -432,7 +435,6 @@ describe("WebAccountManagerDialog", () => {
         <Harness
           accounts={[makeWebAccount("acc-1", "active")]}
           onNotify={onNotify}
-          onNotifyError={onNotifyError}
         />
       </I18nProvider>,
     );
@@ -441,13 +443,18 @@ describe("WebAccountManagerDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认解绑" }));
 
     await waitFor(() => {
-      expect(onNotifyError).toHaveBeenCalledWith("account is in use");
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "account is in use",
+      });
     });
     expect(onNotify).not.toHaveBeenCalled();
     expect(screen.getByText("解绑网页账号")).toBeDefined();
   });
 
-  it("renders loading, error and empty states", () => {
+  it("renders loading and empty states and routes load errors to global notifications without inline alert DOM", async () => {
     const { rerender } = render(
       <I18nProvider>
         <Harness accounts={[]} loading />
@@ -460,9 +467,17 @@ describe("WebAccountManagerDialog", () => {
         <Harness accounts={[]} error="network down" />
       </I18nProvider>,
     );
-    expect(
-      screen.getByText("网页账号加载失败：network down"),
-    ).toBeDefined();
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "网页账号加载失败：network down",
+      });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("网页账号加载失败：network down")).toBeNull();
+    expect(screen.queryByText("暂未绑定任何网页账号。")).toBeNull();
 
     rerender(
       <I18nProvider>
