@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchMountTaskSnapshot } from "../../services/catalog";
+import {
+  STARTUP_NOTIFICATION_ID,
+  useNotificationStore,
+} from "../../store/notifications/notificationStore";
 
 const fixtures = vi.hoisted(() => ({
   batchMount: null as BatchMountTaskSnapshot | null,
   refreshMountState: vi.fn(),
   setMountProfiles: vi.fn(),
+  showStartupNotification: false,
 }));
 
 vi.mock("../../app/backgroundTasks/CatalogTaskProvider", () => ({
@@ -20,7 +25,7 @@ vi.mock("../../app/backgroundTasks/CatalogTaskProvider", () => ({
 }));
 vi.mock("../../store/settings/useAppSettings", () => ({
   useAppSettings: () => ({
-    settings: { showStartupNotification: false },
+    settings: { showStartupNotification: fixtures.showStartupNotification },
     settingsError: null,
     settingsLoaded: true,
     storageInfo: {},
@@ -71,9 +76,15 @@ import { useCatalogController } from "./useCatalogController";
 describe("useCatalogController background mounts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useNotificationStore.getState().clear();
     fixtures.batchMount = null;
+    fixtures.showStartupNotification = false;
     fixtures.refreshMountState.mockResolvedValue([]);
     fixtures.setMountProfiles.mockResolvedValue(runningBatchTask());
+  });
+
+  afterEach(() => {
+    useNotificationStore.getState().clear();
   });
 
   it("does not refresh or report success before a background batch reaches terminal state", async () => {
@@ -125,6 +136,58 @@ describe("useCatalogController background mounts", () => {
       expect(fixtures.refreshMountState).toHaveBeenCalledTimes(1),
     );
     expect(result.current.notification?.tone).toBe("success");
+  });
+
+  it("bridges showNotification and dismissNotification into global notificationStore", () => {
+    const { result } = renderHook(() => useCatalogController());
+
+    act(() => {
+      result.current.showNotification({
+        id: "bridge-1",
+        tone: "warning",
+        message: "Bridged notice",
+      });
+    });
+
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      id: "bridge-1",
+      tone: "warning",
+      message: "Bridged notice",
+    });
+    expect(result.current.notification).toMatchObject({
+      id: "bridge-1",
+      tone: "warning",
+      message: "Bridged notice",
+    });
+
+    act(() => {
+      result.current.dismissNotification("bridge-1");
+    });
+
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+    expect(result.current.notification).toBeNull();
+  });
+
+  it("emits startup notification to global store when enabled and clears it immediately when disabled", () => {
+    fixtures.showStartupNotification = true;
+    const { result, rerender } = renderHook(() => useCatalogController());
+
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      id: STARTUP_NOTIFICATION_ID,
+      tone: "success",
+      messageKey: "notification.ready",
+    });
+    expect(result.current.notification?.id).toBe(STARTUP_NOTIFICATION_ID);
+
+    fixtures.showStartupNotification = false;
+    rerender();
+
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.find((item) => item.id === STARTUP_NOTIFICATION_ID),
+    ).toBeUndefined();
+    expect(result.current.notification).toBeNull();
   });
 });
 

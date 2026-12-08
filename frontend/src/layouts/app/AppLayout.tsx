@@ -64,9 +64,7 @@ export function AppLayout({
   appShortcuts,
   children,
   navigationModel,
-  notification,
   onAppShortcutsChange,
-  onDismissNotification,
   onLogViewerOpen,
   onHeaderTabSelect,
   onHeaderTabPrefetch,
@@ -88,9 +86,9 @@ export function AppLayout({
   children: ReactNode;
   logViewerOpen?: boolean;
   navigationModel: NavigationModel;
-  notification: NotificationMessage | null;
+  notification?: NotificationMessage | null;
   onAppShortcutsChange: (shortcuts: AppShortcut[]) => void;
-  onDismissNotification: (id: string) => void;
+  onDismissNotification?: (id: string) => void;
   onLogViewerOpen?: () => void;
   onHeaderTabSelect: (tab: HeaderTabItem) => void;
   onHeaderTabPrefetch?: (tab: HeaderTabItem) => void;
@@ -258,10 +256,6 @@ export function AppLayout({
             onSelect={(item) => onSubNavSelect(item.id)}
             onPrefetch={onSubNavPrefetch}
           />
-          <NotificationBanner
-            notification={notification}
-            onDismiss={onDismissNotification}
-          />
           {children}
         </main>
       </div>
@@ -323,6 +317,8 @@ export function AppLayout({
           />
         </Suspense>
       ) : null}
+
+      <NotificationBanner />
     </div>
   );
 }

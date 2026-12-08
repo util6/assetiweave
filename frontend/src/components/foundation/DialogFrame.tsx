@@ -147,7 +147,7 @@ const DialogFrame = React.forwardRef<HTMLElement, DialogFrameProps>(
                 event.target) as HTMLElement | null;
               if (
                 originalTarget?.closest?.(
-                  '[role="separator"], [data-separator], .ui-resize-handle',
+                  '[role="separator"], [data-separator], .ui-resize-handle, .ui-notification-shell, .ui-notification',
                 )
               ) {
                 event.preventDefault();
@@ -162,7 +162,7 @@ const DialogFrame = React.forwardRef<HTMLElement, DialogFrameProps>(
                 event.target) as HTMLElement | null;
               if (
                 originalTarget?.closest?.(
-                  '[role="separator"], [data-separator], .ui-resize-handle',
+                  '[role="separator"], [data-separator], .ui-resize-handle, .ui-notification-shell, .ui-notification',
                 )
               ) {
                 event.preventDefault();
