@@ -19,10 +19,7 @@ import {
   type AppUpdateDialogMode,
   type AppUpdateStatus,
 } from "../../app/updates/AppUpdateProvider";
-import {
-  NotificationBanner,
-  type NotificationMessage,
-} from "../../components/notifications/NotificationBanner";
+import { NotificationBanner } from "../../components/notifications/NotificationBanner";
 import { useI18n } from "../../i18n/I18nProvider";
 import type {
   HeaderTabItem,
@@ -86,9 +83,7 @@ export function AppLayout({
   children: ReactNode;
   logViewerOpen?: boolean;
   navigationModel: NavigationModel;
-  notification?: NotificationMessage | null;
   onAppShortcutsChange: (shortcuts: AppShortcut[]) => void;
-  onDismissNotification?: (id: string) => void;
   onLogViewerOpen?: () => void;
   onHeaderTabSelect: (tab: HeaderTabItem) => void;
   onHeaderTabPrefetch?: (tab: HeaderTabItem) => void;

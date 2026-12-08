@@ -88,6 +88,22 @@ frontend/src/
 | **次要 / 取消按钮** | `border border-theme-control-border/80 bg-theme-control/70 text-theme-control-fg` | `variant="outline"`，搭配毛玻璃效果 |
 | **光影质感** | `shadow-[var(--theme-shadow-control-inset)]` / `shadow-[var(--theme-glow)]` | 控件内凹质感与主操作外发光 |
 
+### 合法四态语义 Token（严禁未定义状态色类名）
+
+主题配置（[tailwind.config.ts](file:///Users/util6/code-space/assetiweave/frontend/tailwind.config.ts)）仅定义了以下 **4 组**语义化状态色 Token：
+
+| 合法语义 Token | 适用语义 | 典型场景 |
+| --- | --- | --- |
+| `status-create` | 成功 / 新增 / 正常 | 操作完成、账号激活、校验通过、复制成功 |
+| `status-update` | 信息 / 更新 / 同步 | 常规提示、可更新版本、状态同步中 |
+| `status-conflict` | 警告 / 冲突 / 限流 / 部分成功 | 需要关注、已限流、部分成功、挂载冲突 |
+| `status-remove` | 错误 / 危险 / 删除 / 失效 | 操作失败、已失效、解绑/删除警示、致命异常 |
+
+> [!CAUTION]
+> **严禁写入主题中不存在的状态色类名！**  
+> 禁止使用 `text-destructive`、`bg-destructive`、`border-destructive`、`ring-destructive` 等任意 `*-destructive` Tailwind 颜色工具类，以及 `status-danger`、`status-add`、`status-warning`、`status-success`；以上类名均未在 `tailwind.config.ts` 中定义，会在构建后直接丢失颜色反馈（由 `architectureBoundaries.test.ts` 静态门禁强制拦截）。  
+> *说明*：`<Button variant="destructive">` 中的 `destructive` 是 CVA 按钮变体名，内部映射为 `.theme-danger-gradient`，不属于 Tailwind 颜色工具类。
+
 ---
 
 ## 5. 弹窗与操作区底栏规范 (Dialog & Modal Footers)
@@ -145,7 +161,51 @@ frontend/src/
 
 ---
 
-## 8. 七大禁止反模式 (Seven Strict Anti-Patterns)
+## 8. 统一前端通知双轨契约与工作台零横幅布局铁律
+
+### 双轨通知分工契约
+
+AssetIWeave 前端采用职责严格分离的**双轨通知体系**，禁止混用、越界或双弹：
+
+1. **右上角全局广播站（前台即时反馈与后台提交失败）**：
+   - 唯一入口：直接调用命令式接口 `notify`（[notificationStore.ts](file:///Users/util6/code-space/assetiweave/frontend/src/store/notifications/notificationStore.ts)），由挂载在 `AppLayout` 根层的 [NotificationBanner.tsx](file:///Users/util6/code-space/assetiweave/frontend/src/components/notifications/NotificationBanner.tsx) 统一渲染（`fixed top-[calc(var(--app-window-titlebar-height)+12px)] right-[var(--app-page-x)] z-[95]`，高于全部弹窗遮罩与标题栏，低于下拉菜单与悬停提示）。
+   - 交互能力：最多垂直堆叠 3 条；按 `dedupeKey` 原地去重并重置倒计时；默认停留 `success`/`info` 4 秒、`warning`/`error` 与带 `action` 通知 8 秒，鼠标悬停、键盘聚焦或展开长文时自动暂停倒计时；超过 3 行自动折叠并支持展开全文与一键复制。
+   - **严禁逐层透传**：任意页面、弹窗与 Hook 均须直连 `notify.*`，严禁在控制器、路由树或组件树之间透传 `onNotify` / `onNotifyError` / `onNotifySuccess` / `onDismissNotification` 属性或挂载受控通知状态。
+2. **左下角任务中心气泡（后台长任务终态）**：
+   - 唯一入口：由 [TaskCenterProvider.tsx](file:///Users/util6/code-space/assetiweave/frontend/src/app/backgroundTasks/TaskCenterProvider.tsx) 订阅统一 `task-updated` 事件并驱动左下角 [TaskNotificationBubble.tsx](file:///Users/util6/code-space/assetiweave/frontend/src/components/tasks/TaskNotificationBubble.tsx) 呈现后台长任务（如对话同步、Skill 备份、批量/互斥挂载、网页账号登录、适配器脚本安装等）的终态结果。
+   - **零双弹红线**：任何后台长任务在进入终态（成功/部分成功/失败/取消）时，绝不允许同时触发右上角广播与左下角气泡；若某类任务需要保留专属前景汇总且无法复用任务中心默认文案时，必须显式调用 `taskCenter.suppressTaskNotification(taskId)`，否则统一交由左下角任务气泡承载终态通知。
+
+### 后台任务静默提交规范
+
+触发后台长任务（如目录扫描、Git 源拉取、运行时安装/升级/卸载/探活、模型单价同步、适配器安装/更新、账号验证同步等）时：
+- **省掉“已提交/已开始”横幅或 Toast**：进行中状态由触发按钮的忙碌态与侧边栏任务徽标承担；
+- **仅在提交请求抛出异常时报错**：异步启动接口 `reject` 时通过 `notify.error(...)` 向右上角广播站报错。
+
+### 工作台双原型与工具栏零横幅铁律
+
+面向业务展示与交互的布局须严格守住以下两类通知/横幅边界：
+
+1. **Session 浏览型工作台（页头 + 唯一工具栏 + 主内容区）**：
+   - 严格保持三段式结构，**唯一工具栏与主内容区之间绝对禁止插入任何额外元素**（包括上次同步条、离线快照条、操作报错条、撤销横幅、冗余说明行、独立时间副行、独立账号切换横条或账号重新验证大横幅）。
+   - 时间范围筛选、新增胶囊筛选开关、账号切换与快捷验证等能力必须收口进唯一主工具栏的复合控件内；同步时间、离线说明等次级状态融入已有状态徽章 Tooltip。
+2. **直接内容展示型页面（如用量统计看板）**：
+   - 页面顶部与工具栏上下**禁止插入错误横幅或提示横幅**；加载或同步失败统一通过右上角 `notify.error(...)` 广播；首屏完全无数据时在主区域渲染标准 `EmptyState`（含重试操作）。
+3. **合法内联边界（保留项）**：
+   - 紧贴具体输入控件的表单字段级校验提示；
+   - 首屏无数据时的整区 `EmptyState`；
+   - 操作前风控、变更预览与确认提示（如安装/更新冲突预检、`ConfirmDialog` 风险摘要）；
+   - 领域实体自身的持久健康诊断属性（如任务中心阶段失败详情、已装运行时持久 `row.message` / `row.errorCode`）。
+
+### 静态回归门禁
+
+以下退化模式由 [architectureBoundaries.test.ts](file:///Users/util6/code-space/assetiweave/frontend/src/architectureBoundaries.test.ts) 与 `pnpm knip` 自动拦截：
+- 生产代码中出现未定义状态色类名（`*-destructive`、`status-danger`、`status-add`、`status-warning`、`status-success`）；
+- 已退役局部通知/横幅组件与私有错误条样式回流（`PricingPanelNotice`、`UnmatchedBindingsBanner`、`MemoryRecentBanners`、`MemoryLastSyncBar`、`WebAccountReauthBanner`、`.log-viewer-error`）；
+- 旧通知状态、受控 `NotificationBanner` props 及 `onNotify` / `onNotifyError` / `onNotifySuccess` / `onDismissNotification` 逐层透传。
+
+---
+
+## 9. 禁止反模式 (Strict Anti-Patterns)
 
 1. **反模式 1：方角小按钮**  
    ❌ 错误：`<button className="h-8 rounded-md border border-gray-300 px-2 text-sm">操作</button>`  
@@ -167,6 +227,12 @@ frontend/src/
 7. **反模式 7：裸写截断类、CSS 省略号或用原生 `title=` 替代溢出提示**  
    ❌ 错误：`<span className="truncate" title={rawPath}>{abbreviateHomePath(rawPath)}</span>`、`<button title="在访达中显示"><span className="line-clamp-2">{path}</span></button>`，或在 `.css` 中手写 `text-overflow: ellipsis` / `-webkit-line-clamp`。  
    ✅ 正确：`<button aria-label="在访达中显示" type="button"><TruncatedText>{abbreviateHomePath(rawPath)}</TruncatedText></button>`，摘要多行截断使用 `<TruncatedText lines={2}>...</TruncatedText>`。
+8. **反模式 8：使用未定义状态色类名**  
+   ❌ 错误：`text-destructive`、`bg-status-warning/10`、`text-status-success`、`text-status-danger`、`text-status-add`。  
+   ✅ 正确：统一映射到合法四态 Token：`status-create` / `status-update` / `status-conflict` / `status-remove`。
+9. **反模式 9：在页面/弹窗中自建局部通知横幅、向工具栏下方塞副行，或对后台任务双轨重复弹窗**  
+   ❌ 错误：在工具栏下方渲染 `<Alert>` / `notice` / 上次同步条、透传 `onNotifyError` 回调、提交后台任务时弹“已开始”提示，或在任务终态同时向右上角广播与左下角气泡报错。  
+   ✅ 正确：前台即时反馈与提交失败直连 `notify.*`，后台长任务静默提交且终态专走左下角 `TaskNotificationBubble`，工作台严守“页头 + 唯一工具栏 + 主内容区”零横幅结构。
 
 
 ## 页面视口原型、可折叠页头与长列表渲染契约

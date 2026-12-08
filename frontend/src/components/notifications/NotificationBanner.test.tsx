@@ -113,20 +113,6 @@ describe("NotificationBanner", () => {
     expect(screen.getByText("第二条通知")).toBeTruthy();
   });
 
-  it("supports transitional explicit notification prop for legacy callers", () => {
-    const onDismiss = vi.fn();
-    renderBanner(
-      <NotificationBanner
-        notification={{ id: "legacy-1", tone: "success", message: "已完成" }}
-        onDismiss={onDismiss}
-      />,
-    );
-
-    expect(screen.getByText("已完成")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "关闭通知" }));
-    expect(onDismiss).toHaveBeenCalledWith("legacy-1");
-  });
-
   it("auto-dismisses after 4s/8s/custom duration, pauses on hover or internal focus, and resets timer on dedupeKey update", async () => {
     renderBanner();
 

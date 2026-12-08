@@ -12,6 +12,7 @@ import {
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import {
   defaultSettings,
   defaultStorageInfo,
@@ -81,6 +82,7 @@ vi.mock("../../services/promptClipboard", () => ({
 }));
 
 beforeEach(() => {
+  useNotificationStore.getState().clear();
   appSettingsState.settings = defaultSettings;
   getAppSettingsMock.mockClear();
   saveAppSettingsMock.mockClear();
@@ -95,6 +97,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useNotificationStore.getState().clear();
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -821,13 +824,12 @@ describe("PromptOverviewPage", () => {
     expect(translator).not.toHaveBeenCalled();
   });
 
-  it("reports prompt action failures only through the global notification callback", async () => {
-    const onNotifyError = vi.fn();
+  it("reports prompt action failures only through the global notification store", async () => {
     const optimizer = vi.fn(async () => {
       throw new Error("optimization failed");
     });
 
-    renderPromptPage({ onNotifyError, optimizer });
+    renderPromptPage({ optimizer });
     fireEvent.change(
       screen.getByPlaceholderText(
         "粘贴一段 prompt、记录一个 feature 想法，或写下还没整理完的灵感。",
@@ -844,11 +846,12 @@ describe("PromptOverviewPage", () => {
 
     fireEvent.click(optimizeButton);
 
-    await waitFor(() =>
-      expect(onNotifyError).toHaveBeenCalledWith(
-        expect.stringContaining("optimization failed"),
-      ),
-    );
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]?.tone).toBe("error");
+      expect(notifications[0]?.message).toContain("optimization failed");
+    });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -1000,11 +1003,9 @@ function createClipboardDataWithFiles(files: File[]) {
 }
 
 function renderPromptPage({
-  onNotifyError = vi.fn(),
   optimizer = vi.fn(async () => ({ optimized_text: "" })),
   translator = vi.fn(async () => ({ translated_text: "" })),
 }: {
-  onNotifyError?: (message: string) => void;
   optimizer?: (request: {
     agentId: string;
     model: string;
@@ -1021,7 +1022,6 @@ function renderPromptPage({
       version: "test",
     }),
     onManualOpen: vi.fn(),
-    onNotifyError,
     optimizer,
     translator,
   } as unknown as ComponentProps<typeof PromptOverviewPage>;

@@ -20,12 +20,7 @@ import {
 import type { CatalogController } from "../hooks/catalog/useCatalogController";
 import { createAppI18nSync } from "../i18n/createAppI18n";
 import { I18nProvider } from "../i18n/I18nProvider";
-import type {
-  Asset,
-  AssetGroupDetail,
-  Source,
-  TargetProfile,
-} from "../types";
+import type { Asset, AssetGroupDetail, Source, TargetProfile } from "../types";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { CatalogPage } from "./catalog/CatalogPage";
 import { SkillGroupsPage } from "./groups/SkillGroupsPage";
@@ -195,7 +190,6 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
       removeAsset: vi.fn(),
       revealPath: vi.fn(async () => {}),
       setQuery: vi.fn(),
-      showNotification: vi.fn(),
       sources: [mockSource],
       toggleAsset: vi.fn(),
       toggleMountProfile: vi.fn(async () => {}),
@@ -240,7 +234,6 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
         onAssetReveal={vi.fn()}
         onCatalogRefresh={async () => {}}
         onManualOpen={vi.fn()}
-        onNotifyError={vi.fn()}
         onOpenSettings={vi.fn()}
         onRefreshMountStatus={async () => {}}
         onRemoveAsset={vi.fn()}
@@ -301,7 +294,6 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
         expandedAssetIds={new Set<string>()}
         onApplyGroupExclusiveMount={async () => {}}
         onManualOpen={vi.fn()}
-        onNotifyError={vi.fn()}
         onOpenSettings={vi.fn()}
         onPreviewGroupExclusiveMount={async (groupIds, profileId) => ({
           group_ids: groupIds,
@@ -376,7 +368,6 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
         assets={[mockAsset]}
         onCatalogRefresh={async () => {}}
         onManualOpen={vi.fn()}
-        onNotifyError={vi.fn()}
         onOpenSettings={vi.fn()}
         onRefreshMountStatus={async () => {}}
         onRefreshProfiles={async () => {}}

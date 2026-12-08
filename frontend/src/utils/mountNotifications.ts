@@ -1,4 +1,4 @@
-import type { NotificationMessage } from "../components/notifications/NotificationBanner";
+import type { NotificationMessage } from "../store/notifications/notificationStore";
 import type { AssetMountStatus } from "../types";
 import {
   countMountedAssetsForProfile,

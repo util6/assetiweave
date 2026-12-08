@@ -6,9 +6,6 @@ import { WebAccountTakeoverNotice } from "./WebAccountTakeoverNotice";
 export interface WebAccountWorkspaceProps {
   /** 账号工作区接线，来自 `useWebAccountWorkspace`。 */
   workspace: WebAccountWorkspaceState;
-  /** 成功提示（账号弹窗内的操作回执）。 */
-  onNotifySuccess: (message: string) => void;
-  onNotifyError: (message: string) => void;
   t: Translator;
 }
 
@@ -18,8 +15,6 @@ export interface WebAccountWorkspaceProps {
  */
 export function WebAccountWorkspace({
   workspace,
-  onNotifySuccess,
-  onNotifyError,
   t,
 }: WebAccountWorkspaceProps) {
   const {
@@ -45,8 +40,6 @@ export function WebAccountWorkspace({
           loading={accountsLoading}
           onAccountsChanged={accountsChanged}
           onClose={closeManage}
-          onNotify={onNotifySuccess}
-          onNotifyError={onNotifyError}
           open={manageOpen}
           t={t}
         />

@@ -14,6 +14,7 @@ import {
   updateSkillBackupSettings,
 } from "../../services/catalog";
 import type { SkillBackupSettings } from "../../types";
+import { notify } from "../../store/notifications/notificationStore";
 import { abbreviateHomePath } from "../../utils/path";
 import { PathPickerInput } from "../common/PathPickerInput";
 import { DialogFrame, type DialogLayer } from "../foundation/DialogFrame";
@@ -22,13 +23,11 @@ import { Button } from "../ui/button";
 
 export function SkillBackupLibraryDialog({
   onClose,
-  onNotifyError,
   onSaved,
   open,
   layer = "default",
 }: {
   onClose: () => void;
-  onNotifyError: (message: string) => void;
   onSaved?: (settings: SkillBackupSettings) => Promise<void> | void;
   open: boolean;
   layer?: DialogLayer;
@@ -52,9 +51,13 @@ export function SkillBackupLibraryDialog({
         setSettings(nextSettings);
         setRootPath(abbreviateHomePath(nextSettings.root_path));
       })
-      .catch((error) => onNotifyError(errorMessage(error)))
+      .catch((error) =>
+        notify.error(errorMessage(error), {
+          dedupeKey: "settings-skill-backup-error",
+        }),
+      )
       .finally(() => setLoading(false));
-  }, [onNotifyError, open]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -70,7 +73,9 @@ export function SkillBackupLibraryDialog({
         setRootPath(abbreviateHomePath(selected));
       }
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-skill-backup-error",
+      });
     } finally {
       setBusy(false);
     }
@@ -80,7 +85,9 @@ export function SkillBackupLibraryDialog({
     event.preventDefault();
     const trimmedRootPath = rootPath.trim();
     if (!trimmedRootPath) {
-      onNotifyError(t("backup.error.rootPathRequired"));
+      notify.error(t("backup.error.rootPathRequired"), {
+        dedupeKey: "settings-skill-backup-error",
+      });
       return;
     }
 
@@ -95,7 +102,9 @@ export function SkillBackupLibraryDialog({
       await onSaved?.(nextSettings);
       onClose();
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-skill-backup-error",
+      });
     } finally {
       setBusy(false);
     }

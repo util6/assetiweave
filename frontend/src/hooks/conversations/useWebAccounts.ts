@@ -3,19 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 import { webAccountsQueryOptions } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
 import { startWebAccountsSyncTask } from "../../services/accounts";
+import { notify } from "../../store/notifications/notificationStore";
 import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import type { AccountView } from "../../types/accounts";
 
 export interface UseWebAccountsOptions {
   activeScope: QueryScope;
   enabled: boolean;
-  onError?: (message: string) => void;
 }
 
 export function useWebAccounts({
   activeScope,
   enabled,
-  onError,
 }: UseWebAccountsOptions) {
   // 选中账号放在 web 槽位的 UI Store 里：切回网页记录时仍保持上次的账号筛选。
   const selectedSourceId = useConversationUiStore(
@@ -72,27 +71,24 @@ export function useWebAccounts({
    * 单账号同步统一走账号流水线：勾选账号 id，允许在浏览器窗口中接管；
    * 轮询与刷新由任务中心的事件驱动，页面不再自建同步任务。
    */
-  const syncAccount = useCallback(
-    async (account: AccountView) => {
-      try {
-        await startWebAccountsSyncTask({
-          account_ids: [account.account.id],
-          allow_interactive: true,
-        });
-      } catch (error) {
-        onError?.(error instanceof Error ? error.message : String(error));
-      }
-    },
-    [onError],
-  );
+  const syncAccount = useCallback(async (account: AccountView) => {
+    try {
+      await startWebAccountsSyncTask({
+        account_ids: [account.account.id],
+        allow_interactive: true,
+      });
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
 
   const syncAll = useCallback(async () => {
     try {
       await startWebAccountsSyncTask({ allow_interactive: true });
     } catch (error) {
-      onError?.(error instanceof Error ? error.message : String(error));
+      notify.error(error instanceof Error ? error.message : String(error));
     }
-  }, [onError]);
+  }, []);
 
   return {
     accounts,

@@ -101,7 +101,7 @@ export function AgentSessionWorkspace({
             description={
               unavailableDescription || t("agentSession.unavailableDescription")
             }
-            icon={<CircleAlert size={28} className="text-status-warning" />}
+            icon={<CircleAlert size={28} className="text-status-conflict" />}
             title={t("agentSession.unavailableTitle")}
           />
         </div>

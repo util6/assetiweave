@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  ClipboardPaste,
-  Download,
-  LogIn,
-  type LucideIcon,
-} from "lucide-react";
+import { ClipboardPaste, Download, LogIn, type LucideIcon } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { PillTabs } from "../../common/PillTabs";
 import { DialogFrame } from "../../foundation/DialogFrame";
@@ -17,8 +12,6 @@ export interface WebAccountAddWizardProps {
   open: boolean;
   onClose: () => void;
   onCompleted: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError: (message: string) => void;
   t: Translator;
   initialSiteId?: string | null;
 }
@@ -56,8 +49,6 @@ export function WebAccountAddWizard({
   open,
   onClose,
   onCompleted,
-  onNotify,
-  onNotifyError,
   t,
   initialSiteId = null,
 }: WebAccountAddWizardProps) {
@@ -115,7 +106,6 @@ export function WebAccountAddWizard({
             <WebAccountLoginTab
               initialSiteId={initialSiteId}
               onCompleted={onCompleted}
-              onNotifyError={onNotifyError}
               t={t}
             />
           </div>
@@ -123,11 +113,7 @@ export function WebAccountAddWizard({
 
         {mountedTabs.includes("import") ? (
           <div hidden={activeTab !== "import"}>
-            <WebAccountBrowserImportTab
-              onCompleted={onCompleted}
-              onNotifyError={onNotifyError}
-              t={t}
-            />
+            <WebAccountBrowserImportTab onCompleted={onCompleted} t={t} />
           </div>
         ) : null}
 
@@ -136,7 +122,6 @@ export function WebAccountAddWizard({
             <WebAccountManualImportTab
               initialSiteId={initialSiteId}
               onCompleted={onCompleted}
-              onNotify={onNotify}
               t={t}
             />
           </div>

@@ -152,8 +152,6 @@ describe("ConversationsPage subagent drill-down", () => {
               sessionId: parentSessionId,
             }}
             onManualOpen={vi.fn()}
-            onNotify={vi.fn()}
-            onNotifyError={vi.fn()}
             onOpenSettings={vi.fn()}
             recordKind="session"
           />
@@ -212,8 +210,6 @@ describe("ConversationsPage subagent drill-down", () => {
               sessionId: parentSessionId,
             }}
             onManualOpen={vi.fn()}
-            onNotify={vi.fn()}
-            onNotifyError={vi.fn()}
             onOpenSettings={vi.fn()}
             recordKind="session"
           />
@@ -286,8 +282,6 @@ describe("ConversationsPage subagent drill-down", () => {
               sessionId: parentSessionId,
             }}
             onManualOpen={vi.fn()}
-            onNotify={vi.fn()}
-            onNotifyError={vi.fn()}
             onOpenSettings={vi.fn()}
             recordKind="session"
           />

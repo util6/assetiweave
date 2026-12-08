@@ -33,7 +33,6 @@ export interface UseWebAccountWorkspaceParams {
   enabled: boolean;
   /** 当前记录类型的会话同步是否在运行：账号流水线运行时与它共享同一组禁用态。 */
   conversationSyncRunning: boolean;
-  onNotifyError: (message: string) => void;
   /** 选中账号后联动切换会话应用（站点 id 会先规范化成应用 id）。 */
   onSelectApp?: (appId: string) => void;
 }
@@ -72,7 +71,6 @@ export function useWebAccountWorkspace({
   activeScope,
   enabled,
   conversationSyncRunning,
-  onNotifyError,
   onSelectApp,
 }: UseWebAccountWorkspaceParams): WebAccountWorkspaceState {
   const { t } = useI18n();
@@ -91,7 +89,6 @@ export function useWebAccountWorkspace({
   } = useWebAccounts({
     activeScope,
     enabled,
-    onError: onNotifyError,
   });
 
   const [manageOpen, setManageOpen] = useState(false);
@@ -112,7 +109,6 @@ export function useWebAccountWorkspace({
   } = useWebAccountTakeover({
     tasks: taskCenterTasks,
     accounts,
-    onCancelError: onNotifyError,
   });
 
   const reauthAccounts = useMemo(
@@ -178,10 +174,10 @@ export function useWebAccountWorkspace({
         });
         await accountsChanged();
       } catch (error) {
-        onNotifyError(formatErrorMessage(error));
+        notify.error(formatErrorMessage(error));
       }
     },
-    [accountsChanged, onNotifyError],
+    [accountsChanged],
   );
 
   const notifiedReauthIdsRef = useRef<Set<string>>(new Set());

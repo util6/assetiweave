@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
 import { useCatalogTasks } from "../../app/backgroundTasks/CatalogTaskProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   ArrowDownWideNarrow,
   Columns3,
@@ -72,7 +73,6 @@ export function SourcesPage({
   onApplyAssetUpdate,
   onCatalogRefresh,
   onManualOpen,
-  onNotifyError,
   onOpenSettings,
   onRefreshMountStatus,
   onRemoveAsset,
@@ -91,7 +91,6 @@ export function SourcesPage({
   onApplyAssetUpdate: (asset: Asset) => void;
   onCatalogRefresh: (assets?: Asset[]) => Promise<void>;
   onManualOpen: () => void;
-  onNotifyError: (message: string) => void;
   onOpenSettings: () => void;
   onRefreshMountStatus: () => Promise<void>;
   onRemoveAsset: (assetId: string) => void;
@@ -227,7 +226,7 @@ export function SourcesPage({
     try {
       setAssetGroups(await listSkillGroups());
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -236,7 +235,7 @@ export function SourcesPage({
       return;
     }
     if (isProtectedSource(deletingSource)) {
-      onNotifyError(t("source.delete.protected"));
+      notify.error(t("source.delete.protected"));
       setDeletingSource(null);
       return;
     }
@@ -245,7 +244,7 @@ export function SourcesPage({
       await sources.removeSource(deletingSource);
       setDeletingSource(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -258,7 +257,7 @@ export function SourcesPage({
       await sources.splitSource(splittingSource.id);
       setSplittingSource(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -278,7 +277,7 @@ export function SourcesPage({
       sources.applySourceAssetUpdate(nextAsset);
       setEditingAsset(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }
@@ -296,7 +295,7 @@ export function SourcesPage({
       sources.removeSourceAsset(deletedAsset.id);
       setDeletingAsset(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }
@@ -310,7 +309,7 @@ export function SourcesPage({
     try {
       await startBackup([editingAsset.id]);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -322,7 +321,7 @@ export function SourcesPage({
     try {
       await startBackup(sourceBackupAssets.map((asset) => asset.id));
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -352,7 +351,7 @@ export function SourcesPage({
         ),
       );
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setAssetActionBusy(false);
     }
@@ -376,7 +375,7 @@ export function SourcesPage({
       await sources.saveSource(source);
       setEditingSource(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -590,7 +589,6 @@ export function SourcesPage({
       <SourceImportDialog
         busy={sources.busy}
         onClose={() => setImportDialogOpen(false)}
-        onNotifyError={onNotifyError}
         onPickRootPath={() =>
           selectSourceDirectory(t("source.import.dialogTitle"))
         }
@@ -601,12 +599,10 @@ export function SourcesPage({
       <SkillAcquireDialog
         onAcquired={sources.scanAllSources}
         onClose={() => setAcquireDialogOpen(false)}
-        onNotifyError={onNotifyError}
         open={acquireDialogOpen}
       />
       <SourceGitUpdateDialog
         onClose={() => setGitUpdateDialogOpen(false)}
-        onNotifyError={onNotifyError}
         onSuccess={sources.scanAllSources}
         open={gitUpdateDialogOpen}
         sources={sources.sources}
@@ -618,7 +614,6 @@ export function SourcesPage({
         busy={sources.busy || assetActionBusy}
         onClose={() => setEditingSource(null)}
         onBackup={handleBackupSourceAssets}
-        onNotifyError={onNotifyError}
         onPickRootPath={() =>
           selectSourceDirectory(t("source.import.dialogTitle"))
         }

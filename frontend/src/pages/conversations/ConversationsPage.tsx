@@ -36,7 +36,7 @@ import {
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
 } from "../../components/common/rendering";
-import type { NotificationMessage } from "../../components/notifications/NotificationBanner";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   conversationCardDomId,
   conversationContentVisibilityKey,
@@ -209,8 +209,6 @@ import {
 import { useOptionalConversationSearch } from "../../app/backgroundTasks/ConversationSearchProvider";
 import { buildSearchIndexHeaderMetrics } from "../../app/backgroundTasks/searchIndexStorage";
 
-type ConversationPageNotification = Omit<NotificationMessage, "id">;
-
 export { loadAllConversationSessionPages, ConversationContentSearchResults };
 
 export function ConversationsPage({
@@ -218,8 +216,6 @@ export function ConversationsPage({
   navigationTarget,
   onManualOpen,
   onNavigationTargetConsumed,
-  onNotify,
-  onNotifyError,
   onOpenSettings,
   onReady,
   onReturnToMemory,
@@ -230,8 +226,6 @@ export function ConversationsPage({
   navigationTarget?: ConversationNavigationTarget | null;
   onManualOpen: () => void;
   onNavigationTargetConsumed?: (nonce: string) => void;
-  onNotify: (notification: ConversationPageNotification) => void;
-  onNotifyError: (message: string) => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
   onReady?: () => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
@@ -336,7 +330,6 @@ export function ConversationsPage({
     activeScope,
     conversationSyncRunning,
     enabled: webRecordMode,
-    onNotifyError,
     onSelectApp: selectApp,
   });
   const selectedWebSourceId = webAccountWorkspace.selectedSourceId;
@@ -470,8 +463,8 @@ export function ConversationsPage({
     // 同一次失败只上报一次；重试或换会话后产生新的错误对象才会再次上报。
     if (notifiedDetailErrorRef.current === error) return;
     notifiedDetailErrorRef.current = error;
-    onNotifyError(errorMessage(error));
-  }, [onNotifyError, sessionDetailQuery.error]);
+    notify.error(errorMessage(error));
+  }, [sessionDetailQuery.error]);
   const importedSourceNamesRef = useRef<Map<string, string>>(new Map());
   const startedNavigationNonceRef = useRef<string | null>(null);
   const consumedNavigationNonceRef = useRef<string | null>(null);
@@ -601,10 +594,10 @@ export function ConversationsPage({
 
   useEffect(() => {
     if (globalSearch?.lastError && globalSearch.dialogOpen) {
-      onNotifyError(globalSearch.lastError);
+      notify.error(globalSearch.lastError);
       globalSearch.clearLastError();
     }
-  }, [globalSearch, onNotifyError]);
+  }, [globalSearch]);
 
   useEffect(() => {
     if (globalSearch) {
@@ -646,7 +639,7 @@ export function ConversationsPage({
       .catch((error) => {
         if (!cancelled) {
           setContentSearchResult(null);
-          onNotifyError(errorMessage(error));
+          notify.error(errorMessage(error));
         }
       })
       .finally(() => {
@@ -666,7 +659,6 @@ export function ConversationsPage({
     contentSearchIncludesPrompts,
     currentRecordKind,
     globalSearch,
-    onNotifyError,
     setContentSearchLoading,
     setContentSearchResult,
   ]);
@@ -714,7 +706,7 @@ export function ConversationsPage({
         };
       });
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setContentSearchLoadingMore(false);
     }
@@ -728,7 +720,6 @@ export function ConversationsPage({
     contentSearchSemanticRoles,
     contentSearchIncludesPrompts,
     currentRecordKind,
-    onNotifyError,
     setContentSearchLoadingMore,
     setContentSearchResult,
   ]);
@@ -870,7 +861,7 @@ export function ConversationsPage({
         clearModelTagFilters();
         return;
       }
-      onNotifyError(t("conversation.navigation.sessionMissing"));
+      notify.error(t("conversation.navigation.sessionMissing"));
       consumeNavigationTarget(navigationTarget.nonce);
       return;
     }
@@ -902,7 +893,6 @@ export function ConversationsPage({
     consumeNavigationTarget,
     currentRecordKind,
     navigationTarget,
-    onNotifyError,
     openConversationTarget,
     selectedModelTagIds,
     sessionCatalogReady,
@@ -934,7 +924,7 @@ export function ConversationsPage({
       navigationTarget,
     );
     if (!resolved) {
-      onNotifyError(t("conversation.navigation.turnMissing"));
+      notify.error(t("conversation.navigation.turnMissing"));
       consumeNavigationTarget(navigationTarget.nonce);
       return;
     }
@@ -942,7 +932,7 @@ export function ConversationsPage({
     selectTurn(resolved.turnId);
     if (navigationTarget.blockId) {
       if (!resolved.blockFound) {
-        onNotifyError(t("conversation.navigation.blockMissing"));
+        notify.error(t("conversation.navigation.blockMissing"));
       } else {
         const searchTarget = {
           blockId: resolved.blockId ?? navigationTarget.blockId,
@@ -968,7 +958,6 @@ export function ConversationsPage({
     currentRecordKind,
     focusSearchTarget,
     navigationTarget,
-    onNotifyError,
     selectTurn,
     sessionDetail,
     t,
@@ -1008,10 +997,10 @@ export function ConversationsPage({
         // 这里不再额外 fetchQuery，避免一次刷新发出双份重复 IPC。
       } catch (error) {
         if (options.rethrow) throw error;
-        onNotifyError(errorMessage(error));
+        notify.error(errorMessage(error));
       }
     },
-    [activeScope, currentRecordKind, onNotifyError, queryClient, webRecordMode],
+    [activeScope, currentRecordKind, queryClient, webRecordMode],
   );
 
   const handleCloseImportDialog = useCallback(() => {
@@ -1101,7 +1090,7 @@ export function ConversationsPage({
     ) {
       handledSyncTaskIdRef.current = syncTask.id;
       void refreshCatalog({ rethrow: true }).catch((error) => {
-        onNotifyError(errorMessage(error));
+        notify.error(errorMessage(error));
       });
       return;
     }
@@ -1111,7 +1100,6 @@ export function ConversationsPage({
     }
   }, [
     currentRecordKind,
-    onNotifyError,
     refreshCatalog,
     syncTask,
     syncTask?.id,
@@ -1129,7 +1117,7 @@ export function ConversationsPage({
         source_id: webRecordMode ? selectedWebSourceId : null,
       });
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -1137,7 +1125,7 @@ export function ConversationsPage({
     try {
       await rebuildSearchIndex();
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     }
   }
 
@@ -1164,7 +1152,7 @@ export function ConversationsPage({
         turnIds,
         exportVisibility,
       );
-      onNotify(
+      notify.show(
         turnIds.length > 0
           ? {
               messageKey: "conversation.status.exportedSelected",
@@ -1175,7 +1163,7 @@ export function ConversationsPage({
       );
       setExportDialog(null);
     } catch (error) {
-      onNotifyError(errorMessage(error));
+      notify.error(errorMessage(error));
     } finally {
       setExporting(false);
     }
@@ -1707,19 +1695,12 @@ export function ConversationsPage({
       {importDialogOpen ? (
         <ConversationImportDialog
           onClose={handleCloseImportDialog}
-          onNotify={onNotify}
-          onNotifyError={onNotifyError}
           onScriptInstalled={handleScriptInstalled}
           recordKind={currentRecordKind}
         />
       ) : null}
 
-      <WebAccountWorkspace
-        onNotifyError={onNotifyError}
-        onNotifySuccess={(message) => onNotify({ message, tone: "success" })}
-        t={t}
-        workspace={webAccountWorkspace}
-      />
+      <WebAccountWorkspace t={t} workspace={webAccountWorkspace} />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1">
         <div
@@ -1766,7 +1747,7 @@ export function ConversationsPage({
               focusTurn={activeParentFocus}
               onFocusTurnConsumed={handleConsumeParentFocus}
               onExport={() => openExportDialog("session")}
-              onCopyError={onNotifyError}
+              onCopyError={(message) => notify.error(message)}
               onOpenSubagentSession={handleOpenSubagentSession}
               onPickOutputRoot={() =>
                 selectTargetDirectory(t("conversation.export.pickOutputRoot"))

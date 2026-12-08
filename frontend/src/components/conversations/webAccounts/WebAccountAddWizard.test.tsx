@@ -158,20 +158,14 @@ function makeProfile(
 
 function Harness({
   onCompleted = vi.fn(),
-  onNotify = vi.fn(),
-  onNotifyError = vi.fn(),
 }: {
   onCompleted?: () => void | Promise<void>;
-  onNotify?: (message: string) => void;
-  onNotifyError?: (message: string) => void;
 }) {
   const { t } = useI18n();
   return (
     <WebAccountAddWizard
       onClose={vi.fn()}
       onCompleted={onCompleted}
-      onNotify={onNotify}
-      onNotifyError={onNotifyError}
       open
       t={t}
     />
@@ -309,6 +303,43 @@ describe("WebAccountAddWizard", () => {
     expect(screen.queryByText("登录成功，账号已加入列表。")).toBeNull();
     // 任务已完成，仍应触发刷新回调。
     expect(onCompleted).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets login tab on terminal task failure without pushing duplicate top-right errors, while submit failures notify top-right", async () => {
+    startLoginMock.mockResolvedValueOnce(makeTask({ id: "task-login" }));
+
+    renderWizard();
+
+    fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
+    await flush();
+
+    await waitFor(() => expect(taskUpdatedListenerRef.callback).not.toBeNull());
+    await act(async () => {
+      taskUpdatedListenerRef.callback?.(
+        makeTask({
+          id: "task-login",
+          state: "failed",
+          error_summary: "browser closed unexpectedly",
+        }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "启动登录" })).toBeDefined(),
+    );
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    startLoginMock.mockRejectedValueOnce(new Error("cannot launch browser"));
+    fireEvent.click(screen.getByRole("button", { name: "启动登录" }));
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "cannot launch browser",
+      });
+    });
   });
 
   it("cancels the running login task", async () => {
@@ -535,14 +566,13 @@ describe("WebAccountAddWizard", () => {
 
   it("imports manual credentials, notifies and clears the input", async () => {
     const onCompleted = vi.fn();
-    const onNotify = vi.fn();
     importManualMock.mockResolvedValue({
       account: makeAccount("acc-5"),
       created: true,
       format: "curl",
     });
 
-    renderWizard({ onCompleted, onNotify });
+    renderWizard({ onCompleted });
 
     fireEvent.click(
       screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
@@ -557,7 +587,10 @@ describe("WebAccountAddWizard", () => {
       });
       expect(onCompleted).toHaveBeenCalledTimes(1);
     });
-    expect(onNotify).toHaveBeenCalledWith("已导入账号 acc-5@example.com。");
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      tone: "success",
+      message: "已导入账号 acc-5@example.com。",
+    });
     expect((textarea as HTMLTextAreaElement).value).toBe("");
   });
 });

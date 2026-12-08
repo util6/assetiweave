@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
 import { acquireSkill, searchSkills } from "../../services/catalog";
+import { notify } from "../../store/notifications/notificationStore";
 import type { SkillAcquireResult, SkillSearchCandidate } from "../../types";
 import { openExternalLink } from "../../utils/externalLinks";
 import { DialogFrame } from "../foundation/DialogFrame";
@@ -27,12 +28,10 @@ import { Input } from "../ui/input";
 export function SkillAcquireDialog({
   onAcquired,
   onClose,
-  onNotifyError,
   open,
 }: {
   onAcquired: () => Promise<void>;
   onClose: () => void;
-  onNotifyError: (message: string) => void;
   open: boolean;
 }) {
   const { t } = useI18n();
@@ -90,7 +89,7 @@ export function SkillAcquireDialog({
       setCandidates(result.candidates);
       setSearchWarnings(result.warnings);
     } catch (error) {
-      onNotifyError(errorMessage(error, t("skillAcquire.error.search")));
+      notify.error(errorMessage(error, t("skillAcquire.error.search")));
     } finally {
       setBusy(null);
     }
@@ -126,7 +125,7 @@ export function SkillAcquireDialog({
       );
     } catch (error) {
       setPlan(null);
-      onNotifyError(errorMessage(error, t("skillAcquire.error.preview")));
+      notify.error(errorMessage(error, t("skillAcquire.error.preview")));
     } finally {
       setBusy(null);
     }
@@ -151,7 +150,7 @@ export function SkillAcquireDialog({
       await onAcquired();
       onClose();
     } catch (error) {
-      onNotifyError(errorMessage(error, t("skillAcquire.error.import")));
+      notify.error(errorMessage(error, t("skillAcquire.error.import")));
     } finally {
       setBusy(null);
     }

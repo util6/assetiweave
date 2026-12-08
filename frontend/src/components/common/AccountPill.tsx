@@ -103,8 +103,8 @@ export function AccountPill({
                   currentAccount.state === "active"
                     ? "bg-status-create shadow-[0_0_4px_rgba(16,185,129,0.6)]"
                     : currentAccount.state === "rate_limited"
-                      ? "bg-status-warning shadow-[0_0_4px_rgba(245,158,11,0.6)]"
-                      : "bg-status-conflict shadow-[0_0_4px_rgba(244,63,94,0.6)]"
+                      ? "bg-status-conflict shadow-[0_0_4px_rgba(245,158,11,0.6)]"
+                      : "bg-status-remove shadow-[0_0_4px_rgba(244,63,94,0.6)]"
                 }`}
               />
               <TruncatedText className="font-medium text-theme-text">
@@ -157,8 +157,8 @@ export function AccountPill({
                             acc.state === "active"
                               ? "bg-status-create"
                               : acc.state === "rate_limited"
-                                ? "bg-status-warning"
-                                : "bg-status-conflict"
+                                ? "bg-status-conflict"
+                                : "bg-status-remove"
                           }`}
                         />
                         <div className="min-w-0 flex-1">

@@ -66,7 +66,7 @@ export function AgentSessionToolDetail({
       {/* Truncation indicator if present */}
       {item.truncation ? (
         <div
-          className="flex items-center gap-1.5 rounded-md border border-status-warning/40 bg-status-warning/10 px-2 py-1 text-caption text-status-warning"
+          className="flex items-center gap-1.5 rounded-md border border-status-conflict/40 bg-status-conflict/10 px-2 py-1 text-caption text-status-conflict"
           data-testid={`${testIdPrefix}-tool-truncation-${item.id}`}
         >
           <span className="font-semibold">
@@ -327,7 +327,7 @@ function ToolContentBlockRenderer({
             <div className="flex shrink-0 items-center gap-2">
               {block.isTruncated ? (
                 <span
-                  className="rounded bg-status-warning/15 px-1.5 py-0.5 text-caption font-semibold text-status-warning"
+                  className="rounded bg-status-conflict/15 px-1.5 py-0.5 text-caption font-semibold text-status-conflict"
                   data-testid={`${testIdPrefix}-diff-truncated-${itemId}-${index}`}
                 >
                   Truncated Diff
@@ -470,10 +470,10 @@ function ToolContentBlockRenderer({
     case "unknown": {
       return (
         <div
-          className="grid max-h-64 gap-1.5 overflow-auto rounded-lg border border-status-warning/40 bg-status-warning/5 p-2.5 text-caption"
+          className="grid max-h-64 gap-1.5 overflow-auto rounded-lg border border-status-conflict/40 bg-status-conflict/5 p-2.5 text-caption"
           data-testid={`${testIdPrefix}-tool-unknown-${itemId}`}
         >
-          <div className="flex items-center gap-1.5 font-semibold text-status-warning">
+          <div className="flex items-center gap-1.5 font-semibold text-status-conflict">
             <AlertCircle size={13} />
             <span>Unknown Content ({block.providerType})</span>
           </div>

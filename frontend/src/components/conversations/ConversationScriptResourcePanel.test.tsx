@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -48,6 +49,7 @@ const serviceMocks = vi.hoisted(() => ({
   refreshCatalogs: vi.fn(),
   register: vi.fn(),
   setEnabled: vi.fn(),
+  subscribeInstallTaskListener: null as null | ((snapshot: unknown) => void),
   unregister: vi.fn(),
   uninstall: vi.fn(),
   update: vi.fn(),
@@ -71,7 +73,16 @@ vi.mock("../../services/conversations", async () => {
     refreshConversationAdapterCatalogs: serviceMocks.refreshCatalogs,
     registerConversationAdapter: serviceMocks.register,
     setConversationAdapterEnabled: serviceMocks.setEnabled,
-    subscribeConversationScriptInstallTask: vi.fn().mockResolvedValue(() => {}),
+    subscribeConversationScriptInstallTask: vi.fn(
+      (listener: (snapshot: unknown) => void) => {
+        serviceMocks.subscribeInstallTaskListener = listener;
+        return Promise.resolve(() => {
+          if (serviceMocks.subscribeInstallTaskListener === listener) {
+            serviceMocks.subscribeInstallTaskListener = null;
+          }
+        });
+      },
+    ),
     unregisterConversationAdapter: serviceMocks.unregister,
     uninstallConversationAdapterPackage: serviceMocks.uninstall,
     updateConversationAdapterPackage: serviceMocks.update,
@@ -80,6 +91,7 @@ vi.mock("../../services/conversations", async () => {
 
 describe("ConversationScriptResourcePanel", () => {
   beforeEach(() => {
+    serviceMocks.subscribeInstallTaskListener = null;
     useNotificationStore.getState().clear();
     serviceMocks.checkUpdates.mockReset().mockResolvedValue([]);
     serviceMocks.deleteVersion.mockReset().mockResolvedValue({ deleted: true });
@@ -175,6 +187,7 @@ describe("ConversationScriptResourcePanel", () => {
   });
 
   afterEach(() => {
+    serviceMocks.subscribeInstallTaskListener = null;
     useNotificationStore.getState().clear();
     cleanup();
     vi.clearAllMocks();
@@ -293,12 +306,10 @@ describe("ConversationScriptResourcePanel", () => {
           <QueryScopeContext.Provider value={testScopeValue}>
             <I18nProvider>
               <ConversationScriptResourcePanel
-                onInstalled={() => {}}
-                onManifestSelect={() => {}}
-                onNotify={() => {}}
-                onNotifyError={() => {
+                onInstalled={() => {
                   void step;
                 }}
+                onManifestSelect={() => {}}
                 recordKind="session"
               />
             </I18nProvider>
@@ -811,7 +822,6 @@ describe("ConversationScriptResourcePanel", () => {
   );
 
   it("reports the same count in the update notice as the updates tab", async () => {
-    const onNotify = vi.fn();
     serviceMocks.list.mockResolvedValue([
       entries[1],
       {
@@ -820,7 +830,7 @@ describe("ConversationScriptResourcePanel", () => {
         update_available: false,
       },
     ]);
-    renderPanel({ onNotify });
+    renderPanel();
 
     expect(
       await screen.findByRole("tab", { name: /Updates \(2\)/ }),
@@ -828,14 +838,14 @@ describe("ConversationScriptResourcePanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
 
-    await waitFor(() =>
-      expect(onNotify).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message:
-            "Update check completed; 2 plugins can be updated or repaired.",
-        }),
-      ),
-    );
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        message:
+          "Update check completed; 2 plugins can be updated or repaired.",
+      });
+    });
   });
 
   it("shows placeholder copy when trust details are missing", async () => {
@@ -867,8 +877,7 @@ describe("ConversationScriptResourcePanel", () => {
       retryable: false,
       details: null,
     });
-    const onNotifyError = vi.fn();
-    const { container } = renderPanel({ onNotifyError });
+    const { container } = renderPanel();
 
     await waitFor(() => {
       const notifications = useNotificationStore.getState().notifications;
@@ -1066,6 +1075,72 @@ describe("ConversationScriptResourcePanel", () => {
       ).toBe("false"),
     );
   });
+
+  it("submits background script install silently and avoids duplicate terminal top-right notifications", async () => {
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("tab", { name: /Discover \(1\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(serviceMocks.prepare).toHaveBeenCalledTimes(1));
+
+    const registerButtons = screen.getAllByRole("button", { name: "Register" });
+    fireEvent.click(registerButtons[registerButtons.length - 1]);
+
+    await waitFor(() => expect(serviceMocks.install).toHaveBeenCalledTimes(1));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    await act(async () => {
+      serviceMocks.subscribeInstallTaskListener?.({
+        id: "install-1",
+        status: "completed",
+        action: "install",
+        item_id: "io.github.util6.qwen-session",
+        package_id: "io.github.util6.qwen-session",
+        version: "0.1.0",
+        catalog_url: null,
+        dry_run: false,
+        phase: "completed",
+        started_at: "2026-07-15T00:00:00Z",
+        finished_at: "2026-07-15T00:00:01Z",
+        result: { manifest_path: null },
+        error: null,
+      });
+    });
+
+    await waitFor(() => expect(serviceMocks.list).toHaveBeenCalledTimes(2));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    fireEvent.click(await screen.findByRole("tab", { name: /Updates \(1\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Update to v1.0.1" }));
+    await waitFor(() => expect(serviceMocks.prepare).toHaveBeenCalledTimes(2));
+
+    const updateButtons = await screen.findAllByRole("button", {
+      name: "Update",
+    });
+    fireEvent.click(updateButtons[updateButtons.length - 1]);
+    await waitFor(() => expect(serviceMocks.update).toHaveBeenCalledTimes(1));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    await act(async () => {
+      serviceMocks.subscribeInstallTaskListener?.({
+        id: "update-1",
+        status: "failed",
+        action: "update",
+        item_id: "io.github.util6.codex-session",
+        package_id: "io.github.util6.codex-session",
+        version: "1.0.1",
+        catalog_url: null,
+        dry_run: false,
+        phase: "failed",
+        started_at: "2026-07-15T00:00:00Z",
+        finished_at: "2026-07-15T00:00:01Z",
+        result: null,
+        error: { code: "install_failed", message: "checksum mismatch" },
+      });
+    });
+
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
 });
 
 const TEST_SCOPE = { tenantId: "default", epoch: 1 };
@@ -1088,12 +1163,7 @@ function createTestQueryClient() {
   });
 }
 
-function renderPanel(
-  options: {
-    onNotify?: () => void;
-    onNotifyError?: () => void;
-  } = {},
-) {
+function renderPanel() {
   const queryClient = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -1102,8 +1172,6 @@ function renderPanel(
           <ConversationScriptResourcePanel
             onInstalled={vi.fn()}
             onManifestSelect={vi.fn()}
-            onNotify={options.onNotify ?? vi.fn()}
-            onNotifyError={options.onNotifyError ?? vi.fn()}
             recordKind="session"
           />
         </I18nProvider>
