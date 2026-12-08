@@ -5,18 +5,26 @@ import {
   render as rtlRender,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Translator } from "../../i18n/I18nProvider";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
+import { I18nProvider, type Translator } from "../../i18n/I18nProvider";
 import { memoryZh } from "../../i18n/resources/zh/memory";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { defaultSettings } from "../../store/settings/settingsSchema";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type {
   MemoryProjectStateView,
   RecentMemoryStateView,
 } from "../../types/memory";
+import { NotificationBanner } from "../notifications/NotificationBanner";
+import { TooltipProvider } from "../ui/tooltip";
 import { MemoryRecentWorkspace } from "./MemoryRecentWorkspace";
+import { formatShortTime } from "./recent/recentModel";
 
 const mockGetRecentMemorySnapshot = vi.fn();
 const mockRefreshMemoryRecentState = vi.fn();
@@ -137,16 +145,24 @@ function makeStateFixture(): RecentMemoryStateView {
 describe("MemoryRecentWorkspace", () => {
   let testQueryClient: QueryClient;
 
-  /** 统一包上独立的 QueryClientProvider：组件已全面迁入 TanStack Query。 */
+  /** 统一包上独立的 QueryClientProvider、I18nProvider、TooltipProvider 与全局 NotificationBanner。 */
   function render(ui: ReactElement) {
     return rtlRender(
-      <QueryClientProvider client={testQueryClient}>{ui}</QueryClientProvider>,
+      <QueryClientProvider client={testQueryClient}>
+        <I18nProvider i18n={createAppI18nSync("zh")}>
+          <TooltipProvider delayDuration={0}>
+            {ui}
+            <NotificationBanner />
+          </TooltipProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
     );
   }
 
   afterEach(() => {
     cleanup();
     testQueryClient.clear();
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     vi.unstubAllGlobals();
   });
@@ -161,9 +177,19 @@ describe("MemoryRecentWorkspace", () => {
         unobserve() {}
       },
     );
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     testQueryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
+    });
+    testQueryClient.setQueryData(appSettingsKey, {
+      config_dir: "/tmp/config",
+      config_path: "/tmp/config/settings.json",
+      conversation_adapter_dir: "/tmp/adapters",
+      settings: {
+        ...defaultSettings,
+        showStartupNotification: true,
+      },
     });
     mockSubscribeMemoryTasks.mockResolvedValue(() => {});
     mockGetRecentMemorySnapshot.mockResolvedValue(makeStateFixture());
@@ -193,6 +219,7 @@ describe("MemoryRecentWorkspace", () => {
 
     expect(await screen.findByText("项目与主题树")).toBeTruthy();
     expect(screen.queryByTestId("unexplored-focus-panel")).toBeNull();
+    expect(screen.queryByTestId("memory-only-last-sync-toggle")).toBeNull();
     expect(screen.getByTestId("recent-topic-tree")).toBeTruthy();
     expect(
       screen.getAllByText("Add Date Rail timeline switch").length,
@@ -229,8 +256,29 @@ describe("MemoryRecentWorkspace", () => {
       });
     });
 
-    expect(await screen.findByText(/撤销忽略/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "撤销忽略" }));
+    const workspace = screen.getByTestId("memory-recent-workspace");
+    expect(within(workspace).queryByText(/已忽略「/)).toBeNull();
+    expect(
+      within(workspace).queryByRole("button", { name: "恢复" }),
+    ).toBeNull();
+    expect(
+      workspace.firstElementChild?.querySelectorAll("[data-toolbar-root]"),
+    ).toHaveLength(1);
+    expect(workspace.firstElementChild?.children).toHaveLength(1);
+
+    const notificationRegion = await screen.findByRole("region", {
+      name: "通知消息",
+    });
+    expect(
+      within(notificationRegion).getByText(
+        "已忽略「Add Date Rail timeline switch」，仅保留于项目完整历史中。",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(notificationRegion).getByRole("button", { name: "恢复" }),
+    );
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
 
     await waitFor(() => {
       expect(mockUpdateMemoryNodeStatus).toHaveBeenLastCalledWith({
@@ -239,6 +287,46 @@ describe("MemoryRecentWorkspace", () => {
         projectSlug: "assetiweave",
       });
     });
+  });
+
+  it("routes status update, reslice, and generate failures to the global notification banner without inline error banners", async () => {
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+    const workspace = screen.getByTestId("memory-recent-workspace");
+
+    mockUpdateMemoryNodeStatus.mockRejectedValueOnce(new Error("status boom"));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "标为已完成: sess1234#T4" }),
+    );
+    const notificationRegion = await screen.findByRole("region", {
+      name: "通知消息",
+    });
+    expect(
+      await within(notificationRegion).findByText("状态更新失败：status boom"),
+    ).toBeTruthy();
+    expect(within(workspace).queryByRole("alert")).toBeNull();
+
+    mockRefreshMemoryRecentState.mockRejectedValueOnce(
+      new Error("reslice boom"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "按当前时间范围重新切片项目状态",
+      }),
+    );
+    expect(
+      await within(notificationRegion).findByText("状态更新失败：reslice boom"),
+    ).toBeTruthy();
+    expect(within(workspace).queryByRole("alert")).toBeNull();
+
+    mockRebuildMemoryScope.mockRejectedValueOnce(new Error("generate boom"));
+    fireEvent.click(screen.getByRole("button", { name: "AI 提炼" }));
+    expect(
+      await within(notificationRegion).findByText(
+        "状态更新失败：generate boom",
+      ),
+    ).toBeTruthy();
+    expect(within(workspace).queryByRole("alert")).toBeNull();
   });
 
   it("loads full project history on demand and handles reslice & extract actions", async () => {
@@ -379,28 +467,50 @@ describe("MemoryRecentWorkspace", () => {
     render(<MemoryRecentWorkspace t={t} />);
     await screen.findByTestId("recent-topic-tree");
 
+    expect(screen.queryByTestId("memory-time-range-bar")).toBeNull();
     expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
       window: "48h",
       all: false,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    const toolbar = screen.getByRole("region", { name: "近期记忆工具栏" });
+    const trigger = within(toolbar).getByRole("button", {
+      name: "选择时间范围",
+    });
+    expect(trigger.textContent).toContain("48h");
+
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId("memory-time-range-popover");
+    fireEvent.click(within(popover).getByRole("button", { name: "7d" }));
     await waitFor(() => {
       expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
         window: "7d",
         all: false,
       });
     });
+    expect(screen.queryByTestId("memory-time-range-popover")).toBeNull();
+    expect(trigger.textContent).toContain("7d");
 
-    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    fireEvent.click(trigger);
+    const popoverForAll = await screen.findByTestId(
+      "memory-time-range-popover",
+    );
+    fireEvent.click(
+      within(popoverForAll).getByRole("button", { name: "全部" }),
+    );
     await waitFor(() => {
       expect(mockGetRecentMemorySnapshot).toHaveBeenCalledWith({
         all: true,
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /自定义日期范围/ }));
-    fireEvent.click(screen.getByRole("button", { name: "近7天" }));
+    fireEvent.click(trigger);
+    const popoverForCustom = await screen.findByTestId(
+      "memory-time-range-popover",
+    );
+    fireEvent.click(
+      within(popoverForCustom).getByRole("button", { name: "近7天" }),
+    );
     await waitFor(() => {
       expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -409,6 +519,35 @@ describe("MemoryRecentWorkspace", () => {
           all: false,
         }),
       );
+    });
+    const snapshotCalls = mockGetRecentMemorySnapshot.mock.calls;
+    const lastCallArg = snapshotCalls[snapshotCalls.length - 1]?.[0] as {
+      since?: string;
+      until?: string;
+    };
+    expect(trigger.textContent).toContain(
+      `${lastCallArg.since} ~ ${lastCallArg.until}`,
+    );
+
+    fireEvent.click(trigger);
+    const popoverForClear = await screen.findByTestId(
+      "memory-time-range-popover",
+    );
+    fireEvent.click(
+      within(popoverForClear).getByRole("button", { name: "清空" }),
+    );
+    expect(screen.queryByTestId("memory-time-range-popover")).toBeNull();
+    expect(trigger.textContent).toContain("48h");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "按当前时间范围重新切片项目状态",
+      }),
+    );
+    await waitFor(() => {
+      expect(mockRefreshMemoryRecentState).toHaveBeenLastCalledWith({
+        window: "48h",
+        all: false,
+      });
     });
   });
 
@@ -458,16 +597,31 @@ describe("MemoryRecentWorkspace", () => {
     mockGetRecentMemorySnapshot.mockResolvedValue(withLastSync);
 
     render(<MemoryRecentWorkspace t={t} />);
-    await screen.findByTestId("memory-last-sync-bar");
+    await screen.findByTestId("recent-topic-tree");
+
+    expect(screen.queryByTestId("memory-last-sync-bar")).toBeNull();
+    const toolbar = screen.getByRole("region", { name: "近期记忆工具栏" });
+    const toggleBtn = within(toolbar).getByRole("button", {
+      name: "仅看本次新增 (1)",
+    });
+    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.pointerEnter(toggleBtn);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("本次同步新增/更新 1 个节点");
+    const expectedTime = formatShortTime("2026-11-13T10:00:00Z");
+    expect(tooltip.textContent).toContain(`上次同步：${expectedTime}`);
 
     expect(screen.getAllByTestId("last-sync-badge").length).toBeGreaterThan(0);
     expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "仅看本次新增" }));
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText("Enriched Rust recent_snapshot view")).toBeNull();
     expect(screen.getByText("Add Date Rail timeline switch")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "查看全部节点" }));
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByText("Enriched Rust recent_snapshot view")).toBeTruthy();
   });
 
@@ -520,7 +674,10 @@ describe("MemoryRecentWorkspace", () => {
     const view = render(<MemoryRecentWorkspace t={t} />);
     await screen.findByTestId("recent-topic-tree");
 
-    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    const trigger = screen.getByRole("button", { name: "选择时间范围" });
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId("memory-time-range-popover");
+    fireEvent.click(within(popover).getByRole("button", { name: "7d" }));
     await waitFor(() => {
       expect(mockGetRecentMemorySnapshot).toHaveBeenLastCalledWith({
         window: "7d",

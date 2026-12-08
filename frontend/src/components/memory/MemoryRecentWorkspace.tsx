@@ -35,7 +35,6 @@ import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
-import { MemoryRecentBanners } from "./recent/MemoryRecentBanners";
 import { MemoryRecentSidebar } from "./recent/MemoryRecentSidebar";
 import { MemoryRecentToolbar } from "./recent/MemoryRecentToolbar";
 import {
@@ -43,7 +42,6 @@ import {
   MemoryStreamRowItem,
   MemoryStreamRowSkeleton,
 } from "./recent/MemoryStreamRowItem";
-import { MemoryTimeRangeBar } from "./recent/MemoryTimeRangeBar";
 import {
   parseNodeAnchor,
   type RecentMetricsSummary,
@@ -75,9 +73,7 @@ export function MemoryRecentWorkspace({
 }: MemoryRecentWorkspaceProps) {
   const {
     activeScope,
-    actionError,
     dateGroups,
-    dismissedUndo,
     effectiveOnlyLastSync,
     expandedHistorySlugs,
     filteredProjects,
@@ -85,7 +81,6 @@ export function MemoryRecentWorkspace({
     handleReslice,
     handleStatusChange,
     handleToggleProjectHistory,
-    handleUndoDismiss,
     hasActiveFilters,
     isMemoryTaskRunning,
     loadError,
@@ -102,8 +97,6 @@ export function MemoryRecentWorkspace({
     selectedDateKey,
     selectedProjectKey,
     selectedTopicKey,
-    setActionError,
-    setDismissedUndo,
     setOnlyLastSync,
     setRecentScrollTop,
     setSearchQuery,
@@ -220,7 +213,9 @@ export function MemoryRecentWorkspace({
     >
       <WorkspaceToolbarSlot>
         <MemoryRecentToolbar
+          effectiveOnlyLastSync={effectiveOnlyLastSync}
           isMemoryTaskRunning={isMemoryTaskRunning}
+          lastSync={stateView?.lastSync}
           loading={loading}
           onGenerateNow={() => void handleGenerateNow()}
           onReslice={() => void handleReslice()}
@@ -240,6 +235,14 @@ export function MemoryRecentWorkspace({
             setStatusFilter(nextStatus);
             resetPrimaryScrollToTop();
           }}
+          onTimeRangeChange={(nextTimeRange) => {
+            setTimeRange(nextTimeRange);
+            resetPrimaryScrollToTop();
+          }}
+          onToggleOnlyLastSync={() => {
+            setOnlyLastSync(!onlyLastSync);
+            resetPrimaryScrollToTop();
+          }}
           projectOptions={projectOptions}
           reslicing={reslicing}
           searchQuery={searchQuery}
@@ -247,27 +250,9 @@ export function MemoryRecentWorkspace({
           statusFilter={statusFilter}
           statusOptions={statusOptions}
           t={t}
+          timeRange={timeRange}
           view={view}
           viewTabs={viewTabs}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <MemoryTimeRangeBar onChange={setTimeRange} t={t} value={timeRange} />
-        </div>
-
-        <MemoryRecentBanners
-          actionError={actionError}
-          dismissedSummary={dismissedUndo?.summary ?? null}
-          effectiveOnlyLastSync={effectiveOnlyLastSync}
-          lastSync={stateView?.lastSync}
-          onClearActionError={() => setActionError(null)}
-          onClearDismissed={() => setDismissedUndo(null)}
-          onToggleOnlyLastSync={() => {
-            setOnlyLastSync(!onlyLastSync);
-            resetPrimaryScrollToTop();
-          }}
-          onUndoDismiss={() => void handleUndoDismiss()}
-          t={t}
         />
       </WorkspaceToolbarSlot>
 
