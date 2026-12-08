@@ -25,6 +25,7 @@ import {
   searchMemoryRecall,
   sendMemoryRecallTurn,
 } from "../../services/memory";
+import { notify } from "../../store/notifications/notificationStore";
 import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type {
   MemoryNavigationTarget,
@@ -76,7 +77,9 @@ export function MemoryRecallWorkspace({
 
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(!recallSessionId);
-  const [error, setError] = useState<string | null>(null);
+  const [initialSessionError, setInitialSessionError] = useState<string | null>(
+    null,
+  );
   const autoCreateAttemptsRef = useRef(0);
   const handledExpiredSessionsRef = useRef<Set<string>>(new Set());
 
@@ -95,6 +98,7 @@ export function MemoryRecallWorkspace({
         memoryKeys.recallSession(activeScope, next.id),
         next,
       );
+      setInitialSessionError(null);
       setRecallSessionId(next.id);
     },
     [activeScope, queryClient, setRecallSessionId],
@@ -117,10 +121,11 @@ export function MemoryRecallWorkspace({
           memoryKeys.recallSession(activeScope, nextSession.id),
           nextSession,
         );
+        setInitialSessionError(null);
         setRecallSessionId(nextSession.id);
       })
       .catch((createError) => {
-        if (!cancelled) setError(errorMessage(createError));
+        if (!cancelled) setInitialSessionError(errorMessage(createError));
       })
       .finally(() => {
         if (!cancelled) setCreating(false);
@@ -160,7 +165,11 @@ export function MemoryRecallWorkspace({
             );
           }
         })
-        .catch((pollError) => setError(errorMessage(pollError)))
+        .catch((pollError) => {
+          notify.error(errorMessage(pollError), {
+            dedupeKey: "memory.recall.poll-error",
+          });
+        })
         .finally(() => {
           polling = false;
         });
@@ -170,7 +179,6 @@ export function MemoryRecallWorkspace({
 
   async function startSession() {
     setBusy(true);
-    setError(null);
     try {
       const nextSession = await createMemoryRecallSession({
         ...emptyMemoryScope(),
@@ -179,7 +187,9 @@ export function MemoryRecallWorkspace({
       cacheSession(nextSession);
       setQuery("");
     } catch (startError) {
-      setError(errorMessage(startError));
+      notify.error(errorMessage(startError), {
+        dedupeKey: "memory.recall.start-session-error",
+      });
     } finally {
       setBusy(false);
     }
@@ -188,12 +198,13 @@ export function MemoryRecallWorkspace({
   async function sendTurn() {
     if (!session || !query.trim() || session.activeTurnId) return;
     setBusy(true);
-    setError(null);
     try {
       cacheSession(await sendMemoryRecallTurn(session.id, query));
       setQuery("");
     } catch (sendError) {
-      setError(errorMessage(sendError));
+      notify.error(errorMessage(sendError), {
+        dedupeKey: "memory.recall.send-turn-error",
+      });
     } finally {
       setBusy(false);
     }
@@ -203,11 +214,12 @@ export function MemoryRecallWorkspace({
     const turnId = session?.activeTurnId;
     if (!turnId) return;
     setBusy(true);
-    setError(null);
     try {
       cacheSession(await cancelMemoryRecallTurn(turnId));
     } catch (cancelError) {
-      setError(errorMessage(cancelError));
+      notify.error(errorMessage(cancelError), {
+        dedupeKey: "memory.recall.cancel-turn-error",
+      });
     } finally {
       setBusy(false);
     }
@@ -225,7 +237,11 @@ export function MemoryRecallWorkspace({
   if (!session) {
     return (
       <EmptyState
-        description={error ?? t("memory.recall.browserDescription")}
+        description={
+          initialSessionError ??
+          (sessionQuery.error ? errorMessage(sessionQuery.error) : null) ??
+          t("memory.recall.browserDescription")
+        }
         icon={<Search size={20} />}
         title={t("memory.recall.browserTitle")}
       />
@@ -327,12 +343,6 @@ export function MemoryRecallWorkspace({
                 </span>
               </div>
             </div>
-
-            {error ? (
-              <div className="rounded-xl border border-status-remove/40 bg-status-remove/10 p-3 text-body-sm text-status-remove">
-                {error}
-              </div>
-            ) : null}
           </div>
         </RenderSafeScrollSurface>
       </Panel>
@@ -395,8 +405,6 @@ export function MemoryRecallWorkspace({
                             turn,
                             session,
                             onNavigate,
-                            setError,
-                            t,
                           )
                         }
                         t={t}
@@ -544,8 +552,6 @@ async function openReference(
   turn: MemoryRecallTurn,
   session: MemoryRecallSession,
   onNavigate: ((target: MemoryNavigationTarget) => void) | undefined,
-  setError: (message: string) => void,
-  t: Translator,
 ) {
   if (!onNavigate) return;
   try {
@@ -560,7 +566,10 @@ async function openReference(
         item.turn_id === reference.turnId,
     );
     if (!hit) {
-      setError(t("memory.recall.referenceUnavailable"));
+      notify.error({
+        messageKey: "memory.recall.referenceUnavailable",
+        dedupeKey: "memory.recall.open-reference-error",
+      });
       return;
     }
     onNavigate({
@@ -572,7 +581,9 @@ async function openReference(
       block_id: hit.block_id,
     });
   } catch (referenceError) {
-    setError(errorMessage(referenceError));
+    notify.error(errorMessage(referenceError), {
+      dedupeKey: "memory.recall.open-reference-error",
+    });
   }
 }
 
