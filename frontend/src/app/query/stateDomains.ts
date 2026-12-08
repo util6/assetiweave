@@ -1,5 +1,6 @@
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
+import { brandIconRegistryKey } from "./brandIconQueries";
 import { catalogKeys, type QueryScope } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { providerKeys } from "./providerQueries";
@@ -66,7 +67,9 @@ export const STATE_DOMAIN_PREFIXES: Record<
   accounts: (scope) => ({ prefixes: [accountKeys.root(scope)] }),
   // 资产源（asset_sources）住在 catalog 域下，没有自己的 domain 字面量。
   asset_sources: (scope) => ({ prefixes: [catalogKeys.root(scope)] }),
-  settings: () => ({ prefixes: [appSettingsKey] }),
+  // 图标中心（#391）复用既有 `settings` 域：后端写事务同事务推进 `settings`
+  // 修订，前端据此精准失效，绝不引入第 7 个状态域或无参全量刷新。
+  settings: () => ({ prefixes: [appSettingsKey, brandIconRegistryKey] }),
   tenants: () => ({ prefixes: [tenantKeys.all] }),
   // 控制面域不在租户分片内，也不消费 scope；前缀来自 provider 键工厂。
   providers: () => ({ prefixes: [providerKeys.root()] }),
