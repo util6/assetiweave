@@ -75,7 +75,7 @@ pub async fn upsert_profile_sqlx(
     };
     if changed {
         crate::backend::store::bump_state_revision_sqlx(
-            &mut *tx,
+            &mut tx,
             tenant_id,
             crate::backend::domain::StateDomain::AssetSources,
         )
@@ -131,7 +131,7 @@ pub async fn delete_profile_sqlx(
     // #389 (ADR-0025): bump `asset_sources` in the same transaction as the
     // delete so cross-process deletion is observed without a partial window.
     crate::backend::store::bump_state_revision_sqlx(
-        &mut *tx,
+        &mut tx,
         tenant_id,
         crate::backend::domain::StateDomain::AssetSources,
     )
