@@ -11,13 +11,11 @@ import { Input } from "../ui/input";
  */
 export function CustomAcpCommandDialog({
   busy,
-  error,
   onClose,
   onSubmit,
   open,
 }: {
   busy: boolean;
-  error: string | null;
   onClose: () => void;
   onSubmit: (input: {
     args: string[];
@@ -108,9 +106,6 @@ export function CustomAcpCommandDialog({
           <p className="text-label-caps text-status-remove">
             显示名称与可执行文件路径都不能为空。
           </p>
-        ) : null}
-        {error ? (
-          <p className="text-body-sm text-status-remove">{error}</p>
         ) : null}
       </div>
     </DialogFrame>
