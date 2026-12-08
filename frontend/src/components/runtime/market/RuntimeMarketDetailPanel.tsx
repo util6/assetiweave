@@ -6,7 +6,6 @@ import {
   Globe2,
   Loader2,
   RefreshCw,
-  ShieldAlert,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -41,7 +40,6 @@ export function RuntimeMarketDetailPanel({
   activeTask,
   checkingMarket,
   entry,
-  failureDiagnostic,
   onCheckUpdate,
   onInstall,
   onRequestUninstall,
@@ -50,7 +48,6 @@ export function RuntimeMarketDetailPanel({
   activeTask: TaskView | null;
   checkingMarket: boolean;
   entry: AcpMarketEntryView;
-  failureDiagnostic: string | null;
   onCheckUpdate: () => void;
   onInstall: (distribution: AcpDistributionKind) => void;
   onRequestUninstall: () => void;
@@ -244,13 +241,6 @@ export function RuntimeMarketDetailPanel({
                 ))}
               </div>
             ) : null}
-          </div>
-        ) : null}
-
-        {failureDiagnostic ? (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-status-remove/35 bg-status-remove/10 px-3 py-2.5 text-body-sm text-status-remove">
-            <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <p className="min-w-0 flex-1">{failureDiagnostic}</p>
           </div>
         ) : null}
       </Panel>

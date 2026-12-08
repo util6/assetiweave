@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpCircle, Filter, Loader2, RefreshCw, Store } from "lucide-react";
 import { acpMarketCatalogQueryOptions } from "../../../app/query/providerQueries";
+import { notify } from "../../../store/notifications/notificationStore";
 import {
   checkAcpMarketUpdates,
   installAcpMarketRuntime,
@@ -25,9 +26,9 @@ import { PageMetrics } from "../../common/PageMetrics";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
 import { Badge } from "../../foundation/Badge";
 import { EmptyState } from "../../foundation/EmptyState";
-import { Panel } from "../../foundation/Panel";
 import { AppSkeleton } from "../../foundation/skeleton";
 import { ResizableColumns } from "../../layout/ResizableColumns";
+import { LazyTooltip } from "../../ui/tooltip";
 import {
   formatTaskStageSummary,
   useProviderTaskProgress,
@@ -36,13 +37,16 @@ import { RuntimeMarketDetailPanel } from "./RuntimeMarketDetailPanel";
 import { RuntimeMarketRow } from "./RuntimeMarketRow";
 import {
   filterMarketEntries,
+  formatDegradedCatalogNotice,
   formatMarketTimestamp,
-  formatOfflineNotice,
+  formatOfflineSourceTooltip,
   formatRuntimeDiagnostic,
   isMarketEntryUpdatable,
   marketSourceLabel,
   type MarketDistributionFilter,
 } from "./runtimeMarketModel";
+
+const ACP_MARKET_DEGRADED_NOTICE_KEY = "runtime:acp-market:degraded-notice";
 
 const DISTRIBUTION_TABS: PillTabItem<MarketDistributionFilter>[] = [
   { id: "all", label: "全部" },
@@ -62,7 +66,6 @@ export function RuntimeMarketView() {
   const {
     activeMarketTask,
     activeTaskForTarget,
-    latestFailureForTarget,
     trackSubmittedTask,
   } = useProviderTaskProgress();
 
@@ -71,9 +74,6 @@ export function RuntimeMarketView() {
     useState<MarketDistributionFilter>("all");
   const [updatesOnly, setUpdatesOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [marketError, setMarketError] = useState<string | null>(null);
-  const [targetErrors, setTargetErrors] = useState<Record<string, string>>({});
   const [submittingMarket, setSubmittingMarket] = useState(false);
   const [submittingTarget, setSubmittingTarget] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] =
@@ -100,66 +100,50 @@ export function RuntimeMarketView() {
     filteredEntries[0] ??
     null;
 
-  const setErrorForTarget = useCallback(
-    (targetId: string, message: string | null) => {
-      setTargetErrors((prev) => {
-        if (!message) {
-          if (!(targetId in prev)) return prev;
-          const next = { ...prev };
-          delete next[targetId];
-          return next;
-        }
-        return { ...prev, [targetId]: message };
-      });
-    },
-    [],
-  );
-
   const runTargetTask = useCallback(
     async (
       targetId: string,
       trackKey: string,
-      successNotice: string,
       submit: () => Promise<TaskView>,
     ) => {
-      setErrorForTarget(targetId, null);
       setSubmittingTarget(targetId);
       try {
         const task = await submit();
         trackSubmittedTask(trackKey, task);
-        setNotice(successNotice);
       } catch (cause) {
-        setErrorForTarget(targetId, formatRuntimeDiagnostic(cause));
+        notify.error(formatRuntimeDiagnostic(cause), {
+          dedupeKey: `runtime:market:target:${targetId}:error`,
+        });
       } finally {
         setSubmittingTarget(null);
       }
     },
-    [setErrorForTarget, trackSubmittedTask],
+    [trackSubmittedTask],
   );
 
   const handleRefreshCatalog = useCallback(async () => {
-    setMarketError(null);
     setSubmittingMarket(true);
     try {
       const task = await refreshAcpMarketCatalog();
       trackSubmittedTask("market:refresh", task);
-      setNotice("已提交 ACP 市场目录刷新任务，完成后将自动同步最新状态。");
     } catch (cause) {
-      setMarketError(formatRuntimeDiagnostic(cause));
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: "runtime:market:refresh:error",
+      });
     } finally {
       setSubmittingMarket(false);
     }
   }, [trackSubmittedTask]);
 
   const handleCheckAllUpdates = useCallback(async () => {
-    setMarketError(null);
     setSubmittingMarket(true);
     try {
       const task = await checkAcpMarketUpdates();
       trackSubmittedTask("check:all", task);
-      setNotice("已提交全量 ACP 更新检查任务，进度见任务中心。");
     } catch (cause) {
-      setMarketError(formatRuntimeDiagnostic(cause));
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: "runtime:market:check-updates:error",
+      });
     } finally {
       setSubmittingMarket(false);
     }
@@ -167,33 +151,24 @@ export function RuntimeMarketView() {
 
   const handleCheckEntryUpdate = useCallback(
     (entry: AcpMarketEntryView) =>
-      runTargetTask(
-        entry.id,
-        `check:${entry.id}`,
-        `已提交「${entry.name}」的更新检查任务。`,
-        () => checkAcpMarketUpdates(entry.id),
+      runTargetTask(entry.id, `check:${entry.id}`, () =>
+        checkAcpMarketUpdates(entry.id),
       ),
     [runTargetTask],
   );
 
   const handleInstall = useCallback(
     (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
-      runTargetTask(
-        entry.id,
-        `maint:${entry.id}`,
-        `已提交「${entry.name}」安装任务，进度见任务中心。`,
-        () => installAcpMarketRuntime(entry.id, form),
+      runTargetTask(entry.id, `maint:${entry.id}`, () =>
+        installAcpMarketRuntime(entry.id, form),
       ),
     [runTargetTask],
   );
 
   const handleUpgrade = useCallback(
     (entry: AcpMarketEntryView, form: AcpDistributionKind) =>
-      runTargetTask(
-        entry.id,
-        `maint:${entry.id}`,
-        `已提交「${entry.name}」升级任务，进度见任务中心。`,
-        () => upgradeAcpMarketRuntime(entry.id, form),
+      runTargetTask(entry.id, `maint:${entry.id}`, () =>
+        upgradeAcpMarketRuntime(entry.id, form),
       ),
     [runTargetTask],
   );
@@ -202,23 +177,34 @@ export function RuntimeMarketView() {
     if (!uninstallTarget) return;
     const target = uninstallTarget;
     setUninstallTarget(null);
-    await runTargetTask(
-      target.id,
-      `maint:${target.id}`,
-      `已提交「${target.name}」安全卸载任务，进度见任务中心。`,
-      () =>
-        uninstallProviderRuntime(target.id, target.enabledInstances > 0),
+    await runTargetTask(target.id, `maint:${target.id}`, () =>
+      uninstallProviderRuntime(target.id, target.enabledInstances > 0),
     );
   }, [runTargetTask, uninstallTarget]);
 
-  const offlineBanner = catalog ? formatOfflineNotice(catalog) : null;
+  const offlineTooltip = catalog ? formatOfflineSourceTooltip(catalog) : null;
+  const degradedNotice = catalog ? formatDegradedCatalogNotice(catalog) : null;
+  const lastBroadcastNoticeRef = useRef<string | null>(null);
   const marketBusy = activeMarketTask !== null || submittingMarket;
+
+  useEffect(() => {
+    if (degradedNotice) {
+      if (lastBroadcastNoticeRef.current !== degradedNotice) {
+        lastBroadcastNoticeRef.current = degradedNotice;
+        notify.warning(degradedNotice, {
+          dedupeKey: ACP_MARKET_DEGRADED_NOTICE_KEY,
+        });
+      }
+      return;
+    }
+    if (lastBroadcastNoticeRef.current !== null) {
+      lastBroadcastNoticeRef.current = null;
+      notify.dismissByDedupeKey(ACP_MARKET_DEGRADED_NOTICE_KEY);
+    }
+  }, [degradedNotice]);
 
   const activeEntryTask = activeEntry
     ? activeTaskForTarget(activeEntry.id)
-    : null;
-  const activeEntryFailure = activeEntry
-    ? (targetErrors[activeEntry.id] ?? latestFailureForTarget(activeEntry.id))
     : null;
 
   return (
@@ -237,9 +223,21 @@ export function RuntimeMarketView() {
         <div className="flex flex-wrap items-center gap-2">
           {catalog ? (
             <>
-              <Badge tone={catalog.offline ? "update" : "create"}>
-                {marketSourceLabel(catalog.source)}
-              </Badge>
+              {offlineTooltip ? (
+                <LazyTooltip content={offlineTooltip}>
+                  <Badge
+                    className="cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55"
+                    tabIndex={0}
+                    tone={catalog.offline ? "update" : "create"}
+                  >
+                    {marketSourceLabel(catalog.source)}
+                  </Badge>
+                </LazyTooltip>
+              ) : (
+                <Badge tone={catalog.offline ? "update" : "create"}>
+                  {marketSourceLabel(catalog.source)}
+                </Badge>
+              )}
               <span className="text-label-caps text-on-surface-variant">
                 缓存时间：
                 {formatMarketTimestamp(catalog.cachedAt ?? catalog.fetchedAt)}
@@ -317,26 +315,6 @@ export function RuntimeMarketView() {
         }
       />
 
-      {offlineBanner ? (
-        <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-status-update">{offlineBanner}</p>
-        </Panel>
-      ) : null}
-      {notice ? (
-        <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-on-surface-variant">{notice}</p>
-        </Panel>
-      ) : null}
-      {marketError ? (
-        <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-status-remove">{marketError}</p>
-        </Panel>
-      ) : null}
-
-      <p className="shrink-0 text-label-caps text-on-surface-variant">
-        Claude、Codex、Antigravity 已由内置主力驱动深度托管并已自动去重，请在「已装运行时与模型」中管理。
-      </p>
-
       {marketQuery.isLoading ? (
         <AppSkeleton label="Loading" layout="columns" />
       ) : marketQuery.error ? (
@@ -395,7 +373,6 @@ export function RuntimeMarketView() {
               }
               checkingMarket={marketBusy}
               entry={activeEntry}
-              failureDiagnostic={activeEntryFailure}
               key={activeEntry.id}
               onCheckUpdate={() => void handleCheckEntryUpdate(activeEntry)}
               onInstall={(form) => void handleInstall(activeEntry, form)}

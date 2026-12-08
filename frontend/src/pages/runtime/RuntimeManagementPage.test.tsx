@@ -13,6 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { taskInvalidationRegistry } from "../../app/backgroundTasks/taskInvalidationRegistry";
 import { providerKeys } from "../../app/query/providerQueries";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { createAppI18nSync } from "../../i18n/createAppI18n";
+import { NotificationBanner } from "../../components/notifications/NotificationBanner";
+import { TooltipProvider } from "../../components/ui/tooltip";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { TaskView } from "../../types/taskCenter";
 import type {
   AcpMarketCatalogView,
@@ -230,7 +236,7 @@ class StubResizeObserver {
 }
 
 function createTestQueryClient() {
-  return new QueryClient({
+  const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
@@ -238,13 +244,26 @@ function createTestQueryClient() {
       },
     },
   });
+  queryClient.setQueryData(appSettingsKey, {
+    config_dir: "/tmp/config",
+    config_path: "/tmp/config/settings.json",
+    conversation_adapter_dir: "/tmp/adapters",
+    settings: { ...defaultSettings },
+  });
+  return queryClient;
 }
 
 function renderPage(queryClient = createTestQueryClient()) {
+  const i18n = createAppI18nSync("zh");
   const result = render(
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <RuntimeManagementPage />
+      <I18nProvider i18n={i18n}>
+        <TooltipProvider delayDuration={0}>
+          <div data-testid="runtime-page-host">
+            <RuntimeManagementPage />
+          </div>
+          <NotificationBanner />
+        </TooltipProvider>
       </I18nProvider>
     </QueryClientProvider>,
   );
@@ -253,6 +272,7 @@ function renderPage(queryClient = createTestQueryClient()) {
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  useNotificationStore.getState().clear();
   mockTaskCenterState.activeTasks = [];
   mockTaskCenterState.terminalTasks = [];
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
@@ -334,6 +354,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useNotificationStore.getState().clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -343,6 +364,16 @@ describe("runtime management workspace", () => {
     renderPage();
     const matches = await screen.findAllByText("Claude Code");
     expect(matches.length).toBeGreaterThanOrEqual(2);
+
+    const addCustomBtn = screen.getByRole("button", {
+      name: /添加本地自定义 ACP 命令/,
+    });
+    const actionBar = addCustomBtn.parentElement?.parentElement;
+    expect(
+      actionBar?.nextElementSibling?.querySelector(
+        '[id="resizable-group-runtime.installed.columns"]',
+      ),
+    ).toBeTruthy();
   });
 
   it("switches to the ACP market view, filters entries, and triggers refresh/install/upgrade/uninstall", async () => {
@@ -352,7 +383,16 @@ describe("runtime management workspace", () => {
 
     expect((await screen.findAllByText("Kiro CLI")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Claude、Codex、Antigravity/)).toBeTruthy();
+    expect(screen.queryByText(/Claude、Codex、Antigravity/)).toBeNull();
+
+    const toolbar = screen.getByRole("region", {
+      name: "ACP 市场筛选与刷新工具栏",
+    });
+    expect(
+      toolbar.nextElementSibling?.querySelector(
+        '[id="resizable-group-runtime.market.columns"]',
+      ),
+    ).toBeTruthy();
 
     // 筛选「仅看可更新」只保留 Kiro CLI
     fireEvent.click(screen.getByRole("button", { name: /仅看可更新/ }));
@@ -392,6 +432,11 @@ describe("runtime management workspace", () => {
     await waitFor(() => {
       expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
     });
+
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+    expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
   it("renders only trusted CDN icons and falls back to the monogram otherwise", async () => {
@@ -411,7 +456,7 @@ describe("runtime management workspace", () => {
     expect(screen.getAllByText("GE").length).toBeGreaterThanOrEqual(1);
   });
 
-  it("shows offline notice and disables only the conflicting target during an active maintenance task", async () => {
+  it("shows offline explanation in source badge tooltip without inline banner and disables only the conflicting target during an active maintenance task", async () => {
     getAcpMarketCatalog.mockResolvedValue({
       ...MARKET_CATALOG,
       source: "cached_offline",
@@ -447,7 +492,16 @@ describe("runtime management workspace", () => {
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
 
-    expect(await screen.findByText(/当前展示离线本地缓存/)).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    const sourceBadge = await within(pageHost).findByText("离线本地缓存");
+    expect(within(pageHost).queryByText(/当前展示离线本地缓存/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+
+    fireEvent.pointerEnter(sourceBadge);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("当前展示离线本地缓存");
+    fireEvent.keyDown(window, { key: "Escape" });
+
     expect(screen.getAllByText(/落盘激活运行时/).length).toBeGreaterThanOrEqual(
       1,
     );
@@ -466,7 +520,58 @@ describe("runtime management workspace", () => {
     expect(installGeminiBtn.disabled).toBe(false);
   });
 
-  it("renders structured diagnostics for active session lease block and missing runner", async () => {
+  it("shows builtin snapshot explanation in source badge tooltip and sends deduplicated warning notification for real degraded catalog notice", async () => {
+    getAcpMarketCatalog.mockResolvedValue({
+      ...MARKET_CATALOG,
+      source: "builtin_fallback",
+      offline: true,
+      cachedAt: null,
+      notice: null,
+    });
+
+    const { queryClient } = renderPage();
+    await screen.findAllByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
+
+    const pageHost = screen.getByTestId("runtime-page-host");
+    const builtinBadge = await within(pageHost).findByText("离线内置快照");
+    expect(within(pageHost).queryByText(/随包内置/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+
+    fireEvent.pointerEnter(builtinBadge);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("当前展示随包内置的 ACP 快照（离线兜底）");
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    getAcpMarketCatalog.mockResolvedValue({
+      ...MARKET_CATALOG,
+      source: "cached_offline",
+      offline: true,
+      notice: "上游注册表请求超时",
+    });
+    await queryClient.invalidateQueries({ queryKey: providerKeys.acpMarket() });
+
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      within(region).getByText("当前处于降级缓存态：上游注册表请求超时"),
+    ).toBeTruthy();
+    expect(
+      region.querySelectorAll('.ui-notification[data-tone="warning"]'),
+    ).toHaveLength(1);
+    expect(within(pageHost).queryByText(/上游注册表请求超时/)).toBeNull();
+
+    await queryClient.invalidateQueries({ queryKey: providerKeys.acpMarket() });
+    await waitFor(() => {
+      expect(getAcpMarketCatalog).toHaveBeenCalledTimes(3);
+    });
+    expect(
+      screen
+        .getByRole("region", { name: "通知消息" })
+        .querySelectorAll('.ui-notification[data-tone="warning"]'),
+    ).toHaveLength(1);
+  });
+
+  it("does not render inline background task failure banner in ACP market detail panel for terminal task failures", async () => {
     mockTaskCenterState.terminalTasks = [
       {
         id: "task-kiro-fail",
@@ -505,40 +610,61 @@ describe("runtime management workspace", () => {
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
 
-    expect(await screen.findByText(/活跃会话租约占用，已安全拦截卸载/)).toBeTruthy();
+    expect((await screen.findAllByText("Kiro CLI")).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.queryByText(/活跃会话租约占用，已安全拦截卸载/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+  });
 
-    // 若之后该目标有更晚的成功任务，旧失败横幅应自动消退
-    mockTaskCenterState.terminalTasks = [
-      ...mockTaskCenterState.terminalTasks,
-      {
-        id: "task-kiro-ok",
-        kind: "providerops",
-        category: "provider/ops",
-        title: "安全卸载运行时 · kiro",
-        state: "succeeded",
-        outcome: "success",
-        finishedAt: "2026-12-06T12:05:00Z",
-        stages: [
-          {
-            id: "provider_runtime_remove",
-            name: "移除受管版本目录",
-            status: "succeeded",
-            metrics: [],
-            failures: [],
-            metadata: { action: "uninstall", driver: "kiro" },
-          },
-        ],
-        metrics: [],
-        failures: [],
-        capabilities: { cancellable: false, retryable: false, clearable: true },
-        revision: 4,
-      },
-    ];
-    cleanup();
+  it("broadcasts formatted submission errors via NotificationBanner without inline banners in ACP market", async () => {
+    refreshAcpMarketCatalog.mockRejectedValueOnce(new Error("network unreachable"));
+    checkAcpMarketUpdates.mockRejectedValueOnce(new Error("registry 503"));
+    uninstallProviderRuntime.mockRejectedValueOnce(
+      new Error("runtime_active_sessions: 1 active"),
+    );
+    installAcpMarketRuntime.mockRejectedValueOnce(
+      new Error("runtime_host_missing: npx is required on this host"),
+    );
+
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
-    expect(screen.queryByText(/活跃会话租约占用，已安全拦截卸载/)).toBeNull();
+    await screen.findAllByText("Kiro CLI");
+
+    const pageHost = screen.getByTestId("runtime-page-host");
+
+    fireEvent.click(screen.getByRole("button", { name: /刷新目录/ }));
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(await within(region).findByText("network unreachable")).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="error"]'),
+    ).toBeTruthy();
+    expect(within(pageHost).queryByText("network unreachable")).toBeNull();
+
+    const toolbar = screen.getByRole("region", {
+      name: "ACP 市场筛选与刷新工具栏",
+    });
+    fireEvent.click(within(toolbar).getByRole("button", { name: /检查更新/ }));
+    expect(await within(region).findByText("registry 503")).toBeTruthy();
+    expect(within(pageHost).queryByText("registry 503")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Kiro CLI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /确认安全卸载/ }));
+    expect(
+      await within(region).findByText(/活跃会话租约占用，已安全拦截卸载/),
+    ).toBeTruthy();
+    expect(
+      within(pageHost).queryByText(/活跃会话租约占用，已安全拦截卸载/),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /安装（npx）/ }));
+    expect(
+      await within(region).findByText(/宿主缺少所需的包运行器/),
+    ).toBeTruthy();
+    expect(within(pageHost).queryByText(/宿主缺少所需的包运行器/)).toBeNull();
   });
 
   it("keeps toolbar and other entries interactive during a single-agent update check", async () => {
@@ -623,6 +749,11 @@ describe("runtime management workspace", () => {
     fireEvent.click(kiroRow);
 
     expect(await screen.findByRole("button", { name: /检查更新/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /检查更新/ }));
+    await waitFor(() => {
+      expect(checkAcpMarketUpdates).toHaveBeenCalledWith("kiro");
+    });
+
     const upgradeBtn = screen.getByRole("button", { name: /一键升级 \(v3.7.0\)/ });
     fireEvent.click(upgradeBtn);
     await waitFor(() => {
@@ -631,6 +762,16 @@ describe("runtime management workspace", () => {
         "binary_archive",
       );
     });
+
+    fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /确认安全卸载/ }));
+    await waitFor(() => {
+      expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
+    });
+
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
   });
 
   it("shows merged source / update badges and the model list", async () => {
@@ -649,23 +790,49 @@ describe("runtime management workspace", () => {
     await waitFor(() => {
       expect(checkProviderRuntime).toHaveBeenCalledWith("claude");
     });
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
   });
 
-  it("toggles the instance enablement", async () => {
+  it("toggles the instance enablement and broadcasts error on toggle failure", async () => {
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /停用运行时/ }));
     await waitFor(() => {
       expect(setProviderInstanceEnabled).toHaveBeenCalledWith("claude", false);
     });
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
+
+    setProviderInstanceEnabled.mockRejectedValueOnce(new Error("切换状态失败"));
+    fireEvent.click(screen.getByRole("button", { name: /停用运行时/ }));
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(await within(region).findByText("切换状态失败")).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="error"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText("切换状态失败")).toBeNull();
   });
 
-  it("registers a local custom ACP command from the dialog", async () => {
+  it("validates custom ACP command fields locally, routes registration failure to NotificationBanner, and notifies on success", async () => {
+    registerCustomProviderRuntime.mockRejectedValueOnce(
+      new Error("可执行文件不存在"),
+    );
+
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(
       screen.getByRole("button", { name: /添加本地自定义 ACP 命令/ }),
     );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
+    expect(
+      within(dialog).getByText("显示名称与可执行文件路径都不能为空。"),
+    ).toBeTruthy();
+    expect(registerCustomProviderRuntime).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
 
     fireEvent.change(screen.getByPlaceholderText("例如：本地自研 ACP"), {
       target: { value: "本地自研 ACP" },
@@ -676,15 +843,41 @@ describe("runtime management workspace", () => {
     fireEvent.change(screen.getByPlaceholderText("--stdio"), {
       target: { value: "--stdio --verbose" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /保存并登记/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
+
+    const region = await screen.findByRole("region", {
+      name: "通知消息",
+      hidden: true,
+    });
+    expect(await within(region).findByText("可执行文件不存在")).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="error"]'),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("可执行文件不存在")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存并登记/ }));
 
     await waitFor(() => {
-      expect(registerCustomProviderRuntime).toHaveBeenCalledWith({
+      expect(registerCustomProviderRuntime).toHaveBeenLastCalledWith({
         args: ["--stdio", "--verbose"],
         displayName: "本地自研 ACP",
         executable: "/usr/local/bin/my-acp",
       });
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(
+      await within(region).findByText("已登记「本地自研 ACP」，可以立即探活。"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(
+      within(pageHost).queryByText(/已登记「本地自研 ACP」/),
+    ).toBeNull();
   });
 
   it("saves structured custom models (slug + display name)", async () => {
@@ -706,6 +899,15 @@ describe("runtime management workspace", () => {
         { slug: "my-private-model", displayName: "私有模型" },
       ]);
     });
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("自定义补充模型已保存。"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText("自定义补充模型已保存。")).toBeNull();
   });
 
   it("invalidates global provider caches including acpMarket when a ProviderOps task terminates", async () => {
@@ -819,6 +1021,41 @@ describe("runtime management workspace", () => {
         }),
       );
     });
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(await within(region).findByText("运行参数已保存。")).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText("运行参数已保存。")).toBeNull();
+  });
+
+  it("broadcasts warning when saved binary path does not exist", async () => {
+    updateProviderInstanceRuntimeParams.mockResolvedValueOnce({
+      instance: CLAUDE_INSTANCE,
+      binaryPathExists: false,
+    });
+    renderPage();
+    await screen.findAllByText("Claude Code");
+
+    fireEvent.change(screen.getByLabelText("可执行文件路径"), {
+      target: { value: "/missing/claude" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /保存配置/ }));
+
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText(
+        "运行参数已保存，但填写可执行路径当前不存在，启动前请确认。",
+      ),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="warning"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(
+      within(pageHost).queryByText(/填写可执行路径当前不存在/),
+    ).toBeNull();
   });
 
   it("saves and immediately probes from the launch params block", async () => {
@@ -834,6 +1071,11 @@ describe("runtime management workspace", () => {
       expect(updateProviderInstanceRuntimeParams).toHaveBeenCalled();
       expect(checkProviderRuntime).toHaveBeenCalledWith("claude");
     });
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(await within(region).findByText("运行参数已保存。")).toBeTruthy();
+    expect(within(region).queryByText(/已提交/)).toBeNull();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText(/已提交/)).toBeNull();
   });
 
   it("masks sensitive env rows and never sends stored plaintext", async () => {
@@ -869,6 +1111,15 @@ describe("runtime management workspace", () => {
         { name: "OPENAI_API_KEY", value: "", sensitive: true },
       ]);
     });
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("环境变量已保存；敏感值不会回显。"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(within(pageHost).queryByText(/敏感值不会回显/)).toBeNull();
   });
 
   it("offers a live model search once the catalog reaches eight entries", async () => {
@@ -970,6 +1221,41 @@ describe("runtime management workspace", () => {
         ],
       );
     });
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("模型收藏 / 隐藏 / 排序已保存。"),
+    ).toBeTruthy();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(
+      within(pageHost).queryByText("模型收藏 / 隐藏 / 排序已保存。"),
+    ).toBeNull();
+  });
+
+  it("keeps persistent runtime diagnostics in detail panel and routes submission failures to NotificationBanner", async () => {
+    listProviderStatuses.mockResolvedValue([
+      {
+        ...CLAUDE_STATUS,
+        state: "warning",
+        message: "最近握手警告：认证即将过期",
+        error_code: "AUTH_EXPIRING",
+      },
+    ]);
+    checkProviderRuntime.mockRejectedValueOnce(new Error("探活队列繁忙"));
+
+    renderPage();
+    const pageHost = screen.getByTestId("runtime-page-host");
+    expect(
+      await within(pageHost).findByText("最近握手警告：认证即将过期"),
+    ).toBeTruthy();
+    expect(within(pageHost).getByText("诊断码：AUTH_EXPIRING")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /主动探活/ }));
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(await within(region).findByText("探活队列繁忙")).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="error"]'),
+    ).toBeTruthy();
+    expect(within(pageHost).queryByText("探活队列繁忙")).toBeNull();
   });
 
   it("renders option_descriptors capability badges and driver-specific custom model placeholders", async () => {
