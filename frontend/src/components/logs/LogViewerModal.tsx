@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   getLogSnapshot,
   openLogDirectory,
@@ -61,13 +62,13 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const [rawContent, setRawContent] = useState("");
   const [visibleRawContent, setVisibleRawContent] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [pathCopied, setPathCopied] = useState(false);
 
   const viewRef = useRef<HTMLDivElement>(null);
   const shouldStickToBottomRef = useRef(true);
   const clearMarkerRef = useRef<string | null>(null);
+  const lastLoadErrorRef = useRef<string | null>(null);
 
   const updatedAtText = useMemo(() => {
     if (!snapshot?.modified_at_ms) {
@@ -111,7 +112,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           lineLimit,
         );
         setSnapshot(next);
-        setError("");
+        lastLoadErrorRef.current = null;
         setRawContent(next.content);
 
         const marker = clearMarkerRef.current;
@@ -130,7 +131,11 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
         setVisibleRawContent(nextVisible);
       } catch (err) {
-        setError(String(err));
+        const message = errorMessage(err);
+        if (showLoading || lastLoadErrorRef.current !== message) {
+          lastLoadErrorRef.current = message;
+          notify.error(message, { dedupeKey: "log-viewer-load-error" });
+        }
       } finally {
         if (showLoading) {
           setLoading(false);
@@ -142,6 +147,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
   useEffect(() => {
     if (!open) {
+      lastLoadErrorRef.current = null;
       return;
     }
 
@@ -157,6 +163,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
   useEffect(() => {
     clearMarkerRef.current = null;
+    lastLoadErrorRef.current = null;
   }, [selectedFileName]);
 
   useEffect(() => {
@@ -185,7 +192,6 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   function handleClearOutput() {
     clearMarkerRef.current = rawContent;
     setVisibleRawContent("");
-    setError("");
     void writeOperationLog("INFO", "log_viewer.clear", "清空日志窗口输出", {
       file: activeFileName,
       visible_chars: visibleRawContent.length,
@@ -217,7 +223,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           error: String(err),
         },
       ).catch(() => undefined);
-      setError(String(err));
+      notify.error(errorMessage(err), { dedupeKey: "log-viewer-copy-error" });
     }
   }
 
@@ -249,7 +255,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           error: String(err),
         },
       ).catch(() => undefined);
-      setError(String(err));
+      notify.error(errorMessage(err), {
+        dedupeKey: "log-viewer-copy-path-error",
+      });
     }
   }
 
@@ -257,7 +265,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     try {
       await openLogDirectory();
     } catch (err) {
-      setError(String(err));
+      notify.error(errorMessage(err), {
+        dedupeKey: "log-viewer-open-dir-error",
+      });
     }
   }
 
@@ -340,7 +350,6 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
               icon={<FileText size={14} />}
               onChange={(file) => {
                 setSelectedFileName(file);
-                setError("");
               }}
               options={snapshot.available_files.map((file) => ({
                 label: file.log_file_name,
@@ -430,8 +439,10 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           </div>
         )}
       </div>
-
-      {error ? <p className="log-viewer-error">{error}</p> : null}
     </DialogFrame>
   );
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

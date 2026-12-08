@@ -15,8 +15,8 @@ import type {
   ModelTagDefinition,
   ModelTagUpsertInput,
 } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import { ModelTagEditorDialog } from "./ModelTagEditorDialog";
-import { PricingPanelNotice } from "./ModelManagementPrimitives";
 
 interface ModelTagDictionaryDialogProps {
   open: boolean;
@@ -42,10 +42,8 @@ export const ModelTagDictionaryDialog: React.FC<
   onClose,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
-  const [actionError, setActionError] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTag, setEditingTag] = useState<ModelTagDefinition | null>(null);
-  const [editorError, setEditorError] = useState<string | null>(null);
   const [deletingTag, setDeletingTag] = useState<ModelTagDefinition | null>(
     null,
   );
@@ -53,10 +51,8 @@ export const ModelTagDictionaryDialog: React.FC<
   useEffect(() => {
     if (!open) return;
     setSearchQuery("");
-    setActionError(null);
     setEditorOpen(false);
     setEditingTag(null);
-    setEditorError(null);
     setDeletingTag(null);
   }, [open]);
 
@@ -91,33 +87,36 @@ export const ModelTagDictionaryDialog: React.FC<
     const nextOrder = [...modelTags];
     const [moved] = nextOrder.splice(index, 1);
     nextOrder.splice(targetIndex, 0, moved);
-    setActionError(null);
     try {
       await onReorderTags(nextOrder.map((tag) => tag.id));
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
   const handleEditorSubmit = async (input: ModelTagUpsertInput) => {
-    setEditorError(null);
     try {
       await onUpsertTag(input);
       setEditorOpen(false);
       setEditingTag(null);
     } catch (err) {
-      setEditorError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!deletingTag) return;
-    setActionError(null);
     try {
       await onDeleteTag(deletingTag.id);
       setDeletingTag(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
       setDeletingTag(null);
     }
   };
@@ -140,7 +139,6 @@ export const ModelTagDictionaryDialog: React.FC<
             disabled={saving}
             onClick={() => {
               setEditingTag(null);
-              setEditorError(null);
               setEditorOpen(true);
             }}
           >
@@ -170,10 +168,6 @@ export const ModelTagDictionaryDialog: React.FC<
               显示 {filteredItems.length} / {modelTags.length} 个
             </span>
           </div>
-
-          {actionError ? (
-            <PricingPanelNotice notice={{ type: "error", text: actionError }} />
-          ) : null}
 
           <div className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
             {filteredItems.length === 0 ? (
@@ -241,7 +235,6 @@ export const ModelTagDictionaryDialog: React.FC<
                           aria-label={`编辑标签 ${tag.name}`}
                           onClick={() => {
                             setEditingTag(tag);
-                            setEditorError(null);
                             setEditorOpen(true);
                           }}
                         >
@@ -279,13 +272,11 @@ export const ModelTagDictionaryDialog: React.FC<
         open={editorOpen}
         editingTag={editingTag}
         saving={saving}
-        error={editorError}
         layer="top"
         onSubmit={handleEditorSubmit}
         onClose={() => {
           setEditorOpen(false);
           setEditingTag(null);
-          setEditorError(null);
         }}
       />
 

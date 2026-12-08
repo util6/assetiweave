@@ -8,6 +8,7 @@ import { TruncatedText } from "@/components/foundation/TruncatedText";
 import { PillTabs, type PillTabItem } from "@/components/common/PillTabs";
 import { ToolbarSearch } from "@/components/common/DataToolbar";
 import type { BaseModelEntry, ModelPriceEntry } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import {
   buildBaseModelPriceSavePayload,
   getBasePricingStatusMeta,
@@ -15,11 +16,7 @@ import {
   matchesBaseModelQuery,
 } from "./modelManagementAdapters";
 import { BaseModelAliasesCell } from "./BaseModelAliasesCell";
-import {
-  PricingPanelNotice,
-  TablePaginationFooter,
-  UnmatchedBindingsBanner,
-} from "./ModelManagementPrimitives";
+import { TablePaginationFooter } from "./ModelManagementPrimitives";
 
 const PAGE_SIZE = 15;
 
@@ -27,20 +24,14 @@ export type BasePricingFilter = "all" | "unpriced" | "locked";
 
 interface BaseModelPricingTableProps {
   baseModels: BaseModelEntry[];
-  unmatchedRawCount: number;
   savingModel: boolean;
-  notice: string | null;
-  onOpenBindings?: () => void;
   onSaveModel: (entry: ModelPriceEntry) => Promise<void>;
   onSetPriceLock: (modelId: string, locked: boolean) => Promise<void>;
 }
 
 export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
   baseModels,
-  unmatchedRawCount,
   savingModel,
-  notice,
-  onOpenBindings,
   onSaveModel,
   onSetPriceLock,
 }) => {
@@ -53,7 +44,6 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
     outputPerMillion: string;
     cacheReadPerMillion: string;
   } | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     let unpriced = 0;
@@ -101,13 +91,11 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
       outputPerMillion: String(base.outputPerMillion),
       cacheReadPerMillion: String(base.cacheReadPerMillion),
     });
-    setLocalError(null);
   };
 
   const handleCancelEdit = () => {
     setEditingBaseId(null);
     setEditDraft(null);
-    setLocalError(null);
   };
 
   const handleSave = async (base: BaseModelEntry) => {
@@ -124,11 +112,12 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
       outputVal < 0 ||
       cacheVal < 0
     ) {
-      setLocalError("单价必须为大于等于 0 的有效数字");
+      notify.error("单价必须为大于等于 0 的有效数字", {
+        dedupeKey: "model-pricing-save-error",
+      });
       return;
     }
 
-    setLocalError(null);
     try {
       await onSaveModel(
         buildBaseModelPriceSavePayload(base, {
@@ -140,27 +129,24 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
       setEditingBaseId(null);
       setEditDraft(null);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-save-error",
+      });
     }
   };
 
   const handleUnlock = async (baseModelId: string) => {
-    setLocalError(null);
     try {
       await onSetPriceLock(baseModelId, false);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-unlock-error",
+      });
     }
   };
 
   return (
     <div className="flex flex-col gap-4">
-      <UnmatchedBindingsBanner
-        unmatchedCount={unmatchedRawCount}
-        actionHint="完成绑定后即可在此统一维护单价。"
-        onOpenBindings={onOpenBindings}
-      />
-
       <Panel variant="muted" padding="lg" className="flex flex-col gap-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2.5">
@@ -199,20 +185,15 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
           />
         </div>
 
-        {notice ? (
-          <PricingPanelNotice notice={{ type: "success", text: notice }} />
-        ) : null}
-        {localError ? (
-          <PricingPanelNotice notice={{ type: "error", text: localError }} />
-        ) : null}
-
         <div className="overflow-x-auto rounded-2xl border border-theme-card-border/75 bg-theme-card-header/45">
           <table className="w-full border-collapse text-left text-body-sm">
             <thead>
               <tr className="border-b border-theme-card-border/75 bg-theme-control/45 text-caption font-medium text-on-surface-variant">
                 <th className="px-3.5 py-2.5 whitespace-nowrap">厂商</th>
                 <th className="px-3.5 py-2.5 whitespace-nowrap">底座模型</th>
-                <th className="px-3.5 py-2.5 whitespace-nowrap">关联原始模型</th>
+                <th className="px-3.5 py-2.5 whitespace-nowrap">
+                  关联原始模型
+                </th>
                 <th className="px-3.5 py-2.5 text-right whitespace-nowrap">
                   输入单价 (¥/1M)
                 </th>
@@ -248,10 +229,7 @@ export const BaseModelPricingTable: React.FC<BaseModelPricingTableProps> = ({
                       className="border-b border-theme-card-border/45 last:border-b-0 hover:bg-theme-control/35"
                     >
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <Badge
-                          tone="neutral"
-                          className="font-mono uppercase"
-                        >
+                        <Badge tone="neutral" className="font-mono uppercase">
                           {base.provider || "local"}
                         </Badge>
                       </td>
