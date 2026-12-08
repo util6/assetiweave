@@ -898,9 +898,16 @@ describe("ConversationContentCards", () => {
     );
 
     const visibleHtml = renderToStaticMarkup(
-      <ConversationContentCards blocks={[]} nodes={nodes} t={t} visibility={{}} />,
+      <ConversationContentCards
+        blocks={[]}
+        nodes={nodes}
+        t={t}
+        visibility={{}}
+      />,
     );
-    expect(visibleHtml.match(/data-content-type="file-change"/g)).toHaveLength(2);
+    expect(visibleHtml.match(/data-content-type="file-change"/g)).toHaveLength(
+      2,
+    );
 
     const hiddenHtml = renderToStaticMarkup(
       <ConversationContentCards
@@ -910,7 +917,7 @@ describe("ConversationContentCards", () => {
         visibility={{ "file-change": false }}
       />,
     );
-    expect(hiddenHtml).not.toContain("data-content-type=\"file-change\"");
+    expect(hiddenHtml).not.toContain('data-content-type="file-change"');
     expect(hiddenHtml).not.toContain("codex.ts");
     expect(hiddenHtml).not.toContain("antigravity.ts");
   });

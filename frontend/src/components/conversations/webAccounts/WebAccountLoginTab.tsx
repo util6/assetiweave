@@ -116,7 +116,10 @@ export function WebAccountLoginTab({
       setPhase("waiting");
     } catch (cause) {
       onNotifyError(
-        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+        formatErrorMessage(
+          cause,
+          t("conversation.webAccounts.common.actionFailed"),
+        ),
       );
     }
   }

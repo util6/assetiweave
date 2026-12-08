@@ -1,9 +1,6 @@
 /* @vitest-environment jsdom */
 
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -1091,10 +1088,12 @@ function createTestQueryClient() {
   });
 }
 
-function renderPanel(options: {
-  onNotify?: () => void;
-  onNotifyError?: () => void;
-} = {}) {
+function renderPanel(
+  options: {
+    onNotify?: () => void;
+    onNotifyError?: () => void;
+  } = {},
+) {
   const queryClient = createTestQueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>

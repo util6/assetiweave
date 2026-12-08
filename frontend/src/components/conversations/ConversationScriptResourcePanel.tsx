@@ -1,14 +1,6 @@
 import clsx from "clsx";
-import {
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import {
-  Loader2,
-  PackageCheck,
-  RefreshCw,
-  ShieldCheck,
-} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, PackageCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QueryScope } from "../../app/query/catalogQueries";
 import {

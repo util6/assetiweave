@@ -14,7 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskCenterProvider } from "../../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider, useI18n } from "../../../i18n/I18nProvider";
 import { defaultSettings } from "../../../store/settings/settingsSchema";
-import type { AccountView, SystemBrowserProfileView } from "../../../types/accounts";
+import type {
+  AccountView,
+  SystemBrowserProfileView,
+} from "../../../types/accounts";
 import type { TaskView } from "../../../types/taskCenter";
 import { useNotificationStore } from "../../../store/notifications/notificationStore";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
@@ -229,7 +232,9 @@ describe("WebAccountAddWizard", () => {
     importBrowserMock.mockReset();
     importManualMock.mockReset();
     listTasksMock.mockReset().mockResolvedValue([]);
-    cancelTaskMock.mockReset().mockResolvedValue(makeTask({ state: "canceled" }));
+    cancelTaskMock
+      .mockReset()
+      .mockResolvedValue(makeTask({ state: "canceled" }));
   });
 
   afterEach(() => {
@@ -329,7 +334,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(listProfilesMock).toHaveBeenCalledTimes(1);
@@ -338,7 +345,9 @@ describe("WebAccountAddWizard", () => {
     expect(screen.getByText("personal@gmail.com")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: /浏览器登录/ }));
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(listProfilesMock).toHaveBeenCalledTimes(1);
@@ -373,7 +382,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard({ onCompleted });
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
@@ -431,7 +442,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     expect(
@@ -461,7 +474,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /从 Chrome 或 Edge 导入/ }),
+    );
     await flush();
 
     await waitFor(() => {
@@ -480,7 +495,9 @@ describe("WebAccountAddWizard", () => {
   it("rejects masked manual credentials inline without calling the service", async () => {
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     auditTextarea("cookie: abc•••def");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
     await flush();
@@ -491,11 +508,15 @@ describe("WebAccountAddWizard", () => {
   });
 
   it("routes backend manual import errors to global notifications without an inline error box", async () => {
-    importManualMock.mockRejectedValue(new Error("unrecognized credential format"));
+    importManualMock.mockRejectedValue(
+      new Error("unrecognized credential format"),
+    );
 
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     auditTextarea("curl 'https://chatgpt.com'");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
 
@@ -523,7 +544,9 @@ describe("WebAccountAddWizard", () => {
 
     renderWizard({ onCompleted, onNotify });
 
-    fireEvent.click(screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /手动粘贴 Cookie 或 cURL/ }),
+    );
     const textarea = auditTextarea("curl 'https://chatgpt.com'");
     fireEvent.click(screen.getByRole("button", { name: "导入账号" }));
 

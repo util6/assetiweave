@@ -17,10 +17,7 @@ import { Badge } from "../../foundation/Badge";
 import { Button } from "../../ui/button";
 import { WebAccountAddWizard } from "./WebAccountAddWizard";
 import { WebAccountCard } from "./WebAccountCard";
-import {
-  groupWebAccountsBySite,
-  siteLabelKey,
-} from "./webAccountPresentation";
+import { groupWebAccountsBySite, siteLabelKey } from "./webAccountPresentation";
 
 export interface WebAccountManagerDialogProps {
   open: boolean;
@@ -120,10 +117,7 @@ export function WebAccountManagerDialog({
     }
   }
 
-  async function handleToggleKeepalive(
-    account: AccountView,
-    enabled: boolean,
-  ) {
+  async function handleToggleKeepalive(account: AccountView, enabled: boolean) {
     try {
       await setWebAccountKeepalive({
         account_id: account.account.id,

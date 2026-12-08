@@ -62,9 +62,7 @@ export function WebAccountManualImportTab({
       const name =
         result.account.account.account_identifier?.trim() ||
         result.account.account.display_name;
-      onNotify?.(
-        t("conversation.webAccounts.wizard.manualSuccess", { name }),
-      );
+      onNotify?.(t("conversation.webAccounts.wizard.manualSuccess", { name }));
       setInput("");
       await onCompleted();
     } catch (cause) {

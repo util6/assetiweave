@@ -83,7 +83,10 @@ export function WebAccountBrowserImportTab({
     } catch (cause) {
       setLoadFailed(true);
       notify.error(
-        formatErrorMessage(cause, t("conversation.webAccounts.common.actionFailed")),
+        formatErrorMessage(
+          cause,
+          t("conversation.webAccounts.common.actionFailed"),
+        ),
         { dedupeKey: "web-accounts:browser-import:profiles-error" },
       );
     } finally {
@@ -115,15 +118,11 @@ export function WebAccountBrowserImportTab({
 
   async function runImport(siteIds: string[]) {
     if (!selectedProfile) {
-      setFormError(
-        t("conversation.webAccounts.wizard.profileRequired"),
-      );
+      setFormError(t("conversation.webAccounts.wizard.profileRequired"));
       return;
     }
     if (siteIds.length === 0) {
-      setFormError(
-        t("conversation.webAccounts.wizard.importSiteRequired"),
-      );
+      setFormError(t("conversation.webAccounts.wizard.importSiteRequired"));
       return;
     }
     setImporting(true);
@@ -197,13 +196,15 @@ export function WebAccountBrowserImportTab({
         {profiles.map((profile) => {
           const key = profileKey(profile);
           const isSelected = key === selectedKey;
-          const label =
-            profile.profile_name?.trim() || profile.profile_id;
+          const label = profile.profile_name?.trim() || profile.profile_id;
           return (
             <Button
-              aria-label={t("conversation.webAccounts.wizard.profileSelectAria", {
-                name: label,
-              })}
+              aria-label={t(
+                "conversation.webAccounts.wizard.profileSelectAria",
+                {
+                  name: label,
+                },
+              )}
               aria-pressed={isSelected}
               className={cn(
                 "h-auto min-h-11 w-full justify-start gap-2 rounded-xl border px-3 py-2 text-left",

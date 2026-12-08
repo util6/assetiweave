@@ -145,17 +145,15 @@ const webAdapters: ConversationAdapter[] = [
   },
 ];
 
-function buildWebAccount(
-  overrides: {
-    id: string;
-    status: AccountStatus;
-    siteId: string;
-    sourceId: string;
-    displayName: string;
-    identifier: string;
-    engine?: "chrome" | "edge";
-  },
-): AccountView {
+function buildWebAccount(overrides: {
+  id: string;
+  status: AccountStatus;
+  siteId: string;
+  sourceId: string;
+  displayName: string;
+  identifier: string;
+  engine?: "chrome" | "edge";
+}): AccountView {
   return {
     account: {
       id: overrides.id,
@@ -341,17 +339,15 @@ describe("ConversationsPage web account management wiring", () => {
     listAccountsMock
       .mockReset()
       .mockImplementation(async () => accountsFixture);
-    startWebAccountsSyncTaskMock.mockReset().mockResolvedValue(
-      makeTask({ id: "sync-task-1" }),
-    );
+    startWebAccountsSyncTaskMock
+      .mockReset()
+      .mockResolvedValue(makeTask({ id: "sync-task-1" }));
     listConversationAdaptersMock.mockReset().mockResolvedValue(webAdapters);
     listConversationSessionsMock.mockReset().mockResolvedValue([]);
     getWebRecordSessionMock
       .mockReset()
       .mockResolvedValue(webSessionDetailFixture);
-    listWebRecordSessionsMock
-      .mockReset()
-      .mockResolvedValue(webSessionsFixture);
+    listWebRecordSessionsMock.mockReset().mockResolvedValue(webSessionsFixture);
     startSyncMock.mockReset().mockResolvedValue({
       id: "sync-web-1",
       status: "running",
@@ -388,9 +384,7 @@ describe("ConversationsPage web account management wiring", () => {
       '[data-site-id="gemini-web"]',
     ) as HTMLElement;
     expect(within(chatgptSection).getByText("work@openai.com")).toBeDefined();
-    expect(
-      within(geminiSection).getByText("personal@gmail.com"),
-    ).toBeDefined();
+    expect(within(geminiSection).getByText("personal@gmail.com")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "关闭账号管理" }));
     await waitFor(() => expect(screen.queryByText("网页账号管理")).toBeNull());

@@ -557,7 +557,8 @@ export function ConversationContentCards({
   const visibleNodes = displayNodes.flatMap(
     (node): ConversationDisplayNode[] => {
       if (node.type === "card") {
-        return isBlockVisible(node.block) && shouldDisplayContentBlock(node.block)
+        return isBlockVisible(node.block) &&
+          shouldDisplayContentBlock(node.block)
           ? [node]
           : [];
       }

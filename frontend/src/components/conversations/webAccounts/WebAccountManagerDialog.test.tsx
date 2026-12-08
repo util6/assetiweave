@@ -1,6 +1,13 @@
 /* @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider, useI18n } from "../../../i18n/I18nProvider";
 import type { AccountStatus, AccountView } from "../../../types/accounts";
@@ -189,7 +196,9 @@ describe("WebAccountManagerDialog", () => {
     expect(screen.getByRole("heading", { name: "Gemini" })).toBeDefined();
 
     const cards = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-testid="web-account-card"]'),
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="web-account-card"]',
+      ),
     );
     expect(cards.map((card) => card.dataset.accountId)).toEqual([
       "acc-chatgpt-reauth",
@@ -211,12 +220,16 @@ describe("WebAccountManagerDialog", () => {
     render(
       <I18nProvider>
         <Harness
-          accounts={[makeWebAccount("acc-1", "active", { syncedSessionCount: 42 })]}
+          accounts={[
+            makeWebAccount("acc-1", "active", { syncedSessionCount: 42 }),
+          ]}
         />
       </I18nProvider>,
     );
 
-    expect(within(cardFor("acc-1")).getByText("已同步 42 个会话")).toBeDefined();
+    expect(
+      within(cardFor("acc-1")).getByText("已同步 42 个会话"),
+    ).toBeDefined();
   });
 
   it("runs a connection test through verifyAccount and notifies success", async () => {
@@ -238,7 +251,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "测试连接" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "测试连接" }),
+    );
 
     await waitFor(() => {
       expect(verifyAccountMock).toHaveBeenCalledWith("acc-1");
@@ -256,7 +271,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "测试连接" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "测试连接" }),
+    );
 
     await waitFor(() => {
       const notifications = useNotificationStore.getState().notifications;
@@ -283,7 +300,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "立即同步" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "立即同步" }),
+    );
 
     await waitFor(() => {
       expect(syncMock).toHaveBeenCalledWith({
@@ -310,7 +329,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "去验证" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "去验证" }),
+    );
 
     await waitFor(() => {
       expect(syncMock).toHaveBeenCalledWith({
@@ -374,7 +395,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "解绑" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "解绑" }),
+    );
     expect(screen.getByText("解绑网页账号")).toBeDefined();
     expect(screen.getByText("默认保留本地历史网页记录。")).toBeDefined();
 
@@ -410,7 +433,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "解绑" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "解绑" }),
+    );
     const purgeSwitch = screen.getByRole("switch", {
       name: "同时清除该账号的本地历史网页记录与隔离目录",
     });
@@ -439,7 +464,9 @@ describe("WebAccountManagerDialog", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(within(cardFor("acc-1")).getByRole("button", { name: "解绑" }));
+    fireEvent.click(
+      within(cardFor("acc-1")).getByRole("button", { name: "解绑" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "确认解绑" }));
 
     await waitFor(() => {
