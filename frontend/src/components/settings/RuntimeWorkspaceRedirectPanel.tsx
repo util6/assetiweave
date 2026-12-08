@@ -2,6 +2,7 @@ import { Bot, Globe2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/types";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   getAcpMarketRegistrySource,
   refreshAcpMarketCatalog,
@@ -39,8 +40,6 @@ export function RuntimeWorkspaceRedirectPanel({
   const [current, setCurrent] = useState<AcpRegistrySourceView | null>(null);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -59,24 +58,26 @@ export function RuntimeWorkspaceRedirectPanel({
   const apply = useCallback(
     async (next: () => Promise<AcpRegistrySourceView>) => {
       setPending(true);
-      setFeedback(null);
-      setFailed(false);
       try {
         const view = await next();
         setCurrent(view);
         setDraft(view.source);
-        setFeedback(t("settings.agents.registrySourceSaved"));
+        notify.success({
+          messageKey: "settings.agents.registrySourceSaved",
+          dedupeKey: "settings:acp-registry-source",
+        });
         // Fetch the new source now instead of waiting for the next passive
         // read; the task center surfaces any failure.
         await refreshAcpMarketCatalog().catch(() => undefined);
       } catch (error) {
-        setFailed(true);
-        setFeedback(errorMessage(error));
+        notify.error(errorMessage(error), {
+          dedupeKey: "settings:acp-registry-source",
+        });
       } finally {
         setPending(false);
       }
     },
-    [t],
+    [],
   );
 
   const effectiveSource = current?.source ?? "";
@@ -145,8 +146,6 @@ export function RuntimeWorkspaceRedirectPanel({
               disabled={pending}
               onChange={(event) => {
                 setDraft(event.target.value);
-                setFeedback(null);
-                setFailed(false);
               }}
               placeholder={current?.defaultSource ?? ""}
               spellCheck={false}
@@ -175,18 +174,6 @@ export function RuntimeWorkspaceRedirectPanel({
           <p className="break-all font-mono text-label-caps text-on-surface-variant">
             {t("settings.agents.registrySourceCurrent")} · {effectiveSource}
           </p>
-          {feedback ? (
-            <p
-              className={
-                failed
-                  ? "text-body-sm text-status-remove"
-                  : "text-body-sm text-on-surface-variant"
-              }
-              role="status"
-            >
-              {feedback}
-            </p>
-          ) : null}
         </div>
       </div>
     </Panel>

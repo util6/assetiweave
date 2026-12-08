@@ -11,9 +11,9 @@ import {
 } from "../../../app/query/providerQueries";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { PageMetrics } from "../../common/PageMetrics";
-import { Panel } from "../../foundation/Panel";
 import { EmptyState } from "../../foundation/EmptyState";
 import { AppSkeleton } from "../../foundation/skeleton";
+import { notify } from "../../../store/notifications/notificationStore";
 import {
   checkAcpMarketUpdates,
   checkProviderRuntime,
@@ -56,15 +56,11 @@ export function RuntimeInstalledView() {
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
   const market = useQuery(acpMarketCatalogQueryOptions());
-  const { activeTaskForTarget, latestFailureForTarget, trackSubmittedTask } =
-    useProviderTaskProgress();
+  const { activeTaskForTarget, trackSubmittedTask } = useProviderTaskProgress();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [uninstallRow, setUninstallRow] = useState<ProviderRuntimeRow | null>(
     null,
   );
@@ -95,9 +91,6 @@ export function RuntimeInstalledView() {
   const activeTargetTask = activeRow
     ? activeTaskForTarget(activeRow.runtimeDriver, activeRow.instanceId)
     : null;
-  const activeTargetFailure = activeRow
-    ? latestFailureForTarget(activeRow.runtimeDriver, activeRow.instanceId)
-    : null;
 
   // 探活任务的终态本地状态清理：全局 `taskInvalidationRegistry` 已失效 providers 树，
   // 这里仅同步清除本页的 probe 忙锁。
@@ -127,20 +120,19 @@ export function RuntimeInstalledView() {
 
   const handleProbe = useCallback(async () => {
     if (!activeRow) return;
-    setError(null);
     setBusyAction(probeKey(activeRow.instanceId));
     try {
       await checkProviderRuntime(activeRow.instanceId);
-      setNotice(`已提交「${activeRow.displayName}」的探活任务，进度见任务中心。`);
     } catch (cause) {
       setBusyAction(null);
-      setError(toMessage(cause));
+      notify.error(toMessage(cause), {
+        dedupeKey: `runtime:installed:probe:${activeRow.instanceId}:error`,
+      });
     }
   }, [activeRow]);
 
   const handleToggle = useCallback(async () => {
     if (!activeRow) return;
-    setError(null);
     setBusyAction(`toggle:${activeRow.instanceId}`);
     try {
       await setProviderInstanceEnabled(
@@ -149,7 +141,9 @@ export function RuntimeInstalledView() {
       );
       await invalidateProviders();
     } catch (cause) {
-      setError(toMessage(cause));
+      notify.error(toMessage(cause), {
+        dedupeKey: `runtime:installed:toggle:${activeRow.instanceId}:error`,
+      });
     } finally {
       setBusyAction(null);
     }
@@ -158,14 +152,17 @@ export function RuntimeInstalledView() {
   const handleSaveModels = useCallback(
     async (models: ProviderCustomModelInput[]) => {
       if (!activeRow) return;
-      setError(null);
       setBusyAction(`models:${activeRow.instanceId}`);
       try {
         await updateProviderInstanceModels(activeRow.instanceId, models);
         await invalidateProviders();
-        setNotice("自定义补充模型已保存。");
+        notify.success("自定义补充模型已保存。", {
+          dedupeKey: `runtime:installed:models:${activeRow.instanceId}`,
+        });
       } catch (cause) {
-        setError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:installed:models:${activeRow.instanceId}`,
+        });
       } finally {
         setBusyAction(null);
       }
@@ -175,19 +172,27 @@ export function RuntimeInstalledView() {
 
   const saveRuntimeParams = useCallback(
     async (input: ProviderRuntimeParamsInput) => {
-      setError(null);
       setBusyAction(`params:${input.instanceId}`);
       try {
         const result = await updateProviderInstanceRuntimeParams(input);
         await invalidateProviders();
-        setNotice(
-          result.binaryPathExists
-            ? "运行参数已保存。"
-            : "运行参数已保存，但填写可执行路径当前不存在，启动前请确认。",
-        );
+        if (result.binaryPathExists) {
+          notify.success("运行参数已保存。", {
+            dedupeKey: `runtime:installed:params:${input.instanceId}`,
+          });
+        } else {
+          notify.warning(
+            "运行参数已保存，但填写可执行路径当前不存在，启动前请确认。",
+            {
+              dedupeKey: `runtime:installed:params:${input.instanceId}`,
+            },
+          );
+        }
         return result;
       } catch (cause) {
-        setError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:installed:params:${input.instanceId}`,
+        });
         return null;
       } finally {
         setBusyAction(null);
@@ -210,12 +215,11 @@ export function RuntimeInstalledView() {
       setBusyAction(probeKey(activeRow.instanceId));
       try {
         await checkProviderRuntime(input.instanceId);
-        setNotice(
-          `已保存运行参数并提交「${activeRow.displayName}」的探活任务，进度见任务中心。`,
-        );
       } catch (cause) {
         setBusyAction(null);
-        setError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:installed:probe:${activeRow.instanceId}:error`,
+        });
       }
     },
     [activeRow, saveRuntimeParams],
@@ -224,14 +228,17 @@ export function RuntimeInstalledView() {
   const handleSaveEnvVars = useCallback(
     async (vars: ProviderEnvVarInput[]) => {
       if (!activeRow) return;
-      setError(null);
       setBusyAction(`env:${activeRow.instanceId}`);
       try {
         await updateProviderInstanceEnvVars(activeRow.instanceId, vars);
         await invalidateProviders();
-        setNotice("环境变量已保存；敏感值不会回显。");
+        notify.success("环境变量已保存；敏感值不会回显。", {
+          dedupeKey: `runtime:installed:env:${activeRow.instanceId}`,
+        });
       } catch (cause) {
-        setError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:installed:env:${activeRow.instanceId}`,
+        });
       } finally {
         setBusyAction(null);
       }
@@ -242,7 +249,6 @@ export function RuntimeInstalledView() {
   const handleSavePreferences = useCallback(
     async (preferences: ProviderModelPreference[]) => {
       if (!activeRow) return;
-      setError(null);
       setBusyAction(`prefs:${activeRow.instanceId}`);
       try {
         await updateProviderInstanceModelPreferences(
@@ -250,9 +256,13 @@ export function RuntimeInstalledView() {
           preferences,
         );
         await invalidateProviders();
-        setNotice("模型收藏 / 隐藏 / 排序已保存。");
+        notify.success("模型收藏 / 隐藏 / 排序已保存。", {
+          dedupeKey: `runtime:installed:prefs:${activeRow.instanceId}`,
+        });
       } catch (cause) {
-        setError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: `runtime:installed:prefs:${activeRow.instanceId}`,
+        });
       } finally {
         setBusyAction(null);
       }
@@ -266,16 +276,19 @@ export function RuntimeInstalledView() {
       displayName: string;
       executable: string;
     }) => {
-      setDialogError(null);
       setBusyAction("register");
       try {
         const created = await registerCustomProviderRuntime(input);
         await invalidateProviders();
         setSelectedId(created.instanceId);
         setDialogOpen(false);
-        setNotice(`已登记「${input.displayName}」，可以立即探活。`);
+        notify.success(`已登记「${input.displayName}」，可以立即探活。`, {
+          dedupeKey: "runtime:installed:register-custom",
+        });
       } catch (cause) {
-        setDialogError(toMessage(cause));
+        notify.error(toMessage(cause), {
+          dedupeKey: "runtime:installed:register-custom",
+        });
       } finally {
         setBusyAction((current) => (current === "register" ? null : current));
       }
@@ -285,14 +298,14 @@ export function RuntimeInstalledView() {
 
   const handleCheckUpdate = useCallback(async () => {
     if (!activeRow) return;
-    setError(null);
     setBusyAction(`check:${activeRow.runtimeDriver}`);
     try {
       const task = await checkAcpMarketUpdates(activeRow.runtimeDriver);
       trackSubmittedTask(`check:${activeRow.runtimeDriver}`, task);
-      setNotice(`已提交「${activeRow.displayName}」的更新检查任务。`);
     } catch (cause) {
-      setError(formatRuntimeDiagnostic(cause));
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: `runtime:installed:check:${activeRow.runtimeDriver}:error`,
+      });
     } finally {
       setBusyAction(null);
     }
@@ -300,7 +313,6 @@ export function RuntimeInstalledView() {
 
   const handleUpgrade = useCallback(async () => {
     if (!activeRow) return;
-    setError(null);
     setBusyAction(`upgrade:${activeRow.runtimeDriver}`);
     try {
       const task = await upgradeAcpMarketRuntime(
@@ -308,9 +320,10 @@ export function RuntimeInstalledView() {
         activeRow.form ?? undefined,
       );
       trackSubmittedTask(`maint:${activeRow.runtimeDriver}`, task);
-      setNotice(`已提交「${activeRow.displayName}」的升级任务，进度见任务中心。`);
     } catch (cause) {
-      setError(formatRuntimeDiagnostic(cause));
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: `runtime:installed:upgrade:${activeRow.runtimeDriver}:error`,
+      });
     } finally {
       setBusyAction(null);
     }
@@ -319,7 +332,6 @@ export function RuntimeInstalledView() {
   const handleConfirmUninstall = useCallback(async () => {
     if (!uninstallRow) return;
     const target = uninstallRow;
-    setError(null);
     setBusyAction(`uninstall:${target.runtimeDriver}`);
     try {
       const task = await uninstallProviderRuntime(
@@ -328,10 +340,11 @@ export function RuntimeInstalledView() {
       );
       trackSubmittedTask(`maint:${target.runtimeDriver}`, task);
       setUninstallRow(null);
-      setNotice(`已提交「${target.displayName}」的安全卸载任务。`);
     } catch (cause) {
       setUninstallRow(null);
-      setError(formatRuntimeDiagnostic(cause));
+      notify.error(formatRuntimeDiagnostic(cause), {
+        dedupeKey: `runtime:installed:uninstall:${target.runtimeDriver}:error`,
+      });
     } finally {
       setBusyAction(null);
     }
@@ -364,10 +377,7 @@ export function RuntimeInstalledView() {
             刷新
           </Button>
           <Button
-            onClick={() => {
-              setDialogError(null);
-              setDialogOpen(true);
-            }}
+            onClick={() => setDialogOpen(true)}
             size="sm"
             variant="default"
           >
@@ -376,19 +386,6 @@ export function RuntimeInstalledView() {
           </Button>
         </div>
       </div>
-
-      {notice ? (
-        <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-on-surface-variant">{notice}</p>
-        </Panel>
-      ) : null}
-      {error || activeTargetFailure ? (
-        <Panel className="shrink-0" padding="sm">
-          <p className="text-body-sm text-status-remove">
-            {error ?? activeTargetFailure}
-          </p>
-        </Panel>
-      ) : null}
 
       {loading ? (
         <AppSkeleton label="Loading" layout="columns" />
@@ -464,7 +461,6 @@ export function RuntimeInstalledView() {
 
       <CustomAcpCommandDialog
         busy={busyAction === "register"}
-        error={dialogError}
         onClose={() => setDialogOpen(false)}
         onSubmit={(input) => void handleRegisterCustom(input)}
         open={dialogOpen}

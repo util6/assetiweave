@@ -1,10 +1,22 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { createAppI18nSync } from "../../i18n/createAppI18n";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { AcpRegistrySourceView } from "../../types/agentProviders";
+import { NotificationBanner } from "../notifications/NotificationBanner";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 
 const getAcpMarketRegistrySource = vi.fn();
@@ -28,10 +40,29 @@ const CUSTOM: AcpRegistrySourceView = {
 };
 
 function renderPanel() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+    },
+  });
+  queryClient.setQueryData(appSettingsKey, {
+    config_dir: "/tmp/config",
+    config_path: "/tmp/config/settings.json",
+    conversation_adapter_dir: "/tmp/adapters",
+    settings: { ...defaultSettings },
+  });
   return render(
-    <I18nProvider i18n={createAppI18nSync("zh")}>
-      <RuntimeWorkspaceRedirectPanel onOpenRuntimeWorkspace={vi.fn()} />
-    </I18nProvider>,
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={createAppI18nSync("zh")}>
+        <div data-testid="redirect-panel-host">
+          <RuntimeWorkspaceRedirectPanel onOpenRuntimeWorkspace={vi.fn()} />
+        </div>
+        <NotificationBanner />
+      </I18nProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -42,6 +73,7 @@ function sourceInput(): HTMLInputElement {
 }
 
 beforeEach(() => {
+  useNotificationStore.getState().clear();
   getAcpMarketRegistrySource.mockResolvedValue(CUSTOM);
   setAcpMarketRegistrySource.mockResolvedValue({
     ...CUSTOM,
@@ -57,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useNotificationStore.getState().clear();
   vi.clearAllMocks();
 });
 
@@ -90,6 +123,17 @@ describe("RuntimeWorkspaceRedirectPanel registry source", () => {
     await waitFor(() => {
       expect(sourceInput().value).toBe("https://next.example/registry.json");
     });
+
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("已保存，ACP 市场正在刷新。"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const panelHost = screen.getByTestId("redirect-panel-host");
+    expect(within(panelHost).queryByRole("status")).toBeNull();
+    expect(within(panelHost).queryByText("已保存，ACP 市场正在刷新。")).toBeNull();
   });
 
   it("restores the official default without calling save", async () => {
@@ -105,6 +149,17 @@ describe("RuntimeWorkspaceRedirectPanel registry source", () => {
     await waitFor(() => {
       expect(sourceInput().value).toBe(CUSTOM.defaultSource);
     });
+
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("已保存，ACP 市场正在刷新。"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="success"]'),
+    ).toBeTruthy();
+    const panelHost = screen.getByTestId("redirect-panel-host");
+    expect(within(panelHost).queryByRole("status")).toBeNull();
+    expect(within(panelHost).queryByText("已保存，ACP 市场正在刷新。")).toBeNull();
   });
 
   it("surfaces a backend validation failure and skips the refresh", async () => {
@@ -119,7 +174,16 @@ describe("RuntimeWorkspaceRedirectPanel registry source", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(await screen.findByText("本地注册表源路径不存在")).toBeTruthy();
+    const region = await screen.findByRole("region", { name: "通知消息" });
+    expect(
+      await within(region).findByText("本地注册表源路径不存在"),
+    ).toBeTruthy();
+    expect(
+      region.querySelector('.ui-notification[data-tone="error"]'),
+    ).toBeTruthy();
+    const panelHost = screen.getByTestId("redirect-panel-host");
+    expect(within(panelHost).queryByRole("status")).toBeNull();
+    expect(within(panelHost).queryByText("本地注册表源路径不存在")).toBeNull();
     expect(refreshAcpMarketCatalog).not.toHaveBeenCalled();
     expect(sourceInput().value).toBe("/definitely/not/here/registry.json");
   });
