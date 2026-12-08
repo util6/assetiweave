@@ -15,6 +15,7 @@ import { assetSourceHref, assetSourceLabel } from "../../utils/assetSource";
 import { openExternalLink } from "../../utils/externalLinks";
 import { getMountDisplayState } from "../../utils/mountState";
 import { abbreviateHomePath, displayAssetPath } from "../../utils/path";
+import { displayProfilePath } from "../../utils/profile";
 import {
   isSkillBackupRunning,
   SkillBackupButtonContent,
@@ -347,7 +348,7 @@ function AssetProfileMountRow({
           as="p"
           className="mt-1 font-mono text-body-sm text-outline"
         >
-          {abbreviateHomePath(profile.target_paths[0] ?? "")}
+          {displayProfilePath(profile)}
         </TruncatedText>
       </div>
       <span

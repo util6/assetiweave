@@ -90,6 +90,10 @@ pub struct TargetProfile {
     #[serde(default)]
     pub target_provider_id: String,
     pub target_paths: Vec<String>,
+    /// Read-only, derived projection resolved from `target_paths` at read/output
+    /// boundaries (ADR-0020: never persisted — host paths stay out of SQLite).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub display_target_paths: Vec<String>,
     pub supported_kinds: Vec<AssetKind>,
     pub deployment_strategy: DeploymentStrategy,
     pub enabled: bool,

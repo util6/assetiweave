@@ -3029,6 +3029,13 @@
                   "type": "string"
                 }
               },
+              "display_target_paths": {
+                "description": "Read-only, derived projection resolved from `target_paths` at read/output\nboundaries (ADR-0020: never persisted — host paths stay out of SQLite).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "supported_kinds": {
                 "type": "array",
                 "items": {

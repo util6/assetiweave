@@ -289,3 +289,74 @@ async fn test_e2e_target_profile_deletion_guard() {
         .iter()
         .any(|p| p.id == ctx.profile.id));
 }
+
+/// #389 regression: the physical symlink and the reported mount state must both
+/// follow the profile's *current* stored target path. The original defect let
+/// the stored path be silently rewritten to a different directory, so mounts
+/// reported "success" while the host agent looked at another folder, and the
+/// status refresh then flipped genuinely-mounted skills to unmounted.
+#[tokio::test]
+async fn test_e2e_mount_follows_the_profile_stored_target_path() {
+    let ctx = TestMountContext::setup("path-follow").await;
+    let old_target = ctx.target_path(&ctx.asset_a);
+
+    ctx.service
+        .mount_asset_by_id(&ctx.asset_a.id, &ctx.profile.id)
+        .await
+        .unwrap();
+    assert!(fs::symlink_metadata(&old_target)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+
+    // Repoint the same profile at a different directory, exactly like a saved
+    // path edit does.
+    let new_target_dir = ctx.root.join("target-moved");
+    fs::create_dir_all(&new_target_dir).unwrap();
+    let mut moved_profile = ctx.profile.clone();
+    moved_profile.target_paths = vec![new_target_dir.to_string_lossy().to_string()];
+    ctx.service.update_profile(moved_profile).await.unwrap();
+
+    // The stored path moved, so the old directory no longer describes the
+    // profile's mount state: the status must report NotMounted rather than
+    // claiming a mount that the host agent cannot see.
+    let statuses = ctx
+        .service
+        .refresh_asset_mount_statuses(Some(&ctx.asset_a.id))
+        .await
+        .unwrap();
+    let moved_status = statuses
+        .iter()
+        .find(|status| status.profile_id == ctx.profile.id)
+        .expect("status for the repointed profile");
+    assert_eq!(moved_status.state, PhysicalMountStateDto::NotMounted);
+
+    // Mounting again lands the symlink in the directory the profile now points
+    // at, not in the old one.
+    ctx.service
+        .mount_asset_by_id(&ctx.asset_a.id, &ctx.profile.id)
+        .await
+        .unwrap();
+    let new_target = new_target_dir.join(&ctx.asset_a.id);
+    assert!(fs::symlink_metadata(&new_target)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        fs::read_link(&new_target).unwrap().canonicalize().unwrap(),
+        crate::backend::infrastructure::path_utils::resolve_asset_path(&ctx.asset_a)
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+    );
+
+    // Unmounting removes the link the host agent actually reads.
+    ctx.service
+        .unmount_asset_by_id(&ctx.asset_a.id, &ctx.profile.id)
+        .await
+        .unwrap();
+    assert!(
+        fs::symlink_metadata(&new_target).is_err(),
+        "卸载必须移除宿主实际加载目录中的软链接"
+    );
+}

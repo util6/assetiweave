@@ -14,6 +14,7 @@ import {
   type MountDisplayState,
 } from "../../utils/mountState";
 import { abbreviateHomePath } from "../../utils/path";
+import { displayProfilePath } from "../../utils/profile";
 import {
   AppShortcutIcon,
   APP_SHORTCUT_ICON_FRAME_CLASS,
@@ -46,8 +47,7 @@ export function AssetMountCard({
   const targetDir =
     mountStatus?.display_target_dir ??
     mountStatus?.target_dir ??
-    profile.target_paths[0] ??
-    "";
+    displayProfilePath(profile);
 
   return (
     <button

@@ -46,13 +46,46 @@ pub async fn upsert_profile_sqlx(
     tenant_id: &str,
     profile: &TargetProfile,
 ) -> StoreResult<()> {
-    let profile = normalize_legacy_profile_provider_id(profile.clone());
+    let mut profile = normalize_legacy_profile_provider_id(profile.clone());
+    // #389 / ADR-0020: `display_target_paths` is a read-only projection resolved
+    // at read boundaries. Never let a round-tripped host path reach
+    // `profiles.payload` (`skip_serializing_if` is only a secondary guard).
+    profile.display_target_paths.clear();
+    // #389 (ADR-0025): a target-profile write is an `asset_sources` write. Check
+    // whether the normalized stored row actually changed before executing the
+    // UPSERT so an unchanged save or idempotent startup normalization neither
+    // writes SQLite nor bumps `asset_sources`.
+    let mut tx = pool.begin().await?;
+    let existing = match sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
+        .bind(tenant_id)
+        .bind(&profile.id)
+        .fetch_optional(&mut *tx)
+        .await?
+    {
+        Some(payload) => {
+            let mut stored: TargetProfile = decode_json_app(payload)?;
+            stored = normalize_legacy_profile_provider_id(stored);
+            stored.display_target_paths.clear();
+            Some(stored)
+        }
+        None => None,
+    };
+    if existing.as_ref() == Some(&profile) {
+        return Ok(());
+    }
     sqlx::query(sql::UPSERT_PROFILE)
         .bind(tenant_id)
         .bind(&profile.id)
         .bind(encode_json_app(&profile)?)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -82,11 +115,24 @@ pub async fn delete_profile_sqlx(
         .bind(profile_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(sql::DELETE_PROFILE)
+    let deleted = sqlx::query(sql::DELETE_PROFILE)
         .bind(tenant_id)
         .bind(profile_id)
         .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    // #389 (ADR-0025): bump `asset_sources` in the same transaction as the
+    // delete so cross-process deletion is observed without a partial window —
+    // and only when a profile row actually disappeared, so a no-op delete does
+    // not ring the doorbell.
+    if deleted > 0 {
+        crate::backend::store::bump_state_revision_sqlx(
+            &mut tx,
+            tenant_id,
+            crate::backend::domain::StateDomain::AssetSources,
+        )
         .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

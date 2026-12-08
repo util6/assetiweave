@@ -6,6 +6,7 @@ import type {
   TargetProfileInput,
   TargetProfileRuleSet,
 } from "../types";
+import { abbreviateHomePath } from "./path";
 
 export interface AppProfileFormValues {
   accentColor: string;
@@ -35,6 +36,43 @@ export function hasProfileIdConflict(
   );
 }
 
+/**
+ * Resolves the machine-readable path to show for a target profile.
+ *
+ * The backend projects `display_target_paths` from the stored portable anchor
+ * (`@config/...`, `~/...`) without persisting it, so it must always win when
+ * present. Older backends and fixtures omit it; fall back to home
+ * abbreviation of the stored anchor. This lives in `utils/profile.ts` (not
+ * `utils/path.ts`) because the precedence rule is part of the TargetProfile
+ * contract shared with `buildTargetProfileInput`.
+ */
+export function displayProfilePath(
+  profile: Pick<TargetProfile, "display_target_paths" | "target_paths">,
+) {
+  const displayPath = profile.display_target_paths?.[0]?.trim();
+  if (displayPath) {
+    return displayPath;
+  }
+  return abbreviateHomePath(profile.target_paths[0] ?? "");
+}
+
+/**
+ * Whether the path field still holds the value the dialog seeded it with.
+ *
+ * Single source of truth for "did the user actually edit the path?". The dialog
+ * seeds its input with `displayProfilePath`, so comparing against the stored
+ * anchor instead would report every untouched custom `@config/...` profile as
+ * edited (ADR-0020: the portable anchor must survive a rename-only save). Both
+ * the submit path (`buildTargetProfileInput`) and the default-app confirmation
+ * gate (`hasTargetPathChanged`) must ask this one question here.
+ */
+export function isProfileTargetPathUnchanged(
+  profile: Pick<TargetProfile, "display_target_paths" | "target_paths">,
+  nextTargetPath: string,
+) {
+  return displayProfilePath(profile).trim() === nextTargetPath.trim();
+}
+
 export function buildTargetProfileInput(
   values: AppProfileFormValues,
   editingProfile?: TargetProfile | null,
@@ -42,6 +80,11 @@ export function buildTargetProfileInput(
   const name = values.name.trim();
   const targetPath = values.targetPath.trim();
   const baseProfile = editingProfile ?? null;
+  // An untouched path field keeps the original portable `target_paths`.
+  const targetPaths =
+    baseProfile && isProfileTargetPathUnchanged(baseProfile, targetPath)
+      ? baseProfile.target_paths
+      : [targetPath, ...(baseProfile?.target_paths.slice(1) ?? [])];
 
   return {
     app_kind: values.appKind,
@@ -57,7 +100,7 @@ export function buildTargetProfileInput(
       allow_remove: false,
     },
     supported_kinds: baseProfile?.supported_kinds ?? ["skill"],
-    target_paths: [targetPath],
+    target_paths: targetPaths,
   };
 }
 

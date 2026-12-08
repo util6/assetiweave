@@ -662,6 +662,7 @@ export interface TargetProfile {
   name: string;
   app_kind: AppKind;
   target_paths: string[];
+  display_target_paths?: string[];
   supported_kinds: AssetKind[];
   deployment_strategy: DeploymentStrategy;
   enabled: boolean;

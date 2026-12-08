@@ -30,23 +30,23 @@ fn memory_is_an_independent_default_navigation_module() {
 }
 
 #[test]
-fn opencode_default_profile_uses_cross_platform_config_anchor() {
+fn opencode_default_profile_uses_portable_home_anchor() {
     let profile = default_profiles()
         .into_iter()
         .find(|profile| profile.id == "opencode")
         .expect("opencode profile");
 
-    assert_eq!(profile.target_paths, vec!["@config/opencode/skills"]);
+    assert_eq!(profile.target_paths, vec!["~/.config/opencode/skills"]);
 }
 
 #[test]
-fn cursor_default_profile_uses_cross_platform_config_anchor() {
+fn cursor_default_profile_uses_portable_home_anchor() {
     let profile = default_profiles()
         .into_iter()
         .find(|profile| profile.id == "cursor")
         .expect("cursor profile");
 
-    assert_eq!(profile.target_paths, vec!["@config/Cursor/skills"]);
+    assert_eq!(profile.target_paths, vec!["~/.cursor/skills"]);
 }
 
 #[test]

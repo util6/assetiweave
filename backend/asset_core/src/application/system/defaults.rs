@@ -3,7 +3,7 @@
 use crate::backend::{
     application::system::default_data::{
         active_default_sources_for_tenant, default_app_shortcuts, default_navigation_model,
-        default_profiles_from_catalog, default_sources_for_tenant, is_default_app_profile_id,
+        default_profiles_from_catalog, default_sources_for_tenant,
     },
     application::AppResult,
     domain::TargetProfile,
@@ -54,8 +54,12 @@ pub async fn seed_tenant_defaults_with_catalog(
     } else {
         ensure_default_profiles_sqlx(pool, tenant_id, catalog).await?;
     }
+    // #389：这里只做「路径形态归一 + 零写入幂等」，绝不依据历史默认路径
+    // 覆盖既有目标 Profile。历史上默认目标路径的演进（如 opencode 从
+    // `@config/opencode/skills` 迁到 `~/.config/opencode/skills`）一律通过
+    // 一次性 SQL 迁移完成；常驻启动路径覆盖用户已保存的 `target_paths`
+    // 会让「改成正确路径 → 下次启动被改回去」无限重演。
     normalize_existing_profiles_sqlx(pool, tenant_id).await?;
-    normalize_default_profiles_sqlx(pool, tenant_id, catalog).await?;
 
     let default_navigation_model = default_navigation_model();
     if count_rows_sqlx(pool, tenant_id, "navigation_state").await? == 0 {
@@ -121,10 +125,20 @@ async fn normalize_existing_sources_sqlx(pool: &SqlitePool, tenant_id: &str) -> 
     Ok(())
 }
 
+/// 归一化既有目标 Profile 的路径形态（绝对路径折叠为便携锚点）。
+///
+/// ADR-0020 对存量路径收敛的约束是「幂等且零写入」：与
+/// `store::catalog::source_repo::upsert_source_sqlx` 的「只有行真的变化才
+/// 写库 / 推进修订」保持一致，这里先比较归一化结果与库中当前值，实质相同
+/// 就直接跳过。稳态（所有路径已是合法便携锚点）下不产生任何写入，也不会
+/// 推进 `asset_sources` 修订号。
 async fn normalize_existing_profiles_sqlx(pool: &SqlitePool, tenant_id: &str) -> AppResult<()> {
     for profile in load_profiles_sqlx(pool, tenant_id).await? {
-        let profile = normalize_profile_paths(profile)?;
-        upsert_profile_sqlx(pool, tenant_id, &profile).await?;
+        let normalized = normalize_profile_paths(profile.clone())?;
+        if normalized.target_paths == profile.target_paths {
+            continue;
+        }
+        upsert_profile_sqlx(pool, tenant_id, &normalized).await?;
     }
     Ok(())
 }
@@ -145,41 +159,6 @@ async fn normalize_all_tenant_paths_sqlx(pool: &SqlitePool) -> AppResult<()> {
     Ok(())
 }
 
-async fn normalize_default_profiles_sqlx(
-    pool: &SqlitePool,
-    tenant_id: &str,
-    catalog: &TargetCatalog,
-) -> AppResult<()> {
-    let defaults = default_profiles_from_catalog(catalog)
-        .into_iter()
-        .map(normalize_profile_paths)
-        .collect::<AppResult<Vec<_>>>()?;
-    let previous_defaults =
-        crate::backend::application::system::default_data::builtin_profiles_for_migration()?
-            .into_iter()
-            .map(normalize_profile_paths)
-            .collect::<AppResult<Vec<_>>>()?;
-    for profile in load_profiles_sqlx(pool, tenant_id).await? {
-        let mut profile = normalize_profile_paths(profile)?;
-        let Some(default_profile) = defaults.iter().find(|candidate| candidate.id == profile.id)
-        else {
-            continue;
-        };
-        let matches_previous_catalog = previous_defaults
-            .iter()
-            .find(|candidate| candidate.id == profile.id)
-            .is_some_and(|candidate| candidate.target_paths == profile.target_paths);
-        if matches_previous_catalog
-            || legacy_profile_target_paths(&profile.id).contains(&profile.target_paths)
-        {
-            profile.target_provider_id = default_profile.target_provider_id.clone();
-            profile.target_paths = default_profile.target_paths.clone();
-            upsert_profile_sqlx(pool, tenant_id, &profile).await?;
-        }
-    }
-    Ok(())
-}
-
 fn normalize_profile_paths(mut profile: TargetProfile) -> AppResult<TargetProfile> {
     profile.target_paths = profile
         .target_paths
@@ -187,29 +166,6 @@ fn normalize_profile_paths(mut profile: TargetProfile) -> AppResult<TargetProfil
         .map(|path| crate::backend::infrastructure::path_utils::normalize_path_for_storage(path))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(profile)
-}
-
-fn legacy_profile_target_paths(profile_id: &str) -> Vec<Vec<String>> {
-    if !is_default_app_profile_id(profile_id) && profile_id != "custom" {
-        return Vec::new();
-    }
-    let legacy_path = match profile_id {
-        "codex" => "~/.codex/assetiweave",
-        "claude" => "~/.claude/assetiweave",
-        "cursor" => "~/Library/Application Support/Cursor/assetiweave",
-        "opencode" => "~/.opencode/assetiweave",
-        "gemini" => "~/.gemini/assetiweave",
-        "antigravity" => "~/.antigravity/assetiweave",
-        "openclaw" => "~/.openclaw/assetiweave",
-        "custom" => "~/assetiweave-target",
-        _ => return Vec::new(),
-    };
-    let mut paths = vec![vec![legacy_path.to_string()]];
-    if profile_id == "opencode" {
-        paths.push(vec!["~/.opencode/skills".to_string()]);
-        paths.push(vec!["~/.config/opencode/skills".to_string()]);
-    }
-    paths
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 use super::*;
-use crate::backend::domain::{AppKind, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet};
-use crate::backend::store::Database;
-use crate::backend::store::StoreError;
+use crate::backend::domain::{
+    AppKind, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, StateDomain,
+};
+use crate::backend::store::{load_state_revisions_sqlx, Database, StoreError};
 use uuid::Uuid;
 
 #[test]
@@ -25,6 +26,29 @@ fn legacy_profile_payload_derives_a_provider_id_and_round_trips() {
     let encoded = serde_json::to_string(&migrated).expect("encode migrated profile");
     let decoded: TargetProfile = serde_json::from_str(&encoded).expect("decode migrated profile");
     assert_eq!(decoded.target_provider_id, "codex");
+}
+
+/// #389: payloads written before `display_target_paths` existed must still
+/// decode; serde `default` yields the empty (read-only) projection.
+#[test]
+fn profile_payload_without_display_target_paths_still_decodes() {
+    let legacy = serde_json::json!({
+        "id": "custom-app",
+        "name": "Custom App",
+        "app_kind": "custom",
+        "target_provider_id": "custom",
+        "target_paths": ["@config/CustomApp/skills"],
+        "supported_kinds": ["skill"],
+        "deployment_strategy": "symlink_to_source",
+        "enabled": true,
+        "include": { "kinds": ["skill"], "tags": [], "groups": [], "sources": [], "path_patterns": [] },
+        "exclude": { "kinds": ["unclassified"], "tags": [], "groups": [], "sources": [], "path_patterns": [] },
+        "safety": { "allow_remove": false, "allow_overwrite": false }
+    });
+    let profile: TargetProfile = serde_json::from_value(legacy).expect("decode pre-#389 payload");
+
+    assert!(profile.display_target_paths.is_empty());
+    assert_eq!(profile.target_paths, vec!["@config/CustomApp/skills"]);
 }
 
 #[tokio::test]
@@ -143,6 +167,127 @@ async fn sqlx_profile_repo_preserves_target_paths_without_host_normalization() {
     cleanup_database(&db_path);
 }
 
+/// ADR-0025 + ADR-0020: pure store-level revision & zero-write invariants.
+/// Insert/change/delete bump `asset_sources` once in the same transaction;
+/// unchanged upserts (even with `display_target_paths`) and no-op deletes
+/// neither write `profiles` nor move any domain revision.
+#[tokio::test]
+async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-profile-repo-revisions-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = Database::open_async(&db_path).await.expect("open database");
+    sqlx::query("CREATE TABLE profiles_write_probe (writes INTEGER NOT NULL)")
+        .execute(database.pool())
+        .await
+        .expect("create probe table");
+    sqlx::query("INSERT INTO profiles_write_probe (writes) VALUES (0)")
+        .execute(database.pool())
+        .await
+        .expect("init probe count");
+    sqlx::query(
+        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON profiles \
+         BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
+    )
+    .execute(database.pool())
+    .await
+    .expect("create insert trigger");
+    sqlx::query(
+        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON profiles \
+         BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
+    )
+    .execute(database.pool())
+    .await
+    .expect("create update trigger");
+
+    let baseline = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read baseline");
+    let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let profile = test_profile("profile-store-bump");
+
+    upsert_profile_sqlx(database.pool(), "default", &profile)
+        .await
+        .expect("insert profile");
+    let after_insert = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after insert");
+    let writes_after_insert: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
+    assert_eq!(writes_after_insert, 1);
+    assert_eq!(
+        after_insert.revision(StateDomain::AssetSources),
+        asset_baseline + 1
+    );
+
+    let mut round_tripped = profile.clone();
+    round_tripped.display_target_paths = vec!["~/Library/Application Support/test".to_string()];
+    upsert_profile_sqlx(database.pool(), "default", &round_tripped)
+        .await
+        .expect("unchanged upsert with display paths");
+    let after_noop = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after unchanged upsert");
+    let writes_after_noop: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
+    assert_eq!(
+        writes_after_noop, 1,
+        "unchanged profile upsert must not write to profiles table"
+    );
+    assert_eq!(
+        after_noop.revision(StateDomain::AssetSources),
+        asset_baseline + 1
+    );
+
+    let mut renamed = profile.clone();
+    renamed.name = "Renamed store profile".to_string();
+    upsert_profile_sqlx(database.pool(), "default", &renamed)
+        .await
+        .expect("update profile name");
+    let after_update = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after update");
+    let writes_after_update: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
+    assert_eq!(writes_after_update, 2);
+    assert_eq!(
+        after_update.revision(StateDomain::AssetSources),
+        asset_baseline + 2
+    );
+
+    delete_profile_sqlx(database.pool(), "default", "non-existent-profile")
+        .await
+        .expect("delete missing profile");
+    let after_noop_delete = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after noop delete");
+    assert_eq!(
+        after_noop_delete.revision(StateDomain::AssetSources),
+        asset_baseline + 2
+    );
+
+    delete_profile_sqlx(database.pool(), "default", &profile.id)
+        .await
+        .expect("delete existing profile");
+    let after_delete = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after delete");
+    assert_eq!(
+        after_delete.revision(StateDomain::AssetSources),
+        asset_baseline + 3
+    );
+
+    drop(database);
+    cleanup_database(&db_path);
+}
+
 fn test_profile(id: &str) -> TargetProfile {
     TargetProfile {
         id: id.to_string(),
@@ -150,6 +295,7 @@ fn test_profile(id: &str) -> TargetProfile {
         app_kind: Some(AppKind::Codex),
         target_provider_id: "codex".to_string(),
         target_paths: vec![format!("/tmp/{id}")],
+        display_target_paths: Vec::new(),
         supported_kinds: vec![AssetKind::Skill],
         deployment_strategy: DeploymentStrategy::SymlinkToSource,
         enabled: true,
