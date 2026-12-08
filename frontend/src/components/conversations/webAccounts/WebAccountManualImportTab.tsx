@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ClipboardPaste, Loader2 } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { importWebAccountFromManualInput } from "../../../services/accounts";
+import { notify } from "../../../store/notifications/notificationStore";
 import { cn } from "../../../lib/utils";
 import { controlRecipe } from "../../../theme/recipes";
 import { formatErrorMessage } from "../../../utils/error";
@@ -39,8 +40,7 @@ export function WebAccountManualImportTab({
   );
   const [input, setInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [formatHint, setFormatHint] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   async function handleSubmit() {
     const trimmed = input.trim();
@@ -48,13 +48,12 @@ export function WebAccountManualImportTab({
       return;
     }
     if (MASKED_CREDENTIAL_PATTERN.test(trimmed)) {
-      setError(t("conversation.webAccounts.wizard.manualMasked"));
-      setFormatHint(false);
+      setValidationError(t("conversation.webAccounts.wizard.manualMasked"));
       return;
     }
     setSubmitting(true);
-    setError(null);
-    setFormatHint(false);
+    setValidationError(null);
+    notify.dismissByDedupeKey("web-accounts:manual-import:error");
     try {
       const result = await importWebAccountFromManualInput({
         site_id: siteId,
@@ -69,13 +68,14 @@ export function WebAccountManualImportTab({
       setInput("");
       await onCompleted();
     } catch (cause) {
-      setError(
-        formatErrorMessage(
-          cause,
-          t("conversation.webAccounts.common.actionFailed"),
-        ),
+      const rawMessage = formatErrorMessage(
+        cause,
+        t("conversation.webAccounts.common.actionFailed"),
       );
-      setFormatHint(true);
+      notify.error(
+        `${rawMessage}\n${t("conversation.webAccounts.wizard.manualFormatUnknown")}`,
+        { dedupeKey: "web-accounts:manual-import:error" },
+      );
     } finally {
       setSubmitting(false);
     }
@@ -108,27 +108,18 @@ export function WebAccountManualImportTab({
         disabled={submitting}
         onChange={(event) => {
           setInput(event.target.value);
-          if (error) {
-            setError(null);
-            setFormatHint(false);
+          if (validationError) {
+            setValidationError(null);
           }
         }}
         placeholder={t("conversation.webAccounts.wizard.manualPlaceholder")}
         value={input}
       />
 
-      {error ? (
-        <div
-          className="grid gap-1 rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2"
-          role="alert"
-        >
-          <span className="text-body-sm text-status-remove">{error}</span>
-          {formatHint ? (
-            <span className="text-caption text-on-surface-variant">
-              {t("conversation.webAccounts.wizard.manualFormatUnknown")}
-            </span>
-          ) : null}
-        </div>
+      {validationError ? (
+        <p className="text-body-sm text-status-remove" role="alert">
+          {validationError}
+        </p>
       ) : null}
 
       <Button

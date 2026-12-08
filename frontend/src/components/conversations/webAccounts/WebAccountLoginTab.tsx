@@ -211,7 +211,7 @@ export function WebAccountLoginTab({
           </div>
         ) : (
           <div
-            className="rounded-xl border border-status-warning/35 bg-status-warning/10 px-3 py-2.5 text-body-sm text-status-warning"
+            className="rounded-xl border border-status-conflict/35 bg-status-conflict/10 px-3 py-2.5 text-body-sm text-status-conflict"
             role="status"
           >
             {t("conversation.webAccounts.wizard.loginResultUnrecognized")}

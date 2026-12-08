@@ -12,6 +12,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
 import { TaskCenterProvider } from "../../app/backgroundTasks/TaskCenterProvider";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { defaultSettings } from "../../store/settings/settingsSchema";
@@ -280,7 +281,18 @@ function renderPage(recordKind: "session" | "web") {
   );
 }
 
-describe("ConversationsPage web account switcher integration", () => {
+function openAccountMenu() {
+  const trigger = screen.getByRole("button", { name: "Web account switcher" });
+  // jsdom 中所有元素 rect 均为 (0,0,0,0)；传入非零坐标避免与 ResizableColumns 分隔条在 (0,0) 的捕获期碰撞。
+  fireEvent.pointerDown(trigger, {
+    button: 0,
+    ctrlKey: false,
+    clientX: 200,
+    clientY: 200,
+  });
+}
+
+describe("ConversationsPage web account toolbar integration", () => {
   beforeEach(() => {
     queryClient = new QueryClient({
       defaultOptions: {
@@ -327,33 +339,59 @@ describe("ConversationsPage web account switcher integration", () => {
   });
 
   afterEach(() => {
+    useNotificationStore.getState().clear();
     resetWorkspaceUiStores();
     cleanup();
     vi.unstubAllGlobals();
   });
 
-  it("does not render web account switcher or query accounts in local session mode", async () => {
+  it("does not render web account toolbar control or query accounts in local session mode", async () => {
     renderPage("session");
 
     await waitFor(() =>
       expect(listConversationSessionsMock).toHaveBeenCalledTimes(1),
     );
+    expect(screen.queryByTestId("web-account-toolbar-control")).toBeNull();
     expect(screen.queryByTestId("web-account-switcher-bar")).toBeNull();
+    expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
     expect(listAccountsMock).not.toHaveBeenCalled();
   });
 
-  it("filters web record sessions by source_id when clicking account pills and restores all on All Accounts", async () => {
+  it("embeds web account control inside the single toolbar with zero banners between toolbar and content", async () => {
+    const { container } = renderPage("web");
+
+    const control = await screen.findByTestId("web-account-toolbar-control");
+    const toolbarRoot = container.querySelector("[data-toolbar-root]");
+    expect(toolbarRoot?.contains(control)).toBe(true);
+    expect(screen.queryByTestId("web-account-switcher-bar")).toBeNull();
+    expect(screen.queryByTestId("web-account-reauth-banner")).toBeNull();
+
+    const toolbarSlot = container.querySelector("[data-workspace-toolbar]");
+    expect(toolbarSlot).not.toBeNull();
+    const contentSibling = toolbarSlot?.nextElementSibling;
+    expect(contentSibling).not.toBeNull();
+    expect(
+      contentSibling?.querySelector("[data-render-safe-scroll-surface]"),
+    ).not.toBeNull();
+  });
+
+  it("filters web record sessions by source_id when selecting an account and restores all on All Accounts", async () => {
     renderPage("web");
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     expect(listAccountsMock).toHaveBeenCalledWith({
       domain: "web",
     });
 
     await screen.findByText("ChatGPT Session");
+    await screen.findByText("All Accounts");
+    expect(
+      screen.getByTestId("web-account-toolbar-control").textContent,
+    ).toContain("2");
 
+    openAccountMenu();
     fireEvent.click(
-      screen.getByRole("button", { name: /· personal@gmail\.com/i }),
+      await screen.findByRole("menuitem", { name: /personal@gmail\.com/i }),
     );
 
     await waitFor(() =>
@@ -374,9 +412,11 @@ describe("ConversationsPage web account switcher integration", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /All Accounts/i }));
+    openAccountMenu();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /All Accounts/i }),
+    );
 
-    // 回到「全部账号」口径：缓存里的全量会话直接复用，界面上两个账号的会话都在。
     await waitFor(() => {
       expect(
         listWebRecordSessionsMock.mock.calls.some(
@@ -387,7 +427,7 @@ describe("ConversationsPage web account switcher integration", () => {
     expect(await screen.findByText("Gemini Session")).toBeTruthy();
   });
 
-  it("disables conflicting sync actions during web sync while keeping existing record browsing enabled", async () => {
+  it("disables conflicting sync actions during web sync while keeping record browsing and switcher enabled", async () => {
     conversationSyncTaskMock.current = {
       id: "sync-running-web",
       record_kind: "web",
@@ -396,15 +436,22 @@ describe("ConversationsPage web account switcher integration", () => {
 
     renderPage("web");
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     await screen.findByText("ChatGPT Session");
 
-    const syncAllButtons = screen.getAllByRole("button", {
+    const primarySyncBtn = screen.getByRole("button", {
       name: "Syncing...",
-    }) as HTMLButtonElement[];
-    for (const button of syncAllButtons) {
-      expect(button.disabled).toBe(true);
-    }
+    }) as HTMLButtonElement;
+    const quickSyncBtn = screen.getByRole("button", {
+      name: "Sync All",
+    }) as HTMLButtonElement;
+    const switcherBtn = screen.getByRole("button", {
+      name: "Web account switcher",
+    }) as HTMLButtonElement;
+
+    expect(primarySyncBtn.disabled).toBe(true);
+    expect(quickSyncBtn.disabled).toBe(true);
+    expect(switcherBtn.disabled).toBe(false);
 
     const sessionButton = screen.getByRole("button", {
       name: /Open session ChatGPT Session/i,
@@ -418,7 +465,7 @@ describe("ConversationsPage web account switcher integration", () => {
   it("auto-refreshes web accounts and web record sessions on terminal task-updated events", async () => {
     renderPage("web");
 
-    await screen.findByTestId("web-account-switcher-bar");
+    await screen.findByTestId("web-account-toolbar-control");
     await waitFor(() => expect(listAccountsMock).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(listWebRecordSessionsMock).toHaveBeenCalledTimes(1),

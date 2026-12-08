@@ -81,6 +81,7 @@ import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagF
 import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
+import { WebAccountToolbarControl } from "../../components/conversations/webAccounts/WebAccountToolbarControl";
 import { WebAccountWorkspace } from "../../components/conversations/webAccounts/WebAccountWorkspace";
 import {
   ConversationLoadingState,
@@ -1107,21 +1108,16 @@ export function ConversationsPage({
 
     if (syncTask.status === "failed") {
       handledSyncTaskIdRef.current = syncTask.id;
-      onNotifyError(
-        syncTask.error?.message ?? t("conversation.sync.description.failed"),
-      );
     }
   }, [
     currentRecordKind,
     onNotifyError,
     refreshCatalog,
     syncTask,
-    syncTask?.error?.message,
     syncTask?.id,
     syncTask?.progress?.completed_adapter_ids,
     syncTask?.record_kind,
     syncTask?.status,
-    t,
   ]);
 
   async function handleSync() {
@@ -1446,6 +1442,22 @@ export function ConversationsPage({
         compact={appSettings.conversations.sessionToolbarCompact}
         leading={
           <>
+            {webRecordMode ? (
+              <WebAccountToolbarControl
+                accounts={webAccountWorkspace.accounts}
+                loading={webAccountWorkspace.accountsLoading}
+                onManageAccounts={webAccountWorkspace.openManage}
+                onSelectAccount={webAccountWorkspace.selectAccount}
+                onSyncAccount={(account) =>
+                  void webAccountWorkspace.syncAccount(account)
+                }
+                onSyncAll={() => void webAccountWorkspace.syncAll()}
+                onVerifyAccount={webAccountWorkspace.verifyAccount}
+                selectedSourceId={webAccountWorkspace.selectedSourceId}
+                syncRunning={webAccountWorkspace.syncRunning}
+                t={t}
+              />
+            ) : null}
             <DebouncedToolbarSearch
               className="w-[min(22rem,100%)] max-[980px]:w-64"
               commitDelayMs={SESSION_SEARCH_COMMIT_DELAY_MS}
@@ -1705,7 +1717,6 @@ export function ConversationsPage({
       <WebAccountWorkspace
         onNotifyError={onNotifyError}
         onNotifySuccess={(message) => onNotify({ message, tone: "success" })}
-        sessionView={sessionView}
         t={t}
         workspace={webAccountWorkspace}
       />

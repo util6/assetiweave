@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import {
@@ -8,6 +8,7 @@ import {
   startWebAccountsSyncTask,
   verifyAccount,
 } from "../../../services/accounts";
+import { notify } from "../../../store/notifications/notificationStore";
 import type { AccountView } from "../../../types/accounts";
 import { formatErrorMessage } from "../../../utils/error";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
@@ -30,7 +31,7 @@ export interface WebAccountManagerDialogProps {
   onClose: () => void;
   onAccountsChanged: () => void | Promise<void>;
   onNotify?: (message: string) => void;
-  onNotifyError: (message: string) => void;
+  onNotifyError?: (message: string) => void;
   t: Translator;
 }
 
@@ -47,6 +48,21 @@ export function WebAccountManagerDialog({
   t,
 }: WebAccountManagerDialogProps) {
   const [wizardOpen, setWizardOpen] = useState(false);
+  const lastReportedErrorRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !error) {
+      lastReportedErrorRef.current = null;
+      return;
+    }
+    if (lastReportedErrorRef.current !== error) {
+      lastReportedErrorRef.current = error;
+      notify.error(
+        t("conversation.webAccounts.manage.loadFailed", { message: error }),
+        { dedupeKey: "web-accounts:manage:load-error" },
+      );
+    }
+  }, [error, open, t]);
 
   if (!open) {
     return null;
@@ -56,7 +72,7 @@ export function WebAccountManagerDialog({
   const fallbackError = t("conversation.webAccounts.common.actionFailed");
 
   function reportError(cause: unknown) {
-    onNotifyError(formatErrorMessage(cause, fallbackError));
+    notify.error(formatErrorMessage(cause, fallbackError));
   }
 
   async function handleTest(account: AccountView) {
@@ -65,7 +81,7 @@ export function WebAccountManagerDialog({
       if (result.verified) {
         onNotify?.(t("conversation.webAccounts.action.testSuccess"));
       } else {
-        onNotifyError(
+        notify.error(
           result.message?.trim() ||
             t("conversation.webAccounts.action.testFailed"),
         );
@@ -180,17 +196,6 @@ export function WebAccountManagerDialog({
             </p>
           ) : null}
 
-          {error ? (
-            <p
-              className="rounded-xl border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove"
-              role="alert"
-            >
-              {t("conversation.webAccounts.manage.loadFailed", {
-                message: error,
-              })}
-            </p>
-          ) : null}
-
           {!loading && !error && accounts.length === 0 ? (
             <div className="grid justify-items-center gap-3 rounded-2xl border border-dashed border-theme-card-border bg-theme-card/45 px-4 py-10 text-center">
               <p className="text-body-sm text-on-surface-variant">
@@ -255,7 +260,7 @@ export function WebAccountManagerDialog({
             await onAccountsChanged();
           }}
           onNotify={onNotify}
-          onNotifyError={onNotifyError}
+          onNotifyError={onNotifyError ?? ((message) => notify.error(message))}
           open
           t={t}
         />

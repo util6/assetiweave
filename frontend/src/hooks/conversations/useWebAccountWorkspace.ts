@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import { isWebAccountTask } from "../../app/backgroundTasks/webAccountTasks";
 import { accountKeys } from "../../app/query/accountQueries";
 import type { QueryScope } from "../../app/query/catalogQueries";
+import { useI18n } from "../../i18n/I18nProvider";
 import { startWebAccountsSyncTask } from "../../services/accounts";
+import { notify } from "../../store/notifications/notificationStore";
 import type { AccountView } from "../../types/accounts";
 import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
 import { canonicalConversationAppId } from "../../utils/conversationIds";
@@ -14,6 +16,16 @@ import { useWebAccounts } from "./useWebAccounts";
 
 /** 任务中心未挂载时的稳定空引用，避免每次渲染都新建数组导致派生状态抖动。 */
 const EMPTY_TASKS: TaskView[] = [];
+const WEB_ACCOUNT_REAUTH_DEDUPE_KEY = "web-accounts:needs-reauth";
+
+function accountPrimaryLabel(account: AccountView): string {
+  return (
+    account.account.account_identifier?.trim() ||
+    account.account.display_name.trim() ||
+    account.web_sync?.site_id?.trim() ||
+    account.account.provider.trim()
+  );
+}
 
 export interface UseWebAccountWorkspaceParams {
   activeScope: QueryScope;
@@ -63,6 +75,7 @@ export function useWebAccountWorkspace({
   onNotifyError,
   onSelectApp,
 }: UseWebAccountWorkspaceParams): WebAccountWorkspaceState {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const taskCenter = useOptionalTaskCenter();
   const taskCenterTasks = taskCenter?.tasks ?? EMPTY_TASKS;
@@ -170,6 +183,62 @@ export function useWebAccountWorkspace({
     },
     [accountsChanged, onNotifyError],
   );
+
+  const notifiedReauthIdsRef = useRef<Set<string>>(new Set());
+  const verifyAccountRef = useRef(verifyAccount);
+  verifyAccountRef.current = verifyAccount;
+  const openManageRef = useRef(openManage);
+  openManageRef.current = openManage;
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    if (reauthAccounts.length === 0) {
+      if (notifiedReauthIdsRef.current.size > 0) {
+        notifiedReauthIdsRef.current.clear();
+        notify.dismissByDedupeKey(WEB_ACCOUNT_REAUTH_DEDUPE_KEY);
+      }
+      return;
+    }
+
+    const hasNewReauthAccount = reauthAccounts.some(
+      (item) => !notifiedReauthIdsRef.current.has(item.account.id),
+    );
+    notifiedReauthIdsRef.current = new Set(
+      reauthAccounts.map((item) => item.account.id),
+    );
+    if (!hasNewReauthAccount) {
+      return;
+    }
+
+    const names = reauthAccounts
+      .map(accountPrimaryLabel)
+      .join(tRef.current("conversation.webAccounts.banner.nameSeparator"));
+
+    notify.warning(
+      {
+        messageKey: "conversation.webAccounts.banner.needsReauthDescription",
+        messageParams: { names },
+      },
+      {
+        dedupeKey: WEB_ACCOUNT_REAUTH_DEDUPE_KEY,
+        action:
+          reauthAccounts.length === 1
+            ? {
+                labelKey: "conversation.webAccounts.banner.verifyNow",
+                onClick: () => verifyAccountRef.current(reauthAccounts[0]!),
+              }
+            : {
+                labelKey: "conversation.webAccounts.manage",
+                onClick: () => openManageRef.current(),
+              },
+      },
+    );
+  }, [enabled, reauthAccounts]);
 
   return {
     accounts,
