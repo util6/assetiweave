@@ -5,6 +5,7 @@ import {
   buildTargetProfileInput,
   defaultAppShortcut,
   deriveProfileId,
+  displayProfilePath,
   hasProfileIdConflict,
   targetProfileFromInput,
 } from "./profile";
@@ -43,6 +44,83 @@ describe("profile helpers", () => {
       supported_kinds: ["skill"],
       target_paths: ["~/team-app/skills"],
     });
+  });
+
+  it("prefers the backend display path over the stored portable anchor", () => {
+    expect(
+      displayProfilePath({
+        ...profile("custom"),
+        display_target_paths: [
+          "~/Library/Application Support/CustomApp/skills",
+        ],
+        target_paths: ["@config/CustomApp/skills"],
+      }),
+    ).toBe("~/Library/Application Support/CustomApp/skills");
+  });
+
+  it("falls back to home abbreviation when display_target_paths is absent", () => {
+    expect(displayProfilePath(profile("team-app"))).toBe("~/team-app/skills");
+    expect(
+      displayProfilePath({
+        ...profile("team-app"),
+        display_target_paths: [],
+        target_paths: ["/Users/alice/team-app/skills"],
+      }),
+    ).toBe("~/team-app/skills");
+    expect(
+      displayProfilePath({
+        ...profile("team-app"),
+        display_target_paths: undefined,
+      }),
+    ).not.toContain("undefined");
+  });
+
+  it("keeps the original portable anchor when the path input is untouched", () => {
+    const editingProfile = {
+      ...profile("custom"),
+      display_target_paths: ["~/Library/Application Support/CustomApp/skills"],
+      name: "CustomApp",
+      target_paths: ["@config/CustomApp/skills"],
+    };
+
+    const input = buildTargetProfileInput(
+      {
+        accentColor: "#8c909f",
+        appKind: "custom",
+        displayIcon: "C",
+        enabled: true,
+        name: "Renamed CustomApp",
+        shortcutEnabled: true,
+        targetPath: "~/Library/Application Support/CustomApp/skills",
+      },
+      editingProfile,
+    );
+
+    expect(input.name).toBe("Renamed CustomApp");
+    expect(input.target_paths).toEqual(["@config/CustomApp/skills"]);
+  });
+
+  it("submits the new path when the user actually changes it", () => {
+    const editingProfile = {
+      ...profile("custom"),
+      display_target_paths: ["~/Library/Application Support/CustomApp/skills"],
+      target_paths: ["@config/CustomApp/skills"],
+    };
+
+    expect(
+      buildTargetProfileInput(
+        {
+          accentColor: "#8c909f",
+          appKind: "custom",
+          displayIcon: "C",
+          enabled: true,
+          name: "CustomApp",
+          shortcutEnabled: true,
+          targetPath: "~/.config/custom-app/skills",
+        },
+        editingProfile,
+      ).target_paths,
+    ).toEqual(["~/.config/custom-app/skills"]);
   });
 
   it("identifies protected default app profiles", () => {
