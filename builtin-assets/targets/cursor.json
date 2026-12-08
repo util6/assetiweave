@@ -5,7 +5,7 @@
   "default_targets": [
     {
       "asset_kind": "skill",
-      "path": "@config/Cursor/skills"
+      "path": "~/.cursor/skills"
     }
   ],
   "supported_kinds": [

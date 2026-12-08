@@ -53,6 +53,17 @@
 - `CatalogAsset.display_path` 继续提供折叠展示形态。
 - 前端 `Asset` 类型同步改为 `stored_path`。`reveal_path` 命令本就走 `expand_path`，因此传锚点即可，无需前端自行拼接 home。
 
+### 6. 锚点选择边界：`@config/` 只属于 OS 原生应用配置根
+
+`@config/` 解析为操作系统原生桌面应用配置根目录（macOS 为 `~/Library/Application Support`，Windows 为 `%APPDATA%`，Linux 为 `$XDG_CONFIG_HOME` / `~/.config`），仅适用于真正遵循该约定的应用数据。
+
+凡跨平台 CLI 与宿主 Agent 遵循 `~/.config/<app>`（XDG）或 `~/.<app>` 约定，其内置目标 Profile 默认路径一律使用 `~/` 便携锚点，不得借用 `@config/`：
+
+- OpenCode 默认 Skill 路径为 `~/.config/opencode/skills`（而非 `@config/opencode/skills`）。
+- Cursor 默认 Skill 路径为 `~/.cursor/skills`（而非 `@config/Cursor/skills`）。
+
+`@config/` 仍可作为合法的展示/存储锚点被自定义路径使用，但不得作为这类应用的默认值，否则会在 macOS 上把挂载指向宿主实际不扫描的 `~/Library/Application Support` 目录，导致「挂载成功、宿主不可见」的静默错配。
+
 ---
 
 ## 后果
