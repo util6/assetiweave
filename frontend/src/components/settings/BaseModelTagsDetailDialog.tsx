@@ -10,8 +10,8 @@ import type {
   ModelTagDefinition,
   ModelTagUpsertInput,
 } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import { ModelTagEditorDialog } from "./ModelTagEditorDialog";
-import { PricingPanelNotice } from "./ModelManagementPrimitives";
 
 interface BaseModelTagsDetailDialogProps {
   open: boolean;
@@ -35,16 +35,12 @@ export const BaseModelTagsDetailDialog: React.FC<
   onClose,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
-  const [actionError, setActionError] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editorError, setEditorError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSearchQuery("");
-    setActionError(null);
     setEditorOpen(false);
-    setEditorError(null);
   }, [open, baseModel.baseModelId]);
 
   const assignedSet = useMemo(
@@ -70,7 +66,6 @@ export const BaseModelTagsDetailDialog: React.FC<
 
   const handleToggleTag = async (tagId: string) => {
     if (!onSetModelTags) return;
-    setActionError(null);
     const nextSet = new Set(assignedSet);
     if (nextSet.has(tagId)) {
       nextSet.delete(tagId);
@@ -83,28 +78,32 @@ export const BaseModelTagsDetailDialog: React.FC<
     try {
       await onSetModelTags(baseModel.baseModelId, nextOrdered);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
   const handleClearAll = async () => {
     if (!onSetModelTags || orderedAssignedTags.length === 0) return;
-    setActionError(null);
     try {
       await onSetModelTags(baseModel.baseModelId, []);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
   const handleCreateTag = async (input: ModelTagUpsertInput) => {
     if (!onUpsertTag) return;
-    setEditorError(null);
     try {
       await onUpsertTag(input);
       setEditorOpen(false);
     } catch (err) {
-      setEditorError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
@@ -180,10 +179,6 @@ export const BaseModelTagsDetailDialog: React.FC<
             )}
           </div>
 
-          {actionError ? (
-            <PricingPanelNotice notice={{ type: "error", text: actionError }} />
-          ) : null}
-
           <div className="flex flex-wrap items-center gap-2">
             <ToolbarSearch
               value={searchQuery}
@@ -197,7 +192,6 @@ export const BaseModelTagsDetailDialog: React.FC<
                 variant="outline"
                 disabled={saving}
                 onClick={() => {
-                  setEditorError(null);
                   setEditorOpen(true);
                 }}
               >
@@ -259,12 +253,10 @@ export const BaseModelTagsDetailDialog: React.FC<
           open={editorOpen}
           editingTag={null}
           saving={saving}
-          error={editorError}
           layer="top"
           onSubmit={handleCreateTag}
           onClose={() => {
             setEditorOpen(false);
-            setEditorError(null);
           }}
         />
       ) : null}

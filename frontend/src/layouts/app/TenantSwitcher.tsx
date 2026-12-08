@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { useI18n } from "../../i18n/I18nProvider";
+import { notify } from "../../store/notifications/notificationStore";
 import type { Tenant, TenantCreateParams } from "../../types";
 
 export function TenantSwitcher({
@@ -73,7 +74,6 @@ export function TenantSwitcher({
 export function TenantSwitcherDialog({
   activeTenant,
   busy,
-  error,
   loading,
   onClose,
   onCreateTenant,
@@ -94,7 +94,6 @@ export function TenantSwitcherDialog({
   const selectId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLButtonElement>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
 
@@ -102,18 +101,18 @@ export function TenantSwitcherDialog({
   const activeTenantId = activeTenant?.id ?? "";
   const displayedTenants =
     tenants.length > 0 ? tenants : activeTenant ? [activeTenant] : [];
-  const errorText = localError ?? error ?? null;
 
   async function handleSwitch(nextTenantId: string) {
     if (!nextTenantId || nextTenantId === activeTenantId) {
       return;
     }
 
-    setLocalError(null);
     try {
       await onSwitchTenant(nextTenantId);
     } catch (nextError) {
-      setLocalError(errorMessage(nextError));
+      notify.error(errorMessage(nextError), {
+        dedupeKey: "tenant-switcher-error",
+      });
     }
   }
 
@@ -122,11 +121,12 @@ export function TenantSwitcherDialog({
     const trimmedName = name.trim();
     const trimmedSlug = slug.trim();
     if (!trimmedName) {
-      setLocalError(t("tenant.error.nameRequired"));
+      notify.error(t("tenant.error.nameRequired"), {
+        dedupeKey: "tenant-switcher-error",
+      });
       return;
     }
 
-    setLocalError(null);
     try {
       await onCreateTenant({
         name: trimmedName,
@@ -137,7 +137,9 @@ export function TenantSwitcherDialog({
       setSlug("");
       onClose();
     } catch (nextError) {
-      setLocalError(errorMessage(nextError));
+      notify.error(errorMessage(nextError), {
+        dedupeKey: "tenant-switcher-error",
+      });
     }
   }
 
@@ -233,15 +235,6 @@ export function TenantSwitcherDialog({
             </Button>
           </div>
         </form>
-
-        {errorText ? (
-          <p
-            className="rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-body-sm text-status-danger"
-            role="alert"
-          >
-            {errorText}
-          </p>
-        ) : null}
       </div>
     </DialogFrame>
   );
@@ -260,7 +253,7 @@ function Field({
     <label className="grid gap-1.5 text-body-sm font-semibold text-on-surface">
       <span>
         {label}
-        {required ? <span className="text-status-danger"> *</span> : null}
+        {required ? <span className="text-status-remove"> *</span> : null}
       </span>
       {children}
     </label>

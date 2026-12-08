@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -10,12 +11,49 @@ import {
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { NotificationBanner } from "../../components/notifications/NotificationBanner";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
+import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { Tenant } from "../../types";
 import { TenantSwitcher, TenantSwitcherDialog } from "./TenantSwitcher";
 
-afterEach(cleanup);
+function createTestQueryClient() {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: Infinity,
+      },
+    },
+  });
+  client.setQueryData(appSettingsKey, {
+    config_dir: "/tmp/config",
+    config_path: "/tmp/config/settings.json",
+    conversation_adapter_dir: "/tmp/adapters",
+    settings: defaultSettings,
+  });
+  return client;
+}
+
+beforeEach(() => {
+  useNotificationStore.getState().clear();
+});
+
+afterEach(() => {
+  cleanup();
+  useNotificationStore.getState().clear();
+});
 
 describe("TenantSwitcher", () => {
   beforeAll(() => {
@@ -103,6 +141,53 @@ describe("TenantSwitcher", () => {
     expect(screen.getByText("Default Workspace")).not.toBeNull();
   });
 
+  it("broadcasts switch tenant failures to NotificationBanner without rendering inline alerts", async () => {
+    const onSwitchTenant = vi
+      .fn()
+      .mockRejectedValue(new Error("switch tenant failed"));
+
+    renderTenantManager({ onSwitchTenant });
+
+    fireEvent.click(screen.getByRole("button", { name: "Tenants" }));
+    const select = screen.getByRole("combobox", { name: "Switch tenant" });
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Client A" }));
+
+    const region = await screen.findByRole("region", {
+      name: "Notifications",
+      hidden: true,
+    });
+    expect(region.textContent).toContain("switch tenant failed");
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+
+  it("broadcasts create tenant failures to NotificationBanner and uses legal status-remove token for required asterisk", async () => {
+    const onCreateTenant = vi
+      .fn()
+      .mockRejectedValue(new Error("duplicate tenant slug"));
+
+    renderTenantManager({ onCreateTenant });
+
+    fireEvent.click(screen.getByRole("button", { name: "Tenants" }));
+    const dialog = screen.getByRole("dialog");
+    const asterisk = within(dialog).getByText("*");
+    expect(asterisk.className).toContain("text-status-remove");
+    expect(asterisk.className).not.toContain("text-status-danger");
+
+    fireEvent.change(screen.getByLabelText("Tenant name *"), {
+      target: { value: "Client B" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create tenant" }));
+
+    const region = await screen.findByRole("region", {
+      name: "Notifications",
+      hidden: true,
+    });
+    expect(region.textContent).toContain("duplicate tenant slug");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+
   function renderTenantSwitcher(
     overrides: Partial<ComponentProps<typeof TenantSwitcher>> = {},
   ) {
@@ -123,35 +208,39 @@ describe("TenantSwitcher", () => {
   function renderTenantManager(
     overrides: Partial<ComponentProps<typeof TenantSwitcherDialog>> = {},
   ) {
+    const queryClient = createTestQueryClient();
     function Fixture() {
       const [open, setOpen] = useState(false);
       return (
-        <I18nProvider>
-          <aside data-testid="side-rail-action">
-            <TenantSwitcher
-              activeTenant={defaultTenant}
-              busy={false}
-              loading={false}
-              onOpen={() => setOpen(true)}
-              open={open}
-            />
-          </aside>
-          <main data-testid="main-content-dialog-root">
-            {open ? (
-              <TenantSwitcherDialog
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider>
+            <aside data-testid="side-rail-action">
+              <TenantSwitcher
                 activeTenant={defaultTenant}
                 busy={false}
-                error={null}
                 loading={false}
-                onClose={() => setOpen(false)}
-                onCreateTenant={vi.fn().mockResolvedValue(defaultTenant)}
-                onSwitchTenant={vi.fn().mockResolvedValue(defaultTenant)}
-                tenants={[defaultTenant, clientTenant]}
-                {...overrides}
+                onOpen={() => setOpen(true)}
+                open={open}
               />
-            ) : null}
-          </main>
-        </I18nProvider>
+            </aside>
+            <main data-testid="main-content-dialog-root">
+              {open ? (
+                <TenantSwitcherDialog
+                  activeTenant={defaultTenant}
+                  busy={false}
+                  error={null}
+                  loading={false}
+                  onClose={() => setOpen(false)}
+                  onCreateTenant={vi.fn().mockResolvedValue(defaultTenant)}
+                  onSwitchTenant={vi.fn().mockResolvedValue(defaultTenant)}
+                  tenants={[defaultTenant, clientTenant]}
+                  {...overrides}
+                />
+              ) : null}
+            </main>
+            <NotificationBanner />
+          </I18nProvider>
+        </QueryClientProvider>
       );
     }
 

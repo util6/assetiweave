@@ -60,6 +60,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/foundation/Badge";
 import { Panel } from "@/components/foundation/Panel";
 import { Input } from "@/components/ui/input";
 import { SimpleSelect } from "@/components/ui/select";
@@ -84,6 +85,10 @@ import { SkillBackupLibraryDialog } from "../backup/SkillBackupLibraryDialog";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { AgentCapabilityDialog } from "./AgentCapabilityDialog";
 import { ModelManagementSettingsPanel } from "./ModelManagementSettingsPanel";
+import {
+  classifyRawBinding,
+  resolveCatalogViews,
+} from "./modelManagementAdapters";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
@@ -165,6 +170,8 @@ import {
   rebuildMemoryScope,
   resetMemoryGenerationSkillToDefault,
 } from "../../services/memory";
+import { getModelPricingCatalog } from "../../services/usage";
+import { notify } from "../../store/notifications/notificationStore";
 
 interface SettingsPanelConfig {
   id: SettingsPanelId;
@@ -177,6 +184,10 @@ interface SettingsGroupConfig {
   label: string;
   scope: string;
   panels: SettingsPanelConfig[];
+}
+
+function notifySkillBackupError(message: string) {
+  notify.error(message, { dedupeKey: "settings-skill-backup-error" });
 }
 
 function normalizeSettingsPanelId(panelId: SettingsPanelId): SettingsPanelId {
@@ -348,26 +359,21 @@ export function GlobalSettingsDialog({
   const [iconSvgDraft, setIconSvgDraft] = useState("");
   const [iconSvgError, setIconSvgError] = useState("");
   const [backupDialogOpen, setBackupDialogOpen] = useState(false);
-  const [backupError, setBackupError] = useState("");
   const [backupSettings, setBackupSettings] =
     useState<SkillBackupSettings | null>(null);
   const [cliToolsStatus, setCliToolsStatus] = useState<CliToolsStatus | null>(
     null,
   );
-  const [cliToolsError, setCliToolsError] = useState("");
   const [cliToolsInstalling, setCliToolsInstalling] = useState(false);
   const [adapterRuntimeStatuses, setAdapterRuntimeStatuses] = useState<
     ConversationAdapterRuntimeStatus[]
   >([]);
   const [adapterRuntimeLoading, setAdapterRuntimeLoading] = useState(false);
-  const [adapterRuntimeError, setAdapterRuntimeError] = useState("");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [fullSyncConfirmOpen, setFullSyncConfirmOpen] = useState(false);
   const [fullSyncStarting, setFullSyncStarting] = useState(false);
-  const [fullSyncError, setFullSyncError] = useState("");
+  const [unmatchedModelCount, setUnmatchedModelCount] = useState(0);
   const [memorySkills, setMemorySkills] = useState<Asset[]>([]);
-  const [memoryMaintenanceStatus, setMemoryMaintenanceStatus] = useState("");
-  const [memoryMaintenanceError, setMemoryMaintenanceError] = useState("");
   const [memoryMaintenanceRunning, setMemoryMaintenanceRunning] =
     useState(false);
 
@@ -396,12 +402,6 @@ export function GlobalSettingsDialog({
       : latestMemoryTask?.status === "succeeded"
         ? t("settings.memory.statusCompleted")
         : t("settings.memory.statusIdle");
-
-  const memoryDisplayError =
-    memoryMaintenanceError ||
-    (!isMemoryGenerating && latestMemoryTask?.status === "failed"
-      ? latestMemoryTask.error?.message
-      : "");
   const [agentCapabilityDialog, setAgentCapabilityDialog] = useState<{
     agentId: string;
     model?: string;
@@ -423,25 +423,25 @@ export function GlobalSettingsDialog({
     getSkillBackupSettings()
       .then((nextSettings) => {
         if (!cancelled) {
-          setBackupError("");
           setBackupSettings(nextSettings);
         }
       })
       .catch((error) => {
         if (!cancelled) {
-          setBackupError(errorMessage(error));
+          notifySkillBackupError(errorMessage(error));
         }
       });
     getCliToolsStatus()
       .then((status) => {
         if (!cancelled) {
           setCliToolsStatus(status);
-          setCliToolsError("");
         }
       })
       .catch((error) => {
         if (!cancelled) {
-          setCliToolsError(errorMessage(error));
+          notify.error(errorMessage(error), {
+            dedupeKey: "settings-cli-tools-error",
+          });
         }
       });
     setAdapterRuntimeLoading(true);
@@ -449,17 +449,33 @@ export function GlobalSettingsDialog({
       .then((statuses) => {
         if (!cancelled) {
           setAdapterRuntimeStatuses(statuses);
-          setAdapterRuntimeError("");
         }
       })
       .catch((error) => {
         if (!cancelled) {
-          setAdapterRuntimeError(errorMessage(error));
+          notify.error(errorMessage(error), {
+            dedupeKey: "settings-adapter-runtime-error",
+          });
         }
       })
       .finally(() => {
         if (!cancelled) {
           setAdapterRuntimeLoading(false);
+        }
+      });
+    getModelPricingCatalog()
+      .then((catalog) => {
+        if (!cancelled) {
+          const { rawModels } = resolveCatalogViews(catalog);
+          setUnmatchedModelCount(
+            rawModels.filter((item) => classifyRawBinding(item) === "unmatched")
+              .length,
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUnmatchedModelCount(0);
         }
       });
     import("../../services/catalog")
@@ -552,7 +568,6 @@ export function GlobalSettingsDialog({
   }
 
   async function duplicateMemorySkill() {
-    setMemoryMaintenanceError("");
     try {
       const asset = await duplicateMemoryGenerationSkill();
       updateSetting("memory", {
@@ -563,23 +578,32 @@ export function GlobalSettingsDialog({
         ...current.filter((item) => item.id !== asset.id),
         asset,
       ]);
-      setMemoryMaintenanceStatus(t("settings.memory.skillDuplicated"));
+      notify.success({
+        messageKey: "settings.memory.skillDuplicated",
+        dedupeKey: "settings-memory-maintenance",
+      });
     } catch (error) {
-      setMemoryMaintenanceError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-memory-error",
+      });
     }
   }
 
   async function resetMemorySkill() {
-    setMemoryMaintenanceError("");
     try {
       await resetMemoryGenerationSkillToDefault();
       updateSetting("memory", {
         ...settings.memory,
         generationSkillAssetId: null,
       });
-      setMemoryMaintenanceStatus(t("settings.memory.skillReset"));
+      notify.success({
+        messageKey: "settings.memory.skillReset",
+        dedupeKey: "settings-memory-maintenance",
+      });
     } catch (error) {
-      setMemoryMaintenanceError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-memory-error",
+      });
     }
   }
 
@@ -587,22 +611,22 @@ export function GlobalSettingsDialog({
     target: "recent" | "all",
     reason?: "projection_repair",
   ) {
-    setMemoryMaintenanceError("");
-    setMemoryMaintenanceStatus("");
     setMemoryMaintenanceRunning(true);
     try {
       const result = await rebuildMemoryScope(undefined, {
         target,
         reason,
       });
-      setMemoryMaintenanceStatus(
-        t("settings.memory.rebuildQueued", {
-          count: result.scheduledTaskIds.length,
-        }),
-      );
+      notify.success({
+        messageKey: "settings.memory.rebuildQueued",
+        messageParams: { count: result.scheduledTaskIds.length },
+        dedupeKey: "settings-memory-maintenance",
+      });
       await refreshMemoryTasks();
     } catch (error) {
-      setMemoryMaintenanceError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-memory-error",
+      });
     } finally {
       setMemoryMaintenanceRunning(false);
     }
@@ -824,11 +848,12 @@ export function GlobalSettingsDialog({
 
   async function handleInstallCliTools() {
     setCliToolsInstalling(true);
-    setCliToolsError("");
     try {
       setCliToolsStatus(await installCliTools());
     } catch (error) {
-      setCliToolsError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-cli-tools-error",
+      });
     } finally {
       setCliToolsInstalling(false);
     }
@@ -836,11 +861,12 @@ export function GlobalSettingsDialog({
 
   async function refreshAdapterRuntimeStatuses() {
     setAdapterRuntimeLoading(true);
-    setAdapterRuntimeError("");
     try {
       setAdapterRuntimeStatuses(await listConversationAdapterRuntimeStatuses());
     } catch (error) {
-      setAdapterRuntimeError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-adapter-runtime-error",
+      });
     } finally {
       setAdapterRuntimeLoading(false);
     }
@@ -914,7 +940,6 @@ export function GlobalSettingsDialog({
 
   async function startFullConversationSync() {
     setFullSyncStarting(true);
-    setFullSyncError("");
     try {
       const snapshot = await startConversationSync({
         dry_run: false,
@@ -926,7 +951,9 @@ export function GlobalSettingsDialog({
       }
       setFullSyncConfirmOpen(false);
     } catch (error) {
-      setFullSyncError(errorMessage(error));
+      notify.error(errorMessage(error), {
+        dedupeKey: "settings-full-sync-error",
+      });
     } finally {
       setFullSyncStarting(false);
     }
@@ -1056,9 +1083,14 @@ export function GlobalSettingsDialog({
                     <div className="flex flex-col gap-1">
                       {group.panels.map((panel) => {
                         const Icon = panel.icon;
+                        const navBadgeCount =
+                          panel.id === "models.bindings"
+                            ? unmatchedModelCount
+                            : 0;
 
                         return (
                           <Button
+                            aria-label={panel.label}
                             variant="ghost"
                             className={clsx(
                               "h-10 justify-start px-3",
@@ -1071,7 +1103,17 @@ export function GlobalSettingsDialog({
                             type="button"
                           >
                             <Icon size={17} />
-                            <span>{panel.label}</span>
+                            <span className="min-w-0 flex-1 text-left">
+                              {panel.label}
+                            </span>
+                            {navBadgeCount > 0 ? (
+                              <Badge
+                                tone="conflict"
+                                className="ml-auto min-w-5 justify-center px-1.5 py-0 font-mono text-caption tabular-nums normal-case tracking-normal"
+                              >
+                                {navBadgeCount}
+                              </Badge>
+                            ) : null}
                           </Button>
                         );
                       })}
@@ -1401,19 +1443,6 @@ export function GlobalSettingsDialog({
                           : t("settings.memory.generateRecentNow")}
                       </Button>
                     </div>
-                    {memoryMaintenanceStatus ? (
-                      <p className="text-body-sm text-status-add">
-                        {memoryMaintenanceStatus}
-                      </p>
-                    ) : null}
-                    {memoryDisplayError ? (
-                      <p
-                        className="text-body-sm text-status-remove"
-                        role="alert"
-                      >
-                        {memoryDisplayError}
-                      </p>
-                    ) : null}
                   </div>
                 </SettingRow>
                 <SettingRow
@@ -1678,7 +1707,6 @@ export function GlobalSettingsDialog({
                   value={storageInfo.defaultDataBackupDir}
                 />
                 <CliToolsInstallRow
-                  error={cliToolsError}
                   installing={cliToolsInstalling}
                   onInstall={() => void handleInstallCliTools()}
                   status={cliToolsStatus}
@@ -1710,11 +1738,6 @@ export function GlobalSettingsDialog({
                     backupSettings?.expanded_root_path
                   }
                 />
-                {backupError && (
-                  <div className="rounded-lg border border-status-remove/30 bg-status-remove/10 px-3 py-2 text-body-sm text-status-remove">
-                    {backupError}
-                  </div>
-                )}
               </SettingsGroup>
             )}
 
@@ -1897,7 +1920,6 @@ export function GlobalSettingsDialog({
                         }
                         disabled={runningConversationSync || fullSyncStarting}
                         onClick={() => {
-                          setFullSyncError("");
                           setFullSyncConfirmOpen(true);
                         }}
                         type="button"
@@ -1919,14 +1941,6 @@ export function GlobalSettingsDialog({
                         progress={fullConversationSyncTask.progress}
                         t={t}
                       />
-                    ) : null}
-                    {fullSyncError ? (
-                      <p
-                        className="text-body-sm text-status-remove"
-                        role="alert"
-                      >
-                        {fullSyncError}
-                      </p>
                     ) : null}
                   </div>
                 </SettingRow>
@@ -2243,7 +2257,6 @@ export function GlobalSettingsDialog({
                   value={settings.conversationRuntimeOverrides}
                 />
                 <AdapterRuntimeStatusRow
-                  error={adapterRuntimeError}
                   loading={adapterRuntimeLoading}
                   onRefresh={() => void refreshAdapterRuntimeStatuses()}
                   statuses={adapterRuntimeStatuses}
@@ -2256,7 +2269,7 @@ export function GlobalSettingsDialog({
               activePanel === "models.pricing" ||
               activePanel === "models.tags") && (
               <ModelManagementSettingsPanel
-                onOpenPanel={openPanel}
+                onUnmatchedCountChange={setUnmatchedModelCount}
                 view={
                   activePanel === "models.bindings"
                     ? "bindings"
@@ -2286,9 +2299,8 @@ export function GlobalSettingsDialog({
       )}
       <SkillBackupLibraryDialog
         onClose={() => setBackupDialogOpen(false)}
-        onNotifyError={setBackupError}
+        onNotifyError={notifySkillBackupError}
         onSaved={async (nextSettings) => {
-          setBackupError("");
           setBackupSettings(nextSettings);
           await onSkillBackupLibraryChange?.();
         }}
@@ -3042,13 +3054,11 @@ function DataBackupDirectoryRow({
 }
 
 function CliToolsInstallRow({
-  error,
   installing,
   onInstall,
   status,
   t,
 }: {
-  error: string;
   installing: boolean;
   onInstall: () => void;
   status: CliToolsStatus | null;
@@ -3069,7 +3079,7 @@ function CliToolsInstallRow({
   const installLabel = status?.installed
     ? t("settings.cli.repair")
     : t("settings.cli.install");
-  const detail = error || status?.message || t("settings.cli.loading");
+  const detail = status?.message || t("settings.cli.loading");
 
   return (
     <SettingRow icon={<Terminal size={18} />} label={t("settings.cli.title")}>
@@ -3079,11 +3089,7 @@ function CliToolsInstallRow({
             <span
               className={clsx(
                 "size-2 shrink-0 rounded-full",
-                ready
-                  ? "bg-status-create"
-                  : error
-                    ? "bg-status-remove"
-                    : "bg-status-update",
+                ready ? "bg-status-create" : "bg-status-update",
               )}
               aria-hidden="true"
             />
@@ -3093,10 +3099,7 @@ function CliToolsInstallRow({
           </div>
           <TruncatedText
             as="p"
-            className={clsx(
-              "mt-1 text-body-sm",
-              error ? "text-status-remove" : "text-on-surface-variant",
-            )}
+            className="mt-1 text-body-sm text-on-surface-variant"
           >
             {detail}
           </TruncatedText>
@@ -3299,13 +3302,11 @@ function ConversationRuntimeOverrideRow({
 }
 
 function AdapterRuntimeStatusRow({
-  error,
   loading,
   onRefresh,
   statuses,
   t,
 }: {
-  error: string;
   loading: boolean;
   onRefresh: () => void;
   statuses: ConversationAdapterRuntimeStatus[];
@@ -3315,11 +3316,9 @@ function AdapterRuntimeStatusRow({
     statuses.length > 0 && statuses.every((status) => status.available);
   const statusText = loading
     ? t("settings.conversation.runtimeLoading")
-    : error
-      ? t("settings.conversation.runtimeError")
-      : allAvailable
-        ? t("settings.conversation.runtimeReady")
-        : t("settings.conversation.runtimeMissing");
+    : allAvailable
+      ? t("settings.conversation.runtimeReady")
+      : t("settings.conversation.runtimeMissing");
 
   return (
     <SettingRow
@@ -3333,13 +3332,11 @@ function AdapterRuntimeStatusRow({
               <span
                 className={clsx(
                   "size-2 shrink-0 rounded-full",
-                  error
-                    ? "bg-status-remove"
-                    : loading
-                      ? "bg-status-update"
-                      : allAvailable
-                        ? "bg-status-create"
-                        : "bg-status-remove",
+                  loading
+                    ? "bg-status-update"
+                    : allAvailable
+                      ? "bg-status-create"
+                      : "bg-status-remove",
                 )}
                 aria-hidden="true"
               />
@@ -3360,14 +3357,9 @@ function AdapterRuntimeStatusRow({
               <span>{t("settings.conversation.runtimeRefresh")}</span>
             </Button>
           </div>
-          {error ? (
-            <p className="px-3 py-2 text-body-sm text-status-remove">{error}</p>
-          ) : (
-            <div className="divide-y divide-theme-control-border">
-              {(statuses.length > 0
-                ? statuses
-                : runtimeStatusPlaceholders()
-              ).map((status) => (
+          <div className="divide-y divide-theme-control-border">
+            {(statuses.length > 0 ? statuses : runtimeStatusPlaceholders()).map(
+              (status) => (
                 <div
                   className="grid min-h-11 grid-cols-[96px_1fr_auto] items-center gap-3 px-3 py-2"
                   key={status.kind}
@@ -3426,9 +3418,9 @@ function AdapterRuntimeStatusRow({
                       : t("settings.conversation.runtimeUnavailable")}
                   </span>
                 </div>
-              ))}
-            </div>
-          )}
+              ),
+            )}
+          </div>
         </div>
       </div>
     </SettingRow>

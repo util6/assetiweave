@@ -12,10 +12,10 @@ import type {
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
-  ModelPricingSyncResult,
   ModelTagDefinition,
   ModelTagUpsertInput,
 } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import {
   deleteModelTag,
   getModelPricingCatalog,
@@ -34,17 +34,14 @@ import {
 import { isActiveTaskState, type TaskView } from "@/types/taskCenter";
 import { useOptionalTaskCenter } from "@/app/backgroundTasks/TaskCenterProvider";
 import { taskInvalidationRegistry } from "@/app/backgroundTasks/taskInvalidationRegistry";
-import type { SettingsPanelId } from "@/store/settings/settingsSchema";
 import {
   classifyRawBinding,
   describePricingSyncProgress,
-  isPricingSyncDegraded,
   isPricingSyncTask,
   PRICING_SYNC_CATEGORY,
   resolveCatalogViews,
 } from "./modelManagementAdapters";
 import { ModelPricingSyncCard } from "./ModelPricingSyncCard";
-import type { PricingNoticeMessage } from "./ModelManagementPrimitives";
 import { ModelBindingsTable } from "./ModelBindingsTable";
 import { BaseModelPricingTable } from "./BaseModelPricingTable";
 import { ModelTagManagerBar } from "./ModelTagManagerBar";
@@ -56,29 +53,22 @@ const SYNC_POLL_INTERVAL_MS = 2000;
 
 interface ModelManagementSettingsPanelProps {
   view: ModelManagementView;
-  onOpenPanel?: (panelId: SettingsPanelId) => void;
+  onUnmatchedCountChange?: (count: number) => void;
 }
 
 export const ModelManagementSettingsPanel: React.FC<
   ModelManagementSettingsPanelProps
-> = ({ view, onOpenPanel }) => {
+> = ({ view, onUnmatchedCountChange }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [status, setStatus] = useState<ModelPricingStatus | null>(null);
   const [catalog, setCatalog] = useState<ModelPricingCatalog | null>(null);
 
   const [rateInput, setRateInput] = useState<string>("7.25");
   const [savingRate, setSavingRate] = useState<boolean>(false);
-  const [rateNotice, setRateNotice] = useState<PricingNoticeMessage | null>(
-    null,
-  );
 
   const [syncing, setSyncing] = useState<boolean>(false);
-  const [syncNotice, setSyncNotice] = useState<PricingNoticeMessage | null>(
-    null,
-  );
 
   const [savingModel, setSavingModel] = useState<boolean>(false);
-  const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [savingTag, setSavingTag] = useState<boolean>(false);
 
   const queryClient = useContext(QueryClientContext);
@@ -100,9 +90,8 @@ export const ModelManagementSettingsPanel: React.FC<
       setCatalog(cat);
       setRateInput(String(st.exchangeRate || 7.25));
     } catch (err) {
-      setSyncNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : String(err),
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-load-error",
       });
     } finally {
       setLoading(false);
@@ -112,10 +101,6 @@ export const ModelManagementSettingsPanel: React.FC<
   useEffect(() => {
     void loadData();
   }, [loadData]);
-
-  useEffect(() => {
-    setModelNotice(null);
-  }, [view]);
 
   const taskCenter = useOptionalTaskCenter();
   const [syncProgressText, setSyncProgressText] = useState<string | null>(null);
@@ -136,26 +121,9 @@ export const ModelManagementSettingsPanel: React.FC<
       setSyncProgressText(null);
 
       if (task.state === "succeeded") {
-        const detail = (task.result ?? null) as ModelPricingSyncResult | null;
-        setSyncNotice({
-          type: isPricingSyncDegraded(detail) ? "info" : "success",
-          text: detail
-            ? `价格同步完成：渠道「${detail.channelUsed}」，更新 ${detail.modelsCount} 款模型参考价（汇率 1 USD = ¥${detail.exchangeRate.toFixed(2)}）${detail.warning ? ` · ${detail.warning}` : ""}`
-            : "价格同步完成，已更新本地模型参考价",
-        });
         void loadData();
         invalidateConversationQueries();
-        return;
       }
-
-      setSyncNotice({
-        type: "error",
-        text:
-          task.errorSummary ||
-          (task.state === "canceled"
-            ? "价格同步已取消"
-            : "网络同步模型价格失败"),
-      });
     },
     [loadData, invalidateConversationQueries],
   );
@@ -233,24 +201,23 @@ export const ModelManagementSettingsPanel: React.FC<
   const handleSaveRate = async () => {
     const val = parseFloat(rateInput);
     if (Number.isNaN(val) || val <= 0) {
-      setRateNotice({ type: "error", text: "请输入有效的正数汇率" });
+      notify.error("请输入有效的正数汇率", {
+        dedupeKey: "model-pricing-rate-error",
+      });
       return;
     }
     setSavingRate(true);
-    setRateNotice(null);
     try {
       const updated = await setModelPricingExchangeRate(val);
       setStatus(updated);
-      setRateNotice({
-        type: "success",
-        text: "参考汇率已更新，未锁定底座单价已重算并持久化",
+      notify.success("参考汇率已更新，未锁定底座单价已重算并持久化", {
+        dedupeKey: "model-pricing-rate-success",
       });
       await loadData();
       invalidateConversationQueries();
     } catch (err) {
-      setRateNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : String(err),
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-rate-error",
       });
     } finally {
       setSavingRate(false);
@@ -260,7 +227,6 @@ export const ModelManagementSettingsPanel: React.FC<
   const handleTriggerSync = async () => {
     if (syncing) return;
     setSyncing(true);
-    setSyncNotice(null);
     try {
       const task = await updateModelPricingCatalog(true);
       watchedTaskIdRef.current = task.id;
@@ -276,18 +242,13 @@ export const ModelManagementSettingsPanel: React.FC<
         ]);
         setStatus(st);
         setCatalog(cat);
-        setSyncNotice({
-          type: "success",
-          text: `同步完成：当前渠道「${st.activeChannel}」，汇率 1 USD = ${st.exchangeRate} CNY`,
-        });
         invalidateConversationQueries();
       }
     } catch (err) {
       setSyncing(false);
       setSyncProgressText(null);
-      setSyncNotice({
-        type: "error",
-        text: err instanceof Error ? err.message : String(err),
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-pricing-sync-error",
       });
     }
   };
@@ -297,10 +258,9 @@ export const ModelManagementSettingsPanel: React.FC<
     successText: string,
   ) => {
     setSavingModel(true);
-    setModelNotice(null);
     try {
       await mutation();
-      setModelNotice(successText);
+      notify.success(successText, { dedupeKey: "model-management-success" });
       await loadData();
       invalidateConversationQueries();
     } finally {
@@ -317,10 +277,7 @@ export const ModelManagementSettingsPanel: React.FC<
     );
   };
 
-  const handleRebindModel = (
-    rawModel: string,
-    targetModelId: string | null,
-  ) =>
+  const handleRebindModel = (rawModel: string, targetModelId: string | null) =>
     runModelMutation(
       () => rebindModelPricingAlias(rawModel, targetModelId),
       targetModelId
@@ -343,7 +300,9 @@ export const ModelManagementSettingsPanel: React.FC<
   ) =>
     runModelMutation(
       () => setModelPricingIgnored(rawModel, provider, ignored),
-      ignored ? `已忽略原始模型「${rawModel}」` : `已恢复原始模型「${rawModel}」`,
+      ignored
+        ? `已忽略原始模型「${rawModel}」`
+        : `已恢复原始模型「${rawModel}」`,
     );
 
   const runTagMutation = async (
@@ -351,11 +310,10 @@ export const ModelManagementSettingsPanel: React.FC<
     successText: string,
   ) => {
     setSavingTag(true);
-    setModelNotice(null);
     try {
       const updatedTags = await mutation();
       setCatalog((prev) => (prev ? { ...prev, modelTags: updatedTags } : prev));
-      setModelNotice(successText);
+      notify.success(successText, { dedupeKey: "model-management-success" });
       await loadData();
       invalidateConversationQueries();
     } finally {
@@ -370,20 +328,18 @@ export const ModelManagementSettingsPanel: React.FC<
     );
 
   const handleDeleteModelTag = (tagId: string) =>
-    runTagMutation(
-      () => deleteModelTag(tagId),
-      "已删除模型标签并清理关联底座",
-    );
+    runTagMutation(() => deleteModelTag(tagId), "已删除模型标签并清理关联底座");
 
   const handleReorderModelTags = (tagIds: string[]) =>
     runTagMutation(() => reorderModelTags(tagIds), "已更新模型标签展示优先级");
 
   const handleSetModelTags = async (baseModelId: string, tagIds: string[]) => {
     setSavingTag(true);
-    setModelNotice(null);
     try {
       await setModelTags(baseModelId, tagIds);
-      setModelNotice(`已更新底座「${baseModelId}」的模型标签`);
+      notify.success(`已更新底座「${baseModelId}」的模型标签`, {
+        dedupeKey: "model-management-success",
+      });
       await loadData();
       invalidateConversationQueries();
     } finally {
@@ -403,6 +359,11 @@ export const ModelManagementSettingsPanel: React.FC<
     [rawModels],
   );
 
+  useEffect(() => {
+    if (!catalog) return;
+    onUnmatchedCountChange?.(unmatchedRawCount);
+  }, [catalog, onUnmatchedCountChange, unmatchedRawCount]);
+
   if (loading && !catalog) {
     return (
       <div className="mx-auto w-full max-w-5xl py-8">
@@ -418,7 +379,6 @@ export const ModelManagementSettingsPanel: React.FC<
           rawModels={rawModels}
           baseModels={baseModels}
           savingModel={savingModel || savingTag}
-          notice={modelNotice}
           onRebindModel={handleRebindModel}
           onSetModelIgnored={handleSetModelIgnored}
         />
@@ -433,20 +393,13 @@ export const ModelManagementSettingsPanel: React.FC<
             savingRate={savingRate}
             syncing={syncing}
             syncProgressText={syncProgressText}
-            rateNotice={rateNotice}
-            syncNotice={syncNotice}
             onRateInputChange={setRateInput}
             onSaveRate={() => void handleSaveRate()}
             onTriggerSync={() => void handleTriggerSync()}
           />
           <BaseModelPricingTable
             baseModels={baseModels}
-            unmatchedRawCount={unmatchedRawCount}
             savingModel={savingModel || savingTag}
-            notice={modelNotice}
-            onOpenBindings={
-              onOpenPanel ? () => onOpenPanel("models.bindings") : undefined
-            }
             onSaveModel={handleSaveModel}
             onSetPriceLock={handleSetPriceLock}
           />
@@ -466,12 +419,7 @@ export const ModelManagementSettingsPanel: React.FC<
           <BaseModelTagsTable
             baseModels={baseModels}
             modelTags={catalog?.modelTags ?? []}
-            unmatchedRawCount={unmatchedRawCount}
             saving={savingTag || savingModel}
-            notice={modelNotice}
-            onOpenBindings={
-              onOpenPanel ? () => onOpenPanel("models.bindings") : undefined
-            }
             onSetModelTags={handleSetModelTags}
             onUpsertTag={handleUpsertModelTag}
           />

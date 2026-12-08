@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -8,10 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NotificationBanner } from "../notifications/NotificationBanner";
 import { defaultAppProfileIds } from "../../config/appIdentity";
 import { fallbackAppShortcuts } from "../../mock/catalog";
 import { navigationModel } from "../../router/menu";
+import * as usageService from "../../services/usage";
+import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import { GlobalSettingsDialog } from "./GlobalSettingsDialog";
 
@@ -88,6 +94,7 @@ vi.mock("../../services/catalog", () => ({
   }),
   revealPath: vi.fn(),
   selectTargetDirectory: vi.fn(),
+  updateSkillBackupSettings: vi.fn(),
 }));
 
 vi.mock("../../services/cliTools", () => ({
@@ -131,8 +138,34 @@ vi.mock("../../services/agentRuntime", () => ({
   }),
 }));
 
+function renderSettingsWithBanner(
+  props: ComponentProps<typeof GlobalSettingsDialog>,
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: Infinity,
+      },
+    },
+  });
+  queryClient.setQueryData(appSettingsKey, {
+    config_dir: "/tmp/config",
+    config_path: "/tmp/config/settings.json",
+    conversation_adapter_dir: "/tmp/adapters",
+    settings: defaultSettings,
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <GlobalSettingsDialog {...props} />
+      <NotificationBanner />
+    </QueryClientProvider>,
+  );
+}
+
 describe("GlobalSettingsDialog", () => {
   beforeEach(() => {
+    useNotificationStore.getState().clear();
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -161,6 +194,8 @@ describe("GlobalSettingsDialog", () => {
 
   afterEach(() => {
     cleanup();
+    useNotificationStore.getState().clear();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -899,5 +934,411 @@ describe("GlobalSettingsDialog", () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useAppUiStore.getState().scriptMarketRecordKind).toBe("session");
+  });
+
+  it("shows unmatched model count badge on models.bindings nav item, hides when 0, and renders zero top banners", async () => {
+    let unmatched = true;
+    vi.spyOn(usageService, "getModelPricingStatus").mockImplementation(
+      async () => ({
+        localModelsCount: 0,
+        rawModelsCount: 2,
+        baseModelsCount: 1,
+        exchangeRate: 7.25,
+        activeChannel: "litellm",
+        catalogVersion: "v1",
+        lastUpdatedAt: "2026-12-08T00:00:00Z",
+      }),
+    );
+    vi.spyOn(usageService, "getModelPricingCatalog").mockImplementation(
+      async () => ({
+        catalogVersion: "v1",
+        updatedAt: "2026-12-08T00:00:00Z",
+        usdToCnyRate: 7.25,
+        activeChannel: "litellm",
+        localModels: [],
+        modelTags: [],
+        rawModels: [
+          {
+            provider: "custom",
+            rawModel: "raw-unmatched-1",
+            matchedModelId: unmatched ? null : "gpt-4o",
+            matchSource: unmatched ? "unmatched" : "manual_rebind",
+            isIgnored: false,
+            isManualRebind: !unmatched,
+          },
+          {
+            provider: "openai",
+            rawModel: "gpt-4o",
+            matchedModelId: "gpt-4o",
+            matchSource: "auto_matched",
+            isIgnored: false,
+            isManualRebind: false,
+          },
+        ],
+        baseModels: [
+          {
+            baseModelId: "gpt-4o",
+            provider: "openai",
+            rawModels: ["gpt-4o"],
+            currency: "CNY",
+            inputPerMillion: 18,
+            cacheReadPerMillion: 9,
+            cacheWritePerMillion: 18,
+            outputPerMillion: 72,
+            reasoningPerMillion: 0,
+            priceLocked: false,
+            tagIds: [],
+          },
+        ],
+      }),
+    );
+    vi.spyOn(usageService, "setModelPricingIgnored").mockImplementation(
+      async () => {
+        unmatched = false;
+        return {
+          localModelsCount: 0,
+          rawModelsCount: 2,
+          baseModelsCount: 1,
+          exchangeRate: 7.25,
+          activeChannel: "litellm",
+          catalogVersion: "v1",
+          lastUpdatedAt: "2026-12-08T00:00:00Z",
+        };
+      },
+    );
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.appearance",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    const bindingsNavBtn = screen.getByRole("button", {
+      name: "settings.section.modelBindings",
+    });
+    expect(await within(bindingsNavBtn).findByText("1")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.section.modelPricing" }),
+    );
+    expect(await screen.findByText("规范底座价格台账")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "前往模型匹配" })).toBeNull();
+    expect(screen.queryByText(/尚未匹配到底座/)).toBeNull();
+
+    fireEvent.click(bindingsNavBtn);
+    const unmatchedRow = (await screen.findByText("raw-unmatched-1")).closest(
+      "tr",
+    ) as HTMLTableRowElement;
+    fireEvent.click(within(unmatchedRow).getByRole("button", { name: "忽略" }));
+
+    await waitFor(() =>
+      expect(within(bindingsNavBtn).queryByText("1")).toBeNull(),
+    );
+    expect(within(bindingsNavBtn).queryByText("0")).toBeNull();
+  });
+
+  it("broadcasts memory maintenance success and error states without inline alerts or text-status-add", async () => {
+    const memoryService = await import("../../services/memory");
+    const dupSpy = vi
+      .spyOn(memoryService, "duplicateMemoryGenerationSkill")
+      .mockResolvedValueOnce({
+        id: "skill-dup-1",
+        name: "Custom Memory Skill",
+        stored_path: "/tmp/memory-skill",
+      } as never)
+      .mockRejectedValueOnce(new Error("duplicate memory skill failed"));
+    const rebuildSpy = vi
+      .spyOn(memoryService, "rebuildMemoryScope")
+      .mockResolvedValueOnce({
+        accepted: true,
+        scheduledTaskIds: ["task-1"],
+        targetWatermark: null,
+        reused: false,
+      })
+      .mockRejectedValueOnce(new Error("rebuild memory failed"));
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.memory",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    const dialog = screen.getByRole("dialog");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.memory.duplicateSkill" }),
+    );
+    await waitFor(() => expect(dupSpy).toHaveBeenCalledTimes(1));
+    const region = await screen.findByRole("region", {
+      name: "notification.aria",
+      hidden: true,
+    });
+    expect(region.textContent).toContain("settings.memory.skillDuplicated");
+    expect(dialog.querySelector(".text-status-add")).toBeNull();
+
+    useNotificationStore.getState().clear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.memory.duplicateSkill" }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" &&
+              n.message?.includes("duplicate memory skill failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    useNotificationStore.getState().clear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.memory.generateRecentNow" }),
+    );
+    await waitFor(() => expect(rebuildSpy).toHaveBeenCalledTimes(1));
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.some(
+          (n) =>
+            n.tone === "success" &&
+            n.messageKey === "settings.memory.rebuildQueued",
+        ),
+    ).toBe(true);
+    expect(dialog.querySelector(".text-status-add")).toBeNull();
+
+    useNotificationStore.getState().clear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.memory.generateRecentNow" }),
+    );
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" &&
+              n.message?.includes("rebuild memory failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("broadcasts Skill backup settings load and save errors to NotificationBanner without inline error boxes", async () => {
+    const catalogService = await import("../../services/catalog");
+    vi.mocked(catalogService.getSkillBackupSettings).mockRejectedValueOnce(
+      new Error("load backup failed"),
+    );
+
+    const { unmount } = renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.storage",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    const region = await screen.findByRole("region", {
+      name: "notification.aria",
+      hidden: true,
+    });
+    expect(region.textContent).toContain("load backup failed");
+    expect(screen.queryByText("load backup failed")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).queryByText("load backup failed"),
+    ).toBeNull();
+
+    unmount();
+    useNotificationStore.getState().clear();
+
+    vi.mocked(catalogService.updateSkillBackupSettings).mockRejectedValueOnce(
+      new Error("save backup dir failed"),
+    );
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.storage",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "backup.action.changeDirectory" }),
+    );
+    const dialogs = await screen.findAllByRole("dialog");
+    const backupDialog = dialogs[dialogs.length - 1];
+    const saveBtn = within(backupDialog).getByRole("button", {
+      name: "backup.action.save",
+    });
+    await waitFor(() =>
+      expect((saveBtn as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" &&
+              n.message?.includes("save backup dir failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(within(dialogs[0]).queryByText("save backup dir failed")).toBeNull();
+  });
+
+  it("broadcasts full conversation sync start failure to NotificationBanner without inline alert", async () => {
+    startSyncMock.mockRejectedValueOnce(new Error("sync start rejected"));
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "conversations.sessions",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "settings.conversation.fullSyncAction",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "settings.conversation.fullSyncConfirmAction",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("sync start rejected"),
+          ),
+      ).toBe(true),
+    );
+    expect(
+      within(screen.getAllByRole("dialog")[0]).queryByRole("alert"),
+    ).toBeNull();
+  });
+
+  it("broadcasts CLI tools install errors to NotificationBanner without replacing status message", async () => {
+    const cliToolsService = await import("../../services/cliTools");
+    vi.mocked(cliToolsService.getCliToolsStatus).mockResolvedValueOnce({
+      bundled: true,
+      installed: false,
+      path_configured: false,
+      install_dir: "/Users/demo/.local/bin",
+      message: "CLI tools ready to install",
+    } as never);
+    vi.mocked(cliToolsService.installCliTools).mockRejectedValueOnce(
+      new Error("cli permission denied"),
+    );
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "general.storage",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    expect(await screen.findByText("CLI tools ready to install")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.cli.install" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" &&
+              n.message?.includes("cli permission denied"),
+          ),
+      ).toBe(true),
+    );
+    expect(screen.getByText("CLI tools ready to install")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).queryByText("cli permission denied"),
+    ).toBeNull();
+  });
+
+  it("broadcasts adapter runtime refresh failure to NotificationBanner while preserving existing runtime statuses", async () => {
+    const convService = await import("../../services/conversations");
+    vi.mocked(convService.listConversationAdapterRuntimeStatuses)
+      .mockResolvedValueOnce([
+        {
+          kind: "node",
+          available: true,
+          program: "/usr/local/bin/node",
+          version: "v22.5.0",
+          required_version: ">=20",
+          error: null,
+          hint: null,
+        } as never,
+      ])
+      .mockRejectedValueOnce(new Error("runtime probe failed"));
+
+    renderSettingsWithBanner({
+      appShortcuts: [],
+      initialPanel: "conversations.adapters",
+      navigationModel,
+      onAppShortcutsChange: vi.fn(),
+      onClose: vi.fn(),
+      onNavigationModelChange: vi.fn(),
+      open: true,
+    });
+
+    expect(await screen.findByText("/usr/local/bin/node")).toBeTruthy();
+    expect(screen.getByText("v22.5.0")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "settings.conversation.runtimeRefresh",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        useNotificationStore
+          .getState()
+          .notifications.some(
+            (n) =>
+              n.tone === "error" && n.message?.includes("runtime probe failed"),
+          ),
+      ).toBe(true),
+    );
+    expect(screen.getByText("/usr/local/bin/node")).toBeTruthy();
+    expect(screen.getByText("v22.5.0")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).queryByText("runtime probe failed"),
+    ).toBeNull();
+    expect(screen.queryByText("settings.conversation.runtimeError")).toBeNull();
   });
 });

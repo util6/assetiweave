@@ -9,6 +9,7 @@ import type {
   ModelTagDefinition,
   ModelTagUpsertInput,
 } from "@/types/usage";
+import { notify } from "@/store/notifications/notificationStore";
 import { ModelTagEditorDialog } from "./ModelTagEditorDialog";
 import { ModelTagDictionaryDialog } from "./ModelTagDictionaryDialog";
 
@@ -33,20 +34,19 @@ export const ModelTagManagerBar: React.FC<ModelTagManagerBarProps> = ({
 }) => {
   const [editorOpen, setEditorOpen] = useState(false);
   const [dictionaryOpen, setDictionaryOpen] = useState(false);
-  const [editorError, setEditorError] = useState<string | null>(null);
 
   const handleOpenCreate = () => {
-    setEditorError(null);
     setEditorOpen(true);
   };
 
   const handleEditorSubmit = async (input: ModelTagUpsertInput) => {
-    setEditorError(null);
     try {
       await onUpsertTag(input);
       setEditorOpen(false);
     } catch (err) {
-      setEditorError(err instanceof Error ? err.message : String(err));
+      notify.error(err instanceof Error ? err.message : String(err), {
+        dedupeKey: "model-tags-error",
+      });
     }
   };
 
@@ -159,11 +159,9 @@ export const ModelTagManagerBar: React.FC<ModelTagManagerBarProps> = ({
         open={editorOpen}
         editingTag={null}
         saving={saving}
-        error={editorError}
         onSubmit={handleEditorSubmit}
         onClose={() => {
           setEditorOpen(false);
-          setEditorError(null);
         }}
       />
     </>

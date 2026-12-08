@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BaseModelEntry, RawModelBindingEntry } from "@/types/usage";
 import { ModelRebindPickerDialog } from "./ModelRebindPickerDialog";
@@ -68,6 +74,7 @@ describe("ModelRebindPickerDialog", () => {
     );
 
     const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("alert")).toBeNull();
     expect(dialog.getByText("gemini-4-neon")).toBeTruthy();
     expect(dialog.getByText("已关联 2 个原始模型")).toBeTruthy();
     expect(dialog.queryByText(/🔒|🔓/)).toBeNull();
