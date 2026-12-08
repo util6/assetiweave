@@ -182,3 +182,73 @@ async fn m003_self_heals_only_the_untouched_default_primary_instance() {
 
     pool.close().await;
 }
+
+fn decode_hex(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|idx| u8::from_str_radix(&hex[idx..idx + 2], 16).expect("valid hex byte"))
+        .collect()
+}
+
+#[tokio::test]
+async fn open_control_plane_pool_repairs_known_superseded_m003_and_m005_checksums() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let initial = open_control_plane_pool(&path).await.expect("initial open");
+
+    for entry in SUPERSEDED_MIGRATIONS {
+        sqlx::query("UPDATE _sqlx_migrations SET checksum = ?1 WHERE version = ?2")
+            .bind(decode_hex(entry.legacy_checksum))
+            .bind(entry.version)
+            .execute(&initial)
+            .await
+            .expect("seed legacy checksum");
+    }
+    initial.close().await;
+
+    let reopened = open_control_plane_pool(&path)
+        .await
+        .expect("reopen should realign known superseded checksums");
+
+    for entry in SUPERSEDED_MIGRATIONS {
+        let expected = MIGRATOR
+            .iter()
+            .find(|migration| migration.version == entry.version)
+            .expect("migration in MIGRATOR");
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations WHERE version = ?1")
+                .bind(entry.version)
+                .fetch_one(&reopened)
+                .await
+                .expect("stored checksum");
+        assert_eq!(
+            stored.as_slice(),
+            expected.checksum.as_ref(),
+            "checksum for migration {} should be aligned",
+            entry.version
+        );
+    }
+    reopened.close().await;
+}
+
+#[tokio::test]
+async fn open_control_plane_pool_still_rejects_unknown_modified_checksums() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("control_plane.sqlite");
+    let initial = open_control_plane_pool(&path).await.expect("initial open");
+
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = ?1 WHERE version = 20261203000001")
+        .bind(vec![0xAAu8; 48])
+        .execute(&initial)
+        .await
+        .expect("seed unknown checksum");
+    initial.close().await;
+
+    let err = open_control_plane_pool(&path)
+        .await
+        .expect_err("unknown checksum must not be masked");
+    assert!(
+        matches!(err, ProviderServiceError::Migration(_)),
+        "expected Migration error, got {err:?}"
+    );
+}

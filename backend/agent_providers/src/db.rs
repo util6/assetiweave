@@ -10,6 +10,86 @@ use crate::error::ProviderServiceError;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+struct SupersededMigration {
+    version: i64,
+    legacy_checksum: &'static str,
+    required_tables: &'static [&'static str],
+}
+
+/// Earlier commits (`f66a8e26`, `224de4e0`) wrote M003 and M005 before `2fb04f96`
+/// narrowed M003's temp-table cleanup and updated M005's header comment. Existing
+/// `control_plane.sqlite` files that already applied those initial revisions carry
+/// the old SHA-384 checksums; realign only those exact legacy checksums when the
+/// target tables exist so startup does not panic.
+const SUPERSEDED_MIGRATIONS: &[SupersededMigration] = &[
+    SupersededMigration {
+        version: 20261203000001,
+        legacy_checksum: "FCD83662DBAAE86EFEA0B71F8F8EE81BE46889834753469B2350DC59768BF75275396D756E762AD638348623B935B165",
+        required_tables: &["provider_instances", "provider_status_cache"],
+    },
+    SupersededMigration {
+        version: 20261207000001,
+        legacy_checksum: "4444ECE0F8533B2C0ED7643240D0BE143DFAD41E7296A76B4EAF8ADAA9CCED97043708487D73BC30A9EBC5C7BBDA4F89",
+        required_tables: &["provider_model_preferences"],
+    },
+];
+
+async fn table_exists(pool: &SqlitePool, name: &str) -> Result<bool, ProviderServiceError> {
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")
+            .bind(name)
+            .fetch_optional(pool)
+            .await?;
+    Ok(exists.is_some())
+}
+
+async fn repair_superseded_control_plane_migrations(
+    pool: &SqlitePool,
+) -> Result<(), ProviderServiceError> {
+    if !table_exists(pool, "_sqlx_migrations").await? {
+        return Ok(());
+    }
+
+    for entry in SUPERSEDED_MIGRATIONS {
+        let checksum: Option<String> = sqlx::query_scalar(
+            "SELECT upper(hex(checksum)) FROM _sqlx_migrations WHERE version = ?1",
+        )
+        .bind(entry.version)
+        .fetch_optional(pool)
+        .await?;
+
+        if checksum.as_deref() != Some(entry.legacy_checksum) {
+            continue;
+        }
+
+        for table in entry.required_tables {
+            if !table_exists(pool, table).await? {
+                return Err(ProviderServiceError::Invalid {
+                    message: format!(
+                        "cannot repair control-plane migration {} checksum: required table '{table}' is missing",
+                        entry.version
+                    ),
+                });
+            }
+        }
+
+        let Some(current) = MIGRATOR
+            .iter()
+            .find(|migration| migration.version == entry.version)
+        else {
+            continue;
+        };
+
+        sqlx::query("UPDATE _sqlx_migrations SET checksum = ?1 WHERE version = ?2")
+            .bind(current.checksum.to_vec())
+            .bind(entry.version)
+            .execute(pool)
+            .await?;
+    }
+
+    Ok(())
+}
+
 /// Opens (and migrates) the independent control-plane SQLite database.
 ///
 /// Red lines: WAL journaling, `foreign_keys = ON`, and a non-zero busy timeout
@@ -36,6 +116,7 @@ pub async fn open_control_plane_pool(
         .connect_with(options)
         .await?;
 
+    repair_superseded_control_plane_migrations(&pool).await?;
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
