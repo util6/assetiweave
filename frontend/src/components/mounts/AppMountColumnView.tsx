@@ -34,8 +34,8 @@ import type {
 import { isDefaultAppProfileId } from "../../utils/defaultApps";
 import { isDirectMountBlockedSource } from "../../utils/mountPolicy";
 import { getAssetMountSummaryState } from "../../utils/mountState";
-import { abbreviateHomePath, displayAssetPath } from "../../utils/path";
-import { defaultAppShortcut } from "../../utils/profile";
+import { displayAssetPath } from "../../utils/path";
+import { defaultAppShortcut, displayProfilePath } from "../../utils/profile";
 import { kindBadgeClass } from "../../utils/styles";
 
 export type MountScopeKind = "source" | "group";
@@ -206,7 +206,7 @@ export function AppMountColumnView({
                       {profile.name}
                     </TruncatedText>
                     <TruncatedText className="mt-1 font-mono text-body-sm text-outline">
-                      {abbreviateHomePath(profile.target_paths[0] ?? "")}
+                      {displayProfilePath(profile)}
                     </TruncatedText>
                   </span>
                 </button>
@@ -222,7 +222,7 @@ export function AppMountColumnView({
             dangerActionDisabled={defaultSelectedApp}
             dangerActionIcon={<Trash2 size={16} />}
             dangerActionLabel={t("appMount.action.delete")}
-            meta={abbreviateHomePath(selectedProfile.target_paths[0] ?? "")}
+            meta={displayProfilePath(selectedProfile)}
             onAction={() => onEditProfile(selectedProfile)}
             onDangerAction={() => onDeleteProfile(selectedProfile)}
             title={selectedProfile.name}

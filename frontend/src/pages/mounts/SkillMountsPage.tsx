@@ -96,6 +96,7 @@ import { abbreviateHomePath } from "../../utils/path";
 import {
   buildTargetProfileInput,
   defaultAppShortcut,
+  displayProfilePath,
   hasProfileIdConflict,
   targetProfileFromInput,
 } from "../../utils/profile";
@@ -732,8 +733,8 @@ export function SkillMountsPage({
                 nextPath: abbreviateHomePath(
                   pendingDefaultPathChange.values.targetPath.trim(),
                 ),
-                previousPath: abbreviateHomePath(
-                  pendingDefaultPathChange.editingProfile.target_paths[0] ?? "",
+                previousPath: displayProfilePath(
+                  pendingDefaultPathChange.editingProfile,
                 ),
               })
             : ""}
@@ -854,9 +855,7 @@ function AppMountRow({
               onClick={onReveal}
               type="button"
             >
-              <TruncatedText>
-                {abbreviateHomePath(profile.target_paths[0] ?? "")}
-              </TruncatedText>
+              <TruncatedText>{displayProfilePath(profile)}</TruncatedText>
             </button>
           </div>
         </div>
@@ -1143,14 +1142,12 @@ function initialDialogValues(
     enabled: profile?.enabled ?? true,
     name: profile?.name ?? "",
     shortcutEnabled: shortcut?.enabled ?? true,
-    targetPath: profile?.target_paths[0]
-      ? abbreviateHomePath(profile.target_paths[0])
-      : "",
+    targetPath: profile ? displayProfilePath(profile) : "",
   };
 }
 
 function hasTargetPathChanged(profile: TargetProfile, nextTargetPath: string) {
-  return (profile.target_paths[0] ?? "").trim() !== nextTargetPath.trim();
+  return displayProfilePath(profile).trim() !== nextTargetPath.trim();
 }
 
 function filterAndSortProfiles({

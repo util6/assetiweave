@@ -6,6 +6,7 @@ import type {
   TargetProfileInput,
   TargetProfileRuleSet,
 } from "../types";
+import { abbreviateHomePath } from "./path";
 
 export interface AppProfileFormValues {
   accentColor: string;
@@ -35,6 +36,26 @@ export function hasProfileIdConflict(
   );
 }
 
+/**
+ * Resolves the machine-readable path to show for a target profile.
+ *
+ * The backend projects `display_target_paths` from the stored portable anchor
+ * (`@config/...`, `~/...`) without persisting it, so it must always win when
+ * present. Older backends and fixtures omit it; fall back to home
+ * abbreviation of the stored anchor. This lives in `utils/profile.ts` (not
+ * `utils/path.ts`) because the precedence rule is part of the TargetProfile
+ * contract shared with `buildTargetProfileInput`.
+ */
+export function displayProfilePath(
+  profile: Pick<TargetProfile, "display_target_paths" | "target_paths">,
+) {
+  const displayPath = profile.display_target_paths?.[0]?.trim();
+  if (displayPath) {
+    return displayPath;
+  }
+  return abbreviateHomePath(profile.target_paths[0] ?? "");
+}
+
 export function buildTargetProfileInput(
   values: AppProfileFormValues,
   editingProfile?: TargetProfile | null,
@@ -42,6 +63,16 @@ export function buildTargetProfileInput(
   const name = values.name.trim();
   const targetPath = values.targetPath.trim();
   const baseProfile = editingProfile ?? null;
+  // Compare against what the dialog initially showed, not the stored anchor:
+  // the input is seeded with the resolved display path, so an untouched path
+  // field must keep the original portable `target_paths` (ADR-0020).
+  const initialDisplayPath = baseProfile
+    ? displayProfilePath(baseProfile).trim()
+    : "";
+  const targetPaths =
+    baseProfile && targetPath === initialDisplayPath
+      ? baseProfile.target_paths
+      : [targetPath];
 
   return {
     app_kind: values.appKind,
@@ -57,7 +88,7 @@ export function buildTargetProfileInput(
       allow_remove: false,
     },
     supported_kinds: baseProfile?.supported_kinds ?? ["skill"],
-    target_paths: [targetPath],
+    target_paths: targetPaths,
   };
 }
 

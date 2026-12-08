@@ -35,6 +35,42 @@ describe("AssetMountCard", () => {
     expect(html).not.toContain("status-create");
   });
 
+  it("renders the profile display path when no mount status provides one", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <AssetMountCard
+          asset={skillAsset}
+          onToggle={vi.fn()}
+          profile={{
+            ...profile,
+            display_target_paths: [
+              "~/Library/Application Support/CustomApp/skills",
+            ],
+            target_paths: ["@config/CustomApp/skills"],
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(html).toContain("~/Library/Application Support/CustomApp/skills");
+    expect(html).not.toContain("@config/CustomApp/skills");
+  });
+
+  it("falls back to home-abbreviated target paths without display_target_paths", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <AssetMountCard
+          asset={skillAsset}
+          onToggle={vi.fn()}
+          profile={{ ...profile, target_paths: ["/Users/alice/codex/skills"] }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(html).toContain("~/codex/skills");
+    expect(html).not.toContain("undefined");
+  });
+
   it("renders the backend display target instead of the runtime target directory", () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
