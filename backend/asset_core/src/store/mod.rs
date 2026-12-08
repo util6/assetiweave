@@ -45,5 +45,9 @@ pub mod test_support;
 mod migrations_254_tests;
 
 #[cfg(test)]
+#[path = "migrations_389_tests.rs"]
+mod migrations_389_tests;
+
+#[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
