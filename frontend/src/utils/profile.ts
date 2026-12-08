@@ -84,7 +84,7 @@ export function buildTargetProfileInput(
   const targetPaths =
     baseProfile && isProfileTargetPathUnchanged(baseProfile, targetPath)
       ? baseProfile.target_paths
-      : [targetPath];
+      : [targetPath, ...(baseProfile?.target_paths.slice(1) ?? [])];
 
   return {
     app_kind: values.appKind,

@@ -123,6 +123,47 @@ describe("profile helpers", () => {
     ).toEqual(["~/.config/custom-app/skills"]);
   });
 
+  it("preserves secondary target_paths entries when editing or keeping the primary path", () => {
+    const multiPathProfile = {
+      ...profile("custom-multi"),
+      display_target_paths: [
+        "~/Library/Application Support/CustomApp/skills",
+        "~/extra/skills",
+      ],
+      target_paths: ["@config/CustomApp/skills", "~/extra/skills"],
+    };
+
+    expect(
+      buildTargetProfileInput(
+        {
+          accentColor: "#8c909f",
+          appKind: "custom",
+          displayIcon: "C",
+          enabled: true,
+          name: "Renamed Multi",
+          shortcutEnabled: true,
+          targetPath: "~/Library/Application Support/CustomApp/skills",
+        },
+        multiPathProfile,
+      ).target_paths,
+    ).toEqual(["@config/CustomApp/skills", "~/extra/skills"]);
+
+    expect(
+      buildTargetProfileInput(
+        {
+          accentColor: "#8c909f",
+          appKind: "custom",
+          displayIcon: "C",
+          enabled: true,
+          name: "Custom Multi",
+          shortcutEnabled: true,
+          targetPath: "~/.config/custom-app/skills",
+        },
+        multiPathProfile,
+      ).target_paths,
+    ).toEqual(["~/.config/custom-app/skills", "~/extra/skills"]);
+  });
+
   it("identifies protected default app profiles", () => {
     expect(isDefaultAppProfileId("codex")).toBe(true);
     expect(isDefaultAppProfileId("openclaw")).toBe(true);

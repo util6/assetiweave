@@ -312,7 +312,7 @@ export function SkillMountsPage({
       editingProfile &&
       isDefaultAppProfileId(editingProfile.id) &&
       !options.confirmedDefaultPathChange &&
-      hasTargetPathChanged(editingProfile, values.targetPath)
+      !isProfileTargetPathUnchanged(editingProfile, values.targetPath)
     ) {
       setPendingDefaultPathChange({ editingProfile, values });
       return;
@@ -336,13 +336,20 @@ export function SkillMountsPage({
           existingProfile?.supported_kinds ?? input.supported_kinds;
       }
 
-      const savedProfile =
-        editingProfile || existingProfile
-          ? await updateProfile({
-              ...(existingProfile ?? editingProfile)!,
-              ...targetProfileFromInput(input),
-            })
-          : await createProfile(input);
+      const baseProfile = existingProfile ?? editingProfile;
+      const keepDisplayTargetPaths = Boolean(
+        editingProfile &&
+        isProfileTargetPathUnchanged(editingProfile, values.targetPath),
+      );
+      const savedProfile = baseProfile
+        ? await updateProfile({
+            ...baseProfile,
+            ...targetProfileFromInput(input),
+            display_target_paths: keepDisplayTargetPaths
+              ? baseProfile.display_target_paths
+              : undefined,
+          })
+        : await createProfile(input);
       const shortcut = defaultAppShortcut(savedProfile, {
         accentColor: values.accentColor,
         displayIcon:
@@ -1147,10 +1154,6 @@ function initialDialogValues(
   };
 }
 
-function hasTargetPathChanged(profile: TargetProfile, nextTargetPath: string) {
-  return !isProfileTargetPathUnchanged(profile, nextTargetPath);
-}
-
 function filterAndSortProfiles({
   appKindFilters,
   mountStatusesByAssetId,
@@ -1196,6 +1199,8 @@ function filterAndSortProfiles({
         profile.id,
         profile.app_kind,
         profile.target_paths.join(" "),
+        displayProfilePath(profile),
+        (profile.display_target_paths ?? []).join(" "),
       ]
         .join(" ")
         .toLowerCase()

@@ -344,7 +344,8 @@ async fn test_e2e_mount_follows_the_profile_stored_target_path() {
         .is_symlink());
     assert_eq!(
         fs::read_link(&new_target).unwrap().canonicalize().unwrap(),
-        PathBuf::from(&ctx.asset_a.stored_path)
+        crate::backend::infrastructure::path_utils::resolve_asset_path(&ctx.asset_a)
+            .unwrap()
             .canonicalize()
             .unwrap()
     );

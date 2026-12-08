@@ -81,7 +81,10 @@ function makeDefaultProfiles(): TargetProfile[] {
   }));
 }
 
-function renderPage(profiles: TargetProfile[]) {
+function renderPage(
+  profiles: TargetProfile[],
+  options: { onRevealPath?: (path: string) => void } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
@@ -102,7 +105,7 @@ function renderPage(profiles: TargetProfile[]) {
               onReady={vi.fn()}
               onRefreshMountStatus={async () => {}}
               onRefreshProfiles={async () => {}}
-              onRevealPath={vi.fn()}
+              onRevealPath={options.onRevealPath ?? vi.fn()}
               onSaveAppShortcuts={async () => []}
               onSetSkillMountProfiles={async () => {}}
               onToggleMount={vi.fn()}
@@ -221,7 +224,10 @@ function makeDefaultOpencodeProfile(): TargetProfile {
   };
 }
 
-function renderColumnView(profile: TargetProfile) {
+function renderColumnView(
+  profile: TargetProfile,
+  options: { onRevealPath?: (path: string) => void } = {},
+) {
   const scope = {
     assetIds: [],
     description: "",
@@ -243,7 +249,7 @@ function renderColumnView(profile: TargetProfile) {
           onBackupSkill={async () => {}}
           onDeleteProfile={vi.fn()}
           onEditProfile={vi.fn()}
-          onRevealPath={vi.fn()}
+          onRevealPath={options.onRevealPath ?? vi.fn()}
           onSelectProfile={vi.fn()}
           onSelectScope={vi.fn()}
           onSetSkillMountProfiles={async () => {}}
@@ -309,6 +315,13 @@ describe("SkillMountsPage target profile display paths", () => {
     renderPage([makeCustomAppProfile()]);
     await openEditDialog();
 
+    const targetPathInput = screen.getByLabelText(
+      /^目标 skills 目录/,
+    ) as HTMLInputElement;
+    expect(targetPathInput.value).toBe(
+      "~/Library/Application Support/CustomApp/skills",
+    );
+
     fireEvent.change(screen.getByLabelText(/^名称/), {
       target: { value: "Renamed CustomApp" },
     });
@@ -323,7 +336,7 @@ describe("SkillMountsPage target profile display paths", () => {
     });
   });
 
-  it("submits the new path when the user edits the path field", async () => {
+  it("submits the new path without stale display_target_paths when the user edits the path field", async () => {
     renderPage([makeCustomAppProfile()]);
     await openEditDialog();
 
@@ -335,9 +348,63 @@ describe("SkillMountsPage target profile display paths", () => {
     await waitFor(() => {
       expect(vi.mocked(updateProfile)).toHaveBeenCalledTimes(1);
     });
-    expect(vi.mocked(updateProfile).mock.calls[0]![0]).toMatchObject({
+    const submitted = vi.mocked(updateProfile).mock.calls[0]![0];
+    expect(submitted).toMatchObject({
       target_paths: ["~/.config/custom-app/skills"],
     });
+    expect(submitted.display_target_paths).toBeUndefined();
+  });
+
+  it("falls back to home-abbreviated target_paths when display_target_paths is absent", async () => {
+    const legacyProfile: TargetProfile = {
+      ...makeCustomAppProfile(),
+      display_target_paths: undefined,
+      target_paths: ["/Users/alice/CustomApp/skills"],
+    };
+
+    renderPage([legacyProfile]);
+    expect(await screen.findByText("~/CustomApp/skills")).toBeDefined();
+
+    cleanup();
+    const { container } = renderColumnView(legacyProfile);
+    expect(container.textContent).toContain("~/CustomApp/skills");
+  });
+
+  it("passes the stored portable anchor to onRevealPath from both list and column views", async () => {
+    const onRevealPath = vi.fn();
+    renderPage([makeCustomAppProfile()], { onRevealPath });
+
+    const listRevealButtons = await screen.findAllByRole("button", {
+      name: "显示目标目录",
+    });
+    expect(listRevealButtons.length).toBe(2);
+    for (const button of listRevealButtons) {
+      onRevealPath.mockClear();
+      fireEvent.click(button);
+      expect(onRevealPath).toHaveBeenCalledWith("@config/CustomApp/skills");
+    }
+
+    cleanup();
+    onRevealPath.mockClear();
+    renderColumnView(makeCustomAppProfile(), { onRevealPath });
+    fireEvent.click(screen.getByRole("button", { name: "显示目标目录" }));
+    expect(onRevealPath).toHaveBeenCalledWith("@config/CustomApp/skills");
+  });
+
+  it("matches visible display_target_paths in the profile search box", async () => {
+    renderPage([makeCustomAppProfile(), makeDefaultOpencodeProfile()]);
+    expect(await screen.findByText("OpenCode")).toBeDefined();
+
+    const searchInput = screen.getByPlaceholderText("搜索 App、目录或类型...");
+    fireEvent.change(searchInput, {
+      target: { value: "Application Support" },
+    });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.queryByText("OpenCode")).toBeNull();
+    });
+    expect(screen.getByText("CustomApp")).toBeDefined();
   });
 
   it("does not confirm a default app path change for a rename-only save", async () => {

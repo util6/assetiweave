@@ -51,9 +51,10 @@ pub async fn upsert_profile_sqlx(
     // at read boundaries. Never let a round-tripped host path reach
     // `profiles.payload` (`skip_serializing_if` is only a secondary guard).
     profile.display_target_paths.clear();
-    // #389 (ADR-0025): a target-profile write is an `asset_sources` write. Bump
-    // once, in the same transaction, and only when the stored row actually
-    // changed so idempotent startup normalization does not ring the doorbell.
+    // #389 (ADR-0025): a target-profile write is an `asset_sources` write. Check
+    // whether the normalized stored row actually changed before executing the
+    // UPSERT so an unchanged save or idempotent startup normalization neither
+    // writes SQLite nor bumps `asset_sources`.
     let mut tx = pool.begin().await?;
     let existing = match sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
         .bind(tenant_id)
@@ -62,46 +63,30 @@ pub async fn upsert_profile_sqlx(
         .await?
     {
         Some(payload) => {
-            let stored: TargetProfile = decode_json_app(payload)?;
-            Some(normalize_legacy_profile_provider_id(stored))
+            let mut stored: TargetProfile = decode_json_app(payload)?;
+            stored = normalize_legacy_profile_provider_id(stored);
+            stored.display_target_paths.clear();
+            Some(stored)
         }
         None => None,
     };
+    if existing.as_ref() == Some(&profile) {
+        return Ok(());
+    }
     sqlx::query(sql::UPSERT_PROFILE)
         .bind(tenant_id)
         .bind(&profile.id)
         .bind(encode_json_app(&profile)?)
         .execute(&mut *tx)
         .await?;
-    let changed = match &existing {
-        Some(stored) => !same_profile_content(stored, &profile),
-        None => true,
-    };
-    if changed {
-        crate::backend::store::bump_state_revision_sqlx(
-            &mut tx,
-            tenant_id,
-            crate::backend::domain::StateDomain::AssetSources,
-        )
-        .await?;
-    }
+    crate::backend::store::bump_state_revision_sqlx(
+        &mut tx,
+        tenant_id,
+        crate::backend::domain::StateDomain::AssetSources,
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// Compare two target profiles for *business* content changes.
-///
-/// This is the single place that ignores derived, display-only fields.
-/// `display_target_paths` is a non-persisted wire projection that the frontend
-/// round-trips back into `update_profile`; the stored row never carries it, so
-/// comparing it would make every unchanged save look different and spuriously
-/// bump `asset_sources` on each save. Clear it on both sides before comparing.
-fn same_profile_content(a: &TargetProfile, b: &TargetProfile) -> bool {
-    let mut left = a.clone();
-    let mut right = b.clone();
-    left.display_target_paths.clear();
-    right.display_target_paths.clear();
-    left == right
 }
 
 fn normalize_legacy_profile_provider_id(mut profile: TargetProfile) -> TargetProfile {

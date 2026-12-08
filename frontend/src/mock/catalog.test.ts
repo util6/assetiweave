@@ -9,7 +9,9 @@ function profileTargetPaths(id: string): string[] {
 
 describe("fallbackProfiles default target paths", () => {
   it("points the opencode default profile at the portable XDG config home anchor", () => {
-    expect(profileTargetPaths("opencode")).toEqual(["~/.config/opencode/skills"]);
+    expect(profileTargetPaths("opencode")).toEqual([
+      "~/.config/opencode/skills",
+    ]);
   });
 
   it("points the cursor default profile at the portable home anchor", () => {

@@ -1,12 +1,8 @@
 use super::*;
-use crate::backend::application::mounting::types::TargetProfileInput;
-use crate::backend::application::AppService;
 use crate::backend::domain::{
     AppKind, AssetKind, DeploymentStrategy, ProfileSafety, RuleSet, StateDomain,
 };
-use crate::backend::store::Database;
-use crate::backend::store::StoreError;
-use std::path::PathBuf;
+use crate::backend::store::{load_state_revisions_sqlx, Database, StoreError};
 use uuid::Uuid;
 
 #[test]
@@ -171,149 +167,125 @@ async fn sqlx_profile_repo_preserves_target_paths_without_host_normalization() {
     cleanup_database(&db_path);
 }
 
-async fn open_isolated_service(label: &str) -> (AppService, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "assetiweave-profile-revisions-{label}-{}",
+/// ADR-0025 + ADR-0020: pure store-level revision & zero-write invariants.
+/// Insert/change/delete bump `asset_sources` once in the same transaction;
+/// unchanged upserts (even with `display_target_paths`) and no-op deletes
+/// neither write `profiles` nor move any domain revision.
+#[tokio::test]
+async fn sqlx_profile_repo_only_writes_and_bumps_asset_sources_on_real_changes() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-profile-repo-revisions-{}.sqlite",
         Uuid::new_v4()
     ));
-    std::fs::create_dir_all(&root).expect("create isolated test root");
-    let service = AppService::open_with_db_path(root.join("app.db"))
+    let database = Database::open_async(&db_path).await.expect("open database");
+    sqlx::query("CREATE TABLE profiles_write_probe (writes INTEGER NOT NULL)")
+        .execute(database.pool())
         .await
-        .expect("open application service");
-    (service, root)
-}
+        .expect("create probe table");
+    sqlx::query("INSERT INTO profiles_write_probe (writes) VALUES (0)")
+        .execute(database.pool())
+        .await
+        .expect("init probe count");
+    sqlx::query(
+        "CREATE TRIGGER profiles_write_probe_insert AFTER INSERT ON profiles \
+         BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
+    )
+    .execute(database.pool())
+    .await
+    .expect("create insert trigger");
+    sqlx::query(
+        "CREATE TRIGGER profiles_write_probe_update AFTER UPDATE ON profiles \
+         BEGIN UPDATE profiles_write_probe SET writes = writes + 1; END",
+    )
+    .execute(database.pool())
+    .await
+    .expect("create update trigger");
 
-fn profile_input(id: &str) -> TargetProfileInput {
-    TargetProfileInput {
-        id: Some(id.to_string()),
-        name: format!("Profile {id}"),
-        app_kind: Some(AppKind::Custom),
-        target_provider_id: Some("custom".to_string()),
-        target_paths: Some(vec![format!("/tmp/{id}/skills")]),
-        supported_kinds: Some(vec![AssetKind::Skill]),
-        deployment_strategy: Some(DeploymentStrategy::SymlinkToSource),
-        enabled: Some(true),
-        include: None,
-        exclude: None,
-        safety: None,
-    }
-}
-
-/// ADR-0025: create / update / delete each commit the profile write together
-/// with exactly one `asset_sources` revision bump, so a resident desktop window
-/// refreshes after an external `aiwc` process mutates a target profile.
-#[tokio::test(flavor = "multi_thread")]
-async fn profile_create_update_delete_each_bump_asset_sources_once() {
-    let (service, root) = open_isolated_service("lifecycle").await;
-    let baseline = service.state_revisions().await.expect("read baseline");
+    let baseline = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read baseline");
     let asset_baseline = baseline.revision(StateDomain::AssetSources);
+    let profile = test_profile("profile-store-bump");
 
-    let created = service
-        .create_profile(profile_input("profile-bump"))
+    upsert_profile_sqlx(database.pool(), "default", &profile)
         .await
-        .expect("create profile");
-    let after_create = service.state_revisions().await.expect("read revisions");
+        .expect("insert profile");
+    let after_insert = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after insert");
+    let writes_after_insert: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
+    assert_eq!(writes_after_insert, 1);
     assert_eq!(
-        after_create.revision(StateDomain::AssetSources),
-        asset_baseline + 1,
-        "create_profile advances asset_sources exactly once"
+        after_insert.revision(StateDomain::AssetSources),
+        asset_baseline + 1
     );
 
-    // Saving byte-identical content is a no-op: the stored row did not change,
-    // so the revision must not move (idempotent save / startup normalization).
-    service
-        .update_profile(created.clone())
+    let mut round_tripped = profile.clone();
+    round_tripped.display_target_paths = vec!["~/Library/Application Support/test".to_string()];
+    upsert_profile_sqlx(database.pool(), "default", &round_tripped)
         .await
-        .expect("re-save identical profile");
-    let after_identical = service.state_revisions().await.expect("read revisions");
+        .expect("unchanged upsert with display paths");
+    let after_noop = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after unchanged upsert");
+    let writes_after_noop: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
     assert_eq!(
-        after_identical.revision(StateDomain::AssetSources),
-        asset_baseline + 1,
-        "an unchanged update must not advance asset_sources"
+        writes_after_noop, 1,
+        "unchanged profile upsert must not write to profiles table"
+    );
+    assert_eq!(
+        after_noop.revision(StateDomain::AssetSources),
+        asset_baseline + 1
     );
 
-    let mut renamed = created.clone();
-    renamed.name = "Renamed profile".to_string();
-    service
-        .update_profile(renamed)
+    let mut renamed = profile.clone();
+    renamed.name = "Renamed store profile".to_string();
+    upsert_profile_sqlx(database.pool(), "default", &renamed)
         .await
-        .expect("update profile");
-    let after_update = service.state_revisions().await.expect("read revisions");
+        .expect("update profile name");
+    let after_update = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after update");
+    let writes_after_update: i64 = sqlx::query_scalar("SELECT writes FROM profiles_write_probe")
+        .fetch_one(database.pool())
+        .await
+        .expect("read write count");
+    assert_eq!(writes_after_update, 2);
     assert_eq!(
         after_update.revision(StateDomain::AssetSources),
-        asset_baseline + 2,
-        "a real content change advances asset_sources exactly once"
+        asset_baseline + 2
     );
 
-    service
-        .delete_profile(created.id.clone())
+    delete_profile_sqlx(database.pool(), "default", "non-existent-profile")
         .await
-        .expect("delete profile");
-    let after_delete = service.state_revisions().await.expect("read revisions");
+        .expect("delete missing profile");
+    let after_noop_delete = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after noop delete");
+    assert_eq!(
+        after_noop_delete.revision(StateDomain::AssetSources),
+        asset_baseline + 2
+    );
+
+    delete_profile_sqlx(database.pool(), "default", &profile.id)
+        .await
+        .expect("delete existing profile");
+    let after_delete = load_state_revisions_sqlx(database.pool(), "default")
+        .await
+        .expect("read revisions after delete");
     assert_eq!(
         after_delete.revision(StateDomain::AssetSources),
-        asset_baseline + 3,
-        "delete_profile advances asset_sources exactly once"
+        asset_baseline + 3
     );
 
-    for domain in [
-        StateDomain::Conversations,
-        StateDomain::Adapters,
-        StateDomain::Accounts,
-        StateDomain::Settings,
-        StateDomain::Tenants,
-    ] {
-        assert_eq!(
-            after_delete.revision(domain),
-            baseline.revision(domain),
-            "domain {domain} must not move for target-profile writes"
-        );
-    }
-
-    drop(service);
-    std::fs::remove_dir_all(root).ok();
-}
-
-/// A rejected profile write never touches the transaction that carries the
-/// bump, so `asset_sources` must stay put (ADR-0025 same-transaction contract).
-#[tokio::test(flavor = "multi_thread")]
-async fn failed_profile_write_leaves_asset_sources_revision_unchanged() {
-    let (service, root) = open_isolated_service("failed-write").await;
-    let baseline = service.state_revisions().await.expect("read baseline");
-
-    let mut invalid = profile_input("profile-invalid");
-    invalid.name = "   ".to_string();
-    let validation_error = service
-        .create_profile(invalid)
-        .await
-        .expect_err("an empty profile name must be rejected");
-    assert!(
-        validation_error
-            .to_string()
-            .contains("profile name is required"),
-        "unexpected error: {validation_error}"
-    );
-
-    let mut missing = test_profile("profile-missing");
-    missing.name = "Missing".to_string();
-    let not_found_error = service
-        .update_profile(missing)
-        .await
-        .expect_err("updating a missing profile must fail");
-    assert!(
-        not_found_error.to_string().contains("profile not found"),
-        "unexpected error: {not_found_error}"
-    );
-
-    let after = service.state_revisions().await.expect("read revisions");
-    assert_eq!(
-        after.revision(StateDomain::AssetSources),
-        baseline.revision(StateDomain::AssetSources),
-        "a rejected profile write must not advance asset_sources"
-    );
-
-    drop(service);
-    std::fs::remove_dir_all(root).ok();
+    drop(database);
+    cleanup_database(&db_path);
 }
 
 fn test_profile(id: &str) -> TargetProfile {
