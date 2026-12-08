@@ -1,18 +1,10 @@
 use super::{HeaderTabItem, NavigationModel, RailMenuItem, SubNavItem};
-use crate::backend::application::prelude::AppResult;
 use crate::backend::domain::{
     AssetKind, ProfileSafety, RuleSet, Source, SourceKind, SourceOrigin, SourceScannerKind,
     TargetProfile,
 };
 use crate::backend::infrastructure::target_catalog::TargetCatalog;
 use std::collections::BTreeMap;
-
-/// Legacy built-in profile shape used when reconciling pre-catalog defaults.
-pub fn builtin_profiles_for_migration() -> AppResult<Vec<TargetProfile>> {
-    let descriptors =
-        crate::backend::infrastructure::target_catalog::TargetCatalog::builtin_descriptors_for_migration()?;
-    Ok(default_profiles_from_descriptors(&descriptors))
-}
 
 pub fn is_default_app_profile_id(profile_id: &str) -> bool {
     crate::backend::infrastructure::app_registry::is_default_profile_id(profile_id)

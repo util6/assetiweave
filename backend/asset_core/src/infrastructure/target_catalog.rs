@@ -70,12 +70,6 @@ impl TargetCatalog {
             .collect::<InfraResult<Vec<TargetProfileDescriptor>>>()
     }
 
-    /// Expose the checked-in descriptor baseline for Application's one-time
-    /// legacy-profile migration without constructing a hidden active catalog.
-    pub fn builtin_descriptors_for_migration() -> InfraResult<Vec<TargetProfileDescriptor>> {
-        Self::builtin_descriptors()
-    }
-
     pub fn from_descriptors(descriptors: Vec<TargetProfileDescriptor>) -> InfraResult<Self> {
         let mut ids = std::collections::BTreeSet::new();
         let mut normalized_targets = std::collections::BTreeMap::<String, String>::new();
