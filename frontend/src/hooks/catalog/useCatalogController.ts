@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCatalogTasks } from "../../app/backgroundTasks/CatalogTaskProvider";
-import { type NotificationMessage } from "../../components/notifications/NotificationBanner";
+import {
+  notify,
+  STARTUP_NOTIFICATION_ID,
+  useNotificationStore,
+  type NotificationInput,
+} from "../../store/notifications/notificationStore";
 import {
   applySkillGroupExclusiveMount,
   applySkillGroupMount,
@@ -67,16 +72,9 @@ export function useCatalogController() {
   latestBatchMountRef.current = batchMount;
   const [query, setQuery] = useState("");
   const [refreshingMountStatus, setRefreshingMountStatus] = useState(false);
-  const [notification, setNotification] = useState<NotificationMessage | null>(
-    () =>
-      settings.showStartupNotification
-        ? {
-            id: "mvp-notification-outlet",
-            tone: "success",
-            messageKey: "notification.ready",
-          }
-        : null,
-  );
+  const notifications = useNotificationStore((state) => state.notifications);
+  const notification = notifications[0] ?? null;
+  const startupNotificationEmittedRef = useRef(false);
   const assetFilterOptions = useMemo(
     () => ({
       kindFilters: [],
@@ -99,9 +97,17 @@ export function useCatalogController() {
 
   useEffect(() => {
     if (!settings.showStartupNotification) {
-      setNotification((current) =>
-        current?.id === "mvp-notification-outlet" ? null : current,
-      );
+      notify.dismiss(STARTUP_NOTIFICATION_ID);
+      return;
+    }
+    if (!startupNotificationEmittedRef.current) {
+      startupNotificationEmittedRef.current = true;
+      notify.show({
+        id: STARTUP_NOTIFICATION_ID,
+        dedupeKey: STARTUP_NOTIFICATION_ID,
+        tone: "success",
+        messageKey: "notification.ready",
+      });
     }
   }, [settings.showStartupNotification]);
 
@@ -133,7 +139,7 @@ export function useCatalogController() {
     try {
       const refreshedStatuses = await catalogData.refreshMountState();
       if (task.status !== "completed") {
-        setNotification({
+        notify.show({
           id: `mount-batch-error-${pending.profileId}-${Date.now()}`,
           tone: "error",
           messageKey: "mount.notification.failed",
@@ -144,7 +150,7 @@ export function useCatalogController() {
 
       if (pending.mode === "exclusive") {
         const result = batchResult(task);
-        setNotification({
+        notify.show({
           id: `mount-group-exclusive-sync-${pending.profileId}-${Date.now()}`,
           tone:
             numberField(result, "skipped_count") > 0 ||
@@ -172,7 +178,7 @@ export function useCatalogController() {
       const result = batchResult(task);
       const isGroup = pending.mode === "group";
       const errorCount = isGroup ? numberField(result, "error_count") : 0;
-      setNotification({
+      notify.show({
         id: `mount-${pending.mode}-sync-${pending.groupId ?? pending.profileId}-${Date.now()}`,
         tone: errorCount > 0 ? "warning" : "success",
         messageKey: isGroup
@@ -209,7 +215,7 @@ export function useCatalogController() {
         },
       });
     } catch (error) {
-      setNotification({
+      notify.show({
         id: `mount-batch-error-${pending.profileId}-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.failed",
@@ -237,18 +243,13 @@ export function useCatalogController() {
     void settleBatchMount(terminal, pending);
   }
 
-  function dismissNotification(id: string) {
-    setNotification((current) => (current?.id === id ? null : current));
-  }
+  const dismissNotification = useCallback((id: string) => {
+    notify.dismiss(id);
+  }, []);
 
-  function showNotification(
-    notification: Omit<NotificationMessage, "id"> & { id?: string },
-  ) {
-    setNotification({
-      id: notification.id ?? `notification-${Date.now()}`,
-      ...notification,
-    });
-  }
+  const showNotification = useCallback((input: NotificationInput) => {
+    notify.show(input);
+  }, []);
 
   async function refreshMountStatus() {
     if (refreshingMountStatus) {
@@ -256,7 +257,7 @@ export function useCatalogController() {
     }
 
     setRefreshingMountStatus(true);
-    setNotification({
+    notify.show({
       id: `mount-status-refreshing-${Date.now()}`,
       tone: "info",
       messageKey: "mount.notification.refreshingStatus",
@@ -265,7 +266,7 @@ export function useCatalogController() {
     try {
       const statuses = await catalogData.refreshCatalogAndMountState();
       const summary = summarizeMountStatusRefresh(statuses);
-      setNotification({
+      notify.show({
         id: `mount-status-refreshed-${Date.now()}`,
         tone: summary.issueCount > 0 ? "warning" : "success",
         messageKey: "mount.notification.statusRefreshed",
@@ -276,7 +277,7 @@ export function useCatalogController() {
         },
       });
     } catch (error) {
-      setNotification({
+      notify.show({
         id: `mount-status-refresh-error-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.statusRefreshFailed",
@@ -307,13 +308,13 @@ export function useCatalogController() {
         profileName: getProfileName(profileId, catalogData.profiles),
         statuses: refreshedStatuses,
       });
-      setNotification({
+      notify.show({
         id: `mount-sync-${assetId}-${profileId}-${Date.now()}`,
         ...mountNotification,
       });
     } catch (error) {
       await catalogData.refreshMountState().catch(() => undefined);
-      setNotification({
+      notify.show({
         id: `mount-error-${assetId}-${profileId}-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.failed",
@@ -353,7 +354,7 @@ export function useCatalogController() {
         return;
       }
       const refreshedStatuses = await catalogData.refreshMountState();
-      setNotification({
+      notify.show({
         id: `mount-batch-sync-${profileId}-${Date.now()}`,
         tone: "success",
         messageKey: enabled
@@ -372,7 +373,7 @@ export function useCatalogController() {
       });
     } catch (error) {
       await catalogData.refreshMountState().catch(() => undefined);
-      setNotification({
+      notify.show({
         id: `mount-batch-error-${profileId}-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.failed",
@@ -421,7 +422,7 @@ export function useCatalogController() {
 
       await setMountProfiles(mountableAssetIds, profileId, enabled);
       const refreshedStatuses = await catalogData.refreshMountState();
-      setNotification({
+      notify.show({
         id: `mount-group-preview-sync-${groupId}-${profileId}-${Date.now()}`,
         tone: "success",
         messageKey: enabled
@@ -441,7 +442,7 @@ export function useCatalogController() {
       });
     } catch (error) {
       await catalogData.refreshMountState().catch(() => undefined);
-      setNotification({
+      notify.show({
         id: `mount-group-error-${groupId}-${profileId}-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.failed",
@@ -488,7 +489,7 @@ export function useCatalogController() {
         dry_run: false,
       });
       const refreshedStatuses = await catalogData.refreshMountState();
-      setNotification({
+      notify.show({
         id: `mount-group-exclusive-sync-${profileId}-${Date.now()}`,
         tone:
           result.errors.length > 0 || result.skipped_count > 0
@@ -506,7 +507,7 @@ export function useCatalogController() {
       });
     } catch (error) {
       await catalogData.refreshMountState().catch(() => undefined);
-      setNotification({
+      notify.show({
         id: `mount-group-exclusive-error-${profileId}-${Date.now()}`,
         tone: "error",
         messageKey: "mount.notification.failed",
