@@ -1,9 +1,6 @@
 import appRegistry from "../../../builtin-assets/app-registry.json";
-import type {
-  AppShortcut,
-  AppShortcutIconPath,
-  AppShortcutIconSvg,
-} from "../types";
+import { hasIconSvgGeometry, parseSafeSvg } from "./safeSvgAst";
+import type { AppShortcut, AppShortcutIconSvg } from "../types";
 
 const CUSTOM_ACCENT_COLOR = "#8c909f";
 
@@ -34,47 +31,19 @@ function normalizeKey(value: string): string {
   return value.trim().toLowerCase().replace(/_/g, "-");
 }
 
+/**
+ * 复用安全 SVG AST 解析器（#391）：白名单几何图元全部保留，非 `<path>` 图元
+ * 不再被静默丢弃；只有完全解析不出几何内容时才判定为非法注册表条目。
+ */
 function parseSvgIcon(source: string): AppShortcutIconSvg {
-  const rootMatch = source.match(/<svg\b([^>]*)>/i);
-  if (!rootMatch) {
+  const icon = parseSafeSvg(source);
+  if (!icon) {
     throw new Error("App registry SVG is not valid SVG");
   }
-
-  const paths = Array.from(source.matchAll(/<path\b([^>]*)\/?\s*>/gi)).map(
-    ([, attributes]) => {
-      const d = readSvgAttribute(attributes, "d")?.trim();
-      if (!d) {
-        throw new Error("App registry SVG path is missing its d attribute");
-      }
-
-      const path: AppShortcutIconPath = { d };
-      const clipRule = readSvgAttribute(attributes, "clip-rule");
-      const fillRule = readSvgAttribute(attributes, "fill-rule");
-      if (clipRule === "evenodd" || clipRule === "nonzero") {
-        path.clipRule = clipRule;
-      }
-      if (fillRule === "evenodd" || fillRule === "nonzero") {
-        path.fillRule = fillRule;
-      }
-      return path;
-    },
-  );
-
-  if (paths.length === 0) {
-    throw new Error("App registry SVG must contain at least one path");
+  if (!hasIconSvgGeometry(icon)) {
+    throw new Error("App registry SVG must contain at least one shape");
   }
-
-  return {
-    paths,
-    viewBox: readSvgAttribute(rootMatch[1], "viewBox")?.trim() || undefined,
-  };
-}
-
-function readSvgAttribute(attributes: string, name: string) {
-  const match = attributes.match(
-    new RegExp(`${name}\\s*=\\s*(["'])(.*?)\\1`, "i"),
-  );
-  return match?.[2];
+  return icon;
 }
 
 const appIdentities: readonly AppIdentity[] = appRegistry.apps.map((app) => ({
