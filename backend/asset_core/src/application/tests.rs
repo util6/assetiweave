@@ -4721,56 +4721,93 @@ async fn app_target_backup_copy_does_not_report_identical_target_as_conflict() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn refreshing_target_catalog_reconciles_existing_default_profiles() {
+async fn refreshing_target_catalog_keeps_saved_paths_and_seeds_missing_profiles() {
     let root =
         std::env::temp_dir().join(format!("assetiweave-target-reconcile-{}", Uuid::new_v4()));
     let skill_target = root.join("codex-skills");
     let prompt_target = root.join("codex-prompts");
+    let seeded_skill_target = root.join("codex-fixture-skills");
     fs::create_dir_all(&root).expect("create target reconciliation root");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
 
-    service
-        .refresh_target_catalog(vec![crate::backend::domain::TargetProfileDescriptor {
-            id: "codex".to_string(),
-            name: "Codex Fixture".to_string(),
-            app_kind_compat: Some(crate::backend::domain::AppKind::Codex),
-            default_targets: vec![
-                crate::backend::domain::TargetPathRule {
-                    asset_kind: AssetKind::Skill,
-                    path: skill_target.to_string_lossy().to_string(),
-                },
-                crate::backend::domain::TargetPathRule {
-                    asset_kind: AssetKind::Prompt,
-                    path: prompt_target.to_string_lossy().to_string(),
-                },
-            ],
-            supported_kinds: vec![AssetKind::Skill, AssetKind::Prompt],
-            deployment_strategy: DeploymentStrategy::SymlinkToSource,
-            icon: None,
-        }])
-        .await
-        .expect("refresh target catalog");
-
-    let profile = service
+    // #389: a descriptor refresh must never rewrite a target profile the user
+    // already saved. Pin `codex` to a user-chosen path first.
+    let mut saved_profile = service
         .list_profiles()
         .await
         .expect("list profiles")
         .into_iter()
         .find(|profile| profile.id == "codex")
         .expect("existing Codex profile");
+    saved_profile.target_paths = vec!["~/my-codex-skills".to_string()];
+    service
+        .update_profile(saved_profile)
+        .await
+        .expect("save user-chosen Codex path");
+
+    service
+        .refresh_target_catalog(vec![
+            crate::backend::domain::TargetProfileDescriptor {
+                id: "codex".to_string(),
+                name: "Codex Fixture".to_string(),
+                app_kind_compat: Some(crate::backend::domain::AppKind::Codex),
+                default_targets: vec![
+                    crate::backend::domain::TargetPathRule {
+                        asset_kind: AssetKind::Skill,
+                        path: skill_target.to_string_lossy().to_string(),
+                    },
+                    crate::backend::domain::TargetPathRule {
+                        asset_kind: AssetKind::Prompt,
+                        path: prompt_target.to_string_lossy().to_string(),
+                    },
+                ],
+                supported_kinds: vec![AssetKind::Skill, AssetKind::Prompt],
+                deployment_strategy: DeploymentStrategy::SymlinkToSource,
+                icon: None,
+            },
+            crate::backend::domain::TargetProfileDescriptor {
+                id: "codex-fixture".to_string(),
+                name: "Codex Fixture Only".to_string(),
+                app_kind_compat: Some(crate::backend::domain::AppKind::Custom),
+                default_targets: vec![crate::backend::domain::TargetPathRule {
+                    asset_kind: AssetKind::Skill,
+                    path: seeded_skill_target.to_string_lossy().to_string(),
+                }],
+                supported_kinds: vec![AssetKind::Skill],
+                deployment_strategy: DeploymentStrategy::SymlinkToSource,
+                icon: None,
+            },
+        ])
+        .await
+        .expect("refresh target catalog");
+
+    let profiles = service.list_profiles().await.expect("list profiles");
+
+    let reconciled = profiles
+        .iter()
+        .find(|profile| profile.id == "codex")
+        .expect("existing Codex profile");
     assert_eq!(
-        profile.target_paths,
+        reconciled.target_paths,
+        vec!["~/my-codex-skills".to_string()],
+        "a catalog refresh must not overwrite a saved target profile path"
+    );
+
+    // Seeding capability is preserved: a profile missing from the store is still
+    // created from the freshly published descriptor.
+    let seeded = profiles
+        .iter()
+        .find(|profile| profile.id == "codex-fixture")
+        .expect("newly published descriptor seeds its profile");
+    assert_eq!(
+        seeded.target_paths,
         vec![
             crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(
-                &skill_target
+                &seeded_skill_target
             )
-            .expect("normalized skill target"),
-            crate::backend::infrastructure::path_utils::normalize_std_path_for_storage(
-                &prompt_target
-            )
-            .expect("normalized prompt target"),
+            .expect("normalized seeded skill target"),
         ]
     );
 

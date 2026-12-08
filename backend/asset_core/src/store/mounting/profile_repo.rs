@@ -51,16 +51,18 @@ pub async fn upsert_profile_sqlx(
     // once, in the same transaction, and only when the stored row actually
     // changed so idempotent startup normalization does not ring the doorbell.
     let mut tx = pool.begin().await?;
-    let existing = sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
+    let existing = match sqlx::query_scalar::<_, String>(sql::LOAD_PROFILE)
         .bind(tenant_id)
         .bind(&profile.id)
         .fetch_optional(&mut *tx)
         .await?
-        .map(|payload| {
-            let stored = decode_json_app(payload)?;
-            Ok(normalize_legacy_profile_provider_id(stored))
-        })
-        .transpose()?;
+    {
+        Some(payload) => {
+            let stored: TargetProfile = decode_json_app(payload)?;
+            Some(normalize_legacy_profile_provider_id(stored))
+        }
+        None => None,
+    };
     sqlx::query(sql::UPSERT_PROFILE)
         .bind(tenant_id)
         .bind(&profile.id)

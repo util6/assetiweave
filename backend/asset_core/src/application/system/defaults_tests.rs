@@ -85,7 +85,7 @@ async fn converged_restart_never_writes_existing_profiles() {
     }
     probe_pool.close().await;
 
-    let watcher = sqlx::SqlitePoolOptions::new()
+    let watcher = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
