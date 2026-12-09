@@ -82,6 +82,7 @@ pub use mounting::{
         UpdateProfileParams, UpdateSkillGroupParams,
     },
 };
+pub use system::icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use system::params::{
     BackgroundTaskGetParams, InitializeAppLocaleParams, LogsGetSnapshotParams,
     LogsWriteOperationParams, SaveAppSettingsParams, TenantCreateParams, UpdateAppShortcutsParams,

@@ -62,6 +62,9 @@ update_navigation_model
 list_app_shortcuts
 list_app_shortcut_settings
 update_app_shortcuts
+list_brand_icons
+set_brand_icon_override
+reset_brand_icon_override
 list_asset_mounts
 list_asset_mount_statuses
 refresh_asset_mount_statuses

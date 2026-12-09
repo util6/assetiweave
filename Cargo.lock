@@ -318,6 +318,7 @@ dependencies = [
  "plist",
  "plugin_manager",
  "process-wrap",
+ "quick-xml",
  "regex",
  "reqwest",
  "rusqlite",

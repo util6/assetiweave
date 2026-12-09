@@ -280,6 +280,47 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
+        "list_brand_icons",
+        "list_brand_icons",
+        "List merged brand icon registry for the active tenant",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.list_brand_icons().await,
+        &[],
+        None
+    ),
+    command!(
+        "set_brand_icon_override",
+        "set_brand_icon_override",
+        "Create or update a tenant brand icon override",
+        Write,
+        App,
+        false,
+        crate::backend::application::SetBrandIconOverrideParams,
+        ServiceAsync => |service, params| service.set_brand_icon_override(params).await,
+        &[
+            param!("brand_key", "Canonical brand key", ["brandKey"]),
+            param!("svg_content", "Sanitized SVG payload or empty to clear", ["svgContent"]),
+            param!("display_icon", "Short fallback badge label or empty to clear", ["displayIcon"]),
+            param!("accent_color", "Hex accent color (#RRGGBB) or empty to clear", ["accentColor"]),
+        ],
+        None
+    ),
+    command!(
+        "reset_brand_icon_override",
+        "reset_brand_icon_override",
+        "Delete a tenant brand icon override and fall back to catalog layers",
+        Write,
+        App,
+        false,
+        crate::backend::application::ResetBrandIconOverrideParams,
+        ServiceAsync => |service, params| service.reset_brand_icon_override(&params.brand_key).await,
+        &[param!("brand_key", "Canonical brand key", ["brandKey"])],
+        None
+    ),
+    command!(
         "logs_get_snapshot",
         "logs_get_snapshot",
         "Read an AssetIWeave log snapshot",

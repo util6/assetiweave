@@ -27,6 +27,7 @@ pub mod runtime;
 pub mod scanner;
 pub mod search;
 pub mod sqlite_space;
+pub mod svg_sanitizer;
 pub mod system_browser;
 pub mod target_catalog;
 pub mod tasks;

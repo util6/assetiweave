@@ -25,6 +25,9 @@
     "list_app_shortcuts",
     "list_app_shortcut_settings",
     "update_app_shortcuts",
+    "list_brand_icons",
+    "set_brand_icon_override",
+    "reset_brand_icon_override",
     "logs_get_snapshot",
     "logs_open_log_directory",
     "logs_write_operation",
@@ -1002,6 +1005,116 @@
               ]
             },
             "description": "App shortcut records"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_brand_icons",
+      "canonical_method": "list_brand_icons",
+      "description": "List merged brand icon registry for the active tenant",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "set_brand_icon_override",
+      "canonical_method": "set_brand_icon_override",
+      "description": "Create or update a tenant brand icon override",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "brand_key"
+        ],
+        "type": "object",
+        "properties": {
+          "brand_key": {
+            "type": "string",
+            "description": "Canonical brand key",
+            "aliases": [
+              "brandKey"
+            ]
+          },
+          "svg_content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Sanitized SVG payload or empty to clear",
+            "aliases": [
+              "svgContent"
+            ]
+          },
+          "display_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Short fallback badge label or empty to clear",
+            "aliases": [
+              "displayIcon"
+            ]
+          },
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Hex accent color (#RRGGBB) or empty to clear",
+            "aliases": [
+              "accentColor"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "reset_brand_icon_override",
+      "canonical_method": "reset_brand_icon_override",
+      "description": "Delete a tenant brand icon override and fall back to catalog layers",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "brand_key"
+        ],
+        "type": "object",
+        "properties": {
+          "brand_key": {
+            "type": "string",
+            "description": "Canonical brand key",
+            "aliases": [
+              "brandKey"
+            ]
           }
         },
         "additionalProperties": false
