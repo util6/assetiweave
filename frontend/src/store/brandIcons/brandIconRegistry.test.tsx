@@ -67,14 +67,39 @@ function createWrapper(client: QueryClient) {
   };
 }
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return [...store.keys()][index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
 beforeEach(() => {
-  localStorage.clear();
+  vi.stubGlobal("localStorage", createMemoryStorage());
   mockListBrandIcons.mockReset();
   mockSetBrandIconOverride.mockReset();
   mockResetBrandIconOverride.mockReset();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.resetModules();
 });
 
