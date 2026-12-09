@@ -92,7 +92,6 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: false,
       });
-      notify.success(t("conversation.webAccounts.action.syncStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);
@@ -106,7 +105,6 @@ export function WebAccountManagerDialog({
         account_ids: [account.account.id],
         allow_interactive: true,
       });
-      notify.success(t("conversation.webAccounts.action.verifyStarted"));
       await onAccountsChanged();
     } catch (cause) {
       reportError(cause);

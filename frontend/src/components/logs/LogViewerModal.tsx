@@ -23,6 +23,7 @@ import {
   MIN_LOG_LINE_LIMIT,
   type LogLevelFilter,
 } from "../../utils/logViewer";
+import { formatErrorMessage } from "../../utils/error";
 import { abbreviateHomePath } from "../../utils/path";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { TruncatedText } from "../foundation/TruncatedText";
@@ -131,7 +132,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
 
         setVisibleRawContent(nextVisible);
       } catch (err) {
-        const message = errorMessage(err);
+        const message = formatErrorMessage(err);
         if (showLoading || lastLoadErrorRef.current !== message) {
           lastLoadErrorRef.current = message;
           notify.error(message, { dedupeKey: "log-viewer-load-error" });
@@ -223,7 +224,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           error: String(err),
         },
       ).catch(() => undefined);
-      notify.error(errorMessage(err), { dedupeKey: "log-viewer-copy-error" });
+      notify.error(formatErrorMessage(err), {
+        dedupeKey: "log-viewer-copy-error",
+      });
     }
   }
 
@@ -255,7 +258,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           error: String(err),
         },
       ).catch(() => undefined);
-      notify.error(errorMessage(err), {
+      notify.error(formatErrorMessage(err), {
         dedupeKey: "log-viewer-copy-path-error",
       });
     }
@@ -265,7 +268,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
     try {
       await openLogDirectory();
     } catch (err) {
-      notify.error(errorMessage(err), {
+      notify.error(formatErrorMessage(err), {
         dedupeKey: "log-viewer-open-dir-error",
       });
     }
@@ -441,8 +444,4 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
       </div>
     </DialogFrame>
   );
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

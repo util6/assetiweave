@@ -530,7 +530,7 @@ export function MemoryTimeRangeDropdown({
 
   return (
     <>
-      <button
+      <Button
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={t("memory.recent.windowAria")}
@@ -543,6 +543,7 @@ export function MemoryTimeRangeDropdown({
         onClick={() => setOpen((prev) => !prev)}
         ref={triggerRef}
         type="button"
+        variant="ghost"
       >
         <Calendar className="shrink-0" size={14} />
         <TruncatedText>{triggerLabel}</TruncatedText>
@@ -553,7 +554,7 @@ export function MemoryTimeRangeDropdown({
           )}
           size={15}
         />
-      </button>
+      </Button>
       {popoverNode && typeof document !== "undefined"
         ? createPortal(popoverNode, document.body)
         : popoverNode}

@@ -1105,16 +1105,14 @@ describe("GlobalSettingsDialog", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "settings.memory.generateRecentNow" }),
     );
-    await waitFor(() => expect(rebuildSpy).toHaveBeenCalledTimes(1));
-    expect(
-      useNotificationStore
-        .getState()
-        .notifications.some(
-          (n) =>
-            n.tone === "success" &&
-            n.messageKey === "settings.memory.rebuildQueued",
-        ),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(rebuildSpy).toHaveBeenCalledTimes(1);
+      const generateButton = screen.getByRole("button", {
+        name: "settings.memory.generateRecentNow",
+      }) as HTMLButtonElement;
+      expect(generateButton.disabled).toBe(false);
+    });
+    expect(useNotificationStore.getState().notifications).toEqual([]);
     expect(dialog.querySelector(".text-status-add")).toBeNull();
 
     useNotificationStore.getState().clear();
