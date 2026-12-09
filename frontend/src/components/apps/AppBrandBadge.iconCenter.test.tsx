@@ -118,4 +118,48 @@ describe("AppBrandBadge 统一图标中心", () => {
     expect(placeholder).toContain(">G<");
     expect(placeholder).not.toContain("Goose Agent");
   });
+
+  it("租户级图标中心合并视图在覆盖与恢复默认时均优先于陈旧 AppShortcut", () => {
+    const staleShortcut = {
+      profileId: "goose",
+      profileName: "Goose",
+      appKind: "custom" as const,
+      displayIcon: "app:goose",
+      accentColor: "#999999",
+      iconSvg: { paths: [{ d: "M1 1h2v2H1z" }], viewBox: "0 0 24 24" },
+      enabled: true,
+    };
+
+    // L1 租户自定义覆盖胜过陈旧 shortcut
+    publishBrandIconRegistry(
+      [
+        entry({
+          customized: true,
+          source: "user",
+          accentColor: "#123456",
+          svgContent:
+            '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg>',
+        }),
+      ],
+      "default",
+    );
+    const customHtml = renderToStaticMarkup(
+      <AppBrandBadge appKind="goose" shortcut={staleShortcut} />,
+    );
+    expect(customHtml).toContain("M5 5h14v14H5z");
+    expect(customHtml).not.toContain("M1 1h2v2H1z");
+    expect(customHtml).toContain("color:#123456");
+
+    // 恢复默认（customized: false，仍在同一租户下）同样不受陈旧 shortcut 遮蔽
+    publishBrandIconRegistry(
+      [entry({ customized: false, source: "builtin" })],
+      "default",
+    );
+    const resetHtml = renderToStaticMarkup(
+      <AppBrandBadge appKind="goose" shortcut={staleShortcut} />,
+    );
+    expect(resetHtml).toContain("<rect");
+    expect(resetHtml).not.toContain("M1 1h2v2H1z");
+    expect(resetHtml).toContain("color:#0ea5e9");
+  });
 });

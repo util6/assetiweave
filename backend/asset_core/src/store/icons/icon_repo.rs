@@ -157,44 +157,7 @@ pub async fn upsert_brand_icon_catalog_sqlx(
     pool: &SqlitePool,
     entry: &BrandIconCatalogEntry,
 ) -> StoreResult<bool> {
-    let brand_key = normalize_brand_key(&entry.brand_key);
-    let mut tx = pool.begin().await.map_err(StoreError::external)?;
-    let existing = sqlx::query(SELECT_CATALOG_ONE)
-        .bind(&brand_key)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(StoreError::external)?
-        .as_ref()
-        .map(map_catalog_row)
-        .transpose()?;
-
-    if let Some(existing) = &existing {
-        if entry.source.catalog_rank() < existing.source.catalog_rank() {
-            return Ok(false);
-        }
-        if catalog_payload_equal(existing, entry) {
-            return Ok(false);
-        }
-    }
-
-    let aliases_json = serde_json::to_string(&entry.aliases).map_err(StoreError::external)?;
-    sqlx::query(UPSERT_CATALOG)
-        .bind(&brand_key)
-        .bind(&entry.display_name)
-        .bind(&aliases_json)
-        .bind(&entry.accent_color)
-        .bind(&entry.legacy_icon)
-        .bind(&entry.svg_content)
-        .bind(entry.source.as_str())
-        .bind(&entry.source_url)
-        .bind(&entry.content_hash)
-        .bind(Utc::now().to_rfc3339())
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
-    bump_state_revision_all_tenants_sqlx(&mut tx, StateDomain::Settings).await?;
-    tx.commit().await.map_err(StoreError::external)?;
-    Ok(true)
+    Ok(upsert_brand_icon_catalog_batch_sqlx(pool, std::slice::from_ref(entry), true).await? > 0)
 }
 
 /// Insert or update one tenant override row. Returns `true` on a real change.

@@ -26,7 +26,8 @@ export function AgentCapabilitySetting({
   }`;
 
   const resolvedBrand = selectedAgent
-    ? (registry.resolve(selectedAgent.id) ?? resolveAppIdentity(selectedAgent.id))
+    ? (registry.resolve(selectedAgent.id) ??
+      resolveAppIdentity(selectedAgent.id))
     : null;
   const FallbackIcon = selectedAgent?.icon ?? PlugZap;
 
@@ -46,7 +47,7 @@ export function AgentCapabilitySetting({
         {selectedAgent && resolvedBrand ? (
           <AppBrandBadge
             appKind={selectedAgent.id}
-            className="size-[18px] shrink-0 rounded-lg"
+            className="size-[18px] shrink-0 rounded-xl"
             displayName={selectedAgent.name}
             iconClassName="size-3"
           />

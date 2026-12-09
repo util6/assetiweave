@@ -72,10 +72,7 @@ import {
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationDetailToolbar } from "./ConversationDetailToolbar";
-import {
-  normalizeAppKind,
-  resolveAppIdentity,
-} from "../../config/appIdentity";
+import { normalizeAppKind, resolveAppIdentity } from "../../config/appIdentity";
 import { useConversationReturnNavigation } from "./useConversationReturnNavigation";
 import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
 import type { MemoryOriginSubNavId } from "../../store/ui/conversationUiStore";

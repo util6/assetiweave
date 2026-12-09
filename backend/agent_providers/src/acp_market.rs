@@ -70,7 +70,7 @@ pub fn trusted_icon_url_for_source(
     trimmed.starts_with(&origin).then(|| trimmed.to_string())
 }
 
-fn url_origin_prefix(url: &str) -> Option<String> {
+pub fn url_origin_prefix(url: &str) -> Option<String> {
     let parsed = reqwest::Url::parse(url).ok()?;
     let host = parsed.host_str()?;
     let is_https = parsed.scheme() == "https";

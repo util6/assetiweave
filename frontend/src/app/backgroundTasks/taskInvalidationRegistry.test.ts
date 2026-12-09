@@ -311,8 +311,14 @@ describe("taskInvalidationRegistry memory & pricing invalidation", () => {
     const queryClient = new QueryClient();
     const scope = { tenantId: "default", epoch: 1 };
 
-    queryClient.setQueryData(brandIconRegistryKey, { tenantId: "default", icons: [] });
-    queryClient.setQueryData(iconRegistrySettingsKey, { source: "", origin: "default" });
+    queryClient.setQueryData(brandIconRegistryKey, {
+      tenantId: "default",
+      icons: [],
+    });
+    queryClient.setQueryData(iconRegistrySettingsKey, {
+      source: "",
+      origin: "default",
+    });
     queryClient.setQueryData(usageKeys.dashboard(scope, {}), {});
 
     await taskInvalidationRegistry.trigger(
@@ -320,9 +326,9 @@ describe("taskInvalidationRegistry memory & pricing invalidation", () => {
       queryClient,
     );
 
-    expect(
-      queryClient.getQueryState(brandIconRegistryKey)?.isInvalidated,
-    ).toBe(true);
+    expect(queryClient.getQueryState(brandIconRegistryKey)?.isInvalidated).toBe(
+      true,
+    );
     expect(
       queryClient.getQueryState(iconRegistrySettingsKey)?.isInvalidated,
     ).toBe(true);

@@ -10,7 +10,10 @@ import {
 } from "../query/conversationQueries";
 import { providerKeys } from "../query/providerQueries";
 import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
-import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
+import {
+  isWebAccountTask,
+  WEB_ACCOUNT_TASK_MATCH_KEYS,
+} from "./webAccountTasks";
 
 export type InvalidationCallback = (
   task: TaskView,

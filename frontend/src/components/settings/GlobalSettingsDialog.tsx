@@ -150,11 +150,7 @@ import {
 } from "../../store/settings/settingsSchema";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 
-import type {
-  AppShortcut,
-  Asset,
-  SkillBackupSettings,
-} from "../../types";
+import type { AppShortcut, Asset, SkillBackupSettings } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { useConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import {
@@ -1758,9 +1754,13 @@ export function GlobalSettingsDialog({
 
             {activePanel === "workspace.shortcuts" && (
               <div className="flex flex-col gap-4">
-                <Panel className="flex flex-wrap items-center justify-between gap-3" padding="md">
+                <Panel
+                  className="flex flex-wrap items-center justify-between gap-3"
+                  padding="md"
+                >
                   <p className="text-body-sm text-on-surface-variant">
-                    在此管理「Skill 挂载」快捷栏的开关与排序；全站品牌与 ACP 运行时的 SVG 图标及品牌色已在「图标中心」统一管理。
+                    在此管理「Skill 挂载」快捷栏的开关与排序；全站品牌与 ACP
+                    运行时的 SVG 图标及品牌色已在「图标中心」统一管理。
                   </p>
                   <Button
                     className="h-9 shrink-0 rounded-xl px-3 text-caption"

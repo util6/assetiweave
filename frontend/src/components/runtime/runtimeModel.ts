@@ -21,7 +21,12 @@ import type {
 } from "../../types/agentProviders";
 
 /** 内置主力驱动的展示顺序（颜色与图标全部走主题 token，不写死 Hex）。 */
-const DRIVER_BRAND_ORDER = ["claude", "codex", "antigravity", "opencode"] as const;
+const DRIVER_BRAND_ORDER = [
+  "claude",
+  "codex",
+  "antigravity",
+  "opencode",
+] as const;
 
 const DRIVER_LABELS: Record<string, { zh: string; en: string }> = {
   claude: { zh: "Claude Code", en: "Claude Code" },
@@ -178,7 +183,10 @@ export function resolveUpdateBadge(
   if (marketUpdate) {
     switch (marketUpdate.state) {
       case "upToDate":
-        return { kind: "up_to_date", version: row.runtimeVersion ?? row.version };
+        return {
+          kind: "up_to_date",
+          version: row.runtimeVersion ?? row.version,
+        };
       case "updateAvailable":
         return { kind: "update_available", version: marketUpdate.latest };
       case "aheadOfRemote":
@@ -245,9 +253,7 @@ export function capabilityBadges(
     ["supports_file_change_approval", "改动审批"],
     ["supports_native_session_list", "会话列举"],
   ];
-  return mapping
-    .filter(([key]) => capabilities[key])
-    .map(([, label]) => label);
+  return mapping.filter(([key]) => capabilities[key]).map(([, label]) => label);
 }
 
 function pickRuntime(

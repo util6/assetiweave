@@ -20,10 +20,7 @@ import {
 } from "../../app/query/brandIconQueries";
 import { resolveAppIdentity } from "../../config/appIdentity";
 import { useBrandIconRegistry } from "../../hooks/useBrandIconRegistry";
-import {
-  normalizeBrandKey,
-  resolveBrandIcon,
-} from "../../store/brandIcons/brandIconStore";
+import { normalizeBrandKey } from "../../store/brandIcons/brandIconStore";
 import { notify } from "../../store/notifications/notificationStore";
 import { useAppUiStore } from "../../store/ui/appUiStore";
 import type {
@@ -73,7 +70,9 @@ function errorMessage(error: unknown): string {
 }
 
 function isBuiltinEntry(entry: BrandIconEntry): boolean {
-  return entry.source === "builtin" || Boolean(resolveAppIdentity(entry.brandKey));
+  return (
+    entry.source === "builtin" || Boolean(resolveAppIdentity(entry.brandKey))
+  );
 }
 
 function isAcpEntry(entry: BrandIconEntry): boolean {
@@ -140,16 +139,11 @@ export function IconCenterSettingsPanel() {
   useEffect(() => {
     if (!iconCenterTargetBrand) return;
     const normalized = normalizeBrandKey(iconCenterTargetBrand);
-    const matched = resolveBrandIcon(normalized, {
-      byKey: new Map(
-        icons.flatMap((entry) => [
-          [normalizeBrandKey(entry.brandKey), entry],
-          ...entry.aliases.map((alias) => [normalizeBrandKey(alias), entry] as const),
-        ]),
-      ),
-      icons,
-      tenantId: "",
-    });
+    const matched = icons.find(
+      (entry) =>
+        normalizeBrandKey(entry.brandKey) === normalized ||
+        entry.aliases.some((alias) => normalizeBrandKey(alias) === normalized),
+    );
     const resolvedKey = matched?.brandKey ?? normalized;
     setActiveFilter("all");
     setSearchQuery("");
@@ -212,7 +206,8 @@ export function IconCenterSettingsPanel() {
 
   const effectiveSource = sourceView?.source ?? "";
   const trimmedDraft = sourceDraft.trim();
-  const sourceDirty = trimmedDraft !== effectiveSource && trimmedDraft.length > 0;
+  const sourceDirty =
+    trimmedDraft !== effectiveSource && trimmedDraft.length > 0;
   const sourceBusy =
     setSourceMutation.isPending ||
     resetSourceMutation.isPending ||
@@ -298,7 +293,8 @@ export function IconCenterSettingsPanel() {
                 </Badge>
               </div>
               <p className="mt-1 text-caption text-on-surface-variant">
-                留空时静默运行于内置种子与 ACP 离线缓存之上；支持 `https://` 或本地调试 `localhost` / `127.0.0.1` / `file://`。
+                留空时静默运行于内置种子与 ACP 离线缓存之上；支持 `https://`
+                或本地调试 `localhost` / `127.0.0.1` / `file://`。
               </p>
             </div>
           </div>
@@ -362,7 +358,7 @@ export function IconCenterSettingsPanel() {
               <span>已同步：{sourceView.lastSyncedCount} 项</span>
             ) : null}
             {sourceError || sourceView?.lastError ? (
-              <span className="text-status-delete" role="alert">
+              <span className="text-status-remove" role="alert">
                 {sourceError ?? sourceView?.lastError}
               </span>
             ) : null}

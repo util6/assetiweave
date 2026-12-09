@@ -12,9 +12,10 @@ use crate::backend::infrastructure::tasks::{
     TaskKind, TaskOutput, TaskSpec,
 };
 use agent_providers::{
-    acp_market::effective_runtime_driver, runtime_driver_for_agent, AcpDistributionAvailability,
-    AcpMarketCatalog, AcpMarketEntry, AcpRegistrySource, DriverKind, ProviderRuntimeRecord,
-    ProviderService, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
+    acp_market::{effective_runtime_driver, url_origin_prefix},
+    runtime_driver_for_agent, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
+    AcpRegistrySource, DriverKind, ProviderRuntimeRecord, ProviderService, RuntimeForm,
+    UpdateStatus, ACP_REGISTRY_SOURCE,
 };
 
 use super::check::task_view_from_handle;
@@ -248,22 +249,7 @@ fn project_acp_icon_candidates(entries: &[AcpMarketEntry]) -> Vec<AcpMarketIconC
 }
 
 fn allowed_icon_prefixes_for_source(source: &str) -> Vec<String> {
-    let Ok(parsed) = reqwest::Url::parse(source.trim()) else {
-        return Vec::new();
-    };
-    let Some(host) = parsed.host_str() else {
-        return Vec::new();
-    };
-    let is_https = parsed.scheme() == "https";
-    let is_loopback_http = parsed.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1");
-    if !is_https && !is_loopback_http {
-        return Vec::new();
-    }
-    let port_suffix = parsed
-        .port()
-        .map(|port| format!(":{port}"))
-        .unwrap_or_default();
-    vec![format!("{}://{}{}/", parsed.scheme(), host, port_suffix)]
+    url_origin_prefix(source.trim()).into_iter().collect()
 }
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]

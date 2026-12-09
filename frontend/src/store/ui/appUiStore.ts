@@ -44,7 +44,8 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
         iconCenterTargetBrand: brandKey,
       }),
     clearIconCenterTargetBrand: () => set({ iconCenterTargetBrand: null }),
-    closeSettings: () => set({ settingsPanel: null, iconCenterTargetBrand: null }),
+    closeSettings: () =>
+      set({ settingsPanel: null, iconCenterTargetBrand: null }),
     openScriptMarket: (recordKind: ConversationRecordKind = "session") =>
       set({ scriptMarketRecordKind: recordKind, settingsPanel: null }),
     closeScriptMarket: () => set({ scriptMarketRecordKind: null }),

@@ -227,7 +227,7 @@ impl AppService {
         let runtime = Arc::clone(&self.runtime);
         let home = self.runtime.config().home_dir.clone();
 
-        Ok(self.spawn_pipeline_task(spec, move |cx| async move {
+        self.spawn_pipeline_task(spec, move |cx| async move {
             let file = get_app_settings_with_home_sqlx(&pool, Some(&home)).await?;
             let typed = BackendSettings::from_value(&file.settings)?;
             let (effective_source, _origin, _) = resolve_icon_registry_source(
@@ -356,7 +356,7 @@ impl AppService {
                     ))
                 }
             }
-        })?)
+        })
     }
 }
 

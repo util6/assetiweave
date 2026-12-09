@@ -60,7 +60,8 @@ const BASE_ICONS = [
     legacyIcon: "CL",
     svgContent: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>',
     source: "acp_market" as const,
-    sourceUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
+    sourceUrl:
+      "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
     contentHash: "hash-cline",
     updatedAt: "2026-12-09T00:00:00Z",
     customized: false,
@@ -215,13 +216,17 @@ describe("IconCenterSettingsPanel", () => {
     fireEvent.change(screen.getByLabelText("搜索图标品牌"), {
       target: { value: "cline" },
     });
-    const clineRow = screen.getByText("Cline").closest("[data-brand-key='cline']") as HTMLElement;
+    const clineRow = screen
+      .getByText("Cline")
+      .closest("[data-brand-key='cline']") as HTMLElement;
     fireEvent.click(within(clineRow).getByRole("button", { name: "编辑" }));
 
     // Dangerous SVG shows validation alert and keeps modal open.
     const svgField = await screen.findByLabelText("自定义 SVG 代码");
     fireEvent.change(svgField, {
-      target: { value: '<svg viewBox="0 0 24 24"><script>alert(1)</script></svg>' },
+      target: {
+        value: '<svg viewBox="0 0 24 24"><script>alert(1)</script></svg>',
+      },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
@@ -244,11 +249,15 @@ describe("IconCenterSettingsPanel", () => {
       );
     });
     const updatedRow = await waitFor(() => {
-      const row = screen.getByText("Cline").closest("[data-brand-key='cline']") as HTMLElement;
+      const row = screen
+        .getByText("Cline")
+        .closest("[data-brand-key='cline']") as HTMLElement;
       expect(within(row).getByText("已自定义")).toBeTruthy();
       return row;
     });
-    fireEvent.click(within(updatedRow).getByRole("button", { name: "恢复默认" }));
+    fireEvent.click(
+      within(updatedRow).getByRole("button", { name: "恢复默认" }),
+    );
     await waitFor(() => {
       expect(resetBrandIconOverride).toHaveBeenCalledWith("cline");
     });
@@ -259,7 +268,9 @@ describe("IconCenterSettingsPanel", () => {
     renderIconCenter();
 
     const highlighted = await waitFor(() => {
-      const el = document.querySelector("[data-brand-key='cline'][data-highlighted='true']");
+      const el = document.querySelector(
+        "[data-brand-key='cline'][data-highlighted='true']",
+      );
       expect(el).toBeTruthy();
       return el as HTMLElement;
     });

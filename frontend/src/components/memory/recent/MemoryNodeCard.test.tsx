@@ -56,7 +56,8 @@ describe("MemoryNodeCard brand rendering", () => {
           ? {
               ...entry,
               accentColor: "#123456",
-              svgContent: '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
+              svgContent:
+                '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
               source: "user",
               customized: true,
             }

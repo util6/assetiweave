@@ -60,9 +60,7 @@ export function IconCenterOverrideModal({
     setErrorText(null);
   }, [entry, initialBrandKey, open]);
 
-  const effectiveBrandKey = normalizeBrandKey(
-    entry?.brandKey ?? brandKeyDraft,
-  );
+  const effectiveBrandKey = normalizeBrandKey(entry?.brandKey ?? brandKeyDraft);
   const busy = setOverride.isPending || resetOverride.isPending;
 
   const trimmedSvg = svgDraft.trim();
@@ -70,7 +68,7 @@ export function IconCenterOverrideModal({
   const trimmedAccent = accentDraft.trim();
 
   const previewOverride = {
-    svgContent: clearSvg ? null : trimmedSvg || undefined,
+    svgContent: clearSvg ? null : trimmedSvg || entry?.svgContent || undefined,
     displayIcon: trimmedDisplayIcon || undefined,
     accentColor: trimmedAccent || undefined,
   };
@@ -86,8 +84,7 @@ export function IconCenterOverrideModal({
         brandKey: effectiveBrandKey,
         svgContent: clearSvg ? "" : trimmedSvg || undefined,
         displayIcon: trimmedDisplayIcon || (entry?.customized ? "" : undefined),
-        accentColor:
-          trimmedAccent || (entry?.accentColor ? "" : undefined),
+        accentColor: trimmedAccent || (entry?.accentColor ? "" : undefined),
       });
       onClose();
     } catch (error) {
@@ -153,7 +150,9 @@ export function IconCenterOverrideModal({
       onClose={onClose}
       size="lg"
       title={
-        entry ? `自定义图标 · ${entry.displayName}` : "自定义品牌 / ACP 实例图标"
+        entry
+          ? `自定义图标 · ${entry.displayName}`
+          : "自定义品牌 / ACP 实例图标"
       }
     >
       <div className="flex flex-col gap-4">
@@ -162,14 +161,18 @@ export function IconCenterOverrideModal({
             <AppBrandBadge
               appKind={effectiveBrandKey || "custom"}
               className="size-14 shrink-0 rounded-2xl"
-              displayName={entry?.displayName ?? (effectiveBrandKey || "Custom")}
+              displayName={
+                entry?.displayName ?? (effectiveBrandKey || "Custom")
+              }
               override={previewOverride}
               tone="brand"
             />
             <AppBrandBadge
               appKind={effectiveBrandKey || "custom"}
               className="size-14 shrink-0 rounded-2xl"
-              displayName={entry?.displayName ?? (effectiveBrandKey || "Custom")}
+              displayName={
+                entry?.displayName ?? (effectiveBrandKey || "Custom")
+              }
               override={previewOverride}
               tone="theme"
             />
@@ -178,12 +181,11 @@ export function IconCenterOverrideModal({
                 <span className="text-body-sm font-semibold text-on-surface">
                   实时预览（品牌色 / 主题色）
                 </span>
-                {entry ? (
-                  <Badge tone="neutral">{entry.brandKey}</Badge>
-                ) : null}
+                {entry ? <Badge tone="neutral">{entry.brandKey}</Badge> : null}
               </div>
               <p className="mt-1 text-caption text-on-surface-variant">
-                支持 `currentColor` 着色、多图元 `stroke` 与浮点 `viewBox`，浅/深色主题自动适配。
+                支持 `currentColor` 着色、多图元 `stroke` 与浮点
+                `viewBox`，浅/深色主题自动适配。
               </p>
             </div>
           </div>
@@ -212,7 +214,7 @@ export function IconCenterOverrideModal({
               className="text-body-sm font-medium text-on-surface"
               htmlFor="icon-center-display-icon"
             >
-              文字占位（1–2 字符，无 SVG 时兜底）
+              文字占位（1–2 字符，无 SVG 时生效）
             </label>
             <Input
               id="icon-center-display-icon"
@@ -288,7 +290,7 @@ export function IconCenterOverrideModal({
             placeholder={
               clearSvg
                 ? "保存时将清除自定义矢量并回落到下层图标"
-                : "粘贴 <svg viewBox=\"0 0 24 24\">…</svg>（留空则保留现有矢量）"
+                : '粘贴 <svg viewBox="0 0 24 24">…</svg>（留空则保留现有矢量）'
             }
             value={svgDraft}
           />
@@ -296,7 +298,7 @@ export function IconCenterOverrideModal({
 
         {errorText ? (
           <div
-            className="flex items-start gap-2 rounded-xl border border-status-delete/40 bg-status-delete/10 px-3.5 py-2.5 text-body-sm text-status-delete"
+            className="flex items-start gap-2 rounded-xl border border-status-remove/40 bg-status-remove/10 px-3.5 py-2.5 text-body-sm text-status-remove"
             role="alert"
           >
             <AlertCircle className="mt-0.5 size-4 shrink-0" />

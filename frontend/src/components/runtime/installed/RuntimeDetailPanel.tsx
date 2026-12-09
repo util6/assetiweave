@@ -116,7 +116,7 @@ export function RuntimeDetailPanel({
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-theme-control-border bg-theme-surface text-on-surface-variant opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              className="pointer-events-none absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-theme-control-border bg-theme-card text-on-surface-variant opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
             >
               <Pencil className="size-2.5" />
             </span>
@@ -126,7 +126,9 @@ export function RuntimeDetailPanel({
               <TruncatedText className="text-body-md font-semibold text-on-surface">
                 {row.displayName}
               </TruncatedText>
-              <Badge tone={healthTone(row.state)}>{healthLabel(row.state)}</Badge>
+              <Badge tone={healthTone(row.state)}>
+                {healthLabel(row.state)}
+              </Badge>
               <Badge tone={updateBadgeTone(update)}>
                 {updateBadgeLabel(update)}
               </Badge>
@@ -148,7 +150,9 @@ export function RuntimeDetailPanel({
             <Badge tone="neutral">未登记运行时</Badge>
           )}
           {formLabel ? <Badge tone="neutral">{formLabel}</Badge> : null}
-          <Badge tone={row.authStatus === "authenticated" ? "create" : "neutral"}>
+          <Badge
+            tone={row.authStatus === "authenticated" ? "create" : "neutral"}
+          >
             {row.authStatus === "authenticated"
               ? "已登录"
               : row.authStatus === "unauthenticated"
@@ -197,9 +201,7 @@ export function RuntimeDetailPanel({
               检查更新
             </Button>
           ) : null}
-          {isManagedAcp &&
-          update.kind === "update_available" &&
-          onUpgrade ? (
+          {isManagedAcp && update.kind === "update_available" && onUpgrade ? (
             <Button
               disabled={targetLocked}
               onClick={onUpgrade}

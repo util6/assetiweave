@@ -37,7 +37,8 @@ describe("AgentCapabilitySetting", () => {
           ? {
               ...entry,
               accentColor: "#123456",
-              svgContent: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>',
+              svgContent:
+                '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>',
               source: "user",
               customized: true,
             }
