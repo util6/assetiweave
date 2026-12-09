@@ -5,6 +5,7 @@ pub mod default_data;
 pub mod defaults;
 pub mod icons;
 pub mod icons_acp_cache;
+pub mod icons_registry;
 pub mod legacy_plugin_ids;
 pub mod params;
 pub mod state_revisions;
@@ -24,6 +25,7 @@ pub use crate::backend::domain::system::navigation::{
 };
 pub use icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use icons_acp_cache::AcpMarketIconCandidate;
+pub use icons_registry::{IconRegistrySourceView, SetIconRegistrySourceParams};
 pub use task_view::{
     TaskActivityView, TaskCancelParams, TaskCapabilitiesView, TaskClearParams, TaskFailureView,
     TaskGetParams, TaskListParams, TaskMetricView, TaskRetryParams, TaskSkippedReasonView,

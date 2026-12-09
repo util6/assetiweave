@@ -2,6 +2,7 @@ use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use crate::backend::application::prelude::*;
+use crate::backend::application::system::TaskView;
 use crate::backend::application::AppResult as RuntimeAppResult;
 
 #[tauri::command]
@@ -10,6 +11,41 @@ pub(crate) async fn list_brand_icons(
 ) -> RuntimeAppResult<BrandIconRegistryView> {
     AppService::from_runtime(&state.runtime)
         .list_brand_icons()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn get_icon_registry_settings(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<IconRegistrySourceView> {
+    AppService::from_runtime(&state.runtime)
+        .get_icon_registry_settings()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn set_icon_registry_source(
+    state: State<'_, AppState>,
+    source: String,
+) -> RuntimeAppResult<IconRegistrySourceView> {
+    AppService::from_runtime(&state.runtime)
+        .set_icon_registry_source(&source)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn reset_icon_registry_source(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<IconRegistrySourceView> {
+    AppService::from_runtime(&state.runtime)
+        .reset_icon_registry_source()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_icon_registry(state: State<'_, AppState>) -> RuntimeAppResult<TaskView> {
+    AppService::from_runtime(&state.runtime)
+        .sync_icon_registry()
         .await
 }
 

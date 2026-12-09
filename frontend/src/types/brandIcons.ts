@@ -36,3 +36,17 @@ export interface BrandIconOverrideInput {
   displayIcon?: string | null;
   accentColor?: string | null;
 }
+
+/** 远程图标清单源的生效来源（env > database > default，#393）。 */
+export type IconRegistryOrigin = "default" | "database" | "env";
+
+/** 远程图标清单配置与上次同步摘要（对应 `get_icon_registry_settings`）。 */
+export interface IconRegistrySourceView {
+  source: string;
+  origin: IconRegistryOrigin;
+  storedSource: string | null;
+  etag: string | null;
+  lastSyncedAt: string | null;
+  lastSyncedCount: number | null;
+  lastError: string | null;
+}

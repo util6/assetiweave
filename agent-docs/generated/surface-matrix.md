@@ -78,6 +78,7 @@
 | `delete_profile` | `delete_profile` | — | `delete_profile` | `high-risk-write` | `true` |
 | `delete_skill_group` | `delete_skill_group` | — | `delete_skill_group` | `high-risk-write` | `true` |
 | `doctor.run` | `doctor.run` | `aiwc doctor` | — | `read` | `false` |
+| `get_icon_registry_settings` | `get_icon_registry_settings` | — | `get_icon_registry_settings` | `read` | `false` |
 | `get_navigation_model` | `get_navigation_model` | — | `get_navigation_model` | `read` | `false` |
 | `get_skill_backup_settings` | `get_skill_backup_settings` | — | `get_skill_backup_settings` | `read` | `false` |
 | `list_app_shortcut_settings` | `list_app_shortcut_settings` | — | `list_app_shortcut_settings` | `read` | `false` |
@@ -114,12 +115,14 @@
 | `prompt.optimization.run` | `optimize_prompt`<br>`prompt.optimization.run` | — | `optimize_prompt` | `write` | `false` |
 | `refresh_asset_mount_statuses` | `refresh_asset_mount_statuses` | — | `refresh_asset_mount_statuses` | `write` | `false` |
 | `reset_brand_icon_override` | `reset_brand_icon_override` | — | `reset_brand_icon_override` | `write` | `false` |
+| `reset_icon_registry_source` | `reset_icon_registry_source` | — | `reset_icon_registry_source` | `write` | `false` |
 | `reveal_path` | `reveal_path` | — | `reveal_path` | `read` | `false` |
 | `scan_skill_sources` | `scan_skill_sources` | — | — | `write` | `false` |
 | `schema.get` | `schema.get` | `aiwc schema <method>` | — | `read` | `false` |
 | `schema.list` | `schema.list` | `aiwc schema` | — | `read` | `false` |
 | `set_asset_mount` | `set_asset_mount` | — | `set_asset_mount` | `high-risk-write` | `true` |
 | `set_brand_icon_override` | `set_brand_icon_override` | — | `set_brand_icon_override` | `write` | `false` |
+| `set_icon_registry_source` | `set_icon_registry_source` | — | `set_icon_registry_source` | `write` | `false` |
 | `set_skill_group_manual_members` | `set_skill_group_manual_members` | — | `set_skill_group_manual_members` | `write` | `false` |
 | `settings.get` | `get_app_settings` | `aiwc settings show` | `get_app_settings` | `read` | `false` |
 | `settings.locale.initialize` | `initialize_app_locale_if_unset` | — | `initialize_app_locale_if_unset` | `write` | `false` |
@@ -151,6 +154,7 @@
 | `source.scan` | `scan_sources`<br>`source.scan` | `aiwc source scan` | — | `write` | `false` |
 | `split_container_source` | `split_container_source` | — | `split_container_source` | `write` | `false` |
 | `start_conversation_search_index_rebuild` | `start_conversation_search_index_rebuild` | — | `start_conversation_search_index_rebuild` | `write` | `false` |
+| `sync_icon_registry` | `sync_icon_registry` | — | `sync_icon_registry` | `write` | `false` |
 | `system.version` | `system.version` | `aiwc version` | — | `read` | `false` |
 | `target.catalog.list` | `list_target_profile_descriptors` | — | `list_target_profile_descriptors` | `read` | `false` |
 | `target.catalog.refresh` | `refresh_target_profile_descriptors` | — | `refresh_target_profile_descriptors` | `write` | `false` |

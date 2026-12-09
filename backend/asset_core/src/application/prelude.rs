@@ -5,6 +5,7 @@ pub use super::memory::recent::recent::{
 pub use super::service::AppService;
 pub use super::system::icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use super::system::icons_acp_cache::AcpMarketIconCandidate;
+pub use super::system::icons_registry::{IconRegistrySourceView, SetIconRegistrySourceParams};
 pub use super::system::utils::slug_path_segment;
 pub use super::{
     catalog::params::*, conversations::params::*, memory::params::*, mounting::params::*,

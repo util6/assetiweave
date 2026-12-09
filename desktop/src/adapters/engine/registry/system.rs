@@ -321,6 +321,54 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         None
     ),
     command!(
+        "get_icon_registry_settings",
+        "get_icon_registry_settings",
+        "Read effective remote icon registry source and last sync summary",
+        Read,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.get_icon_registry_settings().await,
+        &[],
+        None
+    ),
+    command!(
+        "set_icon_registry_source",
+        "set_icon_registry_source",
+        "Save custom remote icon registry URL (HTTPS, loopback HTTP, or absolute file://)",
+        Write,
+        App,
+        false,
+        crate::backend::application::SetIconRegistrySourceParams,
+        ServiceAsync => |service, params| service.set_icon_registry_source(&params.source).await,
+        &[param!("source", "Remote icon-registry.json URL")],
+        None
+    ),
+    command!(
+        "reset_icon_registry_source",
+        "reset_icon_registry_source",
+        "Clear persisted remote icon registry source and return to silent default mode",
+        Write,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.reset_icon_registry_source().await,
+        &[],
+        None
+    ),
+    command!(
+        "sync_icon_registry",
+        "sync_icon_registry",
+        "Trigger ADR-0017 two-stage background sync for configured remote icon registry",
+        Write,
+        App,
+        false,
+        NoParams,
+        ServiceAsync => |service, _params| service.sync_icon_registry().await,
+        &[],
+        None
+    ),
+    command!(
         "logs_get_snapshot",
         "logs_get_snapshot",
         "Read an AssetIWeave log snapshot",

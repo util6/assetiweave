@@ -22,6 +22,10 @@ fn test_system_module_exports_expected_commands() {
     let _ = list_brand_icons;
     let _ = set_brand_icon_override;
     let _ = reset_brand_icon_override;
+    let _ = get_icon_registry_settings;
+    let _ = set_icon_registry_source;
+    let _ = reset_icon_registry_source;
+    let _ = sync_icon_registry;
     let _ = reveal_path;
     let _ = get_cli_tools_status;
     let _ = install_cli_tools;

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { accountKeys } from "./accountQueries";
+import {
+  brandIconRegistryKey,
+  iconRegistrySettingsKey,
+} from "./brandIconQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
 import { providerKeys } from "./providerQueries";
@@ -54,6 +58,8 @@ describe("stateDomains", () => {
       },
       { domain: "asset_sources" as const, key: catalogKeys.sources(scope) },
       { domain: "settings" as const, key: appSettingsKey },
+      { domain: "settings" as const, key: brandIconRegistryKey },
+      { domain: "settings" as const, key: iconRegistrySettingsKey },
       { domain: "tenants" as const, key: tenantKeys.list() },
       { domain: "providers" as const, key: providerKeys.root() },
     ];
@@ -94,6 +100,7 @@ describe("stateDomains", () => {
     expect(STATE_DOMAIN_PREFIXES.settings(scope).prefixes).toEqual([
       ["app-settings"],
       ["brand-icon-registry"],
+      ["icon-registry-settings"],
     ]);
     expect(STATE_DOMAIN_PREFIXES.tenants(scope).prefixes).toEqual([
       ["tenants"],

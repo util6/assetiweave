@@ -65,6 +65,10 @@ update_app_shortcuts
 list_brand_icons
 set_brand_icon_override
 reset_brand_icon_override
+get_icon_registry_settings
+set_icon_registry_source
+reset_icon_registry_source
+sync_icon_registry
 list_asset_mounts
 list_asset_mount_statuses
 refresh_asset_mount_statuses
