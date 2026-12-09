@@ -353,3 +353,198 @@ async fn probe_passive_and_active_preserve_custom_supplements() {
         ]
     );
 }
+
+// ---- capability truth: version-bound cache -------------------------------
+
+fn runtime_record(driver: DriverKind, version: &str) -> crate::domain::ProviderRuntimeRecord {
+    crate::domain::ProviderRuntimeRecord {
+        driver,
+        source: crate::domain::RuntimeSource::SystemPath,
+        form: None,
+        binary_path: Some("/usr/local/bin/agent".to_string()),
+        managed_dir: None,
+        version: Some(version.to_string()),
+        launch_args: Vec::new(),
+        env: Default::default(),
+        updated_at: chrono::Utc::now(),
+    }
+}
+
+fn confirmed_snapshot(
+    instance_id: &agent_contracts::ProviderInstanceId,
+    driver: DriverKind,
+    probed_version: &str,
+) -> agent_contracts::ProviderStatusSnapshot {
+    agent_contracts::ProviderStatusSnapshot {
+        instance_id: instance_id.clone(),
+        driver,
+        display_name: None,
+        enabled: true,
+        installed: true,
+        available: true,
+        state: ProviderHealthState::Ready,
+        auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+        account_identifier: None,
+        version: Some(probed_version.to_string()),
+        probed_version: Some(probed_version.to_string()),
+        capability_probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+        capabilities: agent_contracts::ProviderCapabilities {
+            supports_text_generation: true,
+            // A negative verdict: this agent could not run a traceless single turn.
+            supports_ephemeral_session: false,
+            ..agent_contracts::ProviderCapabilities::default()
+        },
+        models: Vec::new(),
+        models_retained: false,
+        usage_limits: None,
+        checked_at: chrono::Utc::now(),
+        error_code: None,
+        message: None,
+    }
+}
+
+#[tokio::test]
+async fn an_upgraded_binary_marks_the_cached_capability_truth_for_revalidation() {
+    let ts = TestService::new().await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+    ts.service
+        .repository
+        .upsert_status(&confirmed_snapshot(
+            &record.config.instance_id,
+            DriverKind::Codex,
+            "1.0.0",
+        ))
+        .await
+        .expect("seed status");
+    ts.service
+        .repository
+        .upsert_runtime(&runtime_record(DriverKind::Codex, "2.0.0"))
+        .await
+        .expect("seed runtime");
+
+    let snapshot = ts
+        .service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("snapshot");
+
+    assert_eq!(
+        snapshot.capability_probe_state,
+        agent_contracts::CapabilityProbeState::VersionChangedNeedsRevalidation,
+        "an old negative verdict must not survive a binary upgrade"
+    );
+    let admission = agent_contracts::admission_for_purpose(
+        agent_contracts::AgentExecutionPurpose::Translation,
+        &snapshot.capabilities,
+        snapshot.capability_probe_state,
+    );
+    assert!(!admission.allowed);
+    assert!(
+        admission.unconfirmed,
+        "the refusal reason must be「needs revalidation」, not a fabricated missing item"
+    );
+}
+
+#[tokio::test]
+async fn an_unchanged_binary_keeps_the_capability_truth_confirmed() {
+    let ts = TestService::new().await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+    ts.service
+        .repository
+        .upsert_status(&confirmed_snapshot(
+            &record.config.instance_id,
+            DriverKind::Codex,
+            "1.0.0",
+        ))
+        .await
+        .expect("seed status");
+    ts.service
+        .repository
+        .upsert_runtime(&runtime_record(DriverKind::Codex, "1.0.0"))
+        .await
+        .expect("seed runtime");
+
+    let snapshot = ts
+        .service
+        .status_snapshot(&record.config.instance_id)
+        .await
+        .expect("snapshot");
+
+    assert_eq!(
+        snapshot.capability_probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed
+    );
+    assert_eq!(snapshot.probed_version.as_deref(), Some("1.0.0"));
+}
+
+#[tokio::test]
+async fn a_passive_probe_never_erases_confirmed_capability_truth() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+    ts.service
+        .repository
+        .upsert_status(&confirmed_snapshot(
+            &record.config.instance_id,
+            DriverKind::Codex,
+            "1.0.0",
+        ))
+        .await
+        .expect("seed status");
+    ts.service
+        .repository
+        .upsert_runtime(&runtime_record(DriverKind::Codex, "1.0.0"))
+        .await
+        .expect("seed runtime");
+
+    let snapshot = ts
+        .service
+        .probe_passive(&record.config.instance_id)
+        .await
+        .expect("passive probe");
+
+    assert_eq!(
+        snapshot.capability_probe_state,
+        agent_contracts::CapabilityProbeState::Confirmed,
+        "a background health check must not downgrade confirmed truth back to unprobed"
+    );
+    assert_eq!(snapshot.probed_version.as_deref(), Some("1.0.0"));
+}
+
+#[tokio::test]
+async fn a_passive_probe_persists_the_revalidation_flag_after_an_upgrade() {
+    let adapter = Arc::new(FakeAdapter::new(DriverKind::Codex));
+    let ts = TestService::with_adapter(Some(Arc::clone(&adapter))).await;
+    let record = ts.create_instance("codex-work", DriverKind::Codex).await;
+    ts.service
+        .repository
+        .upsert_status(&confirmed_snapshot(
+            &record.config.instance_id,
+            DriverKind::Codex,
+            "1.0.0",
+        ))
+        .await
+        .expect("seed status");
+    ts.service
+        .repository
+        .upsert_runtime(&runtime_record(DriverKind::Codex, "2.0.0"))
+        .await
+        .expect("seed runtime");
+
+    ts.service
+        .probe_passive(&record.config.instance_id)
+        .await
+        .expect("passive probe");
+
+    let persisted = ts
+        .service
+        .cached_status(&record.config.instance_id)
+        .await
+        .expect("read back")
+        .expect("row exists");
+    assert_eq!(
+        persisted.capability_probe_state,
+        agent_contracts::CapabilityProbeState::VersionChangedNeedsRevalidation,
+        "the flag must be written back so the providers domain refreshes"
+    );
+}

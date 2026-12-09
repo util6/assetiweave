@@ -240,22 +240,6 @@ export function updateBadgeTone(badge: UpdateBadge): HealthTone {
   }
 }
 
-/** 能力徽章只挑选「用户能感知」的少数几项，避免详情面板变成开关清单。 */
-export function capabilityBadges(
-  capabilities: Record<string, boolean> | undefined,
-): string[] {
-  if (!capabilities) return [];
-  const mapping: Array<[string, string]> = [
-    ["supports_streaming", "流式输出"],
-    ["supports_reasoning_stream", "推理流"],
-    ["supports_native_resume", "原生续聊"],
-    ["supports_tool_approval", "工具审批"],
-    ["supports_file_change_approval", "改动审批"],
-    ["supports_native_session_list", "会话列举"],
-  ];
-  return mapping.filter(([key]) => capabilities[key]).map(([, label]) => label);
-}
-
 function pickRuntime(
   runtimes: ProviderRuntimeView[],
   driver: string,
@@ -347,6 +331,8 @@ function toRow(input: {
     authStatus: status?.auth_status ?? "unknown",
     version: status?.version ?? null,
     runtimeVersion: runtime?.version ?? null,
+    probedVersion: status?.probed_version ?? null,
+    capabilityProbeState: status?.capability_probe_state ?? "unprobed",
     capabilities: status?.capabilities ?? {},
     source: runtime?.source ?? null,
     form: runtime?.form ?? null,

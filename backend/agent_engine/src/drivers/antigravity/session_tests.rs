@@ -95,9 +95,12 @@ fn native_session() -> AntigravityNativeSession {
 
 #[async_trait]
 impl AntigravityTransport for FakeTransport {
-    async fn initialize(&self, client_info: AntigravityClientInfo) -> Result<(), ProviderError> {
+    async fn initialize(
+        &self,
+        client_info: AntigravityClientInfo,
+    ) -> Result<AntigravityHandshake, ProviderError> {
         self.state().initialized.push(client_info);
-        Ok(())
+        Ok(AntigravityHandshake::default())
     }
 
     async fn new_session(

@@ -15,6 +15,6 @@ pub use config_options::{
 };
 pub use cwd::{canonicalize_workspace, canonicalize_workspace_str};
 pub use errors::{classify_failure, classify_process_exit};
-pub use health::{mode_allows_process_spawn, passive_status};
+pub use health::{declared_probe_state, mode_allows_process_spawn, passive_status};
 pub use settlement::TurnSettlement;
 pub use stream_merger::TextDeltaMerger;

@@ -64,6 +64,21 @@ pub struct AntigravityResumeSessionRequest {
     pub mcp_servers: Vec<serde_json::Value>,
 }
 
+/// Facts negotiated by one ACP `initialize` handshake.
+///
+/// The driver fills its capability snapshot from this and nothing else, so an Antigravity
+/// release that does not declare `sessionCapabilities.delete` honestly reports that it cannot
+/// run a traceless single turn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AntigravityHandshake {
+    /// `agentCapabilities` exactly as the agent advertised them.
+    pub agent_capabilities: agent_client_protocol::schema::v1::AgentCapabilities,
+    /// `agentInfo.version`, when advertised.
+    pub agent_version: Option<String>,
+    /// Identifier of the first advertised authentication method.
+    pub auth_method: Option<String>,
+}
+
 /// Permission answer forwarded to the runtime.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AntigravityPermissionResponse {
@@ -76,7 +91,10 @@ pub struct AntigravityPermissionResponse {
 #[async_trait]
 pub trait AntigravityTransport: Send + Sync {
     /// Performs the ACP handshake with this driver's client identity.
-    async fn initialize(&self, client_info: AntigravityClientInfo) -> Result<(), ProviderError>;
+    async fn initialize(
+        &self,
+        client_info: AntigravityClientInfo,
+    ) -> Result<AntigravityHandshake, ProviderError>;
 
     /// Creates a native session below the isolated profile.
     async fn new_session(
@@ -123,6 +141,25 @@ pub trait AntigravityTransport: Send + Sync {
 
     /// Closes the native session while keeping its storage.
     async fn close_session(&self, session_id: &str) -> Result<(), ProviderError>;
+
+    /// Deletes the native session, removing it from the agent's own history.
+    ///
+    /// Returns `Ok(false)` when the handshake never declared `sessionCapabilities.delete`, so
+    /// callers can invoke it unconditionally. `timeout` is a short independent deadline: a
+    /// wedged agent must never hold a probe teardown open.
+    async fn delete_session(
+        &self,
+        _session_id: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<bool, ProviderError> {
+        Ok(false)
+    }
+
+    /// Shuts the connection down and waits for the child process to exit.
+    ///
+    /// Callers must await this before reclaiming a scratch directory, otherwise a child that is
+    /// still writing into it can recreate files after deletion.
+    async fn shutdown(&self) {}
 }
 
 /// Receives `session/update` frames for the turn currently being prompted.

@@ -14,8 +14,9 @@ use crate::{
         ProviderTurnId, RuntimeRequestId, ThreadId, TurnId,
     },
     provider::{
-        InteractionMode, ModelDescriptor, ModelSelection, PermissionMode, ProbeMode,
-        ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot, UsageLimitsSnapshot,
+        CapabilityProbe, InteractionMode, ModelDescriptor, ModelSelection, PermissionMode,
+        ProbeMode, ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot,
+        UsageLimitsSnapshot,
     },
 };
 
@@ -313,6 +314,22 @@ pub trait ProviderAdapter: Send + Sync {
         &self,
         config: &ProviderInstanceConfig,
     ) -> Result<ProviderCapabilities, ProviderError>;
+
+    /// Runs a lightweight capability handshake that must not create any session.
+    ///
+    /// This is the「零会话污染」seam used right after a marketplace install or a custom ACP
+    /// registration to light up the capability matrix. The default implementation falls back
+    /// to the driver's declarative capabilities for the currently detected binary version.
+    async fn probe_capabilities(
+        &self,
+        config: &ProviderInstanceConfig,
+    ) -> Result<CapabilityProbe, ProviderError> {
+        Ok(CapabilityProbe {
+            capabilities: self.capabilities(config).await?,
+            probed_version: None,
+            auth_method: None,
+        })
+    }
 
     /// Probes status and cached/live availability according to `mode` ([`ProbeMode::Passive`] must not start full sessions).
     async fn probe_status(

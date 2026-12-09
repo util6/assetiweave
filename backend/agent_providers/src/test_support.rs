@@ -237,6 +237,8 @@ impl ProviderAdapter for FakeAdapter {
                 auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
                 account_identifier: config.account_identifier.clone(),
                 version: Some("1.0.0".to_string()),
+                probed_version: None,
+                capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
                 capabilities: capabilities(),
                 models: self.models.lock().expect("lock").clone(),
                 models_retained: false,

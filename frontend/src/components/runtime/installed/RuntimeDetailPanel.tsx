@@ -23,7 +23,6 @@ import type { TaskView } from "../../../types/taskCenter";
 import { abbreviateHomePath } from "../../../utils/path";
 import { Button } from "../../ui/button";
 import {
-  capabilityBadges,
   formatCheckedAt,
   healthLabel,
   healthTone,
@@ -37,6 +36,7 @@ import {
   updateBadgeTone,
 } from "../runtimeModel";
 import { formatTaskStageSummary } from "../useProviderTaskProgress";
+import { RuntimeCapabilityMatrix } from "./panels/RuntimeCapabilityMatrix";
 import { RuntimeLaunchParamsPanel } from "./panels/RuntimeLaunchParamsPanel";
 import { RuntimeEnvVarsPanel } from "./panels/RuntimeEnvVarsPanel";
 import { RuntimeModelManagerPanel } from "./panels/RuntimeModelManagerPanel";
@@ -81,7 +81,6 @@ export function RuntimeDetailPanel({
   saving: boolean;
 }) {
   const { discovered, custom } = splitModels(row.models);
-  const capabilities = capabilityBadges(row.capabilities);
   const update = resolveUpdateBadge(row, marketEntry?.update);
   const originLabel = runtimeOriginLabel(row.source, row.form);
   const formLabel =
@@ -241,24 +240,11 @@ export function RuntimeDetailPanel({
         ) : null}
       </Panel>
 
-      <Panel className="shrink-0" padding="md">
-        <h3 className="text-label-caps uppercase text-on-surface-variant">
-          协议能力
-        </h3>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {capabilities.length === 0 ? (
-            <span className="text-body-sm text-on-surface-variant">
-              该运行时尚未上报协议能力（先做一次主动探活）。
-            </span>
-          ) : (
-            capabilities.map((label) => (
-              <Badge key={label} tone="primary">
-                {label}
-              </Badge>
-            ))
-          )}
-        </div>
-      </Panel>
+      <RuntimeCapabilityMatrix
+        capabilities={row.capabilities}
+        capabilityProbeState={row.capabilityProbeState}
+        probedVersion={row.probedVersion}
+      />
 
       <RuntimeLaunchParamsPanel
         busy={targetLocked || saving}

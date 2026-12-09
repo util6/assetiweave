@@ -438,7 +438,10 @@ impl AcpFlavorHook for CapsSupplementHook {
         capabilities: &mut ProviderCapabilities,
         negotiated: &serde_json::Value,
     ) {
-        capabilities.supports_native_resume = negotiated
+        // The handshake does not speak to forking, so a dialect hook is the only way this can
+        // ever become true — which makes it the honest probe for「the hook still runs on top of
+        // handshake truth」.
+        capabilities.supports_native_fork = negotiated
             .get("loadSession")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
@@ -448,14 +451,25 @@ impl AcpFlavorHook for CapsSupplementHook {
 #[tokio::test]
 async fn flavor_hook_supplements_negotiated_capabilities() {
     let without = harness(ReplayScript::default()).await;
-    assert!(!without.runtime.capabilities().supports_native_resume);
+    assert!(
+        !without.runtime.capabilities().supports_native_fork,
+        "no dialect hook means no fork claim"
+    );
+    assert!(
+        without.runtime.capabilities().supports_native_resume,
+        "handshake truth must survive without a hook"
+    );
 
     let with = harness_with_hook(
         ReplayScript::default(),
         Some(std::sync::Arc::new(CapsSupplementHook)),
     )
     .await;
-    assert!(with.runtime.capabilities().supports_native_resume);
+    assert!(with.runtime.capabilities().supports_native_fork);
+    assert!(
+        with.runtime.capabilities().supports_native_resume,
+        "a dialect hook must not overwrite handshake truth"
+    );
 }
 
 struct RateLimitHook;

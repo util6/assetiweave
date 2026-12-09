@@ -10,18 +10,13 @@
 export type ProviderHealthState = "ready" | "warning" | "error" | "disabled";
 
 export type ProviderAuthStatus =
-  | "authenticated"
-  | "unauthenticated"
-  | "unknown";
+  "authenticated" | "unauthenticated" | "unknown";
 
 /** 分发/来源形态，对应 `RuntimeSource`（系统发现 vs 应用受管）。 */
 export type ProviderRuntimeSource = "system_path" | "managed";
 
 export type ProviderRuntimeForm =
-  | "binary_archive"
-  | "npx"
-  | "uvx"
-  | "custom_command";
+  "binary_archive" | "npx" | "uvx" | "custom_command";
 
 export interface ProviderOptionChoice {
   id: string;
@@ -73,6 +68,15 @@ export interface ProviderUsageLimitsSnapshot {
   windows?: ProviderUsageLimitWindow[];
 }
 
+/**
+ * 能力快照的可信度（对齐 Rust `CapabilityProbeState`）。
+ *
+ * 能力字段本身说不清「这是握手实测还是驱动声明」，也说不清「这份结论属于哪个二进制
+ * 版本」。门控与展示都必须读这个状态，而不是按驱动名分支。
+ */
+export type CapabilityProbeState =
+  "unprobed" | "confirmed" | "version_changed_needs_revalidation";
+
 export interface ProviderStatusSnapshot {
   instance_id: string;
   driver: string;
@@ -84,6 +88,9 @@ export interface ProviderStatusSnapshot {
   auth_status: ProviderAuthStatus;
   account_identifier?: string | null;
   version?: string | null;
+  /** 能力快照被确认时对应的运行时版本；与 `version` 不一致即需重验。 */
+  probed_version?: string | null;
+  capability_probe_state?: CapabilityProbeState;
   capabilities?: Record<string, boolean>;
   models?: ProviderModelDescriptor[];
   models_retained?: boolean;
@@ -178,6 +185,8 @@ export interface ProviderRuntimeRow {
   authStatus: ProviderAuthStatus;
   version: string | null;
   runtimeVersion: string | null;
+  probedVersion: string | null;
+  capabilityProbeState: CapabilityProbeState;
   capabilities: Record<string, boolean>;
   source: ProviderRuntimeSource | null;
   form: ProviderRuntimeForm | null;
@@ -197,10 +206,7 @@ export interface ProviderRuntimeRow {
 }
 
 export type AcpMarketSourceState =
-  | "remote"
-  | "revalidated"
-  | "cached_offline"
-  | "builtin_fallback";
+  "remote" | "revalidated" | "cached_offline" | "builtin_fallback";
 
 export type AcpDistributionKind = "binary_archive" | "npx" | "uvx";
 
@@ -254,10 +260,7 @@ export interface AcpMarketCatalogView {
 
 /** 注册表源优先级来源，与后端 `AcpRegistrySourceOrigin` 一一对应。 */
 export type AcpRegistrySourceOrigin =
-  | "explicit"
-  | "env"
-  | "database"
-  | "default";
+  "explicit" | "env" | "database" | "default";
 
 /** 当前生效的 ACP 市场注册表源。 */
 export interface AcpRegistrySourceView {

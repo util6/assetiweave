@@ -13,6 +13,7 @@ pub mod execution_port;
 pub mod extensions;
 pub mod ids;
 pub mod provider;
+pub mod workload;
 
 pub use acp_flavor::{
     AcpExtensionNotification, AcpFlavorContext, AcpFlavorHook, AcpMcpTransport, EmptyAcpFlavorHook,
@@ -54,11 +55,15 @@ pub use ids::{
     TurnId,
 };
 pub use provider::{
-    is_default_model_sentinel, is_valid_env_var_name, InstanceModelPreferences, ModelDescriptor,
-    ModelPreference, ModelSelection, PermissionMode, ProbeMode, ProviderAuthStatus,
-    ProviderCapabilities, ProviderEnvVar, ProviderHealthState, ProviderInstanceConfig,
-    ProviderOptionChoice, ProviderOptionDescriptor, ProviderOptionSelection,
-    ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot, UsageUnavailableReason,
-    UsageWindowKind, CLAUDE_AUTO_COMPACT_MAX_TOKENS, CLAUDE_AUTO_COMPACT_MIN_TOKENS,
-    DEFAULT_MODEL_SENTINEL, DISTRIBUTION_PREFERENCE_VALUES,
+    is_default_model_sentinel, is_valid_env_var_name, CapabilityProbe, CapabilityProbeState,
+    InstanceModelPreferences, ModelDescriptor, ModelPreference, ModelSelection, PermissionMode,
+    ProbeMode, ProviderAuthStatus, ProviderCapabilities, ProviderEnvVar, ProviderHealthState,
+    ProviderInstanceConfig, ProviderOptionChoice, ProviderOptionDescriptor,
+    ProviderOptionSelection, ProviderStatusSnapshot, UsageLimitWindow, UsageLimitsSnapshot,
+    UsageUnavailableReason, UsageWindowKind, CLAUDE_AUTO_COMPACT_MAX_TOKENS,
+    CLAUDE_AUTO_COMPACT_MIN_TOKENS, DEFAULT_MODEL_SENTINEL, DISTRIBUTION_PREFERENCE_VALUES,
+};
+pub use workload::{
+    admission_for_purpose, evaluate_requirements, missing_capabilities, AiWorkloadClass,
+    Capability, CapabilityAdmission,
 };

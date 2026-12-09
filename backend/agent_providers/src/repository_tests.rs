@@ -40,6 +40,8 @@ fn snapshot(id: &ProviderInstanceId, driver: DriverKind) -> ProviderStatusSnapsh
         auth_status: ProviderAuthStatus::Authenticated,
         account_identifier: Some("user@example.com".to_string()),
         version: Some("1.0.0".to_string()),
+        probed_version: None,
+        capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
         capabilities: Default::default(),
         models: Vec::new(),
         models_retained: false,

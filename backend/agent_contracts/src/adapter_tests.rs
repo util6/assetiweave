@@ -154,6 +154,8 @@ impl ProviderAdapter for DummyAdapter {
             auth_status: crate::provider::ProviderAuthStatus::Unknown,
             account_identifier: None,
             version: None,
+            probed_version: None,
+            capability_probe_state: crate::provider::CapabilityProbeState::Unprobed,
             capabilities: ProviderCapabilities::default(),
             models: Vec::new(),
             models_retained: false,
