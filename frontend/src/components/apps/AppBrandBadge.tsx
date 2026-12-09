@@ -125,7 +125,10 @@ export function AppBrandBadge({
         <SafeSvgIcon className={iconClass} source={overrideSvg} />
       ) : overrideText ? (
         <span
-          className={clsx("text-caption font-bold leading-none", iconClassName)}
+          className={clsx(
+            "inline-flex items-center justify-center text-caption font-bold leading-none",
+            iconClassName,
+          )}
         >
           {appIconFallbackText(overrideText)}
         </span>
@@ -146,7 +149,10 @@ export function AppBrandBadge({
         />
       ) : (
         <span
-          className={clsx("text-caption font-bold leading-none", iconClassName)}
+          className={clsx(
+            "inline-flex items-center justify-center text-caption font-bold leading-none",
+            iconClassName,
+          )}
         >
           {appIconFallbackText(
             override?.displayIcon ??

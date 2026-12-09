@@ -49,13 +49,40 @@ pub const ACP_TRUSTED_ICON_PREFIX: &str = "https://cdn.agentclientprotocol.com/"
 
 /// Returns `raw` only when it is an `https` asset on the official icon CDN.
 pub fn trusted_icon_url(raw: Option<&str>) -> Option<String> {
+    trusted_icon_url_for_source(raw, None)
+}
+
+/// Returns `raw` when it is served from the official icon CDN or matches the
+/// same `scheme://authority/` origin as a controlled custom registry `source`.
+pub fn trusted_icon_url_for_source(
+    raw: Option<&str>,
+    registry_source: Option<&str>,
+) -> Option<String> {
     let trimmed = raw?.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return None;
     }
-    trimmed
-        .starts_with(ACP_TRUSTED_ICON_PREFIX)
-        .then(|| trimmed.to_string())
+    if trimmed.starts_with(ACP_TRUSTED_ICON_PREFIX) {
+        return Some(trimmed.to_string());
+    }
+    let source = registry_source?.trim();
+    let origin = url_origin_prefix(source)?;
+    trimmed.starts_with(&origin).then(|| trimmed.to_string())
+}
+
+fn url_origin_prefix(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let is_https = parsed.scheme() == "https";
+    let is_loopback_http = parsed.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1");
+    if !is_https && !is_loopback_http {
+        return None;
+    }
+    let port_suffix = parsed
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    Some(format!("{}://{}{}/", parsed.scheme(), host, port_suffix))
 }
 
 /// Curated snapshot shipped for offline cold-start so the catalog is never empty.
@@ -615,9 +642,21 @@ fn distributions_for(
 /// `source`/`cached_at` drive the offline verdict: while offline every installed
 /// entry reports [`UpdateStatus::Offline`] instead of comparing against a stale
 /// remote version.
+#[cfg(test)]
 fn synthesize(
     snapshot: AcpRegistrySnapshot,
     source: AcpMarketSourceState,
+    fetched_at: DateTime<Utc>,
+    cached_at: Option<DateTime<Utc>>,
+    installed: &HashMap<DriverKind, ProviderRuntimeRecord>,
+) -> AcpMarketCatalog {
+    synthesize_with_source(snapshot, source, None, fetched_at, cached_at, installed)
+}
+
+fn synthesize_with_source(
+    snapshot: AcpRegistrySnapshot,
+    source: AcpMarketSourceState,
+    registry_source: Option<&str>,
     fetched_at: DateTime<Utc>,
     cached_at: Option<DateTime<Utc>>,
     installed: &HashMap<DriverKind, ProviderRuntimeRecord>,
@@ -663,7 +702,7 @@ fn synthesize(
                 .collect(),
             license: non_empty(agent.license.as_deref()),
             license_url: non_empty(agent.license_url.as_deref()),
-            icon_url: trusted_icon_url(agent.icon.as_deref()),
+            icon_url: trusted_icon_url_for_source(agent.icon.as_deref(), registry_source),
             distributions: distributions_for(&agent.distribution, host),
             installed: is_installed,
             managed,
@@ -710,7 +749,14 @@ impl AcpMarketService {
         let fetched_at = Utc::now();
         let (snapshot, state, cached_at, notice) = self.load_snapshot(source).await;
         let installed = self.installed_runtimes().await?;
-        let mut catalog = synthesize(snapshot, state, fetched_at, cached_at, &installed);
+        let mut catalog = synthesize_with_source(
+            snapshot,
+            state,
+            Some(source),
+            fetched_at,
+            cached_at,
+            &installed,
+        );
         catalog.notice = notice;
         Ok(catalog)
     }
@@ -725,9 +771,10 @@ impl AcpMarketService {
     ) -> Result<AcpMarketCatalog, ProviderServiceError> {
         let (snapshot, state, cached_at) = self.disk_cache_or_builtin(source).await;
         let installed = self.installed_runtimes().await?;
-        Ok(synthesize(
+        Ok(synthesize_with_source(
             snapshot,
             state,
+            Some(source),
             Utc::now(),
             cached_at,
             &installed,
@@ -755,9 +802,10 @@ impl AcpMarketService {
             })?;
         let snapshot = parse_snapshot(&entry.bytes)?;
         let installed = self.installed_runtimes().await?;
-        Ok(synthesize(
+        Ok(synthesize_with_source(
             snapshot,
             AcpMarketSourceState::CachedOffline,
+            Some(source),
             Utc::now(),
             Some(entry.meta.fetched_at),
             &installed,

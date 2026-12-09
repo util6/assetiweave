@@ -231,6 +231,9 @@ async fn setup_isolated_host(
     let pool = store::open_migrated_pool(&db_path)
         .await
         .expect("open test app.db");
+    crate::backend::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+        .await
+        .expect("seed builtin brand icons");
     let target_dir = dir.join("target-providers");
     let target_catalog =
         TargetCatalog::load_with_overrides(&target_dir).expect("load target catalog");
@@ -564,4 +567,91 @@ fn provider_error_formatter_produces_structured_bilingual_diagnostics() {
     assert_eq!(code, "runtime_host_missing");
     assert!(msg.contains("uvx") && msg.contains("二进制包"));
     assert!(!retryable);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn market_refresh_bridges_acp_icons_into_brand_icon_catalog_respecting_db_isolation() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (runtime, bootstrap) = setup_isolated_host(dir.path(), None).await;
+    let provider = bootstrap.service;
+
+    let server = MockServer::start();
+    let cline_svg = b"<svg viewBox=\"0 0 24 24\"><path d=\"M3 3h18v18H3z\" fill=\"#000\"/></svg>";
+    let dirac_svg = b"<svg viewBox=\"0 0 24 24\"><text x=\"2\" y=\"14\">D</text></svg>";
+    let opencode_svg = b"<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"6\"/></svg>";
+    server.set_route("/cline.svg", cline_svg.to_vec());
+    server.set_route("/dirac.svg", dirac_svg.to_vec());
+    server.set_route("/opencode-v2.svg", opencode_svg.to_vec());
+
+    let registry_json = serde_json::json!({
+        "version": "1.0.0",
+        "agents": [
+            {
+                "id": "cline",
+                "name": "Cline",
+                "version": "1.0.0",
+                "description": "Cline ACP",
+                "icon": server.url("/cline.svg"),
+                "distribution": { "npx": { "package": "cline@1.0.0", "args": [] } }
+            },
+            {
+                "id": "dirac",
+                "name": "Dirac",
+                "version": "1.0.0",
+                "description": "Text SVG fallback",
+                "icon": server.url("/dirac.svg"),
+                "distribution": { "npx": { "package": "dirac@1.0.0", "args": [] } }
+            },
+            {
+                "id": "opencode-v2",
+                "name": "OpenCode",
+                "version": "2.0.0",
+                "description": "Overlapping builtin alias",
+                "icon": server.url("/opencode-v2.svg"),
+                "distribution": { "npx": { "package": "opencode@2.0.0", "args": [] } }
+            }
+        ]
+    });
+    server.set_route(
+        "/registry.json",
+        serde_json::to_vec(&registry_json).expect("serialize registry"),
+    );
+
+    let handle = spawn_market_refresh_task(&runtime, provider, server.url("/registry.json"), None)
+        .expect("spawn market refresh");
+    let snap = wait_for_task(&runtime, &handle.task_id).await;
+    assert_eq!(snap.state, TaskState::Succeeded, "{snap:?}");
+
+    let app_service = crate::backend::application::prelude::AppService::from_runtime(&runtime);
+    let view = app_service
+        .list_brand_icons()
+        .await
+        .expect("list brand icons");
+
+    let cline = view
+        .icons
+        .iter()
+        .find(|entry| entry.brand_key == "cline")
+        .expect("cline must be cached");
+    assert_eq!(
+        cline.source,
+        crate::backend::domain::BrandIconSource::AcpMarket
+    );
+    assert!(cline.svg_content.contains("currentColor"));
+    assert!(view.icons.iter().all(|entry| entry.brand_key != "dirac"));
+    assert!(view
+        .icons
+        .iter()
+        .all(|entry| entry.brand_key != "opencode-v2"));
+    let opencode = view
+        .icons
+        .iter()
+        .find(|entry| entry.brand_key == "opencode")
+        .expect("builtin opencode");
+    assert_eq!(
+        opencode.source,
+        crate::backend::domain::BrandIconSource::Builtin
+    );
+
+    let _ = runtime.shutdown_with_grace(Duration::from_secs(2)).await;
 }

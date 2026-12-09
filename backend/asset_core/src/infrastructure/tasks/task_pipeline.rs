@@ -73,6 +73,10 @@ pub mod stages {
     pub const PROVIDER_RUNTIME_VERIFY: &str = "provider_runtime_verify";
     pub const PROVIDER_RUNTIME_PREFLIGHT: &str = "provider_runtime_preflight";
     pub const PROVIDER_RUNTIME_REMOVE: &str = "provider_runtime_remove";
+
+    // 统一图标中心同步与离线缓存 (#392, #393)
+    pub const ICON_REGISTRY_FETCH: &str = "icon_registry_fetch";
+    pub const ICON_REGISTRY_PERSIST: &str = "icon_registry_persist";
 }
 
 /// 开放任务分类。

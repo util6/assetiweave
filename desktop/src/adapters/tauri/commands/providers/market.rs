@@ -216,11 +216,54 @@ pub(crate) async fn get_acp_market_catalog(
             *enabled_by_driver.entry(driver).or_insert(0) += 1;
         }
     }
+    let icon_candidates = project_acp_icon_candidates(&catalog.entries);
+    let allowed_prefixes = allowed_icon_prefixes_for_source(&source.source);
+    if let Err(error) = AppService::from_runtime(&state.runtime)
+        .spawn_acp_market_icon_cache_if_needed(icon_candidates, allowed_prefixes)
+        .await
+    {
+        tracing::debug!(
+            action = "brand_icon.acp_cache.passive_schedule_error",
+            %error,
+            "failed to schedule passive ACP market icon caching"
+        );
+    }
+
     Ok(AcpMarketCatalogView::from_parts(
         catalog,
         runtimes,
         &enabled_by_driver,
     ))
+}
+
+fn project_acp_icon_candidates(entries: &[AcpMarketEntry]) -> Vec<AcpMarketIconCandidate> {
+    entries
+        .iter()
+        .map(|entry| AcpMarketIconCandidate {
+            id: entry.id.clone(),
+            display_name: entry.name.clone(),
+            icon_url: entry.icon_url.clone(),
+        })
+        .collect()
+}
+
+fn allowed_icon_prefixes_for_source(source: &str) -> Vec<String> {
+    let Ok(parsed) = reqwest::Url::parse(source.trim()) else {
+        return Vec::new();
+    };
+    let Some(host) = parsed.host_str() else {
+        return Vec::new();
+    };
+    let is_https = parsed.scheme() == "https";
+    let is_loopback_http = parsed.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1");
+    if !is_https && !is_loopback_http {
+        return Vec::new();
+    }
+    let port_suffix = parsed
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    vec![format!("{}://{}{}/", parsed.scheme(), host, port_suffix)]
 }
 
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -231,6 +274,7 @@ pub(crate) struct CheckAcpMarketUpdatesParams {
 }
 
 pub(super) async fn run_market_refresh_pipeline(
+    app_service: AppService,
     provider: Arc<ProviderService>,
     source: String,
     agent_id: Option<String>,
@@ -259,6 +303,23 @@ pub(super) async fn run_market_refresh_pipeline(
 
     let mut guard = cx.enter_stage(stages::PROVIDER_MARKET_SYNTHESIZE);
     guard.progress(0, Some(1), Some("正在比对平台与四态更新".to_string()));
+    let icon_candidates = project_acp_icon_candidates(&catalog.entries);
+    let allowed_prefixes = allowed_icon_prefixes_for_source(&source);
+    match app_service
+        .cache_acp_market_icons(&icon_candidates, &allowed_prefixes)
+        .await
+    {
+        Ok(cached_count) => {
+            guard.record_metric("cached_market_icons", cached_count as u64);
+        }
+        Err(error) => {
+            tracing::warn!(
+                action = "brand_icon.acp_cache.refresh_error",
+                %error,
+                "failed to cache ACP market SVG icons during refresh"
+            );
+        }
+    }
     if let Some(target_id) = agent_id.as_deref() {
         let Some(entry) = catalog.entries.iter().find(|entry| entry.id == target_id) else {
             let message = format!("ACP 市场中未找到代理「{target_id}」");
@@ -337,8 +398,17 @@ pub(super) fn spawn_market_refresh_task(
         .with_conflict_policy(ConflictPolicy::Coalesce)
         .with_pipeline(pipeline);
 
+    let service_for_pipeline = service.clone();
     service.spawn_pipeline_task(spec, move |cx| async move {
-        let summary = run_market_refresh_pipeline(provider, source, agent_id, action, cx).await?;
+        let summary = run_market_refresh_pipeline(
+            service_for_pipeline,
+            provider,
+            source,
+            agent_id,
+            action,
+            cx,
+        )
+        .await?;
         let text = if is_single {
             "ACP 更新检查完成"
         } else {

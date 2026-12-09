@@ -42,6 +42,8 @@ pub enum TaskKind {
     WebAccountKeepalive,
     /// ACP Provider 运行时主动探活与动态模型刷新（握手/模型两阶段）。
     ProviderOps,
+    /// 统一图标中心后台同步与 ACP 市场 SVG 离线缓存 (#392, #393)。
+    BrandIconSync,
     #[serde(other)]
     Other,
 }
@@ -86,6 +88,7 @@ impl TaskKind {
             Self::WebAccountSync => "account/web_sync",
             Self::WebAccountKeepalive => "account/web_keepalive",
             Self::ProviderOps => "provider/ops",
+            Self::BrandIconSync => "system/brand_icons",
             Self::Other => "other",
         }
     }
@@ -111,6 +114,8 @@ impl TaskKind {
             // 整库 VACUUM / 反复截断空闲页属于长耗时磁盘 IO，必须托管。
             | Self::DatabaseSpaceReclaim
             // ACP 探活会拉起 Provider 子进程并做网络/握手 IO，必须托管。
+            // 统一图标中心远程清单与 SVG 拉取属于网络 IO，默认托管（冷启动被动缓存显式降为 Shadow）。
+            | Self::BrandIconSync
             | Self::ProviderOps => TaskAdmission::Managed,
 
             // 长耗时后台同步 / 网络任务：已升级为任务中心全量托管 (Issue #194)，

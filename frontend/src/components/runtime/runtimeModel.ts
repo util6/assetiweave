@@ -55,22 +55,23 @@ export function isFirstPartyDriver(driver: string): boolean {
   return (DRIVER_BRAND_ORDER as readonly string[]).includes(driver);
 }
 
-/** 品牌缩写，用于列表左列的头像位（不引入外部图片资源）。 */
-export function driverMonogram(driver: string): string {
-  switch (driver) {
-    case "claude":
-      return "C";
-    case "codex":
-      return "X";
-    case "antigravity":
-      return "A";
-    case "opencode":
-      return "O";
-    case "generic_acp":
-      return "ACP";
-    default:
-      return driver.slice(0, 2).toUpperCase();
+/**
+ * 解析运行时在统一图标中心中的规范品牌键：
+ * 优先使用展示驱动（非 `generic_acp`），再回落台账驱动或实例 ID，
+ * 让已装通用 ACP 实例与长尾自定义 ACP 实例都能命中对应矢量或自定义图标。
+ */
+export function resolveRuntimeBrandKey(row: {
+  driver: string;
+  runtimeDriver?: string | null;
+  instanceId?: string | null;
+}): string {
+  if (row.driver && row.driver !== "generic_acp") {
+    return row.driver;
   }
+  if (row.runtimeDriver && row.runtimeDriver !== "generic_acp") {
+    return row.runtimeDriver;
+  }
+  return row.instanceId?.trim() || row.driver;
 }
 
 export function runtimeOriginLabel(

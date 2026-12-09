@@ -1,15 +1,15 @@
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
-import { RuntimeBrandIcon, isBrandRuntimeDriver } from "../../common/RuntimeBrandIcon";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
 import type { ProviderRuntimeRow } from "../../../types/agentProviders";
 import {
-  driverMonogram,
   healthLabel,
   healthTone,
   isFirstPartyDriver,
+  resolveRuntimeBrandKey,
   resolveUpdateBadge,
   runtimeFormLabel,
   runtimeOriginLabel,
@@ -50,21 +50,13 @@ export function RuntimeListRow({
           : "border-transparent text-on-surface hover:border-theme-control-border hover:bg-theme-nav-hover",
       )}
     >
-      <span
-        aria-hidden
-        className={clsx(
-          "grid size-9 shrink-0 place-items-center rounded-xl border text-label-caps font-semibold",
-          isFirstPartyDriver(row.driver)
-            ? "border-primary/40 bg-primary/10 text-primary"
-            : "border-theme-control-border bg-theme-control text-on-surface-variant",
-        )}
-      >
-        {isBrandRuntimeDriver(row.driver) ? (
-          <RuntimeBrandIcon driver={row.driver} size={20} />
-        ) : (
-          driverMonogram(row.driver)
-        )}
-      </span>
+      <AppBrandBadge
+        appKind={resolveRuntimeBrandKey(row)}
+        className="size-9 shrink-0 rounded-xl"
+        displayName={row.displayName}
+        iconClassName="size-5"
+        tone={isFirstPartyDriver(row.driver) ? "theme" : "brand"}
+      />
 
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">

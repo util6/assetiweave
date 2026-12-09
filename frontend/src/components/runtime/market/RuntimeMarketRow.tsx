@@ -2,11 +2,11 @@ import clsx from "clsx";
 import { ChevronRight, Loader2 } from "lucide-react";
 import type { AcpMarketEntryView } from "../../../types/agentProviders";
 import type { TaskView } from "../../../types/taskCenter";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
 import { formatTaskStageSummary } from "../useProviderTaskProgress";
-import { RuntimeMarketIcon } from "./RuntimeMarketIcon";
 import {
   distributionLabel,
   marketEntryBadge,
@@ -43,11 +43,12 @@ export function RuntimeMarketRow({
       type="button"
       variant="ghost"
     >
-      <RuntimeMarketIcon
-        iconUrl={entry.iconUrl}
-        id={entry.id}
-        installed={entry.installed}
-        variant="row"
+      <AppBrandBadge
+        appKind={entry.id}
+        className="size-9 shrink-0 rounded-xl"
+        displayName={entry.name}
+        iconClassName="size-5"
+        tone={entry.installed ? "theme" : "brand"}
       />
 
       <span className="min-w-0 flex-1">

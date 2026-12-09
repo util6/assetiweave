@@ -5,13 +5,10 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
-import {
-  RuntimeBrandIcon,
-  isBrandRuntimeDriver,
-} from "../../common/RuntimeBrandIcon";
 import type {
   AcpMarketEntryView,
   ProviderCustomModelInput,
@@ -25,11 +22,11 @@ import { abbreviateHomePath } from "../../../utils/path";
 import { Button } from "../../ui/button";
 import {
   capabilityBadges,
-  driverMonogram,
   formatCheckedAt,
   healthLabel,
   healthTone,
   isFirstPartyDriver,
+  resolveRuntimeBrandKey,
   resolveUpdateBadge,
   runtimeFormLabel,
   runtimeOriginLabel,
@@ -97,16 +94,13 @@ export function RuntimeDetailPanel({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
-          <span
-            aria-hidden
-            className="grid size-11 shrink-0 place-items-center rounded-2xl border border-primary/35 bg-primary/10 text-body-sm font-semibold text-primary"
-          >
-            {isBrandRuntimeDriver(row.driver) ? (
-              <RuntimeBrandIcon driver={row.driver} size={24} />
-            ) : (
-              driverMonogram(row.driver)
-            )}
-          </span>
+          <AppBrandBadge
+            appKind={resolveRuntimeBrandKey(row)}
+            className="size-11 shrink-0 rounded-2xl"
+            displayName={row.displayName}
+            iconClassName="size-6"
+            tone={isFirstPartyDriver(row.driver) ? "theme" : "brand"}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <TruncatedText className="text-body-md font-semibold text-on-surface">
