@@ -1,17 +1,16 @@
 import {
   ArrowUpCircle,
   Loader2,
+  Pencil,
   Power,
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { useAppUiStore } from "../../../store/ui/appUiStore";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
-import {
-  RuntimeBrandIcon,
-  isBrandRuntimeDriver,
-} from "../../common/RuntimeBrandIcon";
 import type {
   AcpMarketEntryView,
   ProviderCustomModelInput,
@@ -25,11 +24,11 @@ import { abbreviateHomePath } from "../../../utils/path";
 import { Button } from "../../ui/button";
 import {
   capabilityBadges,
-  driverMonogram,
   formatCheckedAt,
   healthLabel,
   healthTone,
   isFirstPartyDriver,
+  resolveRuntimeBrandKey,
   resolveUpdateBadge,
   runtimeFormLabel,
   runtimeOriginLabel,
@@ -97,22 +96,39 @@ export function RuntimeDetailPanel({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
-          <span
-            aria-hidden
-            className="grid size-11 shrink-0 place-items-center rounded-2xl border border-primary/35 bg-primary/10 text-body-sm font-semibold text-primary"
+          <Button
+            aria-label={`自定义 ${row.displayName} 图标`}
+            className="group relative h-auto shrink-0 rounded-2xl p-0 hover:bg-transparent"
+            onClick={() =>
+              useAppUiStore
+                .getState()
+                .openIconCenterForBrand(resolveRuntimeBrandKey(row))
+            }
+            type="button"
+            variant="ghost"
           >
-            {isBrandRuntimeDriver(row.driver) ? (
-              <RuntimeBrandIcon driver={row.driver} size={24} />
-            ) : (
-              driverMonogram(row.driver)
-            )}
-          </span>
+            <AppBrandBadge
+              appKind={resolveRuntimeBrandKey(row)}
+              className="size-11 shrink-0 rounded-2xl"
+              displayName={row.displayName}
+              iconClassName="size-6"
+              tone={isFirstPartyDriver(row.driver) ? "theme" : "brand"}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-theme-control-border bg-theme-card text-on-surface-variant opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            >
+              <Pencil className="size-2.5" />
+            </span>
+          </Button>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <TruncatedText className="text-body-md font-semibold text-on-surface">
                 {row.displayName}
               </TruncatedText>
-              <Badge tone={healthTone(row.state)}>{healthLabel(row.state)}</Badge>
+              <Badge tone={healthTone(row.state)}>
+                {healthLabel(row.state)}
+              </Badge>
               <Badge tone={updateBadgeTone(update)}>
                 {updateBadgeLabel(update)}
               </Badge>
@@ -134,7 +150,9 @@ export function RuntimeDetailPanel({
             <Badge tone="neutral">未登记运行时</Badge>
           )}
           {formLabel ? <Badge tone="neutral">{formLabel}</Badge> : null}
-          <Badge tone={row.authStatus === "authenticated" ? "create" : "neutral"}>
+          <Badge
+            tone={row.authStatus === "authenticated" ? "create" : "neutral"}
+          >
             {row.authStatus === "authenticated"
               ? "已登录"
               : row.authStatus === "unauthenticated"
@@ -183,9 +201,7 @@ export function RuntimeDetailPanel({
               检查更新
             </Button>
           ) : null}
-          {isManagedAcp &&
-          update.kind === "update_available" &&
-          onUpgrade ? (
+          {isManagedAcp && update.kind === "update_available" && onUpgrade ? (
             <Button
               disabled={targetLocked}
               onClick={onUpgrade}

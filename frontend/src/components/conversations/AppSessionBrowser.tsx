@@ -19,6 +19,7 @@ import { ResizableColumns } from "../layout/ResizableColumns";
 import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
+import { findAppShortcut } from "../../config/appIdentity";
 import { DEFAULT_COLUMN_MIN_WIDTH } from "../../store/settings/settingsSchema";
 import type { Translator } from "../../i18n/I18nProvider";
 import { abbreviateHomePath } from "../../utils/path";
@@ -34,7 +35,7 @@ import { ColumnPanel, EmptyPanel } from "./ConversationColumns";
 import { ModelTagBadgeGroup } from "./ModelTagBadge";
 
 export interface ConversationAppSummary {
-  appKind: AppKind;
+  appKind: AppKind | (string & {});
   id: string;
   name: string;
 }
@@ -436,12 +437,11 @@ export function findConversationAppShortcut(
   app: ConversationAppSummary,
 ) {
   return (
-    shortcuts.find((shortcut) => shortcut.profileId === app.id) ??
-    shortcuts.find(
-      (shortcut) =>
-        app.appKind !== "custom" && shortcut.appKind === app.appKind,
-    ) ??
-    null
+    findAppShortcut(shortcuts, {
+      appKind: app.appKind,
+      profileId: app.id,
+      profileName: app.name,
+    }) ?? null
   );
 }
 

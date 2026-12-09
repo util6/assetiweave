@@ -6,6 +6,15 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const registryPath = path.join(repositoryRoot, "builtin-assets", "app-registry.json");
 const targetRoot = path.join(repositoryRoot, "builtin-assets", "targets");
 const adapterRoot = path.join(repositoryRoot, "builtin-assets", "adapters");
+const acpMarketBuiltinPath = path.join(
+  repositoryRoot,
+  "backend",
+  "agent_providers",
+  "src",
+  "acp_market_builtin.json",
+);
+const frontendComponentsRoot = path.join(repositoryRoot, "frontend", "src", "components");
+const frontendPagesRoot = path.join(repositoryRoot, "frontend", "src", "pages");
 const rustAppKindPath = path.join(
   repositoryRoot,
   "backend",
@@ -137,16 +146,107 @@ export function validateRegistry(registry) {
   return errors;
 }
 
+const SAFE_GEOMETRIC_PRIMITIVE_PATTERN =
+  /<(?:path|circle|rect|polygon|polyline|line|ellipse)\b/i;
+const DISALLOWED_SVG_TAG_PATTERN =
+  /<\/?\s*(?:script|foreignObject|image|iframe|object|embed|use|style)\b/i;
+const DISALLOWED_SVG_ATTR_PATTERN =
+  /(?:\bon[a-z]+\s*=|(?:xlink:)?href\s*=\s*["']\s*(?:https?:|javascript:|data:)|javascript:)/i;
+const VIEWBOX_PATTERN =
+  /\bviewBox=["']\s*(-?\d+(?:\.\d+)?)(?:\s+|,)+(-?\d+(?:\.\d+)?)(?:\s+|,)+(\d+(?:\.\d+)?)(?:\s+|,)+(\d+(?:\.\d+)?)\s*["']/i;
+
+export const ACP_OVERLAPPING_BRAND_IDS = [
+  "codebuddy-code",
+  "opencode-v2",
+  "qwen-code",
+  "gemini",
+  "kiro",
+  "cursor",
+  "qoder",
+];
+
 export function validateSvgSource(source) {
   const errors = [];
   if (!/^\s*<svg\b/i.test(source)) {
     errors.push("root element must be svg");
   }
-  if (!/\bviewBox=["']\s*0\s+0\s+\d+\s+\d+\s*["']/i.test(source)) {
-    errors.push("viewBox must be valid coordinates");
+  const viewBoxMatch = source.match(VIEWBOX_PATTERN);
+  if (
+    !viewBoxMatch ||
+    Number(viewBoxMatch[3]) <= 0 ||
+    Number(viewBoxMatch[4]) <= 0
+  ) {
+    errors.push("viewBox must be valid positive dimensions");
   }
-  if (!/<path\b[^>]*\bd=["'][^"']+["']/i.test(source)) {
-    errors.push("SVG must contain at least one path with d");
+  if (DISALLOWED_SVG_TAG_PATTERN.test(source)) {
+    errors.push("SVG contains disallowed active or external element");
+  }
+  if (DISALLOWED_SVG_ATTR_PATTERN.test(source)) {
+    errors.push("SVG contains disallowed event handler or unsafe URI attribute");
+  }
+  if (!SAFE_GEOMETRIC_PRIMITIVE_PATTERN.test(source)) {
+    errors.push("SVG must contain at least one geometric primitive");
+  }
+  return errors;
+}
+
+export function checkAcpMarketOverlapAlignment(registry, acpAgents) {
+  const errors = [];
+  const registeredKeys = new Set();
+  for (const app of registry.apps) {
+    registeredKeys.add(normalizeBrandKey(app.id));
+    for (const alias of app.aliases ?? []) {
+      registeredKeys.add(normalizeBrandKey(alias));
+    }
+  }
+
+  const acpIds = new Set(
+    (acpAgents ?? [])
+      .map((entry) => (typeof entry?.id === "string" ? normalizeBrandKey(entry.id) : ""))
+      .filter(Boolean),
+  );
+
+  for (const overlapId of ACP_OVERLAPPING_BRAND_IDS) {
+    if (!acpIds.has(overlapId)) {
+      errors.push(`offline ACP snapshot missing expected overlapping brand '${overlapId}'`);
+      continue;
+    }
+    if (!registeredKeys.has(overlapId)) {
+      errors.push(
+        `offline ACP overlapping brand '${overlapId}' does not resolve to app-registry.json`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+const PRIVATE_BRAND_COMPONENT_PATTERN =
+  /\b(?:RuntimeBrandIcon|RuntimeMarketIcon|AgentCatalogIcon)\b/;
+const EXTERNAL_BRAND_IMG_PATTERN =
+  /<img\b[^>]*\bsrc\s*=\s*(?:["']https:\/\/cdn\.agentclientprotocol\.com|\{[^}]*iconUrl\b)/i;
+
+export function checkNoBrandIconRegressions(frontendFiles) {
+  const errors = [];
+  for (const { file, content } of frontendFiles) {
+    const normalizedPath = file.replace(/\\/g, "/");
+    if (
+      normalizedPath.includes("frontend/src/components/apps/") ||
+      /\.test\.tsx?$/.test(normalizedPath) ||
+      /\.spec\.tsx?$/.test(normalizedPath)
+    ) {
+      continue;
+    }
+    if (PRIVATE_BRAND_COMPONENT_PATTERN.test(content)) {
+      errors.push(
+        `${normalizedPath}: reintroduces legacy private brand icon component instead of AppBrandBadge`,
+      );
+    }
+    if (EXTERNAL_BRAND_IMG_PATTERN.test(content)) {
+      errors.push(
+        `${normalizedPath}: renders external CDN/iconUrl <img> instead of AppBrandBadge unified vector`,
+      );
+    }
   }
   return errors;
 }
@@ -309,6 +409,22 @@ function formatFailure(title, errors) {
   return new Error([title, ...errors.map((error) => `- ${error}`)].join("\n"));
 }
 
+async function collectFrontendSourceFiles(rootDir) {
+  const results = [];
+  const entries = await readdir(rootDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...(await collectFrontendSourceFiles(fullPath)));
+    } else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name)) {
+      const relative = path.relative(repositoryRoot, fullPath);
+      const content = await readFile(fullPath, "utf8");
+      results.push({ file: relative, content });
+    }
+  }
+  return results;
+}
+
 export async function checkAppRegistry() {
   const registry = parseRegistrySource(await readFile(registryPath, "utf8"));
   const registryErrors = validateRegistry(registry);
@@ -325,10 +441,17 @@ export async function checkAppRegistry() {
   );
   const targetIds = await readTargetIds();
   const adapterRecords = await readAdapterRecords();
+  const acpBuiltin = JSON.parse(await readFile(acpMarketBuiltinPath, "utf8"));
+  const frontendFiles = [
+    ...(await collectFrontendSourceFiles(frontendComponentsRoot)),
+    ...(await collectFrontendSourceFiles(frontendPagesRoot)),
+  ];
 
   const consistencyErrors = [
     ...checkCrossEndConsistency(registry, { rustAppKinds, frontendAppKinds, targetIds }),
     ...checkAdapterMappings(registry, adapterRecords),
+    ...checkAcpMarketOverlapAlignment(registry, acpBuiltin.agents),
+    ...checkNoBrandIconRegressions(frontendFiles),
   ];
   if (consistencyErrors.length > 0) {
     throw formatFailure("App brand registry consistency check failed:", consistencyErrors);

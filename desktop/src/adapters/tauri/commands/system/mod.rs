@@ -3,6 +3,8 @@
 //! 包含租户、设置、语言初始化、退出拦截、导航、快捷键、CLI 工具、日志与公共任务等命令。
 
 #[macro_use]
+pub(crate) mod icons;
+#[macro_use]
 pub(crate) mod navigation;
 #[macro_use]
 pub(crate) mod settings;
@@ -13,6 +15,11 @@ pub(crate) mod tenants;
 #[macro_use]
 pub(crate) mod tools;
 
+pub(crate) use icons::{
+    get_icon_registry_settings, list_brand_icons, reset_brand_icon_override,
+    reset_icon_registry_source, set_brand_icon_override, set_icon_registry_source,
+    sync_icon_registry,
+};
 pub(crate) use navigation::{
     get_navigation_model, list_app_shortcut_settings, list_app_shortcuts, update_app_shortcuts,
     update_navigation_model,

@@ -29,6 +29,7 @@ export const settingsEn = {
   "settings.section.storage": "Storage & Backup",
   "settings.section.menu": "Menu Management",
   "settings.section.shortcuts": "App Icons & Colors",
+  "settings.section.icons": "Icon Center",
   "settings.section.conversationSessions": "Session Browser",
   "settings.section.conversationTranslation": "Card Translation",
   "settings.section.conversationAdapters": "Conversation Parsers",

@@ -6,6 +6,7 @@ import { QueryScopeProvider } from "./query/QueryScopeProvider";
 import { I18nProvider, useI18n } from "../i18n/I18nProvider";
 import { I18nEffects } from "../i18n/I18nEffects";
 import { SettingsEffects } from "../store/settings/SettingsEffects";
+import { BrandIconRegistrySync } from "../store/brandIcons/BrandIconRegistrySync";
 import { ConversationSyncProvider } from "./backgroundTasks/ConversationSyncProvider";
 import { AiExecutionTaskProvider } from "./backgroundTasks/AiExecutionTaskProvider";
 import { SearchIndexProvider } from "./backgroundTasks/SearchIndexProvider";
@@ -49,6 +50,7 @@ export function AppProviders({ children, i18n }: AppProvidersProps) {
           <TooltipProvider delayDuration={300} skipDelayDuration={150}>
             <GlobalNativeTitleBridge />
             <StateInvalidationBridge />
+            <BrandIconRegistrySync />
             <I18nEffects />
             <SettingsEffects />
             <LocalizedConversationCardKindRegistryProvider>

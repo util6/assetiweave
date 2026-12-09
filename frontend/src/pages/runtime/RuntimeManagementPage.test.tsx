@@ -17,6 +17,12 @@ import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { NotificationBanner } from "../../components/notifications/NotificationBanner";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { useNotificationStore } from "../../store/notifications/notificationStore";
+import { useAppUiStore } from "../../store/ui/appUiStore";
+import { builtinBrandIconSeed } from "../../store/brandIcons/brandIconSeed";
+import {
+  publishBrandIconRegistry,
+  resetBrandIconRegistryForTests,
+} from "../../store/brandIcons/brandIconStore";
 import { appSettingsKey } from "../../store/settings/settingsQueries";
 import { defaultSettings } from "../../store/settings/settingsSchema";
 import type { TaskView } from "../../types/taskCenter";
@@ -273,6 +279,8 @@ function renderPage(queryClient = createTestQueryClient()) {
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
   useNotificationStore.getState().clear();
+  useAppUiStore.getState().closeSettings();
+  resetBrandIconRegistryForTests();
   mockTaskCenterState.activeTasks = [];
   mockTaskCenterState.terminalTasks = [];
   listProviderStatuses.mockResolvedValue([CLAUDE_STATUS]);
@@ -381,7 +389,9 @@ describe("runtime management workspace", () => {
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
 
-    expect((await screen.findAllByText("Kiro CLI")).length).toBeGreaterThanOrEqual(1);
+    expect(
+      (await screen.findAllByText("Kiro CLI")).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/Claude、Codex、Antigravity/)).toBeNull();
 
@@ -439,21 +449,158 @@ describe("runtime management workspace", () => {
     expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
-  it("renders only trusted CDN icons and falls back to the monogram otherwise", async () => {
+  it("renders unified inline SVG brand badges in ACP market without external <img> tags or sticky switch failures", async () => {
+    publishBrandIconRegistry([
+      ...builtinBrandIconSeed(),
+      {
+        brandKey: "cline",
+        displayName: "Cline",
+        aliases: [],
+        accentColor: "#0EA5E9",
+        legacyIcon: "CL",
+        svgContent: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>',
+        source: "acp_market",
+        sourceUrl:
+          "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
+        contentHash: "hash-cline",
+        updatedAt: "2026-12-09T00:00:00Z",
+        customized: false,
+      },
+    ]);
+    getAcpMarketCatalog.mockResolvedValue({
+      ...MARKET_CATALOG,
+      entries: [
+        ...MARKET_CATALOG.entries,
+        {
+          ...MARKET_CATALOG.entries[1],
+          id: "cline",
+          name: "Cline",
+          iconUrl:
+            "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
+        },
+        {
+          ...MARKET_CATALOG.entries[1],
+          id: "dirac",
+          name: "Dirac",
+          iconUrl: null,
+        },
+      ],
+    });
+
     renderPage();
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
     await screen.findAllByText("Kiro CLI");
 
-    const trusted = document.querySelector(
-      'img[src="https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg"]',
-    );
-    expect(trusted).toBeTruthy();
-    // A non-CDN icon URL is never turned into an <img>; the row keeps its badge.
-    expect(
-      document.querySelector('img[src="https://example.com/gemini.svg"]'),
-    ).toBeNull();
-    expect(screen.getAllByText("GE").length).toBeGreaterThanOrEqual(1);
+    // Zero external CDN <img> elements anywhere in the market view.
+    expect(document.querySelectorAll("img").length).toBe(0);
+
+    // Builtin & cached ACP market entries render inline <svg> inside rows.
+    const clineRow = screen.getByRole("button", { name: /Cline/ });
+    expect(clineRow.querySelector("svg")).toBeTruthy();
+
+    // Selecting Dirac (monogram Di) and then switching back to Cline renders cleanly with zero sticky failure.
+    const diracRow = screen.getByRole("button", { name: /Dirac/ });
+    expect(within(diracRow).getByText("Di")).toBeTruthy();
+    fireEvent.click(diracRow);
+    expect(screen.getAllByText("Di").length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(clineRow);
+    expect(document.querySelectorAll("img").length).toBe(0);
+    expect(clineRow.querySelector("svg")).toBeTruthy();
+  });
+
+  it("renders unified vector icons for installed first-party and long-tail ACP runtimes offline", async () => {
+    publishBrandIconRegistry([
+      ...builtinBrandIconSeed(),
+      {
+        brandKey: "cline",
+        displayName: "Cline",
+        aliases: [],
+        accentColor: null,
+        legacyIcon: "CL",
+        svgContent: '<svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg>',
+        source: "acp_market",
+        sourceUrl:
+          "https://cdn.agentclientprotocol.com/registry/v1/latest/cline.svg",
+        contentHash: "hash-cline",
+        updatedAt: "2026-12-09T00:00:00Z",
+        customized: false,
+      },
+    ]);
+
+    const installedEntries: Array<{
+      id: string;
+      name: string;
+      cachedSvg: boolean;
+    }> = [
+      { id: "gemini", name: "Gemini CLI", cachedSvg: true },
+      { id: "kiro", name: "Kiro CLI", cachedSvg: true },
+      { id: "cline", name: "Cline", cachedSvg: true },
+      { id: "dirac", name: "Dirac", cachedSvg: false },
+    ];
+    listProviderInstances.mockResolvedValue([
+      CLAUDE_INSTANCE,
+      ...installedEntries.map((item) => ({
+        instanceId: item.id,
+        driver: "generic_acp" as const,
+        runtimeDriver: item.id,
+        displayName: item.name,
+        enabled: true,
+      })),
+    ]);
+    listProviderRuntimes.mockResolvedValue([
+      CLAUDE_RUNTIME,
+      ...installedEntries.map((item) => ({
+        driver: item.id,
+        source: "managed" as const,
+        form: "npx" as const,
+        version: "1.0.0",
+        launchArgs: [],
+        updatedAt: "2026-12-09T00:00:00Z",
+      })),
+    ]);
+    listProviderStatuses.mockResolvedValue([
+      CLAUDE_STATUS,
+      ...installedEntries.map((item) => ({
+        instance_id: item.id,
+        driver: "generic_acp" as const,
+        display_name: item.name,
+        enabled: true,
+        installed: true,
+        available: true,
+        state: "ready" as const,
+        auth_status: "unknown" as const,
+        version: "1.0.0",
+        checked_at: "2026-12-09T00:00:00Z",
+      })),
+    ]);
+
+    renderPage();
+    for (const item of installedEntries) {
+      const row = await screen.findByRole("button", {
+        name: new RegExp(item.name),
+      });
+      if (item.cachedSvg) {
+        expect(row.querySelector("svg")).toBeTruthy();
+      } else {
+        expect(within(row).getByText("Di")).toBeTruthy();
+      }
+      fireEvent.click(row);
+    }
+    expect(document.querySelectorAll("img").length).toBe(0);
+  });
+
+  it("deep-links to global Icon Center settings when clicking the runtime detail icon shortcut", async () => {
+    renderPage();
+    const editIconButton = await screen.findByRole("button", {
+      name: "自定义 Claude Code 图标",
+    });
+    fireEvent.click(editIconButton);
+
+    const ui = useAppUiStore.getState();
+    expect(ui.settingsPanel).toBe("workspace.icons");
+    expect(ui.iconCenterTargetBrand).toBe("claude");
   });
 
   it("shows offline explanation in source badge tooltip without inline banner and disables only the conflicting target during an active maintenance task", async () => {
@@ -540,7 +687,9 @@ describe("runtime management workspace", () => {
 
     fireEvent.pointerEnter(builtinBadge);
     const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip.textContent).toContain("当前展示随包内置的 ACP 快照（离线兜底）");
+    expect(tooltip.textContent).toContain(
+      "当前展示随包内置的 ACP 快照（离线兜底）",
+    );
     fireEvent.keyDown(window, { key: "Escape" });
 
     getAcpMarketCatalog.mockResolvedValue({
@@ -610,15 +759,17 @@ describe("runtime management workspace", () => {
     await screen.findAllByText("Claude Code");
     fireEvent.click(screen.getByRole("button", { name: /ACP 市场/ }));
 
-    expect((await screen.findAllByText("Kiro CLI")).length).toBeGreaterThanOrEqual(
-      1,
-    );
+    expect(
+      (await screen.findAllByText("Kiro CLI")).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/活跃会话租约占用，已安全拦截卸载/)).toBeNull();
     expect(screen.queryByRole("region", { name: "通知消息" })).toBeNull();
   });
 
   it("broadcasts formatted submission errors via NotificationBanner without inline banners in ACP market", async () => {
-    refreshAcpMarketCatalog.mockRejectedValueOnce(new Error("network unreachable"));
+    refreshAcpMarketCatalog.mockRejectedValueOnce(
+      new Error("network unreachable"),
+    );
     checkAcpMarketUpdates.mockRejectedValueOnce(new Error("registry 503"));
     uninstallProviderRuntime.mockRejectedValueOnce(
       new Error("runtime_active_sessions: 1 active"),
@@ -651,7 +802,9 @@ describe("runtime management workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Kiro CLI/ }));
     fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /确认安全卸载/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /确认安全卸载/ }),
+    );
     expect(
       await within(region).findByText(/活跃会话租约占用，已安全拦截卸载/),
     ).toBeTruthy();
@@ -706,9 +859,8 @@ describe("runtime management workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
     expect(
-      (
-        screen.getByRole("button", { name: /安装（npx）/ }) as HTMLButtonElement
-      ).disabled,
+      (screen.getByRole("button", { name: /安装（npx）/ }) as HTMLButtonElement)
+        .disabled,
     ).toBe(false);
   });
 
@@ -748,13 +900,17 @@ describe("runtime management workspace", () => {
     const kiroRow = await screen.findByRole("button", { name: /Kiro CLI/ });
     fireEvent.click(kiroRow);
 
-    expect(await screen.findByRole("button", { name: /检查更新/ })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: /检查更新/ }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /检查更新/ }));
     await waitFor(() => {
       expect(checkAcpMarketUpdates).toHaveBeenCalledWith("kiro");
     });
 
-    const upgradeBtn = screen.getByRole("button", { name: /一键升级 \(v3.7.0\)/ });
+    const upgradeBtn = screen.getByRole("button", {
+      name: /一键升级 \(v3.7.0\)/,
+    });
     fireEvent.click(upgradeBtn);
     await waitFor(() => {
       expect(upgradeAcpMarketRuntime).toHaveBeenCalledWith(
@@ -764,7 +920,9 @@ describe("runtime management workspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /安全卸载/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /确认安全卸载/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /确认安全卸载/ }),
+    );
     await waitFor(() => {
       expect(uninstallProviderRuntime).toHaveBeenCalledWith("kiro", true);
     });
@@ -875,9 +1033,7 @@ describe("runtime management workspace", () => {
       region.querySelector('.ui-notification[data-tone="success"]'),
     ).toBeTruthy();
     const pageHost = screen.getByTestId("runtime-page-host");
-    expect(
-      within(pageHost).queryByText(/已登记「本地自研 ACP」/),
-    ).toBeNull();
+    expect(within(pageHost).queryByText(/已登记「本地自研 ACP」/)).toBeNull();
   });
 
   it("saves structured custom models (slug + display name)", async () => {
@@ -986,13 +1142,13 @@ describe("runtime management workspace", () => {
     listProviderRuntimes.mockResolvedValue([CLAUDE_RUNTIME, customRuntime]);
 
     renderPage();
-    const rowButton = (
-      await screen.findByRole("button", { name: /本地自研 ACP/ })
-    ) as HTMLButtonElement;
+    const rowButton = (await screen.findByRole("button", {
+      name: /本地自研 ACP/,
+    })) as HTMLButtonElement;
 
-    expect(screen.getAllByRole("button", { name: /本地自研 ACP/ })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole("button", { name: /本地自研 ACP/ }),
+    ).toHaveLength(1);
     expect(within(rowButton).getAllByText("自定义命令")).toHaveLength(1);
 
     fireEvent.click(rowButton);
@@ -1053,9 +1209,7 @@ describe("runtime management workspace", () => {
       region.querySelector('.ui-notification[data-tone="warning"]'),
     ).toBeTruthy();
     const pageHost = screen.getByTestId("runtime-page-host");
-    expect(
-      within(pageHost).queryByText(/填写可执行路径当前不存在/),
-    ).toBeNull();
+    expect(within(pageHost).queryByText(/填写可执行路径当前不存在/)).toBeNull();
   });
 
   it("saves and immediately probes from the launch params block", async () => {
@@ -1127,9 +1281,7 @@ describe("runtime management workspace", () => {
       slug: `model-${index}`,
       name: `Model ${index}`,
     }));
-    listProviderStatuses.mockResolvedValue([
-      { ...CLAUDE_STATUS, models },
-    ]);
+    listProviderStatuses.mockResolvedValue([{ ...CLAUDE_STATUS, models }]);
     renderPage();
     await screen.findAllByText("Claude Code");
 

@@ -381,6 +381,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: Some("engine-only capability"),
     },
     SurfaceMapping {
+        canonical_method: "get_icon_registry_settings",
+        tauri_command: Some("get_icon_registry_settings"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "get_navigation_model",
         tauri_command: Some("get_navigation_model"),
         note: None,
@@ -408,6 +413,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "list_asset_mounts",
         tauri_command: Some("list_asset_mounts"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "list_brand_icons",
+        tauri_command: Some("list_brand_icons"),
         note: None,
     },
     SurfaceMapping {
@@ -551,6 +561,16 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "reset_brand_icon_override",
+        tauri_command: Some("reset_brand_icon_override"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "reset_icon_registry_source",
+        tauri_command: Some("reset_icon_registry_source"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "reveal_path",
         tauri_command: Some("reveal_path"),
         note: None,
@@ -573,6 +593,16 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "set_asset_mount",
         tauri_command: Some("set_asset_mount"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "set_brand_icon_override",
+        tauri_command: Some("set_brand_icon_override"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "set_icon_registry_source",
+        tauri_command: Some("set_icon_registry_source"),
         note: None,
     },
     SurfaceMapping {
@@ -728,6 +758,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "start_conversation_search_index_rebuild",
         tauri_command: Some("start_conversation_search_index_rebuild"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "sync_icon_registry",
+        tauri_command: Some("sync_icon_registry"),
         note: None,
     },
     SurfaceMapping {

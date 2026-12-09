@@ -29,6 +29,7 @@ export const settingsZh = {
   "settings.section.storage": "存储与备份",
   "settings.section.menu": "菜单管理",
   "settings.section.shortcuts": "APP 图标与颜色",
+  "settings.section.icons": "图标中心",
   "settings.section.conversationSessions": "Session 浏览",
   "settings.section.conversationTranslation": "卡片翻译",
   "settings.section.conversationAdapters": "对话解析器",

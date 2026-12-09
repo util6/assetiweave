@@ -72,6 +72,7 @@ import {
   useConversationCardKindRegistry,
 } from "../../components/conversations/ConversationCardKindRegistry";
 import { ConversationDetailToolbar } from "./ConversationDetailToolbar";
+import { normalizeAppKind, resolveAppIdentity } from "../../config/appIdentity";
 import { useConversationReturnNavigation } from "./useConversationReturnNavigation";
 import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
 import type { MemoryOriginSubNavId } from "../../store/ui/conversationUiStore";
@@ -152,7 +153,6 @@ import {
 } from "../../hooks/conversations/useConversationsController";
 import { iconButtonRecipe } from "../../theme/recipes";
 import type {
-  AppKind,
   AppShortcut,
   ConversationAdapter,
   ConversationSearchCardType,
@@ -1925,8 +1925,9 @@ export function canonicalConversationAppName(
   appId: string,
   originalName?: string,
 ): string {
-  if (appId === "codebuddy") return "CodeBuddy";
-  return originalName || appId;
+  const trimmed = originalName?.trim();
+  if (trimmed) return trimmed;
+  return resolveAppIdentity(appId)?.displayName ?? appId;
 }
 
 export function groupConversationSessionsByApp(
@@ -1947,9 +1948,12 @@ export function groupConversationSessionsByApp(
     const canonicalId = canonicalConversationAppId(adapter.id);
     if (!appMap.has(canonicalId)) {
       appMap.set(canonicalId, {
-        appKind: inferAppKindFromAdapterId(canonicalId),
+        appKind: resolveConversationAppKind(adapter.app_kind, canonicalId),
         id: canonicalId,
-        name: canonicalConversationAppName(canonicalId, adapter.name),
+        name: canonicalConversationAppName(
+          canonicalId,
+          adapter.id === canonicalId ? adapter.name : undefined,
+        ),
       });
     }
   }
@@ -1967,7 +1971,7 @@ export function groupConversationSessionsByApp(
     groups.push(
       createAppSessionGroup(
         {
-          appKind: inferAppKindFromAdapterId(appId),
+          appKind: resolveConversationAppKind(undefined, appId),
           id: appId,
           name: canonicalConversationAppName(appId),
         },
@@ -2107,22 +2111,18 @@ function conversationSearchCardKinds(result: ConversationSearchResult) {
   );
 }
 
-function inferAppKindFromAdapterId(adapterId: string): AppKind {
-  const normalized = adapterId.toLowerCase().replace(/_/g, "-");
-  if (normalized === "claude" || normalized === "claude-code") return "claude";
-  if (normalized === "codex") return "codex";
-  if (normalized === "opencode" || normalized === "open-code")
-    return "opencode";
-  if (normalized === "gemini") return "gemini";
-  if (normalized === "cursor") return "cursor";
-  if (normalized === "antigravity") return "antigravity";
-  if (normalized === "openclaw" || normalized === "open-claw")
-    return "openclaw";
-  if (normalized === "codebuddy" || normalized === "code-buddy")
-    return "codebuddy";
-  if (normalized === "workbuddy" || normalized === "work-buddy")
-    return "codebuddy";
-  return "custom";
+function resolveConversationAppKind(
+  explicitAppKind: string | null | undefined,
+  canonicalId: string,
+): string {
+  for (const candidate of [explicitAppKind, canonicalId]) {
+    const identity = resolveAppIdentity(candidate);
+    if (identity) return identity.id;
+  }
+  const normalizedExplicit = normalizeAppKind(explicitAppKind);
+  if (normalizedExplicit) return normalizedExplicit;
+  const normalizedId = normalizeAppKind(canonicalId);
+  return normalizedId || "custom";
 }
 
 function getTurnModelTags(

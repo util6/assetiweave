@@ -14,12 +14,12 @@ import type {
   AcpMarketEntryView,
 } from "../../../types/agentProviders";
 import type { TaskView } from "../../../types/taskCenter";
+import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
 import { formatTaskStageSummary } from "../useProviderTaskProgress";
-import { RuntimeMarketIcon } from "./RuntimeMarketIcon";
 import {
   distributionLabel,
   isDistributionUsable,
@@ -71,11 +71,12 @@ export function RuntimeMarketDetailPanel({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
-          <RuntimeMarketIcon
-            iconUrl={entry.iconUrl}
-            id={entry.id}
-            installed={entry.installed}
-            variant="detail"
+          <AppBrandBadge
+            appKind={entry.id}
+            className="size-11 shrink-0 rounded-2xl"
+            displayName={entry.name}
+            iconClassName="size-6"
+            tone={entry.installed ? "theme" : "brand"}
           />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">

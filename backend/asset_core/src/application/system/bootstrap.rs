@@ -104,6 +104,8 @@ impl AppService {
             &target_catalog,
         )
         .await?;
+        crate::backend::application::system::icons::seed_builtin_brand_icons_on_startup(&pool)
+            .await?;
         // #195：遗留 `dev_override` 迁移会复制目录并计算 hash，只在启动对账执行，
         // 不再挂在租户切换的同步请求路径上（ADR-0017）。失败只 warn，不阻断启动。
         crate::backend::application::system::conversation_adapters::migrate_legacy_dev_override_packages_on_startup(&pool)
@@ -120,6 +122,10 @@ impl AppService {
         for tenant_id in &tenant_ids {
             seed_discovered_conversation_adapters(&pool, tenant_id, &managed_conversation_adapters)
                 .await?;
+            crate::backend::application::system::icons::migrate_legacy_shortcut_icons_once(
+                &pool, tenant_id,
+            )
+            .await?;
         }
         // SQLite `plugin_enablements` is the single declarative enablement authority.
         // Import legacy `plugins.json` once if present, otherwise seed once from

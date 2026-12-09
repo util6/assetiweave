@@ -1,6 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { accountKeys } from "../query/accountQueries";
+import {
+  brandIconRegistryKey,
+  iconRegistrySettingsKey,
+} from "../query/brandIconQueries";
 import { catalogKeys } from "../query/catalogQueries";
 import { conversationKeys } from "../query/conversationQueries";
 import { memoryKeys } from "../query/memoryQueries";
@@ -297,6 +301,36 @@ describe("taskInvalidationRegistry memory & pricing invalidation", () => {
     ).toBe(true);
     expect(
       queryClient.getQueryState(providerKeys.runtimes())?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(usageKeys.dashboard(scope, {}))?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("invalidates icon center registry and settings summary when BrandIconSync terminates", async () => {
+    const queryClient = new QueryClient();
+    const scope = { tenantId: "default", epoch: 1 };
+
+    queryClient.setQueryData(brandIconRegistryKey, {
+      tenantId: "default",
+      icons: [],
+    });
+    queryClient.setQueryData(iconRegistrySettingsKey, {
+      source: "",
+      origin: "default",
+    });
+    queryClient.setQueryData(usageKeys.dashboard(scope, {}), {});
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({ kind: "BrandIconSync", category: "system/brand_icons" }),
+      queryClient,
+    );
+
+    expect(queryClient.getQueryState(brandIconRegistryKey)?.isInvalidated).toBe(
+      true,
+    );
+    expect(
+      queryClient.getQueryState(iconRegistrySettingsKey)?.isInvalidated,
     ).toBe(true);
     expect(
       queryClient.getQueryState(usageKeys.dashboard(scope, {}))?.isInvalidated,

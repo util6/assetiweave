@@ -531,6 +531,43 @@ describe("MarkdownContent", () => {
     expect(groups[0].turnCount).toBe(6);
   });
 
+  it("resolves zcode/kiro/qoder/hermes and third-party adapter app_kind directly through the unified brand identity", () => {
+    const baseAdapter = {
+      kind: "external" as const,
+      version: "1.0.0",
+      enabled: true,
+      trust_state: "built_in" as const,
+      capabilities: ["read_session" as const],
+      input_kinds: ["directory" as const],
+      created_at: "2026-10-03T00:00:00Z",
+      updated_at: "2026-10-03T00:00:00Z",
+      card_kinds: [],
+    };
+    const groups = groupConversationSessionsByApp(
+      [
+        { ...baseAdapter, id: "zcode", name: "ZCode" },
+        { ...baseAdapter, id: "kiro", name: "Kiro" },
+        { ...baseAdapter, id: "qoder", name: "Qoder" },
+        { ...baseAdapter, id: "hermes", name: "Hermes" },
+        {
+          ...baseAdapter,
+          id: "corp-claude-adapter",
+          name: "Corp Claude",
+          app_kind: "claude-code",
+        },
+      ],
+      [],
+    );
+
+    expect(groups.map((g) => g.app)).toEqual([
+      { appKind: "zcode", id: "zcode", name: "ZCode" },
+      { appKind: "kiro", id: "kiro", name: "Kiro" },
+      { appKind: "qoder", id: "qoder", name: "Qoder" },
+      { appKind: "hermes", id: "hermes", name: "Hermes" },
+      { appKind: "claude", id: "corp-claude-adapter", name: "Corp Claude" },
+    ]);
+  });
+
   it("filters unmatched orphan sessions according to recordKind", () => {
     const groups = groupConversationSessionsByApp(
       [],

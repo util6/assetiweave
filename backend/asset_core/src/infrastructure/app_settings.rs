@@ -205,6 +205,21 @@ pub struct AgentAssignmentSetting {
     pub model_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IconRegistrySettings {
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub last_synced_count: Option<u64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BackendSettings {
@@ -214,6 +229,8 @@ pub struct BackendSettings {
     pub conversations: ConversationsSettings,
     #[serde(default)]
     pub ai_runtime: AiRuntimeSettings,
+    #[serde(default)]
+    pub icon_registry: IconRegistrySettings,
     #[serde(default)]
     pub agent_assignments: std::collections::BTreeMap<String, AgentAssignmentSetting>,
     #[serde(default)]
@@ -273,6 +290,15 @@ impl BackendSettings {
             "aiRuntime",
             serde_json::to_value(&self.ai_runtime).map_err(InfraError::external)?,
         );
+        if root.contains_key("iconRegistry")
+            || self.icon_registry != IconRegistrySettings::default()
+        {
+            merge_object_slice(
+                root,
+                "iconRegistry",
+                serde_json::to_value(&self.icon_registry).map_err(InfraError::external)?,
+            );
+        }
         root.insert(
             "agentAssignments".to_string(),
             serde_json::to_value(&self.agent_assignments).map_err(InfraError::external)?,

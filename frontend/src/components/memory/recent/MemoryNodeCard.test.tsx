@@ -5,18 +5,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "../../ui/tooltip";
 import type { Translator } from "../../../i18n/I18nProvider";
-import type { AppShortcut, AppShortcutIconSvg } from "../../../types";
+import { builtinBrandIconSeed } from "../../../store/brandIcons/brandIconSeed";
+import {
+  publishBrandIconRegistry,
+  resetBrandIconRegistryForTests,
+} from "../../../store/brandIcons/brandIconStore";
 import type { RecentTreeNodeView } from "../../../types/memory";
 import { MemoryNodeCard } from "./MemoryNodeCard";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetBrandIconRegistryForTests();
+});
 
 const t: Translator = (key) => key;
-
-const customIcon: AppShortcutIconSvg = {
-  paths: [{ d: "M0 0h24v24H0z" }],
-  viewBox: "0 0 24 24",
-};
 
 function makeNode(sourceAgent: string | null): RecentTreeNodeView {
   return {
@@ -34,29 +36,10 @@ function makeNode(sourceAgent: string | null): RecentTreeNodeView {
   };
 }
 
-function renderCard(
-  sourceAgent: string | null,
-  appShortcuts: AppShortcut[] = [],
-): string {
+function renderCard(sourceAgent: string | null): string {
   return renderToStaticMarkup(
-    <MemoryNodeCard
-      appShortcuts={appShortcuts}
-      node={makeNode(sourceAgent)}
-      t={t}
-    />,
+    <MemoryNodeCard node={makeNode(sourceAgent)} t={t} />,
   );
-}
-
-function makeShortcut(overrides: Partial<AppShortcut>): AppShortcut {
-  return {
-    accentColor: "#8c909f",
-    appKind: "claude",
-    displayIcon: "app:claude",
-    enabled: true,
-    profileId: "claude",
-    profileName: "Claude",
-    ...overrides,
-  };
 }
 
 describe("MemoryNodeCard brand rendering", () => {
@@ -66,10 +49,22 @@ describe("MemoryNodeCard brand rendering", () => {
     expect(renderCard("gemini-web")).toContain('aria-label="Gemini"');
   });
 
-  it("prefers a user AppShortcut custom SVG and accent color over the brand icon", () => {
-    const html = renderCard("claude-code", [
-      makeShortcut({ accentColor: "#123456", iconSvg: customIcon }),
-    ]);
+  it("renders user icon-center custom SVG and accent color over builtin brand icon", () => {
+    publishBrandIconRegistry(
+      builtinBrandIconSeed().map((entry) =>
+        entry.brandKey === "claude"
+          ? {
+              ...entry,
+              accentColor: "#123456",
+              svgContent:
+                '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
+              source: "user",
+              customized: true,
+            }
+          : entry,
+      ),
+    );
+    const html = renderCard("claude-code");
 
     expect(html).toContain("M0 0h24v24H0z");
     expect(html).not.toContain("M4.709 15.955");
@@ -86,7 +81,6 @@ describe("MemoryNodeCard brand rendering", () => {
       <div data-testid="card-scroll-container">
         <TooltipProvider delayDuration={0}>
           <MemoryNodeCard
-            appShortcuts={[]}
             node={makeNode("claude-code")}
             onNavigateSession={() => {}}
             onStatusChange={() => {}}
@@ -145,7 +139,6 @@ describe("MemoryNodeCard brand rendering", () => {
     const { rerender } = render(
       <TooltipProvider delayDuration={0}>
         <MemoryNodeCard
-          appShortcuts={[]}
           node={node}
           onNavigateSession={() => {}}
           onStatusChange={() => {}}
@@ -164,7 +157,6 @@ describe("MemoryNodeCard brand rendering", () => {
     rerender(
       <TooltipProvider delayDuration={0}>
         <MemoryNodeCard
-          appShortcuts={[]}
           node={node}
           onNavigateSession={() => {}}
           onStatusChange={() => {}}

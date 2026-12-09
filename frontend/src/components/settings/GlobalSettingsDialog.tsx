@@ -66,11 +66,9 @@ import { Input } from "@/components/ui/input";
 import { SimpleSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { FullscreenDialogFrame } from "@/components/foundation/FullscreenDialogFrame";
-import { DialogFrame } from "@/components/foundation/DialogFrame";
 import { ResizableColumns } from "@/components/layout/ResizableColumns";
 import { TruncatedText } from "@/components/foundation/TruncatedText";
 import {
-  AppShortcutIcon,
   AppShortcutIconForShortcut,
   APP_SHORTCUT_ICON_FRAME_CLASS,
   appIconToken,
@@ -79,7 +77,6 @@ import {
   shortcutCustomIconText,
   shortcutUsesAppIcon,
 } from "../apps/AppShortcutIcon";
-import { appShortcutIconCatalog } from "../../config/appShortcutIcons";
 import { SkillBackupDirectorySetting } from "../backup/SkillBackupDirectorySetting";
 import { SkillBackupLibraryDialog } from "../backup/SkillBackupLibraryDialog";
 import { ConfirmDialog } from "../common/ConfirmDialog";
@@ -90,6 +87,7 @@ import {
   resolveCatalogViews,
 } from "./modelManagementAdapters";
 import { RuntimeWorkspaceRedirectPanel } from "./RuntimeWorkspaceRedirectPanel";
+import { IconCenterSettingsPanel } from "./IconCenterSettingsPanel";
 import { AgentCapabilitySetting } from "./AgentCapabilitySetting";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import { ConversationContentCardColorControl } from "./ConversationContentCardColors";
@@ -152,12 +150,7 @@ import {
 } from "../../store/settings/settingsSchema";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 
-import type {
-  AppShortcut,
-  AppShortcutIconSvg,
-  Asset,
-  SkillBackupSettings,
-} from "../../types";
+import type { AppShortcut, Asset, SkillBackupSettings } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { useConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import {
@@ -280,6 +273,11 @@ export function GlobalSettingsDialog({
             icon: MousePointerClick,
             label: t("settings.section.shortcuts"),
           },
+          {
+            id: "workspace.icons",
+            icon: Palette,
+            label: t("settings.section.icons"),
+          },
         ],
       },
       {
@@ -353,11 +351,6 @@ export function GlobalSettingsDialog({
       normalizePanel: normalizeSettingsPanelId,
       open: resolvedOpen,
     });
-  const [editingShortcutIconId, setEditingShortcutIconId] = useState<
-    string | null
-  >(null);
-  const [iconSvgDraft, setIconSvgDraft] = useState("");
-  const [iconSvgError, setIconSvgError] = useState("");
   const [backupDialogOpen, setBackupDialogOpen] = useState(false);
   const [backupSettings, setBackupSettings] =
     useState<SkillBackupSettings | null>(null);
@@ -407,12 +400,6 @@ export function GlobalSettingsDialog({
     model?: string;
     serviceId: AgentCapabilityServiceId;
   } | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      closeShortcutIconEditor();
-    }
-  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -867,72 +854,6 @@ export function GlobalSettingsDialog({
     }
   }
 
-  function openShortcutIconEditor(shortcut: AppShortcut) {
-    setEditingShortcutIconId(shortcut.profileId);
-    setIconSvgDraft(shortcut.iconSvg ? stringifyIconSvg(shortcut.iconSvg) : "");
-    setIconSvgError("");
-  }
-
-  function closeShortcutIconEditor() {
-    setEditingShortcutIconId(null);
-    setIconSvgDraft("");
-    setIconSvgError("");
-  }
-
-  function saveShortcutIconSvg() {
-    const shortcut = editingShortcutIcon;
-    if (!shortcut) {
-      return;
-    }
-
-    const input = iconSvgDraft.trim();
-    const result = parseIconSvgInput(input);
-    if (result.iconSvg) {
-      updateAppShortcut(shortcut.profileId, { iconSvg: result.iconSvg });
-      closeShortcutIconEditor();
-      return;
-    }
-
-    if (isPlainShortcutIconInput(input)) {
-      updateAppShortcut(shortcut.profileId, {
-        displayIcon: input.slice(0, 4),
-        iconSvg: null,
-      });
-      closeShortcutIconEditor();
-      return;
-    }
-
-    const appKey = resolveAppIconKey(input) || resolveAppIconKey(shortcut);
-    if (!input && appKey) {
-      updateAppShortcut(shortcut.profileId, {
-        displayIcon: appIconToken(appKey),
-        iconSvg: null,
-      });
-      closeShortcutIconEditor();
-      return;
-    }
-
-    if (!input) {
-      setIconSvgError(t("settings.shortcuts.iconCodeEmptyError"));
-    } else {
-      setIconSvgError(t("settings.shortcuts.svgError"));
-    }
-  }
-
-  function clearShortcutIconSvg() {
-    const shortcut = editingShortcutIcon;
-    if (!shortcut) {
-      return;
-    }
-
-    const appKey = resolveAppIconKey(shortcut);
-    updateAppShortcut(shortcut.profileId, {
-      ...(appKey ? { displayIcon: appIconToken(appKey) } : {}),
-      iconSvg: null,
-    });
-    closeShortcutIconEditor();
-  }
-
   async function startFullConversationSync() {
     setFullSyncStarting(true);
     try {
@@ -954,10 +875,6 @@ export function GlobalSettingsDialog({
     }
   }
 
-  const editingShortcutIcon =
-    appShortcuts.find(
-      (shortcut) => shortcut.profileId === editingShortcutIconId,
-    ) ?? null;
   const runningConversationSync = conversationSyncTasks.some(
     (task) => task.status === "running" || task.status === "cancelling",
   );
@@ -1253,7 +1170,6 @@ export function GlobalSettingsDialog({
               <SettingsGroup>
                 <MemoryAgentAssignmentRow
                   actionId="memory.extraction"
-                  appShortcuts={appShortcuts}
                   label={t("settings.memory.extraction")}
                   onOpen={() => openAgentCapabilityDialog("memory.extraction")}
                   settings={settings}
@@ -1261,7 +1177,6 @@ export function GlobalSettingsDialog({
                 />
                 <MemoryAgentAssignmentRow
                   actionId="memory.generation"
-                  appShortcuts={appShortcuts}
                   label={t("settings.memory.generation")}
                   onOpen={() => openAgentCapabilityDialog("memory.generation")}
                   settings={settings}
@@ -1269,7 +1184,6 @@ export function GlobalSettingsDialog({
                 />
                 <MemoryAgentAssignmentRow
                   actionId="memory.recall"
-                  appShortcuts={appShortcuts}
                   label={t("settings.memory.recall")}
                   onOpen={() => openAgentCapabilityDialog("memory.recall")}
                   settings={settings}
@@ -1511,7 +1425,6 @@ export function GlobalSettingsDialog({
                       resolveAgentCapability(settings, "promptOptimization")
                         .agentId
                     }
-                    appShortcuts={appShortcuts}
                     description={t(
                       "settings.agentCapabilities.promptOptimizationDescription",
                     )}
@@ -1840,35 +1753,65 @@ export function GlobalSettingsDialog({
             )}
 
             {activePanel === "workspace.shortcuts" && (
-              <MenuSection
-                icon={<MousePointerClick size={18} />}
-                title={t("settings.shortcuts.title")}
-              >
-                <SortableMenuList
-                  itemIds={appShortcuts.map((shortcut) => shortcut.profileId)}
-                  onReorder={reorderAppShortcuts}
+              <div className="flex flex-col gap-4">
+                <Panel
+                  className="flex flex-wrap items-center justify-between gap-3"
+                  padding="md"
                 >
-                  {appShortcuts.map((shortcut) => (
-                    <SortableShortcutEditRow
-                      id={shortcut.profileId}
-                      key={shortcut.profileId}
-                      onAccentColorChange={(accentColor) =>
-                        updateAppShortcut(shortcut.profileId, { accentColor })
-                      }
-                      onDisplayIconChange={(displayIcon) =>
-                        updateAppShortcut(shortcut.profileId, { displayIcon })
-                      }
-                      onEnabledChange={(enabled) =>
-                        updateAppShortcut(shortcut.profileId, { enabled })
-                      }
-                      onIconSvgEdit={() => openShortcutIconEditor(shortcut)}
-                      shortcut={shortcut}
-                      t={t}
-                    />
-                  ))}
-                </SortableMenuList>
-              </MenuSection>
+                  <p className="text-body-sm text-on-surface-variant">
+                    在此管理「Skill 挂载」快捷栏的开关与排序；全站品牌与 ACP
+                    运行时的 SVG 图标及品牌色已在「图标中心」统一管理。
+                  </p>
+                  <Button
+                    className="h-9 shrink-0 rounded-xl px-3 text-caption"
+                    onClick={() => openPanel("workspace.icons")}
+                    type="button"
+                    variant="outline"
+                  >
+                    前往图标中心
+                  </Button>
+                </Panel>
+                <MenuSection
+                  icon={<MousePointerClick size={18} />}
+                  title={t("settings.shortcuts.title")}
+                >
+                  <SortableMenuList
+                    itemIds={appShortcuts.map((shortcut) => shortcut.profileId)}
+                    onReorder={reorderAppShortcuts}
+                  >
+                    {appShortcuts.map((shortcut) => (
+                      <SortableShortcutEditRow
+                        id={shortcut.profileId}
+                        key={shortcut.profileId}
+                        onAccentColorChange={(accentColor) =>
+                          updateAppShortcut(shortcut.profileId, { accentColor })
+                        }
+                        onDisplayIconChange={(displayIcon) =>
+                          updateAppShortcut(shortcut.profileId, { displayIcon })
+                        }
+                        onEnabledChange={(enabled) =>
+                          updateAppShortcut(shortcut.profileId, { enabled })
+                        }
+                        onIconSvgEdit={() => {
+                          useAppUiStore
+                            .getState()
+                            .openIconCenterForBrand(
+                              shortcut.appKind !== "custom"
+                                ? shortcut.appKind
+                                : shortcut.profileId,
+                            );
+                          openPanel("workspace.icons");
+                        }}
+                        shortcut={shortcut}
+                        t={t}
+                      />
+                    ))}
+                  </SortableMenuList>
+                </MenuSection>
+              </div>
             )}
+
+            {activePanel === "workspace.icons" && <IconCenterSettingsPanel />}
 
             {activePanel === "conversations.sessions" && (
               <SettingsGroup>
@@ -2093,7 +2036,6 @@ export function GlobalSettingsDialog({
                       resolveAgentCapability(settings, "cardTranslation")
                         .agentId
                     }
-                    appShortcuts={appShortcuts}
                     description={t(
                       "settings.agentCapabilities.cardTranslationDescription",
                     )}
@@ -2277,21 +2219,6 @@ export function GlobalSettingsDialog({
           </div>
         </div>
       </ResizableColumns>
-      {editingShortcutIcon && (
-        <ShortcutIconSvgDialog
-          draft={iconSvgDraft}
-          error={iconSvgError}
-          onCancel={closeShortcutIconEditor}
-          onChange={(value) => {
-            setIconSvgDraft(value);
-            setIconSvgError("");
-          }}
-          onClear={clearShortcutIconSvg}
-          onSave={saveShortcutIconSvg}
-          shortcut={editingShortcutIcon}
-          t={t}
-        />
-      )}
       <SkillBackupLibraryDialog
         onClose={() => setBackupDialogOpen(false)}
         onSaved={async (nextSettings) => {
@@ -2332,7 +2259,6 @@ export function GlobalSettingsDialog({
       {agentCapabilityDialog ? (
         <AgentCapabilityDialog
           agentId={agentCapabilityDialog.agentId}
-          appShortcuts={appShortcuts}
           model={agentCapabilityDialog.model}
           onAgentChange={selectAgentCapability}
           onClose={() => setAgentCapabilityDialog(null)}
@@ -2759,113 +2685,6 @@ function SortableShortcutEditRow({
   );
 }
 
-function ShortcutIconSvgDialog({
-  draft,
-  error,
-  onCancel,
-  onChange,
-  onClear,
-  onSave,
-  shortcut,
-  t,
-}: {
-  draft: string;
-  error: string;
-  onCancel: () => void;
-  onChange: (value: string) => void;
-  onClear: () => void;
-  onSave: () => void;
-  shortcut: AppShortcut;
-  t: Translator;
-}) {
-  return (
-    <DialogFrame
-      closeLabel={t("settings.shortcuts.closeSvg")}
-      description={shortcut.profileName}
-      footer={
-        <>
-          <Button onClick={onClear} type="button" variant="ghost">
-            {t("settings.shortcuts.clearSvg")}
-          </Button>
-          <div className="flex items-center gap-2">
-            <Button onClick={onCancel} type="button" variant="outline">
-              {t("settings.shortcuts.cancelSvg")}
-            </Button>
-            <Button onClick={onSave} type="button">
-              {t("settings.shortcuts.saveSvg")}
-            </Button>
-          </div>
-        </>
-      }
-      footerClassName="justify-between"
-      icon={
-        <span
-          className={clsx(
-            APP_SHORTCUT_ICON_FRAME_CLASS,
-            "size-10 text-[13px] font-bold",
-          )}
-          style={appShortcutIconFrameStyle(shortcut.accentColor)}
-          aria-hidden="true"
-        >
-          <AppShortcutIconForShortcut className="size-5" shortcut={shortcut} />
-        </span>
-      }
-      iconClassName="size-10 border-0 bg-transparent p-0"
-      onClose={onCancel}
-      containerClassName="px-6"
-      layer="nested"
-      size="xl"
-      title={t("settings.shortcuts.svgEditorTitle")}
-    >
-      <div className="flex min-h-0 flex-col gap-3">
-        <p className="text-body-sm text-on-surface-variant">
-          {t("settings.shortcuts.svgEditorDescription")}
-        </p>
-        <div className="flex min-w-0 flex-col gap-2">
-          <span className="text-label-caps uppercase text-outline">
-            {t("settings.shortcuts.icon")}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {appShortcutIconCatalog.map(({ appKind, asset }) => (
-              <Button
-                className="h-7 gap-1.5 px-2 text-xs capitalize"
-                key={appKind}
-                onClick={() => {
-                  onChange(asset.svg.trim());
-                }}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <AppShortcutIcon
-                  appKind={appKind}
-                  className="size-3.5"
-                  displayIcon={`app:${appKind}`}
-                />
-                <span>{appKind}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-        <label className="flex min-h-0 flex-1 flex-col gap-2">
-          <span className="text-label-caps uppercase text-outline">
-            {t("settings.shortcuts.svgInput")}
-          </span>
-          <textarea
-            aria-label={t("settings.shortcuts.svgInput")}
-            className="min-h-72 resize-y rounded-lg border border-theme-control-border bg-theme-control px-3 py-3 font-mono text-code-md text-on-surface outline-none transition-colors placeholder:text-outline focus:border-primary-strong/60"
-            onChange={(event) => onChange(event.target.value)}
-            placeholder={t("settings.shortcuts.svgPlaceholder")}
-            spellCheck={false}
-            value={draft}
-          />
-        </label>
-        {error && <p className="text-body-sm text-status-remove">{error}</p>}
-      </div>
-    </DialogFrame>
-  );
-}
-
 function SettingRow({
   children,
   icon,
@@ -2892,14 +2711,12 @@ function SettingRow({
 
 function MemoryAgentAssignmentRow({
   actionId,
-  appShortcuts,
   label,
   onOpen,
   settings,
   t,
 }: {
   actionId: "memory.extraction" | "memory.generation" | "memory.recall";
-  appShortcuts: AppShortcut[];
   label: string;
   onOpen: () => void;
   settings: Parameters<typeof resolveAgentCapability>[0];
@@ -2910,7 +2727,6 @@ function MemoryAgentAssignmentRow({
     <SettingRow icon={<Bot size={18} />} label={label}>
       <AgentCapabilitySetting
         agentId={assignment.agentId}
-        appShortcuts={appShortcuts}
         description={t("settings.memory.assignmentHint")}
         model={assignment.model}
         onOpen={onOpen}
@@ -3492,131 +3308,6 @@ function setLocalizedNavigationLabel(
     ...labels,
     [locale]: label,
   };
-}
-
-function stringifyIconSvg(iconSvg: AppShortcutIconSvg) {
-  return JSON.stringify(iconSvg, null, 2);
-}
-
-function parseIconSvgInput(value: string) {
-  const input = value.trim();
-  if (!input) {
-    return { iconSvg: null };
-  }
-
-  try {
-    const iconSvg = normalizeIconSvgCandidate(JSON.parse(input));
-    if (iconSvg) {
-      return { iconSvg };
-    }
-  } catch {
-    // Fall through and try parsing SVG markup.
-  }
-
-  return { iconSvg: parseSvgMarkup(input) };
-}
-
-function isPlainShortcutIconInput(value: string) {
-  const input = value.trim();
-  return (
-    Boolean(input) &&
-    !input.startsWith("<") &&
-    !input.startsWith("{") &&
-    !input.startsWith("[")
-  );
-}
-
-function parseSvgMarkup(value: string): AppShortcutIconSvg | null {
-  if (!value.includes("<svg") || typeof DOMParser === "undefined") {
-    return null;
-  }
-
-  const document = new DOMParser().parseFromString(value, "image/svg+xml");
-  if (document.querySelector("parsererror")) {
-    return null;
-  }
-
-  const svg = document.querySelector("svg");
-  if (!svg) {
-    return null;
-  }
-
-  const paths = Array.from(svg.querySelectorAll("path")).flatMap((path) => {
-    const d = path.getAttribute("d")?.trim();
-    if (!d) {
-      return [];
-    }
-
-    const fillRule = normalizeSvgRule(
-      path.getAttribute("fill-rule") ?? path.getAttribute("fillRule"),
-    );
-    const clipRule = normalizeSvgRule(
-      path.getAttribute("clip-rule") ?? path.getAttribute("clipRule"),
-    );
-    return [
-      {
-        d,
-        ...(clipRule ? { clipRule } : {}),
-        ...(fillRule ? { fillRule } : {}),
-      },
-    ];
-  });
-
-  if (paths.length === 0) {
-    return null;
-  }
-
-  const viewBox = svg.getAttribute("viewBox")?.trim();
-  return {
-    paths,
-    ...(viewBox ? { viewBox } : {}),
-  };
-}
-
-function normalizeIconSvgCandidate(value: unknown): AppShortcutIconSvg | null {
-  if (!isRecord(value) || !Array.isArray(value.paths)) {
-    return null;
-  }
-
-  const paths = value.paths.flatMap((path) => {
-    if (!isRecord(path) || typeof path.d !== "string") {
-      return [];
-    }
-
-    const d = path.d.trim();
-    if (!d) {
-      return [];
-    }
-
-    const fillRule = normalizeSvgRule(path.fillRule);
-    const clipRule = normalizeSvgRule(path.clipRule);
-    return [
-      {
-        d,
-        ...(clipRule ? { clipRule } : {}),
-        ...(fillRule ? { fillRule } : {}),
-      },
-    ];
-  });
-
-  if (paths.length === 0) {
-    return null;
-  }
-
-  return {
-    paths,
-    ...(typeof value.viewBox === "string" && value.viewBox.trim()
-      ? { viewBox: value.viewBox.trim() }
-      : {}),
-  };
-}
-
-function normalizeSvgRule(value: unknown): "evenodd" | "nonzero" | null {
-  return value === "evenodd" || value === "nonzero" ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function SegmentedControl({

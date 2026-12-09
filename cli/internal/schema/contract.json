@@ -25,6 +25,13 @@
     "list_app_shortcuts",
     "list_app_shortcut_settings",
     "update_app_shortcuts",
+    "list_brand_icons",
+    "set_brand_icon_override",
+    "reset_brand_icon_override",
+    "get_icon_registry_settings",
+    "set_icon_registry_source",
+    "reset_icon_registry_source",
+    "sync_icon_registry",
     "logs_get_snapshot",
     "logs_open_log_directory",
     "logs_write_operation",
@@ -1005,6 +1012,200 @@
           }
         },
         "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_brand_icons",
+      "canonical_method": "list_brand_icons",
+      "description": "List merged brand icon registry for the active tenant",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "set_brand_icon_override",
+      "canonical_method": "set_brand_icon_override",
+      "description": "Create or update a tenant brand icon override",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "brand_key"
+        ],
+        "type": "object",
+        "properties": {
+          "brand_key": {
+            "type": "string",
+            "description": "Canonical brand key",
+            "aliases": [
+              "brandKey"
+            ]
+          },
+          "svg_content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Sanitized SVG payload or empty to clear",
+            "aliases": [
+              "svgContent"
+            ]
+          },
+          "display_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Short fallback badge label or empty to clear",
+            "aliases": [
+              "displayIcon"
+            ]
+          },
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Hex accent color (#RRGGBB) or empty to clear",
+            "aliases": [
+              "accentColor"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "reset_brand_icon_override",
+      "canonical_method": "reset_brand_icon_override",
+      "description": "Delete a tenant brand icon override and fall back to catalog layers",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "brand_key"
+        ],
+        "type": "object",
+        "properties": {
+          "brand_key": {
+            "type": "string",
+            "description": "Canonical brand key",
+            "aliases": [
+              "brandKey"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "get_icon_registry_settings",
+      "canonical_method": "get_icon_registry_settings",
+      "description": "Read effective remote icon registry source and last sync summary",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "set_icon_registry_source",
+      "canonical_method": "set_icon_registry_source",
+      "description": "Save custom remote icon registry URL (HTTPS, loopback HTTP, or absolute file://)",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "source"
+        ],
+        "description": "Request payload for `set_icon_registry_source`.",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Remote icon-registry.json URL"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "reset_icon_registry_source",
+      "canonical_method": "reset_icon_registry_source",
+      "description": "Clear persisted remote icon registry source and return to silent default mode",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "sync_icon_registry",
+      "canonical_method": "sync_icon_registry",
+      "description": "Trigger ADR-0017 two-stage background sync for configured remote icon registry",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
       },
       "cli": null,
       "since": "0.1.0",

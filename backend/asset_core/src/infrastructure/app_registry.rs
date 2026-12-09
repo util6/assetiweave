@@ -22,8 +22,23 @@ struct RawApp {
     #[serde(default)]
     aliases: Vec<String>,
     accent_color: String,
+    #[serde(default)]
+    legacy_icon: String,
     default_profile: bool,
     default_shortcut_enabled: bool,
+    #[serde(default)]
+    svg: String,
+}
+
+/// Compile-time builtin brand seed handed to the SQLite icon center (#391).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltinBrandIconSeed {
+    pub id: String,
+    pub display_name: String,
+    pub aliases: Vec<String>,
+    pub accent_color: String,
+    pub legacy_icon: String,
+    pub svg: String,
 }
 
 struct AppEntry {
@@ -31,6 +46,8 @@ struct AppEntry {
     display_name: String,
     aliases: Vec<String>,
     accent_color: String,
+    legacy_icon: String,
+    svg: String,
     default_profile: bool,
     default_shortcut_enabled: bool,
     shortcut_icon: String,
@@ -56,6 +73,8 @@ fn registry() -> &'static AppRegistry {
                     display_name: app.display_name,
                     aliases: app.aliases,
                     accent_color: app.accent_color,
+                    legacy_icon: app.legacy_icon,
+                    svg: app.svg,
                     default_profile: app.default_profile,
                     default_shortcut_enabled: app.default_shortcut_enabled,
                 })
@@ -107,6 +126,33 @@ pub fn default_app_shortcuts() -> Vec<(&'static str, &'static str, &'static str,
             )
         })
         .collect()
+}
+
+/// Builtin brand icon seeds (id, metadata and inline SVG) for the SQLite icon
+/// center; the SVG still has to pass the sanitizer before it is persisted.
+pub fn builtin_brand_icon_seeds() -> Vec<BuiltinBrandIconSeed> {
+    registry()
+        .apps
+        .iter()
+        .map(|app| BuiltinBrandIconSeed {
+            id: app.id.clone(),
+            display_name: app.display_name.clone(),
+            aliases: app.aliases.clone(),
+            accent_color: app.accent_color.clone(),
+            legacy_icon: app.legacy_icon.clone(),
+            svg: app.svg.clone(),
+        })
+        .collect()
+}
+
+/// Default brand accent color declared by the registry, if the identity exists.
+pub fn accent_color_for(value: &str) -> Option<&'static str> {
+    find_app(value).map(|app| app.accent_color.as_str())
+}
+
+/// Default single/two-char fallback badge declared by the registry, if any.
+pub fn legacy_icon_for(value: &str) -> Option<&'static str> {
+    find_app(value).map(|app| app.legacy_icon.as_str())
 }
 
 /// Normalize a brand identity (canonical id or alias) to its canonical id.

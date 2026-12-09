@@ -82,6 +82,9 @@ pub use mounting::{
         UpdateProfileParams, UpdateSkillGroupParams,
     },
 };
+pub use system::icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
+pub use system::icons_acp_cache::AcpMarketIconCandidate;
+pub use system::icons_registry::{IconRegistrySourceView, SetIconRegistrySourceParams};
 pub use system::params::{
     BackgroundTaskGetParams, InitializeAppLocaleParams, LogsGetSnapshotParams,
     LogsWriteOperationParams, SaveAppSettingsParams, TenantCreateParams, UpdateAppShortcutsParams,

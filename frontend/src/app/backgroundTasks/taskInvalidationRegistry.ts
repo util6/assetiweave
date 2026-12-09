@@ -1,12 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TaskView } from "../../types/taskCenter";
 import {
+  brandIconRegistryKey,
+  iconRegistrySettingsKey,
+} from "../query/brandIconQueries";
+import {
   isConversationSessionSyncKey,
   isWebConversationQueryKey,
 } from "../query/conversationQueries";
 import { providerKeys } from "../query/providerQueries";
 import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
-import { isWebAccountTask, WEB_ACCOUNT_TASK_MATCH_KEYS } from "./webAccountTasks";
+import {
+  isWebAccountTask,
+  WEB_ACCOUNT_TASK_MATCH_KEYS,
+} from "./webAccountTasks";
 
 export type InvalidationCallback = (
   task: TaskView,
@@ -55,6 +62,12 @@ export const PRICING_SYNC_TASK_KEYS = [
 
 /** 运行时主动探活等 provider 控制面流水线：只让全局 providers 树失效。 */
 export const PROVIDER_OPS_TASK_KEYS = ["providerops", "provider/ops"] as const;
+
+/** 远程图标清单同步 / 离线缓存终态：失效图标中心注册表与远程源设置。 */
+export const BRAND_ICON_SYNC_TASK_KEYS = [
+  "brandiconsync",
+  "system/brand_icons",
+] as const;
 
 function hasInvalidateQueries(
   queryClient: QueryClient | undefined | null,
@@ -174,6 +187,18 @@ export async function invalidateProviderOpsQueries(
   await queryClient.invalidateQueries({
     queryKey: providerKeys.root(),
   });
+}
+
+/** 远程图标中心同步终态：精确失效图标中心注册表与同步设置摘要。 */
+export async function invalidateBrandIconQueries(
+  _task: TaskView,
+  queryClient: QueryClient,
+): Promise<void> {
+  if (!hasInvalidateQueries(queryClient)) return;
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: brandIconRegistryKey }),
+    queryClient.invalidateQueries({ queryKey: iconRegistrySettingsKey }),
+  ]);
 }
 
 /**
@@ -296,4 +321,8 @@ for (const key of PRICING_SYNC_TASK_KEYS) {
 
 for (const key of PROVIDER_OPS_TASK_KEYS) {
   taskInvalidationRegistry.register(key, invalidateProviderOpsQueries);
+}
+
+for (const key of BRAND_ICON_SYNC_TASK_KEYS) {
+  taskInvalidationRegistry.register(key, invalidateBrandIconQueries);
 }

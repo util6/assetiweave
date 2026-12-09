@@ -8,21 +8,19 @@ import {
   PlugZap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { resolveAppIdentity } from "../../config/appIdentity";
+import { useBrandIconRegistry } from "../../hooks/useBrandIconRegistry";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import {
   checkAgentConnection,
   type AgentConnectionResult,
 } from "../../services/agentRuntime";
 import * as agentRuntime from "../../services/agentRuntime";
-import type { AppShortcut } from "../../types";
+import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Badge } from "../foundation/Badge";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
-import {
-  AgentCatalogIcon,
-  resolveAgentIconAccentColor,
-} from "./AgentCatalogIcon";
 import {
   fallbackAgentPresentationItems,
   findAgentPresentation,
@@ -32,20 +30,19 @@ import {
 
 export function AgentCapabilityDialog({
   agentId,
-  appShortcuts = [],
   model,
   onAgentChange,
   onClose,
   onOpenAgentSettings,
 }: {
   agentId: string;
-  appShortcuts?: AppShortcut[];
   model?: string;
   onAgentChange: (agentId: string) => void;
   onClose: () => void;
   onOpenAgentSettings: (agentId: string) => void;
 }) {
   const { t } = useI18n();
+  const iconRegistry = useBrandIconRegistry();
   const [connectionStates, setConnectionStates] = useState<
     Record<string, AgentConnectionState>
   >({});
@@ -160,25 +157,23 @@ export function AgentCapabilityDialog({
     >
       <div className="grid gap-3 px-4 py-4">
         <div className="flex items-center gap-3 rounded-xl border border-theme-nav-active-border/35 bg-theme-nav-active/10 px-3 py-3">
-          <span
-            className="grid size-10 shrink-0 place-items-center rounded-lg border border-theme-nav-active-border/45 bg-theme-card text-primary"
-            style={{
-              color: selectedAgent
-                ? resolveAgentIconAccentColor(selectedAgent, appShortcuts)
-                : undefined,
-            }}
-          >
-            {selectedAgent ? (
-              <AgentCatalogIcon
-                agent={selectedAgent}
-                appShortcuts={appShortcuts}
-                className="size-5"
-                fallbackSize={20}
-              />
-            ) : (
-              <Bot aria-hidden="true" size={20} />
-            )}
-          </span>
+          {selectedAgent &&
+          (iconRegistry.resolve(selectedAgent.id) ??
+            resolveAppIdentity(selectedAgent.id)) ? (
+            <AppBrandBadge
+              appKind={selectedAgent.id}
+              className="size-10 shrink-0 rounded-xl"
+              displayName={selectedAgent.name}
+            />
+          ) : (
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-theme-nav-active-border/45 bg-theme-card text-primary">
+              {selectedAgent ? (
+                <selectedAgent.icon aria-hidden="true" size={20} />
+              ) : (
+                <Bot aria-hidden="true" size={20} />
+              )}
+            </span>
+          )}
           <div className="min-w-0">
             <p className="text-label-caps uppercase text-outline">
               {t("settings.agentCapabilities.selectedLabel")}
@@ -219,7 +214,6 @@ export function AgentCapabilityDialog({
                   onOpenAgentSettings={() => onOpenAgentSettings(agent.id)}
                   onSelect={() => onAgentChange(agent.id)}
                   selected={agent.id === agentId}
-                  appShortcuts={appShortcuts}
                   t={t}
                 />
               </div>
@@ -239,7 +233,6 @@ export function AgentCapabilityDialog({
 
 function CapabilityAgentOption({
   agent,
-  appShortcuts,
   connectionState,
   currentModel,
   disabled,
@@ -249,7 +242,6 @@ function CapabilityAgentOption({
   t,
 }: {
   agent: AgentPresentationItem;
-  appShortcuts: AppShortcut[];
   connectionState: AgentConnectionState;
   currentModel?: string;
   disabled?: boolean;
@@ -258,6 +250,11 @@ function CapabilityAgentOption({
   selected: boolean;
   t: Translator;
 }) {
+  const iconRegistry = useBrandIconRegistry();
+  const hasBrand = Boolean(
+    iconRegistry.resolve(agent.id) ?? resolveAppIdentity(agent.id),
+  );
+  const FallbackIcon = agent.icon;
   const available = connectionState === "available";
   const statusLabel = agentStatusLabel(connectionState, t);
   const statusTone = agentStatusTone(connectionState);
@@ -279,17 +276,17 @@ function CapabilityAgentOption({
         onClick={onSelect}
         type="button"
       >
-        <span
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-theme-control-border bg-theme-card text-primary sm:size-10"
-          style={{ color: resolveAgentIconAccentColor(agent, appShortcuts) }}
-        >
-          <AgentCatalogIcon
-            agent={agent}
-            appShortcuts={appShortcuts}
-            className="size-[19px]"
-            fallbackSize={19}
+        {hasBrand ? (
+          <AppBrandBadge
+            appKind={agent.id}
+            className="size-9 shrink-0 rounded-xl sm:size-10"
+            displayName={agent.name}
           />
-        </span>
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-theme-control-border bg-theme-card text-primary sm:size-10">
+            <FallbackIcon aria-hidden="true" size={19} />
+          </span>
+        )}
         <span className="min-w-0">
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-body-md font-semibold text-on-surface">
