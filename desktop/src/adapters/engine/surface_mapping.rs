@@ -411,6 +411,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "list_brand_icons",
+        tauri_command: Some("list_brand_icons"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "list_skill_sources",
         tauri_command: Some("list_skill_sources"),
         note: None,
@@ -551,6 +556,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "reset_brand_icon_override",
+        tauri_command: Some("reset_brand_icon_override"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "reveal_path",
         tauri_command: Some("reveal_path"),
         note: None,
@@ -573,6 +583,11 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
     SurfaceMapping {
         canonical_method: "set_asset_mount",
         tauri_command: Some("set_asset_mount"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "set_brand_icon_override",
+        tauri_command: Some("set_brand_icon_override"),
         note: None,
     },
     SurfaceMapping {

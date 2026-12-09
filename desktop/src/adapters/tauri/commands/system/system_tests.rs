@@ -19,6 +19,9 @@ fn test_system_module_exports_expected_commands() {
     let _ = list_app_shortcuts;
     let _ = list_app_shortcut_settings;
     let _ = update_app_shortcuts;
+    let _ = list_brand_icons;
+    let _ = set_brand_icon_override;
+    let _ = reset_brand_icon_override;
     let _ = reveal_path;
     let _ = get_cli_tools_status;
     let _ = install_cli_tools;

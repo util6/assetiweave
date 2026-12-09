@@ -3,6 +3,7 @@ pub mod conversation_adapters;
 pub mod database_space;
 pub mod default_data;
 pub mod defaults;
+pub mod icons;
 pub mod legacy_plugin_ids;
 pub mod params;
 pub mod state_revisions;
@@ -20,6 +21,7 @@ pub mod utils;
 pub use crate::backend::domain::system::navigation::{
     HeaderTabItem, LocalizedNavigationLabels, NavigationModel, RailMenuItem, SubNavItem,
 };
+pub use icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use task_view::{
     TaskActivityView, TaskCancelParams, TaskCapabilitiesView, TaskClearParams, TaskFailureView,
     TaskGetParams, TaskListParams, TaskMetricView, TaskRetryParams, TaskSkippedReasonView,

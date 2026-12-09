@@ -3,6 +3,7 @@ pub use super::memory::recent::recent::{
     RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
 };
 pub use super::service::AppService;
+pub use super::system::icons::{ResetBrandIconOverrideParams, SetBrandIconOverrideParams};
 pub use super::system::utils::slug_path_segment;
 pub use super::{
     catalog::params::*, conversations::params::*, memory::params::*, mounting::params::*,
@@ -20,8 +21,9 @@ pub use crate::backend::{
     },
     domain::{
         AppOverview, AppShortcut, ApplyAssetGroupMountResult, ApplySkillGroupExclusiveMountResult,
-        AssetMountStatus, AssetMountUpdateResult, CatalogAsset, SkillBackupSettings,
-        SkillGroupExclusiveMountPreview, SkillRemoteSource,
+        AssetMountStatus, AssetMountUpdateResult, BrandIconCatalogEntry, BrandIconEntry,
+        BrandIconOverride, BrandIconRegistryView, BrandIconSource, CatalogAsset,
+        SkillBackupSettings, SkillGroupExclusiveMountPreview, SkillRemoteSource,
     },
     domain::{
         Asset, AssetGroup, AssetGroupDetail, AssetKind, AssetMount, ConversationAdapter,

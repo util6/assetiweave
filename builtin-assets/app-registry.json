@@ -39,7 +39,8 @@
       "id": "opencode",
       "display_name": "OpenCode",
       "aliases": [
-        "open-code"
+        "open-code",
+        "opencode-v2"
       ],
       "accent_color": "#6366f1",
       "legacy_icon": "□",
@@ -123,7 +124,8 @@
       "id": "codebuddy",
       "display_name": "CodeBuddy",
       "aliases": [
-        "code-buddy"
+        "code-buddy",
+        "codebuddy-code"
       ],
       "accent_color": "#6c4dff",
       "legacy_icon": "B",
@@ -161,7 +163,8 @@
       "display_name": "Qwen",
       "aliases": [
         "qwen-web",
-        "tongyi"
+        "tongyi",
+        "qwen-code"
       ],
       "accent_color": "#615ced",
       "legacy_icon": "Q",
