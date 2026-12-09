@@ -690,8 +690,30 @@ export interface AppShortcutIconPath {
   fillRule?: "evenodd" | "nonzero";
 }
 
+/**
+ * 白名单几何图元节点（#391 安全 React SVG AST）。`attrs` 保留原始 SVG 属性名
+ * （kebab-case），由渲染器按白名单映射成 React props。
+ */
+export interface AppShortcutIconShape {
+  attrs: Record<string, string>;
+  children: AppShortcutIconShape[];
+  tag:
+    | "circle"
+    | "ellipse"
+    | "g"
+    | "line"
+    | "path"
+    | "polygon"
+    | "polyline"
+    | "rect";
+}
+
 export interface AppShortcutIconSvg {
   paths: AppShortcutIconPath[];
+  /** 根 `<svg>` 上的白名单呈现属性（`fill` / `stroke` 系列 / `opacity`）。 */
+  rootAttrs?: Record<string, string>;
+  /** 完整白名单图元树；缺省时渲染器回落到历史 `paths` 结构。 */
+  shapes?: AppShortcutIconShape[];
   viewBox?: string;
 }
 

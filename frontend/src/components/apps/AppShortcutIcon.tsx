@@ -1,10 +1,12 @@
 import { findAppShortcut, normalizeAppKind } from "../../config/appIdentity";
+import { hasIconSvgGeometry, parseSafeSvg } from "../../config/safeSvgAst";
 import {
   appShortcutIconAccentColors,
   appShortcutIcons as APP_ICONS,
 } from "../../config/appShortcutIcons";
 import type { AppKind, AppShortcut, AppShortcutIconSvg } from "../../types";
-import type { CSSProperties } from "react";
+import { SafeSvgIcon } from "./SafeSvgIcon";
+import { useMemo, type CSSProperties } from "react";
 
 type AppIconKey = string;
 
@@ -20,6 +22,7 @@ export function AppShortcutIcon({
   profileId,
   profileName,
   style,
+  svgSource,
 }: {
   appKind: AppKind | string;
   className?: string;
@@ -28,10 +31,15 @@ export function AppShortcutIcon({
   profileId?: string;
   profileName?: string;
   style?: CSSProperties;
+  /** 消毒后的标准 SVG 字符串（图标中心下发）；优先于历史结构。 */
+  svgSource?: string | null;
 }) {
-  const icon = validIconSvg(iconSvg)
-    ? iconSvg
-    : resolveAppIcon(displayIcon, appKind, profileId, profileName);
+  const parsedSource = useMemo(() => parseSafeSvg(svgSource), [svgSource]);
+  const icon =
+    parsedSource ??
+    (hasIconSvgGeometry(iconSvg)
+      ? iconSvg
+      : resolveAppIcon(displayIcon, appKind, profileId, profileName));
   if (!icon) {
     return (
       <span
@@ -44,22 +52,11 @@ export function AppShortcutIcon({
   }
 
   return (
-    <svg
-      aria-hidden="true"
+    <SafeSvgIcon
       className={className}
-      fill="currentColor"
+      icon={icon}
       style={{ ...style, borderRadius: "22%", overflow: "hidden" }}
-      viewBox={icon.viewBox ?? "0 0 24 24"}
-    >
-      {icon.paths.map((path, index) => (
-        <path
-          clipRule={path.clipRule}
-          d={path.d}
-          fillRule={path.fillRule}
-          key={`${path.d}-${index}`}
-        />
-      ))}
-    </svg>
+    />
   );
 }
 
@@ -247,12 +244,6 @@ export function resolveAppIcon(
   }
 
   return null;
-}
-
-function validIconSvg(
-  iconSvg: AppShortcutIconSvg | null | undefined,
-): iconSvg is AppShortcutIconSvg {
-  return Boolean(iconSvg?.paths.length);
 }
 
 function parseAppIconToken(displayIcon: string): AppIconKey | null {
