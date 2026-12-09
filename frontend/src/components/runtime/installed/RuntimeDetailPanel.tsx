@@ -242,7 +242,7 @@ export function RuntimeDetailPanel({
 
       <RuntimeCapabilityMatrix
         capabilities={row.capabilities}
-        capabilityProbeState={row.capabilityProbeState}
+        probeState={row.capabilities.probe_state ?? "unprobed"}
         probedVersion={row.probedVersion}
       />
 

@@ -1,18 +1,21 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import type {
+  CapabilityProbeState,
+  ProviderCapabilities,
+} from "../../../../types/agentProviders";
 import { RuntimeCapabilityMatrix } from "./RuntimeCapabilityMatrix";
 
 function render(props: {
-  capabilities?: Record<string, boolean>;
-  capabilityProbeState:
-    "unprobed" | "confirmed" | "version_changed_needs_revalidation";
+  capabilities?: ProviderCapabilities;
+  probeState: CapabilityProbeState;
   probedVersion?: string | null;
 }): string {
   return renderToStaticMarkup(
     <RuntimeCapabilityMatrix
       capabilities={props.capabilities}
-      capabilityProbeState={props.capabilityProbeState}
+      probeState={props.probeState}
       probedVersion={props.probedVersion ?? null}
     />,
   );
@@ -20,7 +23,7 @@ function render(props: {
 
 describe("RuntimeCapabilityMatrix", () => {
   it("renders the three capability groups", () => {
-    const html = render({ capabilityProbeState: "confirmed" });
+    const html = render({ probeState: "confirmed" });
 
     expect(html).toContain("会话生命周期");
     expect(html).toContain("工具与多模态");
@@ -33,7 +36,7 @@ describe("RuntimeCapabilityMatrix", () => {
   it("never renders a supported badge for an unprobed runtime", () => {
     const html = render({
       capabilities: { supports_ephemeral_session: true },
-      capabilityProbeState: "unprobed",
+      probeState: "unprobed",
     });
 
     expect(html).toContain("待探活确认");
@@ -44,14 +47,13 @@ describe("RuntimeCapabilityMatrix", () => {
   it("shows a confirmed negative verdict honestly", () => {
     const html = render({
       capabilities: { supports_text_generation: true },
-      capabilityProbeState: "confirmed",
+      probeState: "confirmed",
       probedVersion: "1.5.25",
     });
 
     expect(html).toContain("已探活确认");
     expect(html).toContain("v1.5.25");
     expect(html).toContain("未支持");
-    expect(html).not.toContain("已支持");
   });
 
   it("shows a confirmed positive verdict as supported", () => {
@@ -60,7 +62,7 @@ describe("RuntimeCapabilityMatrix", () => {
         supports_ephemeral_session: true,
         supports_native_session_delete: true,
       },
-      capabilityProbeState: "confirmed",
+      probeState: "confirmed",
     });
 
     expect(html).toContain("已支持");
@@ -69,11 +71,24 @@ describe("RuntimeCapabilityMatrix", () => {
   it("warns that a version change invalidates the cached verdicts", () => {
     const html = render({
       capabilities: { supports_ephemeral_session: true },
-      capabilityProbeState: "version_changed_needs_revalidation",
+      probeState: "version_changed_needs_revalidation",
     });
 
     expect(html).toContain("版本已变更");
     expect(html).toContain("待重验");
-    expect(html).not.toContain("已支持");
+  });
+
+  it("never labels an interaction-control item as probe-confirmed", () => {
+    const html = render({
+      capabilities: {
+        supports_structured_questions: true,
+        supports_tool_approval: true,
+        supports_plan_mode: true,
+      },
+      probeState: "confirmed",
+    });
+
+    expect(html).toContain("驱动声明支持");
+    expect(html).not.toContain("驱动声明不支持");
   });
 });

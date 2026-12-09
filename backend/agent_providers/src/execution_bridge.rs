@@ -288,6 +288,7 @@ impl AssetCoreExecutionBridge {
             interaction_mode: InteractionMode::Default,
             model_selection: Some(selection.clone()),
             resume_native_thread_id: None,
+            execution_mode: None,
         };
         notify_phase(observer, AgentExecutionPhase::Initializing);
         let session = adapter

@@ -7,7 +7,13 @@ license = "MIT"
 publish = false
 
 [dependencies]
-agent-client-protocol = { version = "=2.0.0", default-features = false, features = ["unstable_elicitation"] }
+# `unstable_session_fork` is enabled purely so `sessionCapabilities.fork` is readable as a
+# typed field: without it the handshake projection cannot honestly answer
+# `supports_native_fork`, and reading the raw JSON does not help because re-serializing the
+# typed `AgentCapabilities` drops feature-gated members. The gate is additive on the
+# agent-side request/response enums only; this crate implements the `Client` side and never
+# sends `session/fork`.
+agent-client-protocol = { version = "=2.0.0", default-features = false, features = ["unstable_elicitation", "unstable_session_fork"] }
 agent_contracts = { path = "../agent_contracts" }
 anyhow = "=1.0.104"
 arc-swap = "1.7"

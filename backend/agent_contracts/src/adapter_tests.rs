@@ -155,7 +155,6 @@ impl ProviderAdapter for DummyAdapter {
             account_identifier: None,
             version: None,
             probed_version: None,
-            capability_probe_state: crate::provider::CapabilityProbeState::Unprobed,
             capabilities: ProviderCapabilities::default(),
             models: Vec::new(),
             models_retained: false,
@@ -225,6 +224,7 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
                 interaction_mode: InteractionMode::Default,
                 model_selection: None,
                 resume_native_thread_id: None,
+                execution_mode: None,
             })
             .await
             .expect("open session");
@@ -283,4 +283,47 @@ fn provider_adapter_and_session_traits_compose_end_to_end() {
             .expect("check background work"));
         session.close().await.expect("close session");
     });
+}
+
+#[test]
+fn open_session_request_defaults_to_a_persistent_session() {
+    let request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
+        "thread_id": "thread-1",
+        "provider_session_id": "session-1",
+        "instance_config": {
+            "instance_id": "codex-main",
+            "driver": "codex"
+        },
+        "cwd": "/tmp/workspace"
+    }))
+    .expect("legacy open-session request must deserialize");
+
+    assert_eq!(request.execution_mode, None);
+    assert!(
+        !request.is_ephemeral(),
+        "an existing caller must keep today's persistent behaviour"
+    );
+}
+
+#[test]
+fn a_one_shot_request_reads_as_ephemeral() {
+    let mut request: OpenSessionRequest = serde_json::from_value(serde_json::json!({
+        "thread_id": "thread-1",
+        "provider_session_id": "session-1",
+        "instance_config": {
+            "instance_id": "codex-main",
+            "driver": "codex"
+        },
+        "cwd": "/tmp/workspace",
+        "execution_mode": { "mode": "one_shot" }
+    }))
+    .expect("one-shot request");
+
+    assert!(request.is_ephemeral());
+    request.execution_mode = Some(AgentExecutionMode::Persistent {
+        context_key: "ctx".to_string(),
+        replay: false,
+        restore_only: false,
+    });
+    assert!(!request.is_ephemeral());
 }

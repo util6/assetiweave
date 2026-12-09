@@ -432,6 +432,7 @@ async fn open_session_rejects_missing_executable() {
         interaction_mode: agent_contracts::provider::InteractionMode::default(),
         model_selection: None,
         resume_native_thread_id: None,
+        execution_mode: None,
     };
     let error = driver.open_session(input).await.err().expect("spawn fails");
     assert!(error.to_string().contains("was not found"));
@@ -520,7 +521,7 @@ async fn active_probe_persists_handshake_truth_instead_of_static_defaults() {
         .expect("status");
 
     assert_eq!(
-        status.capability_probe_state,
+        status.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Confirmed
     );
     assert_eq!(status.probed_version.as_deref(), Some("1.2.3"));
@@ -627,7 +628,7 @@ async fn lightweight_capability_handshake_creates_no_session() {
 }
 
 #[tokio::test]
-async fn passive_probe_reports_capabilities_as_unprobed() {
+async fn passive_probe_claims_nothing_at_all() {
     let root = tempfile::tempdir().expect("root");
     let driver = GenericAcpDriver::new(root.path());
     let status = driver
@@ -639,8 +640,16 @@ async fn passive_probe_reports_capabilities_as_unprobed() {
         .expect("status");
 
     assert_eq!(
-        status.capability_probe_state,
+        status.capabilities.probe_state,
         agent_contracts::CapabilityProbeState::Unprobed
     );
     assert_eq!(status.probed_version, None);
+    assert_eq!(
+        status.capabilities,
+        agent_contracts::ProviderCapabilities::default(),
+        "a passive probe must not publish the pre-handshake declaration as truth"
+    );
+    assert!(!status.capabilities.supports_native_resume);
+    assert!(!status.capabilities.supports_mcp_tools);
+    assert!(!status.capabilities.supports_ephemeral_session);
 }

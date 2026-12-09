@@ -15,7 +15,9 @@
 //!   them, so they stay `true` for any conformant agent and are documented as such.
 
 use agent_client_protocol::schema::v1::{AgentCapabilities, InitializeResponse};
-use agent_contracts::{CapabilityProbe, PermissionMode, ProviderCapabilities};
+use agent_contracts::{
+    CapabilityProbe, CapabilityProbeState, PermissionMode, ProviderCapabilities,
+};
 
 /// Projects negotiated `agentCapabilities` onto the control-plane contract.
 pub fn capabilities_from_handshake(negotiated: &AgentCapabilities) -> ProviderCapabilities {
@@ -51,9 +53,11 @@ pub fn capabilities_from_handshake(negotiated: &AgentCapabilities) -> ProviderCa
         supports_image_input: prompt.image,
         supports_audio_input: prompt.audio,
         supports_embedded_context: prompt.embedded_context,
-        // `session/fork` is not part of the negotiated schema this build speaks, so an
-        // honest answer is "not advertised" rather than a static `true`.
-        supports_native_fork: false,
+        // Requires the `unstable_session_fork` schema feature (enabled in
+        // `agent_engine/Cargo.toml`): without it the field does not exist and this build
+        // could not honestly answer at all.
+        supports_native_fork: negotiated.session_capabilities.fork.is_some(),
+        probe_state: CapabilityProbeState::Confirmed,
         ..ProviderCapabilities::default()
     }
 }

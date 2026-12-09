@@ -16,7 +16,6 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
-use crate::core::declared_probe_state;
 use crate::sandbox::{app_cache_root, ProbeScratchDir};
 
 use super::{
@@ -78,6 +77,21 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
             agent_contracts::PermissionMode::FullAccess,
         ],
         max_recommended_handoff_chars: None,
+        // Overwritten per snapshot: a native driver's declaration is bound to the detected
+        // binary version, so it is only confirmed while that version is known.
+        probe_state: agent_contracts::CapabilityProbeState::Unprobed,
+    }
+}
+
+/// Binds the driver's declarative capability table to the detected binary version.
+///
+/// The table is a pure function of the runtime release, so it is confirmed only while
+/// that release is actually known; with no detected version there is nothing to bind
+/// the verdicts to and the snapshot stays unprobed.
+fn declared_capabilities(version: Option<&str>) -> ProviderCapabilities {
+    ProviderCapabilities {
+        probe_state: crate::core::declared_probe_state(version),
+        ..claude_capabilities()
     }
 }
 
@@ -410,7 +424,6 @@ fn unavailable_status(
         account_identifier: config.account_identifier.clone(),
         version,
         probed_version: None,
-        capability_probe_state: agent_contracts::CapabilityProbeState::Unprobed,
         capabilities: claude_capabilities(),
         models: models_for_instance(config),
         models_retained: false,
@@ -486,8 +499,7 @@ impl ProviderAdapter for ClaudeDriver {
                 account_identifier: config.account_identifier.clone(),
                 version: version.clone(),
                 probed_version: version.clone(),
-                capability_probe_state: declared_probe_state(version.as_deref()),
-                capabilities: claude_capabilities(),
+                capabilities: declared_capabilities(version.as_deref()),
                 models: models_for_instance(config),
                 models_retained: false,
                 usage_limits: None,
@@ -512,12 +524,11 @@ impl ProviderAdapter for ClaudeDriver {
                     auth_status
                 },
                 account_identifier: config.account_identifier.clone(),
-                capability_probe_state: declared_probe_state(
+                capabilities: declared_capabilities(
                     probe.version.as_deref().or(version.as_deref()),
                 ),
                 probed_version: probe.version.clone().or_else(|| version.clone()),
                 version: probe.version.clone().or(version),
-                capabilities: claude_capabilities(),
                 models: merge_reported(models_for_instance(config), &probe.models),
                 models_retained: false,
                 usage_limits: probe.usage,

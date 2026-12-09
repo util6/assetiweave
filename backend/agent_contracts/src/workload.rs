@@ -199,8 +199,8 @@ impl CapabilityAdmission {
 pub fn evaluate_requirements(
     required: &[Capability],
     capabilities: &ProviderCapabilities,
-    probe_state: CapabilityProbeState,
 ) -> CapabilityAdmission {
+    let probe_state = capabilities.probe_state;
     let missing: Vec<Capability> = required
         .iter()
         .copied()
@@ -248,7 +248,6 @@ impl AgentExecutionPurpose {
 pub fn admission_for_purpose(
     purpose: AgentExecutionPurpose,
     capabilities: &ProviderCapabilities,
-    probe_state: CapabilityProbeState,
 ) -> CapabilityAdmission {
     match purpose.workload_class() {
         // An ungated control-plane purpose is always admitted; it carries no requirements
@@ -257,12 +256,10 @@ pub fn admission_for_purpose(
             allowed: true,
             required: Vec::new(),
             missing: Vec::new(),
-            probe_state,
+            probe_state: capabilities.probe_state,
             unconfirmed: false,
         },
-        Some(class) => {
-            evaluate_requirements(class.required_capabilities(), capabilities, probe_state)
-        }
+        Some(class) => evaluate_requirements(class.required_capabilities(), capabilities),
     }
 }
 
@@ -274,9 +271,8 @@ pub fn admission_for_purpose(
 pub fn missing_capabilities(
     purpose: AgentExecutionPurpose,
     capabilities: &ProviderCapabilities,
-    probe_state: CapabilityProbeState,
 ) -> Vec<Capability> {
-    admission_for_purpose(purpose, capabilities, probe_state).missing
+    admission_for_purpose(purpose, capabilities).missing
 }
 
 #[cfg(test)]
