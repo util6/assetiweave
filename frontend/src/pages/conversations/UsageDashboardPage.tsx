@@ -163,7 +163,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
     prevSettingsPanelRef.current = settingsPanel;
   }, [settingsPanel]);
 
-  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新，失败时提示。
+  // 跟随 ConversationSyncProvider 的会话同步状态：完成时刷新；失败终态由左下角 TaskNotificationBubble 负责呈现。
   useEffect(() => {
     if (!syncTask) return;
     if (
@@ -182,9 +182,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
       scheduleAutoRefresh();
     } else if (syncTask.status === "failed") {
       handledSyncTaskIdRef.current = syncTask.id;
-      notify.error(syncTask.error?.message ?? "对话同步失败", {
-        dedupeKey: "usage-dashboard:sync-error",
-      });
     }
   }, [syncTask, scheduleAutoRefresh]);
 
@@ -216,9 +213,6 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
           await refetchRef.current();
         } else if (snapshot.status === "failed") {
           handledSyncTaskIdRef.current = snapshot.id;
-          notify.error(snapshot.error?.message ?? "对话同步失败", {
-            dedupeKey: "usage-dashboard:sync-error",
-          });
         }
       } else {
         const snapshot = await syncConversations(params);
@@ -229,9 +223,7 @@ export const UsageDashboardPage: React.FC<UsageDashboardPageProps> = ({
         ) {
           await refetchRef.current();
         } else if (snapshot.status === "failed") {
-          notify.error(snapshot.error?.message ?? "对话同步失败", {
-            dedupeKey: "usage-dashboard:sync-error",
-          });
+          handledSyncTaskIdRef.current = snapshot.id ?? null;
         }
       }
     } catch (err) {

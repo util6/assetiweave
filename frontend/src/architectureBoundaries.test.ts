@@ -418,7 +418,7 @@ describe("统一通知体系、合法状态色 Token 与退役横幅静态门禁
   it("blocks retired local notice/banner components and legacy error styles from returning", () => {
     const prodFiles = collectProductionSourceFiles(sourceRoot);
     const retiredPattern =
-      /\b(PricingPanelNotice|UnmatchedBindingsBanner|MemoryRecentBanners|MemoryLastSyncBar|WebAccountReauthBanner)\b|(?:^|[^\w-])log-viewer-error\b/;
+      /\b(PricingPanelNotice|UnmatchedBindingsBanner|MemoryRecentBanners|MemoryLastSyncBar|WebAccountReauthBanner|WebAccountSwitcherBar|MemoryTimeRangeBar)\b|(?:^|[^\w-])log-viewer-error\b/;
 
     const violations: string[] = [];
     for (const filePath of prodFiles) {
@@ -439,7 +439,9 @@ describe("统一通知体系、合法状态色 Token 与退役横幅静态门禁
     for (const retiredRelativePath of [
       "components/memory/recent/MemoryRecentBanners.tsx",
       "components/memory/recent/MemoryLastSyncBar.tsx",
+      "components/memory/recent/MemoryTimeRangeBar.tsx",
       "components/conversations/webAccounts/WebAccountReauthBanner.tsx",
+      "components/conversations/WebAccountSwitcherBar.tsx",
     ]) {
       expect(existsSync(path.resolve(sourceRoot, retiredRelativePath))).toBe(
         false,

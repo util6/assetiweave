@@ -188,6 +188,54 @@ describe("TenantSwitcher", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 
+  it("broadcasts external error prop changes to NotificationBanner without inline alerts or duplicate broadcasts on unchanged rerenders", async () => {
+    const queryClient = createTestQueryClient();
+    const renderTree = (error: string | null) => (
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <TenantSwitcherDialog
+            activeTenant={defaultTenant}
+            busy={false}
+            error={error}
+            loading={false}
+            onClose={vi.fn()}
+            onCreateTenant={vi.fn().mockResolvedValue(defaultTenant)}
+            onSwitchTenant={vi.fn().mockResolvedValue(defaultTenant)}
+            tenants={[defaultTenant, clientTenant]}
+          />
+          <NotificationBanner />
+        </I18nProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderTree("failed to load tenants"));
+
+    const region = await screen.findByRole("region", {
+      name: "Notifications",
+      hidden: true,
+    });
+    expect(region.textContent).toContain("failed to load tenants");
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByText("failed to load tenants")).toBeNull();
+
+    useNotificationStore.getState().clear();
+    rerender(renderTree("failed to load tenants"));
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+
+    rerender(renderTree(null));
+    rerender(renderTree("failed to load tenants"));
+
+    await waitFor(() => {
+      expect(useNotificationStore.getState().notifications).toHaveLength(1);
+      expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+        tone: "error",
+        message: "failed to load tenants",
+        dedupeKey: "tenant-switcher-error",
+      });
+    });
+  });
+
   function renderTenantSwitcher(
     overrides: Partial<ComponentProps<typeof TenantSwitcher>> = {},
   ) {

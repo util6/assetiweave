@@ -304,10 +304,7 @@ describe("WebAccountManagerDialog", () => {
       });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
-      tone: "success",
-      message: "已开始同步该账号。",
-    });
+    expect(useNotificationStore.getState().notifications).toEqual([]);
   });
 
   it("resumes a needs_reauth account through the interactive sync pipeline", async () => {
@@ -334,9 +331,48 @@ describe("WebAccountManagerDialog", () => {
       });
       expect(onAccountsChanged).toHaveBeenCalledTimes(1);
     });
-    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
-      tone: "success",
-      message: "已在浏览器中开始验证。",
+    expect(useNotificationStore.getState().notifications).toEqual([]);
+  });
+
+  it("broadcasts errors to global notifications when starting sync or verify task fails", async () => {
+    render(
+      <I18nProvider>
+        <Harness
+          accounts={[
+            makeWebAccount("acc-active", "active"),
+            makeWebAccount("acc-reauth", "needs_reauth"),
+          ]}
+        />
+      </I18nProvider>,
+    );
+
+    syncMock.mockRejectedValueOnce(new Error("sync start failed"));
+    fireEvent.click(
+      within(cardFor("acc-active")).getByRole("button", { name: "立即同步" }),
+    );
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "sync start failed",
+      });
+    });
+
+    useNotificationStore.getState().clear();
+    syncMock.mockRejectedValueOnce(new Error("verify start failed"));
+    fireEvent.click(
+      within(cardFor("acc-reauth")).getByRole("button", { name: "去验证" }),
+    );
+
+    await waitFor(() => {
+      const notifications = useNotificationStore.getState().notifications;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]).toMatchObject({
+        tone: "error",
+        message: "verify start failed",
+      });
     });
   });
 

@@ -11,21 +11,13 @@ import type { AccountView } from "../../types/accounts";
 import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
 import { canonicalConversationAppId } from "../../utils/conversationIds";
 import { formatErrorMessage } from "../../utils/error";
+import { accountPrimaryLabel } from "../../components/conversations/webAccounts/webAccountPresentation";
 import { useWebAccountTakeover } from "./useWebAccountTakeover";
 import { useWebAccounts } from "./useWebAccounts";
 
 /** 任务中心未挂载时的稳定空引用，避免每次渲染都新建数组导致派生状态抖动。 */
 const EMPTY_TASKS: TaskView[] = [];
 const WEB_ACCOUNT_REAUTH_DEDUPE_KEY = "web-accounts:needs-reauth";
-
-function accountPrimaryLabel(account: AccountView): string {
-  return (
-    account.account.account_identifier?.trim() ||
-    account.account.display_name.trim() ||
-    account.web_sync?.site_id?.trim() ||
-    account.account.provider.trim()
-  );
-}
 
 export interface UseWebAccountWorkspaceParams {
   activeScope: QueryScope;

@@ -613,14 +613,9 @@ export function GlobalSettingsDialog({
   ) {
     setMemoryMaintenanceRunning(true);
     try {
-      const result = await rebuildMemoryScope(undefined, {
+      await rebuildMemoryScope(undefined, {
         target,
         reason,
-      });
-      notify.success({
-        messageKey: "settings.memory.rebuildQueued",
-        messageParams: { count: result.scheduledTaskIds.length },
-        dedupeKey: "settings-memory-maintenance",
       });
       await refreshMemoryTasks();
     } catch (error) {

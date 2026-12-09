@@ -1,6 +1,13 @@
 import clsx from "clsx";
 import { Building2, Loader2 } from "lucide-react";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { DialogFrame } from "../../components/foundation/DialogFrame";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
 import { Button } from "../../components/ui/button";
@@ -74,6 +81,7 @@ export function TenantSwitcher({
 export function TenantSwitcherDialog({
   activeTenant,
   busy,
+  error = null,
   loading,
   onClose,
   onCreateTenant,
@@ -94,8 +102,23 @@ export function TenantSwitcherDialog({
   const selectId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLButtonElement>(null);
+  const lastNotifiedErrorRef = useRef<string | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+
+  useEffect(() => {
+    const normalizedError = error?.trim() || null;
+    if (!normalizedError) {
+      lastNotifiedErrorRef.current = null;
+      return;
+    }
+    if (lastNotifiedErrorRef.current !== normalizedError) {
+      lastNotifiedErrorRef.current = normalizedError;
+      notify.error(normalizedError, {
+        dedupeKey: "tenant-switcher-error",
+      });
+    }
+  }, [error]);
 
   const disabled = loading || busy;
   const activeTenantId = activeTenant?.id ?? "";
